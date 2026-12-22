@@ -388,6 +388,42 @@ class BoardFlow(unittest.TestCase):
         with Image.open(io.BytesIO(full[1])) as a, Image.open(io.BytesIO(clean[1])) as b:
             self.assertEqual((b.text, a.tobytes()), ({}, b.tobytes()))
 
+    def queued(self, jid):
+        """The entry of a job in the queue of ComfyUI, as its page reads it: number, id, graph and extra data."""
+        with urllib.request.urlopen(self.main.settings['comfy_url'] + '/queue', timeout=5) as answer:
+            rows = json.load(answer)
+        return next(row for row in rows['queue_running'] + rows['queue_pending'] if row[3]['client_id'] == jid)
+
+    def test_a_running_job_can_be_opened_in_comfyui_and_in_the_workbench(self):
+        first, second = png(picture()), png(picture((480, 640), (20, 90, 60)))
+        for name, body in {'text': {}, 'edit': {'upload': first}, 'pair': {'upload': first, 'upload2': second}}.items():
+            with self.subTest(name):
+                self.main.control(steps_delay=.15)
+                jid = self.main.submit(**body)
+                self.main.wait(jid, states=('running',), where=lambda j: j.get('step'))
+                _, pid, graph, extra = self.queued(jid)[:4]
+                workflow = extra['extra_pnginfo']['workflow']
+                self.assertEqual((workflow['id'], {str(n['id']): n['type'] for n in workflow['nodes']}), (pid, {k: n['class_type'] for k, n in graph.items()}))
+                self.assertEqual(sum(n['type'] == 'LoadImage' for n in workflow['nodes']), len(body))
+                code, shown = self.main.call(f'/api/jobs/{jid}/graph')
+                self.assertEqual((code, shown), (200, {k: {'class_type': n['class_type'], 'inputs': n['inputs']} for k, n in graph.items()}))
+                self.main.control(steps_delay=.01)
+                job = self.main.wait(jid)
+                self.assertEqual(job['status'], 'done', job['error'])
+                self.assertEqual(self.main.call(f'/api/jobs/{jid}/graph')[0], 404, 'the PNG has it from now on')
+                full, clean = (self.main.call('/image/' + jid + query, raw=True)[1] for query in ('', '?clean=1'))
+                with Image.open(io.BytesIO(full)) as a, Image.open(io.BytesIO(clean)) as b:
+                    self.assertEqual((json.loads(a.text['workflow']), set(json.loads(a.text['prompt'])), b.text), (workflow, set(graph), {}))
+
+    def test_a_picture_is_drawn_when_comfyui_does_not_describe_its_nodes(self):
+        self.main.control(no_info=True, steps_delay=.15)
+        self.addCleanup(self.main.control, no_info=False)
+        jid = self.main.submit()
+        self.main.wait(jid, states=('running',), where=lambda j: j.get('step'))
+        self.assertNotIn('extra_pnginfo', self.queued(jid)[3])
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+
     def test_the_icon_is_served_when_it_exists(self):
         icon = Path(__file__).resolve().parents[1] / 'board_ui/icon.svg'
         request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/static/icon.svg')

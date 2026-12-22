@@ -14,6 +14,7 @@ import uuid
 from contextvars import ContextVar
 
 import noctq_stop
+from noctq_canvas import canvas
 from noctq_config import CONFIG
 from noctq_gpu import used_vram_mib
 
@@ -127,13 +128,34 @@ def queued(pid):
     return any(len(row) > 1 and row[1] == pid for key in ('queue_running', 'queue_pending') for row in queue.get(key, []))
 
 
+def shown(graph, pid):
+    """What the ComfyUI page needs to open this job from its queue. ComfyUI also writes it into the PNG."""
+    try:
+        about = {kind: api('/object_info/' + kind, timeout=3)[kind] for kind in {n['class_type'] for n in graph.values()}}
+        return {'extra_pnginfo': {'workflow': canvas(graph, about, pid)}} if graph else {}
+    except Exception as exc:  # The picture matters more than a look at its nodes.
+        log.warning('This job cannot be opened in the ComfyUI page: %r', exc)
+        return {}
+
+
+def drawing(jid):
+    """The graph of the picture that ComfyUI draws or will draw for this board job. None when it has none."""
+    queue = api('/queue')
+    for row in queue.get('queue_running', []) + queue.get('queue_pending', []):
+        # A job may first ask the text model for better words. Only a graph that saves a picture is the one to show.
+        if row[3].get('client_id') == jid and any(n['class_type'] == 'SaveImage' for n in row[2].values()):
+            return {key: {part: n[part] for part in ('class_type', 'inputs')} for key, n in row[2].items()}
+    return None
+
+
 def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
     """Send the job once and return its id. Without a clear answer, look for the job. Never send it twice."""
     pid = str(uuid.uuid4())
+    extra = {'preview_method': 'latent2rgb', **shown(graph, pid)}
     try:
         # ComfyUI sends a small picture after every step. It costs no model time.
         return api('/prompt', {'prompt': graph, 'client_id': noctq_stop.job_id(), 'prompt_id': pid,
-                               'extra_data': {'preview_method': 'latent2rgb'}})['prompt_id']
+                               'extra_data': extra})['prompt_id']
     except ComfyUnavailable as exc:
         problem = exc
     except ComfyError:

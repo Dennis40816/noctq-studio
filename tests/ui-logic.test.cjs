@@ -153,6 +153,23 @@ const apg = {class_type: 'APG', inputs: {model: ['1', 0], eta: 1, norm_threshold
 const cache = {class_type: 'EasyCache', inputs: {model: ['1', 0], reuse_threshold: .1, start_percent: .15, end_percent: .95, verbose: false}};
 const fresca = {class_type: 'FreSca', inputs: {model: ['20', 0], scale_low: 1, scale_high: 1.25, freq_cutoff: 20}};
 
+function pngWith(texts) {
+  const crc = bytes => { let c = ~0; for (const b of bytes) { c ^= b; for (let n = 0; n < 8; n++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; };
+  const chunk = (kind, body) => { const inner = Buffer.concat([Buffer.from(kind), body]), out = Buffer.alloc(inner.length + 8); out.writeUInt32BE(body.length); inner.copy(out, 4); out.writeUInt32BE(crc(inner), out.length - 4); return out; };
+  const all = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.alloc(13)), ...texts.map(([key, value]) => chunk('tEXt', Buffer.from(key + '\0' + JSON.stringify(value)))), chunk('IEND', Buffer.alloc(0))]);
+  return Uint8Array.from(all).buffer;
+}
+
+test('the workflow viewer reads the graph beside the canvas that ComfyUI also stores', () => {
+  const canvas = ['workflow', {nodes: [{id: 1, type: 'KSampler'}], extra: {prompt: 'no'}}];
+  for (const texts of [[['prompt', graph()], canvas], [canvas, ['prompt', graph()]]]) assert.deepEqual(plain(ui.pngPrompt(pngWith(texts))), plain(graph()));
+  assert.throws(() => ui.pngPrompt(pngWith([canvas])), /工作流記錄/);
+});
+
+test('the workflow viewer accepts a job that is still drawn', () => {
+  assert.equal(Object.keys(ui.boardGraph(graph(), {status: 'running', options: {}})).length, 9);
+});
+
 test('the workflow viewer accepts the known graphs', () => {
   assert.equal(Object.keys(ui.boardGraph(graph(), job)).length, 9);
   assert.equal(Object.keys(ui.boardGraph(graph({7: {class_type: 'VAEDecode', inputs: {samples: ['6', 0], vae: ['3', 0]}}}), job)).length, 9);

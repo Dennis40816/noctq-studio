@@ -907,7 +907,7 @@ function fillInfo(j){
  if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
  el('infoTimings').textContent=timingText(r);
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製檔案路徑。')),cleanDownload(r));
- if(j.status==='done'&&r&&!j.archived_at&&!j.missing)extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
+ if(workflowInspector.can(j))extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
  el('infoMore').hidden=!extra.children.length&&!el('infoTimings').textContent;
  attachReplay(infoRow,j,extra);window.noctqBatchView?.sourceLine(j,extra);
 }
@@ -985,7 +985,7 @@ function pngPrompt(buffer){
  try{return JSON.parse(text)}catch{bad()}
 }
 function boardGraph(raw,job){
- const invalid=()=>{throw Error('此 PNG 的節點或參數與支援的工作台設定不符，無法匯出。')};
+ const invalid=()=>{throw Error('此工作流的節點或參數與支援的工作台設定不符，無法匯出。')};
  if(!raw||Array.isArray(raw)||typeof raw!=='object')invalid();
  const type=id=>raw[id]?.class_type,ref=type('4')==='LoadImage',refine=!ref&&type('5')==='LoadImage';
  // At guidance 1 the words are encoded once. An edit then prepares its references in steps of its own.
@@ -1029,7 +1029,7 @@ function boardGraph(raw,job){
   ![PAGE.unet,'NoctQ_V4_int8_convrot.safetensors','qwen-image-2.1-step90000-FP8-comfy.safetensors'].includes(graph['1'].inputs.unet_name)||
   graph['2'].inputs.clip_name!==PAGE.clip||graph['2'].inputs.type!=='qwen_image'||
   graph['3'].inputs.vae_name!==PAGE.vae||
-  job.result.seed!=null&&k.seed!==job.result.seed||job.result.steps!=null&&k.steps!==job.result.steps)invalid();
+  job.result?.seed!=null&&k.seed!==job.result.seed||job.result?.steps!=null&&k.steps!==job.result.steps)invalid();
  return graph;
 }
 // END PURE
@@ -1043,19 +1043,23 @@ function initWorkflowInspector(){
   el('graphOpen').hidden=true;
  }
  dialog.addEventListener('close',clear);
- const eligible=j=>!!j&&j.status==='done'&&!j.archived_at&&!j.missing&&/^[a-f0-9]{32}$/.test(j.id)&&j.result?.url==='/image/'+j.id;
+ // A finished picture carries its graph. While it is drawn, ComfyUI has the graph in its queue.
+ const drawn=j=>j.status==='done'&&!j.missing&&j.result?.url==='/image/'+j.id;
+ const eligible=j=>!!j&&!j.archived_at&&/^[a-f0-9]{32}$/.test(j.id)&&(j.status==='running'||drawn(j));
  function current(j){return eligible(j)&&data.jobs.some(x=>x.id===j.id&&eligible(x))}
- function sync(){if(dialog.open&&subject&&!current(subject)){clear();status.textContent='這筆工作已移除或在垃圾桶。'}}
+ function sync(){if(dialog.open&&subject&&!current(subject)){clear();status.textContent='這筆工作已停止、移除或在垃圾桶。'}}
  async function show(j){
   if(dialog.open)return;
-  clear();subject=j;status.textContent='正在讀取本次成品的 ComfyUI 工作流…';dialog.showModal();
+  j=data.jobs.find(x=>x.id===j.id)??j;const made=drawn(j);
+  clear();subject=j;status.textContent=made?'正在讀取本次成品的 ComfyUI 工作流…':'正在讀取執行中的 ComfyUI 工作流…';dialog.showModal();
   if(!current(j)){status.textContent='找不到這筆工作可用的本機成品。';return}
   const request=new AbortController();controller=request;
   const timer=setTimeout(()=>request.abort(),12000);
   try{
-   const res=await fetch(j.result.url,{signal:request.signal,mode:'same-origin',redirect:'error',cache:'no-store'});
-   if(!res.ok||res.headers.get('Content-Type')?.split(';')[0]!=='image/png'||Number(res.headers.get('Content-Length'))>24*1024*1024)throw Error('成品已移除或 PNG 檔不符合限制。');
-   const raw=pngPrompt(await res.arrayBuffer());
+   const res=await fetch(made?j.result.url:'/api/jobs/'+j.id+'/graph',{signal:request.signal,mode:'same-origin',redirect:'error',cache:'no-store'});
+   if(!made&&!res.ok)throw Error((await res.json()).error);
+   if(made&&(!res.ok||res.headers.get('Content-Type')?.split(';')[0]!=='image/png'||Number(res.headers.get('Content-Length'))>24*1024*1024))throw Error('成品已移除或 PNG 檔不符合限制。');
+   const raw=made?pngPrompt(await res.arrayBuffer()):await res.json();
    if(controller!==request||!dialog.open||!current(j))return;
    const graph=boardGraph(raw,j),k=graph['6'].inputs,ref=graph['4'].class_type==='LoadImage';
    const values=[
@@ -1083,7 +1087,7 @@ function initWorkflowInspector(){
   save.click();
   el('comfyHome').click();
  };
- return {show,sync};
+ return {show,sync,can:eligible};
 }
 const workflowInspector=initWorkflowInspector();
 function attachReplay(t,j,container){
@@ -1351,6 +1355,7 @@ function showRuntime(){
  if(meter.parentElement!==nextDock)nextDock.append(meter);
  el('canvasWaiting').hidden=!centered;
  if(centered)shapeWaiting(current,meter);
+ el('canvasDetails').hidden=!current||studio?.current()!==current.id;
  showStep(stale?null:current,centered);
  // One progress report at a time: the sheet has it, or the pill in the top line.
  const pill=el('runtimeState').closest('.runtime'),stopDock=centered?el('stopDock'):pill,stopButton=el('emergencyStop');
@@ -2294,7 +2299,7 @@ function createStudio(){
  el('canvasLarge').onclick=()=>openImagePreview(resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'));
  el('canvasEdit').onclick=()=>asPrevious(job);
  el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
- el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
+ el('canvasWhy').onclick=el('canvasDetails').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(!job&&!el('drawOpen').disabled)el('drawOpen').click()};
  // A picture can be dropped anywhere. The two tiles take their own drops first.
  desktop.ondragover=e=>{if(!e.defaultPrevented&&e.dataTransfer?.types?.includes('Files')){e.preventDefault();desktop.classList.add('drag')}};

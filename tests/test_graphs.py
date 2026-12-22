@@ -14,6 +14,7 @@ import noctq_graph
 import noctq_large_region as region
 import noctq_sizes as sizes
 from lab import picture
+from noctq_canvas import canvas
 from noctq_graph import SHAPING, edit_graph, refine_graph, text_graph
 from noctq_workflow_receipt import _TURBO_MODELS, validate_graph
 
@@ -54,6 +55,73 @@ class Text(unittest.TestCase):
         graph = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'), reuse=.9)
         with self.assertRaises(ValueError):
             validate_graph(graph, (1920, 1080))
+
+
+class Canvas(unittest.TestCase):
+    """The ComfyUI page opens a waiting or running job from this. The expected values were read from that page."""
+    ABOUT = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+    IDENT = '0f8fad5b-d9cb-469f-a165-70867728950e'
+
+    def text(self, **more):
+        return text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=7, steps=25, cfg=3.0, prefix=PREFIX.format('Wide'), **more)
+
+    def edit(self, pictures, **sampling):
+        return edit_graph('make it red', uploads=[c * 32 + '.png' for c in 'bc'[:pictures]], encoded=[(1376, 768)] * pictures, side=1024,
+                          seed=7, prefix=PREFIX.format('Ref'), **sampling)
+
+    def nodes(self, graph):
+        return {n['id']: n for n in canvas(graph, self.ABOUT, self.IDENT)['nodes']}
+
+    def test_every_node_and_link_of_the_graph_is_on_the_canvas(self):
+        for name, graph in {'text': self.text(shaping=SHAPING, reuse=.1), 'edit': self.edit(1, steps=25, cfg=3.0), 'pair': self.edit(2, steps=25, cfg=1.0)}.items():
+            with self.subTest(name):
+                made = canvas(graph, self.ABOUT, self.IDENT)
+                nodes = {n['id']: n for n in made['nodes']}
+                self.assertEqual((made['id'], made['version'], {k: n['type'] for k, n in nodes.items()}),
+                                 (self.IDENT, .4, {int(k): n['class_type'] for k, n in graph.items()}))
+                wanted = {(int(v[0]), v[1], int(k), slot) for k, n in graph.items() for slot, v in n['inputs'].items() if isinstance(v, list)}
+                found = set()
+                for ident, source, output, target, slot, kind in made['links']:
+                    entry, end = nodes[target]['inputs'][slot], nodes[source]['outputs'][output]
+                    self.assertEqual((entry['link'], end['type'], ident in end['links']), (ident, kind, True))
+                    found.add((source, output, target, entry['name']))
+                self.assertEqual((found, len(made['links'])), (wanted, len(wanted)))
+                self.assertEqual((made['last_node_id'], made['last_link_id']), (max(nodes), len(wanted)))
+
+    def test_nodes_go_from_left_to_right_and_never_overlap(self):
+        for graph in (self.text(shaping=SHAPING, reuse=.1), self.edit(2, steps=25, cfg=3.0)):
+            made = canvas(graph, self.ABOUT, self.IDENT)
+            nodes = {n['id']: n for n in made['nodes']}
+            for _, source, _, target, *_ in made['links']:
+                self.assertLess(nodes[source]['pos'][0] + nodes[source]['size'][0], nodes[target]['pos'][0])
+            boxes = [(n['pos'][0], n['pos'][1] - 30, n['pos'][0] + n['size'][0], n['pos'][1] + n['size'][1]) for n in made['nodes']]
+            for i, a in enumerate(boxes):
+                for b in boxes[:i]:
+                    self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (a, b))
+
+    def test_values_are_in_the_order_that_the_page_reads(self):
+        nodes = self.nodes(self.text())
+        self.assertEqual(nodes[6]['widgets_values'], [7, 'fixed', 25, 3.0, 'euler', 'simple', 1.0])
+        self.assertEqual(nodes[5]['widgets_values'], [1920, 1088, 1])
+        self.assertEqual(nodes[4]['widgets_values'][0], 'a fox')
+
+    def test_an_edit_shows_the_pictures_in_use_and_one_free_slot(self):
+        for pictures in (1, 2):
+            encoder = next(n for n in self.nodes(self.edit(pictures, steps=25, cfg=3.0)).values() if any(i['name'].startswith('images.') for i in n['inputs']))
+            slots = [i for i in encoder['inputs'] if i['name'].startswith('images.')]
+            self.assertEqual([(i['name'], i['link'] is not None) for i in slots], [(f'images.image_{n}', n <= pictures) for n in range(1, pictures + 2)])
+
+    def test_the_fields_of_a_choice_follow_it(self):
+        graph = {'1': {'class_type': 'TextGenerateV2', 'inputs': {'clip': ['2', 0], 'prompt': 'text', 'max_length': 300, 'sampling_mode': 'on',
+                                                                  'sampling_mode.temperature': .7, 'sampling_mode.top_k': 20, 'sampling_mode.top_p': .8,
+                                                                  'sampling_mode.min_p': .0, 'sampling_mode.repetition_penalty': 1.05,
+                                                                  'sampling_mode.presence_penalty': .0, 'sampling_mode.seed': 5, 'mtp': 'off'}},
+                 '2': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': 'a', 'type': 'qwen_image', 'device': 'default'}}}
+        self.assertEqual(self.nodes(graph)[1]['widgets_values'], ['text', 300, 'on', .7, 20, .8, .0, 1.05, .0, 5, False, True, 'off'])
+
+    def test_an_unknown_node_is_an_error_and_not_a_wrong_canvas(self):
+        with self.assertRaises(KeyError):
+            canvas({'1': {'class_type': 'Nothing', 'inputs': {}}}, self.ABOUT, self.IDENT)
 
 
 class WithTurbo(unittest.TestCase):

@@ -3,7 +3,7 @@
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
 code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
 import hashlib
@@ -22,11 +22,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageOps, PngImagePl
 port, folder = int(sys.argv[1]), Path(sys.argv[2])
 (folder / 'input').mkdir(parents=True, exist_ok=True)
 (folder / 'output').mkdir(parents=True, exist_ok=True)
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'writer': '', 'pointer': '', 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'asked': [], 'texts': '{"texts": []}',
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
 counts = {'free': 0, 'prompt': 0}
 cancelled = set()
+NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
 
 
 async def tell(client, kind, data):
@@ -157,6 +158,8 @@ async def work():
                     if item['class_type'] == 'LoadImage':  # ComfyUI stores the digest of every input picture.
                         item['is_changed'] = [hashlib.sha256((folder / 'input' / item['inputs']['image']).read_bytes()).hexdigest()]
                 meta.add_text('prompt', json.dumps(graph))
+                for key, value in extra.get('extra_pnginfo', {}).items():
+                    meta.add_text(key, json.dumps(value))
                 target = folder / 'output' / name
                 draw(graph).save(target, pnginfo=meta)
                 if state['mode'] == 'cut':
@@ -185,6 +188,13 @@ async def prompt(request):
 
 async def queue(request):
     return web.json_response({'queue_running': list(running.values()), 'queue_pending': pending})
+
+
+async def object_info(request):
+    kind = request.match_info['kind']
+    if state['no_info']:
+        return web.Response(status=500)
+    return web.json_response({kind: NODES[kind]} if kind in NODES else {})
 
 
 async def record(request):
@@ -233,7 +243,7 @@ async def start(app):
 
 app = web.Application(client_max_size=64 * 1024 ** 2)
 app.on_startup.append(start)
-app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record),
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
                 web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
 if __name__ == '__main__':

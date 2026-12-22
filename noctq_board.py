@@ -1134,6 +1134,16 @@ async def preview(req):
     return web.Response(body=picture, content_type='image/jpeg')
 
 
+async def running_graph(req):
+    """The ComfyUI graph of a job that has no PNG yet. ComfyUI keeps it until the picture is done."""
+    jid = req.match_info['jid']
+    try:
+        graph = await asyncio.to_thread(noctq_comfy.drawing, jid) if ID.fullmatch(jid) else None
+    except (OSError, ValueError, noctq_comfy.ComfyError):
+        return error(503, '連不上 ComfyUI，讀不到執行中的工作流。請稍後再開。')
+    return web.json_response(graph) if graph else error(404, 'ComfyUI 的佇列裡沒有這張圖，可能還沒送出，或剛剛畫完。請稍後再開。')
+
+
 async def gpu_status(req):
     if req.remote != '127.0.0.1' or req.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
         return error(403, '只允許本機工作台。')
@@ -1619,7 +1629,8 @@ def create_app():
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/image/{id}', show_file),
-        web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask)])
+        web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask),
+        web.get('/api/jobs/{jid}/graph', running_graph)])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     return app
 
