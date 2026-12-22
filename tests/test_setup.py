@@ -2,6 +2,7 @@
 import contextlib
 import hashlib
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import socket
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -81,6 +83,23 @@ class Case(unittest.TestCase):
                        'sha256': hashlib.sha256(content).hexdigest(), 'revision': 'main', 'license': 'other'}}
 
 
+class OpenJobs(unittest.TestCase):
+    """The small addition to ComfyUI, with rows as its queue has them: number, id, graph, extra data and outputs."""
+    def test_a_job_that_waits_or_runs_has_its_workflow_too(self):
+        path = ROOT / 'comfy_nodes/noctq_open_jobs/__init__.py'
+        spec = importlib.util.spec_from_file_location('noctq_open_jobs', path)
+        module, server = importlib.util.module_from_spec(spec), types.ModuleType('server')
+        done = {'id': 'done', 'workflow': {'prompt': 'kept'}}
+        server.get_job = lambda job_id, running, queued, history: done if job_id == 'done' else {'id': job_id} if job_id in 'ab' else None
+        with mock.patch.dict(sys.modules, server=server):
+            spec.loader.exec_module(module)
+        rows = {k: [n, k, {'1': k}, {'extra_pnginfo': {'workflow': {'id': k}}}, []] for n, k in enumerate('ab')}
+        look = lambda job_id: server.get_job(job_id, [rows['a']], [rows['b']], {})
+        for k in 'ab':
+            self.assertEqual(look(k), {'id': k, 'workflow': {'prompt': {'1': k}, 'extra_data': rows[k][3]}})
+        self.assertEqual((look('done'), look('gone')), ({'id': 'done', 'workflow': {'prompt': 'kept'}}, None))
+
+
 class Settings(Case):
     def test_import_leaves_the_shared_module_alone(self):
         self.assertNotIn('_noctq_setup_config', sys.modules)
@@ -95,6 +114,11 @@ class Settings(Case):
     def test_comfyui_gets_the_folders_that_the_workbench_reads(self):
         plain = self.config().comfy_command()
         self.assertFalse([a for a in plain if a.endswith('-directory')])
+        # The small addition to ComfyUI loads from here. The test environment names it, because it turns off all others.
+        extra = Path(plain[plain.index('--extra-model-paths-config') + 1])
+        self.assertTrue(extra.is_file())
+        for folder in (p.name for p in extra.parent.iterdir() if (p / '__init__.py').is_file()):
+            self.assertIn(f"'--whitelist-custom-nodes', '{folder}'", (ROOT / 'test_boot.py').read_text('utf-8'))
         command = self.config(comfy_output='pictures', comfy_input='D:/in', comfy_args=['--lowvram']).comfy_command()
         self.assertEqual(command[-5:], ['--output-directory', str(self.dir / 'pictures'), '--input-directory', str(Path('D:/in').absolute()), '--lowvram'])
 

@@ -1,0 +1,4 @@
+# ComfyUI reads this file and loads the folders next to it, without a copy in its own custom_nodes folder.
+noctq:
+  base_path: .
+  custom_nodes: .

@@ -59,7 +59,7 @@ def protect(event, args):
 if __name__ == '__main__':
     sys.addaudithook(protect)
     if sys.argv[1:] == ['comfy']:
-        sys.argv = [str(CONFIG.comfy_dir / 'main.py'), *([] if CONFIG.use_gpu else ['--cpu']), '--disable-all-custom-nodes',
+        sys.argv = [str(CONFIG.comfy_dir / 'main.py'), *([] if CONFIG.use_gpu else ['--cpu']), '--disable-all-custom-nodes', '--whitelist-custom-nodes', 'noctq_open_jobs',
                     *CONFIG.comfy_command(), '--base-directory', str(CONFIG.comfy_dir)]
         runpy.run_path(sys.argv[0], run_name='__main__')
     elif sys.argv[1:] == ['board']:

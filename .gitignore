@@ -9,6 +9,7 @@
 !/.github/
 !/noctq_*.py
 !/board_ui/
+!/comfy_nodes/
 !/tests/
 !/tools/
 !/Setup-NoctQ.ps1

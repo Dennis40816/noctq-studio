@@ -174,7 +174,7 @@ class Config:
                                                 ('comfy_input', '--input-directory', self.comfy_input))
                    if self.raw[key] for part in (flag, str(path))]
         return ['--offline', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', str(self.comfy_port),
-                *folders, *self.comfy_args]
+                '--extra-model-paths-config', str(ROOT / 'comfy_nodes/paths.yaml'), *folders, *self.comfy_args]
 
 
 def settings_path():
