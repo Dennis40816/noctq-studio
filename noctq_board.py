@@ -478,7 +478,7 @@ async def process(jid, opts, reference, prompt):
                     args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
-                res = await asyncio.to_thread(edit, args, rewrite)
+                res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
             else:
                 res = await asyncio.to_thread(run, words, opts['preset'], seed, opts['aspect'], opts.get('negative'), rewrite, opts.get('backdrop'), opts.get('style'), bool(opts.get('turbo')))
         finally:
@@ -716,7 +716,7 @@ async def recover(rows):
                 raise noctq_comfy.ComfyError('工作台曾中斷，ComfyUI 沒有留下這張圖。請重新送出。')
             await finish(jid, res, None, opts, row['reference'])
             if not (INBOX / f'board-{jid}-roi.png').is_file():
-                noctq_comfy.clear_staged(jid)
+                noctq_comfy.clear_staged(opts.get('staged') or jid)
         except noctq_stop.Detached:
             return
         except noctq_stop.Stopped:
@@ -1548,6 +1548,8 @@ async def add(req):
         bump()
         reference = await store_references(b, token, opts, made)
         separate_seed(opts, fixed)
+        if count > 1 and reference and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
+            opts['staged'] = token
         await asyncio.to_thread(insert, token, prompt, reference, opts)
         made = []
         last_batch = None

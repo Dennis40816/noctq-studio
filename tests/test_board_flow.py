@@ -358,6 +358,21 @@ class BoardFlow(unittest.TestCase):
         self.assertIn(start, [j['id'] for j in jobs])
         self.assertEqual(sorted(j['result']['seed'] for j in jobs), [100, 102, 103])
 
+    def test_a_batch_of_edits_sends_its_picture_under_one_name(self):
+        def sent(job):
+            with Image.open(self.main.folder / 'comfy/output' / Path(self.main.job(job)['result']['image_path']).name) as image:
+                graph = json.loads(image.text['prompt'])
+            return {n['inputs']['image'] for n in graph.values() if n['class_type'] == 'LoadImage'}
+        base = self.main.wait(self.main.submit())
+        start = self.main.submit(previous=base['id'], count=2)
+        self.batch_end()
+        two = [j['id'] for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('staged') == start]
+        self.assertEqual(len(two), 2)
+        self.assertEqual(*map(sent, two))  # ComfyUI uses what it encoded for the first picture again.
+        alone = self.main.wait(self.main.submit(previous=base['id']))
+        self.assertNotEqual(sent(alone['id']), sent(start))
+        self.assertEqual(list((self.main.folder / 'comfy/input').iterdir()), [])
+
     def test_a_hiccup_of_comfyui_costs_no_picture(self):
         before = self.main.control(history_errors=3, lose_reply=True)['prompt']
         job = self.main.wait(self.main.submit())

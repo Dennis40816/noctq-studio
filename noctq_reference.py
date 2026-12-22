@@ -85,8 +85,11 @@ def fit(path, wanted):
     return target
 
 
-def edit(a, rewrite=None):
-    """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours."""
+def edit(a, rewrite=None, staged=None):
+    """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
+
+    staged names the uploads. The pictures of one batch share it: ComfyUI then finds what it already encoded.
+    """
     if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
@@ -115,9 +118,10 @@ def edit(a, rewrite=None):
         raise ValueError('去背只支援一張底圖。')
     sampling = sizes.edit_sampling(preset, bool(a.get('turbo')))
     uid, needed = output_uid(), False
+    staged = staged or uid
     try:
         with image_slot(api) as (held, baseline):
-            uploads = [upload(extension.png(picture), uid, n) for n, picture in enumerate(sent, 1)]
+            uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(sent, 1)]
             details = a.get('details') or ''
             if rewrite and prompt.strip():
                 prompt = rewrite(prompt, uploads)
@@ -139,7 +143,7 @@ def edit(a, rewrite=None):
         raise
     finally:
         if not needed:
-            clear_staged(uid)
+            clear_staged(staged)
     path = OUT / image['filename']
     size = rendered = load(path).size
     if wanted and tuple(wanted) != size:
