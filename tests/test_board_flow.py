@@ -304,7 +304,7 @@ class BoardFlow(unittest.TestCase):
         for detail, wanted in (('brief', '60 to 90 characters'), ('rich', '230 to 320 characters')):
             self.main.control(writer=None)
             self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft', 'detail': detail})[0], 200)
-            self.assertIn(wanted, self.main.control()['last_writer']['29']['inputs']['value'])
+            self.assertTrue(any(wanted in text for text in self.main.control()['asked'][-4:]), detail)
         self.assertEqual(self.main.call('/api/jobs', {'prompt': '一碗拉麵', 'preset': 'draft', 'detail': 'huge'})[0], 400)
         self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'preset': 'draft'})[0], 400)
         self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'extend': '1:1', 'upload': png(picture())})[0], 400)

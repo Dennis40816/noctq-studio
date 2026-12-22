@@ -143,6 +143,13 @@ Rules:
 LENGTHS = {'brief': (.5, 'Name only the two or three details that matter most.'),
            'usual': (1, ''),
            'rich': (1.8, 'Go into detail: name at least eight different details, spread over the main subject, the foreground, the background, the light and the colours.')}
+# A further round looks at another part of the picture. Without that, the model names the same things again.
+PARTS = ('the foreground: what is closest to the camera, and what lies on the ground or on the table',
+         'the background: what is far away, at the left and right edge and at the top of the picture',
+         'the main subject from close up: small parts, seams, edges, fingers, strands of hair',
+         'the light: reflections, the shape and direction of the shadows, bright and dark areas, the sky or the window',
+         'small things beside the main subject that belong to this place, each with its colour and material',
+         'surfaces: how the floor, the walls, the ground and the large areas look and what they are made of')
 RANGE = re.compile(r'(\d+) to (\d+) (words in English|characters)')
 
 
@@ -195,7 +202,8 @@ def tidy(answer, request):
     if text and text[-1] not in END:
         # The token limit cut the last sentence. Drop it.
         text = text[:max(text.rfind(c) for c in '。！？.!?') + 1]
-    if not 40 <= len(text) <= 1500 or weight(text) <= min(weight(request), SHORT):
+    # Details that go behind a text have no request here, and one sentence of them is enough.
+    if not (40 if request else 12) <= len(text) <= 1500 or weight(text) <= min(weight(request), SHORT):
         raise Unchanged('補寫的內容不完整')
     return text + ''.join([_lettering(w, text, request) for w in written(request)])
 
@@ -242,11 +250,16 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=(), detail=None):
+def _more(text, note, seed, helper, pictures=(), detail=None, again=False):
     """The text of the user, word for word, with new details behind it. Every further round adds to the last one."""
     system, reminder = _sized(MORE_SYSTEM, detail)
-    added = _fresh(_write(text, system, f'Description:\n{text}\n{note}{reminder}', seed, helper, pictures=pictures, temperature=.6, quoted=False), text)
-    if not added:
+    first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
+    for turn in range(3):
+        part = f'\nThis time write only about {PARTS[(first + turn) % len(PARTS)]}.' if again or turn else ''
+        added = _fresh(_write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False), text)
+        if added:
+            break
+    else:
         raise Unchanged('這次沒有補出新的細節')
     text = text.rstrip()
     joined = text + ('' if text[-1] in END else '。' if WIDE.search(text) else '.') + ('' if WIDE.search(added) else ' ') + added
@@ -255,23 +268,36 @@ def _more(text, note, seed, helper, pictures=(), detail=None):
     return joined
 
 
+def _full(text, detail, further):
+    """The model does not write much more when it is only told to. So the longest answer is a usual one and a further round."""
+    if detail != 'rich':
+        return text
+    try:
+        return further(text)
+    except Unchanged:
+        return text
+
+
 def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
     width, height = (int(v) for v in aspect.split(':'))
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text):
-        return _more(text, f'Frame: {frame}{note}', seed, helper, detail=detail)
+        return _more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more)
     system, reminder = _sized(SYSTEM, detail)
-    return _write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6)
+    return _full(_write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6), detail,
+                 lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True))
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
+    note = MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text, len(pictures) > 1):
-        return _more(text, MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else ''), seed, helper, pictures, detail)
+        return _more(text, note, seed, helper, pictures, detail, again=more)
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    return _write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
+    return _full(_write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
+                 lambda done: _more(done, note, seed, helper, pictures))
 
 
 def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
