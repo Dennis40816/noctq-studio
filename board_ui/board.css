@@ -241,7 +241,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .said{display:grid;gap:8px}
 .said:not(:has(>:not([hidden]))){display:none}
 .said>*{font-size:14px;padding:0 20px 10px}
-#notice,#candidateNote,#visionProgress{display:flex;align-items:center;gap:12px;color:var(--dim)}
+#notice,#candidateNote,#lineNote,#nextRow,#visionProgress{display:flex;align-items:center;gap:12px;color:var(--dim)}
 #notice.failed{color:var(--error)}
 #noticeText{white-space:pre-wrap;min-width:0}
 #notice .icon{margin-left:auto;flex:none}

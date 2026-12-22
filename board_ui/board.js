@@ -20,7 +20,7 @@ el('regionFile').onchange=()=>{
 };
 el('regionFile').oncancel=()=>{if(regionFile)err('未選取新遮罩。已保留原遮罩「'+regionFile.name+'」。');};
 let intent='edit',adoptedStyle='',promptEnabled=false,assisting=false,promptPair=null,originalPrompt=null;
-const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送出'};
+const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送出',waiting:'排隊中'};
 const PAGE_ROWS=24;
 let data={active:null,jobs:[]}, previous=null, sending=false, restoring=false, maxRows=PAGE_ROWS, timer, toastTimer, epoch=0, busyAfter=0;
 const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...countMenu.querySelectorAll('[data-count]')];
@@ -29,11 +29,11 @@ let candidates=null;
 const batchPlace=b=>b.total-b.left;
 function candidateNotice(){
  const b=candidates,planned=quantity.validity.valid&&quantity.valueAsNumber>1;
- quantity.disabled=!!b||sending;
+ quantity.disabled=sending;
  el('countLabel').textContent=(quantity.value||'?')+' 張';
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),each=b?job&&typicalSeconds(job):planned?typicalSeconds(plannedJob()):null;
- el('candidateNote').hidden=!b&&!planned;
+ el('candidateNote').hidden=!b&&!planned;renderLine();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(each?' · 整批約剩 '+formatDuration(each*(b.left+1)):''):
   planned?(each?'整批約 '+formatDuration(each*quantity.valueAsNumber)+'。':'')+'依序生成，每張種子不同。送出後可以關閉分頁。':'';
@@ -305,20 +305,44 @@ for(const i of [0,1])el('thumb'+(i+1)).addEventListener('load',()=>{
 // A picture that is drawn again by itself makes way, so it does not count as busy.
 const occupied=()=>!!data.active&&data.active!==data.redrawing;
 const isBusy=()=>!!candidates||occupied()||!!data.analyzing||reading||assisting||Date.now()<busyAfter;
+// Jobs that wait for their turn. The server starts them in this order.
+const lineNow=()=>data.line??[];
+const joinsLine=()=>!!candidates||occupied()||!!data.analyzing||lineNow().length>0;
+const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();return t.length>size?t.slice(0,size)+'…':t;};
+function renderLine(){
+ const all=lineNow(),n=all.length;el('lineNote').hidden=!n;if(!n)return;
+ const next=all[0],words=shorten(next.text,24),pictures=all.reduce((sum,x)=>sum+x.count,0);
+ const value=(data.line_note?data.line_note+' ':'')+'排隊 '+n+' 件'+(pictures>n?'，共 '+pictures+' 張':'')+(words?'。下一件：'+words:'。');
+ if(el('lineState').textContent!==value)el('lineState').textContent=value;
+ el('lineAll').hidden=n<2;
+}
+const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
+async function leaveLine(ids){
+ const gone=data.jobs.filter(j=>ids.includes(j.id));
+ try{
+  const r=await fetch('/api/unqueue',{method:'POST',signal:AbortSignal.timeout(7000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids})});
+  const answer=await r.json();if(!r.ok)throw Error(answer.error||'沒有取消。');
+  const last=gone[0],sent=last&&sentWords.get(last.id),here=sent&&sent.slots.every((s,i)=>s===slots[i])&&sent.region===regionFile;
+  if(here&&!prompt.value.trim()){giveBack(last.id);toast(ids.length>1?'已取消 '+ids.length+' 件，最後一件的提示詞已放回。':'已取消，提示詞已放回輸入框。');}
+  else if(last)showNotice('已取消 '+ids.length+' 件排隊。','帶回最後一件的設定',()=>void restore(last));
+ }catch(e){toastError('沒有取消排隊。'+reason(e,'請再試一次。'));}
+ finally{listingTag=null;listingBody=null;void poll();}
+}
+el('lineLast').onclick=()=>{const last=lineNow().at(-1);if(last)void leaveLine([last.id]);};
+el('lineAll').onclick=()=>void leaveLine(lineNow().map(x=>x.id));
 function setButton(){
  renderSeed();
  candidateNotice();
- const active=isBusy();
+ const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
  const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
- submit.disabled=active||sending||restoring||needStyle||empty||unfilled||over||offline;
- submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:active?'可以先寫下一張，目前的工作完成後就能送出。':empty?'先描述想要的畫面。':'Ctrl+Enter 送出';
+ submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
+ submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
- submit.textContent=assisting||data.vision?.stage==='prompt'?'正在整理提示詞':reading||data.analyzing?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':active?'畫完才能送出':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!look?'開始延伸':look&&!said?'開始改畫風':'開始改圖'):'開始生圖';
- if(candidates)submit.textContent=sending?'正在送出…':'畫完才能送出';
- else if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
- for(const b of document.querySelectorAll('.direct')){b.disabled=active||sending||restoring||offline;b.title=b.disabled?'目前的工作完成後才能用。':'';}
- writeLength.disabled=assisting;el('writePreview').disabled=active||sending||restoring||offline||needStyle||unfilled||over;
- renderPromptHelp(active||sending||restoring);
+ submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!look?'開始延伸':look&&!said?'開始改畫風':'開始改圖'):'開始生圖';
+ if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
+ for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':'';}
+ writeLength.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
+ renderPromptHelp(isBusy()||sending||restoring);
 }
 function controls(keepSize=false){
  const hasReference=!!slots[0],edit=hasReference&&intent==='edit',pair=edit&&!!slots[1];
@@ -336,7 +360,7 @@ function controls(keepSize=false){
  el('regionPanel').querySelector('summary').textContent=regionFile?'局部 · 已選':'局部';
  window.noctqSizeChanged?.();
  el('negativeBox').hidden=!negativePrompt||edit;renderNegative();renderBackdrop();renderArt();prompt.required=!wordless();
- renderIntent();count();studio?.maskState();setButton();visionControls();
+ renderIntent();count();studio?.maskState();studio?.renderNext();setButton();visionControls();
 }
 function setIntent(value){
  touchComposer();intent=value;err();controls(true);count();save();
@@ -354,7 +378,9 @@ function renderIntent(){
  el('promptLabel').textContent=style?'新畫面':refs?'改圖指令':'提示詞';
  const kind=backdropNow();
  prompt.placeholder=kind==='tile'?'描述會重複的花樣，例如 日式海浪紋。':kind==='none'?(usesText()?'描述要畫的主體，背景會是透明的。':'留白就保留主體。也可以寫要留下什麼，例如 左邊的杯子。'):!usesText()&&artNow()?'留白就只改畫風。也可以同時寫要改什麼，例如 外面改成下雪。':extendTo()?'留白就只補外面，原圖不重畫。也可以同時寫要改什麼。':style?'描述新主體、動作或場景。':refs?'寫要改哪裡、改成什麼；再說哪些部分保留。':'描述你想要的畫面。';
+ if(hasKeys.matches&&lastWords())prompt.placeholder+='　按 ↑ 放回上一句';
 }
+const hasKeys=matchMedia('(hover:hover) and (pointer:fine)');
 // BEGIN PURE
 function composePrompt(text,mode,style){
  if(mode!=='style')return text;
@@ -447,6 +473,7 @@ function count(){
  hint.hidden=!generic;hint.textContent=generic?'想讓圖明顯改變？加一句「只把【目標】改成【結果】」；要換場景則選「只借風格」。':'';
 }
 prompt.onkeydown=e=>{
+ if(e.key==='ArrowUp'&&!prompt.value&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&lastWords()){e.preventDefault();sayAgain(lastWords());return;}
  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.repeat&&!e.isComposing&&!submit.disabled){
   e.preventDefault();el('form').requestSubmit(submit);
  }
@@ -707,7 +734,7 @@ const redoLabel=(j,usual)=>j.options?.refine?'再精修一次':usual;
 const redo=j=>j.options?.refine?sendNow({reference_from:j.id,refine:true,prompt:j.prompt}):void restore(j);
 // Jobs that need no words: they start from the picture on the canvas and leave the draft alone.
 async function sendNow(body){
- if(isBusy()||sending||restoring||pollingError){toast('目前的工作完成後才能用。');return;}
+ if(sending||restoring||pollingError)return;
  const from={slots:[...slots],region:null};
  sending=true;setButton();err();hideNotice();
  try{
@@ -715,7 +742,8 @@ async function sendNow(body){
   const sent={prompt:'',preset:preset.value,...seed,...body,...(body.file?{file:undefined,upload:await bytes(body.file)}:{})};
   const j=await postCandidate(withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),!!PAGE.turboLora&&!allSteps));
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
-  studio?.show(j);draw();
+  if(j.status==='waiting')linedUp();else studio?.show(j);
+  draw();
  }catch(e){err(reason(e,'無法確認是否已送出，請先看歷史再決定是否重送。'));}
  finally{sending=false;setButton();void poll();}
 }
@@ -804,14 +832,16 @@ function showChecks(box,job){
 const missedPoints=j=>followPoints(j?.result?.followed).filter(p=>p.verdict==='no').map(p=>p.want);
 // The two pictures of one request know each other.
 const otherOf=j=>data.jobs.find(x=>x.id===(j?.result?.redrawn||j?.options?.redraw_of)&&x.result&&!x.missing&&!x.archived_at);
-async function drawAgain(j){
- if(isBusy()||sending||restoring||pollingError){toast('目前的工作完成後才能用。');return;}
+// Once more: what was missed, or the same settings with another seed.
+async function drawAgain(j,route='/api/redraw'){
+ if(sending||restoring||pollingError)return;
  sending=true;setButton();
  try{
-  const r=await fetch('/api/redraw',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id})});
-  const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始補畫。');
-  accepted(made);studio?.show(made);draw();
- }catch(e){toast(reason(e,'無法確認是否已開始補畫，請先看歷史。'));}
+  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id})});
+  const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始。');
+  accepted(made);if(made.status==='waiting')linedUp();else studio?.show(made);
+  draw();
+ }catch(e){toast(reason(e,'無法確認是否已開始，請先看歷史。'));}
  finally{sending=false;setButton();void poll();}
 }
 // The server names the sampling stage after the algorithm. The page says what it means.
@@ -829,7 +859,7 @@ function updateRow(t,j,versions=1){
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
  const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
- image.hidden=!picture;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':'處理中';
+ image.hidden=!picture;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');family.hidden=versions<2;family.textContent=versions+' 個版本';family.onclick=()=>window.noctqBatchView.openVersions(j.id,family);
@@ -840,12 +870,14 @@ function updateRow(t,j,versions=1){
  else{
   if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star');showStar(star,j);a.append(star,btn('續改',()=>asPrevious(j)),downloadPng(j.result));}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
+  else if(j.status==='waiting')a.append(btn('取消排隊',()=>void leaveLine([j.id])));
   if(eligible(j))a.append(versions>1?familyIcon(j,versions):archiveIcon(j));
  }
  for(const x of a.children)x.setAttribute('aria-label',(x.getAttribute('aria-label')||x.textContent)+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
 }
 // One place for everything known about one picture.
-for(const id of ['canvasWritten','sentNote','saidWords'])el(id).onclick=()=>{studio.info(true);el('infoClose').focus({preventScroll:true});};
+el('saidWords').onclick=()=>sayAgain(data.jobs.find(j=>j.id===studio?.current()));
+for(const id of ['canvasWritten','sentNote'])el(id).onclick=()=>{studio.info(true);el('infoClose').focus({preventScroll:true});};
 const infoRow={node:el('infoMore'),q:()=>el('infoMore')};
 let infoKey=null;
 const lookState=id=>{const l=data.looking;return !l?'':l.now===id?'now':l.waiting?.includes(id)?'waiting':l.failed?.id===id?'failed':'';};
@@ -903,6 +935,7 @@ function fillInfo(j){
  el('infoFacts').replaceChildren(...facts.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
  const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
+ if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
  if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
  el('infoTimings').textContent=timingText(r);
@@ -1117,7 +1150,7 @@ function draw(){
  setButton();
  const s=el('search').value,f=el('filter').value;
  const source=showTrash?(data.trash??[]):data.jobs;
- let jobs=source.filter(j=>matches([j.prompt,asked(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['queued','running'].includes(j.status))));
+ let jobs=source.filter(j=>matches([j.prompt,asked(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['waiting','queued','running'].includes(j.status))));
  // Versions of one picture take one place. A search, a filter or picking several shows every picture.
  const sizes=new Map();
  if(!showTrash&&!managing&&!s&&f==='all'){const all=families(jobs,everyJob());jobs=all.map(f=>f.shown);for(const f of all)sizes.set(f.shown.id,f.size);}
@@ -1157,7 +1190,7 @@ function familyRoot(byId,id){
 function families(jobs,known=jobs){
  const byId=new Map(known.map(j=>[j.id,j])),found=new Map();
  for(const j of jobs){const root=familyRoot(byId,j.id);found.has(root)?found.get(root).push(j):found.set(root,[j]);}
- return [...found.values()].map(all=>({shown:all.find(j=>j.result||j.status==='running'||j.status==='queued')??all[0],size:all.length}));
+ return [...found.values()].map(all=>({shown:all.find(j=>j.result||['waiting','queued','running'].includes(j.status))??all[0],size:all.length}));
 }
 // Every version of one picture, oldest first.
 function familyIds(jobs,id,known=jobs){
@@ -1296,15 +1329,24 @@ function samplingEstimate(job,now){
 }
 let stopPending=false,settledAt=0;
 // What the box held when it was sent. Stopping that job puts it back, unless something new is in the box.
-let lastSent=null,givenBack='';
+const sentWords=new Map();
+let givenBack='';
 function giveBack(id,batch){
- const job=data.jobs.find(j=>j.id===id),o=job?.options??{},sent=lastSent&&(lastSent.id===id||lastSent.id===batch)?lastSent:null;
+ const job=data.jobs.find(j=>j.id===id),o=job?.options??{},sent=sentWords.get(id)??sentWords.get(batch)??null;
  if(!job||prompt.value.trim()||!sent&&(o.refine||o.redraw_of||o.extend_only||o.cutout_only||o.style_only))return;
  const text=sent?sent.text:asked(job);touchComposer();
  if(sent){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
 }
+// The words of an earlier job, as they were typed. The settings stay as they are now.
+function sayAgain(j){
+ if(!j)return;
+ const sent=sentWords.get(j.id),text=sent?.text||asked(j),o=j.options??{};
+ if(!text||prompt.value===text)return;
+ replacePrompt(text,'已放回輸入框。',sent?sent.written:o.expanded||o.expand?null:{text});prompt.focus();prompt.setSelectionRange(text.length,text.length);
+}
+const lastWords=()=>data.jobs.find(j=>asked(j)&&!j.options?.redraw_of&&!j.options?.refine);
 function renderStop(){
  const button=el('emergencyStop'),status=data.stop;
  button.hidden=!status;
@@ -1482,7 +1524,7 @@ async function poll(){
   const next=JSON.parse(body);applied=seq;
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
   const finished=data.active&&!next.active?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
-  const running=new Set(data.jobs.filter(j=>['queued','running'].includes(j.status)).map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
+  const running=new Set(data.jobs.filter(j=>['waiting','queued','running'].includes(j.status)).map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
   if(data.active&&!next.active)settledAt=Date.now();
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
@@ -1491,6 +1533,10 @@ async function poll(){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
    if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
+   const goesOn=!candidates&&(next.active||lineNow().length);
+   if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
+   // A picture from the line that is not on the canvas says so, unless a failure still waits to be read.
+   if(ended.status==='done'&&!before&&!candidates&&!ended.options?.redraw_of&&studio?.current()!==ended.id&&(el('notice').hidden||!el('notice').classList.contains('failed')))showNotice('畫好了：'+(shorten(asked(ended),30)||kindName(ended)),'看這張',()=>studio?.show(data.jobs.find(x=>x.id===ended.id)??ended));
   }
   if(repeated&&repeated!==next.redrawing){
    const j=data.jobs.find(x=>x.id===repeated&&x.result);
@@ -1513,9 +1559,9 @@ async function poll(){
   if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url);controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
- finally{if(seq===requestNumber)showRuntime();const busy=data.active||data.analyzing||reading||sending||Date.now()<busyAfter;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(poll,busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400);}
+ finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(poll,busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400);}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!data.analyzing)clearTimeout(timer);else void poll();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
 el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{maxRows=PAGE_ROWS;draw();};
 el('more').onclick=()=>{if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else void loadOlder();};
 function seenBatch(b){try{localStorage.setItem('noctq.seenBatch',b.ended);}catch{}}
@@ -1537,7 +1583,10 @@ async function postCandidate(body){
   return accepted(j);
 }
 function accepted(j){
- busyAfter=Date.now()+1200;data.active=j.id;data.redrawing=null;data.jobs=[j,...data.jobs.filter(x=>x.id!==j.id)];data.recent++;listingTag=null;listingBody=null;
+ busyAfter=Date.now()+(j.status==='waiting'?0:1200);
+ if(j.status==='waiting')data.line=[...lineNow(),{id:j.id,text:asked(j),count:j.options?.line?.count??1}];
+ else{data.active=j.id;data.redrawing=null;}
+ data.jobs=[j,...data.jobs.filter(x=>x.id!==j.id)];data.recent++;listingTag=null;listingBody=null;
  return j;
 }
 el('stopCandidates').onclick=async()=>{
@@ -1570,18 +1619,20 @@ el('form').onsubmit=async e=>{
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
-  lastSent={id:j.id,text:raw,written,art,size:size.value,backdrop,quantity:String(total)};
-  if(total>1){candidates=data.batch={id:j.id,total,done:0,left:total-1,current:j.id};quantity.value='1';}
+  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region});
+  const waits=j.status==='waiting';
+  if(total>1&&!waits)candidates=data.batch={id:j.id,total,done:0,left:total-1,current:j.id};
+  if(total>1)quantity.value='1';
   const newerDraft=revision!==composerRevision||restoreAtSubmit!==restoreRequest;
   if(!newerDraft){
    const hold=!!(mode==='edit'&&slots[0]&&j.reference_url&&studio?.onDraft());
    // Pictures, mask and style stay, so a second instruction works on the same material.
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    if(used.slots[0])art=NO_ART; // the picture has its style now, but a series of new pictures keeps it
-   prompt.value='';controls(true);save();studio?.show(j,true,hold);
+   prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold);
   }
   el('search').value='';el('filter').value='all';draw();
-  if(newerDraft)toast('上一筆已送出，目前草稿已保留。');
+  if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits)linedUp();
  }catch(e){err(reason(e,'無法確認是否已送出，請先看歷史再決定是否重送。草稿仍在。'));}
  finally{sending=false;setButton();poll();}
 };
@@ -2226,7 +2277,7 @@ function createStudio(){
   el('viewBase').setAttribute('aria-pressed',String(!resultView&&!!base));
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
-  el('canvasActions').hidden=!resultView;showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
+  el('canvasActions').hidden=!resultView;renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
   const versions=resultView&&!job.archived_at?familyIds(data.jobs,job.id,everyJob()).length:0;el('canvasVersions').hidden=versions<2;el('canvasVersions').textContent=versions+' 個版本';
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
   el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
@@ -2274,6 +2325,14 @@ function createStudio(){
  // The words of a new picture describe it. An instruction for an edit does not.
  el('refineNow').onclick=()=>act({refine:true,prompt:resultView&&!job.reference_url?job.prompt:''});
  el('cutoutNow').onclick=()=>act({backdrop:'none'});
+ // The box still changes the old base picture, so the way on from this one is right above it.
+ function renderNext(){
+  const on=resultView&&!job.archived_at;
+  el('canvasEdit').hidden=!on||previous?.id===job.id&&!!slots[0];el('newPicture').hidden=!on||!slots[0]&&intent!=='style';
+  el('canvasAgain').hidden=!on;el('nextRow').hidden=el('canvasEdit').hidden&&el('newPicture').hidden;
+ }
+ el('newPicture').onclick=()=>{clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus();toast('已移除底圖，下一句會畫新圖。');};
+ el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
  function show(j,output=true,hold=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
@@ -2309,7 +2368,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,source,sync,refreshReport,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,advance:(old,j)=>{if(old===job?.id)show(j)}};
+ return {show,source,sync,refreshReport,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)show(j)}};
 }
 studio=createStudio();
 const saved=load();art=savedArt(saved.art);

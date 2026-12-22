@@ -69,7 +69,7 @@
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
   <div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden>前後畫面差異很小，請用「對照」確認改動。</span></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="看完整文字"></button><div id="saidRow"><ul id="saidPoints" class="points" role="status"></ul><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><ul id="saidPoints" class="points" role="status"></ul><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
  <div id="canvasToolbar" hidden>
   <span id="canvasSize"></span>
   <button type="button" id="backToDraft" class="ghost named" hidden>返回草稿</button>
@@ -91,7 +91,7 @@
      <div class="deed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
     </div>
    </details>
-   <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a><button type="button" id="canvasEdit" class="button">以此續改</button></span>
+   <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a><button type="button" id="canvasAgain" class="ghost named direct">再來一張</button></span>
   </div>
  </div>
 </section>
@@ -103,12 +103,14 @@
   <div id="notice" role="alert" hidden><span id="noticeText"></span><button type="button" class="button" id="noticeAction" hidden></button><button type="button" class="icon" id="noticeClose" aria-label="關閉這則訊息">×</button></div>
   <p id="error" role="alert" class="error" hidden></p>
   <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
+  <div id="lineNote" hidden><span id="lineState" role="status"></span><button class="text-action" type="button" id="lineLast">取消最後一件</button><button class="text-action" type="button" id="lineAll" hidden>全部取消</button></div>
   <p id="memoryNote" class="quiet" role="status" hidden></p>
   <div id="visionProgress" hidden><strong id="visionStatus" role="status"></strong><span id="visionElapsed"></span><span id="visionETA"></span><p id="visionNote" class="quiet"></p></div>
   <section class="prompt-pair" id="promptPair" aria-label="中英提示詞對照" hidden>
    <div class="row between"><strong>中英對照</strong><button id="promptPairClose" type="button" class="text-action">關閉</button></div>
    <div class="prompt-pair-grid"><div><h3>中文（僅供核對）</h3><p tabindex="0" role="region" aria-label="中文提示詞" id="promptZh"></p></div><div><h3>English</h3><p tabindex="0" role="region" aria-label="英文提示詞" id="promptEn"></p><button type="button" class="button" id="usePromptEn">用英文版</button></div></div>
   </section>
+  <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button" title="把畫布上的成品設為底圖">接著改這張</button><button type="button" id="newPicture" class="text-action" title="移除底圖，下一句畫新圖">畫新圖</button></div>
  </div>
 
  <form id="form" class="box">
