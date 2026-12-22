@@ -13,6 +13,7 @@
 !/tools/
 !/Setup-NoctQ.ps1
 !/Start-Test.ps1
+!/Restart-NoctQ.ps1
 !/Start-NoctQ.ps1
 !/Service-Tools.ps1
 !/test_boot.py

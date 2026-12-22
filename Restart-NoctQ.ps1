@@ -1,0 +1,62 @@
+# Restart the workbench and its ComfyUI. noctq.local.json decides whether this folder is a sandbox or a normal install.
+# Only processes of this folder are stopped. -Force restarts even while a job is running.
+param([switch]$Force)
+$ErrorActionPreference='Stop'
+$settings=Join-Path $PSScriptRoot 'noctq.local.json'
+if(-not (Test-Path -LiteralPath $settings)){throw 'First run: use Setup-NoctQ.ps1 -Write to create noctq.local.json.'}
+$private=Join-Path $PSScriptRoot 'python_embeded\python.exe'
+$python=@((Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json).python,$private) |
+  Where-Object {$_ -and (Test-Path -LiteralPath $_)} | Select-Object -First 1
+if(-not $python){$python=(Get-Command python -ErrorAction Stop).Source}
+$raw=& $python -s -B (Join-Path $PSScriptRoot 'noctq_config.py')
+if($LASTEXITCODE -ne 0){throw 'noctq.local.json is invalid. The reason is printed above.'}
+$config=$raw | ConvertFrom-Json
+$board="http://127.0.0.1:$($config.board_port)"
+$ports=[ordered]@{comfy=$config.comfy_port;board=$config.board_port}
+
+function Test-Ours($Process){
+  $line=[string]$Process.CommandLine
+  if($config.sandbox){return $Process.ExecutablePath -eq $private -and $line -match 'test_boot\.py (comfy|board)'}
+  foreach($script in (Join-Path $PSScriptRoot 'noctq_board.py'),$config.comfy_main){
+    if($line.IndexOf($script,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
+  }
+  return $false
+}
+function Get-Listener([int]$Port){
+  Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+
+# Check everything before the first stop, so that a refusal leaves both services as they were.
+$ours=@(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object {Test-Ours $_})
+foreach($name in $ports.Keys){
+  $listener=Get-Listener $ports[$name]
+  if($listener -and $listener.OwningProcess -notin $ours.ProcessId){
+    throw "Port $($ports[$name]) belongs to another program (PID $($listener.OwningProcess)). Nothing was stopped."
+  }
+}
+if($ours -and -not $Force){
+  $health=try{Invoke-RestMethod "$board/health" -TimeoutSec 5}catch{$null}
+  $queue=try{Invoke-RestMethod "http://127.0.0.1:$($config.comfy_port)/queue" -TimeoutSec 5}catch{$null}
+  if($health.busy -or $queue.queue_running -or $queue.queue_pending){
+    throw 'A job is running. Nothing was stopped. Wait for it, or use -Force.'
+  }
+}
+# Supervisors first, so that none of them starts ComfyUI again.
+$ours | Sort-Object {$_.CommandLine -notlike '*noctq_supervise.py*'} | ForEach-Object {
+  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue
+  Write-Output "Stopped PID $($_.ProcessId)"
+}
+
+if($config.sandbox){& (Join-Path $PSScriptRoot 'Start-Test.ps1')}
+else{& (Join-Path $PSScriptRoot 'Start-NoctQ.ps1') -NoBrowser}
+
+foreach($name in $ports.Keys){
+  $until=(Get-Date).AddMinutes(3)
+  while(-not (Get-Listener $ports[$name])){
+    if((Get-Date) -ge $until){throw "$name did not open port $($ports[$name]) within 3 minutes. Read logs\$name.err.log"}
+    Start-Sleep -Milliseconds 500
+  }
+  Write-Output "Ready: $name on $($ports[$name])"
+}
+Write-Output "Open $board/ and press Ctrl+F5"
