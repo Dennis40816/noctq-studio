@@ -775,6 +775,14 @@ function archiveIcon(job,permanent=false,next){
  const control=btn('',action,'button inline-icon archive-row');
  return setIcon(control,permanent?'永久刪除此筆記錄':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
+// A row that stands for all versions of a picture asks which are meant: all of them, or only the one that it shows.
+function familyIcon(job,versions){
+ const control=btn('',()=>{
+  const ids=familyIds(data.jobs,job.id,everyJob()).filter(id=>eligible(data.jobs.find(j=>j.id===id)));
+  confirmArchive(ids,true,job.id);
+ },'button inline-icon archive-row');
+ return setIcon(control,'移到垃圾桶（'+versions+' 個版本）','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+}
 // A see-through picture stands on a checkerboard of exactly its own shape.
 function showClear(image,result){
  const on=!!result?.alpha;image.classList.toggle('clear',on);
@@ -831,7 +839,7 @@ function updateRow(t,j,versions=1){
  else{
   if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star');showStar(star,j);a.append(star,btn('續改',()=>asPrevious(j)),downloadPng(j.result));}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
-  if(eligible(j))a.append(archiveIcon(j));
+  if(eligible(j))a.append(versions>1?familyIcon(j,versions):archiveIcon(j));
  }
  for(const x of a.children)x.setAttribute('aria-label',(x.getAttribute('aria-label')||x.textContent)+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
 }
@@ -1151,6 +1159,8 @@ function familyIds(jobs,id,known=jobs){
  const byId=new Map(known.map(j=>[j.id,j])),root=familyRoot(byId,id);
  return jobs.filter(j=>familyRoot(byId,j.id)===root).map(j=>j.id).reverse();
 }
+// The first picture is the oldest. When it is loaded, so is every later version.
+const olderVersions=root=>!!data.has_more&&!everyJob().some(j=>j.id===root);
 const everyJob=()=>[...data.jobs,...(data.trash??[])];
 // The rows that sort after the newest page, newest first. A row that a newer one pushed off that page is kept.
 function pastPage(rows,page,key){
@@ -1599,13 +1609,16 @@ el('gallery').onclick=()=>switchHistory(false);
 el('trash').onclick=()=>switchHistory(true);
 el('manage').onclick=()=>{managing=!managing;selected.clear();draw();if(managing&&!el('selectVisible').disabled)el('selectVisible').focus();};
 el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);const had=list.every(j=>selected.has(j.id));for(const j of list){if(had)selected.delete(j.id);else selected.add(j.id);}draw();};
-function confirmArchive(ids,archive){
+function confirmArchive(ids,archive,one=null){
  if(!ids.length||archiving)return;
  const dlg=el('archiveDialog');if(dlg.open)return;
- pendingArchive={ids:[...ids],archive,returnTo:document.activeElement};
- el('archiveTitle').textContent=archive?'移到垃圾桶：'+ids.length+' 筆':'還原 '+ids.length+' 筆';
- el('archiveText').textContent=archive?'只移動工作台記錄，保留原始 PNG。移動後可復原。':'還原後會重新顯示在歷史。';
- el('archiveConfirm').textContent=archive?'移到垃圾桶':'還原';
+ pendingArchive={ids:[...ids],archive,one,returnTo:document.activeElement};
+ const kept=archive?ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length:0,group=!!one&&ids.length>1;
+ const older=group&&olderVersions(familyRoot(new Map(everyJob().map(j=>[j.id,j])),one));
+ el('archiveOne').hidden=!group;
+ el('archiveTitle').textContent=group?'這張圖有 '+ids.length+' 個版本':archive?'移到垃圾桶：'+ids.length+' 筆':'還原 '+ids.length+' 筆';
+ el('archiveText').textContent=archive?(kept?'其中 '+kept+' 張是收藏。':'')+(older?'更早的版本還沒載入，不會一起移走。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。':'還原後會重新顯示在歷史。';
+ el('archiveConfirm').textContent=group?'整組 '+ids.length+' 個移到垃圾桶':archive?'移到垃圾桶':'還原';
  dlg.returnValue='cancel';dlg.showModal();
 }
 el('bulkAction').onclick=()=>confirmArchive([...selected],!showTrash);
@@ -1615,7 +1628,8 @@ async function changeArchive(ids,archive){
 }
 el('archiveDialog').addEventListener('close',()=>{
  const change=pendingArchive;pendingArchive=null;
- if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,change.archive,null,change.returnTo);
+ const answer=el('archiveDialog').returnValue,ids=answer==='apply'?change?.ids:answer==='one'&&change?.one?[change.one]:null;
+ if(ids)void archiveNow(ids,change.archive,null,change.returnTo);
 });
 // Where the keyboard goes when the control that had it is gone.
 const restingPlace=()=>document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'historyToggle':showTrash?'trash':'gallery');
@@ -3007,11 +3021,13 @@ controls(true);count();poll();
   const gone=new Set((data.trash??[]).map(j=>j.id)),left=order.filter(id=>!gone.has(id));
   return [...left.filter(starred),...left.filter(id=>!starred(id))];
  }
+ // A few pictures need no wide sheet. The width stays while it is open, so that nothing moves away from the pointer.
+ function openSheet(){const n=currentIds().length;dialog.style.maxWidth=n<=4?Math.max(620,n*360+60)+'px':'';lastKey='';dialog.showModal();render()}
  const nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(ids.indexOf(id)+1);
  function openVersions(id,trigger){
   if(!idOk(id)||dialog.open)return;
   // The first picture names the family, so the sheet stays when the one it was opened from goes to the trash.
-  mode='versions';versionRoot=familyRoot(new Map(everyJob().map(j=>[j.id,j])),id);selected.clear();opener=trigger;lastKey='';dialog.showModal();render();
+  mode='versions';versionRoot=familyRoot(new Map(everyJob().map(j=>[j.id,j])),id);selected.clear();opener=trigger;openSheet();
   grid.querySelector('[aria-current]')?.scrollIntoView({block:'center'});
  }
  // Nothing else can run during a batch, so its jobs are the ones created right after the first.
@@ -3076,11 +3092,13 @@ controls(true);count();poll();
    const [a,b]=[...selected].map(find),name=j=>nameOf(j.id,ids)+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
    const both=button('左右對照這兩張',()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');both.className='primary';tools.append(both);
   }
-  if(mode!=='batch'||!order.some(starred))return;
-  const picked=order.filter(id=>starred(id)&&available(find(id))),rest=order.filter(id=>!starred(id)&&eligible(find(id)??{})&&!find(id).archived_at);
+  const done=ids.filter(id=>eligible(find(id)??{})&&!find(id).archived_at),picked=done.filter(id=>starred(id)&&available(find(id))),rest=done.filter(id=>!starred(id));
+  // "All" is said only when nothing of the set is still being drawn.
+  const everything=ids.length>1&&done.length===ids.length?button('全部 '+done.length+' 張移到垃圾桶',()=>confirmArchive(done,true),'trash-all'):null;
+  if(!ids.some(starred)){if(everything)tools.append(everything);return}
   const down=button('下載收藏的 '+picked.length+' 張',()=>{for(const id of picked)downloadPng(find(id).result).click()},'stars-down');down.disabled=!picked.length;
   const drop=button('其餘 '+rest.length+' 張移到垃圾桶',()=>confirmArchive(rest,true),'stars-rest');drop.disabled=!rest.length;
-  tools.append(down,drop);
+  tools.append(down,drop);if(everything)tools.append(everything);
  }
  function render(){
   if(!dialog.open)return;
@@ -3089,7 +3107,7 @@ controls(true);count();poll();
   const ids=currentIds(),keep=new Map(),now=studio?.current();
   if(!ids.length){dialog.close();return}
   title.textContent=mode==='batch'?'批次候選':'同一張圖的版本';
-  note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':ids.length+' 個，舊的在前'+(data.has_more?'。更早的記錄還沒載入':'');
+  note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':ids.length+' 個，舊的在前'+(olderVersions(versionRoot)?'。更早的版本還沒載入':'');
   // A few versions get large pictures, many get small ones. All stand in the shape of the first, and none is cut.
   const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
   grid.style.setProperty('--card',(ids.length<=4?300:ids.length<=10?230:186)+'px');grid.style.setProperty('--thumb',String(Math.max(.75,Math.min(1.8,shape))));
@@ -3112,7 +3130,7 @@ controls(true);count();poll();
   if(batch){const done=batch.ids.map(find).filter(available).length;barText.textContent='批次候選：完成 '+done+' / '+batch.total+' 張';}
   render();
  }
- open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;lastKey='';dialog.showModal();render()};
+ open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;openSheet()};
  dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
  window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions});
 })();
