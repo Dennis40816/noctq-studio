@@ -1196,6 +1196,19 @@ class Restart(unittest.TestCase):
             self.assertEqual(env.call('/api/stop', {'key': jid})[0], 202)
             self.assertEqual(env.wait(jid)['stage'], '已停止')
             self.assertGreater(env.control()['free'], before)
+            # A batch shares one name. When nobody collects its picture, deleting any job of it removes the file.
+            jid = env.submit(upload=png(picture()), count=2)
+            env.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+            env.board.kill()
+            left = env.folder / 'comfy/input'
+            self.assertEqual(len(list(left.iterdir())), 1)
+            with closing(sqlite3.connect(env.folder / 'data/board-history.sqlite3')) as c, c:
+                other = jid[::-1]
+                c.execute("UPDATE jobs SET id=?, status='failed', archived_at='2026-01-01T00:00:00' WHERE id=?", (other, jid))
+            env.board.start()
+            revision = env.call('/api/jobs')[1]['trash_revision']
+            self.assertEqual(env.call('/api/trash/purge', {'mode': 'selected', 'ids': [other], 'revision': revision, 'confirm': True})[0], 200)
+            self.assertEqual(list(left.iterdir()), [])
             env.stop()
 
 

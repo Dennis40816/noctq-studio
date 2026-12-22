@@ -690,6 +690,12 @@ def next_in_batch(jid, reason, warned=False):
     batch = None
 
 
+def staged_in_use():
+    """The pictures of a batch share their names in ComfyUI's input folder, so a deleted one may still have a sister at work."""
+    row = active and get(active)
+    return {batch['id'] if batch else None, row and (json.loads(row['options']).get('staged') or active)}
+
+
 def batch_view():
     return {k: batch[k] for k in ('id', 'total', 'done', 'warned', 'left', 'current')} if batch else None
 
@@ -1038,11 +1044,14 @@ async def purge(req):
             return error(409, '請等目前工作完成再永久刪除。')
 
         def commit_then_remove():
-            files, total, gone = [], 0, ()
+            files, total, gone, staged = [], 0, (), set()
 
             def capture(conn, targets):
                 nonlocal files, total, gone
                 gone = tuple(targets)
+                for jid in gone:
+                    row = conn.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()
+                    staged.add(row and json.loads(row['options']).get('staged') or jid)
                 if delete_outputs:
                     files, total = owned_png.collect(conn, targets)
             with db() as c:
@@ -1052,8 +1061,8 @@ async def purge(req):
             removed = owned_png.remove_confirmed(files, OUT, DB)
             # The crop was derived for the model. The uploaded picture and mask stay, as the page promises.
             discard([INBOX / f'board-{jid}-roi.png' for jid in gone])
-            for jid in gone:
-                noctq_comfy.clear_staged(jid)
+            for name in staged - staged_in_use():
+                noctq_comfy.clear_staged(name)
             return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
         done = await asyncio.to_thread(commit_then_remove)
         bump()
