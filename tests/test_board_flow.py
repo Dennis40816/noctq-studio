@@ -287,10 +287,11 @@ class BoardFlow(unittest.TestCase):
         status, first = self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft'})
         self.assertEqual(status, 200, first)
         self.assertTrue(first['text'].startswith('一碗拉麵，置於畫面中央'))
-        more = '碗緣有一圈細細的藍色花紋，湯面浮著幾點金黃色的油光，後方木桌上放著一雙深色筷子和一個小陶杯。'
-        self.main.control(writer=more)
+        rounds = ['碗緣有一圈細細的藍色花紋，湯面浮著幾點金黃色的油光，後方木桌上放著一雙深色筷子和一個小陶杯。',
+                  '牆邊的層架擺滿玻璃罐，天花板垂下三盞圓形紙燈籠，地磚是霧面的灰綠色，窗外有一棵矮松樹和石階。']
         text = first['text']
-        for _ in range(2):  # every round keeps the last one
+        for more in rounds:  # every round keeps the last one
+            self.main.control(writer=more)
             status, again = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
             self.assertEqual((status, again), (200, {'text': text + more}))
             text = again['text']
@@ -298,6 +299,13 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual((status, edit['text']), (200, more), edit)
         self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
         self.assertEqual(len(self.main.call('/api/jobs')[1]['jobs']), before)
+        status, same = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
+        self.assertEqual((status, same), (400, {'error': '這次沒有補出新的細節'}))
+        for detail, wanted in (('brief', '60 to 90 characters'), ('rich', '230 to 320 characters')):
+            self.main.control(writer=None)
+            self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft', 'detail': detail})[0], 200)
+            self.assertIn(wanted, self.main.control()['last_writer']['29']['inputs']['value'])
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': '一碗拉麵', 'preset': 'draft', 'detail': 'huge'})[0], 400)
         self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'preset': 'draft'})[0], 400)
         self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'extend': '1:1', 'upload': png(picture())})[0], 400)
         self.main.control(writer='too short')

@@ -180,6 +180,24 @@ class ShortPrompts(unittest.TestCase):
                 expand.tidy(bad, '咖啡店')
 
 
+    def test_the_length_changes_only_the_length(self):
+        self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))
+        for system in (expand.SYSTEM, expand.EDIT_SYSTEM, expand.MORE_SYSTEM, expand.RESTYLE_SYSTEM):
+            usual = [int(n) for n in expand.RANGE.findall(system)[-1][:2]]
+            for detail, longer in (('brief', False), ('rich', True)):
+                text, reminder = expand._sized(system, detail)
+                low, high = (int(n) for n in expand.RANGE.findall(text)[-1][:2])
+                self.assertTrue(50 <= low < high)
+                self.assertEqual([low > usual[0], high > usual[1]], [longer, longer], (detail, low, high))
+                self.assertIn(f'{low} to {high} characters', reminder)
+
+    def test_a_further_round_drops_what_is_already_there(self):
+        text = '一位陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙。'
+        new = '轉盤下方的木桌上放著一塊摺好的米色棉布和一支細長的竹刀。'
+        self.assertEqual(expand._fresh('陶藝師身穿深藍色圍裙，雙手扶著白色陶碗。' + new + new, text), new)
+        self.assertEqual(expand._fresh('A red fox stands on a log. Low light touches the wet bark.', 'A red fox stands on a mossy log'), 'Low light touches the wet bark.')
+
+
 class Runner(unittest.TestCase):
     def test_every_test_runs_once(self):
         tests = [f'c.t{i}' for i in range(11)]

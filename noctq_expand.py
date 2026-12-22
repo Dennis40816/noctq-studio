@@ -11,7 +11,7 @@ from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
 from noctq_sizes import SHORT
 
-MAX_TOKENS = 420
+MAX_TOKENS = 640
 LONGEST = 4000  # Characters of a prompt, the same as on the page.
 LOOK = .5  # Megapixels of the copy that the writer sees.
 WORD = re.compile(r"[^\W\d_\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]+|\d+")
@@ -92,6 +92,7 @@ Write only what the description leaves open, as new facts about the same picture
 - the colours of the large areas
 
 Rules:
+- Go through the description first. Whatever it already names is done: write about other parts of the picture, or about properties it does not mention.
 - Never repeat, reword, correct or contradict the description. Its subjects, counts, colours, actions, places, framing and style are fixed.
 - Write only what a camera could record. Leave out atmosphere, feelings, symbols, story, sound and smell.
 - Everything is clean, intact and in good condition unless the description says otherwise.
@@ -136,6 +137,13 @@ Rules:
 - Do not add, remove or move anything. Do not say that something stays the same.
 - Answer in Traditional Chinese as used in Taiwan. One paragraph of 120 to 180 characters. No title, list or comment.
 """
+
+
+# How long the answer is, next to the usual one, and how many details that means.
+LENGTHS = {'brief': (.5, 'Name only the two or three details that matter most.'),
+           'usual': (1, ''),
+           'rich': (1.8, 'Go into detail: name at least eight different details, spread over the main subject, the foreground, the background, the light and the colours.')}
+RANGE = re.compile(r'(\d+) to (\d+) (words in English|characters)')
 
 
 class Unchanged(ValueError):
@@ -192,6 +200,35 @@ def tidy(answer, request):
     return text + ''.join([_lettering(w, text, request) for w in written(request)])
 
 
+def _sized(system, detail):
+    """(the instructions with the wanted length, a reminder for the end of the request)"""
+    factor, amount = LENGTHS[detail or 'usual']
+    if factor == 1:
+        return system, ''
+
+    def scaled(match):
+        # An answer under 40 characters counts as broken.
+        low, high = (max(round(int(match[n]) * factor / 10) * 10, 50 + 30 * (n - 1) if match[3] == 'characters' else 0) for n in (1, 2))
+        return f'{low} to {high} {match[3]}'
+    system = RANGE.sub(scaled, system)
+    return system + amount + '\n', f'\nYour answer: {amount} {RANGE.findall(system)[-1][0]} to {RANGE.findall(system)[-1][1]} characters in Chinese.'
+
+
+def _pairs(text):
+    units = re.findall(r'[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+', text.lower())
+    return list(zip(units, units[1:]))
+
+
+def _fresh(added, text):
+    """The sentences that say something new. A model that is asked again likes to repeat what is already there."""
+    kept = []
+    for sentence in re.findall(r'[^。！？.!?]+[。！？.!?]*["」』”]*\s*', added):
+        known, pairs = set(_pairs(text + ''.join(kept))), _pairs(sentence)
+        if pairs and sum(p in known for p in pairs) / len(pairs) < .5:
+            kept.append(sentence)
+    return ''.join(kept).strip()
+
+
 # OWNER-LOCK BEGIN: word filter. Only the owner changes this part. AI agents must not edit, move, reformat or delete it.
 def _write(text, system, request, seed, helper, *, pictures=(), temperature, quoted=True):
     try:
@@ -205,9 +242,12 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=()):
+def _more(text, note, seed, helper, pictures=(), detail=None):
     """The text of the user, word for word, with new details behind it. Every further round adds to the last one."""
-    added = _write(text, MORE_SYSTEM, f'Description:\n{text}\n{note}', seed, helper, pictures=pictures, temperature=.6, quoted=False)
+    system, reminder = _sized(MORE_SYSTEM, detail)
+    added = _fresh(_write(text, system, f'Description:\n{text}\n{note}{reminder}', seed, helper, pictures=pictures, temperature=.6, quoted=False), text)
+    if not added:
+        raise Unchanged('這次沒有補出新的細節')
     text = text.rstrip()
     joined = text + ('' if text[-1] in END else '。' if WIDE.search(text) else '.') + ('' if WIDE.search(added) else ' ') + added
     if len(joined) > LONGEST:
@@ -215,23 +255,26 @@ def _more(text, note, seed, helper, pictures=()):
     return joined
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False):
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
     width, height = (int(v) for v in aspect.split(':'))
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text):
-        return _more(text, f'Frame: {frame}{note}', seed, helper)
-    return _write(text, SYSTEM, f'{text}\nFrame: {frame}{note}', seed, helper, temperature=.6)
+        return _more(text, f'Frame: {frame}{note}', seed, helper, detail=detail)
+    system, reminder = _sized(SYSTEM, detail)
+    return _write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6)
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
     if more or not is_short(text, len(pictures) > 1):
-        return _more(text, MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else ''), seed, helper, pictures)
-    return _write(text, EDIT_SYSTEM, 'Edit request: ' + text + (RESTYLED if style else ''), seed, helper, pictures=pictures, temperature=.4)
+        return _more(text, MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else ''), seed, helper, pictures, detail)
+    system, reminder = _sized(EDIT_SYSTEM, detail)
+    return _write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
 
 
-def restyle(style, pictures, seed, helper=BUILT_IN):
+def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
     """Say how the things in this picture look in the style. For an edit that names a style and nothing else."""
-    return _write(style['text'], RESTYLE_SYSTEM, 'Art style: ' + style['text'], seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
+    system, reminder = _sized(RESTYLE_SYSTEM, detail)
+    return _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)

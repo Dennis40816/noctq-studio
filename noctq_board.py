@@ -39,7 +39,7 @@ import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import Unchanged, expand, instruct, restyle
+from noctq_expand import LENGTHS, Unchanged, expand, instruct, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_helper import BUILT_IN, WRITER, chosen
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
@@ -386,11 +386,12 @@ def composite(jid, reference, opts, res):
 def details_for(opts, prompt, pictures):
     """The longer text for these options. For a style without words it says how the things in the picture look then."""
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
+    detail = opts.get('detail')
     if opts.get('style_only') and not opts.get('style_details'):
-        return restyle(style, pictures, seed, helper)
+        return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, style, more)
-    return expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more)
+        return instruct(prompt, pictures, seed, helper, style, more, detail)
+    return expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
 
 
 def write_details(jid, opts, prompt, pictures=()):
@@ -1340,6 +1341,9 @@ def check_request(b):
         raise ValueError('種子必須是 0–4294967295 的整數。')
     if keep is not None and (type(keep) is not int or not 0 <= keep <= 600):
         raise ValueError('保留模型的秒數必須是 0–600。')
+    detail = b.get('detail') or 'usual'
+    if not isinstance(detail, str) or detail not in LENGTHS:
+        raise ValueError('不支援的補寫長度。')
     follow = checker(b['follow']) if b.get('follow') else None
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')
@@ -1373,7 +1377,7 @@ def check_request(b):
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
         'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
-        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
+        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}),

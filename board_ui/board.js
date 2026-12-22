@@ -276,7 +276,7 @@ function showNotice(text,label='',action=null,failed=false){
  el('notice').hidden=false;
 }
 el('noticeClose').onclick=hideNotice;
-function save(){try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeDetails:el('writeDetails').checked}));}catch{}}
+function save(){try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
 function setSlot(i,f,label,url,keepView=false){
@@ -315,7 +315,7 @@ function setButton(){
  if(candidates)submit.textContent=sending?'正在送出…':'畫完才能送出';
  else if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
  for(const b of document.querySelectorAll('.direct')){b.disabled=active||sending||restoring||offline;b.title=b.disabled?'目前的工作完成後才能用。':'';}
- el('writePreview').disabled=active||sending||restoring||offline||needStyle||unfilled||over;
+ writeLength.disabled=assisting;el('writePreview').disabled=active||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(active||sending||restoring);
 }
 function controls(keepSize=false){
@@ -404,7 +404,9 @@ function effectiveEdit(){
  const text=prompt.value.trim();return desktopRoleText?desktopRoleText(text):text;
 }
 // Seconds to write the details of a short prompt.
-const WRITING=6;
+const WRITING={brief:4,usual:6,rich:10},writeLength=el('writeLength');
+const withLength=body=>writeLength.value==='usual'?body:{...body,detail:writeLength.value};
+writeLength.onchange=()=>{touchComposer();count();save();setButton();};
 // Words that the writer or a finished picture put into the box. They are drawn as they are, also after small changes.
 let written=null;
 function reviewed(){
@@ -427,7 +429,7 @@ function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':el('writeDetails').checked?(long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'句子短，會先補上光線、構圖和材質再畫':finalText().trim()?'句子短，會先看原圖，寫清楚要改什麼、保留什麼':'會先看原圖，寫下每樣東西換成這種畫風的樣子')+(helper.value==='clip'?'，由'+HELPERS.clip+' 寫':slowHelper()?'，由 '+PAGE.visionModel+' 寫，會慢很多。':'，約多 '+WRITING+' 秒。'):'照原句畫，沒寫到的由模型決定。';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':el('writeDetails').checked?(long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'句子短，會先補上光線、構圖和材質再畫':finalText().trim()?'句子短，會先看原圖，寫清楚要改什麼、保留什麼':'會先看原圖，寫下每樣東西換成這種畫風的樣子')+(helper.value==='clip'?'，由'+HELPERS.clip+' 寫':slowHelper()?'，由 '+PAGE.visionModel+' 寫，會慢很多。':'，約多 '+WRITING[writeLength.value]+' 秒。'):'照原句畫，沒寫到的由模型決定。';
  el('maskAdvice').hidden=!short||!regionFile;
 }
 
@@ -651,14 +653,14 @@ const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&
 function snapshotDraft(){
  return {text:prompt.value,intent,adoptedStyle,previous,region:regionFile,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
-  writes:el('writeDetails').checked,helper:helper.value,art};
+  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,art};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
  d.slots.forEach((s,i)=>{if(s)setSlot(i,s.file,s.label,s.url)});previous=d.previous;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
- el('writeDetails').checked=d.writes;setHelper(d.helper);art=d.art;
+ el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper);art=d.art;
  controls(true);count();save();setButton();
 }
 async function restore(j,images=0){
@@ -690,7 +692,7 @@ async function restore(j,images=0){
   allSteps=!j.options?.turbo&&!(!a&&ownNegative());
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
-  if(j.options?.expanded||j.options?.write_note||j.options?.expand)el('writeDetails').checked=true;
+  if(j.options?.expanded||j.options?.write_note||j.options?.expand){el('writeDetails').checked=true;writeLength.value=Object.hasOwn(WRITING,j.options.detail??'')?j.options.detail:'usual';}
   else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look};
   else if(wantsDetails())el('writeDetails').checked=false;
   setHelper(j.options?.helper??'');
@@ -1215,7 +1217,7 @@ function recordVision(seconds){
 const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',!!j.options?.turbo]);
 function measuredSeconds(){
  if(writesDetails()&&slowHelper())return null;
- const writing=writesDetails()?WRITING:0,times=turboNow()?MEASURED.turbo:MEASURED;
+ const writing=writesDetails()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText()||slots[1])return times[usesText()?'text':'pair'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
@@ -1519,7 +1521,7 @@ el('form').onsubmit=async e=>{
   const mode=intent,used={slots:[...slots],region:regionFile};
   const details=writesDetails();
   let body=await draftBody(text);
-  if(details)body=withHelper({...body,expand:true});
+  if(details)body=withLength(withHelper({...body,expand:true}));
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if((mode==='style'||!used.slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim();
   if(total>1)body.count=total;
@@ -1888,7 +1890,7 @@ el('writePreview').onclick=async()=>{
  const source=prompt.value,revision=composerRevision,text=effectiveEdit();
  assisting=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
  try{
-  const more=reviewed(),sent=withHelper({...await draftBody(text),more});
+  const more=reviewed(),sent=withLength(withHelper({...await draftBody(text),more}));
   const r=await fetch('/api/write-preview',{method:'POST',signal:AbortSignal.timeout(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
   const result=await r.json();if(!r.ok)throw Error(result.error??'補寫沒有完成。');
   if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用補寫。');return;}
@@ -2262,7 +2264,7 @@ function createStudio(){
 }
 studio=createStudio();
 const saved=load();art=savedArt(saved.art);
-const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??''))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
+const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??''))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
 controls(true);count();poll();
 
 

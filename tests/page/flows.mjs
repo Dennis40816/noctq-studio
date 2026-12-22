@@ -223,6 +223,7 @@ const flows = {
     assert.equal(await p.run(text('#writePreview')), '再補一輪');
     await tidy('written prompt');
     await control({writer: more});
+    await p.pick('#writeLength', 'rich');
     await p.click('#writePreview');
     await wait(more);
     assert.equal(await p.run(`document.querySelector('#prompt').value`), first + more);
@@ -238,6 +239,7 @@ const flows = {
     await p.click('#submit');
     await p.until(finished(2));
     assert.deepEqual(await p.run('[data.jobs[0].prompt,data.jobs[0].options.typed]'), [long + more, long]);
+    assert.equal(await p.run('data.jobs[0].options.detail'), 'rich');
   },
   async batch() {
     await p.click('#countMenu summary');
