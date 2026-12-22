@@ -1,0 +1,54 @@
+{
+  "_comment": "Copy to noctq.local.json, or run Setup-NoctQ.ps1 -Write. Git ignores noctq.local.json.",
+
+  "_environment": "Short id shown in logs, in /health and to other environments that share the GPU.",
+  "environment": "main",
+  "_label": "Shown as [LABEL] in the page title and as a badge. Leave empty for the everyday environment.",
+  "label": "",
+
+  "_data_dir": "Where the history database and reference copies live. Empty means the program folder.",
+  "data_dir": "",
+
+  "_board_port": "The workbench page is http://127.0.0.1:<board_port>/. Every environment needs its own ports.",
+  "board_port": 18189,
+  "_comfy_url": "Only 127.0.0.1 is accepted.",
+  "comfy_url": "http://127.0.0.1:18188",
+  "_comfy_dir": "Folder that contains ComfyUI's main.py. Relative paths start at this file.",
+  "comfy_dir": "ComfyUI",
+  "_comfy_output": "ComfyUI's output and input folders. Empty means the ones inside comfy_dir.",
+  "comfy_output": "",
+  "comfy_input": "",
+  "_comfy_args": "Extra ComfyUI arguments. ComfyUI 0.49 or later draws faster with [\"--use-ck-attention\", \"--vram-headroom\", \"1.5\"]. The second one keeps 1.5 GB free for the desktop, so that a large picture does not spill into main memory. Setup-NoctQ.ps1 fills both in. Do not add --fast: it turns the step saver off. If an older ComfyUI dies without a message, try [\"--disable-async-offload\", \"--disable-pinned-memory\"].",
+  "comfy_args": [],
+  "_python": "Interpreter that runs ComfyUI and the workbench. Empty means the one running the script.",
+  "python": "",
+
+  "_ollama_url": "Optional second helper. ollama_exe and ollama_models are needed only when the workbench should start Ollama.",
+  "ollama_url": "http://127.0.0.1:18190",
+  "ollama_exe": "",
+  "ollama_models": "",
+  "ollama_autostart": true,
+  "_vision_model": "Any local Ollama tag with the vision capability. It then appears in the settings as another helper. Empty means only the built-in one, which reads pictures too.",
+  "vision_model": "",
+  "_helper_clip": "A second text encoder in ComfyUI's text_encoders folder, for example an uncensored one. It then appears in the settings and only writes descriptions and reads pictures. Pictures are still drawn with models.clip, so old seeds keep their result. models.json lists one that fits.",
+  "helper_clip": "",
+  "_turbo_lora": "A LoRA in ComfyUI's loras folder that draws in 8 steps instead of 25. Pictures then take about a third of the time, and the page gets a switch for it under More. Empty means every picture uses all steps. models.json lists the one that was measured. Its licence does not allow commercial use.",
+  "turbo_lora": "",
+
+  "_models": "File names inside ComfyUI's diffusion_models, text_encoders and vae folders.",
+  "models": {
+    "unet": "NoctQ_V4_int8_convrot.safetensors",
+    "clip": "qwen3vl_8b_int8_convrot.safetensors",
+    "vae": "qwen_image_2.1_vae_bf16.safetensors"
+  },
+
+  "_gpu_lease_dir": "Every environment that uses the same graphics card must point at the same folder.",
+  "gpu_lease_dir": "~/.noctq/gpu",
+  "_gpu_admission_mib": "Do not start while other programs use more memory than this. 0 turns the check off.",
+  "gpu_admission_mib": 6000,
+  "_keep_warm_seconds": "0 unloads the models after every image. A larger value reuses them for the next image.",
+  "keep_warm_seconds": 0,
+
+  "_sandbox": "For a test copy only. It refuses files in blocked_paths and other ports. use_gpu allows real pictures; allowed_files lists the model files it may read.",
+  "sandbox": { "enabled": false, "use_gpu": false, "blocked_paths": [], "allowed_files": [], "extra_ports": [] }
+}

@@ -1,0 +1,110 @@
+"""Read-only, local resource status. No prompts, job identifiers or image paths."""
+import asyncio
+import copy
+import datetime
+import json
+import re
+import time
+from aiohttp import ClientError, ClientSession, ClientTimeout
+import noctq_memory
+import noctq_nvml
+from noctq_config import CONFIG
+
+TTL = 2.0
+TIMEOUT = 1.5
+MAX_BYTES = 2 * 1024 * 1024
+QUEUE_URL = CONFIG.comfy_url + '/queue'
+OLLAMA_URL = CONFIG.ollama_url + '/api/ps'
+# Only fields that identify weights in known ComfyUI loaders; never inspect text nodes.
+LOADERS = {
+    'UNETLoader': ('unet_name',), 'CheckpointLoaderSimple': ('ckpt_name',),
+    'CLIPLoader': ('clip_name',), 'DualCLIPLoader': ('clip_name1','clip_name2'),
+    'VAELoader': ('vae_name',), 'LoraLoader': ('lora_name',),
+    'LoraLoaderModelOnly': ('lora_name',), 'ControlNetLoader': ('control_net_name',),
+    'DiffControlNetLoader': ('control_net_name',), 'ModelPatchLoader': ('name',),
+}
+MODEL_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+ -]{0,159}\Z')
+MODEL_EXT = ('.safetensors','.ckpt','.pt','.pth','.bin','.gguf')
+OLLAMA_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z')
+_cache = None
+_cache_time = 0.0
+_flight = None
+
+def _model_basename(value):
+    if not isinstance(value,str) or len(value)>1024 or any(ord(c)<32 or ord(c)==127 for c in value):return None
+    name=value.replace('\\','/').rsplit('/',1)[-1]
+    return name if MODEL_NAME.fullmatch(name) and name.lower().endswith(MODEL_EXT) else None
+
+def _ollama_basename(value):
+    if not isinstance(value,str) or len(value)>1024 or any(ord(c)<32 or ord(c)==127 for c in value):return None
+    name=value.replace('\\','/').rsplit('/',1)[-1]
+    return name if OLLAMA_NAME.fullmatch(name) else None
+
+def _queue_value(data):
+    if not isinstance(data,dict):return None
+    running,pending=data.get('queue_running'),data.get('queue_pending')
+    if not isinstance(running,list) or not isinstance(pending,list) or len(running)+len(pending)>10000:return None
+    names=set()
+    for item in running:
+        if not isinstance(item,(list,tuple)) or len(item)<3 or not isinstance(item[2],dict):continue
+        graph=item[2]
+        if len(graph)>2000:continue
+        for node in graph.values():
+            if not isinstance(node,dict):continue
+            kind=node.get('class_type');keys=LOADERS.get(kind) if isinstance(kind,str) else None
+            inputs=node.get('inputs')
+            if not keys or not isinstance(inputs,dict):continue
+            for key in keys:
+                n=_model_basename(inputs.get(key))
+                if n:names.add(n)
+    return {'running':len(running),'pending':len(pending),'models':sorted(names)[:100]}
+
+def _loaded_value(data):
+    if not isinstance(data,dict) or not isinstance(data.get('models'),list) or len(data['models'])>1000:return None
+    names=set()
+    for model in data['models']:
+        if isinstance(model,dict):
+            name=_ollama_basename(model.get('name'))
+            if name:names.add(name)
+    return sorted(names)[:100]
+
+async def _gpu():
+    value=await asyncio.to_thread(noctq_nvml.sample)
+    if value and not MODEL_NAME.fullmatch(value['name'] or ''):value['name']=None
+    return value
+
+async def _get_json(session,url):
+    try:
+        async with session.get(url,allow_redirects=False) as response:
+            if response.status!=200:return None
+            chunks=[];size=0
+            async for part in response.content.iter_chunked(65536):
+                size+=len(part)
+                if size>MAX_BYTES:return None
+                chunks.append(part)
+            return json.loads(b''.join(chunks))
+    except (ClientError,asyncio.TimeoutError,ValueError,UnicodeError,OSError):return None
+
+async def _sample():
+    global _cache,_cache_time
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=TIMEOUT),trust_env=False) as session:
+            gpu,queue,loaded=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL),return_exceptions=True)
+    except Exception:
+        gpu=queue=loaded=None
+    if isinstance(gpu,BaseException):gpu=None
+    if isinstance(queue,BaseException):queue=None
+    if isinstance(loaded,BaseException):loaded=None
+    result={'sampled_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'gpu':gpu,'memory':noctq_memory.sample(),'queue':_queue_value(queue),'loaded':_loaded_value(loaded)}
+    _cache=result;_cache_time=time.monotonic()
+    return result
+
+async def snapshot():
+    """Single-flight ~2s cache. Unknown sources are null, never inferred from queue."""
+    global _flight
+    if _cache is not None and time.monotonic()-_cache_time<TTL:return copy.deepcopy(_cache)
+    loop=asyncio.get_running_loop()
+    if _flight is None or _flight.done() or _flight.get_loop() is not loop:
+        _flight=loop.create_task(_sample())
+    return copy.deepcopy(await asyncio.shield(_flight))

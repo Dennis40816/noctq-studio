@@ -1,0 +1,1077 @@
+"""The whole path from the HTTP request to the finished PNG, with a synthetic ComfyUI."""
+import base64
+import io
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from contextlib import closing
+from pathlib import Path
+
+from PIL import Image
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+from lab import Environment, mask, picture, png
+from noctq_supervise import keep
+
+
+class BoardFlow(unittest.TestCase):
+    GROUP = 3
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.lease = Path(cls.temporary.name) / 'shared-lease'
+        cls.main = Environment(cls.temporary.name, 'main', cls.lease).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.control(mode='ok', steps_delay=.01, history_errors=0, lose_reply=False, writer='')
+
+    def batch_end(self):
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            listing = self.main.call('/api/jobs')[1]
+            if listing['last_batch']:
+                return listing
+            time.sleep(.1)
+        self.fail('the batch did not end')
+
+    def test_page_has_settings_and_no_placeholders(self):
+        code, page = self.main.call('/', raw=True)
+        text = page.decode()
+        self.assertEqual(code, 200)
+        self.assertNotIn('{{', text)
+        self.assertIn(self.main.settings['comfy_url'], text)
+        self.assertNotIn(self.temporary.name, text)
+
+    def test_text_to_image_records_where_the_time_went(self):
+        job = self.main.wait(self.main.submit())
+        self.assertEqual(job['status'], 'done', job)
+        self.assertEqual(job['result']['size'], [1920, 1080])
+        self.assertIn('sample', job['result']['timing'])
+        self.assertGreaterEqual(job['result']['timing']['total'], job['result']['timing']['sample'])
+
+    def test_a_running_job_shows_its_newest_step_and_forgets_it_afterwards(self):
+        self.main.control(steps_delay=.15)
+        jid = self.main.submit()
+        job = self.main.wait(jid, states=('running',), where=lambda j: j.get('preview', 0) > 1)
+        self.assertGreater(job['step'], 0)
+        code, body = self.main.call('/api/preview/' + jid, raw=True)
+        self.assertEqual((code, body[:2]), (200, b'\xff\xd8'))
+        self.main.control(steps_delay=.01)
+        job = self.main.wait(jid)
+        self.assertNotIn('preview', job)
+        self.assertEqual(self.main.call('/api/preview/' + jid, raw=True)[0], 204)
+
+    def test_edit_with_reference(self):
+        job = self.main.wait(self.main.submit(upload=png(picture())))
+        self.assertEqual(job['status'], 'done', job)
+        code, body = self.main.call('/image/' + job['id'], raw=True)
+        self.assertEqual((code, body[:4]), (200, b'\x89PNG'))
+
+    def finished(self, job):
+        self.assertEqual(job['status'], 'done', job.get('error'))
+        with Image.open(self.main.folder / 'comfy/output' / Path(job['result']['image_path']).name) as image:
+            image.load()
+            return image.copy()
+
+    def test_solid_pictures_have_no_alpha_channel(self):
+        self.assertEqual(self.finished(self.main.wait(self.main.submit())).mode, 'RGB')
+
+    def test_a_transparent_picture_stays_transparent(self):
+        job = self.main.wait(self.main.submit(prompt='一隻卡通企鵝', backdrop='none', aspect='1:1'))
+        image = self.finished(job)
+        self.assertEqual((image.mode, image.getpixel((2, 2))[3], image.getpixel((image.width // 2, image.height // 2))[3]), ('RGBA', 0, 255))
+        self.assertEqual((job['prompt'], job['result']['checks']['level'], job['result']['alpha']), ('一隻卡通企鵝', 'ok', True))
+        with Image.open(io.BytesIO(self.main.call(job['result']['thumb_url'], raw=True)[1])) as small:
+            self.assertEqual(small.convert('RGBA').getpixel((2, 2))[3], 0)
+        self.main.control(mode='same')
+        solid = self.main.wait(self.main.submit(prompt='一隻卡通企鵝', backdrop='none'))
+        self.assertEqual(solid['result']['checks']['items'][0]['code'], 'opaque')
+
+    def test_the_background_of_a_picture_can_be_removed(self):
+        first = self.main.wait(self.main.submit())
+        job = self.main.wait(self.main.submit(prompt='', previous=first['id'], backdrop='none', preset='quality'))
+        image = self.finished(job)
+        self.assertEqual((image.mode, image.getpixel((2, 2))[3], job['result']['checks']['level']), ('RGBA', 0, 'ok'))
+        self.assertEqual((job['prompt'], job['result']['alpha']), ('去掉背景，只留下主體。', True))
+        named = self.main.wait(self.main.submit(prompt='左邊的杯子', reference_from=job['id'], backdrop='none'))
+        self.assertEqual((named['status'], named['prompt']), ('done', '左邊的杯子'))
+
+    def test_a_tile_keeps_its_render_size(self):
+        job = self.main.wait(self.main.submit(backdrop='tile', aspect='16:9', preset='draft'))
+        self.assertEqual((job['status'], job['result']['size']), ('done', [1536, 864]))
+
+    def test_extending_keeps_the_pixels_of_the_original(self):
+        base = picture((960, 640))
+        job = self.main.wait(self.main.submit(prompt='', upload=png(base), extend='9:16', preset='draft'))
+        image, extended = self.finished(job), job['result']['extended']
+        left, top, right, bottom = extended['box']
+        self.assertTrue(extended['kept'] and image.height > image.width)
+        middle = image.crop((left + 40, top + 40, right - 40, bottom - 40))
+        wanted = base.resize((right - left, bottom - top), Image.Resampling.LANCZOS).crop((40, 40, right - left - 40, bottom - top - 40))
+        self.assertEqual(middle.tobytes(), wanted.tobytes())
+        self.assertEqual((job['prompt'], job['result']['checks']['level']), ('把畫面自然延伸到 9:16。', 'ok'))
+        self.assertLess(job['result']['checks']['unpainted_share'], .05)
+        again = self.main.wait(self.main.submit(prompt='改成下雪的夜晚', reference_from=job['id'], extend='1:1', preset='draft'))
+        self.assertEqual((again['status'], again['result']['extended']['kept']), ('done', False))
+        self.main.control(mode='same')
+        grey = self.main.wait(self.main.submit(prompt='', upload=png(base), extend='9:16', preset='draft'))
+        self.assertEqual(grey['result']['checks']['items'][0]['code'], 'unpainted')
+
+    def test_refining_keeps_the_picture_and_makes_it_larger(self):
+        first = self.main.wait(self.main.submit(preset='draft', aspect='4:3'))
+        job = self.main.wait(self.main.submit(prompt=first['prompt'], previous=first['id'], refine=True))
+        self.assertEqual((job['status'], job['result']['refined'], job['result']['checks']['level']), ('done', True, 'ok'), job.get('error'))
+        self.assertGreater(job['result']['size'][0], first['result']['size'][0] * 1.5)
+        code, answer = self.main.call('/api/jobs', {'prompt': '', 'previous': job['id'], 'refine': True})
+        self.assertEqual((code, '最大尺寸' in answer['error']), (400, True))
+        self.main.control(mode='tint')
+        other = self.main.wait(self.main.submit(prompt='', previous=first['id'], refine=True))
+        self.assertEqual(other['result']['checks']['items'][0]['code'], 'drifted')
+
+    def test_new_kinds_are_refused_where_they_make_no_sense(self):
+        image, words = png(picture()), 'x'
+        for extra in ({'extend': '9:16'}, {'refine': True}, {'upload': image, 'backdrop': 'tile'}, {'backdrop': 'red'},
+                      {'upload': image, 'backdrop': 'none', 'extend': '1:1'}, {'upload': image, 'upload2': image, 'backdrop': 'none'},
+                      {'upload': image, 'extend': '4:3'}, {'upload': image, 'extend': '7:3'}, {'upload': image, 'upload2': image, 'extend': '1:1'},
+                      {'upload': image, 'extend': '1:1', 'size': '1024x1024'}, {'upload': image, 'extend': '1:1', 'refine': True}):
+            with self.subTest(extra={k: str(v)[:12] for k, v in extra.items()}):
+                self.assertEqual(self.main.call('/api/jobs', {'prompt': words, 'preset': 'draft', **extra})[0], 400)
+
+    def test_a_short_prompt_gets_details_once_for_the_whole_batch(self):
+        before = self.main.control()['prompt']
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, count=2)
+        self.batch_end()
+        self.assertEqual(self.main.control()['prompt'], before + 3)
+        jobs = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('typed') == '一碗拉麵']
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(len({j['prompt'] for j in jobs}), 1)
+        first = next(j for j in jobs if j['id'] == jid)
+        self.assertTrue(first['prompt'].startswith('一碗拉麵，置於畫面中央'))
+        self.assertTrue(first['options']['expanded'])
+        self.assertIn('write', first['result']['timing'])
+        body = self.main.call('/image/' + jid, raw=True)[1]
+        self.assertNotIn('sent', first['options'])  # nothing was added, so there is nothing more to show
+        self.assertIn('置於畫面中央', json.loads(Image.open(io.BytesIO(body)).info['prompt'])['4']['inputs']['prompt'])
+
+    def test_the_original_sentence_is_used_when_no_details_come(self):
+        for answer in ('broken', 'too short'):
+            self.main.control(writer=answer)
+            job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True))
+            self.assertEqual((job['status'], job['prompt']), ('done', '一碗拉麵'), job)
+            self.assertIn('已用原句生圖', job['options']['write_note'])
+
+    def test_a_failed_writer_belongs_to_one_job_and_keeps_the_notes_about_the_picture(self):
+        self.main.control(writer='broken')
+        clear = picture().convert('RGBA')
+        clear.putalpha(120)
+        first = self.main.wait(self.main.submit(prompt='改成冬天', upload=png(clear), expand=True))
+        self.assertIn('已用原句改圖', first['options']['write_note'])
+        self.assertTrue(first['options']['notes'], first['options'])
+        self.main.control(writer='')
+        again = self.main.wait(self.main.submit(prompt='改成冬天', reference_from=first['id'], expand=True))
+        self.assertEqual((again['options'].get('write_note'), again['options']['notes']), (None, first['options']['notes']))
+
+    def words_in(self, jid, node):
+        body = self.main.call('/image/' + jid, raw=True)[1]
+        return json.loads(Image.open(io.BytesIO(body)).info['prompt'])[node]['inputs']['prompt']
+
+    def test_a_style_redraws_a_picture_with_and_without_words(self):
+        ink = next(s for s in self.main.call('/api/options')[1]['styles'] if s['id'] == 'ink')
+        style = {'name': ink['name'], 'text': ink['text']}
+        alone = self.main.wait(self.main.submit(prompt='', upload=png(picture()), style=style, expand=True))
+        self.assertEqual((alone['status'], alone['prompt'], alone['options']['style_only']), ('done', '改成水墨畫', True), alone)
+        self.assertNotIn('typed', {k for k, v in alone['options'].items() if v})  # the person wrote nothing
+        writer = json.dumps(self.main.control()['last_writer'], ensure_ascii=False)
+        self.assertIn('Art style: ' + ink['text'], writer)
+        sent, details = self.words_in(alone['id'], '5'), alone['options']['style_details']
+        self.assertIn('重畫後的樣子：' + details, sent)
+        self.assertIn(ink['text'], sent)
+        self.assertNotIn('改成水墨畫', sent)
+        self.assertEqual(alone['options']['sent'], sent)
+        both = self.main.wait(self.main.submit(prompt='外面改成下雪', reference_from=alone['id'], style=style, expand=True))
+        sent = self.words_in(both['id'], '5')
+        self.assertIn(ink['text'], sent)
+        self.assertIn(both['prompt'], sent)
+        self.assertEqual((both['options']['typed'], both['options']['style']), ('外面改成下雪', style))
+        self.assertIn('redrawn in another art style', json.dumps(self.main.control()['last_writer']))
+        found = self.main.call('/api/jobs?q=' + urllib.parse.quote('水墨畫'))[1]['jobs']
+        self.assertIn(both['id'], [j['id'] for j in found])
+
+    def test_a_style_without_words_still_draws_when_the_writer_fails_or_is_off(self):
+        style = {'name': '蠟筆', 'text': '用蠟筆畫，線條粗。'}
+        self.main.control(writer='抱歉，我無法協助。')
+        failed = self.main.wait(self.main.submit(prompt='', upload=png(picture()), style=style, expand=True))
+        self.assertEqual((failed['status'], failed['prompt']), ('done', '改成蠟筆'))
+        self.assertIn('已只照畫風改圖', failed['options']['write_note'])
+        off = self.main.wait(self.main.submit(prompt='', reference_from=failed['id'], style=style))
+        self.assertEqual(self.words_in(failed['id'], '5'), self.words_in(off['id'], '5'))
+        self.assertNotIn('style_details', off['options'])
+
+    def test_a_batch_writes_the_details_of_a_style_once(self):
+        style = {'name': '蠟筆', 'text': '用蠟筆畫，線條粗。'}
+        self.main.submit(prompt='', upload=png(picture()), style=style, expand=True, count=2)
+        self.batch_end()
+        jobs = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['prompt'] == '改成蠟筆'][:2]
+        self.assertEqual([j['status'] for j in jobs], ['done', 'done'])
+        self.assertEqual(jobs[0]['options']['style_details'], jobs[1]['options']['style_details'])
+        self.assertEqual(self.words_in(jobs[0]['id'], '5'), self.words_in(jobs[1]['id'], '5'))
+
+    def test_a_style_belongs_to_a_new_picture_too(self):
+        style = {'name': '我的畫風', 'text': '用蠟筆畫，線條粗。'}
+        job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style))
+        self.assertEqual((job['status'], job['prompt']), ('done', '一隻紅狐狸'))
+        self.assertEqual(self.words_in(job['id'], '4'), '一隻紅狐狸\n\n整張畫面的畫風：用蠟筆畫，線條粗。')
+        alone = self.main.wait(self.main.submit(prompt='', style=style))
+        self.assertEqual((alone['prompt'], self.words_in(alone['id'], '4')), ('我的畫風', style['text']))
+
+    def test_a_style_is_refused_where_it_makes_no_sense(self):
+        image, good = png(picture()), {'name': 'a', 'text': 'b'}
+        for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}},
+                      {'style': {'name': 'a', 'text': 'b' * 4000}}, {'style': good, 'upload': image, 'refine': True},
+                      {'style': good, 'upload': image, 'region_mask': image}):
+            with self.subTest(extra={k: str(v)[:20] for k, v in extra.items()}):
+                self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'preset': 'draft', **extra})[0], 400)
+
+    def test_the_text_of_a_borrowed_style_is_kept_when_details_are_added(self):
+        merged = 'New scene / 新場景：一碗拉麵\n\nVisual style only / 只借用風格（不要複製原圖的人物）：水彩'
+        job = self.main.wait(self.main.submit(prompt=merged, typed='一碗拉麵', expand=True))
+        self.assertEqual((job['options']['typed'], job['options']['composed']), ('一碗拉麵', merged), job)
+        self.assertNotEqual(job['prompt'], merged)
+
+    def test_a_short_edit_is_written_out_by_a_writer_that_sees_the_picture(self):
+        job = self.main.wait(self.main.submit(prompt='把 pic1 的雪橇換成藍色', upload=png(picture()), expand=True))
+        self.assertEqual(job['status'], 'done', job)
+        self.assertEqual(job['options']['typed'], '把 pic1 的雪橇換成藍色')
+        self.assertIn('置於畫面中央', job['prompt'])
+        writer = self.main.control()['last_writer']
+        self.assertEqual(writer['30']['inputs']['images.image1'], ['51', 0])
+        self.assertRegex(writer['41']['inputs']['image'], r'\.png$')
+        body = self.main.call('/image/' + job['id'], raw=True)[1]
+        self.assertIn('把 <image1> 的雪橇', json.loads(Image.open(io.BytesIO(body)).info['prompt'])['5']['inputs']['prompt'])
+
+    def test_the_sentence_about_the_second_picture_does_not_make_a_short_edit_long(self):
+        said = '把整張照片重新畫成水墨畫，主體留在原來的位置，大小不變\n\n換成 pic2 的畫風。只借 pic2 的畫法、筆觸、顏色與紙張，不要畫出 pic2 裡的東西；以 pic1 為底圖，其他內容依指令保留。'
+        self.main.control(writer='整張畫面改以手繪水墨重新畫成，主體用濃淡不同的墨色暈染，邊緣留下乾筆的飛白，背景只剩幾筆淡墨與宣紙的紋理，照片的質感與細節全部消失。主體的姿勢、位置、取景和原本的構圖都維持不變。')
+        first = self.main.wait(self.main.submit(prompt=said, upload=png(picture()), upload2=png(picture()), expand=True))
+        again = self.main.wait(self.main.submit(prompt=said, reference_from=first['id'], expand=True))
+        for job in (first, again):
+            self.assertEqual((job['status'], job['options']['typed']), ('done', said), job)
+        self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
+        alone = self.main.wait(self.main.submit(prompt=said, upload=png(picture()), expand=True))
+        self.assertFalse(alone['options'].get('typed'), alone)
+
+    def test_long_prompts_stay_as_they_are(self):
+        long = 'A red fox stands on a mossy log in an autumn forest at dawn, ' * 4
+        for body in ({'prompt': long}, {'prompt': long, 'upload': png(picture())}):
+            job = self.main.wait(self.main.submit(expand=True, **body))
+            self.assertNotIn('typed', {k: v for k, v in job['options'].items() if v})
+
+    def test_a_stop_during_the_writing_ends_the_job(self):
+        self.main.control(steps_delay=.3)
+        jid = self.main.submit(prompt='一碗拉麵', expand=True)
+        self.main.wait(jid, states=('running',), where=lambda j: j['stage'] == '補寫畫面細節')
+        self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
+        self.assertEqual(self.main.wait(jid)['stage'], '已停止')
+
+    def test_an_edit_never_reuses_the_seed_of_its_base(self):
+        first = self.main.wait(self.main.submit(seed=42))
+        second = self.main.wait(self.main.submit(previous=first['id'], seed=42))
+        self.assertEqual([second['options']['asked_seed'], second['options']['seed'], second['result']['seed']], [42, 43, 43])
+        # The whole history counts, and so does a downloaded picture that is uploaded again.
+        third = self.main.wait(self.main.submit(previous=second['id'], seed=42))
+        self.assertEqual(third['result']['seed'], 44)
+        body = self.main.call('/image/' + second['id'], raw=True)[1]
+        again = self.main.wait(self.main.submit(upload=base64.b64encode(body).decode(), seed=43))
+        self.assertEqual(again['result']['seed'], 44)
+        other = self.main.wait(self.main.submit(previous=first['id'], seed=7))
+        self.assertNotIn('asked_seed', other['options'])
+
+    def test_a_batch_of_edits_skips_the_seed_of_its_base_once(self):
+        base = self.main.wait(self.main.submit(seed=101))
+        start = self.main.submit(previous=base['id'], seed=100, count=3)
+        self.batch_end()
+        jobs = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('previous') == base['id']]
+        self.assertIn(start, [j['id'] for j in jobs])
+        self.assertEqual(sorted(j['result']['seed'] for j in jobs), [100, 102, 103])
+
+    def test_a_hiccup_of_comfyui_costs_no_picture(self):
+        before = self.main.control(history_errors=3, lose_reply=True)['prompt']
+        job = self.main.wait(self.main.submit())
+        self.assertEqual(job['status'], 'done', job['error'])
+        self.assertEqual(self.main.control()['prompt'], before + 1)
+
+    def test_staged_pictures_are_removed_after_use(self):
+        staged = self.main.folder / 'comfy/input'
+        staged.mkdir(parents=True, exist_ok=True)
+        other = staged / 'somebody-else.png'
+        other.write_bytes(b'x')
+        before = set(staged.iterdir())
+        self.main.wait(self.main.submit(upload=png(picture()), upload2=png(picture())))
+        self.main.control(mode='oom')
+        self.main.wait(self.main.submit(upload=png(picture())))
+        self.main.control(mode='ok')
+        size = (1200, 800)
+        # The replay package of a cropped region edit still needs its staged file, until the job is deleted for good.
+        job = self.main.wait(self.main.submit(upload=png(picture(size)), region_mask=mask(size, (300, 200, 800, 600))))
+        self.assertEqual(len(set(staged.iterdir()) - before), 1)
+        self.main.call('/api/archive', {'ids': [job['id']], 'archive': True})
+        revision = self.main.call('/api/jobs')[1]['trash_revision']
+        self.assertEqual(self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': [job['id']], 'revision': revision, 'confirm': True})[0], 200)
+        self.assertEqual(set(staged.iterdir()), before)
+        self.assertIn(other, before)
+
+    def test_a_clean_download_has_no_prompt(self):
+        secret = 'secret' + uuid.uuid4().hex
+        job = self.main.wait(self.main.submit(prompt=secret))
+        full, clean = (self.main.call('/image/' + job['id'] + query, raw=True) for query in ('', '?clean=1'))
+        self.assertEqual((full[0], clean[0]), (200, 200))
+        self.assertIn(secret.encode(), full[1])
+        self.assertNotIn(secret.encode(), clean[1])
+        with Image.open(io.BytesIO(full[1])) as a, Image.open(io.BytesIO(clean[1])) as b:
+            self.assertEqual((b.text, a.tobytes()), ({}, b.tobytes()))
+
+    def test_the_icon_is_served_when_it_exists(self):
+        icon = Path(__file__).resolve().parents[1] / 'board_ui/icon.svg'
+        request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/static/icon.svg')
+        if icon.is_file():
+            with urllib.request.urlopen(request, timeout=5) as answer:
+                self.assertEqual(answer.headers['Content-Type'], 'image/svg+xml')
+        else:
+            self.assertEqual(self.main.call('/static/icon.svg', raw=True)[0], 404)
+        self.assertEqual(self.main.call('/static/index.svg', raw=True)[0], 404)
+
+    def test_a_bad_second_picture_is_called_what_the_page_calls_it(self):
+        answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture()), 'upload2': '!!'})[1]
+        self.assertTrue(answer['error'].startswith('參考圖'), answer)
+
+    def test_out_of_memory_is_not_reported_as_busy(self):
+        self.main.control(mode='oom')
+        job = self.main.wait(self.main.submit())
+        self.assertEqual(job['status'], 'failed')
+        self.assertIn('顯存不足', job['error'])
+        self.assertNotIn('{', job['error'])
+
+    def test_missing_model_names_the_file_and_the_next_step(self):
+        self.main.control(mode='missing-model')
+        job = self.main.wait(self.main.submit())
+        self.assertIn('NoctQ_V4_int8_convrot.safetensors', job['error'])
+        self.assertIn('Setup-NoctQ.ps1', job['error'])
+
+    def test_stop_ends_only_this_job(self):
+        self.main.control(steps_delay=.4)
+        jid = self.main.submit()
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
+        self.assertEqual(self.main.wait(jid)['stage'], '已停止')
+
+    def test_models_are_unloaded_unless_the_batch_continues(self):
+        before = self.main.control()['free']
+        self.main.wait(self.main.submit())
+        self.assertGreater(self.main.control()['free'], before)
+        before = self.main.control()['free']
+        self.main.wait(self.main.submit(keep_warm=30))
+        self.assertEqual(self.main.control()['free'], before)
+        status = self.main.call('/api/gpu-status')[1]
+        lease, memory = status['lease'], status['memory']
+        self.assertEqual((lease['state'], lease['mine']), ('warm', True))
+        self.assertTrue(memory is None or 0 <= memory['free_mib'] <= memory['total_mib'], memory)
+        second = self.main.wait(self.main.submit(keep_warm=30))
+        self.assertTrue(second['result']['warm_start'])
+        self.assertEqual(self.main.call('/api/gpu-release', {})[1]['lease']['state'], 'free')
+        self.assertGreater(self.main.control()['free'], before)
+
+    def test_the_models_leave_when_the_rest_of_a_batch_is_dropped(self):
+        self.main.control(steps_delay=.15)
+        jid = self.main.submit(count=3)
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        before = self.main.control()['free']
+        self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+        self.assertGreater(self.main.control()['free'], before)
+        self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'free')
+
+    def test_eight_steps_need_the_file_that_makes_them(self):
+        job = self.main.wait(self.main.submit(turbo=True))
+        self.assertEqual((job['result']['steps'], job['options'].get('turbo')), (25, None))
+
+    def test_a_very_long_picture_is_refused_before_it_waits(self):
+        code, answer = self.main.call('/api/jobs', {'prompt': '', 'preset': 'draft', 'upload': png(picture((300, 4200))), 'extend': '16:9'})
+        self.assertEqual((code, '太細長' in answer['error']), (400, True), answer)
+
+    def test_wrong_keep_warm_does_not_block_the_next_job(self):
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'keep_warm': 99999})[0], 400)
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+
+    def test_sizes_from_the_page_are_accepted(self):
+        presets = self.main.call('/api/options')[1]['presets']
+        for preset, aspect in (('draft', '16:9'), ('quality', '3:4'), ('ultra', '1:1')):
+            job = self.main.wait(self.main.submit(preset=preset, aspect=aspect))
+            self.assertEqual(job['status'], 'done', (preset, aspect, job['error']))
+            self.assertEqual(job['result']['size'], presets[preset]['text'][aspect])
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'aspect': '5:1'})[0], 400)
+
+    def test_region_edit_on_a_small_and_a_large_canvas(self):
+        """Small canvases used to fail after the whole render, because their sides were not multiples of 32."""
+        for size in ((1000, 700), (1920, 1080), (2752, 1536)):
+            w, h = size
+            job = self.main.wait(self.main.submit(upload=png(picture(size)), region_mask=mask(size, (w * .3, h * .3, w * .7, h * .7))))
+            self.assertEqual(job['status'], 'done', (size, job['error']))
+            self.assertEqual(tuple(job['result']['size']), size)
+            self.assertEqual(job['options']['region_feather'], 6)
+
+    def test_region_edit_of_a_large_picture_can_borrow_from_a_second_one(self):
+        size = (1920, 1080)
+        job = self.main.wait(self.main.submit(upload=png(picture(size)), upload2=png(picture((500, 400))),
+                                              region_mask=mask(size, (600, 300, 1200, 800))))
+        self.assertEqual(job['status'], 'done', job['error'])
+        self.assertEqual(tuple(job['result']['size']), size)
+        code, answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture((3000, 900))), 'region_mask': mask((3000, 900), (600, 300, 1200, 800))})
+        self.assertEqual(code, 400)
+        self.assertIn('2752', answer['error'])
+
+    def test_broken_pictures_are_reported(self):
+        seen = {}
+        for mode in ('ok', 'black', 'noise'):
+            self.main.control(mode=mode)
+            seen[mode] = self.main.wait(self.main.submit())['result']['checks']
+        self.main.control(mode='same')
+        seen['same'] = self.main.wait(self.main.submit(upload=png(picture((1184, 672)))))['result']['checks']
+        self.assertEqual((seen.pop('ok')['level'], {k: v['items'][0]['code'] for k, v in seen.items()}),
+                         ('ok', {'black': 'black', 'noise': 'noise', 'same': 'unchanged'}))
+        self.main.control(mode='cut')
+        job = self.main.wait(self.main.submit())
+        self.assertEqual((job['status'], '檔案不完整' in job['error']), ('failed', True), job)
+
+    def test_a_batch_counts_the_pictures_to_look_at(self):
+        self.main.control(mode='black')
+        self.main.submit(count=2)
+        self.assertEqual(self.batch_end()['last_batch']['warned'], 2)
+
+    def test_a_region_edit_loses_the_colour_cast_and_can_be_replayed(self):
+        self.main.control(mode='cast')
+        size = (1600, 900)
+        job = self.main.wait(self.main.submit(upload=png(picture(size)), region_mask=mask(size, (600, 300, 1000, 600))))
+        self.assertEqual(job['status'], 'done', job['error'])
+        self.assertEqual(job['result']['region_colour'], [8, 2, -7])
+        self.assertNotIn('seam', [i['code'] for i in job['result']['checks']['items']])
+        code, package = self.main.call(f"/api/jobs/{job['id']}/replay-package", {}, raw=True,
+                                       headers={'X-NoctQ-Replay': '1', 'Sec-Fetch-Site': 'same-origin'})
+        self.assertEqual((code, package[:2]), (200, b'PK'))
+
+    def test_unchanged_history_costs_no_payload(self):
+        self.main.wait(self.main.submit())
+        request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/api/jobs')
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            tag = answer.headers['ETag']
+        self.assertEqual(self.main.call('/api/jobs', raw=True, headers={'If-None-Match': tag}), (304, b''))
+        jid = self.main.submit()
+        self.assertEqual(self.main.call('/api/jobs', raw=True, headers={'If-None-Match': tag})[0], 200)
+        self.main.wait(jid)
+
+    def test_search_and_older_pages(self):
+        word = 'needle%' + uuid.uuid4().hex[:6]
+        jid = self.main.submit(prompt='a ' + word + ' in hay')
+        self.main.wait(jid)
+        self.main.wait(self.main.submit(prompt='a needle in hay'))
+        found = self.main.call('/api/jobs?q=' + urllib.parse.quote('hay ' + word))[1]
+        self.assertEqual([j['id'] for j in found['jobs']], [jid])
+        typed = 'word' + uuid.uuid4().hex[:6]
+        jid = self.main.submit(prompt='a barn in a field', typed=typed)
+        self.main.wait(jid)
+        self.assertEqual([j['id'] for j in self.main.call('/api/jobs?q=' + typed)[1]['jobs']], [jid])
+        name = Path(self.main.job(jid)['result']['image_path']).name
+        for words in (name, name[:-4].upper(), 'barn ' + name[11:30]):
+            self.assertEqual([j['id'] for j in self.main.call('/api/jobs?q=' + urllib.parse.quote(words))[1]['jobs']], [jid])
+        for words in ('comfy/output', 'wide', self.main.folder.parent.name + '_'):
+            self.assertEqual(self.main.call('/api/jobs?q=' + urllib.parse.quote(words))[1]['jobs'], [], words)
+        older = self.main.call('/api/jobs?before=' + jid)[1]['jobs']
+        self.assertNotIn(jid, [j['id'] for j in older])
+
+    def test_the_whole_trash_can_be_paged(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            lab = Environment(folder)
+            try:
+                lab.start()
+                lab.fill_trash(230)
+                first = lab.call('/api/jobs')[1]
+                self.assertEqual((len(first['trash']), first['trash_more'], first['trash_count'], first['jobs']), (100, True, 230, []))
+                seen, more = [j['id'] for j in first['trash']], True
+                while more:
+                    page = lab.call('/api/jobs?trash=1&before=' + seen[-1])[1]
+                    seen += [j['id'] for j in page['trash']]
+                    more = page['trash_more']
+                self.assertEqual(seen, [f'{n:032x}' for n in range(230, 0, -1)])
+                found = lab.call('/api/jobs?trash=1&q=' + urllib.parse.quote('deleted 7 end'))[1]
+                self.assertEqual(found['trash'][-1]['id'], f'{7:032x}')
+                many = lab.call('/api/archive', {'ids': [f'{n:032x}' for n in range(1001)], 'archive': False})
+                self.assertEqual((many[0], '1,001' in many[1]['error']), (400, True))
+                self.assertEqual(lab.call('/api/archive', {'ids': seen[:120], 'archive': False})[1]['changed'], 120)
+                revision = lab.call('/api/jobs')[1]['trash_revision']
+                gone = lab.call('/api/trash/purge', {'mode': 'selected', 'ids': seen[120:], 'revision': revision, 'confirm': True})
+                self.assertEqual((gone[0], gone[1].get('changed')), (200, 110))
+            finally:
+                lab.stop()
+
+    def test_thumbnails_are_small(self):
+        job = self.main.wait(self.main.submit(upload=png(picture((1600, 900)))))
+        for url in (job['result']['thumb_url'], job['reference_thumb_url']):
+            code, data = self.main.call(url, raw=True)
+            self.assertEqual((code, data[8:12]), (200, b'WEBP'))
+            self.assertLess(len(data), 60000)
+
+    def test_a_batch_runs_on_the_server(self):
+        jid = self.main.submit(count=4, seed=7, upload=png(picture()))
+        listing = self.batch_end()
+        self.assertEqual((listing['last_batch']['id'], listing['last_batch']['done']), (jid, 4))
+        made = listing['jobs'][:4]
+        self.assertEqual([j['options']['seed'] for j in made], [10, 9, 8, 7])
+        self.assertTrue(all(j['status'] == 'done' for j in made))
+        self.assertTrue(all(j['result']['warm_start'] for j in made[:3]))
+        self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'free')
+
+    def test_the_rest_of_a_batch_can_be_dropped(self):
+        self.main.control(steps_delay=.05)
+        jid = self.main.submit(count=5)
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+        listing = self.main.call('/api/jobs')[1]
+        self.assertIsNone(listing['active'])
+        self.assertEqual((listing['last_batch']['done'], listing['last_batch']['total']), (1, 1))
+
+    def test_a_failure_ends_the_batch_and_says_why(self):
+        self.main.control(mode='oom')
+        self.main.wait(self.main.submit(count=9))
+        last = self.main.call('/api/jobs')[1]['last_batch']
+        self.assertEqual((last['done'], last['total']), (0, 9))
+        self.assertIn('顯存不足', last['reason'])
+
+    def test_references_can_be_used_again_without_a_new_upload(self):
+        size = (1200, 800)
+        first = self.main.wait(self.main.submit(upload=png(picture(size)), region_mask=mask(size, (300, 200, 800, 600))))
+        again = self.main.wait(self.main.submit(reference_from=first['id']))
+        self.assertEqual(again['status'], 'done', again['error'])
+        self.assertEqual(again['options']['region_mask'], f"board-{again['id']}-mask.png")
+
+    def test_the_nearly_solid_pictures_of_the_model_count_as_solid(self):
+        size = (1600, 1200)
+        base = picture(size).convert('RGBA')
+        base.putalpha(252)
+        job = self.main.wait(self.main.submit(upload=png(base), region_mask=mask(size, (300, 200, 800, 600))))
+        self.assertEqual(job['status'], 'done', job)
+        self.assertFalse(job['options'].get('notes'), job['options'])
+
+    def test_transparent_references_get_a_white_background(self):
+        clear = Image.new('RGBA', (400, 300), (0, 0, 0, 0))
+        job = self.main.wait(self.main.submit(upload=png(clear)))
+        self.assertIn('白底', job['options']['notes'][0])
+        stored = Image.open(io.BytesIO(self.main.call(job['reference_url'], raw=True)[1]))
+        self.assertEqual(stored.getpixel((5, 5)), (255, 255, 255))
+
+    def test_a_refused_request_leaves_no_files(self):
+        folder = self.main.folder / 'data/references'
+        before = set(folder.iterdir())
+        code, answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture()), 'region_mask': png(picture())})
+        self.assertEqual(code, 400)
+        self.assertIn('遮罩', answer['error'])
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'upload': 'bm90IGFuIGltYWdl'})[0], 400)
+        self.assertEqual(set(folder.iterdir()), before)
+
+    def test_deleting_forever_removes_every_copy_of_the_picture(self):
+        size, secret = (1200, 800), 'secret' + uuid.uuid4().hex
+        job = self.main.wait(self.main.submit(prompt=secret, upload=png(picture(size)), region_mask=mask(size, (300, 200, 800, 600))))
+        child = self.main.wait(self.main.submit(previous=job['id']))
+        output = self.main.folder / 'comfy/output'
+        self.assertEqual(len(list(output.glob(f"*{job['id']}*"))), 2)
+        ids = [job['id'], child['id']]
+        self.assertEqual(self.main.call('/api/archive', {'ids': ids, 'archive': True})[1], {'changed': 2})
+        listing = self.main.call('/api/jobs')[1]
+        code, done = self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': listing['trash_revision'],
+                                                         'confirm': True, 'delete_owned_png': True})
+        self.assertEqual((code, done['removed_png'], done['kept_png']), (200, 2, 0))
+        for jid in ids:
+            self.assertEqual(list(output.glob(f'*{jid}*')), [])
+        self.assertFalse((self.main.folder / f"data/references/board-{job['id']}-roi.png").exists())
+        for file in (self.main.folder / 'data').glob('board-history.sqlite3*'):
+            self.assertNotIn(secret.encode(), file.read_bytes())
+
+    def test_a_second_copy_does_not_touch_the_running_one(self):
+        self.main.control(steps_delay=.05)
+        jid = self.main.submit()
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        second = subprocess.run(self.main.board.command, env=self.main.board.env, capture_output=True, timeout=30)
+        self.assertNotEqual(second.returncode, 0)
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+
+    def test_localhost_leads_to_the_real_address(self):
+        request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/', headers={'Host': f'localhost:{self.main.board_port}'})
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_):
+                return None
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.build_opener(Stay).open(request, timeout=5)
+        self.assertEqual((caught.exception.code, caught.exception.headers['Location']), (302, f'http://127.0.0.1:{self.main.board_port}/'))
+
+    def test_a_damaged_row_does_not_hide_the_history(self):
+        good = self.main.wait(self.main.submit())
+        with closing(sqlite3.connect(self.main.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute("INSERT INTO jobs(id,created,prompt,options,status,stage) VALUES (?,?,?,?,?,?)",
+                      ('f' * 32, '2020-01-01', 'old', '{broken', 'done', 'x'))
+        found = {j['id']: j for j in self.main.call('/api/jobs?q=old')[1]['jobs']}
+        self.assertTrue(found['f' * 32]['damaged'])
+        self.assertEqual(self.main.call('/api/jobs?q=no_such_word')[0], 200)
+        self.assertEqual(self.main.job(good['id'])['status'], 'done')
+
+
+class Helpers(unittest.TestCase):
+    """The same questions, answered by the built-in model, by a second text encoder and by a model in Ollama."""
+    PAIR = {'en': 'Soft side light over muted green and brown tones, fine grain.', 'zh': '柔和的側光，低彩度的綠色與褐色，帶細微顆粒。'}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, ollama=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.control(mode='ok', steps_delay=.01, writer='')
+        self.main.control('ollama_url', answer='', delay=0, vision=True, asked=None, unloads=0)
+
+    def answers(self, value):
+        """Both models give the same answer. The built-in one wraps it, as language models like to do."""
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        self.main.control(writer=f'Here it is:\n```json\n{text}\n```' if text.startswith('{') else text)
+        self.main.control('ollama_url', answer=text)
+
+    def test_both_helpers_describe_a_picture(self):
+        self.answers(self.PAIR)
+        for helper in ('builtin', 'clip', 'ollama'):
+            for route, extra in (('/api/describe', {'bilingual': True}), ('/api/describe-original', {})):
+                code, out = self.main.call(route, {'upload': png(picture()), 'helper': helper, **extra})
+                self.assertEqual((code, out.get('prompt_pair')), (200, self.PAIR), out)
+        self.assertEqual(out['source_size'], [640, 480])
+        asked = self.main.control('ollama_url')['asked']
+        self.assertEqual((asked['model'], len(asked['messages'][1]['images'])), ('helper:test', 1))
+        self.assertEqual(list((self.main.folder / 'comfy/input').iterdir()), [])
+
+    def test_a_plain_answer_needs_no_json(self):
+        self.answers('Warm evening light, long shadows and coarse paper grain in muted earth tones.')
+        for helper in ('builtin', 'clip', 'ollama'):
+            code, out = self.main.call('/api/describe', {'upload': png(picture()), 'helper': helper})
+            self.assertEqual((code, out['prompt'][:18]), (200, 'Warm evening light'), out)
+
+    def test_both_helpers_translate_and_fill_in(self):
+        self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
+        for helper in ('builtin', 'clip', 'ollama'):
+            code, out = self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': helper})
+            self.assertEqual((code, out), (200, {'zh': '草地上的狐狸', 'en': 'A fox on the grass'}))
+        self.answers({'slot_0': '海邊'})
+        for helper in ('builtin', 'clip', 'ollama'):
+            code, out = self.main.call('/api/style-preview', {'brief': '旅人彈琴', 'template': '水彩，在 [場景]', 'values': {'場景': ''}, 'helper': helper})
+            self.assertEqual((code, out), (200, {'values': {'場景': '海邊'}}))
+
+    def test_an_answer_that_was_cut_off_is_refused(self):
+        self.main.control(writer='{"en": "A long report that never')
+        code, out = self.main.call('/api/describe-original', {'upload': png(picture())})
+        self.assertEqual(code, 503)
+        self.assertIn('不完整', out['error'])
+
+    def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
+        long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
+        self.answers(long)
+        for body in ({'prompt': '一碗拉麵'}, {'prompt': '中間換成紅色方塊', 'upload': png(picture())}):
+            job = self.main.wait(self.main.submit(expand=True, helper='ollama', **body))
+            self.assertEqual((job['status'], job['prompt'], job['options']['helper']), ('done', long, 'ollama'), job)
+        seen = self.main.control('ollama_url')
+        self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
+        self.assertGreaterEqual(seen['unloads'], 2)
+
+    def test_the_second_text_encoder_writes_but_does_not_draw(self):
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='clip'))
+        self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'clip', True), job)
+        self.assertEqual(self.main.control()['last_writer']['2']['inputs']['clip_name'], 'other_uncensored.safetensors')
+        body = self.main.call('/image/' + job['id'], raw=True)[1]
+        self.assertEqual(json.loads(Image.open(io.BytesIO(body)).info['prompt'])['2']['inputs']['clip_name'], 'qwen3vl_8b_int8_convrot.safetensors')
+
+    def test_a_sentence_about_a_child_is_written_like_any_other(self):
+        job = self.main.wait(self.main.submit(prompt='小孩放風箏', expand=True))
+        self.assertEqual((job['status'], job['options']['expanded']), ('done', True), job)
+
+    def test_a_silent_ollama_costs_no_picture(self):
+        self.main.control('ollama_url', vision=False)
+        job = self.main.wait(self.main.submit(prompt='換成紅色', upload=png(picture()), expand=True, helper='ollama'))
+        self.assertEqual((job['status'], job['prompt']), ('done', '換成紅色'), job)
+        self.assertIn('不能看圖', job['options']['write_note'])
+
+    def test_stop_works_while_the_larger_model_writes(self):
+        self.main.control('ollama_url', delay=15)
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama')
+        self.main.wait(jid, states=('running',), where=lambda j: self.main.control('ollama_url')['asked'])
+        started = time.monotonic()
+        self.main.call('/api/stop', {'key': jid})
+        self.assertEqual(self.main.wait(jid)['stage'], '已停止')
+        self.assertLess(time.monotonic() - started, 8)
+
+    def test_an_unknown_helper_is_refused(self):
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'fox', 'preset': 'draft', 'helper': 'cloud'})[0], 400)
+
+
+class EightSteps(unittest.TestCase):
+    GROUP = 3
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors').start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def draw(self, **body):
+        job = self.main.wait(self.main.submit(**body))
+        self.assertEqual(job['status'], 'done', job)
+        path = self.main.folder / 'comfy' / 'output' / Path(job['result']['image_path']).name
+        with Image.open(path) as im:
+            graph = json.loads(im.text['prompt'])
+        return job, graph
+
+    def test_pictures_and_edits_take_eight_steps_when_the_page_asks_for_it(self):
+        job, graph = self.draw(turbo=True)
+        self.assertEqual((job['result']['steps'], job['result']['turbo'], job['result']['negative']), (8, True, ''))
+        self.assertEqual(graph['6']['inputs']['sampler_name'], 'er_sde')
+        self.assertEqual((graph['4']['class_type'], graph['4']['inputs']['prompt']), ('TextEncodeMingImageEdit', job['result']['sent'] if 'sent' in job['result'] else job['prompt']))
+        edited, graph = self.draw(turbo=True, prompt='make it red', previous=job['id'])
+        self.assertEqual((edited['result']['steps'], graph['28']['inputs']['model']), (8, ['30', 0]))
+        larger, graph = self.draw(turbo=True, prompt='', previous=job['id'], refine=True)
+        self.assertEqual((larger['result']['steps'], larger['result']['turbo'], graph['6']['inputs']['denoise'], '29' in graph), (4, True, .4, True))
+        full, graph = self.draw()
+        self.assertEqual((full['result']['steps'], full['result'].get('turbo'), '29' in graph), (25, None, False))
+
+    def test_own_words_to_avoid_ask_for_every_step(self):
+        self.assertEqual(self.draw(turbo=True, negative='clouds')[0]['result']['steps'], 25)
+        self.assertEqual(self.draw(turbo=True, negative=' ')[0]['result']['steps'], 8, 'nothing to avoid')
+
+    def test_a_missing_file_is_named(self):
+        self.main.control(mode='missing-model')
+        job = self.main.wait(self.main.submit(turbo=True))
+        self.main.control(mode='ok')
+        self.assertIn('Setup-NoctQ.ps1', job['error'])
+
+
+class Followed(unittest.TestCase):
+    """The local model compares finished pictures with the request, and new work goes first."""
+    GROUP = 2
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, ollama=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.control(mode='ok', steps_delay=.01, writer='')
+        self.sees(('一隻狐狸', '一隻狐狸', 'yes'))
+
+    def sees(self, *points):
+        """The answer about the next picture. Lists of points are the answers for one picture after another."""
+        answers = [json.dumps({'points': [dict(zip(('want', 'seen', 'verdict'), p)) for p in one]}, ensure_ascii=False)
+                   for one in (points if isinstance(points[0], list) else [points])]
+        self.main.control(seen=answers)
+
+    def compared(self, jid):
+        return self.main.wait(jid, where=lambda j: j.get('result', {}).get('followed'))['result']['followed']
+
+    def looking(self, test, seconds=20):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            now = self.main.call('/api/jobs')[1]['looking']
+            if test(now):
+                return now
+            time.sleep(.05)
+        self.fail(f'the line of pictures is {now}')
+
+    def asked(self):
+        graph = self.main.control()['last_writer']
+        return graph['29']['inputs']['value'], graph['30']['inputs']['prompt'], sum(n['class_type'] == 'LoadImage' for n in graph.values())
+
+    def test_a_new_picture_is_compared_with_the_words_of_the_user(self):
+        self.main.control(writer='一隻紅狐狸坐在長滿青苔的石頭上，柔和的晨光從左側照來，背景是模糊的森林，毛髮清楚。')
+        jid = self.main.submit(prompt='一隻狐狸', expand=True, follow='builtin')
+        found = self.compared(jid)
+        self.assertEqual((found['level'], found['points']), ('ok', [{'want': '一隻狐狸', 'seen': '一隻狐狸', 'verdict': 'yes'}]))
+        system, text, pictures = self.asked()
+        self.assertIn('finished picture shows', system)
+        self.assertEqual((text, pictures), ('Request: 一隻狐狸', 1))
+        self.assertIsNone(self.main.call('/api/jobs')[1]['looking'])
+        self.assertEqual(list((self.main.folder / 'comfy/input').iterdir()), [])
+
+    def test_an_edit_is_compared_with_its_original(self):
+        self.sees(('大衣改成紅色', '大衣是紅色', 'yes'), ('戴上帽子', '沒有帽子', 'no'))
+        found = self.compared(self.main.submit(prompt='大衣改成紅色，戴上帽子', upload=png(picture()), upload2=png(picture((300, 200))), follow='clip'))
+        self.assertEqual(found['level'], 'warn')
+        system, text, pictures = self.asked()
+        self.assertIn('Picture 1 is the original', system)
+        self.assertEqual((text, pictures), ('Edit request: 大衣改成紅色，戴上帽子', 3))
+        self.assertEqual(self.main.control()['last_writer']['2']['inputs']['clip_name'], 'other_uncensored.safetensors')
+
+    def test_nothing_is_compared_without_the_wish_or_without_words(self):
+        self.main.wait(self.main.submit())
+        self.main.wait(self.main.submit(prompt='', upload=png(picture()), backdrop='none', follow='builtin'))
+        self.looking(lambda now: not now)
+        self.assertFalse([j for j in self.main.call('/api/jobs')[1]['jobs'] if 'transparent background' in j['options'].get('sent', '') and 'followed' in j['result']])
+
+    def test_new_work_goes_first(self):
+        first = self.main.submit(follow='builtin')
+        self.main.wait(first)
+        self.main.control(steps_delay=1.5)  # Reading takes fifteen seconds now.
+        self.looking(lambda now: now and now['now'] == first)
+        time.sleep(.6)
+        started = time.monotonic()
+        self.main.control(steps_delay=.01)
+        second = self.main.submit(follow='builtin')
+        self.assertNotIn('followed', self.main.wait(first)['result'])
+        self.assertEqual(self.main.wait(second)['status'], 'done')
+        self.assertLess(time.monotonic() - started, 8)
+        for jid in (first, second):
+            self.assertEqual(self.compared(jid)['level'], 'ok')
+
+    def test_a_question_to_the_helper_goes_first(self):
+        first = self.main.submit(follow='builtin')
+        self.main.wait(first)
+        self.main.control(steps_delay=1.5)
+        self.looking(lambda now: now and now['now'] == first)
+        started = time.monotonic()
+        self.main.control(steps_delay=.01, writer=json.dumps({'zh': '狐狸', 'en': 'A fox'}))
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': '狐狸'})[0], 200)
+        self.assertLess(time.monotonic() - started, 8)
+        self.compared(first)
+
+    def test_a_batch_is_compared_when_it_is_complete(self):
+        self.main.submit(prompt='three boats', count=3, follow='builtin')
+        until, jobs = time.monotonic() + 30, []
+        while time.monotonic() < until and sum('followed' in j.get('result', {}) for j in jobs) < 3:
+            jobs = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['prompt'] == 'three boats']
+            time.sleep(.1)
+        self.assertEqual([j['result']['followed']['level'] for j in jobs], ['ok'] * 3)
+
+    def test_an_answer_that_cannot_be_read_changes_nothing(self):
+        self.main.control(seen='I cannot help with that.')
+        jid = self.main.submit(follow='builtin')
+        failed = self.looking(lambda now: now and now['failed'] and now['failed']['id'] == jid)
+        self.assertIn('無法使用', failed['failed']['text'])
+        self.assertNotIn('followed', self.main.wait(jid)['result'])
+        self.sees(('森林', '沙漠', 'no'))
+        code, out = self.main.call('/api/compare', {'id': jid})
+        self.assertEqual((code, jid in (out['looking']['now'], *out['looking']['waiting'])), (202, True))
+        self.assertEqual(self.compared(jid)['level'], 'warn')
+
+    def test_requests_that_cannot_work_are_refused(self):
+        refined = self.main.wait(self.main.submit(prompt='', upload=png(picture((800, 600))), refine=True))['id']
+        for body, code in (({'id': refined}, 400), ({'id': 'f' * 32}, 404), ({}, 404), ({'id': refined, 'helper': 'ollama'}, 400)):
+            self.assertEqual(self.main.call('/api/compare', body)[0], code, body)
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'fox', 'follow': 'ollama'})[0], 400)
+        self.assertEqual(self.main.call('/api/redraw', {'id': refined})[0], 400)
+        self.assertEqual(self.main.call('/api/redraw', {'id': 'f' * 32})[0], 404)
+
+    MISSED = [('小孩', '草地上的小孩', 'yes'), ('風箏', '只有一條線', 'no')]
+    THERE = [('小孩', '草地上的小孩', 'yes'), ('風箏', '在天空中央', 'yes')]
+
+    def repeated(self, first):
+        """The picture that was drawn because the first one missed something."""
+        other = self.main.wait(first, where=lambda j: j.get('result', {}).get('redrawn'))['result']['redrawn']
+        return self.main.wait(other)
+
+    def test_a_picture_that_misses_something_is_drawn_once_more(self):
+        self.sees(self.MISSED, self.MISSED)
+        self.main.control(writer='一個小孩站在草地上，手裡握著線軸，頭微微抬起，陽光從左側照來，背景是遠處的樹林，畫面乾淨明亮。')
+        first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True, seed=7)
+        again = self.repeated(first)
+        opts = again['options']
+        self.assertEqual((opts['redraw_of'], opts['missed'], opts['typed'], opts['expanded']), (first, ['風箏'], '小孩放風箏', True))
+        self.assertNotEqual(opts['seed'], 7)
+        self.assertTrue(opts['sent'].endswith('畫面中必須清楚看到：風箏。'), opts['sent'])
+        self.assertEqual(self.compared(again['id'])['level'], 'warn')
+        time.sleep(1)  # Once is enough, even when the second one misses it too.
+        data = self.main.call('/api/jobs')[1]
+        self.assertEqual((data['jobs'][0]['id'], data['active'], data['redrawing']), (again['id'], None, None))
+
+    def test_the_second_picture_keeps_the_text_of_the_first(self):
+        self.sees(self.MISSED, self.THERE)
+        first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
+        again = self.repeated(first)
+        old = self.main.job(first)
+        self.assertEqual((again['prompt'], again['options']['typed']), (old['prompt'], '小孩放風箏'))
+        self.assertEqual(again['options']['sent'], old['prompt'] + '\n畫面中必須清楚看到：風箏。')
+        self.assertEqual(self.compared(again['id'])['level'], 'ok')
+        self.assertEqual(len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')]), 1, 'nothing is written twice')
+
+    def test_a_change_of_style_is_repeated_with_its_own_description(self):
+        self.sees([('整張圖是水墨畫', '一般照片', 'no')], [('整張圖是水墨畫', '水墨畫', 'yes')])
+        ink = next(s for s in self.main.call('/api/options')[1]['styles'] if s['id'] == 'ink')
+        first = self.main.submit(prompt='', upload=png(picture()), style={'name': ink['name'], 'text': ink['text']}, expand=True, follow='builtin', redraw=True)
+        again = self.repeated(first)
+        self.assertEqual(again['options']['sent'], self.main.job(first)['options']['sent'] + '\n必須做到：整張圖是水墨畫。')
+
+    def test_a_name_on_a_sign_is_read_and_not_guessed(self):
+        self.sees([('書店', '書店', 'yes'), ('招牌寫著「晨光」', '晨光', 'yes')])
+        self.main.control(texts='{"texts": ["光辰"]}')
+        first = self.main.submit(prompt='書店，招牌寫著「晨光」', follow='builtin', redraw=True)
+        self.assertEqual([(p['want'], p['verdict']) for p in self.compared(first)['points']], [('書店', 'yes'), ('「晨光」字樣', 'no')])
+        self.main.control(texts='{"texts": ["晨光"]}')
+        again = self.repeated(first)
+        self.assertTrue(again['options']['sent'].endswith('畫面中必須清楚看到：「晨光」字樣。'), again['options']['sent'])
+        self.assertEqual(self.compared(again['id'])['level'], 'ok')
+
+    def test_an_edit_is_done_again_from_its_own_base(self):
+        self.sees([('大衣是紅色', '大衣是米色', 'no')], [('大衣是紅色', '大衣是紅色', 'yes')])
+        first = self.main.submit(prompt='大衣改成紅色', upload=png(picture()), follow='builtin', redraw=True)
+        again = self.repeated(first)
+        self.assertEqual((again['prompt'], again['options']['sent']), ('大衣改成紅色', '大衣改成紅色\n必須做到：大衣是紅色。'))
+        self.assertEqual(self.main.call(again['reference_url'], raw=True)[0], 200)
+        self.assertEqual(self.compared(again['id'])['level'], 'ok')
+
+    def test_nothing_is_drawn_again_without_the_wish(self):
+        self.sees(self.MISSED)
+        for body in ({}, {'count': 2, 'redraw': True}):
+            jid = self.main.submit(prompt='小孩放風箏', follow='builtin', **body)
+            self.assertEqual(self.compared(jid)['level'], 'warn')
+            self.looking(lambda now: not now)
+            time.sleep(.5)
+            self.assertFalse([j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('redraw_of') == jid])
+        # The user can still ask for it.
+        code, made = self.main.call('/api/redraw', {'id': jid})
+        self.assertEqual((code, made['options']['missed']), (202, ['風箏']), made)
+        self.assertEqual(self.repeated(jid)['id'], made['id'])
+
+    def test_new_work_ends_a_picture_that_nobody_asked_for(self):
+        self.sees(self.MISSED)
+        first = self.main.submit(prompt='小孩放風箏', follow='builtin', redraw=True)
+        self.compared(first)
+        self.main.control(steps_delay=.5)
+        until = time.monotonic() + 15
+        while time.monotonic() < until and not self.main.call('/api/jobs')[1]['redrawing']:
+            time.sleep(.05)
+        going = self.main.call('/api/jobs')[1]['redrawing']
+        self.main.wait(going, states=('running',))
+        started = time.monotonic()
+        self.main.control(steps_delay=.01)
+        second = self.main.submit(prompt='a green teapot')
+        self.assertEqual(self.main.wait(second)['status'], 'done')
+        self.assertLess(time.monotonic() - started, 9)
+        jobs = self.main.call('/api/jobs')[1]['jobs']
+        self.assertNotIn(going, [j['id'] for j in jobs])
+        self.assertNotIn('redrawn', next(j for j in jobs if j['id'] == first)['result'])
+
+
+class TwoEnvironments(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.temporary.cleanup)
+        lease = Path(self.temporary.name) / 'shared-lease'
+        self.main = Environment(self.temporary.name, 'main', lease)
+        self.test = Environment(self.temporary.name, 'test', lease)
+        self.addCleanup(self.main.stop)
+        self.addCleanup(self.test.stop)
+        self.main.start()
+        self.test.start()
+
+    def test_the_second_environment_waits_and_says_why(self):
+        self.main.control(steps_delay=.15)
+        first = self.main.submit()
+        self.main.wait(first, ('running',), where=lambda j: j['step'] >= 1)
+        second = self.test.submit()
+        waiting = self.test.wait(second, ('running',), where=lambda j: '等待顯卡' in j['stage'])
+        self.assertIn('「main」環境', waiting['stage'])
+        self.assertEqual(self.test.control()['prompt'], 0)
+        seen = self.main.call('/api/gpu-status')[1]['lease']
+        self.assertEqual([w['environment'] for w in seen['waiting']], ['test'])
+        self.assertEqual(self.main.wait(first)['status'], 'done')
+        self.assertEqual(self.test.wait(second)['status'], 'done')
+
+    def test_kept_models_give_way_to_the_other_environment(self):
+        self.main.wait(self.main.submit(keep_warm=300))
+        self.assertEqual(self.main.control()['free'], 0)
+        started = time.monotonic()
+        self.assertEqual(self.test.wait(self.test.submit())['status'], 'done')
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(self.main.control()['free'], 1)
+
+
+class Crash(unittest.TestCase):
+    def test_a_crash_of_comfyui_does_not_lose_the_job(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            lab = Environment(folder, supervised=True).start()
+            try:
+                lab.control(steps_delay=.2)
+                jid = lab.submit(upload=png(picture()))
+                lab.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+                lab.end_comfy(0xC0000005 - 2**32)  # os._exit takes a signed number
+                job = lab.wait(jid, seconds=45)
+                self.assertEqual((job['status'], job['result']['retried']), ('done', True), job['error'])
+            finally:
+                lab.stop()
+
+    def test_only_native_crashes_start_the_service_again(self):
+        for codes, started in (([0], 1), ([1], 1), ([0xFFFFFFFF], 1), ([0xC000013A], 1), ([0xC0000005, 0], 2), ([-1073741819] * 9, 3)):
+            left = list(codes)
+            keep(['x'], run=lambda _: left.pop(0), clock=lambda: 0, sleep=lambda _: None, say=lambda *a, **k: None)
+            self.assertEqual(len(codes) - len(left), started, codes)
+
+
+class Restart(unittest.TestCase):
+    def test_a_restarted_workbench_collects_the_running_image(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(steps_delay=.15)
+            jid = env.submit(upload=png(picture()))
+            env.wait(jid, ('running',), where=lambda j: j['step'] >= 2)
+            env.board.kill()
+            env.board.start()
+            job = env.wait(jid, ('done',))
+            self.assertTrue(job['result']['recovered'])
+            self.assertEqual(env.control()['prompt'], 1)
+            self.assertGreaterEqual(env.control()['free'], 1)
+            self.assertEqual(list((env.folder / 'comfy/input').iterdir()), [])
+            self.assertEqual(env.wait(env.submit())['status'], 'done')
+            # A stop after the restart unloads the models too.
+            env.control(steps_delay=.3)
+            jid = env.submit()
+            env.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+            env.board.kill()
+            env.board.start()
+            env.wait(jid, ('running',), where=lambda j: j['stage'] == '接回先前的工作')
+            before = env.control()['free']
+            self.assertEqual(env.call('/api/stop', {'key': jid})[0], 202)
+            self.assertEqual(env.wait(jid)['stage'], '已停止')
+            self.assertGreater(env.control()['free'], before)
+            env.stop()
+
+
+if __name__ == '__main__':
+    unittest.main()

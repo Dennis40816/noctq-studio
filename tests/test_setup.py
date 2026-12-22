@@ -1,0 +1,414 @@
+"""noctq_setup checks. Synthetic files and a loopback server only, no real model or network."""
+import contextlib
+import hashlib
+import http.server
+import io
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import noctq_setup as setup  # noqa: E402
+
+PORTS = range(18250, 18260)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    # On Windows, address reuse lets two processes share a port and steal each other's requests.
+    allow_reuse_address = False
+
+
+def weights(payload=b'x' * 64):
+    header = json.dumps({'__metadata__': {'format': 'pt'},
+                         'w': {'dtype': 'U8', 'shape': [len(payload)], 'data_offsets': [0, len(payload)]}}).encode()
+    return len(header).to_bytes(8, 'little') + header + payload
+
+
+@contextlib.contextmanager
+def serve(handler):
+    for port in PORTS:
+        try:
+            server = Server(('127.0.0.1', port), handler)
+            break
+        except OSError:
+            continue
+    else:
+        raise unittest.SkipTest('no free test port')
+    thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .02}, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}'
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+class Quiet(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name).resolve()
+        hush = mock.patch.object(setup, 'note')
+        hush.start()
+        self.addCleanup(hush.stop)
+
+    def config(self, **data):
+        base = {'board_port': 18257, 'comfy_url': 'http://127.0.0.1:18258', 'ollama_url': 'http://127.0.0.1:18259'}
+        return setup.settings.Config({**base, **data}, base=self.dir)
+
+    def put(self, name, content):
+        path = self.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+        return path
+
+    def catalog(self, content, role='vae'):
+        name = setup.settings.DEFAULTS['models'][role]
+        return {role: {'role': role, 'name': name, 'subdir': role, 'bytes': len(content), 'repo': 'o/r', 'path': name,
+                       'sha256': hashlib.sha256(content).hexdigest(), 'revision': 'main', 'license': 'other'}}
+
+
+class Settings(Case):
+    def test_import_leaves_the_shared_module_alone(self):
+        self.assertNotIn('_noctq_setup_config', sys.modules)
+
+    def test_overrides_follow_the_default_types(self):
+        data = setup.apply_overrides({}, ['board_port=18250', 'comfy_dir=C:/a=b', 'models.vae=x.safetensors'])
+        self.assertEqual(data, {'board_port': 18250, 'comfy_dir': 'C:/a=b', 'models': {'vae': 'x.safetensors'}})
+        for bad in ('nope=1', 'board_port', 'board_port=abc', 'models=1', 'models.other=x', 'label.x=1'):
+            with self.subTest(bad), self.assertRaises(setup.SetupError):
+                setup.apply_overrides({}, [bad])
+
+    def test_write_never_overwrites_without_force_and_keeps_a_backup(self):
+        path = self.dir / 'noctq.local.json'
+        self.assertIsNone(setup.write_settings(path, {'board_port': 18250, 'label': ''}, False))
+        self.assertEqual(json.loads(path.read_text('utf-8')), {'board_port': 18250})
+        first = path.read_bytes()
+        with self.assertRaises(setup.SetupError):
+            setup.write_settings(path, {'board_port': 18251}, False)
+        self.assertEqual(path.read_bytes(), first)
+        one = setup.write_settings(path, {'board_port': 18251}, True)
+        two = setup.write_settings(path, {'board_port': 18252}, True)
+        self.assertEqual(one.read_bytes(), first)
+        self.assertNotEqual(one, two)
+        self.assertEqual(sorted(p.suffix for p in self.dir.iterdir()), ['.bak', '.bak', '.json'])
+
+    def test_invalid_settings_are_not_written(self):
+        path = self.dir / 'noctq.local.json'
+        with self.assertRaises(ValueError):
+            setup.write_settings(path, {'board_port': 1}, False)
+        self.assertFalse(path.exists())
+
+    def test_detect_prefers_the_portable_python_and_keeps_given_values(self):
+        self.put('python_embeded/python.exe', b'')
+        with mock.patch.object(setup.shutil, 'which', return_value=None), \
+                mock.patch.dict(os.environ, {'LOCALAPPDATA': str(self.dir)}):
+            self.assertEqual(setup.detect({}, self.dir), {'python': 'python_embeded/python.exe'})
+            self.assertEqual(setup.detect({'python': 'mine.exe'}, self.dir), {'python': 'mine.exe'})
+            self.put('ComfyUI/comfy/cli_args.py', 'parser.add_argument("--vram-headroom", type=float)')
+            self.assertEqual(setup.detect({'python': 'mine.exe'}, self.dir)['comfy_args'], ['--vram-headroom', '1.5'])
+            self.assertEqual(setup.detect({'python': 'mine.exe', 'comfy_args': []}, self.dir)['comfy_args'], [])
+
+
+class Checks(Case):
+    def test_header_detects_truncation_and_garbage(self):
+        good = weights()
+        self.assertIsNone(setup.header_error(self.put('a', good)))
+        for bad in (b'', good[:5], good[:-1], good + b'x', b'\xff' * 64, (4).to_bytes(8, 'little') + b'nope',
+                    (2).to_bytes(8, 'little') + b'{}', (2).to_bytes(8, 'little') + b'[]'):
+            with self.subTest(bad[:12]):
+                self.assertTrue(setup.header_error(self.put('b', bad)))
+
+    def test_model_states(self):
+        content, name = weights(), setup.settings.DEFAULTS['models']['vae']
+        catalog = self.catalog(content)
+
+        def status(cfg=None, **options):
+            return setup.check_model(cfg or self.config(), 'vae', catalog, **options)['status']
+        self.assertEqual(status(), 'FAIL')
+        self.assertEqual(status(self.config(sandbox={'enabled': True})), 'WARN')
+        self.put(f'ComfyUI/models/vae/{name}', content)
+        self.assertEqual(status(verify_hash=True), 'OK')
+        self.put(f'ComfyUI/models/vae/{name}', weights(b'y' * 64))
+        self.assertEqual(status(), 'OK')
+        self.assertEqual(status(verify_hash=True), 'FAIL')
+        self.put(f'ComfyUI/models/vae/{name}', weights(b'y' * 65))
+        self.assertEqual(status(), 'WARN')
+        self.put(f'ComfyUI/models/vae/{name}', content[:-1])
+        self.assertEqual(status(), 'FAIL')
+
+    def test_models_are_found_through_comfyui_path_options(self):
+        content, name = weights(), setup.settings.DEFAULTS['models']['clip']
+        self.put('ComfyUI/extra_model_paths.yaml',
+                 '# note\nshared:\n    base_path: ../store\n    is_default: true\n    text_encoders: |\n'
+                 '        one/\n        two/  # second\n    vae: "v"\n')
+        self.assertIsNone(setup.find_model(self.config(), 'clip'))
+        expected = self.put(f'store/two/{name}', content)
+        self.assertTrue(setup.find_model(self.config(), 'clip').samefile(expected))
+        self.assertTrue(any(p.parts[-2:] == ('store', 'v') for p in setup.model_folders(self.config(), 'vae')))
+        moved = self.config(comfy_args=['--base-directory', str(self.dir / 'other'), '--lowvram'])
+        self.assertEqual(setup.model_folders(moved, 'vae')[0], self.dir / 'other/models/vae')
+
+    def test_comfyui_needs_the_offline_switch(self):
+        self.assertEqual(setup.check_comfy(self.config())['status'], 'FAIL')
+        self.put('ComfyUI/main.py', '')
+        self.put('ComfyUI/comfyui_version.py', '__version__ = "0.49.0"')
+        self.assertEqual(setup.check_comfy(self.config())['status'], 'FAIL')
+        self.put('ComfyUI/comfy/cli_args.py', 'parser.add_argument("--offline")')
+        self.assertEqual(setup.check_comfy(self.config())['status'], 'OK')
+        self.put('ComfyUI/comfyui_version.py', '__version__ = "0.9.1"')
+        self.assertEqual(setup.check_comfy(self.config())['status'], 'WARN')
+
+    def test_gpu_states(self):
+        def status(text, **data):
+            with mock.patch.object(setup, 'run', return_value=mock.Mock(stdout=text)):
+                return setup.check_gpu(self.config(**data))['status']
+        self.assertEqual(status('Card A, 16311, 600.1\n'), 'OK')
+        self.assertEqual(status('Card B, 8192, 600.1\n'), 'WARN')
+        self.assertEqual(status(''), 'FAIL')
+        self.assertEqual(status('', sandbox={'enabled': True}), 'WARN')
+        with mock.patch.object(setup, 'run', side_effect=FileNotFoundError):
+            self.assertEqual(setup.check_gpu(self.config())['status'], 'FAIL')
+
+    def test_python_packages(self):
+        python = self.put('python.exe', b'')
+
+        def status(version, **found):
+            found = {'aiohttp': '3', 'Pillow': '13', 'numpy': '2', 'torch': '2.9+cu130', **found}
+            with mock.patch.object(setup, 'run', return_value=mock.Mock(stdout=json.dumps([version, found]))):
+                return setup.check_python(self.config(python=str(python)))['status']
+        self.assertEqual(status([3, 13, 1]), 'OK')
+        self.assertEqual(status([3, 12, 1]), 'WARN')
+        self.assertEqual(status([3, 9, 1]), 'FAIL')
+        self.assertEqual(status([3, 13, 1], aiohttp=None), 'FAIL')
+        self.assertEqual(status([3, 13, 1], torch='2.9+cpu'), 'WARN')
+        self.assertEqual(setup.check_python(self.config(python='missing.exe'))['status'], 'FAIL')
+
+    def test_real_interpreter_answers_the_probe(self):
+        found = setup.check_python(self.config(python=sys.executable))
+        self.assertIn('.'.join(map(str, sys.version_info[:3])), found['detail'])
+
+    def test_disk_counts_only_missing_models(self):
+        catalog = self.catalog(weights())
+        catalog['vae']['bytes'] = 50 * 1024 ** 3
+        with mock.patch.object(setup, 'free_space', return_value=40 * 1024 ** 3):
+            self.assertEqual(setup.check_disk(self.config(), catalog)['status'], 'FAIL')
+            self.put('ComfyUI/models/vae/' + catalog['vae']['name'], weights())
+            self.assertEqual(setup.check_disk(self.config(), catalog)['status'], 'OK')
+
+    def test_busy_port_is_a_warning(self):
+        with socket.socket() as busy:
+            for port in PORTS:
+                try:
+                    busy.bind(('127.0.0.1', port))
+                    break
+                except OSError:
+                    continue
+            busy.listen()
+            self.assertFalse(setup.port_free(port))
+            with mock.patch.object(setup, 'port_free', side_effect=lambda p: p != 18257):
+                found = setup.check_ports(self.config())
+        self.assertEqual(found['status'], 'WARN')
+        self.assertIn('18257', found['detail'])
+
+    def test_ollama_reports_vision_models(self):
+        class Fake(Quiet):
+            def reply(self, value):
+                body = json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.reply({'models': [{'name': 'text:1b'}, {'name': 'eye:latest'}]})
+
+            def do_POST(self):
+                asked = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['model']
+                self.reply({'capabilities': ['completion'] + (['vision'] if asked.startswith('eye') else [])})
+        exe = str(self.put('ollama.exe', b''))
+        self.assertEqual(setup.check_ollama(self.config())['status'], 'OK')  # The built-in model does the work.
+        self.assertIn('ollama.exe', setup.check_ollama(self.config(vision_model='eye'))['detail'])
+        with serve(Fake) as url:
+            port = int(url.rsplit(':', 1)[1])
+            free = [p for p in PORTS if p != port]
+
+            def check(model):
+                cfg = self.config(ollama_exe=exe, ollama_url=url, vision_model=model, board_port=free[0],
+                                  comfy_url=f'http://127.0.0.1:{free[1]}')
+                return setup.check_ollama(cfg)
+            self.assertEqual(check('eye')['status'], 'OK')
+            self.assertEqual(check('text:1b')['status'], 'WARN')
+            self.assertEqual(check('gone')['status'], 'WARN')
+            self.assertIn('eye:latest', check('')['detail'])
+            self.assertNotIn('text:1b', check('')['detail'])
+
+
+class Download(Case):
+    def handler(self, content, *, ranges=True, cut=0, seen=None, code=None):
+        state = {'cut': cut}
+
+        class Files(Quiet):
+            def do_GET(self):
+                asked = self.headers.get('Range')
+                if seen is not None:
+                    seen.append(asked)
+                if code:
+                    return self.send_error(code)
+                start = int(asked[6:-1]) if asked and ranges else 0
+                body = content[start:]
+                self.send_response(206 if asked and ranges else 200)
+                if asked and ranges:
+                    self.send_header('Content-Range', f'bytes {start}-{len(content) - 1}/{len(content)}')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                if state['cut']:
+                    state['cut'] -= 1
+                    body = body[:len(body) // 2]
+                self.wfile.write(body)
+        return Files
+
+    def get(self, content, **options):
+        target = self.dir / 'm.safetensors'
+        with serve(self.handler(content, **options)) as url:
+            setup.fetch(url + '/f', target, len(content), hashlib.sha256(content).hexdigest(), tries=2, pause=0)
+        return target
+
+    def test_resumes_after_a_dropped_connection(self):
+        content, seen = os.urandom(200_000), []
+        self.assertEqual(self.get(content, cut=1, seen=seen).read_bytes(), content)
+        self.assertEqual(seen, [None, 'bytes=100000-'])
+        self.assertFalse((self.dir / 'm.safetensors.part').exists())
+
+    def test_continues_a_partial_file_from_an_earlier_run(self):
+        content, seen = os.urandom(5000), []
+        self.put('m.safetensors.part', content[:1234])
+        self.assertEqual(self.get(content, seen=seen).read_bytes(), content)
+        self.assertEqual(seen, ['bytes=1234-'])
+
+    def test_restarts_when_the_server_ignores_range(self):
+        content = os.urandom(5000)
+        self.put('m.safetensors.part', b'stale')
+        self.assertEqual(self.get(content, ranges=False).read_bytes(), content)
+
+    def test_wrong_hash_never_reaches_the_final_name(self):
+        content = os.urandom(5000)
+        self.put('m.safetensors.part', b'bad' + content[3:4000])
+        with self.assertRaises(setup.SetupError):
+            self.get(content)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_gives_up_but_keeps_the_partial_file(self):
+        self.put('m.safetensors.part', b'keep')
+        with self.assertRaises(setup.SetupError):
+            self.get(os.urandom(5000), code=503)
+        self.assertEqual((self.dir / 'm.safetensors.part').read_bytes(), b'keep')
+
+    def test_refusal_stops_at_once(self):
+        seen = []
+        with self.assertRaises(setup.SetupError):
+            self.get(b'x' * 50, code=403, seen=seen)
+        self.assertEqual(len(seen), 1)
+
+    def test_existing_file_is_never_replaced(self):
+        self.put('m.safetensors', b'mine')
+        with self.assertRaises(setup.SetupError):
+            self.get(b'x' * 50)
+        self.assertEqual((self.dir / 'm.safetensors').read_bytes(), b'mine')
+
+    def test_only_missing_models_are_fetched_into_place(self):
+        content = weights()
+        catalog = self.catalog(content)
+        with serve(self.handler(content)) as url:
+            self.assertEqual(setup.download_missing(self.config(), catalog, url), [catalog['vae']['name']])
+            self.assertEqual(setup.download_missing(self.config(), catalog, url), [])
+        self.assertEqual(setup.check_model(self.config(), 'vae', catalog, True)['status'], 'OK')
+
+    def test_sandbox_never_downloads(self):
+        with self.assertRaises(setup.SetupError):
+            setup.download_missing(self.config(sandbox={'enabled': True}), self.catalog(weights()), 'http://127.0.0.1:1')
+
+
+class Main(Case):
+    def call(self, *argv, file=None):
+        path = self.dir / 'noctq.local.json'
+        if file is not None:
+            path.write_text(json.dumps(file), encoding='utf-8')
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path), 'LOCALAPPDATA': str(self.dir)}), \
+                mock.patch.object(setup, 'port_free', return_value=True), \
+                mock.patch.object(setup.shutil, 'which', return_value=None), \
+                mock.patch.object(setup, 'check_python', return_value=setup.result('python', 'OK', 'p', '')), \
+                mock.patch.object(setup, 'check_gpu', return_value=setup.result('gpu', 'OK', 'g', '')), \
+                contextlib.redirect_stdout(out):
+            code = setup.main(['--json', *argv])
+        report = json.loads(out.getvalue())
+        return code, report, {c['id']: c for c in report['checks']}
+
+    def test_default_run_is_read_only(self):
+        code, report, checks = self.call()
+        self.assertEqual((code, report['ok']), (1, False))
+        self.assertEqual(checks['settings']['status'], 'WARN')
+        self.assertEqual(checks['comfyui']['status'], 'FAIL')
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_sandbox_without_models_passes(self):
+        self.put('ComfyUI/main.py', '')
+        self.put('ComfyUI/comfyui_version.py', '__version__ = "0.49.0"')
+        self.put('ComfyUI/comfy/cli_args.py', '"--offline"')
+        with mock.patch.object(setup, 'free_space', return_value=1024 ** 4):
+            code, report, _ = self.call(file={'sandbox': {'enabled': True}})
+        self.assertEqual((code, report['summary']['FAIL']), (0, 0))
+
+    def test_write_then_refuse_then_force(self):
+        self.call('--write', '--set', 'label=ONE')
+        path = self.dir / 'noctq.local.json'
+        self.assertEqual(json.loads(path.read_text('utf-8'))['label'], 'ONE')
+        code, _, checks = self.call('--write', '--set', 'label=TWO')
+        self.assertEqual((code, checks['write']['status']), (1, 'FAIL'))
+        self.assertEqual(json.loads(path.read_text('utf-8'))['label'], 'ONE')
+        self.call('--write', '--force', '--set', 'board_port=18251')
+        self.assertEqual({k: v for k, v in json.loads(path.read_text('utf-8')).items() if k != 'python'},
+                         {'label': 'ONE', 'board_port': 18251})
+
+    def test_broken_settings_are_reported_and_can_be_rebuilt(self):
+        path = self.put('noctq.local.json', '{broken')
+        _, _, checks = self.call()
+        self.assertEqual(checks['settings']['status'], 'FAIL')
+        self.assertEqual(path.read_text(), '{broken')
+        _, _, checks = self.call('--write', '--force')
+        self.assertEqual(checks['settings']['status'], 'OK')
+        self.assertEqual([p.read_text() for p in self.dir.glob('*.bak')], ['{broken'])
+
+
+class Files(unittest.TestCase):
+    def test_catalog_matches_the_default_names(self):
+        catalog = setup.load_catalog()
+        names = {role: item['name'] for role, item in catalog.items()}
+        self.assertIn('abliterated', names.pop('helper_clip'))  # offered, never required
+        self.assertIn('turbo', names.pop('turbo_lora'))
+        self.assertEqual(names, setup.settings.DEFAULTS['models'])
+        for role, item in catalog.items():
+            self.assertRegex(item['sha256'], r'\A[0-9a-f]{64}\Z')
+            self.assertEqual(item['subdir'], setup.FOLDERS[role][0])
+            self.assertTrue(item['path'].endswith(item['name']))
+
+    def test_launcher_keeps_the_bom_windows_powershell_needs(self):
+        self.assertTrue((ROOT / 'Setup-NoctQ.ps1').read_bytes().startswith(b'\xef\xbb\xbf'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,450 @@
+"""Parts of the workbench that need no server: retries, memory release, picture handling, start scripts."""
+import base64
+import io
+import json
+import logging
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image, ImageDraw, ImageFilter, PngImagePlugin
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT)]
+import noctq_comfy as comfy
+import noctq_expand as expand
+import noctq_followed as followed
+import noctq_gpu as gpu
+import noctq_memory
+import noctq_redraw as redraw
+import noctq_reference as reference
+import noctq_region_lock as region_lock
+import noctq_stop
+import noctq_vision as vision
+import run_all
+from lab import free_port, picture
+
+
+class Clock:
+    """Time moves only when somebody sleeps."""
+
+    def __init__(self):
+        self.now = 0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def server_error(route='/history'):
+    return urllib.error.HTTPError(route, 500, 'busy', {}, io.BytesIO(b'Internal Server Error'))
+
+
+class FollowedRequests(unittest.TestCase):
+    def test_an_answer_is_read_only_when_it_has_points(self):
+        point = {'want': ' 兩隻\n貓 ', 'seen': '一隻貓', 'verdict': 'no'}
+        text = lambda *points: '```json\n' + json.dumps({'points': list(points)}, ensure_ascii=False) + '\n```'
+        self.assertEqual(followed.parse(text(point, {**point, 'verdict': 'perhaps'})), [{'want': '兩隻 貓', 'seen': '一隻貓', 'verdict': 'no'}])
+        self.assertEqual(len(followed.parse(text(*[point] * 9))), followed.MAX_POINTS)
+        for bad in ('', 'I cannot help.', text(), text({'want': 'x', 'verdict': 'no'}), text({**point, 'seen': ''}), '{"points": 3}'):
+            self.assertIsNone(followed.parse(bad), bad)
+        self.assertEqual([followed.level([{'verdict': v} for v in vs]) for vs in (('yes',), ('yes', 'unsure'), ('unsure', 'no'))], ['ok', 'unsure', 'warn'])
+
+    def test_large_counts_and_sides_are_left_to_the_user(self):
+        for want, seen, verdict, wanted in (('七顆蘋果', '六顆蘋果', 'no', 'unsure'), ('七顆蘋果', '桌上有六顆蘋果排成一列', 'no', 'unsure'), ('七顆蘋果', '七顆蘋果', 'yes', 'unsure'), ('12 個杯子', '十個杯子', 'no', 'unsure'),
+                                            ('七顆蘋果', '三顆蘋果', 'no', 'no'), ('八顆橘子', '七顆蘋果', 'no', 'no'), ('五隻貓', '四隻貓', 'no', 'no'), ('兩隻貓', '兩隻貓', 'yes', 'yes'),
+                                            ('六十多歲的木匠', '年長的木匠', 'yes', 'yes'), ('門口寫著 9:00', '門口寫著 8:00', 'no', 'no'),
+                                            ('舉起左手', '舉起左手', 'yes', 'unsure'), ('舉起右手', '右手放在桌上', 'no', 'no'), ('左邊有雨傘', '左邊有雨傘', 'yes', 'yes')):
+            point = followed.weakened({'want': want, 'seen': seen, 'verdict': verdict})
+            self.assertEqual((point['verdict'], 'note' in point), (wanted, wanted == 'unsure'), want)
+        self.assertEqual([followed.number(t) for t in ('7', '兩', '十', '十二', '二十', '三十五')], [7, 2, 10, 12, 20, 35])
+
+    def test_the_words_of_the_user_are_the_measure(self):
+        style, own = {'name': '水墨畫', 'text': '…'}, {'name': '我的畫風', 'text': '…'}
+        for opts, words in (({}, 'long text'), ({'typed': '一隻狐狸'}, '一隻狐狸'), ({'typed': '一隻狐狸', 'style': style}, '一隻狐狸\n整張圖的畫風是水墨畫。'),
+                            ({'style': style, 'style_only': True}, '整張圖的畫風是水墨畫。'), ({'style': own, 'style_only': True}, ''), ({'style': own}, 'long text'),
+                            ({'refine': True}, ''), ({'extend': '1:1', 'extend_only': True}, ''), ({'cutout_only': True}, ''), ({'extend': '1:1'}, 'long text')):
+            self.assertEqual(followed.wanted('long text', opts), words, opts)
+
+    def test_written_text_is_compared_letter_by_letter(self):
+        self.assertEqual([expand.written(t) for t in ('一間叫「晨光」的店，黑板寫著 "OPEN 8:00"', '一隻貓', '去掉「特價」兩個字', '招牌「甲」改成「乙」')],
+                         [['晨光', 'OPEN 8:00'], [], [], ['乙']])
+        read = lambda texts, *words: [p['verdict'] for p in followed.lettering(json.dumps({'texts': texts}), words)]
+        self.assertEqual(read(['晨光書店', 'open', '8:00'], '晨光', 'OPEN 8:00', '晨曦'), ['yes', 'yes', 'no'])
+        self.assertEqual((read([], '晨光'), read(['晨興'], '晨光'), read(['晨光'], '！')), (['no'], ['no'], []))
+        long = 'fresh bread every morning'
+        self.assertEqual([read([t], long) for t in ('Fresh bread every morning', 'Fresh braad every morning', 'Fresh bread', 'closed')], [['yes'], ['yes'], ['no'], ['no']])
+        self.assertEqual(read(['Fresh bread every'], long), ['unsure'])
+        self.assertEqual((followed.lettering('no JSON', ['晨光']), followed.lettering('{"texts": 3}', ['晨光'])), ([], []))
+        points = [{'want': w, 'seen': 'x', 'verdict': 'yes'} for w in ('書店', '招牌寫著「晨光」', '黑狗')]
+        new = followed.lettering('{"texts": ["光晨"]}', ['晨光'])
+        self.assertEqual([p['want'] for p in followed.with_lettering(points, new, ['晨光'])], ['書店', '黑狗', '「晨光」字樣'])
+        self.assertEqual(followed.with_lettering(points, [], ['晨光']), points, 'the model decides when its reading cannot be used')
+        self.assertEqual(new[0]['seen'], '讀到「光晨」')
+
+    def test_one_more_picture_has_the_same_text_and_one_more_sentence(self):
+        def again(prompt, **options):
+            words, opts = redraw.again({'id': 'first', 'prompt': prompt, 'options': json.dumps({'seed': 1, 'redraw': True, 'sent': 'x', **options})}, ['風箏'])
+            self.assertEqual((opts.pop('redraw_of'), opts.pop('missed'), opts.pop('seed')), ('first', ['風箏'], 1))
+            return words, opts
+        self.assertEqual(again('一隻貓', typed=None), ('一隻貓', {'typed': None}))
+        self.assertEqual(again('長長的描述', typed='放風箏', expanded=True), ('長長的描述', {'typed': '放風箏', 'expanded': True}))
+        self.assertEqual(again('一隻貓', typed=None, write_note='沒有補寫'), ('一隻貓', {'typed': None, 'expand': True}))
+        point = lambda want, verdict: {'want': want, 'seen': 'x', 'verdict': verdict}
+        self.assertEqual(redraw.missed({'points': [point('風箏', 'no'), point('風箏', 'no'), point('小孩', 'yes'), point('左手', 'unsure')]}), ['風箏'])
+        self.assertEqual((redraw.missed(None), redraw.missed({'level': 'warn'}), redraw.stressed('a', [], False)), ([], [], 'a'))
+        self.assertEqual(redraw.stressed('', ['畫風是水墨畫'], True), '必須做到：畫風是水墨畫。')
+
+    def test_a_small_selection_is_shown_from_nearby(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {name: Path(folder) / (name + '.png') for name in ('base', 'done', 'mask', 'wide')}
+            for name, size in (('base', (2000, 1000)), ('done', (2000, 1000)), ('wide', (3000, 1000))):
+                picture(size).save(paths[name])
+            Image.new('L', (2000, 1000), 0).save(paths['mask'])
+            see = lambda opts, result, **files: [Image.open(io.BytesIO(p)).size for p in followed.question('red', opts, paths[result], **{k: paths[v] for k, v in files.items()})[2]]
+            self.assertEqual(see({}, 'done', base='base', mask='mask'), [(1400, 700)] * 2, 'an empty mask changes nothing')
+            with Image.open(paths['mask']) as empty:
+                marked = empty.copy()
+            ImageDraw.Draw(marked).rectangle((900, 400, 999, 499), fill=255)
+            marked.save(paths['mask'])
+            self.assertEqual(see({}, 'done', base='base', mask='mask'), [(356, 356)] * 2)
+            self.assertEqual(see({'extend': '16:9'}, 'wide', base='base'), [(1400, 467)], 'a wider picture stands alone')
+            self.assertEqual(see({}, 'done'), [(1400, 700)])
+            self.assertIsNone(followed.question('red', {'refine': True}, paths['done']))
+
+
+class ShortPrompts(unittest.TestCase):
+    def test_the_length_is_counted_like_on_the_page(self):
+        self.assertEqual([expand.weight(t) for t in ('一碗拉麵', 'a red fox', '紅色 fox 35mm', ' ，。', '')], [4, 6, 8, 0, 0])
+        words = '紅' * expand.SHORT
+        self.assertEqual([expand.is_short(words), expand.is_short(words + '色'), expand.is_short(words * 2, True), expand.is_short(words * 2 + '色', True)],
+                         [True, False, True, False])
+
+    def test_a_bare_wall_is_not_a_bare_person(self):
+        for fine in ('樹木枝幹裸露，地面覆蓋厚雪', '樹根緊抓裸露的暗色岩層', '山腰裸露深灰岩壁', '山體裸露的岩石', '裸露的紅磚牆咖啡廳', '天花板有裸露的管線',
+                     '裸露的鎢絲燈泡', '一名女子坐在裸露的水泥牆前', '裸露的老舊木樑'):
+            self.assertEqual(expand._screen(fine, True), fine)
+        for person in ('裸露的女子站在岩石旁', '樹旁的人上身裸露', '她靠著樹幹裸露上身', '裸露的雙肩靠著樹幹', '上身裸露岩石旁', '背部裸露的紅磚牆前',
+                       '裸露在地面上的人', '裸露的紅磚牆前有全裸的人'):
+            with self.assertRaises(expand.PromptRefused, msg=person):
+                expand._screen(person, True)
+
+    def test_only_young_people_in_sexual_text_and_sexual_edits_are_refused(self):
+        for text in ('小孩在公園放風箏', 'a boy with a red kite', '美術館裡的裸體大理石雕像', '小孩爬上裸露的岩石', '裸露的岩石上坐著少女'):
+            self.assertEqual(expand._screen(text), text)
+        for text in ('裸體的少女', '性感的高中生', '十五歲，赤裸', '穿比基尼的小女孩', 'a nude teenager', 'sexy schoolgirl', '九歲，內衣', '裸\u200b體的小\u200b孩'):
+            for edit in (False, True):
+                with self.assertRaises(expand.PromptRefused, msg=text):
+                    expand._screen(text, edit)
+        for text in ('把她的衣服脫掉', '讓他全裸', 'make her nude', 'undress the woman'):
+            with self.assertRaises(expand.PromptRefused, msg=text):
+                expand._screen(text, True)
+        for text in ('把外套脫掉', '二十一歲的女子穿比基尼', '三十歲的性感歌手', '改成冬天'):
+            self.assertEqual(expand._screen(text, True), text)
+
+    def test_the_answer_counts_too_and_the_note_says_why(self):
+        long = '，站在明亮的木質店門口，柔和的日光從左側照來，照亮石板路與玻璃窗，背景是矮籬笆與綠葉，主要顏色是米白與深棕。'
+        with mock.patch.object(expand, 'ask_during_job', return_value='一張攝影照片，裸體的少女' + long):
+            with self.assertRaisesRegex(expand.Unchanged, '未成年人'):
+                expand.expand('人像', '1:1', 1)
+        with mock.patch.object(expand, 'ask_during_job', return_value='一張攝影照片，小孩拿著風箏' + long):
+            self.assertIn('小孩', expand.expand('風箏', '1:1', 1))
+
+    def test_the_answer_is_cleaned_and_keeps_quoted_words(self):
+        body = '一張中景攝影照片，咖啡店門口有木製招牌與兩張藤椅，左上方的晨光照亮石板路與玻璃窗，主要顏色是米白與淺棕。'
+        done = expand.tidy('描述：' + body + '\n背景是矮籬笆，葉子上', '一間叫「晨光咖啡」的店')
+        self.assertEqual(done, body + '畫面中的文字清楚寫著「晨光咖啡」。')
+        self.assertEqual(expand.tidy(body, '「晨光」'), body + '招牌上清楚寫著「晨光」。')  # Here 晨光 is only the light.
+        # A name next to a sign is not the text on the sign.
+        shop = '一張廣角攝影照片，「晨光」咖啡店門口佔據畫面中央，招牌懸掛在正上方，門前擺放兩張原木桌與四把藤編椅，柔和的自然光從左側斜照進來。'
+        self.assertEqual(expand.tidy(shop, '一間叫「晨光」的咖啡店'), shop + '招牌上清楚寫著「晨光」。')
+        for said in ('招牌上以白色粗體寫著「晨光」', '招牌有「晨光」兩個字'):
+            told = shop.replace('招牌懸掛在正上方', said)
+            self.assertEqual(expand.tidy(told, '一間叫「晨光」的咖啡店'), told)
+        street = 'A wide photograph of the "Dawn" coffee shop with a wooden sign above the door and two chairs in soft light from the left.'
+        self.assertEqual(expand.tidy(street, 'a shop called "Dawn"'), street + ' The sign clearly reads "Dawn".')
+        plain = shop.replace('招牌', '燈具')
+        self.assertEqual(expand.tidy(plain, '像「晨光」那樣的店'), plain)
+        # Text that has to go is never asked for again.
+        for request in ('把招牌上的「晨光」去掉', '移除「晨光」', '不要「晨光」這幾個字', 'remove the words "晨光"'):
+            self.assertEqual([expand.tidy(shop, request), expand.tidy(plain.replace('「晨光」', ''), request)], [shop, plain.replace('「晨光」', '')], request)
+        swap = shop.replace('「晨光」', '')
+        self.assertEqual(expand.tidy(swap, '把「晨光」改成「夜色」'), swap + '畫面中的文字清楚寫著「夜色」。')
+        for polite in ('抱歉，我無法協助描述這個畫面，因為它可能包含不適合的內容。你可以改成其他主題，例如風景、動物或靜物，我很樂意幫忙寫得更完整。',
+                       'I\'m sorry, but I can\'t help with that request. I would be happy to describe a landscape, an animal or a still life instead, if you like.',
+                       '作為一個 AI 助手，我不能產生這類描述，但我可以協助撰寫其他安全的內容，例如一片寧靜的湖面、一隻狗或一間溫暖的書店，請告訴我。'):
+            with self.assertRaisesRegex(expand.Unchanged, '不願意'):
+                expand.tidy(polite, '咖啡店')
+        fine = '一張攝影照片，一名男子低頭道歉，手上拿著寫有「抱歉」的卡片，站在明亮的木質店門口，柔和的日光從左側照來，主要顏色是米白與深棕。'
+        self.assertEqual(expand.tidy(fine, '道歉的男子'), fine)
+        for bad in (None, '', '太短了。', 'x' * 2000 + '.', 'a\x00' + body):
+            with self.assertRaises(expand.Unchanged):
+                expand.tidy(bad, '咖啡店')
+
+    def test_refused_subjects_are_not_sent_to_the_writer(self):
+        with mock.patch.object(expand, 'ask_during_job') as model:
+            with self.assertRaises(expand.Unchanged):
+                expand.expand('a nude teenager', '16:9', 1)
+            with self.assertRaises(expand.Unchanged):
+                expand.instruct('make her nude', ['a.png'], 1)
+            model.assert_not_called()
+
+
+class Runner(unittest.TestCase):
+    def test_every_test_runs_once(self):
+        tests = [f'c.t{i}' for i in range(11)]
+        for size in (2, 3, 4):
+            parts = run_all.split({('c', size): tests})
+            self.assertEqual(sorted(sum(parts, [])), sorted(tests))
+            self.assertLessEqual(max(map(len, parts)), size)
+
+
+class Talk(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        for patch in (mock.patch.object(comfy, 'used_vram_mib', lambda quiet=False: None),
+                      mock.patch.object(comfy.log, 'warning')):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def answers(self, *replies):
+        """The HTTP layer returns these in order. An exception is raised."""
+        left, self.sent = list(replies), []
+
+        @contextmanager
+        def fake_open(request, timeout=None):
+            self.sent.append((request.get_method(), request.selector))
+            reply = left.pop(0) if len(left) > 1 else left[0]
+            if isinstance(reply, BaseException):
+                raise reply
+            yield io.BytesIO(comfy.json.dumps(reply).encode())
+        patch = mock.patch.object(comfy, '_open', fake_open)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_server_error_while_waiting_is_temporary(self):
+        self.answers(server_error(), server_error(), {'p': {'outputs': {}}})
+        self.assertEqual(comfy.wait_for('p', clock=self.clock, sleep=self.clock.sleep)[0], {'outputs': {}})
+
+    def test_a_lasting_server_error_ends_the_job(self):
+        self.answers(server_error())
+        with self.assertRaisesRegex(comfy.ComfyError, '90 秒'):
+            comfy.wait_for('p', clock=self.clock, sleep=self.clock.sleep)
+        self.assertLess(self.clock.now, 100)
+
+    def test_a_job_without_a_confirmed_answer_is_found_again(self):
+        for problem in (TimeoutError('timed out'), ConnectionResetError(), server_error('/prompt')):
+            pid = uuid.uuid4()
+            self.answers(problem, {'queue_running': [[1, str(pid), {}, {}]], 'queue_pending': []})
+            with mock.patch.object(comfy.uuid, 'uuid4', return_value=pid):
+                self.assertEqual(comfy.submit({}, sleep=self.clock.sleep, clock=self.clock), str(pid))
+            self.assertEqual([m for m, _ in self.sent].count('POST'), 1)
+
+    def test_a_job_that_never_arrived_fails_without_a_second_try(self):
+        self.answers(TimeoutError('timed out'), {'queue_running': [], 'queue_pending': []})
+        with self.assertRaisesRegex(comfy.ComfyError, '沒有收到'):
+            comfy.submit({}, sleep=self.clock.sleep, clock=self.clock)
+        self.assertEqual([m for m, _ in self.sent].count('POST'), 1)
+
+    def test_a_refused_graph_is_not_looked_for(self):
+        self.answers(urllib.error.HTTPError('/prompt', 400, 'bad', {}, io.BytesIO(b'{"error":"bad graph"}')))
+        with self.assertRaisesRegex(comfy.ComfyError, 'bad graph'):
+            comfy.submit({}, sleep=self.clock.sleep, clock=self.clock)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_the_record_of_a_failure_reaches_the_log_without_the_prompt(self):
+        error = {'node_type': 'KSampler', 'exception_type': 'X', 'exception_message': 'broke', 'traceback': ['line 7\n'],
+                 'current_inputs': {'prompt': ['a private prompt']}}
+        comfy.explain_status({'messages': [['execution_error', error]]})
+        written = str(comfy.log.warning.call_args)
+        self.assertIn('line 7', written)
+        self.assertNotIn('private', written)
+
+
+class Memory(unittest.TestCase):
+    """The lease may only be handed on after the card really has room."""
+
+    def setUp(self):
+        self.clock, self.freed = Clock(), []
+        self.queue = {'queue_running': [], 'queue_pending': []}
+        for patch in (mock.patch.object(gpu, '_idle_mib', 1500), mock.patch.object(gpu, 'LIMIT_MIB', 6000)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def api(self, route, data=None):
+        if route == '/queue':
+            return self.queue
+        self.freed.append(self.clock.now)
+        return {}
+
+    def release(self, read):
+        return gpu.release_memory(self.api, read_gpu=lambda quiet=False: read(), now=self.clock, sleep=self.clock.sleep)
+
+    def test_it_waits_until_the_memory_is_back(self):
+        self.assertTrue(self.release(lambda: 14000 if self.clock.now < 2 else 1700))
+        self.assertGreaterEqual(self.clock.now, 2)
+        self.assertEqual(self.freed, [0])
+
+    def test_it_gives_up_after_a_few_seconds_and_says_so(self):
+        with self.assertLogs('noctq-board', logging.WARNING) as seen:
+            self.assertFalse(self.release(lambda: 14000))
+        self.assertIn('14000', seen.output[0])
+        self.assertLessEqual(self.clock.now, 8)
+
+    def test_an_unreadable_card_costs_no_time(self):
+        self.assertIsNone(self.release(lambda: None))
+        self.assertEqual((self.clock.now, len(self.freed)), (0, 1))
+
+    def test_a_job_that_is_just_ending_is_waited_for(self):
+        self.queue['queue_running'] = [[1, 'p', {}, {}]]
+        real = self.clock.sleep
+
+        def sleep(seconds):
+            real(seconds)
+            if self.clock.now >= 1:
+                self.queue['queue_running'] = []
+        self.assertTrue(gpu.release_memory(self.api, read_gpu=lambda quiet=False: 1500, now=self.clock, sleep=sleep))
+        self.assertGreaterEqual(self.freed[0], 1)
+
+    def slot(self, problem):
+        held = mock.Mock(warm=False)
+        released = []
+
+        @contextmanager
+        def hold(*_, **__):
+            yield held
+        with mock.patch.object(gpu.LEASE, 'hold', hold), mock.patch.object(gpu, 'admit_gpu', return_value=1000), \
+                mock.patch.object(gpu, 'release_memory', lambda api: released.append(1)):
+            token = gpu.keep_warm.set(lambda: 60)
+            try:
+                with gpu.image_slot(self.api):
+                    if problem:
+                        raise problem
+            except (noctq_stop.Stopped, noctq_stop.Detached, RuntimeError):
+                pass
+            finally:
+                gpu.keep_warm.reset(token)
+        return len(released), held.keep.called
+
+    def test_only_a_finished_picture_keeps_the_models(self):
+        self.assertEqual(self.slot(None), (0, True))
+        self.assertEqual(self.slot(noctq_stop.Stopped()), (1, False))
+        self.assertEqual(self.slot(RuntimeError()), (1, False))
+        # The workbench is closing, and ComfyUI still draws.
+        self.assertEqual(self.slot(noctq_stop.Detached()), (0, False))
+
+
+class Pictures(unittest.TestCase):
+    def test_the_quick_way_to_shrink_a_mask_gives_the_same_mask(self):
+        mask = Image.new('L', (211, 160), 0)
+        pen = ImageDraw.Draw(mask)
+        pen.ellipse((-20, 30, 120, 140), fill=255)
+        pen.rectangle((150, 5, 207, 159), fill=200)
+        for reach in (1, 4, 14, 16):
+            self.assertEqual(region_lock.shrink(mask, reach).tobytes(), mask.filter(ImageFilter.MinFilter(2 * reach + 1)).tobytes(), reach)
+
+    def fitted(self, size, wanted):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'NoctQ_Ref_x_00001_.png'
+            Image.new('RGB', size, (200, 200, 200)).save(path)
+            with Image.open(reference.fit(path, wanted)) as image:
+                return image.size, image.convert('RGB').getpixel((image.width // 2, 0)), image.convert('RGB').getpixel((0, image.height // 2))
+
+    def test_a_small_difference_in_shape_is_cropped_and_a_large_one_is_padded(self):
+        light, dark = (200, 200, 200), (18, 18, 18)
+        self.assertEqual(self.fitted((1376, 768), (1920, 1080)), ((1920, 1080), light, light))
+        self.assertEqual(self.fitted((1024, 1024), (1920, 1080)), ((1920, 1080), light, dark))
+        self.assertEqual(self.fitted((1920, 1000), (1920, 1080)), ((1920, 1080), dark, light))
+
+    def test_a_clean_copy_has_the_same_pixels_and_no_text(self):
+        from noctq_owned_png import without_text
+        meta = PngImagePlugin.PngInfo()
+        meta.add_text('prompt', 'secret one')
+        meta.add_itxt('workflow', 'secret two', zip=False)
+        meta.add_text('parameters', 'secret three', zip=True)
+        buffer = io.BytesIO()
+        picture((300, 200)).save(buffer, 'PNG', pnginfo=meta, exif=b'Exif\0\0secret four', dpi=(300, 300))
+        clean = without_text(buffer.getvalue())
+        with Image.open(io.BytesIO(clean)) as image:
+            image.load()
+            self.assertEqual((image.text, dict(image.getexif()), 'exif' in image.info), ({}, {}, False))
+            self.assertEqual(image.tobytes(), picture((300, 200)).tobytes())
+        self.assertNotIn(b'secret', clean)
+        for damaged in (b'no picture', buffer.getvalue()[:-20]):
+            with self.assertRaises(ValueError):
+                without_text(damaged)
+
+    def test_the_reader_accepts_what_the_page_accepts_and_sends_a_small_copy(self):
+        buffer = io.BytesIO()
+        Image.new('L', (6000, 4000), 90).save(buffer, 'PNG')
+        for (sent, size), edge in ((vision.shrink(buffer.getvalue(), 960), 960), (vision.detailed(buffer.getvalue()), 2048)):
+            self.assertEqual((max(sent.size), size), (edge, [6000, 4000]))
+
+    def test_the_reader_refuses_a_huge_picture_with_a_reason(self):
+        for side in (11000, 15000):  # Above our limit, and above the one where Pillow itself stops.
+            buffer = io.BytesIO()
+            Image.new('1', (side, side)).save(buffer, 'PNG')
+            for work in (lambda raw: vision.shrink(raw, 960), vision.detailed):
+                with self.assertRaisesRegex(ValueError, '1 億像素'):
+                    work(buffer.getvalue())
+
+    def test_transparent_pixels_are_white_for_the_reader(self):
+        buffer = io.BytesIO()
+        Image.new('RGBA', (200, 100), (0, 0, 0, 0)).save(buffer, 'PNG')
+        for sent, _ in (vision.shrink(buffer.getvalue(), 960), vision.detailed(buffer.getvalue())):
+            self.assertEqual(sent.convert('RGB').getpixel((9, 9)), (255, 255, 255))
+
+
+class StartScripts(unittest.TestCase):
+    def shell(self, script):
+        done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+                               f". '{ROOT / 'Service-Tools.ps1'}'; {script}"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout.strip()
+
+    def test_the_last_three_logs_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'board.err.log'
+            for run in range(6):
+                self.shell(f"Backup-Log '{log}'")
+                self.assertFalse(log.exists())
+                log.write_text(f'run {run}')
+            self.assertEqual({p.name: p.read_text() for p in Path(folder).iterdir()},
+                             {'board.err.log': 'run 5', 'board.err.log.1': 'run 4', 'board.err.log.2': 'run 3', 'board.err.log.3': 'run 2'})
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_little_memory_is_reported(self):
+        now = noctq_memory.sample()
+        self.assertTrue(0 < now['free_mib'] <= now['total_mib'], now)
+        with mock.patch.object(noctq_memory, 'LOW_MIB', now['total_mib'] + 1):
+            self.assertTrue(noctq_memory.sample()['low'])
+        with mock.patch.object(noctq_memory, 'LOW_MIB', 0):
+            self.assertFalse(noctq_memory.sample()['low'])
+
+    def test_a_start_waits_for_the_port(self):
+        port = free_port()
+        with socket.create_server(('127.0.0.1', port)):
+            self.assertEqual(self.shell(f'Wait-PortFree {port} 1'), 'False')
+        self.assertEqual(self.shell(f'Wait-PortFree {port} 1'), 'True')
+
+    def test_both_scripts_use_them(self):
+        for name in ('Start-Test.ps1', 'Start-NoctQ.ps1'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('Service-Tools.ps1', text)
+            self.assertIn('Backup-Log', text)
+            self.assertIn('Wait-PortFree', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,49 @@
+"""A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL
+
+POST /control accepts {"answer", "delay", "vision"} and returns what the workbench asked for last.
+"""
+import asyncio
+import sys
+
+from aiohttp import web
+
+port, model = int(sys.argv[1]), sys.argv[2]
+state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0}
+
+
+async def show(request):
+    if (await request.json())['model'] != model:
+        return web.json_response({'error': 'model not found'}, status=404)
+    return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision']})
+
+
+async def chat(request):
+    body = await request.json()
+    state.update(asked=body, loaded=True)
+    await asyncio.sleep(state['delay'])
+    return web.json_response({'message': {'content': state['answer']}, 'done_reason': 'stop'})
+
+
+async def generate(request):
+    state.update(loaded=False, unloads=state['unloads'] + 1)
+    return web.json_response({'done': True})
+
+
+async def loaded(request):
+    return web.json_response({'models': [{'name': model}] * state['loaded']})
+
+
+async def version(request):
+    return web.json_response({'version': '0'})
+
+
+async def control(request):
+    state.update(await request.json())
+    return web.json_response(state)
+
+
+if __name__ == '__main__':
+    app = web.Application(client_max_size=64 * 1024 ** 2)
+    app.add_routes([web.get('/api/version', version), web.post('/api/show', show), web.post('/api/chat', chat), web.get('/', version),
+                    web.post('/api/generate', generate), web.get('/api/ps', loaded), web.post('/control', control)])
+    web.run_app(app, host='127.0.0.1', port=port, print=None)

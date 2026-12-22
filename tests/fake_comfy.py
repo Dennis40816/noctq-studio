@@ -1,0 +1,240 @@
+"""A tiny ComfyUI stand-in. It draws synthetic pictures and never needs a model or GPU.
+
+Run: python fake_comfy.py PORT FOLDER
+POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
+code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
+one answer for each look. The last one stays. lose_reply accepts one job and hangs up. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+"""
+import asyncio
+import hashlib
+import io
+import json
+import os
+import random
+import struct
+import sys
+import uuid
+from pathlib import Path
+
+from aiohttp import web
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageOps, PngImagePlugin
+
+port, folder = int(sys.argv[1]), Path(sys.argv[2])
+(folder / 'input').mkdir(parents=True, exist_ok=True)
+(folder / 'output').mkdir(parents=True, exist_ok=True)
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'writer': '', 'asked': [], 'texts': '{"texts": []}',
+         'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
+running, pending, history, sockets = {}, [], {}, {}
+counts = {'free': 0, 'prompt': 0}
+cancelled = set()
+
+
+async def tell(client, kind, data):
+    ws = sockets.get(client)
+    if ws and not ws.closed:
+        await ws.send_json({'type': kind, 'data': data})
+
+
+async def show(client, step):
+    """The small picture that ComfyUI sends after a step, with its header."""
+    ws = sockets.get(client)
+    if ws and not ws.closed:
+        buffer = io.BytesIO()
+        Image.new('RGB', (96, 54), (step * 9 % 255, 90, 130)).save(buffer, 'JPEG')
+        await ws.send_bytes(struct.pack('>II', 1, 1) + buffer.getvalue())
+
+
+def draw(graph):
+    """The real model always writes an alpha channel, near 252 in a solid picture. Node 25 drops it."""
+    image = scene(graph)
+    if image.mode == 'RGB' and '25' not in graph:
+        image.putalpha(252)
+    if state['mode'] == 'black':
+        return Image.new('RGB', image.size, (3, 2, 4))
+    if state['mode'] == 'noise':
+        return Image.frombytes('RGB', image.size, random.Random(5).randbytes(image.width * image.height * 3))
+    return image
+
+
+def scene(graph):
+    latent = next((n['inputs'] for n in graph.values() if n['class_type'] == 'EmptyLatentImage'), None)
+    if latent and '37' not in graph:
+        final = graph['8']['inputs'] if '8' in graph else latent
+        width, height = final['width'], final['height']
+        clear = 'transparent background' in graph['4']['inputs']['prompt'] and state['mode'] != 'same'
+        image = Image.new('RGBA', (width, height), (0, 0, 0, 0)) if clear else Image.new('RGB', (width, height), (60, 90, 130))
+        ImageDraw.Draw(image).ellipse((width * .3, height * .2, width * .7, height * .8), fill=(220, 180, 60))
+        return image
+    if '26' in graph:
+        with Image.open(folder / 'input' / graph['5']['inputs']['image']) as source:
+            image = ImageOps.fit(source.convert('RGB'), [graph['26']['inputs'][k] for k in ('width', 'height')])
+        return ImageOps.invert(image) if state['mode'] == 'tint' else image
+    with Image.open(folder / 'input' / graph['4']['inputs']['image']) as source:
+        image = source.convert('RGB')
+    image = image.resize((latent['width'], latent['height']))
+    if 'transparent background' in graph['5']['inputs']['prompt'] and state['mode'] != 'same':
+        shape = Image.new('L', image.size, 0)
+        ImageDraw.Draw(shape).ellipse((image.width * .3, image.height * .2, image.width * .7, image.height * .8), fill=255)
+        image.putalpha(shape)
+        return image
+    if '灰色區域' in graph['5']['inputs']['prompt'] and state['mode'] != 'same':
+        grey = ImageChops.difference(image, Image.new('RGB', image.size, (127, 127, 127))).convert('L').point([255] + [0] * 255)
+        image.paste(Image.linear_gradient('L').resize(image.size).convert('RGB'), mask=grey)
+        return image.point([min(255, v + 4) for _ in range(3) for v in range(256)])
+    if state['mode'] == 'tint':
+        return ImageEnhance.Color(Image.blend(image, Image.new('RGB', image.size, (255, 160, 90)), .35)).enhance(1.4)
+    if state['mode'] != 'same':
+        w, h = image.size
+        ImageDraw.Draw(image).rectangle((w * .35, h * .35, w * .65, h * .65), fill=(200, 30, 60))
+    if state['mode'] == 'cast':
+        image = image.point([min(255, max(0, v + d)) for d in (8, 2, -7) for v in range(256)])
+    return image
+
+
+WRITTEN = '，置於畫面中央，表面紋理清楚可見。前景是木桌，背景是灰色牆面。柔和的日光從左側照來，主要顏色是灰與木褐。'
+
+
+async def work():
+    while True:
+        if not pending:
+            await asyncio.sleep(.01)
+            continue
+        number, pid, graph, extra = pending.pop(0)
+        running[pid] = [number, pid, graph, extra, []]
+        client = extra.get('client_id')
+        status = {'status_str': 'success', 'completed': True, 'messages': []}
+        outputs = {}
+        await tell(client, 'execution_start', {'prompt_id': pid})
+        writer = next((k for k, n in graph.items() if n['class_type'] == 'TextGenerateV2'), None)
+        if writer:
+            state['last_writer'] = graph
+            state['asked'].append(graph[writer]['inputs']['prompt'])
+            await tell(client, 'executing', {'node': writer, 'prompt_id': pid})
+            until = asyncio.get_running_loop().time() + state['steps_delay'] * 10
+            while pid not in cancelled and asyncio.get_running_loop().time() < until:  # Like ComfyUI, it can stop after every word.
+                await asyncio.sleep(.02)
+            stopped = pid in cancelled
+            if stopped or state['writer'] == 'broken':
+                status = {'status_str': 'error', 'completed': False, 'messages': [['execution_interrupted' if stopped else 'execution_error', {
+                    'node_type': 'TextGenerateV2', 'exception_type': 'RuntimeError', 'exception_message': 'no text head'}]]}
+            else:
+                system = graph[graph[writer]['inputs']['system_prompt'][0]]['inputs']['value']
+                seen = state['seen']
+                if isinstance(seen, list) and system.startswith('You check whether'):
+                    seen = seen.pop(0) if len(seen) > 1 else seen[0]
+                usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                outputs = {k: {'text': [usual]}
+                           for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
+            running.pop(pid, None)
+            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            continue
+        encode = '5' if graph['4']['class_type'] == 'LoadImage' else '4'
+        await tell(client, 'executing', {'node': encode, 'prompt_id': pid})
+        await asyncio.sleep(.02)
+        await tell(client, 'executing', {'node': '6', 'prompt_id': pid})
+        if state['mode'] == 'oom':
+            status = {'status_str': 'error', 'completed': False, 'messages': [['execution_error', {
+                'node_type': 'KSampler', 'exception_type': 'torch.OutOfMemoryError',
+                'exception_message': 'CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0'}]]}
+        else:
+            steps = graph['6']['inputs']['steps']
+            for step in range(1, steps + 1):
+                await asyncio.sleep(state['steps_delay'])
+                if pid in cancelled:
+                    status = {'status_str': 'error', 'completed': False,
+                              'messages': [['execution_interrupted', {'node_type': 'KSampler'}]]}
+                    break
+                if extra.get('preview_method'):
+                    await show(client, step)
+                await tell(client, 'progress', {'node': '6', 'value': step, 'max': steps, 'prompt_id': pid})
+            else:
+                await tell(client, 'executing', {'node': '7', 'prompt_id': pid})
+                save = next(k for k, n in graph.items() if n['class_type'] == 'SaveImage')
+                await tell(client, 'executing', {'node': save, 'prompt_id': pid})
+                name = graph[save]['inputs']['filename_prefix'] + '_00001_.png'
+                meta = PngImagePlugin.PngInfo()
+                for item in graph.values():
+                    if item['class_type'] == 'LoadImage':  # ComfyUI stores the digest of every input picture.
+                        item['is_changed'] = [hashlib.sha256((folder / 'input' / item['inputs']['image']).read_bytes()).hexdigest()]
+                meta.add_text('prompt', json.dumps(graph))
+                target = folder / 'output' / name
+                draw(graph).save(target, pnginfo=meta)
+                if state['mode'] == 'cut':
+                    data = target.read_bytes()
+                    target.write_bytes(data[:len(data) // 2] + data[-12:])
+                outputs = {save: {'images': [{'filename': name, 'subfolder': '', 'type': 'output'}]}}
+        running.pop(pid, None)
+        history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+
+
+async def prompt(request):
+    body = await request.json()
+    if state['mode'] == 'missing-model':
+        name = body['prompt']['1']['inputs']['unet_name']
+        return web.json_response({'error': {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation'},
+                                  'node_errors': {'1': {'errors': [{'message': 'Value not in list',
+                                                                    'details': f"unet_name: '{name}' not in []"}]}}}, status=400)
+    counts['prompt'] += 1
+    pid = body.get('prompt_id') or str(uuid.uuid4())
+    pending.append([counts['prompt'], pid, body['prompt'], {**body.get('extra_data', {}), 'client_id': body.get('client_id')}])
+    if state['lose_reply']:
+        state['lose_reply'] = False
+        request.transport.abort()
+    return web.json_response({'prompt_id': pid, 'number': counts['prompt'], 'node_errors': {}})
+
+
+async def queue(request):
+    return web.json_response({'queue_running': list(running.values()), 'queue_pending': pending})
+
+
+async def record(request):
+    if state['history_errors']:
+        state['history_errors'] -= 1
+        return web.Response(status=500)
+    pid = request.match_info['pid']
+    return web.json_response({pid: history[pid]} if pid in history else {})
+
+
+async def upload(request):
+    part = await (await request.multipart()).next()
+    (folder / 'input' / part.filename).write_bytes(await part.read())
+    return web.json_response({'name': part.filename, 'subfolder': '', 'type': 'input'})
+
+
+async def cancel(request):
+    cancelled.add(request.match_info['pid'])
+    return web.json_response({'cancelled': True})
+
+
+async def free(request):
+    counts['free'] += 1
+    return web.Response()
+
+
+async def control(request):
+    state.update(await request.json())
+    if 'exit' in state:
+        os._exit(state['exit'])
+    return web.json_response({**state, **counts})
+
+
+async def socket(request):
+    ws = web.WebSocketResponse()
+    await ws.prepare(request)
+    sockets[request.query.get('clientId')] = ws
+    async for _ in ws:
+        pass
+    return ws
+
+
+async def start(app):
+    app['worker'] = asyncio.create_task(work())
+
+
+app = web.Application(client_max_size=64 * 1024 ** 2)
+app.on_startup.append(start)
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record),
+                web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
+                web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
+if __name__ == '__main__':
+    web.run_app(app, host='127.0.0.1', port=port, print=None)

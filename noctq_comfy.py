@@ -1,0 +1,228 @@
+"""Talk to the local ComfyUI: submit one graph and wait until ComfyUI says it ended.
+
+The wait is not a stopwatch. A slow job is still our job, so it ends only when
+ComfyUI reports a result, loses the job, stays unreachable, or passes HARD_LIMIT.
+In the last case the job is cancelled, so no orphan keeps using the graphics card.
+"""
+import hashlib
+import json
+import logging
+import time
+import urllib.error
+import urllib.request
+import uuid
+from contextvars import ContextVar
+
+import noctq_stop
+from noctq_config import CONFIG
+from noctq_gpu import used_vram_mib
+
+POLL = .25
+HARD_LIMIT = 900
+UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer again.
+# Windows may define a system proxy. Local traffic must never leave through it.
+log = logging.getLogger('noctq-board')
+sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
+_open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+
+class ComfyError(RuntimeError):
+    """The message is written for the person at the workbench."""
+
+
+class ComfyUnavailable(ComfyError):
+    """HTTP 5xx. ComfyUI has a problem of its own, so the same question may work a moment later."""
+
+
+class JobLost(ComfyError):
+    """ComfyUI answers, but it no longer knows the job. It was restarted."""
+
+
+def _explain_http(code, body):
+    try:
+        reply = json.loads(body)
+    except ValueError:
+        reply = {}
+    if not isinstance(reply, dict):
+        reply = {}
+    if code >= 500:
+        return ComfyUnavailable(f'ComfyUI 內部發生錯誤（HTTP {code}）。請稍後再試，詳細原因在 ComfyUI 的 log。')
+    details = []
+    errors = reply.get('node_errors')
+    for node in (errors.values() if isinstance(errors, dict) else []):
+        for item in node.get('errors', []) if isinstance(node, dict) else []:
+            details.append(str(item.get('details') or item.get('message')))
+    text = '；'.join(details) or str((reply.get('error') or {}).get('message', '') if isinstance(reply.get('error'), dict)
+                                    else reply.get('error') or body)
+    if 'not in [' in text or 'not in list' in text:
+        return ComfyError('ComfyUI 找不到指定的模型檔。請執行 Setup-NoctQ.ps1 檢查模型。（' + text.split(' not in')[0][:160] + '）')
+    if 'does not exist' in text and 'ode' in text:
+        return ComfyError('ComfyUI 缺少需要的節點，請確認 ComfyUI 版本。（' + text[:160] + '）')
+    return ComfyError(f'ComfyUI 不接受這次請求（HTTP {code}）：' + text[:300])
+
+
+def explain_status(status):
+    """Turn ComfyUI's execution record into one sentence. The log gets the error and its traceback."""
+    for item in (status or {}).get('messages', []) if isinstance(status, dict) else []:
+        if not isinstance(item, (list, tuple)) or len(item) != 2 or not isinstance(item[1], dict):
+            continue
+        kind, data = item
+        if kind == 'execution_interrupted':
+            return ComfyError('這次生圖在 ComfyUI 被中斷，沒有產生成品。')
+        if kind == 'execution_error':
+            text = str(data.get('exception_message', '')).strip()
+            where = str(data.get('node_type', ''))
+            # The record also holds current_inputs. Leave those out, because they contain the prompt.
+            log.warning('ComfyUI failed in %s: %s: %s\n%s', where, data.get('exception_type'), text,
+                        ''.join(map(str, data.get('traceback') or []))[-4000:])
+            if 'OutOfMemory' in str(data.get('exception_type', '')) or 'out of memory' in text.lower():
+                return ComfyError(f'顯存不足，ComfyUI 在 {where or "執行"} 步驟停止。請關閉其他占用顯卡的程式，或改用較小的尺寸。')
+            return ComfyError(f'ComfyUI 在 {where or "執行"} 步驟失敗：{text[:240] or "未提供原因"}')
+    return ComfyError('ComfyUI 結束了這次工作，但沒有產生圖片。')
+
+
+def api(route, data=None, *, timeout=10):
+    request = urllib.request.Request(CONFIG.comfy_url + route, data=None if data is None else json.dumps(data).encode(),
+                                     headers={'Content-Type': 'application/json'})
+    try:
+        with _open(request, timeout=timeout) as reply:
+            raw = reply.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raise _explain_http(exc.code, exc.read(20000).decode(errors='replace')) from exc
+
+
+def staged_name(uid, slot):
+    """Fixed for each job, so our own files can be found again without a list. Receipts expect 32 hex digits."""
+    return hashlib.sha256(f'noctq staged {uid} {slot}'.encode()).hexdigest()[:32] + '.png'
+
+
+def clear_staged(uid):
+    """Delete the pictures of one job from ComfyUI's input folder. No other file can match."""
+    for slot in range(1, 4):
+        try:
+            (CONFIG.comfy_input / staged_name(uid, slot)).unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning('Could not delete a staged picture: %s', exc)
+
+
+def upload(png, uid=None, slot=1):
+    """Stage one PNG in ComfyUI's input folder. Without a uid the name is random and the caller cleans up."""
+    boundary = uuid.uuid4().hex
+    name = staged_name(uid, slot) if uid else uuid.uuid4().hex + '.png'
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
+            'Content-Type: image/png\r\n\r\n').encode() + png + f'\r\n--{boundary}--\r\n'.encode()
+    request = urllib.request.Request(CONFIG.comfy_url + '/upload/image', data=body,
+                                     headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    with _open(request, timeout=20) as reply:
+        return json.load(reply)['name']
+
+
+def node(kind, **inputs):
+    return {'class_type': kind, 'inputs': inputs}
+
+
+def queued(pid):
+    queue = api('/queue')
+    return any(len(row) > 1 and row[1] == pid for key in ('queue_running', 'queue_pending') for row in queue.get(key, []))
+
+
+def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
+    """Send the job once and return its id. Without a clear answer, look for the job. Never send it twice."""
+    pid = str(uuid.uuid4())
+    try:
+        # ComfyUI sends a small picture after every step. It costs no model time.
+        return api('/prompt', {'prompt': graph, 'client_id': noctq_stop.job_id(), 'prompt_id': pid,
+                               'extra_data': {'preview_method': 'latent2rgb'}})['prompt_id']
+    except ComfyUnavailable as exc:
+        problem = exc
+    except ComfyError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if isinstance(getattr(exc, 'reason', None), ConnectionRefusedError):
+            raise  # Nothing listens there, so nothing was sent.
+        problem = exc
+    log.warning('No clear answer to /prompt (%r). Looking for the job.', problem)
+    last_contact, missing = clock(), 0
+    while missing < 5:
+        if noctq_stop.closing.is_set():
+            raise noctq_stop.Detached()
+        try:
+            # The queue first: a job can move from the queue to the history, but not back.
+            if queued(pid) or pid in api('/history/' + pid):
+                return pid
+            missing, last_contact = missing + 1, clock()
+        except (OSError, ValueError, ComfyUnavailable):
+            if clock() - last_contact > UNREACHABLE_LIMIT:
+                break
+        sleep(1)
+    raise ComfyError('ComfyUI 沒有收到這張圖，佇列與歷史裡都找不到。請重新送出。')
+
+
+def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=time.sleep):
+    """Return (history record, peak MiB). Raise only when the job can no longer finish."""
+    started = last_contact = clock()
+    next_queue_check, missing, peak = started + 2, 0, 0
+    next_sample = started
+    while True:
+        now = clock()
+        if now >= next_sample:
+            used = used_vram_mib(quiet=True)
+            peak = max(peak, used or 0)
+            next_sample = now + (POLL if used is not None else 5)
+        noctq_stop.check(api, pid)
+        try:
+            record = api('/history/' + pid).get(pid)
+            if record is None and now >= next_queue_check:
+                missing = 0 if queued(pid) else missing + 1
+                next_queue_check = now + 2
+            last_contact = now
+        except (OSError, ValueError, ComfyUnavailable):
+            if now - last_contact > UNREACHABLE_LIMIT:
+                raise ComfyError(f'ComfyUI 已超過 {UNREACHABLE_LIMIT} 秒沒有正常回應，請確認它是否還在執行。') from None
+            record = None
+        if record is not None:
+            return record, peak
+        if missing >= 3:
+            raise JobLost('ComfyUI 在生圖途中重新啟動，這張圖沒有完成。請重新送出。')
+        if now - started > limit:
+            try:
+                api('/api/jobs/' + pid + '/cancel', {})
+            except (OSError, ValueError, ComfyError):
+                pass
+            raise ComfyError(f'這次生圖超過 {limit // 60} 分鐘，已要求 ComfyUI 停止。')
+        sleep(POLL)
+
+
+def finished(graph, complete=bool):
+    """Return (history record, seconds, peak MiB, submitted again). One crash of ComfyUI costs time, not the job.
+
+    complete(outputs) says whether everything the caller needs is there."""
+    noctq_stop.check()
+    started, again = time.monotonic(), False
+    while True:
+        pid = submit(graph)
+        try:
+            record, peak = wait_for(pid)
+            break
+        except JobLost:
+            if again:
+                raise
+            again = True
+    status = record.get('status') or {}
+    if not status.get('completed') or not complete(record.get('outputs') or {}):
+        # A stop request that raced with the end of the job is reported as a stop.
+        if not status.get('completed'):
+            noctq_stop.check(api, pid)
+        raise explain_status(status)
+    return record, round(time.monotonic() - started, 1), peak, again
+
+
+def execute(graph, save_node):
+    """Return (output record, seconds, peak MiB, submitted again) of the picture that save_node wrote."""
+    def pictures(outputs):
+        return outputs.get(save_node, {}).get('images', [])
+    if tell := sending.get():
+        tell(next(n['inputs']['prompt'] for n in graph.values() if n['class_type'] in ('TextEncodeQwenImage21', 'TextEncodeMingImageEdit')))
+    record, *numbers = finished(graph, pictures)
+    return pictures(record['outputs'])[0], *numbers

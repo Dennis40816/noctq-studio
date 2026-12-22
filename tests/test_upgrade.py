@@ -1,0 +1,75 @@
+"""A history that the first release wrote must open, stay complete and accept new work."""
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+from lab import Environment, picture
+
+DRAWN, EDITED, LOST, RUNNING, THROWN = (f'{n:032x}' for n in range(1, 6))
+
+
+def first_release(folder):
+    """Write what 1c49f22 left on disk: the same table, its option names and its file names."""
+    data, output = folder / 'data', folder / 'comfy/output'
+    (data / 'references').mkdir(parents=True)
+    output.mkdir(parents=True, exist_ok=True)
+
+    def options(**changed):
+        return json.dumps({'preset': 'quality', 'seed': 7, 'size': None, 'profile': 'native', 'previous': None, 'region_mask': None,
+                           'reference2': None, **changed})
+
+    def result(name, size, **more):
+        return json.dumps({'image_url': 'http://127.0.0.1:1/view?filename=' + name, 'image_path': str(output / name), 'size': size, 'seed': 7,
+                           'steps': 25, 'cfg': 3, 'seconds': 61.2, 'sampled_gpu_mib': 9000, **more})
+    wide, edited = f'NoctQ_Wide_{DRAWN}_00001_.png', f'NoctQ_Ref_{EDITED}_00001_.png'
+    picture((1920, 1080)).save(output / wide)
+    picture((1024, 768), (20, 90, 40)).save(output / edited)
+    picture((1024, 768)).save(data / f'references/board-{EDITED}.png')
+    rows = [
+        (DRAWN, 'an old lighthouse', None, options(), 'done', result(wide, [1920, 1080], render_size=[1920, 1080], profile='native'), None),
+        (EDITED, '背景換成森林', f'board-{EDITED}.png', options(size=[1024, 768], profile='wide', previous=DRAWN), 'done', result(edited, [1024, 768]), None),
+        (LOST, 'its file is gone', None, options(), 'done', result(f'NoctQ_Wide_{LOST}_00001_.png', [1920, 1080]), None),
+        (RUNNING, 'cut off by the update', None, options(preset='draft', profile='wide'), 'running', None, None),
+        (THROWN, 'in the trash', None, options(), 'failed', None, '2026-12-02T00:00:00+00:00')]
+    with closing(sqlite3.connect(data / 'board-history.sqlite3')) as c, c:
+        c.execute('PRAGMA journal_mode=WAL')
+        c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, reference TEXT, options TEXT, status TEXT, stage TEXT, '
+                  'step INTEGER DEFAULT 0, total INTEGER DEFAULT 0, result TEXT, error TEXT)')
+        c.execute('ALTER TABLE jobs ADD COLUMN archived_at TEXT')
+        c.executemany('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,result,archived_at) VALUES (?,?,?,?,?,?,?,?,?)',
+                      [(jid, f'2026-12-01T00:00:0{n}+00:00', prompt, reference, opts, status, '', found, archived)
+                       for n, (jid, prompt, reference, opts, status, found, archived) in enumerate(rows)])
+
+
+class FirstRelease(unittest.TestCase):
+    def test_its_history_opens_and_goes_on(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            workbench = Environment(temporary)
+            first_release(workbench.folder)
+            try:
+                workbench.start()
+                listing = workbench.call('/api/jobs')[1]
+                jobs = {j['id']: j for j in listing['jobs']}
+                self.assertEqual(set(jobs), {DRAWN, EDITED, LOST, RUNNING})
+                self.assertEqual(listing['trash_count'], 1)
+                self.assertEqual(jobs[DRAWN]['prompt'], 'an old lighthouse')
+                self.assertEqual(jobs[DRAWN]['result']['seed'], 7)
+                self.assertTrue(jobs[LOST]['missing'])
+                for path in (f'/image/{DRAWN}', f'/api/thumb/{DRAWN}', f'/image/{EDITED}', f'/reference/{EDITED}'):
+                    code, body = workbench.call(path, raw=True)
+                    self.assertEqual(code, 200, path)
+                    self.assertGreater(len(body), 1000, path)
+                self.assertEqual(workbench.wait(RUNNING)['status'], 'failed')
+                self.assertEqual(workbench.wait(workbench.submit())['status'], 'done')
+                self.assertEqual(len(workbench.call('/api/jobs')[1]['jobs']), 5)
+            finally:
+                workbench.stop()
+
+
+if __name__ == '__main__':
+    unittest.main()

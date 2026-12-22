@@ -1,0 +1,44 @@
+"""Use the page like a person would, in a real browser, against the ComfyUI stand-in."""
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from lab import Environment, picture
+
+FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
+
+
+def browser():
+    if not shutil.which('node'):
+        return False
+    look = "import('./driver.mjs').then(m=>process.exit(m.browserPath()?0:1))"
+    return subprocess.run(['node', '-e', look], cwd=FLOWS.parent).returncode == 0
+
+
+@unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
+class PageTest(unittest.TestCase):
+    GROUP = 1  # one browser and one workbench per flow
+
+    def flow(self, name):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '')
+            try:
+                env.start()
+                if name == 'trash':
+                    env.fill_trash(230)
+                picture((1280, 960)).save(Path(folder) / 'base.png')
+                picture((800, 600)).save(Path(folder) / 'small.png')
+                done = subprocess.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder],
+                                      capture_output=True, text=True, encoding='utf-8', timeout=100)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            finally:
+                env.stop()
+
+
+for _name in ('create', 'stop', 'edit', 'region', 'pair', 'batch', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'steps', 'phone'):
+    setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
+
+if __name__ == '__main__':
+    unittest.main()

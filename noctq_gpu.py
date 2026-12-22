@@ -1,0 +1,144 @@
+"""Admission control: who may use the card, and is there enough memory right now."""
+import logging
+import subprocess
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+import noctq_nvml
+import noctq_stop
+from noctq_config import CONFIG
+from noctq_lease import Lease
+
+LIMIT_MIB = CONFIG.gpu_admission_mib
+IMAGE_WAIT = 1800
+HELPER_WAIT = 20
+RELEASE_WAIT = 6  # seconds. Unloading the models normally takes about one.
+RELEASE_SLACK_MIB = 800  # the desktop and CUDA itself move this much
+LEASE = Lease(CONFIG.gpu_lease_dir, CONFIG.environment)
+# Seconds to keep the models for the current job. None means the configured default.
+keep_warm = ContextVar('noctq_keep_warm', default=None)  # A function that is asked when the picture is done.
+_idle_mib = None  # memory in use before our models were loaded
+log = logging.getLogger('noctq-board')
+
+
+class GpuAdmissionError(RuntimeError):
+    """A resource guard that is safe to show in the workbench."""
+
+
+def used_vram_mib(quiet=False):
+    used = noctq_nvml.used_mib()
+    if used is not None:
+        return used
+    try:
+        raw = subprocess.check_output(
+            ['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits'],
+            timeout=5, text=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return int(raw.splitlines()[0].strip())
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        if quiet:
+            return None
+        raise GpuAdmissionError('讀不到顯存用量，這次未送出。請確認 NVIDIA 驅動程式是否正常。') from None
+
+
+def require_idle(api):
+    try:
+        queue = api('/queue')
+    except OSError:
+        raise GpuAdmissionError('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。') from None
+    if not isinstance(queue, dict) or 'queue_running' not in queue or 'queue_pending' not in queue:
+        raise GpuAdmissionError('無法確認 Noct-Q 的工作佇列，這次未送出。')
+    if queue['queue_running'] or queue['queue_pending']:
+        raise GpuAdmissionError('Noct‑Q ComfyUI 已有任務在跑或排隊，請等它完成。')
+
+
+def free_when_idle(api):
+    require_idle(api)
+    api('/free', {'unload_models': True, 'free_memory': True})
+
+
+def release_memory(api, *, wait_seconds=RELEASE_WAIT, read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep):
+    """Unload our models and wait until the card shows it, so the next holder of the lease finds room.
+
+    Never raises. True means measured, None means not measurable, False means it is in the log.
+    """
+    deadline = now() + wait_seconds
+    while True:
+        try:
+            free_when_idle(api)
+            break
+        except (OSError, ValueError, RuntimeError) as exc:
+            # A job that was just stopped needs a moment to leave the queue.
+            if not isinstance(exc, GpuAdmissionError) or isinstance(exc.__context__, OSError) or now() >= deadline:
+                log.warning('Could not ask ComfyUI to unload its models: %s', exc)
+                return False
+        sleep(.3)
+    if not LIMIT_MIB:
+        return None  # Memory checks are switched off.
+    goal = LIMIT_MIB if _idle_mib is None else _idle_mib + RELEASE_SLACK_MIB
+    while True:
+        used = read_gpu(quiet=True)
+        if used is None:
+            return None
+        if used <= goal:
+            return True
+        if now() >= deadline:
+            log.warning('Memory still at %d MiB after the unload request, expected %d or less. The lease is released anyway.', used, goal)
+            return False
+        sleep(.2)
+
+
+def admit_gpu(api, *, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
+              read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep):
+    """The caller owns the GPU lease. Never unload a different server."""
+    require_idle(api)
+    if not threshold:
+        return used_vram_mib(quiet=True) or 0
+    initial = read_gpu() if measured is None else measured
+    if initial <= threshold:
+        return initial
+    free_when_idle(api)
+    deadline = now() + wait_seconds
+    used = initial
+    while now() < deadline:
+        sleep(min(.6, max(0, deadline - now())))
+        require_idle(api)
+        used = read_gpu()
+        if used <= threshold:
+            return used
+    raise GpuAdmissionError(
+        f'已請 Noct‑Q 卸載閒置模型，但顯存仍占 {used / 1024:.1f} GiB，'
+        f'高於工作台的 {threshold / 1024:.1f} GiB 送出上限；未送出，也未關閉其他程式。'
+    )
+
+
+@contextmanager
+def image_slot(api, task='image'):
+    """Queue for the card, check memory, and decide what happens to the models afterwards.
+
+    Loading the models costs several seconds, so after a finished image they stay for keep_warm_seconds.
+    After a stop or a failure they are unloaded.
+    The lease gives them up at once when another environment or a helper model asks.
+    """
+    global _idle_mib
+    with LEASE.hold(task, wait=IMAGE_WAIT, check=noctq_stop.check) as held:
+        if held.warm:
+            require_idle(api)
+            baseline = used_vram_mib(quiet=True) or 0
+        else:
+            baseline = _idle_mib = admit_gpu(api)
+        usable = detached = False
+        try:
+            yield held, baseline
+            usable = True
+        except noctq_stop.Detached:
+            detached = True  # The workbench closes while ComfyUI still draws. Its next start collects the image.
+            raise
+        finally:
+            asked = keep_warm.get()
+            seconds = asked() if asked else None
+            seconds = CONFIG.keep_warm_seconds if seconds is None else seconds
+            if usable and seconds:
+                held.keep(seconds, lambda: release_memory(api))
+            elif not detached:
+                release_memory(api)

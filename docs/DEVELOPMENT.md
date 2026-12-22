@@ -1,0 +1,124 @@
+# 開發說明
+
+這個專案採用快速迭代：小步提交，直接推到 `main`，由 CI 在推送後把關。
+
+## 一次修改的流程
+
+1. 只改一件事。
+2. 執行和修改有關的測試。
+3. 掃描個人資料。
+4. 提交並推送。
+5. 看 CI 結果。失敗時，下一個提交就修好它，或還原造成失敗的提交。
+
+## 測試
+
+以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。
+
+```powershell
+python tests/run_all.py
+```
+
+```powershell
+node --check board_ui/board.js
+```
+
+```powershell
+node --test "tests/*.test.cjs"
+```
+
+- 測試不需要模型、GPU 或執行中的服務。
+- 測試只用自己產生的假資料，不使用真實圖片、提示詞或歷史紀錄。
+- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。
+- 需要服務的測試會啟動真的工作臺，搭配模擬的 ComfyUI（`tests/fake_comfy.py`）。埠由系統分配，資料放在暫存資料夾。
+- 請在 Windows 執行。GPU 租約使用 Windows 的檔案鎖。
+- `node --test tests/` 在 Node 22 會失敗，請用上面的寫法。
+
+## 推送前掃描個人資料
+
+```powershell
+python tools/scan_private.py --untracked --commits
+```
+
+掃描器檢查 Git 即將公開的內容，也就是已加入暫存區的版本。它只列出檔名、行號和規則名稱，不顯示命中的內容。
+
+| 參數 | 用途 |
+| --- | --- |
+| `--untracked` | 也檢查尚未加入 Git 的新檔案 |
+| `--commits` | 也檢查提交的作者、信箱和訊息 |
+| `--require-words` | 沒有個人字詞清單就視為失敗，第一次公開前請使用 |
+
+請在專案根目錄建立 `.private-words.local`，一行寫一個不能公開的字詞，例如姓名、帳號、私人資料夾名稱。Git 會忽略這個檔案。CI 沒有這份清單，所以個人字詞只能在本機攔下。最新提交的 GitHub 帳號名可以出現在檔案裡，例如授權聲明與 repo 網址，因為它本來就是公開的。姓名單獨出現仍會被擋下。
+
+掃描的限制：
+
+- 它檢查目前的檔案內容，不檢查舊提交裡的檔案內容。
+- 它無法辨識所有個人資料。推送前仍要自己看過差異。
+- 憑證一旦推送過，就要當成已外洩並更換，只刪除檔案不夠。
+
+提交信箱請使用 GitHub 提供的 noreply 地址，可以在 [Email 設定頁](https://github.com/settings/emails) 查到。
+
+## CI
+
+[ci.yml](../.github/workflows/ci.yml) 在推送到 `main` 和開 pull request 時執行。依序是個人資料掃描、Python／PowerShell／JavaScript 語法檢查，以及全部測試。
+
+CI 的電腦沒有 GPU，也沒有 `python_embeded`。它使用 Python 3.13，並安裝固定版本的 aiohttp、Pillow、numpy。
+
+CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模型的電腦上確認。
+
+## 建立測試環境
+
+測試環境是另一個獨立的資料夾，和日常使用的環境分開。預設以 CPU 執行 ComfyUI，用來測試介面和流程。要用真模型生圖時，把 `sandbox` 的 `use_gpu` 設成 `true`，並在 `allowed_files` 列出可以讀取的模型檔。
+
+1. 把專案複製到新的資料夾。
+2. 在該資料夾放一份獨立的 ComfyUI（`ComfyUI`）和 Python（`python_embeded`）。請複製檔案，不要用捷徑或連結。
+3. 建立 `noctq.local.json`。埠和日常環境不同，並啟用 `sandbox`：
+
+   ```json
+   {
+     "environment": "test",
+     "label": "TEST",
+     "board_port": 18212,
+     "comfy_url": "http://127.0.0.1:18222",
+     "ollama_url": "http://127.0.0.1:18223",
+     "ollama_autostart": false,
+     "gpu_lease_dir": "cache/gpu",
+     "sandbox": { "enabled": true, "blocked_paths": [], "extra_ports": [] }
+   }
+   ```
+
+   在 `blocked_paths` 填入日常環境的資料夾，測試程式就會拒絕開啟那裡的檔案。
+
+4. 啟動測試環境：
+
+   ```powershell
+   .\Start-Test.ps1
+   ```
+
+`sandbox` 能防止程式誤用日常環境的資料，但不是安全邊界。需要強制隔離時，請用另一個 Windows 帳號或虛擬機。
+
+## 主要機制
+
+| 機制 | 檔案 | 重點 |
+| --- | --- | --- |
+| 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取 |
+| 短句補寫 | `noctq_expand.py` | 給文字模型的指示、過濾與拒絕語的判斷都在這裡 |
+| 助手 | `noctq_helper.py` | 內建文字模型與 Ollama 用同一個介面，`noctq_ollama.py` 只負責連線 |
+| 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
+| 送進模型的文字 | `noctq_comfy.py` | 送出前回報節點裡的文字，存成該筆工作的 `options.sent` |
+| 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張成功才會送下一張 |
+| 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
+| 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
+| 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
+| 重啟後接回 | `noctq_board.py` | 工作臺重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
+| GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定 |
+
+- 修改尺寸或步數時，只改 `noctq_sizes.py`，不要在網頁另外寫死。
+- `localfast` 是局部改色專用的設定，不在畫質選單裡。
+- 批次中的圖片之間會保留模型。`keep_warm_seconds` 決定最後一張完成後保留多久，預設是 0。
+- 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
+
+## 設定的原則
+
+- 程式碼裡不寫個人路徑、帳號或私人模型名稱。這些值放在 `noctq.local.json`。
+- 新增設定時，同時更新 `noctq_config.py` 的預設值和 `noctq.example.json` 的說明。
+- 更換模型檔案時，同時更新 `models.json` 的大小和 SHA-256。

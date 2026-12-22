@@ -1,0 +1,102 @@
+"""One table for every size and sampling choice. The page reads it through /api/options."""
+import math
+
+from noctq_config import CONFIG
+from noctq_graph import NEGATIVE, SHAPING, TURBO
+
+ASPECTS = ('16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3')
+# The model was trained near two megapixels and up. The ultra row lists its own native sizes.
+TEXT = {
+    'draft': dict(zip(ASPECTS, ((1536, 864), (864, 1536), (1152, 1152), (1344, 1024), (1024, 1344), (1408, 928), (928, 1408)))),
+    'quality': dict(zip(ASPECTS, ((1920, 1088), (1088, 1920), (1440, 1440), (1664, 1248), (1248, 1664), (1760, 1184), (1184, 1760)))),
+    'ultra': dict(zip(ASPECTS, ((2752, 1536), (1536, 2752), (2048, 2048), (2400, 1792), (1792, 2400), (2528, 1696), (1696, 2528)))),
+}
+# Only these two differ from the render: a lanczos enlargement and an 8 row crop.
+OUTPUT = {('draft', '16:9'): (1920, 1080), ('quality', '16:9'): (1920, 1080)}
+# reuse skips steps that would hardly change the picture. At .1 no difference is visible at full size, at .2 small objects get simpler.
+# A draft edit does not use it: with 16 steps it saves about two seconds.
+TEXT_SAMPLING = {
+    'draft': {'steps': 25, 'cfg': 3.0, 'shaping': SHAPING, 'reuse': .2},
+    'quality': {'steps': 25, 'cfg': 3.0, 'shaping': SHAPING, 'reuse': .1},
+    'ultra': {'steps': 25, 'cfg': 3.0, 'shaping': SHAPING, 'reuse': .1},
+}
+# The encoder resizes every reference to about side x side pixels, and that is also the output size.
+# The side follows the base picture between least and side, so an edit keeps its size and small ones cost no extra time.
+EDIT = {
+    'draft': {'least': 768, 'side': 1024, 'pair_side': 896, 'steps': 16},
+    'quality': {'least': 1024, 'side': 1440, 'pair_side': 1152, 'steps': 25, 'reuse': .1},
+    'ultra': {'least': 1536, 'side': 2080, 'pair_side': 1440, 'steps': 25, 'reuse': .1},
+    'localfast': {'least': 896, 'side': 896, 'pair_side': 896, 'steps': 12},
+}
+NAMES = {
+    'draft': ('草稿', '最快，用來試構圖'),
+    'quality': ('高品質', '細節較多，日常使用'),
+    'ultra': ('極致', '模型原生尺寸，最久'),
+}
+# References are stored and staged at up to this long edge, the longest native one, so nothing is lost before the encoder.
+STAGE_EDGE = 2752
+# Refining enlarges a picture to the ultra size and runs the last part of the noise schedule again. The composition stays.
+REFINE = {'pixels': 2752 * 1536, 'steps': 10, 'cfg': 3.0, 'denoise': .4, 'shaping': SHAPING}
+MAX_PIXELS = 100_000_000
+# Prompts up to this weight may get details written for them: one per Chinese character, two per word.
+SHORT = 60
+
+
+def text_size(preset, aspect):
+    """Return (render size, output size)."""
+    render = TEXT[preset][aspect]
+    return render, OUTPUT.get((preset, aspect), render)
+
+
+def text_sampling(preset, turbo=False):
+    return {**TURBO, 'turbo': True} if turbo else TEXT_SAMPLING[preset]
+
+
+def edit_sampling(preset, turbo=False):
+    return {**TURBO, 'turbo': True} if turbo else {'steps': EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}
+
+
+def edit_side(preset, pictures):
+    """pictures: the (width, height) of every reference. The output follows the first one."""
+    row, (width, height) = EDIT[preset], pictures[0]
+    return row['pair_side'] if len(pictures) == 2 else min(row['side'], max(row['least'], round(math.sqrt(width * height))))
+
+
+def encoded_size(size, side):
+    """The size TextEncodeQwenImage21 gives a reference. The edited image has the same size."""
+    ratio = size[0] / size[1]
+    width = round(math.sqrt(side * side * ratio) / 32) * 32
+    height = round(math.sqrt(side * side / ratio) / 32) * 32
+    return max(32, width), max(32, height)
+
+
+def side_of(size, encoded):
+    """The side that gives this picture that encoded size, or None."""
+    middle = round(math.sqrt(encoded[0] * encoded[1]))
+    return next((side for side in range(middle - 48, middle + 49) if encoded_size(size, side) == tuple(encoded)), None)
+
+
+def refine_sampling(turbo=False):
+    """The same share of the noise schedule either way. Four fast steps drew detail as clear as ten full ones, in 17 s instead of 71 s."""
+    return {**TURBO, 'turbo': True, 'steps': 4, 'denoise': REFINE['denoise']} if turbo else {k: REFINE[k] for k in ('steps', 'cfg', 'denoise', 'shaping')}
+
+
+def refine_size(size):
+    """The ultra size in the shape of this picture."""
+    ratio = size[0] / size[1]
+    if not 1 / 3 <= ratio <= 3:
+        raise ValueError('這張圖太長，無法放大精修。')
+    if size[0] * size[1] > REFINE['pixels'] * .8:
+        raise ValueError('這張圖已經是最大尺寸，不需要放大精修。')
+    return tuple(round(math.sqrt(REFINE['pixels'] * r) / 16) * 16 for r in (ratio, 1 / ratio))
+
+
+def options():
+    return {'negative_prompt': NEGATIVE, 'turbo_steps': TURBO['steps'] if CONFIG.turbo_lora else 0, 'limits': {'megapixels': MAX_PIXELS // 1_000_000, 'upload_mib': 20, 'prompt': 4000, 'count': 100, 'region_side': STAGE_EDGE, 'short': SHORT, 'refine': REFINE['pixels']},
+            'presets': {key: {'label': label, 'note': note,
+                              'text': {a: list(text_size(key, a)[1]) for a in ASPECTS},
+                              'render': {a: list(TEXT[key][a]) for a in ASPECTS},
+                              'text_steps': TEXT_SAMPLING[key]['steps'],
+                              'edit_least': EDIT[key]['least'], 'edit_side': EDIT[key]['side'],
+                              'edit_pair_side': EDIT[key]['pair_side'], 'edit_steps': EDIT[key]['steps']}
+                        for key, (label, note) in NAMES.items()}}

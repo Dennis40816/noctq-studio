@@ -1,0 +1,199 @@
+"""Two environments, one card. The other environment is a real second process."""
+import asyncio
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from noctq_lease import Lease, LeaseBusy, process_key
+
+OTHER = '''
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from noctq_lease import Lease
+lease = Lease(sys.argv[2], sys.argv[3])
+with lease.hold('image', wait=float(sys.argv[4])) as held:
+    print('held', flush=True)
+    sys.stdin.readline()
+print('released', flush=True)
+'''
+
+
+class LeaseTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.folder = Path(self.temporary.name) / 'gpu'
+        self.children = []
+
+    def tearDown(self):
+        for child in self.children:
+            child.kill()
+            child.wait()
+            child.stdin.close()
+            child.stdout.close()
+        self.temporary.cleanup()
+
+    def other(self, name='main', wait=0, ready=True):
+        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT), str(self.folder), name, str(wait)],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.children.append(child)
+        if ready:
+            self.assertEqual(child.stdout.readline().strip(), 'held')
+        return child
+
+    def finish(self, child):
+        child.stdin.write('\n')
+        child.stdin.flush()
+        self.assertEqual(child.stdout.readline().strip(), 'released')
+
+    def until(self, condition, seconds=8):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if condition():
+                return
+            time.sleep(.05)
+        self.fail('condition not reached')
+
+    def test_the_other_environment_is_named_and_nothing_is_sent(self):
+        self.other('main')
+        test = Lease(self.folder, 'test')
+        seen = test.describe()
+        self.assertEqual((seen['state'], seen['environment'], seen['mine'], seen['label']), ('busy', 'main', False, '生圖'))
+        with self.assertRaisesRegex(LeaseBusy, '「main」環境使用中（生圖'):
+            test.acquire('image')
+
+    def test_a_waiting_job_starts_when_the_other_one_finishes(self):
+        child = self.other('main')
+        test, told = Lease(self.folder, 'test'), []
+        timer = threading.Timer(1, self.finish, (child,))
+        timer.start()
+        with test.hold('image', wait=10, tell=told.append) as held:
+            self.assertFalse(held.warm)
+            self.assertTrue(test.describe()['mine'])
+        timer.join()
+        self.assertTrue(any('main' in t for t in told))
+        self.assertEqual(test.describe()['state'], 'free')
+
+    def test_a_crash_releases_the_card(self):
+        child = self.other('main')
+        child.kill()
+        child.wait()
+        test = Lease(self.folder, 'test')
+        self.assertEqual(test.describe()['state'], 'free')
+        with test.hold('image', wait=2):
+            pass
+
+    def test_waiters_are_served_in_order(self):
+        first = self.other('main')
+        order = []
+        second, third = Lease(self.folder, 'second'), Lease(self.folder, 'third')
+
+        def run(lease, name):
+            with lease.hold('image', wait=15):
+                order.append(name)
+                time.sleep(.1)
+        a = threading.Thread(target=run, args=(second, 'second'))
+        a.start()
+        self.until(lambda: len(second.describe()['waiting']) == 1)
+        b = threading.Thread(target=run, args=(third, 'third'))
+        b.start()
+        self.until(lambda: len(second.describe()['waiting']) == 2)
+        self.finish(first)
+        a.join(10)
+        b.join(10)
+        self.assertEqual(order, ['second', 'third'])
+
+    def test_warm_models_are_reused_by_the_same_environment(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        with lease.hold('image') as held:
+            held.keep(30, lambda: freed.append(1))
+        self.assertEqual(lease.describe()['state'], 'warm')
+        with lease.hold('image') as held:
+            self.assertTrue(held.warm)
+        self.assertEqual(freed, [])
+
+    def test_warm_models_are_unloaded_for_another_environment(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        with lease.hold('image') as held:
+            held.keep(60, lambda: freed.append(time.monotonic()))
+        started = time.monotonic()
+        child = self.other('test', wait=10)
+        self.assertEqual(len(freed), 1)
+        self.assertLess(time.monotonic() - started, 6)
+        self.finish(child)
+
+    def test_warm_models_are_unloaded_for_reading_and_after_the_window(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        with lease.hold('image') as held:
+            held.keep(30, lambda: freed.append('vision'))
+        with lease.hold('vision') as held:
+            self.assertFalse(held.warm)
+        self.assertEqual(freed, ['vision'])
+        with lease.hold('image') as held:
+            held.keep(.5, lambda: freed.append('expired'))
+        self.until(lambda: freed == ['vision', 'expired'] and lease.describe()['state'] == 'free')
+
+    def test_stopping_while_waiting_leaves_no_ticket(self):
+        self.other('main')
+        test = Lease(self.folder, 'test')
+
+        class Stop(Exception):
+            pass
+
+        calls = []
+
+        def check():
+            calls.append(1)
+            if len(calls) > 2:
+                raise Stop()
+        with self.assertRaises(Stop):
+            test.acquire('image', wait=30, check=check)
+        self.assertEqual(test.describe()['waiting'], [])
+
+    def test_a_cancelled_request_does_not_keep_the_lock(self):
+        child = self.other('main')
+        test = Lease(self.folder, 'test')
+
+        async def scenario():
+            async def work():
+                async with test.hold_async('vision', wait=20):
+                    self.fail('must not get here')
+            task = asyncio.create_task(work())
+            await asyncio.sleep(.6)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        asyncio.run(scenario())
+        self.finish(child)
+        self.until(lambda: test.describe() == {'state': 'free', 'waiting': []})
+        with test.hold('image', wait=2):
+            pass
+
+    def test_a_reader_cannot_leave_a_stale_note(self):
+        lease = Lease(self.folder, 'main')
+        held = lease.acquire('image')
+        reader = (self.folder / 'holder.json').open('rb')
+        timer = threading.Timer(.05, reader.close)
+        timer.start()
+        lease.release(held)
+        timer.join()
+        self.assertEqual(lease.describe()['state'], 'free')
+
+    def test_a_note_from_a_recycled_process_number_is_ignored(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('image'):
+            note = self.folder / 'holder.json'
+            text = note.read_text(encoding='utf-8')
+            self.assertIn(str(process_key(__import__('os').getpid())), text)
+            self.assertNotRegex(text, 'prompt|image_path|file')
+            note.write_text(text.replace(str(lease._key), '1'), encoding='utf-8')
+            self.assertEqual(lease.describe()['state'], 'free')
+
+
+if __name__ == '__main__':
+    unittest.main()

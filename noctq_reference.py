@@ -1,0 +1,224 @@
+"""Edit one or two reference images. Also runs as a small local MCP server on stdin."""
+import io
+import json
+import pathlib
+import re
+import secrets
+import sys
+
+from PIL import Image, ImageOps, PngImagePlugin
+
+import noctq_extend as extension
+import noctq_sizes as sizes
+import noctq_stop
+from noctq_comfy import api, clear_staged, execute, upload
+from noctq_config import CONFIG
+from noctq_gpu import image_slot
+from noctq_graph import edit_graph, refine_graph
+from noctq_owned_png import output_uid
+from noctq_quality import load
+from noctq_styles import compose
+from noctq_wide import view_url
+
+INBOX = CONFIG.data_dir / 'references'
+OUT = CONFIG.comfy_output
+BASE = CONFIG.comfy_url
+Image.MAX_IMAGE_PIXELS = sizes.MAX_PIXELS
+NAME = 'reference_edit'
+CROP_LIMIT = .03
+CUTOUT = ('RGBA image with transparent background: cut out {} from the picture and keep it exactly as it is, same position, size, '
+          'colours and light. Remove everything else. No background, no shadow, alpha channel.')
+PIC = re.compile(r'(?i)(?<![a-z0-9_])pic\s*([12])(?![a-z0-9_])')
+
+
+def transparent(image):
+    """The image model writes an alpha channel that ends near 251 in a solid picture. Only lower values count."""
+    if 'A' not in image.getbands() and 'transparency' not in image.info:
+        return False
+    return image.convert('RGBA').getchannel('A').getextrema()[0] < 240
+
+
+def flatten(image):
+    """Transparent pixels become white, the same as in ComfyUI's encoder. Black would tint the edit."""
+    if transparent(image):
+        rgba = image.convert('RGBA')
+        white = Image.new('RGBA', rgba.size, 'white')
+        return Image.alpha_composite(white, rgba).convert('RGB')
+    return image.convert('RGB')
+
+
+def stored(name):
+    if not isinstance(name, str) or not name or len(name) > 180 or pathlib.Path(name).name != name:
+        raise ValueError('只能使用 references 資料夾裡的檔名。')
+    path = (INBOX / name).resolve()
+    if path.parent != INBOX.resolve() or not path.is_file() or path.stat().st_size > 20 * 1024**2:
+        raise ValueError('找不到參考圖，或檔案超過 20 MiB。')
+    with Image.open(path, formats=['PNG', 'JPEG', 'WEBP']) as source:
+        if source.width * source.height > sizes.MAX_PIXELS or getattr(source, 'is_animated', False):
+            raise ValueError('參考圖必須是 1 億像素以下的靜態圖。')
+        image = flatten(ImageOps.exif_transpose(source))
+    image.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
+    return image
+
+
+def to_canvas(image, wanted):
+    """Crop a small difference in shape, because padding would leave thin dark lines. Pad a real one."""
+    if abs(image.width * wanted[1] / (image.height * wanted[0]) - 1) <= CROP_LIMIT:
+        return ImageOps.fit(image, wanted, method=Image.Resampling.LANCZOS)
+    return ImageOps.pad(image, wanted, method=Image.Resampling.LANCZOS, color=(18, 18, 18))
+
+
+def fit(path, wanted):
+    """Bring the edited image to the requested canvas. The original stays as _00001_."""
+    target = path.with_name(path.name.replace('_00001_.png', '_00002_.png'))
+    with Image.open(path, formats=['PNG']) as image:
+        meta = PngImagePlugin.PngInfo()
+        for key, value in image.text.items():
+            if isinstance(value, str):
+                meta.add_text(key, value)
+        with target.open('xb') as output:
+            to_canvas(image.convert('RGB'), wanted).save(output, 'PNG', pnginfo=meta, compress_level=3)
+    with Image.open(target, formats=['PNG']) as check:
+        if check.size != wanted:
+            raise RuntimeError('成品尺寸和設定不同，沒有採用。')
+        check.verify()
+    return target
+
+
+def edit(a, rewrite=None):
+    """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours."""
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo'}:
+        raise ValueError('Unknown argument')
+    prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
+    if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
+        raise ValueError('改圖指令需為 1–4,000 字。')
+    if preset not in sizes.EDIT:
+        raise ValueError('不支援的畫質。')
+    if seed is None:
+        seed = secrets.randbelow(2**32)
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError('種子必須是 0–4294967295 的整數。')
+    if wanted is not None and (not isinstance(wanted, list) or len(wanted) != 2 or any(type(x) is not int or not 256 <= x <= 2048 for x in wanted)):
+        raise ValueError('輸出尺寸每邊需為 256–2048。')
+    names = [a['reference']] + ([a['reference2']] if a.get('reference2') else [])
+    pictures = [stored(name) for name in names]
+    extend, sent = a.get('extend'), pictures
+    if extend:
+        if extend not in sizes.ASPECTS or len(pictures) == 2 or wanted:
+            raise ValueError('延伸畫面只支援一張底圖。')
+        canvas, box = extension.plan(pictures[0].size, extend, preset)
+        sent, side = [extension.on_canvas(pictures[0], canvas, box)], extension.side_of(canvas)
+    else:
+        side = sizes.edit_side(preset, [p.size for p in pictures])
+    cutout = a.get('cutout')
+    if cutout and (extend or len(pictures) == 2 or wanted):
+        raise ValueError('去背只支援一張底圖。')
+    sampling = sizes.edit_sampling(preset, bool(a.get('turbo')))
+    uid, needed = output_uid(), False
+    try:
+        with image_slot(api) as (held, baseline):
+            uploads = [upload(extension.png(picture), uid, n) for n, picture in enumerate(sent, 1)]
+            details = a.get('details') or ''
+            if rewrite and prompt.strip():
+                prompt = rewrite(prompt, uploads)
+            elif rewrite:  # A style and no words: the writer says what the things in the picture become.
+                details = rewrite('', uploads)
+            prompt = compose(prompt, a.get('style'), editing=True, details=details)
+            if extend:
+                prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
+            if cutout:
+                prompt = CUTOUT.format('the main subject' if a.get('keep') else prompt)
+            # The model knows its references as <image1> and <image2>.
+            prompt = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], prompt)
+            graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
+            image, seconds, peak, retried = execute(graph, '8')
+        # The replay package of a cropped region edit contains the staged bytes. It goes when the job is deleted for good.
+        needed = names[0].endswith('-roi.png')
+    except noctq_stop.Detached:
+        needed = True  # ComfyUI still works on it.
+        raise
+    finally:
+        if not needed:
+            clear_staged(uid)
+    path = OUT / image['filename']
+    size = rendered = load(path).size
+    if wanted and tuple(wanted) != size:
+        path = fit(path, tuple(wanted))
+        size = tuple(wanted)
+    if extend and a.get('keep'):
+        path = extension.lay_back(path, pictures[0], canvas, box)
+    return {**({'extended': {'box': list(box), 'kept': bool(a.get('keep'))}} if extend else {}), **({'alpha': True} if cutout else {}),
+            'image_url': view_url(path.name), 'image_path': str(path), 'size': size, 'render_size': rendered, 'seed': seed,
+            'steps': sampling['steps'], 'cfg': sampling['cfg'], **({'turbo': True} if a.get('turbo') else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline), 'warm_start': held.warm, 'retried': retried,
+            'source': names[0], 'encode_side': side, 'reference_sizes': [list(p.size) for p in pictures]}
+
+
+def refine(name, prompt, seed, turbo=False, rewrite=None):
+    """Enlarge one stored picture to the ultra size with new fine detail."""
+    picture, sampling = stored(name), sizes.refine_sampling(turbo)
+    render, uid, needed = sizes.refine_size(picture.size), output_uid(), False
+    try:
+        with image_slot(api) as (held, baseline):
+            uploads = [upload(extension.png(picture), uid, 1)]
+            prompt = rewrite(prompt, uploads) if rewrite else prompt
+            graph = refine_graph(prompt, upload=uploads[0], render=render, seed=seed, prefix='NoctQ_Ref_' + uid, **sampling)
+            image, seconds, peak, retried = execute(graph, '9')
+    except noctq_stop.Detached:
+        needed = True  # ComfyUI still works on it.
+        raise
+    finally:
+        if not needed:
+            clear_staged(uid)
+    path = OUT / image['filename']
+    size = load(path).size
+    if size != render:
+        raise RuntimeError(f'成品尺寸是 {size[0]}×{size[1]}，應為 {render[0]}×{render[1]}，沒有採用。')
+    return {'image_url': view_url(path.name), 'image_path': str(path), 'size': list(size), 'render_size': list(size), 'seed': seed,
+            'steps': sampling['steps'], 'cfg': sampling['cfg'], 'shaped': bool(sampling['shaping']), **({'turbo': True} if turbo else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline),
+            'warm_start': held.warm, 'retried': retried, 'refined': True, 'reference_sizes': [list(picture.size)]}
+
+
+SCHEMA = {'type': 'object', 'required': ['reference', 'instruction'], 'additionalProperties': False, 'properties': {
+    'reference': {'type': 'string', 'description': 'Exact image filename inside the references folder only. Never invent a filename.'},
+    'reference2': {'type': 'string', 'description': 'Optional second image from the same folder, for its colours, material, pose or subject.'},
+    'extend': {'type': 'string', 'enum': list(sizes.ASPECTS), 'description': 'Show more of the scene until the picture has this shape. One reference only.'},
+    'instruction': {'type': 'string', 'description': 'Describe a requested image transformation and what to preserve.'},
+    'preset': {'type': 'string', 'enum': list(sizes.EDIT)},
+    'seed': {'type': 'integer', 'minimum': 0, 'maximum': 4294967295},
+    'size': {'type': 'array', 'items': {'type': 'integer', 'minimum': 256, 'maximum': 2048}, 'minItems': 2, 'maxItems': 2}}}
+TOOL = {'name': NAME, 'inputSchema': SCHEMA, 'description': (
+    'Edit a local reference image through Noct-Q in ComfyUI. Use only an exact filename in references. '
+    'For edits the user requests, return the verified image link and note any drift. No cloud.')}
+
+
+def call(method, params):
+    if method == 'initialize':
+        return {'protocolVersion': params.get('protocolVersion', '2024-11-05'), 'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'noctq-reference', 'version': '0.2.0'}}
+    if method == 'ping':
+        return {}
+    if method == 'tools/list':
+        return {'tools': [TOOL]}
+    if method == 'tools/call' and params.get('name') == NAME:
+        try:
+            return {'content': [{'type': 'text', 'text': json.dumps(edit(params.get('arguments', {})), ensure_ascii=False)}]}
+        except Exception as exc:
+            return {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+    return None
+
+
+def main():
+    for line in sys.stdin:
+        try:
+            message = json.loads(line)
+            if 'id' not in message:
+                continue
+            value = call(message['method'], message.get('params', {}))
+            body = {'result': value} if value is not None else {'error': {'code': -32601, 'message': 'Method not found'}}
+            print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], **body}), flush=True)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr, flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,147 @@
+"""Ask a local language model that can see pictures.
+
+The built-in one is the text model that ComfyUI loads for every picture. It needs no second model and no second
+service. Two others can take its place when the user asks for it. Another text encoder in ComfyUI, such as an
+uncensored one, costs one more load. A larger model in Ollama cannot share the graphics card with the image model,
+so every question costs an unload and a reload.
+"""
+import asyncio
+import io
+import json
+import uuid
+
+from PIL import Image
+
+import noctq_ollama
+import noctq_stop
+from noctq_comfy import ComfyError, api, clear_staged, finished, upload
+from noctq_config import CONFIG
+from noctq_gpu import HELPER_WAIT, LEASE, admit_gpu, image_slot, release_memory
+from noctq_graph import node
+
+BUILT_IN, OTHER_CLIP, OLLAMA = 'builtin', 'clip', 'ollama'
+WRITER = '30'
+SEED = 7  # The same question about the same picture gets the same answer.
+
+
+def chosen(name):
+    """Check the helper that the page asked for."""
+    if name in (None, BUILT_IN):
+        return BUILT_IN
+    if name == OTHER_CLIP:
+        if not CONFIG.helper_clip:
+            raise ValueError('還沒有設定第二個文字模型。請在 noctq.local.json 填入 helper_clip，或改用內建模型。')
+        return OTHER_CLIP
+    if name != OLLAMA:
+        raise ValueError('不支援的助手。')
+    if not noctq_ollama.MODEL:
+        raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用內建模型。')
+    return OLLAMA
+
+
+def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):
+    """look: megapixels of the copy that the model sees."""
+    sampling = {'temperature': temperature, 'top_k': 20, 'top_p': .8, 'min_p': 0.0, 'repetition_penalty': 1.05, 'presence_penalty': 0.0, 'seed': seed}
+    # The built-in loader is the same as in the picture graph, so ComfyUI loads the text model once for both.
+    graph = {'2': node('CLIPLoader', clip_name=CONFIG.helper_clip if helper == OTHER_CLIP else CONFIG.clip, type='qwen_image', device='default'),
+             '29': node('PrimitiveStringMultiline', value=system)}
+    seen = {}
+    for number, name in enumerate(pictures, 1):
+        # A small copy shows enough, and every extra pixel is more text to read.
+        graph[f'{40 + number}'] = node('LoadImage', image=name)
+        graph[f'{50 + number}'] = node('ImageScaleToTotalPixels', image=[f'{40 + number}', 0], upscale_method='area', megapixels=look, resolution_steps=32)
+        seen[f'images.image{number}'] = [f'{50 + number}', 0]
+    graph[WRITER] = node('TextGenerateV2', clip=['2', 0], prompt=text, max_length=tokens, thinking=False,
+                         use_default_template=True, mtp='off', system_prompt=['29', 0], sampling_mode='on', **seen,
+                         **{'sampling_mode.' + k: v for k, v in sampling.items()})
+    graph['31'] = node('PreviewAny', source=[WRITER, 0])
+    return graph
+
+
+def _generate(*args, **options):
+    record, *_ = finished(text_graph(*args, **options))
+    answer = (record.get('outputs', {}).get('31', {}).get('text') or [''])[0]
+    return answer if isinstance(answer, str) else ''
+
+
+def json_part(answer):
+    """The JSON object inside an answer, as strict JSON. The model may add a code fence or raw line breaks."""
+    start, end = answer.find('{'), answer.rfind('}')
+    try:
+        return json.dumps(json.loads(answer[start:end + 1], strict=False), ensure_ascii=False)
+    except ValueError:
+        return ''
+
+
+def _small(name, look):
+    """A picture of ComfyUI's input folder, at the size that the built-in model would see."""
+    with Image.open(CONFIG.comfy_input / name) as source:
+        image = source.convert('RGB')
+    scale = (look * 1024 ** 2 / (image.width * image.height)) ** .5
+    if scale < 1:
+        image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.Resampling.LANCZOS)
+    data = io.BytesIO()
+    image.save(data, 'PNG', compress_level=1)
+    return data.getvalue()
+
+
+async def _stoppable(work):
+    """Run it, and end it when the user stops the job."""
+    task = asyncio.ensure_future(work)
+    try:
+        while not task.done():
+            await asyncio.wait({task}, timeout=.3)
+            noctq_stop.check()
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, tokens, look):
+    """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
+    if helper != OLLAMA:
+        return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
+    release_memory(api)
+    shown = [_small(name, look) for name in pictures]
+    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, pictures=shown, temperature=temperature, tokens=tokens)))[0]
+
+
+def _ask_comfy(system, text, png, tokens, look, helper):
+    uid = uuid.uuid4().hex
+    try:
+        with image_slot(api):
+            return _generate(system, text, SEED, helper=helper, pictures=[upload(png, uid)] if png else (), temperature=.2, tokens=tokens, look=look)
+    finally:
+        if png:
+            clear_staged(uid)
+
+
+async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None):
+    """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card."""
+    if helper == OLLAMA:
+        stage('gpu')
+        async with LEASE.hold_async('vision', wait=HELPER_WAIT):
+            await asyncio.to_thread(admit_gpu, api)
+            stage('analyze')
+            answer, complete = await noctq_ollama.chat(system, text, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=timeout)
+    else:
+        stage('analyze')
+        if schema:
+            system += ' Answer with one JSON object. Its keys are exactly: ' + ', '.join(schema['required']) + '.'
+        handle = noctq_stop.Generation(uuid.uuid4().hex)
+        token = noctq_stop.current.set(handle)
+        try:
+            answer, complete = await asyncio.to_thread(_ask_comfy, system, text, png, tokens, look, helper), True
+        except asyncio.CancelledError:
+            handle.request()
+            raise
+        finally:
+            noctq_stop.current.reset(token)
+    if not answer.strip():
+        raise ComfyError('本機模型的回覆是空白的，請再試一次。')
+    if schema:
+        # An answer that was cut off has no closing brace, so nothing is left of it here.
+        answer = json_part(answer)
+    return answer.strip(), complete and bool(answer)

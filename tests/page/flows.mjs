@@ -1,0 +1,648 @@
+// One flow per process: node flows.mjs FLOW BOARD_PORT COMFY_PORT FOLDER
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {launch, sleep} from './driver.mjs';
+
+const [flow, board, comfy, folder] = process.argv.slice(2);
+const control = values => fetch(`http://127.0.0.1:${comfy}/control`, {method: 'POST', body: JSON.stringify(values)});
+const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
+const text = id => `document.querySelector('${id}').textContent`;
+const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${count}&&!data.active`;
+let p;
+
+// Every control that is on screen can be reached, and nothing makes the page scroll sideways.
+async function tidy(where) {
+  await sleep(60);
+  const bad = await p.run(`(()=>{
+    const out=[],w=innerWidth,h=innerHeight,modal=document.querySelector('dialog[open]');
+    if(document.documentElement.scrollWidth>w)out.push('page is '+document.documentElement.scrollWidth+' wide');
+    for(const e of (modal??document).querySelectorAll('button,a,summary,select,input:not([type=file]),textarea')){
+      if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
+      const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,name=(e.id||e.className||e.tagName)+' "'+(e.getAttribute('aria-label')||e.textContent.trim()).slice(0,16)+'"';
+      if(r.width<2)continue;
+      if(y<0||y>h)continue;                       // further down a scrolling list
+      if(r.left<-1||r.right>w+1){let q=e.parentElement;while(q&&q.scrollWidth<=q.clientWidth+1)q=q.parentElement;if(!q||q===document.documentElement||q===document.body){out.push(name+' leaves the page');}continue;}
+      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2)out.push(name+' text is cut');
+      const hit=document.elementFromPoint(x,y);
+      if(hit?.closest('#toast')&&e.closest('#jobs'))continue; // a message may pass over the pictures
+      const panel=hit?.closest('.side,.history,.sheet,#styleAnswer');
+      if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
+        let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom))clipped=true;q=q.parentElement;}
+        if(!clipped)out.push(name+' is under '+hit.tagName+'#'+hit.id+'.'+hit.className);
+      }
+    }
+    return out})()`);
+  assert.deepEqual(bad, [], where);
+}
+async function send(words) {
+  if (words) await p.type('#prompt', words);
+  await p.until(`!document.querySelector('#submit').disabled`, 'the picture can be sent');
+  await p.click('#submit');
+}
+async function make(words, count = 1) {
+  const before = await p.run(`data.jobs.filter(j=>j.status==='done').length`);
+  await send(words);
+  await p.until(finished(before + count), 'picture for ' + words);
+  await p.until(`${shown('#canvasPhoto')}&&document.querySelector('#canvasPhoto').naturalWidth>0`, 'the picture is on the canvas');
+}
+
+const flows = {
+  async create() {
+    assert.equal(await p.run(`document.querySelector('#desktop').dataset.view`), 'home');
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'nothing to send yet');
+    await tidy('start');
+    await control({steps_delay: .06});
+    await p.type('#prompt', '一隻紅狐狸站在樹林裡');
+    await tidy('typed');
+    await p.key('Enter', 13, 2);
+    await p.until(shown('#canvasWaiting'), 'the waiting frame');
+    await p.until(`/\\d+ ?\\/ ?25/.test(${text('#canvasSteps')})`, 'steps are counted');
+    assert.equal(await p.run(shown('#emergencyStop')), true);
+    assert.equal(await p.run(`document.querySelector('#canvasWaiting').contains(document.querySelector('#emergencyStop'))`), true, 'stop is beside the progress');
+    assert.match(await p.run(text('#canvasAsked')), /紅狐狸/);
+    await tidy('waiting');
+    await p.until(finished(1));
+    await p.until(shown('#canvasPhoto'), 'the result replaces the waiting frame');
+    await p.until(`!${shown('#canvasWaiting')}`, 'the waiting frame goes away');
+    assert.match(await p.run(text('#canvasSize')), /1920 × 1080/);
+    assert.equal(await p.run(shown('#canvasCompare')), false, 'a new picture has nothing to compare with');
+    assert.match(await p.run(`document.querySelector('#canvasSave').href`), /\/image\/[a-f0-9]{32}/);
+    assert.equal(await p.run(`document.querySelectorAll('#reel .tile').length`), 1);
+    await tidy('result');
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoPrompt')), /紅狐狸/);
+    assert.match(await p.run(text('#infoFacts')), /種子\d+/);
+    assert.equal(await p.run(`${text('#infoFacts')}.includes('排除詞'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
+    assert.equal(await p.run(text('#infoTyped')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible');
+    await tidy('info');
+    await p.click('#infoRewrite');
+    assert.equal(await p.run(`document.querySelector('#prompt').value===data.jobs[0].prompt`), true, 'the full description can be edited');
+    await p.type('#prompt', ' ');
+    // The shared copy has the same pixels and no prompt.
+    assert.deepEqual(await p.run(`(async()=>{const url=document.querySelector('#infoExtra a').href,read=async u=>{const b=await(await fetch(u)).arrayBuffer();return new TextDecoder('latin1').decode(b).includes('KSampler')};return [await read(url),await read(url.split('?')[0])]})()`), [false, true]);
+    await p.key('Escape', 27);
+    assert.equal(await p.run(shown('#info')), false, 'Escape closes the panel');
+    await p.click('#canvasLarge');
+    await p.until(shown('#imagePreviewPhoto'), 'the large picture');
+    await tidy('large');
+    await p.key('Escape', 27);
+    await p.until(`!document.querySelector('dialog[open]')`);
+    await p.click('#home');
+    await p.until(`document.querySelector('#desktop').dataset.view==='home'`);
+  },
+  async stop() {
+    await control({steps_delay: .8});
+    await send('a quiet harbour at dawn');
+    await p.until(shown('#emergencyStop'));
+    await p.until(`/\\d/.test(${text('#canvasSteps')})`);
+    await p.click('#emergencyStop');
+    await p.until(`!data.active&&data.jobs[0].status==='failed'`, 'the job stops');
+    assert.match(await p.run(text('#canvasStatus')), /停止|沒有成品/);
+    await tidy('stopped');
+    await control({steps_delay: .01, mode: 'oom'});
+    await send('a quiet harbour at dawn');
+    await p.until(`!data.active&&data.jobs.length===2&&data.jobs[0].status==='failed'`, 'the job fails');
+    await p.until(`/顯存/.test(${text('#canvasStatus')})`, 'the reason is on the canvas');
+    await tidy('failed');
+    assert.equal(await p.run(shown('#notice')), false, 'one failure, one message');
+    await control({mode: 'ok'});
+    await p.click('#canvasRetry');
+    await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the canvas gives the settings back');
+    await p.type('#prompt', 'something else');
+    await p.click('#historyToggle');
+    await p.run(`document.querySelector('#jobs .job').scrollIntoView()`);
+    await p.click('#jobs .job .actions button');
+    await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the settings come back');
+    await tidy('restored');
+    await make('');
+  },
+  async edit() {
+    await make('a red fox in a forest');
+    await p.click('#canvasEdit');
+    await p.until(shown('#thumb1'), 'the picture is attached');
+    assert.equal(await p.run(shown('#regionPanel')), true);
+    await tidy('attached');
+    await make('Turn the season into winter', 1);
+    await p.until(shown('#canvasCompare'), 'compare is offered');
+    await p.click('#viewBase');
+    assert.equal(await p.run(`document.querySelector('#viewBase').getAttribute('aria-pressed')`), 'true');
+    await p.until(`document.querySelector('#canvasPhoto').src.includes('/reference/')&&${shown('#canvasPhoto')}`);
+    await p.click('#viewResult');
+    await tidy('edited');
+    await p.click('#canvasCompare');
+    await p.until(`document.querySelector('#compareDialog').open&&document.querySelector('#compareAfter').naturalWidth>0`);
+    await sleep(200);
+    assert.equal(await p.run(shown('.v154-compare-controls')), true, 'a few pixels more or less, as the model rounds the size, still get the slider');
+    await tidy('compare');
+    await p.run(`new Promise(done=>{const a=document.querySelector('#compareAfter');a.onload=done;a.src=document.querySelector('#compareBefore').src})`);
+    await p.until(shown('.v154-compare-controls'), 'pictures of one size get the slider');
+    await p.key('Escape', 27);
+    // The same picture is still attached, so the next instruction needs no upload.
+    assert.equal(await p.run(shown('#thumb1')), true);
+    await p.click('text=只借風格');
+    await p.until(`document.querySelector('#intentStyle').checked`);
+    await tidy('style only');
+    await p.click('text=改原圖');
+    await p.click('#rm1');
+    await p.until(`document.querySelector('#refGrid').hidden`, 'the attachment row goes away');
+  },
+  async region() {
+    await p.file('#file1', [path.join(folder, 'base.png')]);
+    await p.until(shown('#thumb1'));
+    await p.click('#regionPanel summary');
+    await tidy('region menu');
+    await p.click('#drawOpen');
+    await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawPaint').disabled`);
+    await sleep(300);
+    await tidy('selection');
+    const box = await p.run(`(()=>{const r=document.querySelector('#drawCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`);
+    const spot = (x, y) => [box[0] + box[2] * x, box[1] + box[3] * y];
+    await p.pick('#drawSize', '200'); await p.run(`document.querySelector('#drawSize').dispatchEvent(new Event('input'))`);
+    await p.drag(spot(.45, .4), spot(.55, .6));
+    await p.until(`/可修改/.test(${text('#maskStats')})`);
+    await p.click('#drawApply');
+    await p.until(`!document.querySelector('#drawDialog').open`);
+    await p.until(shown('#canvasVeil'), 'the selection is drawn over the picture');
+    await tidy('selection applied');
+    await make('Change the middle to a red ball');
+    assert.equal(await p.run(`!!data.jobs[0].options.region_mask`), true);
+    await tidy('region result');
+  },
+  async pair() {
+    const small = [path.join(folder, 'small.png')];
+    const select = async () => {
+      await p.click('#regionPanel summary');
+      await p.click('#drawOpen');
+      await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width===800&&!document.querySelector('#drawPaint').disabled`);
+      await sleep(300);
+      const box = await p.run(`(()=>{const r=document.querySelector('#drawCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`);
+      await p.drag([box[0] + box[2] * .4, box[1] + box[3] * .4], [box[0] + box[2] * .6, box[1] + box[3] * .6]);
+      await p.until(`/自動羽化/.test(${text('#maskStats')})`);
+      await p.click('#drawApply');
+      await p.until(`!document.querySelector('#drawDialog').open`);
+    };
+    const both = `data.jobs[0].options.region_mask&&data.jobs[0].reference2_url?1:0`;
+    await p.file('#file1', small);
+    await p.until(shown('#thumb1'));
+    await p.file('#file2', small);
+    await p.until(shown('#thumb2'));
+    await tidy('two pictures');
+    await select(); // the second picture came first
+    await p.until(shown('#canvasMask'), 'the selection can be opened again from the canvas');
+    await p.run(`document.querySelector('#writeDetails').click()`); // the helper would put it in other words
+    await p.type('#prompt', 'Paint the middle red');
+    for (const [value, words] of [['person', /人物.*五官.*髮型/], ['art', /畫法/]]) {
+      await p.pick('.v154-roles select', value);
+      assert.match(await p.run(text('.v154-role-preview pre')), words);
+    }
+    await tidy('selection with two pictures');
+    await make('Paint the middle red');
+    assert.equal(await p.run(both), 1);
+    assert.match(await p.run('data.jobs[0].prompt'), /只借 pic2 的畫法/);
+    await p.click('#rm1');
+    if (await p.run(shown('#rm2'))) await p.click('#rm2');
+    await p.file('#file1', small);
+    await p.until(shown('#thumb1'));
+    await select(); // the selection came first
+    await p.file('#file2', small);
+    await p.until(shown('#thumb2'));
+    assert.equal(await p.run(`!!regionFile&&${shown('#canvasMask')}`), true, 'the selection stays');
+    await make('Paint the middle blue');
+    assert.equal(await p.run(both), 1);
+  },
+  async batch() {
+    await p.click('#countMenu summary');
+    await tidy('count menu');
+    await p.click('#countMenu [data-count="4"]');
+    assert.equal(await p.run(`document.querySelector('#countMenu').open`), false, 'a choice closes the menu');
+    assert.equal(await p.run(text('#countLabel')), '4 張');
+    await p.click('#countMenu summary');
+    await p.type('#candidateCount', '3');
+    await p.key('Enter', 13);
+    assert.equal(await p.run(text('#countLabel')), '3 張', 'any other number can be typed');
+    assert.equal(await p.run(`data.jobs.length`), 0, 'Enter in the menu sends nothing');
+    await control({steps_delay: .02});
+    await send('three little boats');
+    await p.until(shown('#candidateNote'), 'the batch is announced');
+    await tidy('batch running');
+    await p.until(finished(3), 'three pictures');
+    await p.until(shown('.batch-strip'));
+    await tidy('batch done');
+    await p.click('text=檢視本批');
+    await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===3`);
+    await tidy('batch sheet');
+    await p.click('text=標星');
+    await p.until(`/移到垃圾桶/.test(document.querySelector('.batch-dialog').textContent)`);
+    await p.key('Escape', 27);
+    await p.click('.batch-strip .icon');
+    await p.until(`!${shown('.batch-strip')}`);
+    await control({steps_delay: .15});
+    await p.run(`document.querySelector('#candidateCount').value='4';document.querySelector('#candidateCount').dispatchEvent(new Event('input'))`);
+    await send('four little boats');
+    await p.until(shown('#stopCandidates'));
+    await p.click('#stopCandidates');
+    await p.until(`!data.active&&!data.batch`, 'the rest is dropped');
+    assert.equal(await p.run(`data.jobs.filter(j=>/four/.test(j.prompt)).length<4`), true);
+  },
+  async library() {
+    for (const words of ['a green teapot', 'a yellow lighthouse', 'a blue bicycle']) await make(words);
+    assert.equal(await p.run(`document.querySelectorAll('#reel .tile[tabindex="0"]').length`), 1, 'one tab stop');
+    await p.run(`document.querySelector('#reel .tile').focus()`);
+    await p.key('ArrowDown', 40);
+    assert.equal(await p.run(`document.activeElement===document.querySelectorAll('#reel .tile')[1]`), true, 'arrows move along the strip');
+    await p.click('#historyToggle');
+    await p.until(`document.querySelectorAll('#jobs .job').length===3`);
+    await tidy('library');
+    await p.type('#search', 'lighthouse');
+    await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'the search narrows the list');
+    await p.click('#jobs .job .preview');
+    await p.until(`studio.current()===data.jobs.find(j=>/lighthouse/.test(j.prompt)).id`);
+    assert.equal(await p.run(shown('#history')), false, 'picking a picture closes the library');
+    await p.click('#historyToggle');
+    await p.type('#search', ''); await p.key('Delete', 46);
+    await p.run(`document.querySelector('#search').value='';document.querySelector('#search').dispatchEvent(new Event('input'))`);
+    await p.click('#manage');
+    await p.click('#jobs .job .preview');
+    assert.match(await p.run(text('#selectedCount')), /1/);
+    await tidy('selecting');
+    await p.click('#bulkAction');
+    await sleep(150);
+    if (await p.run(`document.querySelector('#archiveDialog').open`)) { await tidy('confirm'); await p.click('#archiveConfirm'); }
+    await p.until(`data.jobs.length===2`, 'one picture leaves the library');
+    await p.until(shown('#toast'));
+    await tidy('undo offered');
+    await p.click('#undoArchive');
+    await p.until(`data.jobs.length===3`, 'undo brings it back');
+    await p.run(`confirmArchive([data.jobs[0].id],true)`);
+    await sleep(150);
+    if (await p.run(`document.querySelector('#archiveDialog').open`)) await p.click('#archiveConfirm');
+    await p.until(`data.jobs.length===2`);
+    await p.click('#trash');
+    await p.until(`document.querySelectorAll('#jobs .job').length===1`);
+    await tidy('trash');
+    await p.click('#purgeAll');
+    await p.until(`document.querySelector('#purgeDialog').open`);
+    await tidy('purge');
+    await p.click('#purgeConfirm');
+    await p.until(`!data.trash_count`, 'the trash is empty');
+    await p.click('#gallery');
+    await p.press(300, 300);
+    assert.equal(await p.run(shown('#history')), false, 'a click outside closes the library');
+  },
+  async trash() {
+    const rows = `document.querySelectorAll('#jobs .job').length`, more = async () => { await p.run(`document.querySelector('#more').scrollIntoView()`); await p.click('#more'); await p.until('!olderBusy'); };
+    await p.click('#historyToggle');
+    await p.click('#trash');
+    for (let i = 0; i < 30 && await p.run(shown('#more')); i++) await more();
+    assert.equal(await p.run(rows), 230, 'every deleted row can be reached');
+    assert.equal(await p.run(`[...document.querySelectorAll('#jobs .job')].every((n,i)=>n.id==='job-'+(230-i).toString(16).padStart(32,'0'))`), true, 'in order');
+    await tidy('all of the trash');
+    // A row restored from the last page leaves the trash, and the rest stays loaded.
+    await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],false)`);
+    await p.until(`document.querySelector('#archiveDialog').open`);
+    await p.click('#archiveConfirm');
+    await p.until(`data.trash.length===229&&data.jobs.length===1`, 'one row goes back');
+    // A newly deleted row pushes the last one off the first page.
+    await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],true)`);
+    await p.until(`document.querySelector('#archiveDialog').open`);
+    await p.click('#archiveConfirm');
+    await p.until(`data.trash.length===230&&new Set(data.trash.map(j=>j.id)).size===230`, 'no row is lost between the pages');
+  },
+  async dialogs() {
+    await p.click('#exampleMenu summary');
+    await tidy('more');
+    await p.key('Escape', 27);
+    await p.click('#artMenu summary');
+    await tidy('art styles');
+    await p.click('#styleOpen');
+    await p.until(`document.querySelector('#styleDialog').open`);
+    await tidy('styles');
+    await p.run(`(()=>{const c=document.querySelector('#styleChoice');c.selectedIndex=Math.min(2,c.options.length-1);c.dispatchEvent(new Event('change'))})()`);
+    await sleep(100);
+    await tidy('one style');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#styleDialog,#styleDialog *')].filter(e=>e.checkVisibility()&&/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1).map(e=>e.className||e.id).filter(n=>n!=='style-editor')`), [], 'one scroll area');
+    await p.click('#styleClose');
+    assert.equal(await p.run(`document.querySelector('#styleDialog').open`), false);
+    await p.click('#settingsOpen');
+    await tidy('settings');
+    await p.key('Escape', 27);
+    await p.click('#machine summary');
+    await p.until(shown('#leaseLine') + `||${shown('#hardwareMissing')}`);
+    await tidy('graphics card');
+    if (process.platform === 'win32') await p.until(`/[0-9]/.test(${text('#ramReadout')})`, 'the memory of the computer is shown');
+    await p.press(500, 300);
+    assert.equal(await p.run(`document.querySelector('#machine').open`), false, 'a click outside closes the menu');
+    await p.click('#historyToggle');
+    await p.click('#keys');
+    await tidy('keys');
+    await p.key('Escape', 27);
+  },
+  // Jobs that start from one button, and the kinds of background.
+  async kinds() {
+    const last = `data.jobs[0]`, option = key => p.run(`${last}.options.${key}??null`), menu = () => p.click('#deeds summary');
+    const background = async value => { await p.click('#exampleMenu summary'); await tidy('more'); await p.click(value); await p.key('Escape', 27); };
+    const started = async (count, what) => { await p.until(finished(count), what); await p.until(`${shown('#canvasPhoto')}&&document.querySelector('#canvasPhoto').src.includes(data.jobs[0].id)`, what + ' is on the canvas'); };
+    await background('#backdropTile');
+    assert.match(await p.run(text('#backdropChip')), /無縫圖樣/);
+    await make('blue waves on cloth');
+    assert.equal(await option('backdrop'), 'tile');
+    assert.equal(await p.run(shown('#deeds')), false, 'nothing that would break the seam is offered');
+    await p.click('#viewTiles');
+    assert.match(await p.run(`getComputedStyle(document.querySelector('#canvasTiles')).backgroundImage`), /\/image\//);
+    await tidy('tiles');
+    await p.click('#viewTiles');
+    await background('text=透明');
+    await make('a paper boat');
+    assert.equal(await option('backdrop'), 'none');
+    assert.equal(await p.run(`document.querySelector('#canvasPhoto').classList.contains('clear')&&!!document.querySelector('#reel .clear')`), true, 'a checkerboard shows what is see-through');
+    assert.equal(await p.run(`(()=>{const r=document.querySelector('#canvasPhoto').getBoundingClientRect();return Math.abs(r.width/r.height-16/9)<.02})()`), true, 'the checkerboard ends with the picture');
+    await p.click('#backdropChip');
+    assert.equal(await p.run(shown('#backdropChip')), false);
+    await make('a wooden house by a lake');
+    assert.equal(await option('backdrop'), null);
+    await p.type('#prompt', 'half a thought');
+    await menu(); await tidy('deeds');
+    assert.match(await p.run(text('#refineNote')), /2736 × 1536/);
+    await p.click('#refineNow');
+    await started(4, 'the refined picture');
+    assert.equal(await option('refine'), true);
+    assert.match(await p.run(text('#canvasSize')), /2736 × 1536/);
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), 'half a thought', 'the draft is left alone');
+    await p.click('#canvasCompare');
+    await p.until(shown('.v154-compare-controls'), 'a larger version of the same picture gets the slider');
+    await tidy('refined compare');
+    await p.key('Escape', 27);
+    await p.click('#canvasInfo');
+    await p.click('text=再精修一次');
+    await started(5, 'the picture refined again');
+    await p.until(`!${shown('#emergencyStop')}`);
+    await p.key('Escape', 27);
+    await p.run(`studio.show(data.jobs.find(j=>asked(j)==='a wooden house by a lake'&&!j.reference_url))`);
+    await p.until(`document.querySelector('#canvasPhoto').naturalWidth===1920`);
+    await menu(); await p.click('text=9:16');
+    await started(6, 'the extended picture');
+    assert.deepEqual([await option('extend'), await option('extend_only')], ['9:16', true]);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoNotes')), /原圖的像素/);
+    assert.match(await p.run(text('#infoPrompt')), /灰色區域/, 'the panel has the words the model got');
+    await p.click('#infoClose');
+    // The same from the box, with a picture from disk and no words.
+    await p.type('#prompt', ' '); await p.key('Backspace', 8);
+    await p.file('#file1', [path.join(folder, 'base.png')]);
+    await p.until(shown('#thumb1'));
+    await p.until(`document.querySelector('#size').options[4].disabled`, 'the shape it has already is not offered');
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true);
+    await p.pick('#size', '1:1');
+    assert.match(await p.run(text('#sizenote')), /延伸到/);
+    assert.equal(await p.run(text('#submit')), '開始延伸');
+    await background('#backdropNone');
+    assert.equal(await p.run(`document.querySelector('#size').value`), '', 'one of the two at a time');
+    assert.equal(await p.run(text('#submit')), '開始去背');
+    await tidy('cut out');
+    await control({steps_delay: .06});
+    await p.click('#submit');
+    await p.until(shown('#sentNote'), 'the words the model gets are shown while it draws');
+    assert.match(await p.run(text('#sentNote')), /transparent background/);
+    await tidy('sent words');
+    await started(7, 'the picture without its background');
+    assert.deepEqual([await option('backdrop'), await option('cutout_only')], ['none', true]);
+    assert.equal(await p.run(shown('#sentNote')), false);
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'a second click does nothing');
+    await p.click('#canvasInfo'); await p.click('text=套用同樣設定');
+    await p.until(`${text('#submit')}==='開始去背'&&!document.querySelector('#submit').disabled`, 'the settings come back');
+    await p.click('#canvasInfo').catch(() => { });
+    await p.run(`workflowInspector.show(data.jobs[0])`);
+    await p.until(shown('#graphFields'), 'the workflow can be read');
+  },
+  // The local model looks at the finished picture and says what is missing.
+  async followed() {
+    const seen = (...points) => control({seen: JSON.stringify({points: points.map(([want, seen, verdict]) => ({want, seen, verdict}))})});
+    const answered = `data.jobs[0].result?.followed&&!data.looking`;
+    await seen(['一隻狐狸', '一隻狐狸', 'yes']);
+    await make('一隻狐狸');
+    await p.until(answered, 'the picture is compared');
+    assert.equal(await p.run(shown('#canvasChecks')), false, 'nothing to say about a picture that fits');
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoPoints')), /✓一隻狐狸$/);
+    await tidy('all there');
+    await seen(['兩隻狐狸', '只有一隻狐狸', 'no'], ['雪地', '雪地', 'yes'], ['左手舉起', '看不清楚', 'unsure']);
+    await p.click('#infoLook');
+    await p.until(`/只有一隻狐狸/.test(${text('#infoPoints')})`, 'it looks again');
+    assert.equal(await p.run(`document.querySelectorAll('#infoPoints li').length`), 3);
+    assert.match(await p.run(text('#canvasChecks')), /請確認沒有照做：兩隻狐狸 看到的是：只有一隻狐狸/);
+    assert.equal(await p.run(`!!document.querySelector('#reel .tile.warned')`), true, 'the strip marks it');
+    await tidy('something is missing');
+    await p.key('Escape', 27);
+    // New work does not wait for the model that looks.
+    await control({steps_delay: 1.5});
+    await p.click('#canvasInfo'); await p.click('#infoLook');
+    await p.until(`!!data.looking?.now&&/正在看圖/.test(${text('#infoLookNote')})&&/看圖核對中/.test(${text('#runtimeState')})`, 'the page says what the card does');
+    await tidy('looking');
+    await p.key('Escape', 27);
+    await control({steps_delay: .01, seen: 'no JSON'});
+    const start = Date.now();
+    await make('a green teapot');
+    assert.ok(Date.now() - start < 9000, 'the new picture came first');
+    await p.until(`data.looking?.failed?.id===data.jobs.find(j=>j.prompt!=='a green teapot').id`, 'both were looked at');
+    await p.run(`studio.show(data.jobs.find(j=>j.id===data.looking.failed.id))`);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoLookNote')), /沒有核對成功/);
+    await p.key('Escape', 27);
+    await p.click('#exampleMenu summary'); await p.click('#settingsOpen').catch(() => p.run(`document.querySelector('#settingsOpen').click()`));
+    await p.until(`document.querySelector('#settingsDialog').open`);
+    await p.click('#followCheck');
+    await tidy('settings');
+    await p.key('Escape', 27);
+    await make('a yellow lighthouse');
+    assert.deepEqual(await p.run(`[data.jobs[0].options.follow??null,data.jobs[0].result.followed??null]`), [null, null], 'it can be turned off');
+  },
+  // A picture that misses something is drawn once more. Both stay, and the page leads from one to the other.
+  async redraw() {
+    const answer = (...points) => JSON.stringify({points: points.map(([want, seen, verdict]) => ({want, seen, verdict}))});
+    const without = answer(['風箏', '只有一條線', 'no']), complete = answer(['風箏', '在天空中央', 'yes']);
+    await control({seen: [without, complete]});
+    await make('小孩放風箏');
+    await p.until(`data.jobs.length===2&&!!data.redrawing`, 'it starts by itself');
+    await p.until(finished(2), 'the second picture is ready');
+    await p.until(`studio.current()===data.jobs[0].id`, 'the page moves on to the new one');
+    assert.match(await p.run(text('#notice')), /上一張沒有照做「風箏」，所以補畫了這張。/);
+    await tidy('drawn again');
+    await p.until(`data.jobs[0].result?.followed?.level==='ok'&&!data.looking`, 'the second one is compared as well');
+    assert.equal(await p.run(shown('#canvasRedraw')), false);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoNotes')), /這張是補畫的。第一張沒有照做：風箏。/);
+    assert.match(await p.run(text('#infoPrompt')), /畫面中必須清楚看到：風箏。$/);
+    assert.equal(await p.run(text('#infoRedraw')), '看第一張');
+    await tidy('info of the second');
+    await p.click('#infoRedraw');
+    await p.until(`studio.current()===data.jobs[1].id&&${text('#infoRedraw')}==='看補畫的那張'`, 'the first one leads back');
+    assert.equal(await p.run(shown('#canvasRedraw')), false, 'one repeat is enough');
+    await p.key('Escape', 27);
+    // The user sends something else while the page repeats a picture that nobody asked for.
+    await control({seen: [without, complete], steps_delay: .3});
+    await send('小孩放風箏');
+    await p.until(`!!data.redrawing&&data.jobs.length===4&&/補畫中/.test(${text('#runtimeState')})`, 'the page says that it repeats', 40000);
+    await tidy('repeating');
+    await p.click('#home');
+    await control({steps_delay: .01});
+    await make('a green teapot');
+    assert.equal(await p.run(`data.jobs.length===4&&data.jobs[0].prompt.startsWith('a green teapot')&&!data.jobs.some(j=>j.status!=='done')`), true, 'the repeat made way and left nothing');
+    // By hand, when it is turned off.
+    await p.click('#exampleMenu summary'); await p.run(`document.querySelector('#settingsOpen').click()`);
+    await p.until(`document.querySelector('#settingsDialog').open`);
+    await p.click('#redrawCheck');
+    await tidy('settings');
+    await p.key('Escape', 27);
+    await control({seen: [without]});
+    await make('小孩放風箏');
+    await p.until(shown('#canvasRedraw'), 'the button is beside the warning');
+    await sleep(500);
+    assert.equal(await p.run(`data.active`), null, 'nothing starts by itself');
+    await tidy('by hand');
+    await p.click('#canvasRedraw');
+    await p.until(`data.jobs.length===6&&${finished(6)}&&studio.current()===data.jobs[0].id`, 'the second one is on the canvas');
+    assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
+  },
+  async steps() {
+    const last = 'data.jobs[0]', open = async () => { await p.click('#exampleMenu summary'); await p.until(`document.querySelector('#exampleMenu').open`); };
+    await make('a red fox');
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true], 'eight steps are the usual way');
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoFacts')), /步數8（加速）/);
+    await p.key('Escape', 27);
+    // Every step on request. The choice stays in sight and one click takes it back.
+    await open();
+    await tidy('steps');
+    await p.click('label:has([name="steps"][value="all"])');
+    await p.click('#exampleMenu summary');
+    assert.equal(await p.run(shown('#stepsChip')), true);
+    await tidy('all steps');
+    await make('a blue owl');
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null]);
+    await p.click('#stepsChip');
+    assert.equal(await p.run(shown('#stepsChip')), false);
+    // Own words to avoid need every step, and the page says so.
+    await open();
+    await p.type('#negativeText', 'clouds');
+    assert.match(await p.run(text('#stepsHint')), /完整步數/);
+    assert.equal(await p.run(`document.querySelector('[name="steps"][value="all"]').checked`), true);
+    await p.click('#negativeReset');
+    assert.equal(await p.run(`document.querySelector('[name="steps"][value="turbo"]').checked`), true);
+    await p.click('#exampleMenu summary');
+    // Taking the settings of an older picture back gives the same picture again.
+    await p.run(`restore(data.jobs.find(j=>j.options.typed==='a blue owl'))`);
+    await p.until(shown('#stepsChip'), 'the older picture had every step');
+    await p.run(`restore(data.jobs.find(j=>j.options.typed==='a red fox'))`);
+    await p.until(`!${shown('#stepsChip')}`, 'and this one did not');
+    // The buttons under the picture take the short way too.
+    await p.run(`studio.show(data.jobs.find(j=>j.options.typed==='a red fox'))`);
+    await p.run(`document.querySelector('#cutoutNow').click()`);
+    await p.until(finished(3));
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo,${last}.options.backdrop]`), [8, true, 'none']);
+  },
+  // The same page on a phone.
+  async styles() {
+    const look = key => `.look:has([value="${key}"])`, label = `${text('#artLabel')}`, last = 'data.jobs[0]';
+    const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
+    // A new picture: the style joins the words and stays for the next picture.
+    await open();
+    await tidy('style list');
+    await p.run(`document.querySelector('#artOwn').scrollIntoView()`);
+    await p.until(`document.querySelectorAll('#artLooks .look').length>=16&&[...document.querySelectorAll('#artLooks img')].every(i=>i.naturalWidth>0)`, 'every style shows its example');
+    await p.click(look('s:ink'));
+    await p.until(`!document.querySelector('#artMenu').open`, 'the list closes after a choice');
+    assert.equal(await p.run(label), '水墨畫');
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'a new picture still needs words');
+    await make('a red fox');
+    assert.deepEqual(await p.run(`[${last}.options.style.name,${last}.options.typed??${last}.prompt,${label}]`), ['水墨畫', 'a red fox', '水墨畫']);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoFacts')), /畫風水墨畫/);
+    await p.key('Escape', 27);
+    // An edit: the style alone is enough, and it is used once.
+    await p.click('#canvasEdit');
+    await p.until(shown('#thumb1'));
+    await p.type('#prompt', ' '); await p.run(`(()=>{prompt.value='';prompt.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await open(); await p.click(look('s:oil'));
+    assert.equal(await p.run(text('#submit')), '開始改畫風');
+    assert.match(await p.run(text('#shortTextNote')), /換成這種畫風的樣子/);
+    await tidy('style for an edit');
+    await make('');
+    assert.ok(await p.run(`${last}.options.style_details?.length`), 'the writer says how the picture looks in that style');
+    assert.deepEqual(await p.run(`[${last}.prompt,${last}.options.style_only,${last}.reference_url!==null,${label}]`), ['改成油畫', true, true, '畫風']);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoFacts')), /類型改畫風/);
+    // The settings of that job come back without its title in the prompt.
+    await p.click('text=套用同樣設定');
+    await p.until(`${label}==='油畫'&&${shown('#thumb1')}`, 'the style comes back');
+    assert.equal(await p.run(`prompt.value`), '');
+    if (await p.run(shown('#info'))) await p.click('#infoClose');
+    // A selection keeps every other pixel, so a style for the whole picture makes no sense there.
+    await p.run(`(()=>{regionFile=new File(['x'],'m.png');controls(true)})()`);
+    assert.deepEqual(await p.run(`[${shown('#artMenu')},artNow()]`), [false, null]);
+    await p.run(`(()=>{regionFile=null;controls(true)})()`);
+    assert.equal(await p.run(shown('#artMenu')), true);
+    await p.click('#rm1');
+    // An own style with a field.
+    await open(); await p.click('#styleOpen');
+    await p.until(`document.querySelector('#styleDialog').open`);
+    await p.pick('#styleChoice', 'new');
+    await p.run(`document.querySelector('#styleDialog details').open=true`);
+    await p.type('#recipeName', '季節卡片'); await p.type('#recipeSource', '一張[季節]主題的卡片，用[畫風]畫成。');
+    await p.run(`[...document.querySelectorAll('#styleDialog button')].find(b=>/另存/.test(b.textContent)).click()`);
+    await tidy('own style');
+    await p.run(`(()=>{for(const [k,v] of [['季節','冬天'],['畫風','水彩']]){const i=document.querySelector('#styleDialog [data-key="'+k+'"]');i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))}})()`);
+    assert.equal(await p.run(`document.querySelector('#styleDialog [data-key="畫風"]').list.options.length>=15`), true, 'the field offers the names of the styles');
+    await p.click('text=用這個畫風');
+    assert.equal(await p.run(label), '季節卡片');
+    await make('');
+    assert.deepEqual(await p.run(`[${last}.options.style.text,${last}.prompt]`), ['一張冬天主題的卡片，用水彩畫成。', '季節卡片']);
+    // A field that is empty stops the picture and says why.
+    await open();
+    await p.run(`(()=>{const i=document.querySelector('#artFields [data-key="季節"]');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await tidy('fields of a style');
+    await p.until(`${text('#submit')}==='先填畫風欄位'`, 'the button names what is missing');
+    assert.deepEqual(await p.run(`[document.querySelector('#submit').disabled,/季節/.test(${text('#artNote')})]`), [true, true]);
+    // It is still there after a reload.
+    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`);
+    await p.until(`${label}==='季節卡片'`, 'the draft keeps the style');
+    assert.equal(await p.run(`art.values['畫風']`), '水彩');
+  },
+  async phone() {
+    await p.size(390, 844);
+    await tidy('phone start');
+    assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, 'the options share one row');
+    await make('a small wooden boat');
+    await tidy('phone result');
+    await p.click('#canvasInfo'); await sleep(300); await tidy('phone info');
+    assert.equal(await p.run(`document.querySelector('#info').getBoundingClientRect().left>=0`), true, 'the panel is inside the screen');
+    await p.click('#infoClose');
+    await p.click('#historyToggle');
+    await p.run(`document.querySelector('#trash-count').hidden=false;document.querySelector('#trash-count').textContent='1230'`);
+    assert.equal(await p.run(`Math.abs(document.querySelector('#historyClose').getBoundingClientRect().top-document.querySelector('#reload').getBoundingClientRect().top)<6`), true, 'a long count leaves the close button in its row');
+    await tidy('phone library'); await p.click('#historyClose');
+    await p.click('#exampleMenu summary'); await tidy('phone more'); await p.key('Escape', 27);
+    await p.click('#artMenu summary'); await tidy('phone art styles');
+    await p.click('#styleOpen'); await tidy('phone styles'); await p.click('#styleClose');
+    await p.click('#canvasEdit'); await p.until(shown('#thumb1')); await tidy('phone attached');
+    await p.click('#regionPanel summary'); await p.click('#drawOpen');
+    await p.until(`document.querySelector('#drawDialog').open`); await sleep(300); await tidy('phone selection');
+    await p.click('#drawClose');
+    await p.click('#deeds summary').catch(() => { }); await tidy('phone deeds'); await p.run(`document.querySelector('#deeds').open=false`);
+    await make('make the boat red'); await tidy('phone edited');
+    await p.click('#canvasCompare'); await p.until(`document.querySelector('#compareDialog').open`); await sleep(200); await tidy('phone compare');
+  },
+};
+
+const browser = await launch(folder);
+try {
+  p = await browser.page(1366, 768);
+  await p.go(`http://127.0.0.1:${board}/`);
+  await flows[flow]();
+  assert.deepEqual(p.problems, [], 'console');
+  console.log(flow + ' ok');
+} catch (error) {
+  process.exitCode = 1;
+  console.log(error.stack, '\nconsole:', p?.problems.join('\n'));
+  await p?.shot(path.join(process.env.NOCTQ_PAGE_SHOTS || folder, `failed-${flow}.png`)).catch(() => { });
+} finally { await browser.close(); }
+process.exit(); // a browser that is slow to end must not hold the test

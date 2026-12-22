@@ -1,0 +1,1519 @@
+"""The local workbench server: one job at a time, SQLite history, and the page itself."""
+import asyncio
+import base64
+import binascii
+import datetime
+import hashlib
+import html
+import io
+import json
+import logging
+import os
+import pathlib
+import re
+import secrets
+import shutil
+import socket
+import sqlite3
+import struct
+import sys
+import time
+import uuid
+from collections import OrderedDict
+from contextlib import contextmanager
+
+from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from noctq_config import CONFIG
+from noctq_maintenance import BUILD, Maintenance, announce_ready
+
+maintenance = Maintenance()
+import noctq_comfy
+import noctq_extend as extension
+import noctq_followed as followed
+import noctq_owned_png as owned_png
+import noctq_redraw as redraw
+import noctq_sizes as sizes
+import noctq_stop
+import noctq_styles as styles
+from noctq_expand import Unchanged, expand, instruct, is_short, restyle
+from noctq_gpu import LEASE, GpuAdmissionError, keep_warm, release_memory
+from noctq_helper import BUILT_IN, WRITER, chosen
+from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
+from noctq_large_region import pick_feather, region_plan
+from noctq_lease import LeaseBusy, notify
+from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
+from noctq_reference import INBOX, OUT, edit, fit, flatten, refine, stored, transparent
+from noctq_quality import DamagedPicture, inspect, load
+from noctq_region_job import save_locked_region, validate_region_upload
+from noctq_replay_route import mount_replay
+from noctq_seed import ancestors, clear_of, embedded
+from noctq_vision import analyze as analyze_style
+from noctq_wide import run, view_url
+
+ADDR = CONFIG.board_addr
+WEB = ROOT / 'board_ui'
+DB = CONFIG.data_dir / 'board-history.sqlite3'
+FIG = re.compile(r'NoctQ_(?:Wide|Ref)_[a-f0-9]{32}_[0-9]+_\.png')
+ID = re.compile(r'[a-f0-9]{32}')
+LIMIT = 20 * 1024 * 1024
+BASE64_LIMIT = (LIMIT + 2) // 3 * 4
+PAGE = 100
+AT_ONCE = 1000  # Records that one click may move or delete.
+REFINE_TEXT = '清晰細緻的畫面，保留原圖的所有內容。'
+CUTOUT_TEXT = '去掉背景，只留下主體。'
+KEEP_BETWEEN = 180  # seconds the models may stay loaded between two images of one batch
+active = None
+generation = None
+redraw_wish = None  # The last finished picture, when it may be drawn once more by itself.
+redraw_next = None  # The same picture after its check found that it misses something.
+redrawing = None  # That job while it runs. It makes way for whatever the user asks for.
+yielding = None  # The same job from the moment it has to go.
+assistant_task = None
+vision_active = False
+vision_state = None
+batch = None
+last_batch = None
+live = {}
+previews = {}  # The newest step of a running job as JPEG. Never written to disk.
+changes = 0
+started = secrets.token_hex(4)
+tasks = set()
+thumbs = OrderedDict()
+log = logging.getLogger('noctq-board')
+
+
+# ---------- storage ----------
+def bump():
+    """Every visible change moves this number, so an unchanged poll costs no query."""
+    global changes
+    changes += 1
+
+
+@contextmanager
+def db():
+    connection = sqlite3.connect(DB)
+    connection.row_factory = sqlite3.Row
+    # Zero freed space, so a deleted prompt cannot be read back from the file.
+    connection.execute('PRAGMA secure_delete=ON')
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def boot():
+    with db() as c:
+        c.execute('PRAGMA journal_mode=WAL')
+        c.execute("""CREATE TABLE IF NOT EXISTS jobs(
+        id TEXT PRIMARY KEY, created TEXT, prompt TEXT, reference TEXT,
+        options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
+        result TEXT, error TEXT, archived_at TEXT)""")
+        if not any(col['name'] == 'archived_at' for col in c.execute('PRAGMA table_info(jobs)')):
+            c.execute('ALTER TABLE jobs ADD COLUMN archived_at TEXT')
+        c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
+        c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
+        interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
+        c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
+                  WHERE status IN ('queued','running')""")
+    return interrupted
+
+
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def get(jid):
+    with db() as c:
+        row = c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone()
+    return dict(row) if row else None
+
+
+def update(jid, **fields):
+    with db() as c:
+        c.execute('UPDATE jobs SET ' + ','.join(k + '=?' for k in fields) + ' WHERE id=?', (*fields.values(), jid))
+    if fields.get('status') in ('done', 'failed'):
+        live.pop(jid, None)
+        previews.pop(jid, None)
+    bump()
+
+
+async def settle(jid, **fields):
+    """The last write of a job. A locked database must not lose a finished image."""
+    for attempt in range(60):
+        try:
+            return await asyncio.to_thread(update, jid, **fields)
+        except sqlite3.OperationalError as exc:
+            log.warning('History is busy, retry %d for %s: %s', attempt + 1, jid, exc)
+            await asyncio.sleep(1)
+    await asyncio.to_thread(update, jid, **fields)
+
+
+def progress(jid, **fields):
+    """Steps change many times a second and matter only while the job runs, so they stay in memory."""
+    live.setdefault(jid, {}).update(fields)
+    bump()
+
+
+def output_path(row):
+    if not row or row['status'] != 'done' or not row.get('result'):
+        return None
+    try:
+        raw = pathlib.Path(json.loads(row['result'])['image_path'])
+        return OUT / raw.name if FIG.fullmatch(raw.name) else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def result_file(row):
+    """The strict check, used whenever file contents leave this process."""
+    try:
+        path = output_path(row)
+        real = path.resolve() if path else None
+        return real if real and real.parent == OUT.resolve() and real.is_file() else None
+    except OSError:
+        return None
+
+
+SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+
+
+def state(row):
+    r = {k: row[k] for k in ('id', 'created', 'prompt', 'status', 'stage', 'step', 'total', 'error', 'archived_at')}
+    if row['status'] in ('queued', 'running'):
+        r.update(live.get(row['id'], {}))
+    try:
+        r['options'] = json.loads(row['options'])
+        if row['reference']:
+            r['reference_url'] = '/reference/' + row['id']
+            r['reference_thumb_url'] = '/api/thumb/' + row['id'] + '?of=reference'
+        if r['options'].get('reference2'):
+            r['reference2_url'] = '/reference2/' + row['id']
+        output = json.loads(row['result']) if row['result'] else None
+        if output:
+            path = output_path(row)
+            if path and path.is_file():
+                r['result'] = {k: output[k] for k in SHOWN if k in output}
+                r['result'].update(url='/image/' + row['id'], thumb_url='/api/thumb/' + row['id'])
+            elif row['status'] == 'done':
+                r['missing'] = True
+            if output.get('unmerged'):
+                r['unmerged'] = output['unmerged']
+    except (ValueError, TypeError, AttributeError, KeyError):
+        # One damaged row must not hide the rest of the history.
+        log.warning('Unreadable history row %s', row['id'])
+        r.update(options={}, missing=True, damaged=True)
+    return r
+
+
+def reply(data, status=200, headers=None):
+    return web.json_response(data, status=status, headers=headers, dumps=lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':')))
+
+
+def error(status, message):
+    return reply({'error': message}, status)
+
+
+# ---------- reference images ----------
+def validate_mask_source(source):
+    with Image.open(io.BytesIO(source), formats=['PNG', 'JPEG', 'WEBP']) as original:
+        edge = max(original.size)
+        if edge > sizes.STAGE_EDGE:
+            raise ValueError(f'局部改圖的原圖長邊不能超過 {sizes.STAGE_EDGE} 像素。')
+        if edge > 1024:
+            if getattr(original, 'is_animated', False):
+                raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
+            if transparent(original):
+                raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
+
+
+def encode_reference(data, dest):
+    """Store an upright RGB copy. Return notes for the user about what had to change."""
+    if not data or len(data) > LIMIT:
+        raise ValueError('參考圖必須小於 20 MiB。')
+    try:
+        with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as im:
+            if im.width * im.height > sizes.MAX_PIXELS:
+                raise ValueError('請選 1 億像素以下的圖片。')
+            if getattr(im, 'is_animated', False):
+                raise ValueError('請選靜態圖片，不支援動畫。')
+            notes = []
+            before = im.size
+            im.draft('RGB', (sizes.STAGE_EDGE, sizes.STAGE_EDGE))
+            if transparent(im):
+                notes.append('參考圖有透明區域，已補成白底。')
+            img = flatten(ImageOps.exif_transpose(im))
+            img.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
+            if max(before) > sizes.STAGE_EDGE:
+                notes.append(f'參考圖已從 {before[0]}×{before[1]} 縮到長邊 {sizes.STAGE_EDGE}。')
+            with dest.open('xb') as dst:
+                img.save(dst, 'PNG', compress_level=3)
+            return notes
+    except Image.DecompressionBombError:
+        raise ValueError('請選 1 億像素以下的圖片。') from None
+    except UnidentifiedImageError:
+        raise ValueError('無法讀取參考圖。請用 PNG、JPG 或 WebP。') from None
+
+
+def reference_names(jid):
+    return {'reference': f'board-{jid}.png', 'reference2': f'board-{jid}-2.png', 'region_mask': f'board-{jid}-mask.png'}
+
+
+def clone_references(source, target, opts, reference):
+    """Give a new job its own copies, so deleting one job never breaks another."""
+    made, old, new = [], reference_names(source), reference_names(target)
+    try:
+        for key in old:
+            if (reference if key == 'reference' else opts.get(key)) == old[key]:
+                try:
+                    os.link(INBOX / old[key], INBOX / new[key])
+                except OSError:
+                    shutil.copyfile(INBOX / old[key], INBOX / new[key])
+                made.append(INBOX / new[key])
+                if key != 'reference':
+                    opts[key] = new[key]
+    except OSError:
+        discard(made)
+        raise ValueError('原本的參考圖已不存在，請重新選圖。') from None
+    return made
+
+
+def discard(paths):
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+# ---------- running one job ----------
+class StageClock:
+    """Where the seconds of one job went. Kept with the result, so slow stages are visible."""
+
+    def __init__(self):
+        self.started = self.since = time.monotonic()
+        self.name, self.spent = 'wait', {}
+
+    def enter(self, name):
+        if name == self.name:
+            return
+        now = time.monotonic()
+        self.spent[self.name] = self.spent.get(self.name, 0) + now - self.since
+        self.name, self.since = name, now
+
+    def result(self):
+        self.enter('end')
+        return {**{k: round(v, 1) for k, v in self.spent.items() if v >= .05}, 'total': round(time.monotonic() - self.started, 1)}
+
+
+PREVIEW = struct.pack('>II', 1, 1)  # ComfyUI's header for a preview picture in JPEG format
+
+
+async def run_events(jid, ws, clock):
+    node, seen = None, 0
+    async for packet in ws:
+        if packet.type == WSMsgType.BINARY and node == '6' and packet.data[:8] == PREVIEW and len(packet.data) < 1024**2:
+            seen += 1
+            previews[jid] = packet.data[8:]
+            progress(jid, preview=seen)
+            continue
+        if packet.type != WSMsgType.TEXT:
+            continue
+        try:
+            message = json.loads(packet.data)
+            kind, data = message.get('type'), message.get('data') or {}
+            if kind == 'execution_start':
+                node = None
+                clock.enter('prepare')
+                progress(jid, stage='載入模型與準備', step=0, total=0)
+            elif kind == 'executing':
+                node = data.get('node')
+                if node == WRITER:
+                    clock.enter('write')
+                    progress(jid, stage='補寫畫面細節', step=0, total=0)
+                elif node == '6':
+                    clock.enter('sample')
+                    progress(jid, stage='載入生圖模型')
+                elif node == '7':
+                    clock.enter('decode')
+                    progress(jid, stage='解碼中', step=0, total=0)
+                elif node in ('8', '9'):
+                    clock.enter('save')
+                    progress(jid, stage='處理與儲存', step=0, total=0)
+            elif (kind == 'progress' and node == '6' and data.get('node') == '6' and type(data.get('value')) is int
+                  and type(data.get('max')) is int and 0 < data['value'] <= data['max'] <= 100):
+                progress(jid, step=data['value'], total=data['max'], stage='取樣中')
+        except (ValueError, AttributeError, TypeError):
+            pass
+
+
+async def watch_events(jid, clock):
+    """Progress display only. The job itself never depends on this connection."""
+    warned = False
+    async with ClientSession() as session:
+        while True:
+            try:
+                async with session.ws_connect(CONFIG.comfy_ws + '/ws?clientId=' + jid, timeout=ClientWSTimeout(ws_close=2)) as ws:
+                    await run_events(jid, ws, clock)
+            except (ClientError, OSError, asyncio.TimeoutError) as exc:
+                if not warned:
+                    warned = True
+                    log.warning('No progress from ComfyUI for %s: %s', jid, exc)
+                    progress(jid, stage='生成中（暫時收不到進度）', step=0, total=0)
+            await asyncio.sleep(1)
+
+
+def plain_error(exc):
+    """Messages written for people pass through. Anything else is logged and summarised."""
+    if isinstance(exc, (GpuAdmissionError, LeaseBusy, noctq_comfy.ComfyError, ValueError)):
+        log.warning('Job ended: %s', exc)
+        return str(exc)[:500]
+    log.error('Generation failed', exc_info=exc)
+    if isinstance(exc, OSError):
+        return '讀寫檔案或連線 ComfyUI 時失敗：' + str(exc)[:200]
+    return '生圖沒有完成：' + (str(exc)[:300] or type(exc).__name__)
+
+
+def composite(jid, reference, opts, res):
+    return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0))
+
+
+def write_details(jid, opts, prompt, pictures=()):
+    """Store the longer text with the job before the picture starts. A batch writes it once and keeps it."""
+    del opts['expand']
+    helper, style, alone, changed = opts.get('helper'), opts.get('style'), opts.get('style_only'), {}
+    try:
+        if alone:  # The prompt of such a job is only its title, so it stays.
+            text = opts['style_details'] = restyle(style, pictures, opts['seed'], helper)
+            opts['expanded'] = True
+        else:
+            text = changed['prompt'] = (instruct(prompt, pictures, opts['seed'], helper, style) if pictures else
+                                        expand(prompt, opts['aspect'], opts['seed'], helper, opts.get('backdrop'), style))
+            if opts.get('typed'):
+                opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
+            opts.update(expanded=True, typed=opts.get('typed') or prompt)
+    except Unchanged as exc:
+        text = prompt
+        opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
+    changed['options'] = json.dumps(opts, ensure_ascii=False)
+    update(jid, **changed)
+    if batch and batch['current'] == jid:
+        batch.update(changed)
+    return text
+
+
+def note_sent(jid, opts, text):
+    """Show what the image model really gets. The job's own prompt leaves out the lines that the workbench adds."""
+    try:
+        row = get(jid)
+        if row and row['prompt'] != text:
+            opts['sent'] = text
+            update(jid, options=json.dumps(opts, ensure_ascii=False))
+    except sqlite3.OperationalError:
+        log.warning('The words sent for %s were not stored', jid)  # The picture matters more.
+
+
+async def process(jid, opts, reference, prompt):
+    global active, generation, redrawing, yielding
+    generation = noctq_stop.Generation(jid)
+    token = noctq_stop.current.set(generation)
+    told = notify.set(lambda message: progress(jid, stage='等待顯卡：' + message))
+    sent = noctq_comfy.sending.set(lambda text: note_sent(jid, opts, text))
+
+    def seconds_to_keep():
+        if yielding == jid:
+            return followed.KEEP  # The work that pushed it aside needs the same models.
+        more = batch and batch['current'] == jid and batch['left']
+        if more:
+            return max(opts.get('keep_warm') or 0, KEEP_BETWEEN)
+        kept = opts.get('keep_warm')
+        return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
+    warm = keep_warm.set(seconds_to_keep)
+    clock, res, reason = StageClock(), None, None
+    try:
+        await settle(jid, status='running', stage='檢查顯卡與工作佇列')
+        monitor = asyncio.create_task(watch_events(jid, clock))
+        try:
+            seed = opts['seed']
+            words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
+            write = (lambda text, *a: write_details(jid, opts, text, *a)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
+            points = opts.get('missed') or []
+            rewrite = (lambda text, *a: redraw.stressed(write(text, *a), points, bool(reference))) if points or opts.get('expand') else None
+            if opts.get('refine'):
+                res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')))
+            elif reference:
+                args = dict(reference=reference, instruction=words, preset=opts['preset'], seed=seed, style=opts.get('style'), details=opts.get('style_details'))
+                if opts['size']:
+                    args['size'] = opts['size']
+                if opts.get('turbo'):
+                    args['turbo'] = True
+                if opts.get('reference2'):
+                    args['reference2'] = opts['reference2']
+                if opts.get('extend'):
+                    args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
+                if opts.get('backdrop') == 'none':
+                    args.update(cutout=True, keep=bool(opts.get('cutout_only')))
+                res = await asyncio.to_thread(edit, args, rewrite)
+            else:
+                res = await asyncio.to_thread(run, words, opts['preset'], seed, opts['aspect'], opts.get('negative'), rewrite, opts.get('backdrop'), opts.get('style'), bool(opts.get('turbo')))
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+        if opts.get('region_mask'):
+            clock.enter('composite')
+            progress(jid, stage='貼回選區')
+            res = await asyncio.to_thread(composite, jid, reference, opts, res)
+        clock.enter('check')
+        progress(jid, stage='檢查成品')
+        await finish(jid, res, clock, opts, reference)
+    except noctq_stop.Detached:
+        reason = 'closing'
+    except noctq_stop.Stopped:
+        reason = '已依要求停止'
+        if yielding == jid:  # Nobody asked for this one, so it leaves no trace.
+            await asyncio.to_thread(forget, jid)
+        else:
+            await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
+    except Exception as exc:
+        if generation.dispatched:
+            reason = '已要求停止'
+            await settle(jid, status='failed', stage='停止後待確認', error='已要求停止，尚未確認顯卡作業是否結束。')
+        else:
+            reason = plain_error(exc)
+            kept = pathlib.Path(res['image_path']) if res else None
+            extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
+            await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
+    finally:
+        if generation.requested.is_set() and not reason:
+            reason = '已依要求停止'
+        noctq_stop.current.reset(token)
+        notify.reset(told)
+        noctq_comfy.sending.reset(sent)
+        keep_warm.reset(warm)
+        live.pop(jid, None)
+        previews.pop(jid, None)
+        generation = None
+        active = None
+        if redrawing == jid:
+            redrawing = yielding = None
+        next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn')
+        bump()
+        looker.start()
+
+
+def look_at(res, opts, reference):
+    try:
+        return inspect(res, INBOX / reference if reference else None,
+                       INBOX / opts['region_mask'] if opts.get('region_mask') else None, 2 if opts.get('reference2') else 1)
+    except DamagedPicture:
+        raise
+    except Exception:
+        log.exception('Picture check failed')
+        return {'level': 'warn', 'items': [{'code': 'unchecked', 'title': '這張圖沒有檢查成功', 'detail': '請自己看過再使用。原因在 log。'}]}
+
+
+async def finish(jid, res, clock=None, opts=None, reference=None):
+    global redraw_wish
+    if not result_file({'status': 'done', 'result': json.dumps(res)}):
+        raise RuntimeError('找不到驗證過的輸出圖。')
+    res['checks'] = await asyncio.to_thread(look_at, res, opts or {}, reference)
+    ownership = await asyncio.to_thread(owned_png.proof, jid, res, OUT, DB)
+    if ownership:
+        res['owned_png'] = ownership
+        res['owned_more'] = await asyncio.to_thread(owned_png.other_proofs, jid, res, OUT, DB)
+    if clock:
+        res['timing'] = clock.result()
+    await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
+    if opts and opts.get('redraw_of'):
+        await asyncio.to_thread(add_result, opts['redraw_of'], redrawn=jid)
+    if opts and opts.get('follow'):
+        keep = opts.get('keep_warm')
+        if opts.get('redraw'):  # The next picture may start right after the check.
+            redraw_wish = jid
+            keep = max(CONFIG.keep_warm_seconds if keep is None else keep, followed.KEEP)
+        looker.add(jid, opts['follow'], keep)
+
+
+def to_compare(jid):
+    """What the local model has to look at for one finished picture, or None."""
+    row = get(jid)
+    path = result_file(row)
+    if not path or row['archived_at']:
+        return None
+    opts = json.loads(row['options'])
+    base, second, mask = reference_file(row), reference_file(row, True), None
+    if opts.get('region_mask'):
+        mask = INBOX / reference_names(jid)['region_mask']
+    return followed.question(row['prompt'], opts, path, base, second, mask if mask and mask.is_file() else None)
+
+
+def add_result(jid, **more):
+    """Add to what is known about a finished picture."""
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row = c.execute("SELECT result FROM jobs WHERE id=? AND status='done'", (jid,)).fetchone()
+        if row and row['result']:
+            c.execute('UPDATE jobs SET result=? WHERE id=?', (json.dumps({**json.loads(row['result']), **more}, ensure_ascii=False), jid))
+    bump()
+
+
+def idle():
+    return active is None and not vision_active and not maintenance.draining and not noctq_stop.closing.is_set()
+
+
+def told(jid, found):
+    global redraw_next
+    if found['level'] == 'warn' and jid == redraw_wish:
+        redraw_next = jid
+
+
+def redraw_missed():
+    """The checks are complete. Draw the picture again that missed something, unless the user has gone on to another one."""
+    global redraw_wish, redraw_next
+    jid, redraw_wish, redraw_next = redraw_next, None, None
+    if not jid or not idle():
+        return
+    with db() as c:
+        newest = c.execute('SELECT id FROM jobs ORDER BY created DESC, id DESC LIMIT 1').fetchone()
+    row = get(jid)
+    if newest['id'] == jid and result_file(row) and not row['archived_at']:
+        launch(repeat(row, reserve(automatic=True)))
+
+
+looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
+
+
+def reserve(automatic=False):
+    """Claim the workbench for a new job at once, so nothing slips in before its first await."""
+    global active, redrawing
+    active = token = uuid.uuid4().hex
+    redrawing = token if automatic else None
+    bump()
+    return token
+
+
+async def repeat(row, token):
+    """One more picture for the request of a finished one. A new seed, and the missed points get more weight."""
+    global active, redrawing
+    made = []
+    try:
+        prompt, opts = redraw.again(row, redraw.missed(json.loads(row['result']).get('followed')))
+        opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
+        reference = row['reference'] and reference_names(token)['reference']
+        made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
+        await asyncio.to_thread(insert, token, prompt, reference, opts)
+    except (ValueError, KeyError, sqlite3.Error):
+        log.exception('Could not draw %s again', row['id'])
+        discard(made)
+        active = redrawing = None
+        bump()
+        raise
+    launch(process(token, opts, reference, prompt))
+
+
+def forget(jid):
+    """Remove a job that made no picture, with its own copies of the reference pictures."""
+    with db() as c:
+        gone = c.execute('DELETE FROM jobs WHERE id=? AND result IS NULL', (jid,)).rowcount
+    if gone:
+        discard([INBOX / name for name in (*reference_names(jid).values(), f'board-{jid}-roi.png')])
+
+
+def taken():
+    """The workbench does something that the user asked for."""
+    return bool(vision_active or active and active != redrawing)
+
+
+async def clear_way(seconds=20):
+    """True when the card is free for the user. A check waits in line. A repeat that started by itself ends."""
+    global redraw_wish, redraw_next, yielding
+    redraw_wish = redraw_next = None
+    until = time.monotonic() + seconds
+    while redrawing and active == redrawing and time.monotonic() < until:
+        yielding = redrawing
+        if generation and not generation.requested.is_set():
+            generation.request()
+        await asyncio.sleep(.1)
+    return await looker.pause(seconds) and not active and not vision_active
+
+
+def next_in_batch(jid, reason, warned=False):
+    """Runs on the server, so closing or reloading the page no longer ends a batch."""
+    global active, batch, last_batch
+    if not batch or batch['current'] != jid:
+        return
+    if not reason:
+        batch['done'] += 1
+        batch['warned'] += warned
+    if not reason and batch['left']:
+        token, opts = uuid.uuid4().hex, json.loads(batch['options'])
+        opts.pop('asked_seed', None)
+        opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
+        made = []
+        try:
+            reference = batch['reference'] and reference_names(token)['reference']
+            made = clone_references(batch['id'], token, opts, batch['reference'])
+            insert(token, batch['prompt'], reference, opts)
+            batch.update(current=token, left=batch['left'] - 1, seed=opts['seed'])
+            active = token
+            launch(process(token, opts, reference, batch['prompt']))
+            return
+        except (ValueError, sqlite3.Error) as exc:
+            discard(made)
+            reason = plain_error(exc)
+    last_batch = {'id': batch['id'], 'total': batch['total'], 'done': batch['done'], 'warned': batch['warned'], 'reason': reason, 'ended': stamp()}
+    batch = None
+
+
+def batch_view():
+    return {k: batch[k] for k in ('id', 'total', 'done', 'warned', 'left', 'current')} if batch else None
+
+
+def launch(work):
+    """Keep a reference, because asyncio only holds a weak one."""
+    task = asyncio.create_task(work)
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    return task
+
+
+async def recover(rows):
+    """After a restart, collect images that ComfyUI finished or is still finishing."""
+    global active, generation
+    for row in rows:
+        jid = active = row['id']
+        generation = noctq_stop.Generation(jid)
+        token = noctq_stop.current.set(generation)
+        try:
+            opts = json.loads(row['options'])
+            res = await asyncio.to_thread(collect_result, jid, opts, row['reference'])
+            if not res:
+                raise noctq_comfy.ComfyError('工作台曾中斷，ComfyUI 沒有留下這張圖。請重新送出。')
+            await finish(jid, res, None, opts, row['reference'])
+            if not (INBOX / f'board-{jid}-roi.png').is_file():
+                noctq_comfy.clear_staged(jid)
+        except noctq_stop.Detached:
+            return
+        except noctq_stop.Stopped:
+            await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
+        except Exception as exc:
+            await settle(jid, status='failed', stage='未完成', error=plain_error(exc))
+        finally:
+            noctq_stop.current.reset(token)
+            active = generation = None
+            bump()
+    looker.start()
+
+
+def collect_result(jid, opts, reference=None):
+    """Find our own finished image by the job id inside its filename. Wait if it is still running."""
+    def mine():
+        queue = noctq_comfy.api('/queue')
+        return [r[1] for k in ('queue_running', 'queue_pending') for r in queue.get(k, [])
+                if len(r) > 3 and isinstance(r[3], dict) and r[3].get('client_id') == jid]
+    try:
+        waiting = mine()
+    except (OSError, noctq_comfy.ComfyUnavailable):
+        waiting = []
+    if waiting:
+        update(jid, status='running', stage='接回先前的工作', error=None)
+        with LEASE.hold('recover', wait=60):
+            closing = False
+            try:
+                noctq_comfy.wait_for(waiting[0])
+            except noctq_stop.Detached:
+                closing = True
+                raise
+            finally:
+                if not closing:
+                    release_memory(noctq_comfy.api)
+    else:
+        # It ended while the workbench was away, and nobody has unloaded the models since.
+        release_memory(noctq_comfy.api, wait_seconds=0)
+    path = OUT / f"NoctQ_{'Ref' if reference else 'Wide'}_{jid}_00001_.png"
+    if not path.is_file():
+        return None
+    size = load(path).size
+    res = {'image_path': str(path), 'image_url': view_url(path.name), 'size': size, 'render_size': size,
+           'seed': opts.get('seed'), 'recovered': True}
+    if opts.get('region_mask'):
+        merged = path.with_name(path.name.replace('_00001_', '_00003_'))
+        merged.unlink(missing_ok=True)
+        plan = region_plan(INBOX / reference)
+        res = composite(jid, reference, opts, {**res, **plan})
+    elif opts.get('refine'):
+        res['refined'] = True
+    elif opts.get('extend'):
+        picture, kept = stored(reference), bool(opts.get('extend_only'))
+        canvas, box = extension.plan(picture.size, opts['extend'], opts['preset'])
+        res['extended'] = {'box': list(box), 'kept': kept}
+        if kept:
+            path.with_name(path.name.replace('_00001_', '_00002_')).unlink(missing_ok=True)
+            path = extension.lay_back(path, picture, canvas, box)
+            res.update(image_path=str(path), image_url=view_url(path.name))
+    elif opts.get('backdrop'):
+        res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
+    elif opts.get('size') and list(size) != opts['size']:
+        padded = path.with_name(path.name.replace('_00001_', '_00002_'))
+        padded = padded if padded.is_file() else fit(path, tuple(opts['size']))
+        res.update(image_path=str(padded), image_url=view_url(padded.name), size=opts['size'])
+    return res
+
+
+# ---------- HTTP ----------
+@web.middleware
+async def guard(req, handler):
+    if req.host != ADDR:
+        if req.method == 'GET' and req.path == '/' and req.host == f'localhost:{CONFIG.board_port}':
+            raise web.HTTPFound('http://' + ADDR + '/')
+        return error(400, '僅限本機。請用 http://' + ADDR + '/ 開啟。')
+    if req.method == 'POST' and (req.headers.get('Origin') != 'http://' + ADDR or req.headers.get('X-NoctQ-Board') != '1'):
+        return error(403, '不接受從其他網站送來的任務。')
+    if maintenance.draining and req.path != '/health':
+        return error(503, '工作台正在升級，請保留草稿，稍後再送出。')
+    writing = req.method == 'POST'
+    if writing:
+        maintenance.writes += 1
+    try:
+        res = await handler(req)
+    except web.HTTPRequestEntityTooLarge:
+        res = error(413, '送出的圖片太大，請先縮小再試。')
+    except sqlite3.Error as exc:
+        log.exception('History database failed')
+        res = error(503, '歷史資料庫暫時無法使用，請稍後再試。（' + str(exc)[:120] + '）')
+    finally:
+        if writing:
+            maintenance.writes -= 1
+    if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
+        res.headers['X-NoctQ-Style-Fill'] = '1'
+    # Pictures are private, so the browser never writes them to its own disk cache.
+    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else 'no-store'
+    res.headers['X-Content-Type-Options'] = 'nosniff'
+    res.headers['Content-Security-Policy'] = ("default-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
+                                              "base-uri 'none'; form-action 'self'")
+    return res
+
+
+async def body(req):
+    """Large uploads are parsed off the event loop, so polling and progress keep moving."""
+    raw = await req.read()
+    data = await asyncio.to_thread(json.loads, raw)
+    if not isinstance(data, dict):
+        raise ValueError('object expected')
+    return data
+
+
+async def decode(text, what):
+    if not isinstance(text, str) or len(text) > BASE64_LIMIT:
+        raise ValueError(what + '超過 20 MiB。')
+    try:
+        data = await asyncio.to_thread(base64.b64decode, text, None, True)
+    except binascii.Error:
+        raise ValueError(what + '的資料不完整，請重新選圖。') from None
+    if not data or len(data) > LIMIT:
+        raise ValueError(what + '是空白檔案或超過 20 MiB。')
+    return data
+
+
+def asset_tag():
+    """Browsers reload CSS and JS only when a file really changed."""
+    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ('board.css', 'board.js'))).hexdigest()[:12]
+
+
+def render_page():
+    source = (WEB / 'index.html').read_text(encoding='utf-8')
+    values = dict(CONFIG.public(), assets=asset_tag())
+    return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
+
+
+async def page(req):
+    name = req.match_info.get('name', 'index.html')
+    if name not in ('index.html', 'board.css', 'board.js', 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
+        raise web.HTTPNotFound()
+    if name == 'index.html':
+        return web.Response(text=render_page(), content_type='text/html')
+    # Named here, because Windows can map .svg to something else in the registry.
+    return web.FileResponse(WEB / name, headers={'Content-Type': 'image/svg+xml'} if name == 'icon.svg' else None)
+
+
+async def health(req):
+    return reply({'service': 'noctq-board', 'version': 1, 'build': BUILD, 'pid': os.getpid(), 'maintenance': maintenance.key,
+                  'busy': maintenance.unavailable(sys.modules[__name__]), 'active': active is not None,
+                  'analyzing': bool(vision_active)})
+
+
+async def options(req):
+    return reply({**sizes.options(), 'styles': styles.listed()})
+
+
+def stop_state():
+    if generation is not None and active == generation.jid:
+        return {'key': generation.jid, 'requested': generation.requested.is_set(), 'problem': generation.problem}
+    if vision_active and vision_state and assistant_task is not None and not assistant_task.done():
+        return {'key': vision_state['started'], 'requested': bool(vision_state.get('stopping'))}
+    return None
+
+
+async def stop_work(req):
+    """scope 'rest' lets the current image finish and drops only the images after it."""
+    try:
+        payload = await body(req)
+    except (ValueError, TypeError):
+        return error(400, '請指定要停止的任務。')
+    current = stop_state()
+    if not current or payload.get('key') != current['key']:
+        return error(409, '目前任務已變更，沒有停止其他工作。')
+    if payload.get('scope') == 'rest':
+        if not batch:
+            return error(409, '目前沒有等待中的批次圖片。')
+        batch.update(total=batch['total'] - batch['left'], left=0)
+        bump()
+        return reply({'requested': True}, 202)
+    if not current['requested']:
+        if generation is not None:
+            generation.request()
+        else:
+            vision_state['stopping'] = True
+            assistant_task.cancel()
+        bump()
+    return reply({'requested': True}, 202)
+
+
+async def wait_assistant(work, seconds):
+    global assistant_task
+    assistant_task = asyncio.create_task(work)
+    try:
+        return await asyncio.wait_for(assistant_task, seconds)
+    except asyncio.CancelledError:
+        if not vision_state or not vision_state.get('stopping'):
+            raise
+        raise noctq_stop.Stopped('已停止本次本機分析請求，原稿已保留。') from None
+    finally:
+        assistant_task = None
+
+
+def output_changed():
+    try:
+        return OUT.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def file_name(result):
+    """The name only. A folder on the path must not match every row."""
+    try:
+        return re.split(r'[\\/]', json.loads(result)['image_path'])[-1]
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def read_jobs(before, query, trash=False):
+    """One page of the history or of the trash. Search runs over every row, not only the newest page."""
+    key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
+    where, values = [side], []
+    with db() as c:
+        c.create_function('file_name', 1, file_name, deterministic=True)
+        c.execute('BEGIN')
+        if before:
+            row = c.execute(f'SELECT {key} FROM jobs WHERE id=? AND {side}', (before,)).fetchone()
+            if row:
+                where.append(f'({key}, id) < (?, ?)')
+                values += [row[key], before]
+        for word in query.split()[:8]:
+            # A completed prompt is also found by the words the user typed.
+            fields = ['prompt', "CASE WHEN json_valid(options) THEN json_extract(options, '$.typed') END",
+                      "CASE WHEN json_valid(options) THEN json_extract(options, '$.style.name') END"]
+            if re.search(r'[\d_.]', word):
+                # Every name holds "wide" or "ref", so a plain word is not looked up there.
+                fields.append('file_name(result)')
+            where.append('(' + ' OR '.join(f + " LIKE ? ESCAPE '!'" for f in fields) + ')')
+            values += ['%' + re.sub('([!%_])', r'!\1', word) + '%'] * len(fields)
+        rows = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE ' + ' AND '.join(where) + f' ORDER BY {key} DESC, id DESC LIMIT ?',
+                                           (*values, PAGE + 1))]
+        page, more = [state(r) for r in rows[:PAGE]], len(rows) > PAGE
+        if trash:
+            return {'trash': page, 'trash_more': more}
+        found = {'jobs': page, 'has_more': more}
+        if before or query:
+            return found
+        history = read_trash_snapshot(c)
+        gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
+        count = c.execute('SELECT COUNT(*) FROM jobs WHERE archived_at IS NULL').fetchone()[0]
+    return {**found, 'count': count, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
+
+
+async def listing(req):
+    before, query, trash = req.query.get('before', ''), req.query.get('q', '').strip()[:200], req.query.get('trash') == '1'
+    if before and not ID.fullmatch(before):
+        return error(400, '找不到這一頁。')
+    around = {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
+              'last_batch': last_batch, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
+    mark = json.dumps([started, changes, output_changed(), around, before, query, trash], sort_keys=True)
+    tag = '"' + hashlib.sha256(mark.encode()).hexdigest()[:24] + '"'
+    if req.headers.get('If-None-Match') == tag:
+        return web.Response(status=304, headers={'ETag': tag})
+    found = await asyncio.to_thread(read_jobs, before, query, trash)
+    return reply({**around, **found, 'owned_png_purge': True}, headers={'ETag': tag})
+
+
+async def archive(req):
+    try:
+        b = await body(req)
+        ids, hide = b.get('ids'), b.get('archive')
+        if type(hide) is not bool or not isinstance(ids, list) or not ids or any(not isinstance(v, str) or not ID.fullmatch(v) for v in ids):
+            return error(400, '請選擇有效的任務。')
+        if len(ids) > AT_ONCE:
+            return error(400, f'一次最多處理 {AT_ONCE:,} 筆，這次選了 {len(ids):,} 筆。')
+    except (ValueError, TypeError):
+        return error(400, '無法辨識批次操作。')
+
+    def write():
+        with db() as c:
+            return sum(c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
+                                 (stamp() if hide else None, jid, 1 if hide else 0)).rowcount for jid in set(ids))
+    changed = await asyncio.to_thread(write)
+    bump()
+    return reply({'changed': changed})
+
+
+async def purge(req):
+    try:
+        payload = await body(req)
+        if payload.get('confirm') is not True:
+            return error(400, '必須再次確認永久刪除。')
+        mode, revision, ids = payload.get('mode'), payload.get('revision'), payload.get('ids')
+        if mode not in ('selected', 'all') or not isinstance(revision, str) or not re.fullmatch(r'[a-f0-9]{64}', revision):
+            return error(400, '清單資訊不正確，請重新整理。')
+        if mode == 'selected' and (not isinstance(ids, list) or not ids or any(not isinstance(i, str) or not ID.fullmatch(i) for i in ids)):
+            return error(400, '請先選取要刪除的垃圾桶記錄。')
+        if mode == 'selected' and len(ids) > AT_ONCE:
+            return error(400, f'一次最多刪除 {AT_ONCE:,} 筆，這次選了 {len(ids):,} 筆。')
+        delete_outputs = payload.get('delete_owned_png') is True
+        if delete_outputs and (active or vision_active):
+            return error(409, '請等目前工作完成再永久刪除。')
+
+        def commit_then_remove():
+            files, total, gone = [], 0, ()
+
+            def capture(conn, targets):
+                nonlocal files, total, gone
+                gone = tuple(targets)
+                if delete_outputs:
+                    files, total = owned_png.collect(conn, targets)
+            with db() as c:
+                changed = purge_trash(c, revision, None if mode == 'all' else ids, before_delete=capture)
+            with db() as c:
+                c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            removed = owned_png.remove_confirmed(files, OUT, DB)
+            # The crop was derived for the model. The uploaded picture and mask stay, as the page promises.
+            discard([INBOX / f'board-{jid}-roi.png' for jid in gone])
+            for jid in gone:
+                noctq_comfy.clear_staged(jid)
+            return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
+        done = await asyncio.to_thread(commit_then_remove)
+        bump()
+        return reply(done)
+    except TrashChanged:
+        return error(409, '垃圾桶有變動，請確認更新後的清單再刪除。')
+    except (ValueError, TypeError):
+        return error(400, '無法辨識刪除操作。')
+    except sqlite3.Error:
+        log.exception('Could not purge trash records')
+        return error(503, '無法刪除記錄，沒有更動原始圖片。')
+
+
+def reference_file(row, second=False):
+    if not row:
+        return None
+    name = reference_names(row['id'])['reference2' if second else 'reference']
+    try:
+        stored = json.loads(row['options']).get('reference2') if second else row['reference']
+    except (ValueError, AttributeError):
+        return None
+    path = INBOX / name
+    return path if stored == name and path.is_file() else None
+
+
+async def show_file(req):
+    jid = req.match_info['id']
+    row = get(jid) if ID.fullmatch(jid) else None
+    if req.path.startswith('/image/'):
+        path = result_file(row)
+    else:
+        path = reference_file(row, req.path.startswith('/reference2/'))
+    if not path:
+        raise web.HTTPNotFound()
+    if req.path.startswith('/image/') and req.query.get('clean') == '1':
+        try:
+            data = await asyncio.to_thread(lambda: owned_png.without_text(path.read_bytes()))
+        except (OSError, ValueError):
+            log.exception('Could not make a clean copy')
+            return error(500, '無法產生不含提示詞的圖片，原圖沒有變更。')
+        return web.Response(body=data, content_type='image/png')
+    return web.FileResponse(path, headers={'Content-Type': 'image/png'})
+
+
+def make_thumb(path, width):
+    with Image.open(path) as im:
+        image = im.convert('RGBA' if transparent(im) else 'RGB')
+    image.thumbnail((width, width * 2), Image.Resampling.LANCZOS, reducing_gap=2)
+    buffer = io.BytesIO()
+    image.save(buffer, 'WEBP', quality=82, method=3)
+    return buffer.getvalue()
+
+
+async def thumb(req):
+    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB."""
+    jid, which = req.match_info['id'], req.query.get('of', 'result')
+    try:
+        width = min(640, max(96, int(req.query.get('w', '320'))))
+    except ValueError:
+        return error(400, '縮圖寬度不正確。')
+    row = get(jid) if ID.fullmatch(jid) else None
+    path = result_file(row) if which == 'result' else reference_file(row)
+    if not path:
+        raise web.HTTPNotFound()
+    key = (path.name, path.stat().st_mtime_ns, width)
+    if key not in thumbs:
+        thumbs[key] = await asyncio.to_thread(make_thumb, path, width)
+        while len(thumbs) > 600:
+            thumbs.popitem(last=False)
+    thumbs.move_to_end(key)
+    return web.Response(body=thumbs[key], content_type='image/webp')
+
+
+async def preview(req):
+    picture = previews.get(req.match_info['id'])
+    if picture is None:
+        return web.Response(status=204)  # The picture finished between two polls. That is not an error.
+    return web.Response(body=picture, content_type='image/jpeg')
+
+
+async def gpu_status(req):
+    if req.remote != '127.0.0.1' or req.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
+        return error(403, '只允許本機工作台。')
+    from noctq_live_status import snapshot
+    return reply({**await snapshot(), 'lease': await asyncio.to_thread(LEASE.describe)})
+
+
+async def release_gpu(req):
+    """Unload models that were only kept for the next image. A running job is never touched."""
+    await asyncio.to_thread(LEASE.cool)
+    return reply({'lease': await asyncio.to_thread(LEASE.describe)})
+
+
+async def assist(work, seconds, first_stage, late):
+    """Run one local helper model request, and always clear the busy state."""
+    global vision_active, vision_state
+    vision_active = True
+    vision_state = {**first_stage, 'started': stamp()}
+    bump()
+    try:
+        return reply(await wait_assistant(work, seconds))
+    except noctq_stop.Stopped as exc:
+        return error(409, str(exc))
+    except UnidentifiedImageError:
+        return error(400, '請使用可讀取的 PNG、JPG 或 WebP。')
+    except json.JSONDecodeError:
+        log.exception('Helper returned invalid JSON')
+        return error(503, '本機模型的回覆不完整，你的提示詞沒有變更。')
+    except ValueError as exc:
+        return error(400, str(exc) or '這張圖或這段文字無法處理。')
+    except asyncio.TimeoutError:
+        return error(503, late)
+    except (RuntimeError, LeaseBusy) as exc:
+        return error(503, str(exc) or late)
+    except Exception:
+        log.exception('Helper request failed')
+        return error(503, '本機模型服務沒有回應，你的提示詞沒有變更。')
+    finally:
+        vision_active = False
+        vision_state = None
+        bump()
+        looker.start()
+
+
+BUSY = '目前已有生圖或分析任務，請等它完成。你的文字會保留。'
+
+
+async def describe(req):
+    if taken():
+        return error(409, BUSY)
+    try:
+        b = await body(req)
+        upload, previous, focus = b.get('upload'), b.get('previous'), b.get('focus', '')
+        original, helper = req.path == '/api/describe-original', chosen(b.get('helper'))
+        if not isinstance(focus, str) or len(focus) > 300:
+            return error(400, '分析重點最多 300 字。')
+        if bool(upload) == bool(previous):
+            return error(400, '請選一張要分析的圖。')
+        if upload:
+            raw = await decode(upload, '圖片')
+        else:
+            path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
+            if not path:
+                return error(404, '找不到這張成品。')
+            raw = await asyncio.to_thread(path.read_bytes)
+            if len(raw) > LIMIT:
+                return error(400, '圖片超過 20 MiB。')
+    except json.JSONDecodeError:
+        return error(400, '資料格式不正確。')
+    except ValueError as exc:
+        return error(400, str(exc))
+    if not await clear_way():
+        return error(409, BUSY)
+
+    def stage(name):
+        if vision_state:
+            vision_state['stage'] = name
+            bump()
+    return await assist(analyze_style(raw, stage, focus.strip(), bilingual=original or b.get('bilingual') is True, original=original, helper=helper),
+                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。')
+
+
+async def prompt_preview(req):
+    if taken():
+        return error(409, BUSY)
+    try:
+        payload = await body(req)
+    except (ValueError, TypeError):
+        return error(400, '無法讀取提示詞。')
+    text, style, helper = payload.get('text'), req.path == '/api/style-preview', payload.pop('helper', None)
+    if not style and (not isinstance(text, str) or not 1 <= len(text.strip()) <= PROMPT_ASSIST_LIMIT):
+        return error(400, '中英對照支援 1–500 字；原文直送仍是 4,000 字。')
+    if not await clear_way():
+        return error(409, BUSY)
+    return await assist(suggest_style(payload, helper) if style else suggest_prompt(text, helper), 105,
+                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。')
+
+
+def insert(token, prompt, reference, opts):
+    with db() as c:
+        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage) VALUES (?,?,?,?,?,?,?)',
+                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), 'queued', '已送出'))
+    bump()
+
+
+def check_request(b):
+    """Everything that can be refused without touching a file. Returns the clean options."""
+    prompt = b.get('prompt', '')
+    prompt = prompt.strip() if isinstance(prompt, str) else ''
+    refining, extend, backdrop = b.get('refine') is True, b.get('extend') or None, b.get('backdrop') or None
+    style = styles.checked(b.get('style'))
+    if extend is not None and extend not in sizes.ASPECTS:
+        raise ValueError('不支援的畫面比例。')
+    # These work without a word from the user.
+    style_only = bool(style) and not prompt
+    extend_only = bool(extend) and not prompt and not style
+    has_base = any(b.get(k) for k in ('upload', 'previous', 'reference_from'))
+    cutout_only = backdrop == 'none' and not prompt and not style and has_base
+    if refining or extend_only or cutout_only or style_only:
+        prompt = prompt or (REFINE_TEXT if refining else CUTOUT_TEXT if cutout_only else ('改成' if has_base else '') + style['name'] if style_only else f'把畫面自然延伸到 {extend}。')
+    if not 1 <= len(prompt) <= 4000:
+        raise ValueError('提示詞需為 1–4,000 字。')
+    if style and len(prompt) + len(style['text']) > 4000:
+        raise ValueError('提示詞和畫風合計最多 4,000 字。')
+    if style and (refining or b.get('region_mask') is not None):
+        raise ValueError('畫風會重畫整張圖，不能和選區或放大精修一起用。')
+    typed, negative = b.get('typed'), b.get('negative')
+    if typed is not None and (not isinstance(typed, str) or len(typed) > 4000):
+        raise ValueError('原句最多 4,000 字。')
+    if negative is not None and (not isinstance(negative, str) or len(negative) > 1000):
+        raise ValueError('反向提示詞最多 1,000 字。')
+    preset, aspect, size = b.get('preset', 'quality'), b.get('aspect') or '16:9', b.get('size') or None
+    if preset not in sizes.EDIT:
+        raise ValueError('不支援的畫質。')
+    if aspect not in sizes.ASPECTS:
+        raise ValueError('不支援的畫面比例。')
+    if size not in (None, '1920x1080', '1280x720', '1024x1024'):
+        raise ValueError('不支援的輸出尺寸。')
+    seed, keep, count, helper = b.get('seed'), b.get('keep_warm'), b.get('count', 1), chosen(b.get('helper'))
+    if seed is not None and (type(seed) is not int or not 0 <= seed < 2**32):
+        raise ValueError('種子必須是 0–4294967295 的整數。')
+    if keep is not None and (type(keep) is not int or not 0 <= keep <= 600):
+        raise ValueError('保留模型的秒數必須是 0–600。')
+    follow = checker(b['follow']) if b.get('follow') else None
+    if type(count) is not int or not 1 <= count <= 100:
+        raise ValueError('張數必須是 1–100。')
+    sources = [bool(b.get(k)) for k in ('upload', 'previous', 'reference_from')]
+    if sum(sources) > 1:
+        raise ValueError('請只用一張底圖。')
+    has_first, has_mask = any(sources), b.get('region_mask') is not None
+    if b.get('upload2') and not has_first:
+        raise ValueError('請先選底圖。')
+    if not has_first and size not in (None, '1920x1080'):
+        raise ValueError('這個尺寸僅供參考圖模式使用。')
+    if preset == 'localfast' and not b.get('reference_from') and (not has_mask or b.get('upload2') or not has_first):
+        raise ValueError('快速局部改色需要一張底圖和選區。')
+    if has_mask and (not has_first or size):
+        raise ValueError('選區改圖需要底圖，且不能另外指定輸出尺寸。')
+    if refining and (not has_first or has_mask or b.get('upload2') or size or extend):
+        raise ValueError('放大精修只需要一張底圖。')
+    if extend and (not has_first or has_mask or b.get('upload2') or size):
+        raise ValueError('延伸畫面需要一張底圖，不能和選區、第二張圖或輸出尺寸一起用。')
+    if backdrop not in (None, 'none', 'tile') or (backdrop == 'tile' and has_first):
+        raise ValueError('無縫圖樣只支援文字生圖。')
+    if backdrop and has_first and (has_mask or b.get('upload2') or size or extend or refining):
+        raise ValueError('去背只需要一張底圖，不能和其他改圖方式一起用。')
+    pair = bool(b.get('upload2') or (stored_options(b.get('reference_from')) or {}).get('reference2'))
+    if style_only:
+        writes = has_first and not extend and not backdrop
+    else:
+        writes = is_short(prompt, pair) and not (refining or extend_only or (backdrop and has_first))
+    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step.
+    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or not (negative or '').strip())
+    return prompt, count, seed is not None, {
+        'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
+        'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
+        'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
+        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {})} if b.get('expand') is True and writes else {}),
+        **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
+        **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
+        **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}),
+        'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
+
+
+def checker(name):
+    """The model that compares a picture with the request. A larger model in Ollama does not do this."""
+    if name not in followed.HELPERS:
+        raise ValueError('不支援用這個模型看圖核對。')
+    return chosen(name)
+
+
+async def compare(req):
+    """Look at an older picture, or look again. New pictures still go first."""
+    try:
+        b = await body(req)
+        jid, helper = b.get('id'), checker(b.get('helper') or BUILT_IN)
+    except (ValueError, TypeError) as exc:
+        return error(400, str(exc) or '無法辨識要核對的圖。')
+    row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
+    if not result_file(row) or row['archived_at']:
+        return error(404, '找不到這張成品。')
+    if not followed.wanted(row['prompt'], stored_options(jid) or {}):
+        return error(400, '這張圖沒有可以核對的文字要求。')
+    looker.add(jid, helper, first=True)
+    looker.start()
+    return reply({'looking': looker.view()}, 202)
+
+
+async def draw_again(req):
+    """The user wants one more picture for a request that was not carried out."""
+    try:
+        jid = (await body(req)).get('id')
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '無法辨識要補畫的圖。')
+    row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
+    if not result_file(row) or row['archived_at']:
+        return error(404, '找不到這張成品。')
+    if not redraw.missed(json.loads(row['result']).get('followed')):
+        return error(400, '這張圖沒有核對出漏掉的地方。')
+    if taken() or not await clear_way():
+        return error(409, '已有生圖或讀圖任務，請勿重送。')
+    token = reserve()
+    try:
+        await repeat(row, token)
+    except (ValueError, KeyError) as exc:
+        return error(400, str(exc)[:300])
+    return reply(state(get(token)), 202)
+
+
+def stored_options(jid):
+    row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
+    try:
+        return json.loads(row['options']) if row else None
+    except ValueError:
+        return None
+
+
+def separate_seed(opts, fixed):
+    """Change the seed when the base picture came from the same one. Remember what the user asked for."""
+    seed = clear_of(opts['seed'], opts.get('base_seeds', ()))
+    if seed != opts['seed']:
+        opts.update({'asked_seed': opts['seed']} if fixed else {}, seed=seed)
+
+
+def check_shape(name, opts):
+    """Refuse a size that cannot work now, not after the job waited for the graphics card."""
+    if opts.get('extend') or opts.get('refine'):
+        with Image.open(INBOX / name) as base:
+            extension.plan(base.size, opts['extend'], opts['preset']) if opts.get('extend') else sizes.refine_size(base.size)
+
+
+async def store_references(b, token, opts, made):
+    """Write this job's own copies. Every created file is listed in made, so a failure leaves nothing."""
+    again, previous = b.get('reference_from'), b.get('previous')
+    names = reference_names(token)
+    if again:
+        row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
+        if not row or not row['reference']:
+            raise ValueError('找不到要沿用參考圖的那筆工作。')
+        old = json.loads(row['options'])
+        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'notes', 'previous') if old.get(k)})
+        opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
+        made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
+        if opts['region_mask'] and opts['size']:
+            raise ValueError('選區改圖不能另外指定輸出尺寸。')
+        if opts.get('style') and opts['region_mask']:
+            raise ValueError('畫風會重畫整張圖，不能和選區一起用。')
+        if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or opts['reference2']):
+            raise ValueError('延伸畫面、去背與放大精修不能和選區或第二張圖一起用。')
+        await asyncio.to_thread(check_shape, names['reference'], opts)
+        if opts['preset'] == 'localfast' and (not opts['region_mask'] or opts['reference2']):
+            raise ValueError('快速局部改色需要一張底圖和選區。')
+        return names['reference']
+    if b.get('upload'):
+        source = await decode(b['upload'], '底圖')
+    elif previous:
+        path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
+        if path is None:
+            raise ValueError('原成品找不到，請重新選圖。')
+        source = await asyncio.to_thread(path.read_bytes)
+    else:
+        return None
+    second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
+    opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
+    mask = b.get('region_mask')
+
+    def write():
+        notes, base = [], INBOX / names['reference']
+        try:
+            if mask is not None:
+                validate_mask_source(source)
+        except UnidentifiedImageError:
+            raise ValueError('無法讀取參考圖。請用 PNG、JPG 或 WebP。') from None
+        made.append(base)
+        notes += encode_reference(source, base)
+        check_shape(base.name, opts)
+        if mask is not None:
+            opts['region_mask'] = names['region_mask']
+            made.append(INBOX / names['region_mask'])
+            validate_region_upload(mask, base, INBOX / names['region_mask'])
+            with Image.open(INBOX / names['region_mask']) as stored:
+                opts['region_feather'] = pick_feather(stored)
+        if second:
+            opts['reference2'] = names['reference2']
+            made.append(INBOX / names['reference2'])
+            notes += encode_reference(second, INBOX / names['reference2'])
+        if notes:
+            opts['notes'] = list(dict.fromkeys(notes))
+    await asyncio.to_thread(write)
+    return names['reference']
+
+
+async def add(req):
+    global active, batch, last_batch
+    if taken():
+        return error(409, '已有生圖或讀圖任務，請勿重送。')
+    token, made = uuid.uuid4().hex, []
+    try:
+        b = await body(req)
+        prompt, count, fixed, opts = check_request(b)
+        if not OUT.is_dir():
+            return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
+        if not await clear_way():
+            return error(409, '已有生圖或讀圖任務，請勿重送。')
+        active = token
+        bump()
+        reference = await store_references(b, token, opts, made)
+        separate_seed(opts, fixed)
+        await asyncio.to_thread(insert, token, prompt, reference, opts)
+        made = []
+        last_batch = None
+        if count > 1:
+            batch = {'id': token, 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
+                     'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
+        # Answer before the first await inside process() can change the row.
+        answer = reply(state(get(token)), 202)
+        launch(process(token, opts, reference, prompt))
+        return answer
+    except Exception as exc:
+        discard(made)
+        if active == token:
+            active = None
+            bump()
+            looker.start()
+        if isinstance(exc, (json.JSONDecodeError, AttributeError, TypeError)):
+            return error(400, '資料格式不正確。')
+        if isinstance(exc, ValueError):
+            return error(400, str(exc)[:500])
+        if isinstance(exc, (web.HTTPException, sqlite3.Error)):
+            raise
+        log.exception('Could not store the job')
+        return error(500, '無法保存本機任務：' + str(exc)[:200])
+
+
+async def show_region_mask(req):
+    if (req.remote != '127.0.0.1' or req.headers.get('Sec-Fetch-Site') != 'same-origin'
+            or req.headers.get('Origin') not in (None, 'http://' + ADDR)):
+        return error(403, '僅允許本機工作台同源請求。')
+    jid = req.match_info['jid']
+    job = get(jid) if ID.fullmatch(jid) else None
+    if (not job or job.get('archived_at') or job.get('status') not in ('done', 'failed')
+            or job.get('reference') != 'board-' + jid + '.png' or (job.get('status') == 'done' and not result_file(job))):
+        return error(404, '找不到可用的遮罩。')
+    try:
+        name = 'board-' + jid + '-mask.png'
+        if json.loads(job['options']).get('region_mask') != name:
+            return error(404, '找不到可用的遮罩。')
+        path = (INBOX / name).resolve(strict=True)
+        if path.parent != INBOX.resolve(strict=True) or not path.is_file():
+            return error(404, '找不到可用的遮罩。')
+        return web.FileResponse(path, headers={'Content-Type': 'image/png'})
+    except (ValueError, OSError, TypeError, KeyError):
+        return error(404, '找不到可用的遮罩。')
+
+
+_roi_installed = False
+
+
+def create_app():
+    global _roi_installed
+    if not _roi_installed:
+        from noctq_large_region import enable_large_regions
+        enable_large_regions(sys.modules[__name__])
+        _roi_installed = True
+    INBOX.mkdir(parents=True, exist_ok=True)
+    interrupted = boot()
+    app = web.Application(client_max_size=61 * 1024**2, middlewares=[guard])
+    app.cleanup_ctx.append(lambda app: maintenance.install(app, sys.modules[__name__]))
+
+    async def lifetime(app):
+        if interrupted:
+            launch(recover(interrupted))
+        yield
+        await looker.pause(8)
+        # Let go of a running job instead of waiting for it. The next start collects the image.
+        noctq_stop.closing.set()
+        if tasks:
+            await asyncio.wait(set(tasks), timeout=15)
+        await asyncio.to_thread(LEASE.cool)
+    app.cleanup_ctx.append(lifetime)
+    app.add_routes([
+        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options),
+        web.get('/api/jobs', listing), web.post('/api/jobs', add), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
+        web.post('/api/redraw', draw_again),
+        web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
+        web.post('/api/describe-original', describe), web.post('/api/describe', describe),
+        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview),
+        web.post('/api/archive', archive), web.post('/api/trash/purge', purge),
+        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/image/{id}', show_file),
+        web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask)])
+    mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
+    return app
+
+
+def main():
+    logging.basicConfig(level=logging.WARNING, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+    # Take the port first. A second copy must fail here, before it can touch the running copy's history.
+    try:
+        listener = socket.create_server(('127.0.0.1', CONFIG.board_port))
+    except OSError:
+        raise SystemExit(f'連接埠 {CONFIG.board_port} 已被使用。工作台可能已經開著：http://{ADDR}/') from None
+    web.run_app(create_app(), sock=listener, print=announce_ready)
+
+
+if __name__ == '__main__':
+    main()

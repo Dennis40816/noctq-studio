@@ -1,0 +1,288 @@
+"""Every size and region shape, checked without a server or a model."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image, ImageChops, ImageDraw, PngImagePlugin
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+import noctq_extend as extension
+import noctq_graph
+import noctq_large_region as region
+import noctq_sizes as sizes
+from lab import picture
+from noctq_graph import SHAPING, edit_graph, refine_graph, text_graph
+from noctq_workflow_receipt import _TURBO_MODELS, validate_graph
+
+PREFIX = 'NoctQ_{}_' + 'a' * 32
+
+
+class Text(unittest.TestCase):
+    def test_every_size_builds_a_graph_that_its_receipt_accepts(self):
+        for preset in sizes.TEXT:
+            for aspect in sizes.ASPECTS:
+                render, output = sizes.text_size(preset, aspect)
+                self.assertTrue(all(v % 16 == 0 for v in render), (preset, aspect))
+                w, h = (int(v) for v in aspect.split(':'))
+                self.assertAlmostEqual(output[0] / output[1] / (w / h), 1, delta=.02)
+                for shaping, reuse in ((None, None), (None, .2), (SHAPING, None), (SHAPING, .1)):
+                    graph = text_graph('a fox', render=render, output=output, seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'), shaping=shaping, reuse=reuse)
+                    self.assertEqual('22' in graph, bool(reuse))
+                    self.assertEqual(validate_graph(graph, output)[4], list(render))
+
+    def test_a_picture_decoded_in_tiles_can_still_be_replayed(self):
+        graph = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'))
+        tiled = {'samples': ['6', 0], 'vae': ['3', 0], 'tile_size': 512, 'overlap': 64, 'temporal_size': 64, 'temporal_overlap': 8}
+        graph['7'] = {'class_type': 'VAEDecodeTiled', 'inputs': tiled}
+        del graph['25']
+        graph['8']['inputs']['image'] = ['7', 0]
+        self.assertEqual(validate_graph(graph, (1920, 1080))[4], [1920, 1088])
+        graph['7']['inputs'] = {**tiled, 'tile_size': 64}
+        with self.assertRaises(ValueError):
+            validate_graph(graph, (1920, 1080))
+
+    def test_a_receipt_with_other_shaping_values_is_refused(self):
+        graph = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=25, cfg=3,
+                           prefix=PREFIX.format('Wide'), shaping={**SHAPING, 'eta': 9.0})
+        with self.assertRaises(ValueError):
+            validate_graph(graph, (1920, 1080))
+
+    def test_a_receipt_with_too_much_reuse_is_refused(self):
+        graph = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'), reuse=.9)
+        with self.assertRaises(ValueError):
+            validate_graph(graph, (1920, 1080))
+
+
+class EightSteps(unittest.TestCase):
+    def setUp(self):
+        name = min(_TURBO_MODELS)
+        self.enterContext(mock.patch('noctq_graph.CONFIG', mock.Mock(wraps=noctq_graph.CONFIG, turbo_lora=name, unet=noctq_graph.CONFIG.unet,
+                                                                     clip=noctq_graph.CONFIG.clip, vae=noctq_graph.CONFIG.vae)))
+
+    def text(self, preset='quality', aspect='16:9', **more):
+        render, output = sizes.text_size(preset, aspect)
+        output = render if more.get('tile') else output
+        return text_graph('a fox', render=render, output=output, seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling(preset, True), **more), output, render
+
+    def test_every_size_has_a_schedule_and_a_receipt(self):
+        for preset in sizes.TEXT:
+            for aspect in sizes.ASPECTS:
+                for more in ({}, {'tile': True}, {'alpha': True}):
+                    graph, output, render = self.text(preset, aspect, **more)
+                    self.assertEqual([graph['30']['inputs'][k] for k in ('width', 'height')], list(render))
+                    self.assertFalse({'20', '21', '22'} & set(graph), 'nothing shapes or skips a step here')
+                    mode, settings, *_ = validate_graph(graph, output)
+                    self.assertEqual((settings['steps'], settings['cfg']), (8, 1.0))
+
+    def test_an_edit_uses_the_size_that_the_encoder_gives_it(self):
+        for preset in sizes.EDIT:
+            side = sizes.edit_side(preset, [(1920, 1080)])
+            size = sizes.encoded_size((1920, 1080), side)
+            graph = edit_graph('make it red', uploads=['b' * 32 + '.png'], encoded=[size], side=side, seed=1, prefix=PREFIX.format('Ref'), **sizes.edit_sampling(preset, True))
+            self.assertEqual([graph['30']['inputs'][k] for k in ('width', 'height')], list(size))
+            self.assertEqual(graph['28']['inputs']['model'], ['30', 0], 'the references stay in main memory')
+            self.assertEqual(validate_graph(graph, (1920, 1080))[0], 'reference')
+
+    def test_a_refined_picture_takes_four_steps(self):
+        render = sizes.refine_size((1920, 1080))
+        graph = refine_graph('a fox', upload='b' * 32 + '.png', render=render, seed=1, prefix=PREFIX.format('Ref'), **sizes.refine_sampling(True))
+        mode, settings, *_ = validate_graph(graph, render)
+        self.assertEqual((mode, settings['steps'], graph['6']['inputs']['denoise'], graph['6']['inputs']['sampler_name']), ('refine', 4, .4, 'er_sde'))
+        self.assertEqual([graph['30']['inputs'][k] for k in ('width', 'height')], list(render))
+
+    def test_a_changed_recipe_is_refused(self):
+        good, output, _ = self.text()
+        for ident, field, value in (('29', 'strength_model', .5), ('29', 'lora_name', 'other.safetensors'), ('30', 'max_shift', 1.15), ('30', 'width', 1024),
+                                    ('30', 'model', ['1', 0]), ('6', 'sampler_name', 'euler'), ('6', 'model', ['1', 0])):
+            bad = json.loads(json.dumps(good))
+            bad[ident]['inputs'][field] = value
+            with self.assertRaises(ValueError, msg=(ident, field)):
+                validate_graph(bad, output)
+        plain = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=8, cfg=1, prefix=PREFIX.format('Wide'))
+        plain['6']['inputs']['sampler_name'] = 'er_sde'
+        with self.assertRaises(ValueError):
+            validate_graph(plain, (1920, 1080))
+
+
+class OneEncoder(unittest.TestCase):
+    """At cfg 1 the excluded words do nothing, so the model reads the words and the pictures once."""
+    def edit(self, pictures=1, turbo=True, **more):
+        encoded = [(1376, 768), (1024, 1024)][:pictures]
+        return edit_graph('make it red', uploads=[c * 32 + '.png' for c in 'bc'[:pictures]], encoded=encoded, side=1024, seed=1, prefix=PREFIX.format('Ref'),
+                          **{**sizes.edit_sampling('draft', turbo), **more})
+
+    def test_every_picture_reaches_the_words_and_the_model_in_order(self):
+        for pictures in (1, 2):
+            for turbo in (True, False):
+                graph = self.edit(pictures, turbo)
+                kinds = [n['class_type'] for n in graph.values()]
+                self.assertEqual((kinds.count('TextEncodeMingImageEdit'), kinds.count('TextEncodeQwenImage21')), (1, 0))
+                self.assertEqual([graph[k]['inputs']['image'] for k in ('31', '32')[:pictures]], [['4', 0], ['10', 0]][:pictures])
+                self.assertEqual(graph['6']['inputs']['positive'], [('35', '36')[pictures - 1], 0])
+                self.assertEqual(graph['37']['inputs'], {'width': 1376, 'height': 768, 'batch_size': 1}, 'the new picture has the size of the first one')
+                mode, _, assets, _, latent, side = validate_graph(graph, (1376, 768))
+                self.assertEqual((mode, len(assets), latent, side), ('reference', pictures, [1376, 768], None))
+
+    def test_a_changed_link_is_refused(self):
+        for ident, field, value in (('33', 'pixels', ['4', 0]), ('32', 'upscale_method', 'nearest-exact'), ('34', 'vae', ['1', 0]), ('36', 'conditioning', ['5', 0]),
+                                    ('37', 'width', 1024), ('5', 'images.image_2', ['31', 0]), ('6', 'negative', ['5', 0]), ('6', 'cfg', 3.0)):
+            graph = self.edit(2)
+            graph[ident]['inputs'][field] = value
+            with self.assertRaises(ValueError, msg=(ident, field)):
+                validate_graph(graph, (1376, 768))
+        graph = self.edit(1)
+        graph['32'] = graph['31']
+        with self.assertRaises(ValueError):
+            validate_graph(graph, (1376, 768))
+
+    def test_guidance_still_encodes_both_texts(self):
+        self.assertEqual(self.edit(1, False, cfg=3)['5']['class_type'], 'TextEncodeQwenImage21')
+        self.assertEqual(self.edit(1, False, cfg=3)['6']['inputs']['negative'], ['5', 1])
+
+    def test_the_side_is_found_again_from_the_two_sizes(self):
+        for size in ((1920, 1080), (697, 511), (300, 1200), (1024, 1024), (2752, 1536)):
+            for side in (768, 896, 1024, 1440, 2056):
+                encoded = sizes.encoded_size(size, side)
+                self.assertEqual(sizes.encoded_size(size, sizes.side_of(size, encoded)), encoded)
+        self.assertIsNone(sizes.side_of((1920, 1080), (1024, 1024)))
+
+
+class NewKinds(unittest.TestCase):
+    def test_tiles_and_transparent_pictures_have_a_receipt(self):
+        for aspect in sizes.ASPECTS:
+            render, output = sizes.text_size('quality', aspect)
+            tile = text_graph('leaves', render=render, output=render, seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'), shaping=SHAPING, reuse=.1, tile=True)
+            self.assertEqual(validate_graph(tile, render)[4], list(render))
+            self.assertEqual(tile['22']['inputs']['model'], ['23', 0])
+            clear = text_graph('a cup', render=render, output=output, seed=1, steps=25, cfg=3, prefix=PREFIX.format('Wide'), alpha=True)
+            self.assertNotIn('25', clear)
+            self.assertEqual(validate_graph(clear, output)[4], list(render))
+        with self.assertRaises(ValueError):
+            validate_graph({**tile, '23': {**tile['23'], 'inputs': {**tile['23']['inputs'], 'tile_x': False}}}, render)
+
+    def test_a_refined_picture_keeps_its_shape_and_has_a_receipt(self):
+        for size in ((1024, 1344), (1920, 1080), (1152, 1152), (928, 1408)):
+            render = sizes.refine_size(size)
+            self.assertAlmostEqual(render[0] / render[1] / (size[0] / size[1]), 1, delta=.02)
+            graph = refine_graph('a fox', upload='b' * 32 + '.png', render=render, seed=1, prefix=PREFIX.format('Ref'), **sizes.refine_sampling())
+            self.assertEqual(validate_graph(graph, render)[0], 'refine')
+            graph['6']['inputs']['denoise'] = .9
+            with self.assertRaises(ValueError):
+                validate_graph(graph, render)
+        for size in ((2752, 1536), (300, 2000)):
+            with self.assertRaises(ValueError):
+                sizes.refine_size(size)
+
+    def test_an_extended_canvas_survives_the_encoder_and_holds_the_whole_picture(self):
+        for size in ((1920, 1080), (1080, 1920), (1152, 1152), (640, 480), (2752, 1536)):
+            for preset in ('draft', 'quality', 'ultra'):
+                for aspect in sizes.ASPECTS:
+                    try:
+                        canvas, box = extension.plan(size, aspect, preset)
+                    except ValueError:
+                        continue
+                    self.assertEqual(sizes.encoded_size(canvas, extension.side_of(canvas)), canvas, (size, preset, aspect))
+                    self.assertTrue(0 <= box[0] < box[2] <= canvas[0] and 0 <= box[1] < box[3] <= canvas[1])
+                    self.assertAlmostEqual((box[2] - box[0]) / (box[3] - box[1]) / (size[0] / size[1]), 1, delta=.02)
+                    # The original touches two opposite edges of the canvas.
+                    self.assertTrue(box[2] - box[0] == canvas[0] or box[3] - box[1] == canvas[1], (size, preset, aspect, canvas, box))
+        with self.assertRaises(ValueError):
+            extension.plan((1920, 1080), '16:9', 'draft')
+        with self.assertRaisesRegex(ValueError, '太細長'):
+            extension.plan((1080, 15000), '16:9', 'quality')
+
+
+class EditSize(unittest.TestCase):
+    def test_an_edit_keeps_the_size_of_its_base(self):
+        def output(size, preset='quality'):
+            return sizes.encoded_size(size, sizes.edit_side(preset, [size]))
+        self.assertEqual(output((1920, 1080)), (1920, 1088))
+        self.assertEqual(output((1376, 768)), (1376, 768))
+        self.assertEqual(output((1024, 1024)), (1024, 1024))
+        # Small pictures grow, large ones stop at the limit of the preset.
+        self.assertEqual(output((512, 512)), (1024, 1024))
+        self.assertEqual(output((2048, 2048)), (1440, 1440))
+        self.assertEqual(output((1920, 1080), 'draft'), (1376, 768))
+        self.assertEqual(output((1920, 1080), 'ultra'), (2048, 1152))
+        for native in sizes.TEXT['ultra'].values():
+            self.assertEqual(output(native, 'ultra'), native)
+            graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[native], side=sizes.edit_side('ultra', [native]), seed=1, steps=25, cfg=1, prefix=PREFIX.format('Ref'))
+            validate_graph(graph, native)
+        self.assertEqual(sizes.edit_side('quality', [(1920, 1080), (600, 600)]), sizes.EDIT['quality']['pair_side'])
+
+    def test_a_long_edit_repeats_steps_and_its_receipt_accepts_that(self):
+        for preset, limits in sizes.EDIT.items():
+            graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[(1024, 1024)], side=1024, seed=1, steps=limits['steps'], cfg=1, prefix=PREFIX.format('Ref'), reuse=limits.get('reuse'))
+            validate_graph(graph, (1024, 1024))
+            self.assertEqual(any(n['class_type'] == 'EasyCache' for n in graph.values()), preset in ('quality', 'ultra'), preset)
+
+    def test_an_edit_keeps_its_references_in_main_memory_and_older_receipts_still_pass(self):
+        # Without the node ComfyUI 0.49 chooses the place itself and spoils large edits (its issue 18469).
+        graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[(1024, 1024)], side=1024, seed=1, steps=25, cfg=3, prefix=PREFIX.format('Ref'), shaping=SHAPING, reuse=.1)
+        self.assertEqual(graph['28']['inputs'], {'model': ['1', 0], 'device': 'cpu', 'dtype': 'int8'})
+        self.assertEqual(graph['22']['inputs']['model'], ['28', 0])
+        validate_graph(graph, (1024, 1024))
+        graph['28']['inputs']['device'] = 'auto'
+        with self.assertRaises(ValueError):
+            validate_graph(graph, (1024, 1024))
+        del graph['28']
+        graph['22']['inputs']['model'] = ['1', 0]
+        validate_graph(graph, (1024, 1024))
+
+
+SHAPES = (((1024, 1024), (300, 300, 700, 700)), ((1000, 700), (250, 200, 750, 500)), ((641, 479), (200, 150, 420, 330)),
+          ((1920, 1080), (500, 300, 1100, 800)), ((1333, 777), (100, 100, 640, 420)), ((900, 1900), (300, 900, 700, 1500)))
+
+
+class Region(unittest.TestCase):
+    """Unselected pixels stay identical for every shape and preset. One test per pair, so they run in parallel."""
+    GROUP = 2
+
+    def edit(self, folder, size, box, preset):
+        jid = 'b' * 32
+        base = folder / f'board-{jid}.png'
+        source, mask = picture(size), Image.new('L', size, 0)
+        ImageDraw.Draw(mask).rectangle(box, fill=255)
+        source.save(base)
+        mask.save(folder / f'board-{jid}-mask.png')
+
+        def model(args):
+            with Image.open(folder / args['reference']) as crop:
+                side = sizes.edit_side(preset, [crop.size])
+                image = crop.convert('RGB').resize(sizes.encoded_size(crop.size, side), Image.Resampling.LANCZOS)
+            graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[image.size], side=side, seed=1, steps=4, cfg=1, prefix=PREFIX.format('Ref'))
+            validate_graph(graph, image.size)
+            meta = PngImagePlugin.PngInfo()
+            meta.add_text('prompt', json.dumps(graph))
+            path = folder / f'NoctQ_Ref_{jid}_00001_.png'
+            ImageChops.invert(image).save(path, pnginfo=meta)
+            return {'image_path': str(path), 'image_url': 'http://127.0.0.1:1/view?filename=x', 'encode_side': side}
+        done = region.render_region({'reference': base.name}, folder, model)
+        done = region.finish_region(base, folder / f'board-{jid}-mask.png', done, feather=region.pick_feather(mask))
+        with Image.open(done['image_path']) as final:
+            changed = ImageChops.difference(final.convert('RGB'), source).getbbox()
+        self.assertEqual(done['region_audit']['protected_changed'], 0)
+        self.assertTrue(changed[0] >= box[0] and changed[1] >= box[1] and changed[2] <= box[2] + 1 and changed[3] <= box[3] + 1)
+
+    def test_a_wrong_render_size_is_refused(self):
+        with self.assertRaises(ValueError):
+            region.aligned_crop(Image.new('RGB', (1024, 512)), (1000, 1000), 896)
+
+
+def pair(size, box, preset):
+    def test(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.edit(Path(folder), size, box, preset)
+    return test
+
+
+for size, box in SHAPES:
+    for preset in sizes.EDIT:
+        setattr(Region, f'test_{size[0]}x{size[1]}_{preset}', pair(size, box, preset))
+
+
+if __name__ == '__main__':
+    unittest.main()

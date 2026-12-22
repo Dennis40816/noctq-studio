@@ -1,0 +1,197 @@
+"""Single source for machine-specific settings.
+
+Code in the repository never names a personal path, port owner or model tag.
+Those values live in noctq.local.json, which git ignores. noctq.example.json
+documents every key. NOCTQ_CONFIG may point at another file, which is how the
+test suite and side-by-side environments avoid touching each other.
+"""
+import copy
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+VERSION = '16.0'
+DEFAULTS = {
+    'environment': 'main',
+    'label': '',
+    'data_dir': '',
+    'board_port': 18189,
+    'comfy_url': 'http://127.0.0.1:18188',
+    'comfy_dir': 'ComfyUI',
+    'comfy_output': '',
+    'comfy_input': '',
+    'comfy_args': [],
+    'python': '',
+    'ollama_url': 'http://127.0.0.1:18190',
+    'ollama_exe': '',
+    'ollama_models': '',
+    'ollama_autostart': True,
+    'vision_model': '',
+    'helper_clip': '',
+    'turbo_lora': '',
+    'models': {
+        'unet': 'NoctQ_V4_int8_convrot.safetensors',
+        'clip': 'qwen3vl_8b_int8_convrot.safetensors',
+        'vae': 'qwen_image_2.1_vae_bf16.safetensors',
+    },
+    'gpu_lease_dir': '~/.noctq/gpu',
+    'gpu_admission_mib': 6000,
+    'keep_warm_seconds': 0,
+    'sandbox': {'enabled': False, 'use_gpu': False, 'blocked_paths': [], 'allowed_files': [], 'extra_ports': []},
+}
+_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,23}\Z')
+_WEIGHT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+ -]{0,159}\.safetensors\Z')
+_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\Z')
+
+
+class ConfigError(ValueError):
+    """The message names the key, so the fix is obvious from a startup log."""
+
+
+def _local_url(key, value):
+    parts = urlsplit(value) if isinstance(value, str) else None
+    try:
+        port = parts.port if parts else None
+    except ValueError:
+        port = None
+    if (not parts or parts.scheme != 'http' or parts.hostname != '127.0.0.1' or not port
+            or parts.path not in ('', '/') or parts.query or parts.fragment or parts.username):
+        raise ConfigError(f'{key} must look like http://127.0.0.1:PORT. Remote hosts are not allowed.')
+    return f'http://127.0.0.1:{port}', port
+
+
+def _integer(key, value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ConfigError(f'{key} must be an integer from {low} to {high}.')
+    return value
+
+
+def _path(value, base):
+    p = Path(os.path.expandvars(value)).expanduser()
+    return (p if p.is_absolute() else base / p).absolute()
+
+
+class Config:
+    def __init__(self, data=None, *, base=ROOT, source=None):
+        merged = copy.deepcopy(DEFAULTS)
+        data = {} if data is None else data
+        if not isinstance(data, dict):
+            raise ConfigError('The settings file must contain one JSON object.')
+        unknown = {k for k in data if not k.startswith('_')} - set(DEFAULTS)
+        if unknown:
+            raise ConfigError('Unknown settings: ' + ', '.join(sorted(unknown)))
+        for key, value in data.items():
+            if key.startswith('_'):
+                continue
+            if isinstance(DEFAULTS[key], dict):
+                if not isinstance(value, dict) or set(value) - set(DEFAULTS[key]):
+                    raise ConfigError(f'{key} has an unknown or invalid entry.')
+                merged[key].update(value)
+            elif type(value) is not type(DEFAULTS[key]):
+                raise ConfigError(f'{key} must be {type(DEFAULTS[key]).__name__}.')
+            else:
+                merged[key] = value
+        self.source = source
+        self.raw = merged
+        if not _NAME.fullmatch(merged['environment']):
+            raise ConfigError('environment must use lowercase letters, digits and hyphens.')
+        self.environment = merged['environment']
+        self.label = merged['label'].strip()[:16]
+        self.build = f'{self.environment}-{VERSION}'
+        # History, reference copies and logs. Defaults to the program folder.
+        self.data_dir = _path(merged['data_dir'], base) if merged['data_dir'] else ROOT
+        self.board_port = _integer('board_port', merged['board_port'], 1024, 65535)
+        self.board_addr = f'127.0.0.1:{self.board_port}'
+        self.comfy_url, self.comfy_port = _local_url('comfy_url', merged['comfy_url'])
+        self.comfy_ws = self.comfy_url.replace('http://', 'ws://', 1)
+        self.ollama_url, self.ollama_port = _local_url('ollama_url', merged['ollama_url'])
+        if len({self.board_port, self.comfy_port, self.ollama_port}) != 3:
+            raise ConfigError('board_port, comfy_url and ollama_url must use three different ports.')
+        self.comfy_dir = _path(merged['comfy_dir'], base)
+        self.comfy_output = _path(merged['comfy_output'], base) if merged['comfy_output'] else self.comfy_dir / 'output'
+        self.comfy_input = _path(merged['comfy_input'], base) if merged['comfy_input'] else self.comfy_dir / 'input'
+        if any(not isinstance(a, str) for a in merged['comfy_args']):
+            raise ConfigError('comfy_args must be a list of strings.')
+        self.comfy_args = list(merged['comfy_args'])
+        self.python = _path(merged['python'], base) if merged['python'] else Path(sys.executable)
+        self.ollama_exe = _path(merged['ollama_exe'], base) if merged['ollama_exe'] else None
+        self.ollama_models = _path(merged['ollama_models'], base) if merged['ollama_models'] else None
+        self.ollama_autostart = merged['ollama_autostart']
+        self.vision_model = merged['vision_model'].strip()
+        if self.vision_model and not _TAG.fullmatch(self.vision_model):
+            raise ConfigError('vision_model must be an Ollama model tag.')
+        for role, name in merged['models'].items():
+            if not isinstance(name, str) or not _WEIGHT.fullmatch(name):
+                raise ConfigError(f'models.{role} must be a .safetensors filename without a folder.')
+        self.helper_clip = merged['helper_clip'].strip()
+        if self.helper_clip and not _WEIGHT.fullmatch(self.helper_clip):
+            raise ConfigError('helper_clip must be a .safetensors filename without a folder.')
+        self.turbo_lora = merged['turbo_lora'].strip()
+        if self.turbo_lora and not _WEIGHT.fullmatch(self.turbo_lora):
+            raise ConfigError('turbo_lora must be a .safetensors filename without a folder.')
+        self.unet, self.clip, self.vae = (merged['models'][r] for r in ('unet', 'clip', 'vae'))
+        self.gpu_lease_dir = _path(merged['gpu_lease_dir'], base)
+        self.gpu_admission_mib = _integer('gpu_admission_mib', merged['gpu_admission_mib'], 0, 200000)
+        self.keep_warm_seconds = _integer('keep_warm_seconds', merged['keep_warm_seconds'], 0, 3600)
+        box = merged['sandbox']
+        if (type(box['enabled']) is not bool or type(box['use_gpu']) is not bool
+                or any(not isinstance(box[k], list) for k in ('blocked_paths', 'allowed_files', 'extra_ports'))
+                or any(not isinstance(v, str) or not v.strip() for v in box['blocked_paths'] + box['allowed_files'])):
+            raise ConfigError('sandbox needs enabled and use_gpu as true/false, and lists for the other keys.')
+        self.sandbox = box['enabled']
+        self.use_gpu = box['use_gpu'] or not self.sandbox
+        # Exact files a sandbox may read below a blocked path, such as shared model weights.
+        self.allowed_files = frozenset(os.path.normcase(str(_path(v, base))) for v in box['allowed_files'])
+        self.blocked_paths = tuple(os.path.normcase(v) for v in box['blocked_paths'])
+        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port}
+                                       | {_integer('sandbox.extra_ports', v, 1024, 65535) for v in box['extra_ports']})
+
+    @property
+    def title(self):
+        return (f'[{self.label}] ' if self.label else '') + 'Noct-Q Studio'
+
+    def public(self):
+        """Only values the local page needs. No paths."""
+        return {'title': self.title, 'label': self.label, 'environment': self.environment, 'build': self.build,
+                'comfy-url': self.comfy_url, 'vision-model': self.vision_model, 'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora,
+                'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
+
+    def launch(self):
+        """Values the PowerShell launchers need, so they never parse the settings twice."""
+        return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
+                'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
+                'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
+                'comfy_args': self.comfy_command(), 'source': str(self.source or '')}
+
+    def comfy_command(self):
+        """--offline removes paid API nodes and stops the ComfyUI page from calling out."""
+        return ['--offline', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', str(self.comfy_port),
+                *self.comfy_args]
+
+
+def settings_path():
+    chosen = os.environ.get('NOCTQ_CONFIG')
+    return Path(chosen).absolute() if chosen else ROOT / 'noctq.local.json'
+
+
+def load(path=None):
+    path = settings_path() if path is None else Path(path)
+    if not path.is_file():
+        if os.environ.get('NOCTQ_CONFIG'):
+            raise ConfigError(f'NOCTQ_CONFIG points at a missing file: {path}')
+        return Config()
+    try:
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (ValueError, OSError) as exc:
+        raise ConfigError(f'Cannot read {path.name}: {exc}') from exc
+    return Config(data, base=path.parent, source=path)
+
+
+CONFIG = load()
+
+if __name__ == '__main__':
+    print(json.dumps(CONFIG.launch(), ensure_ascii=True))
