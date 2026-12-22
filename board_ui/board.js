@@ -2950,10 +2950,10 @@ controls(true);count();poll();
  function card(id,index){
   const j=find(id),card=document.createElement('article');card.className='batch-card';
   const h=document.createElement('h3');h.textContent=mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(index+1);
-  const status=document.createElement('p');status.className='batch-status';status.textContent=caption(j);
+  const status=document.createElement('p');status.className='batch-status';status.textContent=caption(j);status.hidden=available(j);
   const seed=document.createElement('p');seed.className='quiet';const actualSeed=j?.result?.seed??j?.options?.seed;seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'種子尚未回報';
-  const source=document.createElement('p');source.className='quiet';source.textContent=sourceLabel(j);
-  card.append(h,imageFor(j),status,seed,source);if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
+  const words=document.createElement('p');words.className='batch-words';words.hidden=mode==='batch'||!j;if(j){words.textContent=words.title=asked(j)||kindName(j);seed.textContent=kindName(j)+' · '+seed.textContent}
+  card.append(h,imageFor(j),status,words,seed);if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
   const actions=document.createElement('div');actions.className='batch-actions';
   if(available(j)){
    actions.append(button('在畫布查看',()=>showResult(id),'view-'+id));
