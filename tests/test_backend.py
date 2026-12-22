@@ -56,7 +56,7 @@ class FollowedRequests(unittest.TestCase):
         point = {'want': ' 兩隻\n貓 ', 'seen': '一隻貓', 'verdict': 'no'}
         text = lambda *points: '```json\n' + json.dumps({'points': list(points)}, ensure_ascii=False) + '\n```'
         self.assertEqual(followed.parse(text(point, {**point, 'verdict': 'perhaps'})), [{'want': '兩隻 貓', 'seen': '一隻貓', 'verdict': 'no'}])
-        self.assertEqual(len(followed.parse(text(*[point] * 9))), followed.MAX_POINTS)
+        self.assertEqual(len(followed.parse(text(*[point] * (followed.MAX_POINTS + 1)))), followed.MAX_POINTS)
         for bad in ('', 'I cannot help.', text(), text({'want': 'x', 'verdict': 'no'}), text({**point, 'seen': ''}), '{"points": 3}'):
             self.assertIsNone(followed.parse(bad), bad)
         self.assertEqual([followed.level([{'verdict': v} for v in vs]) for vs in (('yes',), ('yes', 'unsure'), ('unsure', 'no'))], ['ok', 'unsure', 'warn'])
