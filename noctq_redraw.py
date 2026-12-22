@@ -1,6 +1,6 @@
 """Draw a picture once more when the check found that it misses something.
 
-The new picture has the same text, one more sentence about the missed points, and a new seed. Measured: a text that the
+The new picture has the same text, more words about the missed points only, and a new seed. Measured: a text that the
 helper writes again loses other things that the first picture had. Both pictures stay in the history.
 """
 import json

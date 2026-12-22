@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageOps, PngImagePl
 port, folder = int(sys.argv[1]), Path(sys.argv[2])
 (folder / 'input').mkdir(parents=True, exist_ok=True)
 (folder / 'output').mkdir(parents=True, exist_ok=True)
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'writer': '', 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'writer': '', 'pointer': '', 'asked': [], 'texts': '{"texts": []}',
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
 counts = {'free': 0, 'prompt': 0}
@@ -122,7 +122,7 @@ async def work():
                 seen = state['seen']
                 if isinstance(seen, list) and system.startswith('You check whether'):
                     seen = seen.pop(0) if len(seen) > 1 else seen[0]
-                usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
                 outputs = {k: {'text': [usual]}
                            for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
             running.pop(pid, None)

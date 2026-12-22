@@ -837,7 +837,7 @@ class Followed(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
-        self.main.control(mode='ok', steps_delay=.01, writer='')
+        self.main.control(mode='ok', steps_delay=.01, writer='', pointer='')
         self.sees(('一隻狐狸', '一隻狐狸', 'yes'))
 
     def sees(self, *points):
@@ -972,6 +972,31 @@ class Followed(unittest.TestCase):
         self.assertEqual(again['options']['sent'], old['prompt'] + '\n畫面中必須清楚看到：風箏。')
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
         self.assertEqual(len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')]), 1, 'nothing is written twice')
+
+    WHERE = '風箏飛在小孩頭頂右上方的空曠天空，約有小孩身體一半大，紅色菱形布面，白線一路連到他手中的線軸。'
+
+    def test_the_second_picture_says_where_the_missed_thing_is(self):
+        self.sees(self.MISSED, self.THERE)
+        self.main.control(pointer=self.WHERE)
+        first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
+        again = self.repeated(first)
+        old = self.main.job(first)
+        self.assertEqual(again['prompt'], old['prompt'], 'the text of the request stays as it was')
+        self.assertEqual(again['options']['sent'], old['prompt'] + self.WHERE + '\n畫面中必須清楚看到：風箏。')
+        asked = [t for t in self.main.control()['asked'] if t.startswith('Missing: ')]
+        self.assertTrue(asked[-1].startswith('Missing: 風箏\nDescription:\n' + old['prompt']), asked[-1])
+
+    def test_a_text_of_the_user_alone_gets_no_words_of_the_helper(self):
+        self.sees(self.MISSED, self.THERE)
+        self.main.control(pointer=self.WHERE)
+        again = self.repeated(self.main.submit(prompt='小孩放風箏', follow='builtin', redraw=True))
+        self.assertEqual(again['options']['sent'], '小孩放風箏\n畫面中必須清楚看到：風箏。')
+
+    def test_letters_that_nobody_asked_for_are_left_out(self):
+        self.sees(self.MISSED, self.THERE)
+        self.main.control(pointer='風箏飛在右上方的空曠天空，紅色菱形布面上寫著「春風」，白線連到小孩手中的線軸。')
+        first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
+        self.assertEqual(self.repeated(first)['options']['sent'], self.main.job(first)['prompt'] + '\n畫面中必須清楚看到：風箏。')
 
     def test_a_change_of_style_is_repeated_with_its_own_description(self):
         self.sees([('整張圖是水墨畫', '一般照片', 'no')], [('整張圖是水墨畫', '水墨畫', 'yes')])

@@ -39,7 +39,7 @@ import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import LENGTHS, Unchanged, expand, instruct, restyle
+from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_helper import BUILT_IN, WRITER, chosen
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
@@ -417,6 +417,17 @@ def write_details(jid, opts, prompt, pictures=()):
     return text
 
 
+def write_missed(opts, text, pictures=()):
+    """The text for one more picture, with where and how the missed things show. Only when the helper wrote for the first one too."""
+    points = opts.get('missed') or []
+    if points and text and opts.get('expanded') and not opts.get('style_only'):
+        try:
+            text = point_out(text, points, opts['seed'], opts.get('helper'), pictures)
+        except Unchanged as exc:  # The sentence at the end still names them.
+            log.info('Nothing was written about the missed points: %s', exc)
+    return redraw.stressed(text, points, bool(pictures))
+
+
 def note_sent(jid, opts, text):
     """Show what the image model really gets. The job's own prompt leaves out the lines that the workbench adds."""
     try:
@@ -452,8 +463,7 @@ async def process(jid, opts, reference, prompt):
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
             write = (lambda text, *a: write_details(jid, opts, text, *a)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
-            points = opts.get('missed') or []
-            rewrite = (lambda text, *a: redraw.stressed(write(text, *a), points, bool(reference))) if points or opts.get('expand') else None
+            rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')))
             elif reference:
