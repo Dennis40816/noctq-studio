@@ -46,7 +46,7 @@ from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, edit, fit, flatten, refine, stored, transparent
+from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
@@ -187,7 +187,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
 
 
 def state(row):
@@ -202,6 +202,9 @@ def state(row):
             r['reference_thumb_url'] = '/api/thumb/' + row['id'] + '?of=reference'
         if r['options'].get('reference2'):
             r['reference2_url'] = '/reference2/' + row['id']
+        shown = [key for key in STYLE_FILES if r['options'].get(key)]
+        if shown:
+            r['style_urls'] = [f'/{key}/' + row['id'] for key in shown]
         output = json.loads(row['result']) if row['result'] else None
         if output:
             path = output_path(row)
@@ -268,8 +271,13 @@ def encode_reference(data, dest):
         raise ValueError('無法讀取參考圖。請用 PNG、JPG 或 WebP。') from None
 
 
+# Pictures that only show how a new picture is drawn. They are no base picture, so no check compares the result with them.
+STYLE_FILES = ('style_ref', 'style_ref2')
+
+
 def reference_names(jid):
-    return {'reference': f'board-{jid}.png', 'reference2': f'board-{jid}-2.png', 'region_mask': f'board-{jid}-mask.png'}
+    return {'reference': f'board-{jid}.png', 'reference2': f'board-{jid}-2.png', 'region_mask': f'board-{jid}-mask.png',
+            'style_ref': f'board-{jid}-s1.png', 'style_ref2': f'board-{jid}-s2.png'}
 
 
 def clone_references(source, target, opts, reference):
@@ -484,6 +492,9 @@ async def process(jid, opts, reference, prompt):
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
                 res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
+            elif opts.get('style_ref'):
+                like = [opts[key] for key in STYLE_FILES if opts.get(key)]
+                res = await asyncio.to_thread(draw_like, like, words, opts['style'], opts['preset'], opts['aspect'], seed, bool(opts.get('turbo')), rewrite, opts.get('staged'))
             else:
                 res = await asyncio.to_thread(run, words, opts['preset'], seed, opts['aspect'], opts.get('negative'), rewrite, opts.get('backdrop'), opts.get('style'), bool(opts.get('turbo')))
         finally:
@@ -1191,12 +1202,13 @@ async def purge(req):
         return error(503, '無法刪除記錄，沒有更動原始圖片。')
 
 
-def reference_file(row, second=False):
+def reference_file(row, second=False, key=None):
     if not row:
         return None
-    name = reference_names(row['id'])['reference2' if second else 'reference']
+    key = key or ('reference2' if second else 'reference')
+    name = reference_names(row['id'])[key]
     try:
-        stored = json.loads(row['options']).get('reference2') if second else row['reference']
+        stored = row['reference'] if key == 'reference' else json.loads(row['options']).get(key)
     except (ValueError, AttributeError):
         return None
     path = INBOX / name
@@ -1209,7 +1221,7 @@ async def show_file(req):
     if req.path.startswith('/image/'):
         path = result_file(row)
     else:
-        path = reference_file(row, req.path.startswith('/reference2/'))
+        path = reference_file(row, key=req.path.split('/')[1])
     if not path:
         raise web.HTTPNotFound()
     if req.path.startswith('/image/') and req.query.get('clean') == '1':
@@ -1448,6 +1460,9 @@ def check_request(b):
     prompt = prompt.strip() if isinstance(prompt, str) else ''
     refining, extend, backdrop = b.get('refine') is True, b.get('extend') or None, b.get('backdrop') or None
     style = styles.checked(b.get('style'))
+    given = b.get('style_pictures')
+    if given is not None and (not isinstance(given, list) or len(given) > len(STYLE_FILES) or not all(isinstance(x, str) for x in given)):
+        raise ValueError('一個畫風最多附兩張參考圖。')
     if extend is not None and extend not in sizes.ASPECTS:
         raise ValueError('不支援的畫面比例。')
     # These work without a word from the user.
@@ -1626,6 +1641,7 @@ async def store_references(b, token, opts, made):
             raise ValueError('原成品找不到，請重新選圖。')
         source = await asyncio.to_thread(path.read_bytes)
     else:
+        await store_style_pictures(b, token, opts, made)
         return None
     second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
     opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
@@ -1657,6 +1673,33 @@ async def store_references(b, token, opts, made):
     return names['reference']
 
 
+async def store_style_pictures(b, token, opts, made):
+    """The pictures that go with a style. Only a new picture with its own background uses them, and the words of the style do the rest."""
+    given = b.get('style_pictures') if opts.get('style') else None
+    if not given:
+        return
+    if opts.get('backdrop'):
+        opts['notes'] = ['透明背景和無縫圖樣只用畫風的文字，沒有附上畫風的參考圖。']
+        return
+    names, seeds = reference_names(token), set()
+    sources = [await decode(text, '畫風的參考圖') for text in given]
+
+    def write():
+        notes = []
+        for key, source in zip(STYLE_FILES, sources):
+            made.append(INBOX / names[key])
+            notes += encode_reference(source, INBOX / names[key])
+            opts[key] = names[key]
+            seeds.update(embedded(source))
+        if (opts.get('negative') or '').strip():
+            notes.append('附上畫風參考圖時，模型不讀排除的內容。')
+        if notes:
+            opts['notes'] = list(dict.fromkeys(notes))
+    await asyncio.to_thread(write)
+    if seeds:
+        opts['base_seeds'] = sorted(seeds)
+
+
 async def add(req):
     global active
     token, made = uuid.uuid4().hex, []
@@ -1671,7 +1714,7 @@ async def add(req):
             bump()
         reference = await store_references(b, token, opts, made)
         separate_seed(opts, fixed)
-        if count > 1 and reference and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
+        if count > 1 and (reference or opts.get('style_ref')) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
             opts['staged'] = token
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
@@ -1754,7 +1797,7 @@ def create_app():
         web.post('/api/describe-original', describe), web.post('/api/describe', describe),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
-        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/image/{id}', show_file),
+        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph)])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)

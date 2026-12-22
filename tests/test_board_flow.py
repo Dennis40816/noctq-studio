@@ -191,9 +191,12 @@ class BoardFlow(unittest.TestCase):
         again = self.main.wait(self.main.submit(prompt='改成冬天', reference_from=first['id'], expand=True))
         self.assertEqual((again['options'].get('write_note'), again['options']['notes']), (None, first['options']['notes']))
 
-    def words_in(self, jid, node):
+    def graph_of(self, jid):
         body = self.main.call('/image/' + jid, raw=True)[1]
-        return json.loads(Image.open(io.BytesIO(body)).info['prompt'])[node]['inputs']['prompt']
+        return json.loads(Image.open(io.BytesIO(body)).info['prompt'])
+
+    def words_in(self, jid, node):
+        return self.graph_of(jid)[node]['inputs']['prompt']
 
     def test_a_style_redraws_a_picture_with_and_without_words(self):
         ink = next(s for s in self.main.call('/api/options')[1]['styles'] if s['id'] == 'ink')
@@ -243,6 +246,45 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(self.words_in(job['id'], '4'), '一隻紅狐狸\n\n整張畫面的畫風：用蠟筆畫，線條粗。')
         alone = self.main.wait(self.main.submit(prompt='', style=style))
         self.assertEqual((alone['prompt'], self.words_in(alone['id'], '4')), ('我的畫風', style['text']))
+
+    def test_a_style_brings_its_pictures_to_a_new_picture(self):
+        style, shown = {'name': '我的畫風', 'text': '用蠟筆畫，線條粗。'}, [png(picture((800, 600))), png(picture((600, 800)))]
+        job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=shown, aspect='3:4', negative='文字'))
+        self.assertEqual((job['status'], job['options']['typed'], job.get('reference_url')), ('done', None, None), job)
+        self.assertEqual(job['result']['size'], [1024, 1344], 'the size of any other new picture')
+        words, graph = self.words_in(job['id'], '5'), self.graph_of(job['id'])
+        self.assertTrue(words.startswith('只把 <image1> 和 <image2> 當成畫風參考'), words)
+        self.assertTrue(words.endswith('用蠟筆畫，線條粗。\n畫面：一隻紅狐狸'), words)
+        self.assertEqual([graph['37']['inputs'][k] for k in ('width', 'height')], [1024, 1344])
+        self.assertEqual([self.main.call(url, raw=True)[0] for url in job['style_urls']], [200, 200])
+        self.assertIn('不讀排除的內容', job['options']['notes'][0])
+        # The same again has copies of its own, and so has every picture of a batch.
+        code, again = self.main.call('/api/again', {'id': job['id']})
+        self.assertEqual(code, 202, again)
+        again = self.main.wait(again['id'])
+        self.assertEqual((again['status'], len(again['style_urls'])), ('done', 2))
+        self.assertNotEqual(again['options']['style_ref'], job['options']['style_ref'])
+        first = self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=shown[:1], count=2)
+        self.main.wait(first)
+        end = time.monotonic() + 25
+        while self.main.call('/api/jobs')[1].get('batch') and time.monotonic() < end:
+            time.sleep(.05)
+        two = self.main.call('/api/jobs')[1]['jobs'][:2]
+        self.assertEqual([(j['status'], len(j['style_urls'])) for j in two], [('done', 1)] * 2)
+        self.assertTrue(self.words_in(first, '5').startswith('只把 <image1> 當成畫風參考'))
+
+    def test_the_writer_and_an_edit_get_only_the_words_of_a_style(self):
+        style, shown = {'name': '我的畫風', 'text': '用蠟筆畫，線條粗。'}, [png(picture())]
+        job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=shown, expand=True))
+        self.assertTrue(job['options']['expanded'], job)
+        self.assertIn('畫面：' + job['prompt'], self.words_in(job['id'], '5'))
+        edit = self.main.wait(self.main.submit(prompt='戴上帽子', upload=png(picture()), style=style, style_pictures=shown))
+        self.assertEqual((edit['status'], edit.get('style_urls')), ('done', None), edit)
+        clear = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=shown, backdrop='none'))
+        self.assertEqual((clear['status'], clear.get('style_urls')), ('done', None), clear)
+        self.assertIn('只用畫風的文字', clear['options']['notes'][0])
+        for wrong in (shown * 3, 'x', [1]):
+            self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'preset': 'draft', 'style': style, 'style_pictures': wrong})[0], 400)
 
     def test_a_style_is_refused_where_it_makes_no_sense(self):
         image, good = png(picture()), {'name': 'a', 'text': 'b'}

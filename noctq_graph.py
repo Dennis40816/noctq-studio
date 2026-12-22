@@ -105,8 +105,8 @@ def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None
     return graph
 
 
-def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False):
-    """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one."""
+def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None):
+    """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one, or the size of canvas."""
     graph = _loaders()
     graph['4'] = node('LoadImage', image=uploads[0])
     if len(uploads) == 2:
@@ -118,7 +118,7 @@ def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shap
             graph[f'{33 + n}'] = node('VAEEncode', pixels=[f'{31 + n}', 0], vae=['3', 0])
             graph[f'{35 + n}'] = node('ReferenceLatent', conditioning=[f'{34 + n}' if n else '5', 0], latent=[f'{33 + n}', 0])
         graph['5'] = _words(prompt, negative, cfg, **{f'images.image_{n}': [f'{30 + n}', 0] for n in range(1, len(loaded) + 1)})
-        graph['37'] = node('EmptyLatentImage', width=encoded[0][0], height=encoded[0][1], batch_size=1)
+        graph['37'] = node('EmptyLatentImage', width=(canvas or encoded[0])[0], height=(canvas or encoded[0])[1], batch_size=1)
         positive = negative = [f'{34 + len(loaded)}', 0]
         latent = ['37', 0]
     else:
@@ -126,7 +126,7 @@ def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shap
                           **{f'images.image_{n}': [picture, 0] for n, picture in enumerate(loaded, 1)})
         positive, negative, latent = ['5', 0], ['5', 1], ['5', 2]
     graph['6'] = _sampler(graph, positive=positive, negative=negative, latent=latent, seed=seed, steps=steps, cfg=cfg,
-                          shaping=shaping, reuse=reuse, references=True, turbo=encoded[0] if turbo else None)
+                          shaping=shaping, reuse=reuse, references=True, turbo=(canvas or encoded[0]) if turbo else None)
     graph['8'] = node('SaveImage', images=_decoded(graph, alpha=alpha), filename_prefix=prefix)
     return graph
 

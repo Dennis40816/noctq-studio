@@ -167,6 +167,7 @@ function timingText(result){
  if(Array.isArray(a)&&Array.isArray(b)&&a.join()!==b.join())notes.push('以 '+a.join(' × ')+' 生成，再調整為 '+b.join(' × '));
  const refs=Array.isArray(result?.reference_sizes)?result.reference_sizes.filter(v=>Array.isArray(v)&&v.length===2):[];
  if(Number.isInteger(result?.encode_side))refs.forEach((v,n)=>notes.push((n?'參考圖 ':'底圖 ')+v.join(' × ')+'，模型以約 '+encodedSize(...v,result.encode_side).join(' × ')+' 讀取'));
+ if(Array.isArray(result?.style_sizes)&&result.style_sizes.length)notes.push('附上 '+result.style_sizes.length+' 張畫風的參考圖');
  if(result?.warm_start===true)notes.push('沿用已載入的模型');
  if(result?.recovered===true)notes.push('工作台重新啟動後接回，沒有耗時記錄');
  if(result?.retried===true)notes.push('ComfyUI 途中當掉，已自動重跑一次');
@@ -278,7 +279,7 @@ function showNotice(text,label='',action=null,failed=false){
  el('notice').hidden=false;
 }
 el('noticeClose').onclick=hideNotice;
-function save(){try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
+function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
 function setSlot(i,f,label,url,keepView=false){
@@ -553,10 +554,52 @@ const styleTemplates=(()=>{
 // END NOCTQ STYLE TEMPLATES
 
 // ---------- art style ----------
+// The pictures that go with a look of one's own: {file,url} each. They are too large for the local storage.
+const lookPictures=(()=>{
+ const kept=new Map(),others='BroadcastChannel' in window?new BroadcastChannel('noctq.looks'):null;
+ let opened=null;
+ const open=()=>opened??=new Promise((ok,bad)=>{
+  const r=indexedDB.open('noctq.looks',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('pictures');r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);
+ }).catch(e=>{opened=null;throw e;});
+ const work=async(mode,job)=>{
+  const t=(await open()).transaction('pictures',mode),requests=job(t.objectStore('pictures'));
+  return new Promise((ok,bad)=>{t.oncomplete=()=>ok(requests.map(r=>r.result));t.onabort=t.onerror=()=>bad(t.error);});
+ };
+ function hold(key,files){
+  for(const x of kept.get(key)??[])URL.revokeObjectURL(x.url);
+  if(files.length)kept.set(key,files.map(file=>({file,url:URL.createObjectURL(file)})));else kept.delete(key);
+ }
+ async function load(){
+  const [keys,all]=await work('readonly',s=>[s.getAllKeys(),s.getAll()]);
+  for(const key of [...kept.keys()])if(!keys.includes(key))hold(key,[]);
+  keys.forEach((key,i)=>hold(key,all[i]));
+ }
+ if(others)others.onmessage=()=>void load().then(renderArt,()=>{});
+ return {of:key=>kept.get(key)??[],load,async put(key,files){
+  await work('readwrite',s=>[files.length?s.put(files,key):s.delete(key)]);
+  hold(key,files);others?.postMessage(key);
+ }};
+})();
+const LOOK_PICTURES=2; // the image model gets them as pic1 and pic2
+let keptOnce;
+// A look for one time lives in the draft. Its pictures wait beside it, so they are still there after a reload.
+function keepOnce(){
+ const now=art.once?.pictures;if(art.once?.waits||now===keptOnce)return;
+ keptOnce=now;lookPictures.put('once',now??[]).catch(()=>{});
+}
+const artPictures=(chosen=art)=>chosen.key==='once'?chosen.once?.pictures??[]:lookPictures.of(chosen.key).map(x=>x.file);
 // One list: the looks that come with the workbench, and the templates that this browser keeps.
 const GAME_LOOK={name:'日系 3D 遊戲動畫',text:"A still frame from a stylized 3D animated game cinematic, clearly a fully modeled and path-traced 3D character, not a drawing. An original character: [角色身分]. Face: Japanese anime proportions built as a smooth 3D model: very large [眼睛顏色] eyes set wide with big irises and bright catchlights, very tiny pointed nose with almost no nostrils, small mouth with barely any lip definition, small pointed chin, youthful soft doll-like face, clean poreless skin, no freckles. Hair: [髮型與髮色], built from large solid tapered clumps like a sculpted game model, matte, very few fine strands. Skin: warm, smooth, subsurface scattering, visible light and shadow modeling. [表情]. [服裝與動作]. Soft overcast daylight, rim light, shallow depth of field, blurred [背景]. 16:9, medium close-up. Japanese game CG style, not Western cartoon style. No ink outlines, no drawn eyeliner strokes, no cel shading, no 2D illustration look, no photorealism, no text, no logos."};
 const artMenu=el('artMenu'),artFields=el('artFields'),NO_ART=Object.freeze({key:'',values:{}});
 let looks=[],ownLooks=[],art=NO_ART;
+const looksReady=lookPictures.load().catch(()=>{}).then(()=>{
+ if(art.once?.waits){
+  const files=lookPictures.of('once').map(x=>x.file);
+  keptOnce=files;art={...art,once:{name:art.once.name,text:art.once.text,pictures:files}};
+ }
+ renderArt();
+});
 function readOwnLooks(){try{ownLooks=styleTemplates.load(localStorage);}catch{ownLooks=[];}}
 readOwnLooks();
 // A selection keeps every other pixel, and a borrowed style is a style already.
@@ -577,15 +620,16 @@ function artNow(){
 const artAlone=()=>!!artNow()?.text&&(!usesText()||!art.key.startsWith('s:'));
 const artLength=()=>artNow()?.text?.length??0;
 function setArt(next){touchComposer();art=next;controls(true);save();}
-function artFrom(style){
+// pictures: what the job sent along with the style, or null when it could not send any.
+function artFrom(style,pictures=null){
  if(!style?.name||!style.text)return NO_ART;
- const known=[...looks.map(x=>['s:'+x.id,x]),...ownLooks.map(x=>['m:'+x.name,x])].find(([,x])=>x.name===style.name&&x.text===style.text);
- return known?{key:known[0],values:{}}:{key:'once',values:{},once:{name:style.name,text:style.text}};
+ const known=[...looks.map(x=>['s:'+x.id,x]),...ownLooks.map(x=>['m:'+x.name,x])].find(([key,x])=>x.name===style.name&&x.text===style.text&&(!pictures||lookPictures.of(key).length===pictures.length));
+ return known?{key:known[0],values:{}}:{key:'once',values:{},once:{name:style.name,text:style.text,...(pictures?.length?{pictures}:{})}};
 }
 function savedArt(v){
  if(!v||typeof v.key!=='string'||!v.key)return NO_ART;
  const values=Object.fromEntries(Object.entries(v.values??{}).filter(x=>typeof x[1]==='string'));
- const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text}:null;
+ const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text,...(v.once.pictures?.length||v.once.waits?{waits:true}:{})}:null;
  return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(once?{once}:{})};
 }
 function lookItem(key,name,picture){
@@ -601,13 +645,13 @@ function lookItem(key,name,picture){
 }
 let artListed='',artShownFields='';
 function renderArt(){
- const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>x.name),art.once?.name]);
+ const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookPictures.of('m:'+x.name)[0]?.url]),art.once?.name]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
  el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name:'整張圖的畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(lookItem('','不指定'),...looks.map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name)]:[]),...own.map(x=>lookItem('m:'+x.name,x.name)));
+  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name)]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookPictures.of('m:'+x.name)[0]?.url)));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?art.key:'');
@@ -617,7 +661,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':usesText()?artAlone()?'可以不寫提示詞。':'':'整張圖會重新畫過，構圖、姿勢和人物不變。可以不寫提示詞。');
+ el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):'整張圖會重新畫過，構圖、姿勢和人物不變。可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':''));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -672,7 +716,7 @@ function asPrevious(j){
  err();count();save();scrollCompose();toast(hadDraft?'成品已設為底圖，已保留目前草稿。':'成品已設為底圖。');
 }
 async function priorFile(url,label,signal){
- if(!/^\/reference2?\/[a-f0-9]{32}$/.test(url))throw Error('找不到原參考圖。');
+ if(!/^\/(reference|style_ref)2?\/[a-f0-9]{32}$/.test(url))throw Error('找不到原參考圖。');
  const res=await fetch(url,{signal});if(!res.ok)throw Error('原參考圖無法讀取。');
  return new File([await res.blob()],label,{type:'image/png'});
 }
@@ -702,7 +746,7 @@ async function restore(j,images=0){
  };
  restoring=true;setButton();err();
  try{
-  const [a,b,m]=await Promise.all([j.reference_url?priorFile(j.reference_url,'原 pic1.png',controller.signal):null,j.reference2_url?priorFile(j.reference2_url,'原 pic2.png',controller.signal):null,j.options?.region_mask?fetch('/api/jobs/'+j.id+'/mask',{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('原遮罩無法讀取。');return new File([await r.blob()],'歷史遮罩.png',{type:'image/png'});}):null]);
+  const [a,b,m,...examples]=await Promise.all([j.reference_url?priorFile(j.reference_url,'原 pic1.png',controller.signal):null,j.reference2_url?priorFile(j.reference2_url,'原 pic2.png',controller.signal):null,j.options?.region_mask?fetch('/api/jobs/'+j.id+'/mask',{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('原遮罩無法讀取。');return new File([await r.blob()],'歷史遮罩.png',{type:'image/png'});}):null,...(j.style_urls??[]).map((url,i)=>priorFile(url,'畫風 '+(i+1)+'.png',controller.signal))]);
   if(ticket!==restoreRequest)return;
   if(changed()){cancelled();return;}
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
@@ -717,7 +761,7 @@ async function restore(j,images=0){
   if(a)reuse={id:j.id,slots:[...slots],region:regionFile};
   if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')?j.options.aspect:'16:9';
   renderChoices();
-  size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style);
+  size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style,a?null:examples);
   allSteps=!j.options?.turbo&&!(!a&&ownNegative());
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
@@ -929,7 +973,7 @@ function fillInfo(j){
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
- for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖']])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);refs.append(x);}
+ for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖'],...(j.style_urls??[]).map(url=>[url,'','畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);refs.append(x);}
  refs.hidden=!refs.children.length;
  const r=j.result,seed=r?.seed??j.options?.seed,facts=[['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫質',presets[j.options?.preset]?.label],['畫風',j.options?.style?.name],['尺寸',r?sizeText(r):''],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})],['排除詞',typeof r?.negative==='string'?r.negative||'不使用':'']];
  el('infoFacts').replaceChildren(...facts.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
@@ -1277,11 +1321,11 @@ function recordVision(seconds){
  if(!visionKind||!Number.isFinite(seconds)||seconds<1||seconds>540)return;
  try{localStorage.setItem(etaKey(visionKind),JSON.stringify([...recentVision(visionKind),Math.round(seconds)].slice(-5)));}catch{}
 }
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',!!j.options?.turbo]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(writesDetails()&&slowHelper())return null;
  const writing=writesDetails()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
- if(usesText()||slots[1])return times[usesText()?'text':'pair'][preset.value]+writing;
+ if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
  return points&&Math.round(measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
@@ -1292,7 +1336,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:writesDetails(),helper:otherHelper()?helper.value:undefined,turbo:turboNow()}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:writesDetails(),helper:otherHelper()?helper.value:undefined,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function typicalSeconds(job){
  const kind=kindOf(job);
@@ -1974,12 +2018,15 @@ function replacePrompt(text,message,mark=written){
  put(text,mark);toast(message,()=>{if(prompt.value===text)put(old,before);else toast('提示詞已再次修改，沒有復原。');});
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
-async function draftBody(text){
- const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook();
+const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
+async function draftBody(text,drawn=true){
+ if(art.once?.waits)await looksReady;
+ const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspect.value,source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit')body.region_mask=await bytes(mask);
  if(look?.text)body.style={name:look.name,text:look.text};
+ if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
  if(seed!=='')body.seed=Number(seed);
  return body;
@@ -1990,7 +2037,7 @@ el('writePreview').onclick=async()=>{
  const source=prompt.value,revision=composerRevision,text=effectiveEdit();
  assisting=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
  try{
-  const more=reviewed(),sent=withLength(withHelper({...await draftBody(text),more}));
+  const more=reviewed(),sent=withLength(withHelper({...await draftBody(text,false),more}));
   const r=await fetch('/api/write-preview',{method:'POST',signal:AbortSignal.timeout(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
   const result=await r.json();if(!r.ok)throw Error(result.error??'補寫沒有完成。');
   if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用補寫。');return;}
@@ -2613,7 +2660,7 @@ controls(true);count();poll();
  const dialog=el('styleDialog'),choice=el('styleChoice'),name=el('recipeName'),source=el('recipeSource');
  const fields=el('recipeFields'),note=el('recipeNote'),apply=el('recipeApply'),mode=el('recipeMode');
  const preview=el('recipePreview'),saveButton=el('recipeSave'),remove=el('recipeDelete');
- let entries=[],selected='preset',before='',storageOK=true,deleteArmed='';
+ let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -2621,6 +2668,32 @@ controls(true);count();poll();
  const values=()=>Object.fromEntries(inputs().map(i=>[i.dataset.key,i.value]));
  const notify=(text,error=false)=>{note.textContent=text;note.className=error?'error':'quiet';};
  const failure=e=>notify(e instanceof DOMException?'瀏覽器儲存空間不足或不可用。':e.message,true);
+ const shotBox=el('recipeShots'),shotAdd=el('shotAdd'),shotFile=el('shotFile');
+ // The dialog has addresses of its own for the pictures, so it can let go of them when it closes.
+ function setShots(files,changed=true){
+  for(const x of shots)URL.revokeObjectURL(x.url);
+  shots=files.map(file=>({file,url:URL.createObjectURL(file)}));shotsChanged=changed;
+  shotBox.replaceChildren(...shots.map((x,i)=>{
+   const item=document.createElement('span'),img=document.createElement('img'),away=document.createElement('button');
+   item.className='shot';img.src=x.url;img.alt='參考圖 '+(i+1);away.type='button';away.className='icon';away.textContent='×';away.title='移除這張參考圖';away.setAttribute('aria-label','移除參考圖 '+(i+1));
+   away.onclick=()=>{setShots(shots.filter(y=>y!==x).map(y=>y.file));refresh();shotAdd.focus();};
+   item.append(img,away);return item;
+  }));
+  shotAdd.hidden=shots.length>=LOOK_PICTURES;
+ }
+ function addShots(files){
+  const good=files.filter(valid);
+  if(good.length<files.length)notify('請選每張 20 MiB 以下的 PNG、JPG 或 WebP。',true);
+  else if(shots.length+good.length>LOOK_PICTURES)notify('一個畫風最多附 '+LOOK_PICTURES+' 張參考圖，多的沒有加入。',true);else notify('');
+  if(!good.length)return;
+  setShots([...shots.map(x=>x.file),...good].slice(0,LOOK_PICTURES));el('recipeEdit').open=true;
+  if(!source.value.trim()){source.value='和參考圖相同的畫法：線條、上色方式、皮膚與材質的光澤、陰影和色調都一致。';source.dispatchEvent(new Event('input',{bubbles:true}));}
+  refresh();
+ }
+ shotAdd.onclick=()=>shotFile.click();
+ shotFile.onchange=()=>{addShots([...shotFile.files]);shotFile.value='';};
+ dialog.addEventListener('paste',e=>{const files=[...e.clipboardData?.files??[]];if(files.length){e.preventDefault();addShots(files);}});
+ dialog.addEventListener('drop',e=>{const files=[...e.dataTransfer?.files??[]];if(files.length){e.preventDefault();addShots(files);}});
  const brief=el('recipeBrief'),fill=el('recipeFill'),feedback=el('recipeFillStatus');
  let pending=null,revision=0;
  const report=text=>{feedback.textContent=text;feedback.hidden=!text};
@@ -2677,6 +2750,7 @@ controls(true);count();poll();
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!storageOK||!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
   const field=mode.value==='field';apply.textContent=field?'用這個畫風':'放進提示詞';
+  el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'畫新圖時會附上，模型照著它的畫法畫。可以貼上或拖進來。改圖只用上面的文字。';
   let result='';
   try{
    if(!source.value.trim())throw Error('請先寫畫風的內容。');
@@ -2714,6 +2788,7 @@ controls(true);count();poll();
   const entry=chosen();
   el('recipeEdit').open=key==='new';
   name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';
+  setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);
   name.placeholder=shipped(key)?'輸入名稱，另存自己的版本':'例如 雨夜街景';
   if(storageOK)notify('');
   rebuild(false);
@@ -2739,28 +2814,32 @@ controls(true);count();poll();
  };
  choice.onchange=()=>choose(choice.value);
  source.oninput=()=>rebuild(true);fields.oninput=name.oninput=mode.onchange=refresh;
- saveButton.onclick=()=>{
-  const item={name:name.value.trim(),text:source.value};
+ saveButton.onclick=async()=>{
+  const item={name:name.value.trim(),text:source.value},files=shots.map(x=>x.file);
   const i=Number(selected),next=entries.slice();
   const update=entries[i]?.name===item.name;
   if(update)next[i]=item;else next.push(item);
   try{
-   persist(next);fillChoices(String(update?i:entries.length-1));refresh();notify('已儲存，在「畫風」選單就能選。');
-  }catch(e){failure(e);}
+   persist(next);fillChoices(String(update?i:entries.length-1));refresh();
+  }catch(e){failure(e);return;}
+  try{
+   if(!update||shotsChanged)await lookPictures.put('m:'+item.name,files);
+   shotsChanged=false;renderArt();if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
+  }catch(e){notify('文字已儲存，參考圖沒有存進瀏覽器：'+(e?.message||'空間不足或不可用')+'。',true);}
  };
  el('recipeClear').onclick=()=>{memory.delete(memoryKey());for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
  remove.onclick=()=>{
   const i=Number(selected);if(!entries[i])return;
   if(deleteArmed!==entries[i].name){deleteArmed=entries[i].name;notify('再按一次就會刪除「'+deleteArmed+'」。',true);return;}
-  try{persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
+  try{void lookPictures.put('m:'+entries[i].name,[]).catch(()=>{});persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
  };
  el('styleClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{memory.set(memoryKey(),values());pending=null;revision++;brief.value='';fields.replaceChildren();source.value=name.value='';preview.textContent='';before='';};
+ dialog.onclose=()=>{memory.set(memoryKey(),values());pending=null;revision++;brief.value='';fields.replaceChildren();setShots([],false);source.value=name.value='';preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
-   const entry=chosen(),same=entry?.text===source.value;
-   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values()}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',text:result}});
+   const entry=chosen(),same=entry?.text===source.value&&!shotsChanged;
+   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values()}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
    dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，尚未送出。');return;
   }
   if(prompt.value!==before){notify('原稿已變更，請關閉後重新預覽。',true);return;}

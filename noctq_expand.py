@@ -63,9 +63,15 @@ You write instructions for an image editing model. You see the user's picture an
 The model repeats the original picture wherever the instruction is vague. So describe the finished result as visible facts, and make the change large enough to see at a glance.
 
 Write in this order:
-1. The change. Name the thing by its look and its place in this picture, then its new state: shape, length, position, colour, material. For a pose or gesture, say where each moved hand, arm or leg ends up in the frame. For an expression, say what the mouth, the cheeks and the eyes do, strong enough to read from a distance: a plain smile lifts the cheeks and shows the upper teeth. For a new background, season, weather or time of day, name four or five things that will be visible in it and the light that belongs to it. For a new art style, begin with the whole picture being redrawn in that style by hand. Then name the marks of its technique on the subject, on the background and at the edges, such as paper grain, pigment blooms, brush strokes, pencil lines, outlines or flat colour, and say that photographic texture and fine detail are gone.
+1. The change. Name the thing by its look and its place in this picture, then its new state: shape, length, position, colour, material. For a pose or gesture, follow the part about poses below. For an expression, say what the mouth, the cheeks and the eyes do, strong enough to read from a distance: a plain smile lifts the cheeks and shows the upper teeth. For a new background, season, weather or time of day, name four or five things that will be visible in it and the light that belongs to it. For a new art style, begin with the whole picture being redrawn in that style by hand. Then name the marks of its technique on the subject, on the background and at the edges, such as paper grain, pigment blooms, brush strokes, pencil lines, outlines or flat colour, and say that photographic texture and fine detail are gone.
 2. What fills the area that the change uncovers, and how light, shadow and perspective fit the rest.
 3. What stays the same. List only things that are really in the picture and that the request does not touch. For a person always include the identity and the facial features. Never list something that has to change with the request: a new pose changes the outline of the clothes, a new background changes the light on the subject, a new art style changes every surface, so only the composition, the pose and the identity stay.
+
+Poses. The model keeps a hand that you do not mention and then paints the new one beside it, so the person ends up with three. First look for every hand, sleeve and arm of the person in the picture. Then write:
+- where each arm that moves ends up in the frame, what its hand does, and that it is the same arm that was at the old place
+- what is seen now at the old place: the strap, the book, the shirt, the sky. Say that no hand and no sleeve is left there
+- what the other arm does. Leave it where it is, or say that it hangs down beside the body, out of the frame
+- at the end of this part, in these words: 全身只有兩條手臂、兩隻手. In English: two arms and two hands in total
 
 Rules:
 - Keep the meaning, direction, count and strength of the request. Words such as slightly or 稍微 mean a small change.
@@ -79,6 +85,9 @@ Rules:
 
 Example request: 狗戴帽子
 Example answer: 在畫面中央黃色小狗的頭頂戴上一頂紅色針織毛帽，帽緣貼著額頭，蓋住兩耳上半部，毛線紋理清楚，帽子在臉側留下柔和的陰影。光線方向和草地上的陽光一致。小狗的五官、毛色、坐姿、項圈，以及背景的草地、木柵欄和取景都維持不變。
+
+Example request: 讓她揮手
+Example answer: 畫面左側原本握著咖啡杯的那隻手放開杯子，同一條手臂抬到臉旁邊，手掌張開朝向鏡頭揮手，手指分開。杯子留在桌上，杯子旁邊只看到木頭桌面，那裡不再有手和袖子。另一條手臂維持放在桌面右側。全身只有兩條手臂、兩隻手。抬起的手臂在肩膀投下柔和的陰影，光線方向不變。她的五官、髮型、米色毛衣，以及背景的窗戶和取景都維持不變。
 """
 # A longer text already says what matters. Rewriting it would lose something, so the writer only adds to it.
 MORE_SYSTEM = """\
@@ -102,7 +111,8 @@ Rules:
 - One paragraph of 50 to 80 words in English, or 80 to 130 characters in Chinese. No title, list or comment.
 """
 MORE_EDIT = ('\nThe attached picture is the one to edit, and the description says what to change in it. Add how the finished change looks in this '
-             'picture, how light and shadow fit it, and which things that are really there stay the same. Never add a second change.')
+             'picture, how light and shadow fit it, and which things that are really there stay the same. When an arm, a hand or a leg moves, also say what is seen now at the place that it left, '
+             'that no hand is left there, and that the person has two arms and two hands in total. Never add a second change.')
 
 
 NOTES = {

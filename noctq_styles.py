@@ -28,6 +28,11 @@ REDRAW = ('把整張畫面用下面的畫風重新畫過。畫風：{}\n主體�
           '主體的身分、姿勢、位置、取景和原本的構圖都維持不變。')
 
 
+# For a new picture that comes with pictures of its style. Without the list of what is new, the pose of the example comes along.
+LIKE = ('只把{0}當成畫風參考，畫一張全新的圖，就像同一位畫師替同一系列畫的另一張圖。畫法要完全一致，特別是皮膚與材質的光澤和陰影。'
+        '人物、髮型、頭飾、衣服、姿勢、手的動作、鏡頭、物品和背景都照下面的畫面重新設計，和{0}不同。\n{1}')
+
+
 def listed():
     """What the page needs for its style field."""
     return [{'id': key, 'name': name, 'text': look} for key, name, look in STYLES]
@@ -43,6 +48,11 @@ def checked(value):
     if not name or not text or len(name) > NAME or len(text) > LOOK:
         raise ValueError('畫風需要名稱與內容。')
     return {'name': name, 'text': text}
+
+
+def compose_like(prompt, style, examples):
+    """The words for a new picture in the manner of one or two pictures, which the model gets as pic1 and pic2."""
+    return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', style['text']) + (f'\n畫面：{prompt}' if prompt else '')
 
 
 def compose(prompt, style, editing, details=''):

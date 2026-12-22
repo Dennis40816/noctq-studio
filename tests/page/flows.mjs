@@ -835,6 +835,58 @@ const flows = {
     await p.until(`${label}==='季節卡片'`, 'the draft keeps the style');
     assert.equal(await p.run(`art.values['畫風']`), '水彩');
   },
+  async looks() {
+    const label = text('#artLabel'), last = 'data.jobs[0]', shots = `document.querySelectorAll('#recipeShots .shot').length`;
+    const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
+    const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
+    const edit = async () => { await open(); await p.click('#styleOpen'); await p.until(`document.querySelector('#styleDialog').open`); };
+    // Two pictures and a name are enough for a look of one's own.
+    await edit();
+    await p.pick('#styleChoice', 'new');
+    await p.file('#shotFile', files);
+    await p.until(`${shots}===2&&!${shown('#shotAdd')}`, 'two pictures, and no room for a third');
+    assert.match(await p.run(`document.querySelector('#recipeSource').value`), /和參考圖相同的畫法/);
+    await p.type('#recipeName', '我的畫風');
+    await tidy('a look with pictures');
+    await p.click('text=另存範本');
+    await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await p.click('text=用這個畫風');
+    assert.equal(await p.run(label), '我的畫風');
+    await open();
+    assert.match(await p.run(text('#artNote')), /附上 2 張參考圖/);
+    await p.until(`document.querySelector('#artOwn .look:has([value="m:我的畫風"]) img')?.naturalWidth>0`, 'the list shows the picture');
+    await tidy('the list with an own picture');
+    await p.key('Escape', 27);
+    await make('a red fox');
+    assert.deepEqual(await p.run(`[${last}.style_urls.length,${last}.reference_url??null,${label}]`), [2, null, '我的畫風']);
+    await p.click('#canvasInfo');
+    assert.equal(await p.run(`document.querySelectorAll('#infoRefs img').length`), 2);
+    await p.key('Escape', 27);
+    // The pictures are still there after a reload, and an edit leaves them out.
+    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`);
+    await p.until(`${label}==='我的畫風'&&artPictures().length===2`, 'the pictures outlive the page');
+    await p.file('#file1', [files[1]]); await p.until(shown('#thumb1'));
+    await open(); assert.match(await p.run(text('#artNote')), /不附參考圖/); await p.key('Escape', 27);
+    await p.click('#rm1');
+    // One picture less, for this time only: the saved look keeps both.
+    await edit();
+    await p.until(`${shots}===2`);
+    await p.run(`document.querySelector('#recipeEdit').open=true`);
+    await p.click('#recipeShots .shot button');
+    await p.click('text=用這個畫風');
+    assert.deepEqual(await p.run(`[art.key,artPictures().length,lookPictures.of('m:我的畫風').length]`), ['once', 1, 2]);
+    await p.run('save()'); await sleep(200); await p.go(`http://127.0.0.1:${board}/`);
+    await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
+    // The settings of the first job bring the saved look back.
+    await p.click('#canvasInfo').catch(() => {});
+    await p.run(`restore(data.jobs.find(j=>j.style_urls?.length===2))`);
+    await p.until(`art.key==='m:我的畫風'`);
+    // Deleting the look deletes its pictures.
+    await edit();
+    await p.run(`document.querySelector('#recipeEdit').open=true`);
+    await p.click('#recipeDelete'); await p.click('#recipeDelete');
+    await p.until(`lookPictures.of('m:我的畫風').length===0&&/已刪除/.test(${text('#recipeNote')})`);
+  },
   async phone() {
     await p.size(390, 844);
     await tidy('phone start');

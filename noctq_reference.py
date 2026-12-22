@@ -17,7 +17,7 @@ from noctq_gpu import image_slot
 from noctq_graph import edit_graph, refine_graph
 from noctq_owned_png import output_uid
 from noctq_quality import load
-from noctq_styles import compose
+from noctq_styles import compose, compose_like
 from noctq_wide import view_url
 
 INBOX = CONFIG.data_dir / 'references'
@@ -155,6 +155,39 @@ def edit(a, rewrite=None, staged=None):
             'image_url': view_url(path.name), 'image_path': str(path), 'size': size, 'render_size': rendered, 'seed': seed,
             'steps': sampling['steps'], 'cfg': sampling['cfg'], **({'turbo': True} if a.get('turbo') else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline), 'warm_start': held.warm, 'retried': retried,
             'source': names[0], 'encode_side': side, 'reference_sizes': [list(p.size) for p in pictures]}
+
+
+def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=None, staged=None):
+    """A new picture in the manner of one or two stored pictures. It gets the size of any other new picture.
+
+    rewrite(prompt) may return a better text, as in noctq_wide.run(). The pictures only say how to draw.
+    """
+    pictures, sampling = [stored(name) for name in names], sizes.edit_sampling(preset, turbo)
+    render, output = sizes.text_size(preset, aspect)
+    side = sizes.EDIT[preset]['pair_side']
+    encoded = [sizes.encoded_size(p.size, side) for p in pictures]
+    uid, needed = output_uid(), False
+    staged = staged or uid
+    try:
+        with image_slot(api) as (held, baseline):
+            uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(pictures, 1)]
+            text = compose_like(rewrite(prompt) if rewrite and prompt.strip() else prompt, style, len(pictures))
+            text = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], text)
+            graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render, **sampling)
+            image, seconds, peak, retried = execute(graph, '8')
+    except noctq_stop.Detached:
+        needed = True  # ComfyUI still works on it.
+        raise
+    finally:
+        if not needed:
+            clear_staged(staged)
+    path = OUT / image['filename']
+    size = load(path).size
+    if size != output:
+        path = fit(path, output)
+    return {'image_url': view_url(path.name), 'image_path': str(path), 'size': list(output), 'render_size': list(size), 'seed': seed,
+            'steps': sampling['steps'], 'cfg': sampling['cfg'], **({'turbo': True} if turbo else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline),
+            'warm_start': held.warm, 'retried': retried, 'style_sizes': [list(p.size) for p in pictures]}
 
 
 def refine(name, prompt, seed, turbo=False, rewrite=None):
