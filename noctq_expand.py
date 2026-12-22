@@ -269,13 +269,13 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False):
 
 
 def _full(text, detail, further):
-    """The model does not write much more when it is only told to. So the longest answer is a usual one and a further round."""
-    if detail != 'rich':
-        return text
-    try:
-        return further(text)
-    except Unchanged:
-        return text
+    """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds."""
+    for _ in range(3 if detail == 'rich' else 0):
+        try:
+            text = further(text)
+        except Unchanged:
+            break
+    return text
 
 
 def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
@@ -284,7 +284,8 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text):
-        return _more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more)
+        return _full(_more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more), detail,
+                     lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True))
     system, reminder = _sized(SYSTEM, detail)
     return _full(_write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6), detail,
                  lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True))
@@ -294,10 +295,11 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
     note = MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text, len(pictures) > 1):
-        return _more(text, note, seed, helper, pictures, detail, again=more)
+        return _full(_more(text, note, seed, helper, pictures, detail, again=more), detail,
+                     lambda done: _more(done, note, seed, helper, pictures, again=True))
     system, reminder = _sized(EDIT_SYSTEM, detail)
     return _full(_write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
-                 lambda done: _more(done, note, seed, helper, pictures))
+                 lambda done: _more(done, note, seed, helper, pictures, again=True))
 
 
 def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
