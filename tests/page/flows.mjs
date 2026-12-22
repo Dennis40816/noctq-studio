@@ -104,6 +104,76 @@ const flows = {
     await p.click('#home');
     await p.until(`document.querySelector('#desktop').dataset.view==='home'`);
   },
+  async line() {
+    const line = `JSON.stringify((data.line??[]).map(x=>x.text))`, box = `document.querySelector('#prompt').value`;
+    assert.match(await p.run(`document.querySelector('#prompt').placeholder`), /描述/);
+    await control({steps_delay: .5});
+    await send('first harbour');
+    await p.until(shown('#canvasWaiting'), 'the first one is drawn');
+    for (const words of ['second harbour', 'third harbour', 'fourth harbour']) {
+      await p.type('#prompt', words);
+      await p.until(`${text('#submit')}==='加入排隊'&&!document.querySelector('#submit').disabled`, 'the button says that it waits');
+      await p.click('#submit');
+      await p.until(`${line}.includes('${words}')`, words + ' waits');
+    }
+    assert.equal(await p.run(box), '', 'the box is free for the next idea');
+    assert.match(await p.run(text('#lineState')), /排隊 3 件。下一件：second harbour/);
+    assert.equal(await p.run(`document.querySelector('#canvasWaiting').checkVisibility()&&${text('#canvasAsked')}`), 'first harbour', 'the canvas stays with the running job');
+    await tidy('three wait');
+    await p.click('#lineLast');
+    await p.until(`${line}===JSON.stringify(['second harbour','third harbour'])`, 'the last one leaves');
+    assert.equal(await p.run(box), 'fourth harbour', 'its words are back');
+    await p.type('#prompt', '');
+    // A stop ends one job. The next one starts and takes the canvas.
+    await p.click('#emergencyStop');
+    await p.until(`${text('#canvasAsked')}==='second harbour'`, 'the next one is on the canvas');
+    assert.equal(await p.run(box), 'first harbour', 'the stopped words are back');
+    await p.type('#prompt', '');
+    await p.click('#historyToggle');
+    await p.until(`[...document.querySelectorAll('#jobs .actions button')].some(b=>b.textContent==='取消排隊')`, 'a waiting job is in the library');
+    await tidy('library with a waiting job');
+    await p.click('#historyClose');
+    await control({steps_delay: .01});
+    await p.until(finished(2), 'the rest is drawn');
+    assert.equal(await p.run(shown('#lineNote')), false);
+    // The later picture is not on the canvas. The page offers it.
+    await p.until(`${shown('#noticeAction')}&&/third harbour/.test(${text('#noticeText')})`, 'the page says that it is done');
+    await p.click('#noticeAction');
+    await p.until(`${text('#saidWords')}==='third harbour'`, 'the later picture is on the canvas');
+    // The same settings again, as often as wanted.
+    await control({steps_delay: .2});
+    await p.click('#canvasAgain');
+    await p.until(`!!data.active`, 'one more');
+    await p.run(`studio.show(data.jobs.find(j=>j.result))`);
+    await p.click('#canvasAgain');
+    await p.until(`data.line?.length===1`, 'and another one waits');
+    await control({steps_delay: .01});
+    await p.until(finished(4), 'both are drawn');
+    assert.equal(await p.run(`new Set(data.jobs.filter(j=>j.result).slice(0,3).map(j=>j.result.seed)).size`), 3, 'each has its own seed');
+    // Words come back by key and by a click.
+    await p.run(`document.querySelector('#prompt').focus()`);
+    await p.key('ArrowUp', 38);
+    assert.equal(await p.run(box), 'third harbour', 'arrow up brings the last words back');
+    await p.type('#prompt', 'something else');
+    await p.key('ArrowUp', 38);
+    assert.equal(await p.run(box), 'something else', 'words in the box stay');
+    await p.click('#saidWords');
+    assert.equal(await p.run(box), await p.run(text('#saidWords')), 'a click on the words does the same');
+    // From picture to picture without a look for the button.
+    await p.click('#canvasEdit');
+    await p.until(shown('#thumb1'), 'the picture is the base');
+    assert.equal(await p.run(shown('#canvasEdit')), false);
+    await make('make it blue');
+    assert.equal(await p.run(`previous.id!==data.jobs[0].id&&${shown('#canvasEdit')}`), true, 'the result offers the way on');
+    await tidy('go on');
+    await p.click('#canvasEdit');
+    assert.equal(await p.run(`previous.id===data.jobs[0].id`), true, 'the box changes the newest picture now');
+    await make('make it green');
+    await p.click('#newPicture');
+    assert.equal(await p.run(shown('#thumb1')), false, 'the next words draw a new picture');
+    assert.equal(await p.run(shown('#canvasPhoto')), true, 'the picture stays in view');
+    await tidy('new picture');
+  },
   async stop() {
     await control({steps_delay: .8});
     await send('a quiet harbour at dawn');

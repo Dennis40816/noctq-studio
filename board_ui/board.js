@@ -340,7 +340,7 @@ function setButton(){
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
  submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!look?'開始延伸':look&&!said?'開始改畫風':'開始改圖'):'開始生圖';
  if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
- for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':'';}
+ for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫':'';}
  writeLength.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(isBusy()||sending||restoring);
 }
@@ -2329,7 +2329,7 @@ function createStudio(){
  function renderNext(){
   const on=resultView&&!job.archived_at;
   el('canvasEdit').hidden=!on||previous?.id===job.id&&!!slots[0];el('newPicture').hidden=!on||!slots[0]&&intent!=='style';
-  el('canvasAgain').hidden=!on;el('nextRow').hidden=el('canvasEdit').hidden&&el('newPicture').hidden;
+  el('nextRow').hidden=!on;
  }
  el('newPicture').onclick=()=>{clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus();toast('已移除底圖，下一句會畫新圖。');};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
