@@ -7,7 +7,8 @@ const [flow, board, comfy, folder] = process.argv.slice(2);
 const control = values => fetch(`http://127.0.0.1:${comfy}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
 const text = id => `document.querySelector('${id}').textContent`;
-const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${count}&&!data.active`;
+// The page takes no new work for a moment after it sent some, also when that was done at once.
+const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${count}&&!data.active&&!isBusy()`;
 let p;
 
 // Every control that is on screen can be reached, and nothing makes the page scroll sideways.
