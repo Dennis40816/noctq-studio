@@ -167,6 +167,12 @@ class BoardFlow(unittest.TestCase):
         self.assertNotIn('sent', first['options'])  # nothing was added, so there is nothing more to show
         self.assertIn('置於畫面中央', json.loads(Image.open(io.BytesIO(body)).info['prompt'])['4']['inputs']['prompt'])
 
+    def test_the_own_sentence_stays_in_front_of_what_the_helper_wrote(self):
+        wrote = '雜技演員站在空曠的練習場中央，頭上頂著一疊書，手裡拿著綠色氣球，柔和的日光從左側照來，背景是黃色的木欄杆。'
+        self.main.control(writer=wrote)
+        job = self.main.wait(self.main.submit(prompt='雜技演員騎獨輪車', expand=True))
+        self.assertEqual((job['prompt'], job['options']['typed']), ('雜技演員騎獨輪車\n' + wrote, '雜技演員騎獨輪車'))
+
     def test_the_original_sentence_is_used_when_no_details_come(self):
         for answer in ('broken', 'too short'):
             self.main.control(writer=answer)
@@ -777,9 +783,9 @@ class Helpers(unittest.TestCase):
     def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
         long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
         self.answers(long)
-        for body in ({'prompt': '一碗拉麵'}, {'prompt': '中間換成紅色方塊', 'upload': png(picture())}):
+        for body, sent in (({'prompt': '一碗拉麵'}, '一碗拉麵\n' + long), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, long)):
             job = self.main.wait(self.main.submit(expand=True, helper='ollama', **body))
-            self.assertEqual((job['status'], job['prompt'], job['options']['helper']), ('done', long, 'ollama'), job)
+            self.assertEqual((job['status'], job['prompt'], job['options']['helper']), ('done', sent, 'ollama'), job)
         seen = self.main.control('ollama_url')
         self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
         self.assertGreaterEqual(seen['unloads'], 2)
@@ -1019,8 +1025,8 @@ class Followed(unittest.TestCase):
         old = self.main.job(first)
         self.assertEqual(again['prompt'], old['prompt'], 'the text of the request stays as it was')
         self.assertEqual(again['options']['sent'], old['prompt'] + self.WHERE + '\n畫面中必須清楚看到：風箏。')
-        asked = [t for t in self.main.control()['asked'] if t.startswith('Missing: ')]
-        self.assertTrue(asked[-1].startswith('Missing: 風箏\nDescription:\n' + old['prompt']), asked[-1])
+        asked = [t for t in self.main.control()['asked'] if 'Missing: ' in t]
+        self.assertTrue(asked[-1].startswith('Request: 小孩放風箏\nMissing: 風箏\nDescription:\n' + old['prompt']), asked[-1])
 
     def test_a_text_of_the_user_alone_gets_no_words_of_the_helper(self):
         self.sees(self.MISSED, self.THERE)

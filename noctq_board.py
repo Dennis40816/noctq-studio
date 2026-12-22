@@ -422,7 +422,7 @@ def write_missed(opts, text, pictures=()):
     points = opts.get('missed') or []
     if points and text and opts.get('expanded') and not opts.get('style_only'):
         try:
-            text = point_out(text, points, opts['seed'], opts.get('helper'), pictures)
+            text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
     return redraw.stressed(text, points, bool(pictures))
