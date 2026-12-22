@@ -7,7 +7,7 @@ All: 20 APG and 21 FreSca when guidance shaping is on, 22 EasyCache when steps m
 23 and 24 wrap the edges of a tile, 25 drops the alpha channel of a solid picture,
 28 says where the worked-out references are kept, 29 and 30 are the few-step LoRA and its noise schedule.
 An edit at cfg 1 encodes its words once: 31/32 the references at the size of the edit, 33/34 their latents,
-35/36 hand those to the model, 37 is the canvas.
+35/36 hand those to the model, 37 is the canvas. 38 has the words without the references and 39 draws the first steps from them.
 """
 from noctq_config import CONFIG
 
@@ -105,8 +105,26 @@ def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None
     return graph
 
 
-def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None):
-    """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one, or the size of canvas."""
+def _led(graph, words, steps):
+    """The composition forms in the first steps. While the references take no part in them, they say how to draw and not what.
+
+    Two samplers, because the cache of the references cannot change its words halfway. Together they run the same steps as one.
+    """
+    last = graph['6']['inputs']
+    ways = {k: last[k] for k in ('steps', 'cfg', 'sampler_name', 'scheduler')}
+    graph['38'] = _words(words, '', 1)
+    graph['39'] = node('KSamplerAdvanced', model=['30' if '30' in graph else '1', 0], positive=['38', 0], negative=['38', 0], latent_image=last['latent_image'],
+                       add_noise='enable', noise_seed=last['seed'], start_at_step=0, end_at_step=steps, return_with_leftover_noise='enable', **ways)
+    graph['6'] = node('KSamplerAdvanced', model=last['model'], positive=last['positive'], negative=last['negative'], latent_image=['39', 0],
+                      add_noise='disable', noise_seed=last['seed'], start_at_step=steps, end_at_step=last['steps'], return_with_leftover_noise='disable', **ways)
+
+
+def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None,
+               lead=None):
+    """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one, or the size of canvas.
+
+    lead: (words, steps). These words draw the first steps alone, and the references join in for the rest. Only at cfg 1.
+    """
     graph = _loaders()
     graph['4'] = node('LoadImage', image=uploads[0])
     if len(uploads) == 2:
@@ -127,6 +145,8 @@ def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shap
         positive, negative, latent = ['5', 0], ['5', 1], ['5', 2]
     graph['6'] = _sampler(graph, positive=positive, negative=negative, latent=latent, seed=seed, steps=steps, cfg=cfg,
                           shaping=shaping, reuse=reuse, references=True, turbo=(canvas or encoded[0]) if turbo else None)
+    if lead:
+        _led(graph, *lead)
     graph['8'] = node('SaveImage', images=_decoded(graph, alpha=alpha), filename_prefix=prefix)
     return graph
 

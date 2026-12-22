@@ -142,7 +142,11 @@ async def work():
                 'exception_message': 'CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0'}]]}
         else:
             steps = graph['6']['inputs']['steps']
+            led = graph['39']['inputs']['end_at_step'] if '39' in graph else 0
             for step in range(1, steps + 1):
+                sampler, done, share = ('39', step, led) if step <= led else ('6', step - led, steps - led)
+                if led and done == 1:
+                    await tell(client, 'executing', {'node': sampler, 'prompt_id': pid})
                 await asyncio.sleep(state['steps_delay'])
                 if pid in cancelled:
                     status = {'status_str': 'error', 'completed': False,
@@ -150,7 +154,7 @@ async def work():
                     break
                 if extra.get('preview_method'):
                     await show(client, step)
-                await tell(client, 'progress', {'node': '6', 'value': step, 'max': steps, 'prompt_id': pid})
+                await tell(client, 'progress', {'node': sampler, 'value': done, 'max': share, 'prompt_id': pid})
             else:
                 await tell(client, 'executing', {'node': '7', 'prompt_id': pid})
                 save = next(k for k, n in graph.items() if n['class_type'] == 'SaveImage')

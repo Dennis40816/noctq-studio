@@ -123,8 +123,11 @@ NOTES = {
             'no horizon, no camera height, no frame.',
 }
 # The look itself is added to the answer afterwards, so the writer only has to stay out of its way.
-STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer, so do not describe the technique. Choose the framing, the light and the '
-          'colours that suit it. Do not call the picture a photograph and do not name a camera or a lens, unless the style is a photograph.')
+STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word. Never repeat or reword any part of it: write nothing about the '
+          'technique, the brush, or how a face, hair, skin or cloth is drawn in this style. Spend every sentence on what the style does not know: who is '
+          'there, with visible signs of the age that the text says, such as white hair and wrinkles for an old person; the hair colour and the haircut; the '
+          'clothes with their colours; what each hand does; the place with its things; the weather; where the light comes from. Choose the framing, the '
+          'light and the colours that suit the style. Do not call the picture a photograph and do not name a camera or a lens, unless the style is a photograph.')
 RESTYLED = ('\nThe whole picture is also redrawn in another art style. That is added to your answer, so do not mention it. Write only the requested '
             'change and its place. Never say that light, texture, material, colours or the look of anything stays the same.')
 

@@ -73,7 +73,8 @@ class Canvas(unittest.TestCase):
         return {n['id']: n for n in canvas(graph, self.ABOUT, self.IDENT)['nodes']}
 
     def test_every_node_and_link_of_the_graph_is_on_the_canvas(self):
-        for name, graph in {'text': self.text(shaping=SHAPING, reuse=.1), 'edit': self.edit(1, steps=25, cfg=3.0), 'pair': self.edit(2, steps=25, cfg=1.0)}.items():
+        for name, graph in {'text': self.text(shaping=SHAPING, reuse=.1), 'edit': self.edit(1, steps=25, cfg=3.0), 'pair': self.edit(2, steps=25, cfg=1.0),
+                            'like': self.edit(2, steps=25, cfg=1.0, canvas=(1920, 1088), lead=('a fox', 3))}.items():
             with self.subTest(name):
                 made = canvas(graph, self.ABOUT, self.IDENT)
                 nodes = {n['id']: n for n in made['nodes']}
@@ -195,6 +196,26 @@ class OneEncoder(WithTurbo):
                 self.assertEqual(graph['37']['inputs'], {'width': 1376, 'height': 768, 'batch_size': 1}, 'the new picture has the size of the first one')
                 mode, _, assets, _, latent, side = validate_graph(graph, (1376, 768))
                 self.assertEqual((mode, len(assets), latent, side), ('reference', pictures, [1376, 768], None))
+
+    def test_words_alone_draw_the_first_steps_of_a_picture_in_a_style_of_pictures(self):
+        for turbo, steps, turn in ((False, 25, 3), (True, 8, 1)):
+            with self.subTest(turbo=turbo):
+                self.assertEqual(sizes.lead_steps(steps), turn)
+                made = lambda: self.edit(2, turbo, canvas=(1920, 1088), lead=('a fox', turn), **({} if turbo else {'steps': steps}))
+                graph = made()
+                first, rest = graph['39']['inputs'], graph['6']['inputs']
+                self.assertEqual((graph['38']['inputs'], first['positive']), ({'clip': ['2', 0], 'prompt': 'a fox'}, ['38', 0]), 'no picture reaches these words')
+                self.assertEqual((first['start_at_step'], first['end_at_step'], rest['start_at_step'], rest['end_at_step']), (0, turn, turn, steps))
+                self.assertEqual((first['latent_image'], rest['latent_image'], rest['positive']), (['37', 0], ['39', 0], ['36', 0]))
+                self.assertNotEqual(first['model'], rest['model'], 'the cache of the references cannot serve other words')
+                mode, settings, assets, _, latent, _ = validate_graph(graph, (1920, 1080))
+                self.assertEqual((mode, settings['steps'], settings['seed'], len(assets), latent), ('reference', steps, 1, 2, [1920, 1088]))
+                for ident, field, value in (('39', 'end_at_step', turn + 1), ('39', 'model', rest['model']), ('6', 'latent_image', ['37', 0]), ('6', 'add_noise', 'enable'),
+                                            ('38', 'prompt', ''), ('37', 'width', 1888)):
+                    bad = made()
+                    bad[ident]['inputs'][field] = value
+                    with self.subTest(ident=ident, field=field), self.assertRaises(ValueError):
+                        validate_graph(bad, (1920, 1080))
 
     def test_a_changed_link_is_refused(self):
         for ident, field, value in (('33', 'pixels', ['4', 0]), ('32', 'upscale_method', 'nearest-exact'), ('34', 'vae', ['1', 0]), ('36', 'conditioning', ['5', 0]),

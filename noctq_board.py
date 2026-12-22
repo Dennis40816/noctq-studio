@@ -325,12 +325,15 @@ class StageClock:
 
 
 PREVIEW = struct.pack('>II', 1, 1)  # ComfyUI's header for a preview picture in JPEG format
+LEADER = '39'  # It draws the first steps of a picture with a style of pictures.
+SAMPLERS = (LEADER, '6')
 
 
-async def run_events(jid, ws, clock):
-    node, seen = None, 0
+async def run_events(jid, ws, clock, steps=0):
+    """steps: all steps of a picture whose first ones run in a node of their own, which counts only its share."""
+    node, seen, led = None, 0, 0
     async for packet in ws:
-        if packet.type == WSMsgType.BINARY and node == '6' and packet.data[:8] == PREVIEW and len(packet.data) < 1024**2:
+        if packet.type == WSMsgType.BINARY and node in SAMPLERS and packet.data[:8] == PREVIEW and len(packet.data) < 1024**2:
             seen += 1
             previews[jid] = packet.data[8:]
             progress(jid, preview=seen)
@@ -349,30 +352,35 @@ async def run_events(jid, ws, clock):
                 if node == WRITER:
                     clock.enter('write')
                     progress(jid, stage='補寫畫面細節', step=0, total=0)
-                elif node == '6':
+                elif node in SAMPLERS:
                     clock.enter('sample')
-                    progress(jid, stage='載入生圖模型')
+                    if not led:
+                        progress(jid, stage='載入生圖模型')
                 elif node == '7':
                     clock.enter('decode')
                     progress(jid, stage='解碼中', step=0, total=0)
                 elif node in ('8', '9'):
                     clock.enter('save')
                     progress(jid, stage='處理與儲存', step=0, total=0)
-            elif (kind == 'progress' and node == '6' and data.get('node') == '6' and type(data.get('value')) is int
+            elif (kind == 'progress' and node in SAMPLERS and data.get('node') == node and type(data.get('value')) is int
                   and type(data.get('max')) is int and 0 < data['value'] <= data['max'] <= 100):
-                progress(jid, step=data['value'], total=data['max'], stage='取樣中')
+                if node == LEADER:
+                    led = data['max']
+                    progress(jid, step=data['value'], total=max(steps, led), stage='取樣中')
+                else:
+                    progress(jid, step=led + data['value'], total=led + data['max'], stage='取樣中')
         except (ValueError, AttributeError, TypeError):
             pass
 
 
-async def watch_events(jid, clock):
+async def watch_events(jid, clock, steps=0):
     """Progress display only. The job itself never depends on this connection."""
     warned = False
     async with ClientSession() as session:
         while True:
             try:
                 async with session.ws_connect(CONFIG.comfy_ws + '/ws?clientId=' + jid, timeout=ClientWSTimeout(ws_close=2)) as ws:
-                    await run_events(jid, ws, clock)
+                    await run_events(jid, ws, clock, steps)
             except (ClientError, OSError, asyncio.TimeoutError) as exc:
                 if not warned:
                     warned = True
@@ -471,7 +479,8 @@ async def process(jid, opts, reference, prompt):
     clock, res, reason = StageClock(), None, None
     try:
         await settle(jid, status='running', stage='檢查顯卡與工作佇列')
-        monitor = asyncio.create_task(watch_events(jid, clock))
+        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
+        monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.

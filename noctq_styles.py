@@ -50,9 +50,14 @@ def checked(value):
     return {'name': name, 'text': text}
 
 
+def scene(prompt, style):
+    """The style and the content of a new picture, without a word about its style pictures."""
+    return style['text'] + (f'\n畫面：{prompt}' if prompt else '')
+
+
 def compose_like(prompt, style, examples):
     """The words for a new picture in the manner of one or two pictures, which the model gets as pic1 and pic2."""
-    return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', style['text']) + (f'\n畫面：{prompt}' if prompt else '')
+    return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', scene(prompt, style))
 
 
 def compose(prompt, style, editing, details=''):

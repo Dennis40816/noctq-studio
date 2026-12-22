@@ -92,6 +92,24 @@ def _tiled_decode(graph, latent_size):
            tile_size=512, overlap=overlap, temporal_size=64, temporal_overlap=8))
 
 
+def _led(graph, fixed, model):
+    """The first steps come from the words alone, and the references join in for the rest. Returns what one sampler for all steps would have."""
+    words = _node(graph, "38", "TextEncodeMingImageEdit", ("clip","prompt"))
+    if words["clip"] != ["2",0] or not isinstance(words["prompt"], str) or not 0 < len(words["prompt"]) <= 8192:
+        raise ValueError("Invalid prompt text.")
+    shared = dict(sampler_name=fixed["sampler_name"], scheduler=fixed["scheduler"])
+    names = ("model","positive","negative","latent_image","add_noise","noise_seed","steps","cfg","start_at_step","end_at_step","return_with_leftover_noise",*shared)
+    first, rest = (_node(graph, i, "KSamplerAdvanced", names) for i in ("39","6"))
+    turn = _int(first["end_at_step"], 1, 99, "steps")
+    same = {n: rest[n] for n in ("noise_seed","steps","cfg")}
+    if (any(first[k] != v for k,v in dict(shared, **same, model=model, positive=["38",0], negative=["38",0], latent_image=fixed["latent_image"],
+                                          add_noise="enable", start_at_step=0, return_with_leftover_noise="enable").items())
+            or any(rest[k] != v for k,v in dict(shared, latent_image=["39",0], add_noise="disable", start_at_step=turn, end_at_step=rest["steps"],
+                                                return_with_leftover_noise="disable").items())):
+        raise ValueError("Unexpected sampler settings or links.")
+    return {**{k: rest[k] for k in ("model","positive","negative",*shared,"steps","cfg")}, "latent_image": first["latent_image"], "denoise": 1.0, "seed": rest["noise_seed"]}
+
+
 def validate_graph(graph, size, *, allow_region_4k=False):
     """Allow exactly the verified reference, wide and native Noct-Q templates."""
     if not isinstance(graph, dict) or not all(isinstance(n, dict) for n in graph.values()):
@@ -142,7 +160,12 @@ def validate_graph(graph, size, *, allow_region_4k=False):
                 encoder[f"images.image_{n+1}"], last = [scaled,0], [joined,0]
                 latent_size = latent_size or area
                 expected |= {scaled, coded, joined}
-            _fixed(graph, "37", "EmptyLatentImage", dict(width=latent_size[0], height=latent_size[1], batch_size=1))
+            sheet = _node(graph, "37", "EmptyLatentImage", ("width","height","batch_size"))
+            area = [sheet["width"], sheet["height"]]
+            # A new picture in the manner of its references has the size of any other new picture.
+            if sheet["batch_size"] != 1 or area != latent_size and tuple(area) not in {tuple(r) for row in TEXT.values() for r in row.values()}:
+                raise ValueError("Unsupported inputs for EmptyLatentImage")
+            latent_size = area
             expected.add("37")
     elif kind in encoders and graph.get("5", {}).get("class_type") == "LoadImage":
         mode = "refine"
@@ -191,6 +214,7 @@ def validate_graph(graph, size, *, allow_region_4k=False):
     else:
         raise ValueError("Not a supported Noct-Q template.")
     model, sampler = ["1",0], "euler"
+    bare = model
     if "29" in graph or "30" in graph:
         lora = _node(graph, "29", "LoraLoaderModelOnly", ("model","lora_name","strength_model"))
         if lora["model"] != model or lora["lora_name"] not in _TURBO_MODELS or lora["strength_model"] != 1.0:
@@ -203,6 +227,7 @@ def validate_graph(graph, size, *, allow_region_4k=False):
             raise ValueError("The noise schedule belongs to another size.")
         expected |= {"29","30"}
         model, sampler = ["30",0], TURBO_SAMPLER
+        bare = model
     if tile:
         _fixed(graph, "23", "SeamlessTiling", dict(model=model, tile_x=True, tile_y=True))
         expected.add("23")
@@ -225,6 +250,9 @@ def validate_graph(graph, size, *, allow_region_4k=False):
         _fixed(graph, "21", "FreSca", dict(model=["20",0], **{k: SHAPING[k] for k in ("scale_low","scale_high","freq_cutoff")}))
         expected |= {"20","21"}
         model = ["21",0]
+    led = once and mode == "reference" and "39" in graph
+    if led:
+        expected |= {"38","39"}
     if set(graph) != expected:
         raise ValueError("Unexpected nodes in Noct-Q graph")
 
@@ -240,7 +268,10 @@ def validate_graph(graph, size, *, allow_region_4k=False):
         raise ValueError("Prompt is empty.")
     fixed = dict(model=model, positive=last or [enc_id,0], negative=last or [enc_id,0 if once else 1],
                  latent_image=latent, sampler_name=sampler, scheduler="simple", denoise=denoise)
-    k = _node(graph, "6", "KSampler", (*fixed, "seed", "steps", "cfg"))
+    if led:
+        k = _led(graph, fixed, bare)
+    else:
+        k = _node(graph, "6", "KSampler", (*fixed, "seed", "steps", "cfg"))
     if any(k[i] != v for i,v in fixed.items()) or once and k["cfg"] != 1:
         raise ValueError("Unexpected sampler settings or links.")
     settings = validate_settings(seed=k["seed"], steps=k["steps"], cfg=k["cfg"],

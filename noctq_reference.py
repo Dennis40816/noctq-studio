@@ -17,7 +17,7 @@ from noctq_gpu import image_slot
 from noctq_graph import edit_graph, refine_graph
 from noctq_owned_png import output_uid
 from noctq_quality import load
-from noctq_styles import compose, compose_like
+from noctq_styles import compose, compose_like, scene
 from noctq_wide import view_url
 
 INBOX = CONFIG.data_dir / 'references'
@@ -171,9 +171,11 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
     try:
         with image_slot(api) as (held, baseline):
             uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(pictures, 1)]
-            text = compose_like(rewrite(prompt) if rewrite and prompt.strip() else prompt, style, len(pictures))
+            prompt = rewrite(prompt) if rewrite and prompt.strip() else prompt
+            text = compose_like(prompt, style, len(pictures))
             text = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], text)
-            graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render, **sampling)
+            graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render,
+                               lead=(scene(prompt, style), sizes.lead_steps(sampling['steps'])), **sampling)
             image, seconds, peak, retried = execute(graph, '8')
     except noctq_stop.Detached:
         needed = True  # ComfyUI still works on it.

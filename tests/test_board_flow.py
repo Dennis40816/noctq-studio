@@ -247,6 +247,21 @@ class BoardFlow(unittest.TestCase):
         alone = self.main.wait(self.main.submit(prompt='', style=style))
         self.assertEqual((alone['prompt'], self.words_in(alone['id'], '4')), ('我的畫風', style['text']))
 
+    def test_the_steps_of_both_samplers_count_as_one_row(self):
+        style, seen = {'name': '我的畫風', 'text': '用蠟筆畫，線條粗。'}, []
+        self.main.control(steps_delay=.03)
+        jid = self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=[png(picture((800, 600)))])
+        end = time.monotonic() + 25
+        while time.monotonic() < end:
+            job = next(j for j in self.main.call('/api/jobs')[1]['jobs'] if j['id'] == jid)
+            if job['status'] not in ('queued', 'running'):
+                break
+            if job.get('step'):
+                seen.append((job['step'], job['total']))
+        self.assertEqual(job['status'], 'done', job)
+        self.assertEqual({total for _, total in seen}, {16}, seen)
+        self.assertEqual([step for step, _ in seen], sorted(step for step, _ in seen), 'the bar never goes back')
+
     def test_a_style_brings_its_pictures_to_a_new_picture(self):
         style, shown = {'name': '我的畫風', 'text': '用蠟筆畫，線條粗。'}, [png(picture((800, 600))), png(picture((600, 800)))]
         job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, style_pictures=shown, aspect='3:4', negative='文字'))
@@ -256,6 +271,8 @@ class BoardFlow(unittest.TestCase):
         self.assertTrue(words.startswith('只把 <image1> 和 <image2> 當成畫風參考'), words)
         self.assertTrue(words.endswith('用蠟筆畫，線條粗。\n畫面：一隻紅狐狸'), words)
         self.assertEqual([graph['37']['inputs'][k] for k in ('width', 'height')], [1024, 1344])
+        # The words alone draw the first steps. So the new picture does not repeat the person and the pose of the pictures.
+        self.assertEqual((self.words_in(job['id'], '38'), graph['39']['inputs']['end_at_step'], graph['6']['inputs']['start_at_step']), ('用蠟筆畫，線條粗。\n畫面：一隻紅狐狸', 2, 2))
         self.assertEqual([self.main.call(url, raw=True)[0] for url in job['style_urls']], [200, 200])
         self.assertIn('不讀排除的內容', job['options']['notes'][0])
         # The same again has copies of its own, and so has every picture of a batch.

@@ -52,8 +52,17 @@ def text_sampling(preset, turbo=False):
     return {**TURBO, 'turbo': True} if turbo else TEXT_SAMPLING[preset]
 
 
+# With no steps of its own, the text loses: the new picture repeats the person, the pose and the clothes of the style pictures.
+LEAD = .12
+
+
 def edit_sampling(preset, turbo=False):
     return {**TURBO, 'turbo': True} if turbo else {'steps': EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}
+
+
+def lead_steps(steps):
+    """How many first steps of a new picture its words draw alone, before the pictures of its style join in."""
+    return max(1, round(steps * LEAD))
 
 
 def edit_side(preset, pictures):
