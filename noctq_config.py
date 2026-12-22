@@ -169,8 +169,12 @@ class Config:
 
     def comfy_command(self):
         """--offline removes paid API nodes and stops the ComfyUI page from calling out."""
+        # Both programs must use the same folders. comfy_args comes last, so it can still replace them.
+        folders = [part for key, flag, path in (('comfy_output', '--output-directory', self.comfy_output),
+                                                ('comfy_input', '--input-directory', self.comfy_input))
+                   if self.raw[key] for part in (flag, str(path))]
         return ['--offline', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', str(self.comfy_port),
-                *self.comfy_args]
+                *folders, *self.comfy_args]
 
 
 def settings_path():

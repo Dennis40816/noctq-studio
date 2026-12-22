@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -33,8 +34,16 @@ def split(groups):
 
 
 def main():
+    # Without the settings of this computer, a test gives the same answer here and in CI.
+    with tempfile.TemporaryDirectory() as folder:
+        plain = Path(folder) / 'settings.json'
+        plain.write_text('{}', encoding='utf-8')
+        os.environ['NOCTQ_CONFIG'] = str(plain)
+        run_tests(sys.argv[1:])
+
+
+def run_tests(wanted):
     sys.path.insert(0, str(HERE))
-    wanted = sys.argv[1:]
     groups = {}
     for name, size in names(unittest.defaultTestLoader.discover(str(HERE))):
         if not wanted or any(w in name for w in wanted):

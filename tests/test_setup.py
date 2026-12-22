@@ -92,6 +92,12 @@ class Settings(Case):
             with self.subTest(bad), self.assertRaises(setup.SetupError):
                 setup.apply_overrides({}, [bad])
 
+    def test_comfyui_gets_the_folders_that_the_workbench_reads(self):
+        plain = self.config().comfy_command()
+        self.assertFalse([a for a in plain if a.endswith('-directory')])
+        command = self.config(comfy_output='pictures', comfy_input='D:/in', comfy_args=['--lowvram']).comfy_command()
+        self.assertEqual(command[-5:], ['--output-directory', str(self.dir / 'pictures'), '--input-directory', str(Path('D:/in').absolute()), '--lowvram'])
+
     def test_write_never_overwrites_without_force_and_keeps_a_backup(self):
         path = self.dir / 'noctq.local.json'
         self.assertIsNone(setup.write_settings(path, {'board_port': 18250, 'label': ''}, False))

@@ -56,12 +56,14 @@ class Text(unittest.TestCase):
             validate_graph(graph, (1920, 1080))
 
 
-class EightSteps(unittest.TestCase):
+class WithTurbo(unittest.TestCase):
+    """The settings name no fast model by default."""
     def setUp(self):
-        name = min(_TURBO_MODELS)
-        self.enterContext(mock.patch('noctq_graph.CONFIG', mock.Mock(wraps=noctq_graph.CONFIG, turbo_lora=name, unet=noctq_graph.CONFIG.unet,
+        self.enterContext(mock.patch('noctq_graph.CONFIG', mock.Mock(wraps=noctq_graph.CONFIG, turbo_lora=min(_TURBO_MODELS), unet=noctq_graph.CONFIG.unet,
                                                                      clip=noctq_graph.CONFIG.clip, vae=noctq_graph.CONFIG.vae)))
 
+
+class EightSteps(WithTurbo):
     def text(self, preset='quality', aspect='16:9', **more):
         render, output = sizes.text_size(preset, aspect)
         output = render if more.get('tile') else output
@@ -107,7 +109,7 @@ class EightSteps(unittest.TestCase):
             validate_graph(plain, (1920, 1080))
 
 
-class OneEncoder(unittest.TestCase):
+class OneEncoder(WithTurbo):
     """At cfg 1 the excluded words do nothing, so the model reads the words and the pictures once."""
     def edit(self, pictures=1, turbo=True, **more):
         encoded = [(1376, 768), (1024, 1024)][:pictures]
