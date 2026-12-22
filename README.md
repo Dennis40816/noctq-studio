@@ -288,6 +288,18 @@ GPU 租約讓同一時間只有一個環境使用顯示卡。例如日常環境�
 
 啟動失敗時，先看 `logs` 資料夾，再執行 `.\Setup-NoctQ.ps1`。
 
+### 重新載入
+
+**前端**：改了 `board_ui` 裡的網頁檔案時，不必重啟。在工作臺的網頁按 `Ctrl+F5`，就會載入新版。
+
+**後端**：改了 `noctq_*.py` 或 `noctq.local.json` 裡的工作臺設定時，要重啟工作臺。先等目前的圖完成，再執行這一行：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object {$_.CommandLine -like "*$PWD\noctq_board.py*"} | ForEach-Object {Stop-Process -Id $_.ProcessId -PassThru | Wait-Process}; .\Start-NoctQ.ps1 -NoBrowser
+```
+
+它只重啟這個資料夾的工作臺，ComfyUI 會繼續執行。完成後，在網頁按 `Ctrl+F5`。測試環境由 `Start-Test.ps1` 啟動，不適用這一行。
+
 ## 設定
 
 所有和電腦有關的設定都在 `noctq.local.json`，Git 會忽略這個檔案。每個鍵的說明在 [noctq.example.json](noctq.example.json)。

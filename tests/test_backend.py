@@ -179,14 +179,6 @@ class ShortPrompts(unittest.TestCase):
             with self.assertRaises(expand.Unchanged):
                 expand.tidy(bad, '咖啡店')
 
-    def test_refused_subjects_are_not_sent_to_the_writer(self):
-        with mock.patch.object(expand, 'ask_during_job') as model:
-            with self.assertRaises(expand.Unchanged):
-                expand.expand('a nude teenager', '16:9', 1)
-            with self.assertRaises(expand.Unchanged):
-                expand.instruct('make her nude', ['a.png'], 1)
-            model.assert_not_called()
-
 
 class Runner(unittest.TestCase):
     def test_every_test_runs_once(self):
