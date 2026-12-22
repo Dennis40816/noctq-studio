@@ -1113,6 +1113,132 @@ class Followed(unittest.TestCase):
         self.assertNotIn('redrawn', next(j for j in jobs if j['id'] == first)['result'])
 
 
+class Line(unittest.TestCase):
+    """What the user sends while a picture is being made waits for its turn."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.control(mode='ok', steps_delay=.15)
+        self.addCleanup(self.rest)
+
+    def rest(self):
+        self.main.control(mode='ok', steps_delay=.01)
+        until = time.monotonic() + 30
+        while time.monotonic() < until:
+            now = self.main.call('/api/jobs')[1]
+            if not now['active'] and not now['line']:
+                return
+            time.sleep(.05)
+        self.fail('the line did not end')
+
+    def busy(self, **body):
+        jid = self.main.submit(**body)
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        return jid
+
+    def line(self):
+        return [job['id'] for job in self.main.call('/api/jobs')[1]['line']]
+
+    def test_jobs_wait_and_are_drawn_in_their_order(self):
+        first = self.busy()
+        second = self.main.submit(prompt='a green teapot', count=2, seed=7)
+        third = self.main.submit(prompt='make it blue', upload=png(picture()))
+        listing = self.main.call('/api/jobs')[1]
+        self.assertEqual([(j['id'], j['text'], j['count']) for j in listing['line']], [(second, 'a green teapot', 2), (third, 'make it blue', 1)])
+        self.assertEqual([(j['status'], j['stage']) for j in listing['jobs'][:2]], [('waiting', '排隊中')] * 2)
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(third)['status'], 'done')
+        made = self.main.call('/api/jobs')[1]['jobs'][:4]
+        self.assertEqual([j['id'] for j in made if j['id'] in (first, second, third)], [third, second, first])
+        self.assertEqual([j['options']['seed'] for j in made if j['prompt'] == 'a green teapot'], [8, 7])
+        self.assertTrue(all(j['status'] == 'done' and 'line' not in j['options'] for j in made))
+        self.assertTrue(all(j['result']['warm_start'] for j in made[:3]))  # The models stay between them.
+
+    def test_a_waiting_job_can_be_taken_out_and_keeps_its_picture(self):
+        self.busy()
+        jid = self.main.submit(prompt='make it blue', upload=png(picture()))
+        last = self.main.submit(prompt='a green teapot')
+        self.assertEqual(self.main.call('/api/unqueue', {'ids': [jid]}), (200, {'removed': [jid]}))
+        self.assertEqual(self.line(), [last])
+        self.assertEqual(self.main.call('/api/unqueue', {'ids': [jid]})[0], 409)
+        gone = self.main.call('/api/jobs?trash=1')[1]['trash'][0]
+        self.assertEqual((gone['id'], gone['stage']), (jid, '已取消'))
+        again = self.main.submit(prompt='make it blue', reference_from=jid)
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(again)['status'], 'done')
+        for wrong in ({}, {'ids': []}, {'ids': [3]}):
+            self.assertEqual(self.main.call('/api/unqueue', wrong)[0], 400, wrong)
+
+    def test_a_stop_ends_one_job_and_the_next_one_starts(self):
+        first = self.busy()
+        second = self.main.submit(prompt='a green teapot')
+        self.assertEqual(self.main.call('/api/stop', {'key': first})[0], 202)
+        self.assertEqual(self.main.wait(first)['stage'], '已停止')
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(second)['status'], 'done')
+
+    def test_one_more_picture_of_the_same_request(self):
+        first = self.main.wait(self.main.submit(prompt='make it blue', upload=png(picture()), seed=5))
+        self.busy()
+        codes = [self.main.call('/api/again', {'id': first['id']}) for _ in range(2)]
+        self.assertEqual([(c, j['status'], j['prompt'], j['options']['size']) for c, j in codes], [(202, 'waiting', 'make it blue', None)] * 2)
+        self.main.control(steps_delay=.01)
+        made = [self.main.wait(j['id']) for _, j in codes]
+        self.assertEqual([j['status'] for j in made], ['done'] * 2)
+        self.assertEqual(len({5, *(j['options']['seed'] for j in made)}), 3)
+        self.assertNotIn('redraw_of', made[0]['options'])
+        self.assertEqual(self.main.call('/api/again', {'id': 'f' * 32})[0], 404)
+
+    def test_the_line_waits_for_comfyui_instead_of_failing(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(steps_delay=.15)
+            env.wait(env.submit(), ('running',), where=lambda j: j['step'] >= 1)
+            second = env.submit(prompt='a green teapot')
+            env.board.kill()
+            env.comfy.kill()
+            with closing(sqlite3.connect(env.folder / 'data/board-history.sqlite3')) as c, c:
+                c.execute("DELETE FROM jobs WHERE status='running'")
+            env.board.start()
+            until = time.monotonic() + 15
+            while time.monotonic() < until and not env.call('/api/jobs')[1]['line_note']:
+                time.sleep(.1)
+            self.assertIn('ComfyUI', env.call('/api/jobs')[1]['line_note'])
+            self.assertEqual(env.job(second)['status'], 'waiting')
+            env.comfy.start()
+            self.assertEqual(env.wait(second)['status'], 'done')
+            self.assertIsNone(env.call('/api/jobs')[1]['line_note'])
+
+    def test_a_restart_keeps_the_line(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(steps_delay=.15)
+            first = env.submit()
+            env.wait(first, ('running',), where=lambda j: j['step'] >= 1)
+            second, third = env.submit(prompt='a green teapot', count=2), env.submit(prompt='make it blue', upload=png(picture()))
+            env.board.kill()
+            env.board.start()
+            self.assertEqual([j['id'] for j in env.call('/api/jobs')[1]['line']], [second, third])
+            env.control(steps_delay=.01)
+            self.assertEqual(env.wait(third)['status'], 'done')
+            made = env.call('/api/jobs')[1]['jobs']
+            self.assertEqual([j['status'] for j in made], ['done'] * 4)
+            self.assertTrue(made[-1]['result']['recovered'])
+
+
 class TwoEnvironments(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

@@ -1,4 +1,4 @@
-"""The local workbench server: one job at a time, SQLite history, and the page itself."""
+"""The local workbench server: one job at a time, a line for the next ones, SQLite history, and the page itself."""
 import asyncio
 import base64
 import binascii
@@ -77,6 +77,9 @@ vision_active = False
 vision_state = None
 batch = None
 last_batch = None
+line = []  # Jobs that wait for the one before them: {id, text, count}. The database keeps them too.
+line_note = None  # Why the line does not move, when it is not the running job.
+serving = None
 live = {}
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
@@ -122,6 +125,8 @@ def boot():
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
+        waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
+    line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
     return interrupted
 
 
@@ -449,7 +454,7 @@ async def process(jid, opts, reference, prompt):
     def seconds_to_keep():
         if yielding == jid:
             return followed.KEEP  # The work that pushed it aside needs the same models.
-        more = batch and batch['current'] == jid and batch['left']
+        more = line or batch and batch['current'] == jid and batch['left']
         if more:
             return max(opts.get('keep_warm') or 0, KEEP_BETWEEN)
         kept = opts.get('keep_warm')
@@ -583,7 +588,7 @@ def add_result(jid, **more):
 
 
 def idle():
-    return active is None and not vision_active and not maintenance.draining and not noctq_stop.closing.is_set()
+    return active is None and not line and not vision_active and not maintenance.draining and not noctq_stop.closing.is_set()
 
 
 def told(jid, found):
@@ -602,7 +607,7 @@ def redraw_missed():
         newest = c.execute('SELECT id FROM jobs ORDER BY created DESC, id DESC LIMIT 1').fetchone()
     row = get(jid)
     if newest['id'] == jid and result_file(row) and not row['archived_at']:
-        launch(repeat(row, reserve(automatic=True)))
+        launch(repeat(row, reserve(automatic=True), missed_in(row)))
 
 
 looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
@@ -617,23 +622,31 @@ def reserve(automatic=False):
     return token
 
 
-async def repeat(row, token):
-    """One more picture for the request of a finished one. A new seed, and the missed points get more weight."""
+def missed_in(row):
+    return redraw.missed(json.loads(row['result']).get('followed'))
+
+
+async def repeat(row, token, points=None, waits=False):
+    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight."""
     global active, redrawing
     made = []
     try:
-        prompt, opts = redraw.again(row, redraw.missed(json.loads(row['result']).get('followed')))
+        prompt, opts = redraw.again(row, points)
         opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
         reference = row['reference'] and reference_names(token)['reference']
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
-        await asyncio.to_thread(insert, token, prompt, reference, opts)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
     except (ValueError, KeyError, sqlite3.Error):
         log.exception('Could not draw %s again', row['id'])
         discard(made)
-        active = redrawing = None
+        if active == token:
+            active = redrawing = None
         bump()
         raise
-    launch(process(token, opts, reference, prompt))
+    if waits:
+        join_line(token, prompt, opts)
+    else:
+        begin(token, prompt, reference, opts)
 
 
 def forget(jid):
@@ -660,6 +673,108 @@ async def clear_way(seconds=20):
             generation.request()
         await asyncio.sleep(.1)
     return await looker.pause(seconds) and not active and not vision_active
+
+
+# ---------- the line of waiting jobs ----------
+def in_line(jid, prompt, opts):
+    return {'id': jid, 'text': (opts.get('typed') or prompt)[:80], 'count': (opts.get('line') or {}).get('count', 1)}
+
+
+async def free_now():
+    """True when a new job may start at once. Otherwise it goes to the end of the line."""
+    return not line and not taken() and await clear_way()
+
+
+def join_line(jid, prompt, opts):
+    line.append(in_line(jid, prompt, opts))
+    bump()
+    serve()
+
+
+def serve():
+    global serving
+    if line and (serving is None or serving.done()):
+        serving = launch(serve_line())
+
+
+def begin(token, prompt, reference, opts, count=1, fixed=False):
+    """Draw a stored job. The workbench is already claimed for it."""
+    global batch, last_batch
+    last_batch = None
+    if count > 1:
+        batch = {'id': token, 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
+                 'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
+    launch(process(token, opts, reference, prompt))
+
+
+async def comfy_answers():
+    """Without ComfyUI every waiting job would fail one after another, so the line stands still until it is back."""
+    global line_note
+    try:
+        await asyncio.to_thread(noctq_comfy.api, '/queue')
+        note = None
+    except (noctq_comfy.ComfyError, OSError, ValueError):
+        note = 'ComfyUI 沒有回應，連上後會自動接著畫。'
+    if note != line_note:
+        line_note = note
+        bump()
+    return note is None
+
+
+async def serve_line():
+    """Start the waiting jobs one after another, each as soon as the workbench is free."""
+    global active, line_note
+    while line and not noctq_stop.closing.is_set():
+        if taken() or maintenance.draining:
+            await asyncio.sleep(.1)
+            continue
+        if not await comfy_answers() or not await clear_way() or maintenance.draining:
+            await asyncio.sleep(.5)
+            continue
+        if not line:
+            break
+        # Nothing awaits between the last check and this claim.
+        job = line.pop(0)
+        jid = active = job['id']
+        try:
+            row = get(jid)
+            opts = json.loads(row['options'])
+            plan = opts.pop('line', None) or {}
+            # The list is in the order of drawing, and the time that is left counts from here.
+            await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
+            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')))
+        except (sqlite3.Error, ValueError, TypeError):
+            log.exception('Could not start the waiting job %s', jid)
+            active = None
+            bump()
+    line_note = None
+    looker.start()
+
+
+async def resume(interrupted):
+    """After a start: first the images that ComfyUI still holds, then the jobs that waited."""
+    if interrupted:
+        await recover(interrupted)
+    serve()
+
+
+async def leave_line(req):
+    """Take waiting jobs out. They go to the trash, so their words and pictures can still be brought back."""
+    try:
+        ids = (await body(req)).get('ids')
+        if not isinstance(ids, list) or not ids or any(not isinstance(v, str) for v in ids):
+            return error(400, '請指定要取消的排隊工作。')
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '請指定要取消的排隊工作。')
+    gone = [job['id'] for job in line if job['id'] in ids]
+    if not gone:
+        return error(409, '這件已經開始畫，或已經取消。')
+    line[:] = [job for job in line if job['id'] not in gone]
+    for jid in gone:
+        await settle(jid, status='failed', stage='已取消', error='已取消排隊，可以帶回設定。', archived_at=stamp())
+    bump()
+    looker.start()
+    return reply({'removed': gone})
 
 
 def next_in_batch(jid, reason, warned=False):
@@ -979,7 +1094,7 @@ async def listing(req):
     if before and not ID.fullmatch(before):
         return error(400, '找不到這一頁。')
     around = {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
-              'last_batch': last_batch, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
+              'last_batch': last_batch, 'line': line, 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
     mark = json.dumps([started, changes, output_changed(), around, before, query, trash, starred], sort_keys=True)
     tag = '"' + hashlib.sha256(mark.encode()).hexdigest()[:24] + '"'
     if req.headers.get('If-None-Match') == tag:
@@ -1320,10 +1435,10 @@ async def write_preview(req):
     return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。')
 
 
-def insert(token, prompt, reference, opts):
+def insert(token, prompt, reference, opts, waits=False):
     with db() as c:
         c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage) VALUES (?,?,?,?,?,?,?)',
-                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), 'queued', '已送出'))
+                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出'))))
     bump()
 
 
@@ -1438,21 +1553,22 @@ async def compare(req):
 
 
 async def draw_again(req):
-    """The user wants one more picture for a request that was not carried out."""
+    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed."""
+    missing = req.path == '/api/redraw'
     try:
         jid = (await body(req)).get('id')
     except (ValueError, TypeError, AttributeError):
-        return error(400, '無法辨識要補畫的圖。')
+        return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
-    if not result_file(row) or row['archived_at']:
+    if not row or row['archived_at'] or (not result_file(row) if missing else row['status'] not in ('done', 'failed')):
         return error(404, '找不到這張成品。')
-    if not redraw.missed(json.loads(row['result']).get('followed')):
+    points = missed_in(row) if missing else None
+    if missing and not points:
         return error(400, '這張圖沒有核對出漏掉的地方。')
-    if taken() or not await clear_way():
-        return error(409, '已有生圖或讀圖任務，請勿重送。')
-    token = reserve()
+    waits = not await free_now()
+    token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token)
+        await repeat(row, token, points, waits)
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)
@@ -1542,32 +1658,31 @@ async def store_references(b, token, opts, made):
 
 
 async def add(req):
-    global active, batch, last_batch
-    if taken():
-        return error(409, '已有生圖或讀圖任務，請勿重送。')
+    global active
     token, made = uuid.uuid4().hex, []
     try:
         b = await body(req)
         prompt, count, fixed, opts = check_request(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
-        if not await clear_way():
-            return error(409, '已有生圖或讀圖任務，請勿重送。')
-        active = token
-        bump()
+        waits = not await free_now()
+        if not waits:
+            active = token
+            bump()
         reference = await store_references(b, token, opts, made)
         separate_seed(opts, fixed)
         if count > 1 and reference and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
             opts['staged'] = token
-        await asyncio.to_thread(insert, token, prompt, reference, opts)
+        if waits:
+            opts['line'] = {'count': count, 'fixed': fixed}
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
         made = []
-        last_batch = None
-        if count > 1:
-            batch = {'id': token, 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
-                     'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
         # Answer before the first await inside process() can change the row.
         answer = reply(state(get(token)), 202)
-        launch(process(token, opts, reference, prompt))
+        if waits:
+            join_line(token, prompt, opts)
+        else:
+            begin(token, prompt, reference, opts, count, fixed)
         return answer
     except Exception as exc:
         discard(made)
@@ -1621,8 +1736,8 @@ def create_app():
     app.cleanup_ctx.append(lambda app: maintenance.install(app, sys.modules[__name__]))
 
     async def lifetime(app):
-        if interrupted:
-            launch(recover(interrupted))
+        if interrupted or line:
+            launch(resume(interrupted))
         yield
         await looker.pause(8)
         # Let go of a running job instead of waiting for it. The next start collects the image.
@@ -1634,7 +1749,7 @@ def create_app():
     app.add_routes([
         web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options),
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
-        web.post('/api/redraw', draw_again),
+        web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),

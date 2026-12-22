@@ -6,7 +6,7 @@ helper writes again loses other things that the first picture had. Both pictures
 import json
 
 # These belong to the first picture only.
-FIRST = ('sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'missed')
+FIRST = ('sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'missed', 'staged', 'line')
 
 
 def missed(followed):
@@ -15,13 +15,13 @@ def missed(followed):
     return list(dict.fromkeys(p['want'] for p in points or [] if p.get('verdict') == 'no' and p.get('want')))
 
 
-def again(row, points):
-    """(words, options) for one more picture."""
+def again(row, points=None):
+    """(words, options) for one more picture. Without points it is a request of its own, so it may be drawn again by itself too."""
     old = json.loads(row['options'])
-    opts = {k: v for k, v in old.items() if k not in FIRST}
+    opts = {k: v for k, v in old.items() if k not in FIRST or (k == 'redraw' and points is None)}
     if old.get('write_note'):  # The helper wrote nothing the first time.
         opts['expand'] = True
-    return row['prompt'], {**opts, 'redraw_of': row['id'], 'missed': points}
+    return row['prompt'], opts if points is None else {**opts, 'redraw_of': row['id'], 'missed': points}
 
 
 def stressed(text, points, editing):

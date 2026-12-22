@@ -6,6 +6,7 @@ code. history_errors answers that many history requests with HTTP 500. seen is t
 one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -33,7 +34,8 @@ NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding
 async def tell(client, kind, data):
     ws = sockets.get(client)
     if ws and not ws.closed:
-        await ws.send_json({'type': kind, 'data': data})
+        with contextlib.suppress(ConnectionError):  # A client that just died must not end the work here either.
+            await ws.send_json({'type': kind, 'data': data})
 
 
 async def show(client, step):
@@ -42,7 +44,8 @@ async def show(client, step):
     if ws and not ws.closed:
         buffer = io.BytesIO()
         Image.new('RGB', (96, 54), (step * 9 % 255, 90, 130)).save(buffer, 'JPEG')
-        await ws.send_bytes(struct.pack('>II', 1, 1) + buffer.getvalue())
+        with contextlib.suppress(ConnectionError):
+            await ws.send_bytes(struct.pack('>II', 1, 1) + buffer.getvalue())
 
 
 def draw(graph):
