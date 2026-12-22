@@ -52,9 +52,9 @@ export async function launch(folder) {
       if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     };
-    p.until = async (expression, what = expression, ms = 12000) => {
+    p.until = async (expression, what = expression, ms = 30000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (await p.run(expression).catch(() => false)) return;
-      throw Error('never happened: ' + what);
+      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status).join()`).catch(() => 'unknown'));
     };
     p.go = async url => { await send('Page.navigate', {url}); await p.until('document.readyState==="complete"&&!!studio&&lastBoardRead>0', 'the page is ready'); };
     p.shot = async file => fs.writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', {format: 'png'})).data, 'base64'));
@@ -62,6 +62,7 @@ export async function launch(folder) {
     // Click where a person would click, and fail when something else lies on top.
     p.click = async target => {
       const find = `(()=>{const t=${JSON.stringify(target)};return t.startsWith('text=')?[...document.querySelectorAll('button,summary,a,label')].find(n=>n.checkVisibility()&&n.textContent.trim()===t.slice(5)):document.querySelector(t)})()`;
+      await p.until(`!${find}?.disabled`).catch(() => { }); // A button is off for a moment after a job ends.
       const at = await p.run(`(async()=>{let e=${find};if(!e)return 'missing';if(e.disabled)return 'disabled';e.scrollIntoView({block:'nearest'});await new Promise(f=>requestAnimationFrame(f));if(!e.isConnected)e=${find}??e;
         const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(!r.width)return 'not visible';const hit=document.elementFromPoint(x,y);
         return hit&&(e.contains(hit)||hit.contains(e)&&hit.tagName==='LABEL')?[x,y]:'covered by '+(hit?hit.tagName+'#'+hit.id+'.'+hit.className:'nothing, it is off the page')})()`);

@@ -61,6 +61,23 @@ class FollowedRequests(unittest.TestCase):
             self.assertIsNone(followed.parse(bad), bad)
         self.assertEqual([followed.level([{'verdict': v} for v in vs]) for vs in (('yes',), ('yes', 'unsure'), ('unsure', 'no'))], ['ok', 'unsure', 'warn'])
 
+    def test_a_needed_thing_without_a_verdict_is_asked_about_once_more(self):
+        player, throw, ball = ({'want': w, 'seen': s, 'verdict': v} for w, s, v in (('籃球員', '籃球員', 'yes'), ('投籃', '投籃姿勢', 'yes'), ('籃球', '無', 'no')))
+        say = lambda needs, *points: json.dumps({'needs': needs, 'points': points}, ensure_ascii=False)
+        for answers, wanted in (([say(['籃球員', '籃球'], player, throw), say([], player, ball)], [player, throw, ball]),
+                                ([say(['籃球員', '籃球'], player, throw), 'nothing useful'], [player, throw]),
+                                ([say(['籃球員', '籃球'], player, ball)], [player, ball]),
+                                ([say(['貓'], {**player, 'want': '三隻貓'})], [{**player, 'want': '三隻貓'}]),
+                                ([say('x', player)], [player]), (['nothing useful'], [])):
+            asked, left = [], list(answers)
+
+            def ask(system, text, pictures):
+                asked.append(text)
+                return left.pop(0)
+            self.assertEqual(followed.compared(ask, 'rules', 'Request: 籃球員投籃', ['a.png']), wanted)
+            self.assertEqual(left, [])
+            self.assertTrue(len(asked) == 1 or asked[1].endswith('has to show: 籃球'), asked)
+
     def test_large_counts_and_sides_are_left_to_the_user(self):
         for want, seen, verdict, wanted in (('七顆蘋果', '六顆蘋果', 'no', 'unsure'), ('七顆蘋果', '桌上有六顆蘋果排成一列', 'no', 'unsure'), ('七顆蘋果', '七顆蘋果', 'yes', 'unsure'), ('12 個杯子', '十個杯子', 'no', 'unsure'),
                                             ('七顆蘋果', '三顆蘋果', 'no', 'no'), ('八顆橘子', '七顆蘋果', 'no', 'no'), ('五隻貓', '四隻貓', 'no', 'no'), ('兩隻貓', '兩隻貓', 'yes', 'yes'),

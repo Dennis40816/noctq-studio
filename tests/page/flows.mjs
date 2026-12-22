@@ -458,7 +458,7 @@ const flows = {
     await tidy('all there');
     await seen(['兩隻狐狸', '只有一隻狐狸', 'no'], ['雪地', '雪地', 'yes'], ['左手舉起', '看不清楚', 'unsure']);
     await p.click('#infoLook');
-    await p.until(`/只有一隻狐狸/.test(${text('#infoPoints')})`, 'it looks again');
+    await p.until(`/只有一隻狐狸/.test(${text('#infoPoints')})&&!data.looking`, 'it looks again');
     assert.equal(await p.run(`document.querySelectorAll('#infoPoints li').length`), 3);
     assert.match(await p.run(text('#saidPoints')), /^✗兩隻狐狸看到的是：只有一隻狐狸？/, 'what is missing comes first');
     assert.equal(await p.run(`!!document.querySelector('#reel .tile.warned')`), true, 'the strip marks it');

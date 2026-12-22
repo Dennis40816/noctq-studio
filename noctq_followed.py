@@ -92,6 +92,38 @@ def parse(answer):
     return [weakened(p) for p in kept if p['want'] and p['seen']] or None
 
 
+def unjudged(answer, points):
+    """What the model listed as needed but then gave no verdict on, in its own words."""
+    try:
+        needs = json.loads(json_part(answer))['needs']
+        needs = [clean(n) for n in needs if isinstance(n, str)][:MAX_POINTS] if isinstance(needs, list) else []
+    except (ValueError, KeyError, TypeError):
+        return []
+    return [n for n in needs if plain(n) and not any(about(n, p['want'], needs) for p in points)]
+
+
+def about(need, want, needs):
+    """True when a point is about this need. A point about a 籃球員 says nothing about the 籃球."""
+    need, want = plain(need), plain(want)
+    for other in map(plain, needs):
+        if need != other and need in other:
+            want = want.replace(other, '')
+    return bool(want) and (need in want or want in need)
+
+
+def compared(ask, system, text, pictures):
+    """The points for these pictures. Measured: the model lists the ball that a throw needs, and then forgets to look for it.
+    So it is asked once more about what it left out."""
+    answer = ask(system, text, pictures=pictures)
+    points = parse(answer) or []
+    left = unjudged(answer, points)
+    if points and left:
+        more = parse(ask(system, text + '\nThe picture has to show: ' + '、'.join(left), pictures=pictures)) or []
+        said = {plain(p['want']) for p in points}
+        points += [p for p in more if plain(p['want']) not in said and any(about(n, p['want'], left) for n in left)]
+    return points[-MAX_POINTS:]
+
+
 def number(text):
     """The value of 12, 七 or 二十三."""
     if text.isdigit():
@@ -216,8 +248,9 @@ def look(system, text, pictures, helper):
             try:
                 names = [upload(png, uid, n) for n, png in enumerate(pictures, 1)]
                 ask = partial(ask_during_job, helper=helper, seed=SEED, temperature=.2, tokens=TOKENS, look=LOOK)
-                points, read = parse(ask(system, text, pictures=names)), lettering(ask(READ, 'Read the text.', pictures=names[-1:]), words) if words else []
-                return with_lettering(points or [], read, words)
+                points = compared(ask, system, text, names)
+                read = lettering(ask(READ, 'Read the text.', pictures=names[-1:]), words) if words else []
+                return with_lettering(points, read, words)
             except noctq_stop.Stopped:
                 return None  # Caught in here, so the models stay loaded for the new work.
     except noctq_stop.Stopped:
