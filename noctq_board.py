@@ -113,8 +113,10 @@ def boot():
         id TEXT PRIMARY KEY, created TEXT, prompt TEXT, reference TEXT,
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
-        if not any(col['name'] == 'archived_at' for col in c.execute('PRAGMA table_info(jobs)')):
-            c.execute('ALTER TABLE jobs ADD COLUMN archived_at TEXT')
+        have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER')):
+            if name not in have:
+                c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
@@ -185,6 +187,7 @@ SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'see
 
 def state(row):
     r = {k: row[k] for k in ('id', 'created', 'prompt', 'status', 'stage', 'step', 'total', 'error', 'archived_at')}
+    r['starred'] = bool(row['starred'])
     if row['status'] in ('queued', 'running'):
         r.update(live.get(row['id'], {}))
     try:
@@ -909,10 +912,10 @@ def file_name(result):
         return None
 
 
-def read_jobs(before, query, trash=False):
+def read_jobs(before, query, trash=False, starred=False):
     """One page of the history or of the trash. Search runs over every row, not only the newest page."""
     key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
-    where, values = [side], []
+    where, values = [side, *(['starred = 1'] if starred else [])], []
     with db() as c:
         c.create_function('file_name', 1, file_name, deterministic=True)
         c.execute('BEGIN')
@@ -936,7 +939,7 @@ def read_jobs(before, query, trash=False):
         if trash:
             return {'trash': page, 'trash_more': more}
         found = {'jobs': page, 'has_more': more}
-        if before or query:
+        if before or query or starred:
             return found
         history = read_trash_snapshot(c)
         gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
@@ -946,15 +949,16 @@ def read_jobs(before, query, trash=False):
 
 async def listing(req):
     before, query, trash = req.query.get('before', ''), req.query.get('q', '').strip()[:200], req.query.get('trash') == '1'
+    starred = req.query.get('starred') == '1'
     if before and not ID.fullmatch(before):
         return error(400, '找不到這一頁。')
     around = {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
               'last_batch': last_batch, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
-    mark = json.dumps([started, changes, output_changed(), around, before, query, trash], sort_keys=True)
+    mark = json.dumps([started, changes, output_changed(), around, before, query, trash, starred], sort_keys=True)
     tag = '"' + hashlib.sha256(mark.encode()).hexdigest()[:24] + '"'
     if req.headers.get('If-None-Match') == tag:
         return web.Response(status=304, headers={'ETag': tag})
-    found = await asyncio.to_thread(read_jobs, before, query, trash)
+    found = await asyncio.to_thread(read_jobs, before, query, trash, starred)
     return reply({**around, **found, 'owned_png_purge': True}, headers={'ETag': tag})
 
 
@@ -976,6 +980,25 @@ async def archive(req):
     changed = await asyncio.to_thread(write)
     bump()
     return reply({'changed': changed})
+
+
+async def star(req):
+    """Keep a picture among the favourites, or take it out."""
+    try:
+        b = await body(req)
+        jid, on = b.get('id'), b.get('on')
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '無法辨識要收藏的圖。')
+    if type(on) is not bool or not isinstance(jid, str) or not ID.fullmatch(jid):
+        return error(400, '無法辨識要收藏的圖。')
+
+    def write():
+        with db() as c:
+            return c.execute('UPDATE jobs SET starred=? WHERE id=?', (int(on), jid)).rowcount
+    if not await asyncio.to_thread(write):
+        return error(404, '找不到這張圖。')
+    bump()
+    return reply({'id': jid, 'starred': on})
 
 
 async def purge(req):
@@ -1498,7 +1521,7 @@ def create_app():
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview),
-        web.post('/api/archive', archive), web.post('/api/trash/purge', purge),
+        web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask)])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)

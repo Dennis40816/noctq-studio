@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'matches', 'medianDuration', 'formatDuration'];
+const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'formatDuration'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -24,6 +24,14 @@ test('a preset that draws near two thousand pixels or more says so', () => {
   const out = ui.readPresets({presets: {ultra: {label: '極致', text: {'16:9': [2752, 1536]}}, quality: {label: '高品質', text: {'16:9': [1920, 1080]}}}});
   assert.equal(out.ultra.label, '極致（2K）');
   assert.equal(out.quality.label, '高品質');
+});
+
+test('versions of one picture form one family', () => {
+  const job = (id, options = {}, result = {}) => ({id, options, result, status: result ? 'done' : 'failed'});
+  const jobs = [job('d', {previous: 'b'}, null), job('x'), job('c', {previous: 'gone'}), job('b', {previous: 'a'}), job('r', {redraw_of: 'gone'}), job('a')];
+  assert.deepEqual(plain(ui.families(jobs)).map(f => [f.shown.id, f.size]), [['b', 3], ['x', 1], ['c', 2]]);
+  assert.deepEqual(plain(ui.familyIds(jobs, 'b')), ['a', 'b', 'd']);
+  assert.deepEqual(plain(ui.familyIds([job('p', {previous: 'q'}), job('q', {previous: 'p'})], 'p')).length > 0, true, 'a loop ends');
 });
 
 test('the size after extending or refining is known before sending', () => {

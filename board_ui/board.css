@@ -202,6 +202,18 @@ option{background:var(--raised2);color:var(--text)}
 #stopDock #emergencyStop:hover:not(:disabled){background:var(--press)}
 #canvasMeter{position:relative;min-height:3px}
 
+/* What was asked for and what the picture shows of it, right below the picture */
+#said{width:min(920px,100%);margin:0 auto;padding:10px 6px 0;display:grid;gap:4px}
+#saidWords{color:var(--text);-webkit-line-clamp:1}
+#saidRow{display:flex;align-items:center;gap:14px;min-height:24px}
+#saidRow:not(:has(li)){display:none}
+#saidPoints{flex:1;display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;padding:0;list-style:none;font-size:14px;max-height:66px;overflow:auto;color:var(--dim)}
+#saidPoints li{display:flex;gap:5px}
+#saidPoints small{font-size:13px;margin-left:6px;color:var(--dim)}
+#saidPoints [data-verdict=no]{color:var(--warn)}
+#canvasRedraw{flex:none;min-height:32px}
+.star[aria-pressed=true]{color:var(--warn)}
+.star[aria-pressed=true] path{fill:currentColor}
 #canvasToolbar{display:flex;align-items:center;gap:14px;width:min(920px,100%);margin:0 auto;padding:8px 6px 4px;min-height:48px}
 #canvasSize{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .canvas-tools{display:flex;align-items:center;gap:2px;margin-left:auto}
@@ -394,6 +406,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .job .select-hit{position:absolute;left:0;top:0;padding:10px;z-index:2;opacity:0;cursor:pointer}
 .job:hover .select-hit,.select-hit:focus-within,.is-managing .select-hit{opacity:1}
 .job-flag{position:absolute;right:8px;top:8px;font-size:12px;font-weight:600;color:#241a08;background:var(--warn);border-radius:6px;padding:1px 7px;pointer-events:none}
+.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 36px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
 .job .actions{position:absolute;inset:0 0 auto;aspect-ratio:4/3;display:flex;align-items:flex-end;justify-content:flex-end;gap:4px;padding:8px;border-radius:14px;opacity:0;pointer-events:none;background:linear-gradient(transparent 55%,#000b);transition:opacity .15s}
 .job:hover .actions,.job:focus-within .actions{opacity:1}
 .job .actions>*{pointer-events:auto;background:#16181ee6;color:var(--text);min-height:32px;height:32px;border-radius:9px;border:0;font-size:13px}
@@ -519,8 +532,6 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
-.batch-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.batch-compare img{width:100%;max-height:60dvh;object-fit:contain}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 body:has(#history:not([hidden])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
@@ -587,7 +598,7 @@ body:has(#history:not([hidden])) #toast{top:auto;bottom:28px;left:calc(100vw - 1
  .history .side-head{flex-wrap:nowrap}
  .history h2{position:absolute;clip-path:inset(50%)} /* leaves room for a long trash count */
  #keys{display:none}
- .prompt-pair-grid,#reader .style-pair,.compare-pair,.batch-compare{grid-template-columns:1fr}
+ .prompt-pair-grid,#reader .style-pair,.compare-pair{grid-template-columns:1fr}
  .compare-track{height:28dvh}
  dialog{padding:18px}
 }

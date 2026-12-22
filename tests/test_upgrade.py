@@ -67,6 +67,9 @@ class FirstRelease(unittest.TestCase):
                 self.assertEqual(workbench.wait(RUNNING)['status'], 'failed')
                 self.assertEqual(workbench.wait(workbench.submit())['status'], 'done')
                 self.assertEqual(len(workbench.call('/api/jobs')[1]['jobs']), 5)
+                self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': True})[0], 200)
+                self.assertEqual([j['id'] for j in workbench.call('/api/jobs?starred=1')[1]['jobs']], [DRAWN])
+                self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': 'yes'})[0], 400)
             finally:
                 workbench.stop()
 

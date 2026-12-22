@@ -67,8 +67,9 @@
   <button type="button" id="sentNote" class="sent-note" title="看完整文字" hidden></button>
   <figure id="stepCorner" hidden><img class="step-picture" alt="目前畫到這一步的樣子" hidden><figcaption>目前畫到這裡</figcaption></figure>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
-  <div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button><span id="weakEdit" role="status" hidden>前後畫面差異很小，請用「對照」確認改動。</span></div>
+  <div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden>前後畫面差異很小，請用「對照」確認改動。</span></div>
  </div>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="看完整文字"></button><div id="saidRow"><ul id="saidPoints" class="points" role="status"></ul><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
  <div id="canvasToolbar" hidden>
   <span id="canvasSize"></span>
   <button type="button" id="backToDraft" class="ghost named" hidden>返回草稿</button>
@@ -78,8 +79,10 @@
    <button type="button" id="canvasMask" class="ghost named" hidden>修改選區</button>
    <button type="button" id="viewTiles" class="ghost named" hidden aria-pressed="false" title="重複排列，檢查接縫">平鋪</button>
    <button type="button" id="canvasCompare" class="ghost named" hidden>對照</button>
+   <button type="button" id="canvasVersions" class="ghost named" title="看同一張圖的所有版本，並左右對照" hidden></button>
    <select id="canvasZoom" class="plain-select" aria-label="畫布縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
    <button id="canvasLarge" class="ghost" type="button" aria-label="放大預覽"></button>
+   <button id="canvasStar" class="ghost star" type="button" hidden></button>
    <button id="canvasInfo" class="ghost" type="button" aria-expanded="false" aria-controls="info"></button>
    <details id="deeds" class="pop" hidden><summary class="ghost named">處理</summary>
     <div class="sheet deeds">
@@ -205,7 +208,7 @@
   <div class="switch" role="group" aria-label="記錄檢視"><button id="gallery" type="button" aria-pressed="true">成品與任務</button><button id="trash" type="button" aria-pressed="false" aria-label="垃圾桶">垃圾桶<span id="trash-count" hidden></span></button></div>
   <button id="keys" class="ghost" type="button">快捷鍵</button><button id="reload" class="ghost" type="button">重新整理</button><button id="historyClose" class="icon" type="button" title="收合圖庫" aria-label="收合圖庫">×</button>
  </div>
- <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
+ <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="starred">收藏</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
  <div id="trashHint" class="trash-tools" hidden><p class="quiet">可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。</p><button type="button" class="button danger-outline" id="purgeAll" disabled>清空垃圾桶</button></div>
  <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button><button type="button" id="purgeSelected" class="button danger-outline" hidden disabled>刪除所選</button></div>
  <div id="jobs"></div>
@@ -217,6 +220,7 @@
  <button class="preview" type="button" aria-label="在畫布上看"><img alt="" hidden><span class="job-blank" hidden></span></button>
  <label class="select-hit" hidden><input class="select-job" type="checkbox" aria-label="選取這筆任務"></label>
  <span class="job-flag" hidden>請確認</span>
+ <button type="button" class="job-family" title="看同一張圖的所有版本，並左右對照" hidden></button>
  <div class="actions"></div>
  <p class="prompt-preview"></p>
  <p class="job-meta"><strong class="state"></strong><span class="kind"></span><time></time></p>
@@ -245,9 +249,9 @@
  <div id="previewChecks" class="checks" hidden></div>
 </dialog>
 <dialog id="compareDialog" aria-labelledby="compareTitle">
- <div class="image-preview-head"><div><h2 id="compareTitle">前後對照</h2><p id="compareStatus" class="quiet" role="status">載入圖片中…</p></div><form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉前後對照" autofocus>×</button></form></div>
+ <div class="image-preview-head"><div><h2 id="compareTitle">左右對照</h2><p id="compareStatus" class="quiet" role="status">載入圖片中…</p></div><form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉左右對照" autofocus>×</button></form></div>
  <div class="row compare-tools"><label for="compareZoom">同步縮放</label><select id="compareZoom"><option value="fit">符合視窗</option><option value="100">100%</option><option value="200">200%</option></select></div>
- <div class="compare-pair"><figure><figcaption>修改前 · 底圖</figcaption><div class="compare-track" tabindex="0" aria-label="原圖，可滾輪縮放、拖曳平移"><img id="compareBefore" alt="修改前的底圖"></div></figure><figure><figcaption>修改後</figcaption><div class="compare-track" tabindex="0" aria-label="成品，可滾輪縮放、拖曳平移"><img id="compareAfter" alt="修改後的成品"></div></figure></div>
+ <div class="compare-pair"><figure><figcaption id="compareLeft"></figcaption><div class="compare-track" tabindex="0" aria-label="原圖，可滾輪縮放、拖曳平移"><img id="compareBefore" alt="左邊的圖"></div></figure><figure><figcaption id="compareRight"></figcaption><div class="compare-track" tabindex="0" aria-label="成品，可滾輪縮放、拖曳平移"><img id="compareAfter" alt="右邊的圖"></div></figure></div>
 </dialog>
 <dialog id="styleDialog" aria-labelledby="styleTitle">
  <div class="answer-head"><h2 id="styleTitle">自訂畫風</h2><button type="button" class="image-preview-close" id="styleClose" aria-label="關閉自訂畫風" title="關閉（Esc）">×</button></div>

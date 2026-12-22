@@ -231,7 +231,7 @@ const flows = {
     await p.click('text=檢視本批');
     await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===3`);
     await tidy('batch sheet');
-    await p.click('text=標星');
+    await p.click('.batch-card .star');
     await p.until(`/移到垃圾桶/.test(document.querySelector('.batch-dialog').textContent)`);
     await p.key('Escape', 27);
     await p.click('.batch-strip .icon');
@@ -243,6 +243,36 @@ const flows = {
     await p.click('#stopCandidates');
     await p.until(`!data.active&&!data.batch`, 'the rest is dropped');
     assert.equal(await p.run(`data.jobs.filter(j=>/four/.test(j.prompt)).length<4`), true);
+  },
+  // Edits of one picture take one place in the library, two of them can be compared, and a favourite stays one.
+  async versions() {
+    await make('a red fox');
+    await make('a green teapot');
+    await p.run(`studio.show(data.jobs[1])`);
+    for (const words of ['give it a blue scarf', 'make it night']) {
+      await p.click('#canvasEdit');
+      await make(words);
+    }
+    assert.equal(await p.run(text('#canvasVersions')), '3 個版本');
+    await p.click('#canvasStar');
+    await p.until(`data.jobs[0].starred&&document.querySelector('#canvasStar').getAttribute('aria-pressed')==='true'`, 'it is a favourite');
+    await tidy('version on the canvas');
+    await p.click('#historyToggle');
+    await p.until(`document.querySelectorAll('#jobs .job').length===2`, 'two families');
+    assert.equal(await p.run(text('#jobs .job-family')), '3 個版本');
+    await tidy('library in families');
+    await p.pick('#filter', 'starred');
+    await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'only the favourite');
+    await p.pick('#filter', 'all');
+    await p.click('#jobs .job-family');
+    await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===3`);
+    await tidy('versions');
+    for (const n of [0, 2]) await p.run(`document.querySelectorAll('.batch-card input')[${n}].click()`);
+    await p.click('text=左右對照這兩張');
+    await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`);
+    assert.match(await p.run(`document.querySelector('#compareLeft').textContent+document.querySelector('#compareRight').textContent`), /^版本 1 · 種子 \d+版本 3 · 種子 \d+$/);
+    assert.deepEqual(await p.run(`['compareBefore','compareAfter'].map(id=>new URL(document.getElementById(id).src).pathname)`), await p.run(`[data.jobs[3],data.jobs[0]].map(j=>'/image/'+j.id)`));
+    await tidy('two versions');
   },
   async library() {
     for (const words of ['a green teapot', 'a yellow lighthouse', 'a blue bicycle']) await make(words);
@@ -422,6 +452,7 @@ const flows = {
     await make('一隻狐狸');
     await p.until(answered, 'the picture is compared');
     assert.equal(await p.run(shown('#canvasChecks')), false, 'nothing to say about a picture that fits');
+    assert.equal(await p.run(text('#saidWords'))+await p.run(text('#saidPoints')), '一隻狐狸✓一隻狐狸', 'the words and the comparison are below the picture');
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoPoints')), /✓一隻狐狸$/);
     await tidy('all there');
@@ -429,12 +460,13 @@ const flows = {
     await p.click('#infoLook');
     await p.until(`/只有一隻狐狸/.test(${text('#infoPoints')})`, 'it looks again');
     assert.equal(await p.run(`document.querySelectorAll('#infoPoints li').length`), 3);
-    assert.match(await p.run(text('#canvasChecks')), /請確認沒有照做：兩隻狐狸 看到的是：只有一隻狐狸/);
+    assert.match(await p.run(text('#saidPoints')), /^✗兩隻狐狸看到的是：只有一隻狐狸？/, 'what is missing comes first');
     assert.equal(await p.run(`!!document.querySelector('#reel .tile.warned')`), true, 'the strip marks it');
     await tidy('something is missing');
     await p.key('Escape', 27);
     // New work does not wait for the model that looks.
     await control({steps_delay: 1.5});
+    await p.until('!data.looking', 'the last look is over');
     await p.click('#canvasInfo'); await p.click('#infoLook');
     await p.until(`!!data.looking?.now&&/正在看圖/.test(${text('#infoLookNote')})&&/看圖核對中/.test(${text('#runtimeState')})`, 'the page says what the card does');
     await tidy('looking');
