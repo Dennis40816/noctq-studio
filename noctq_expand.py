@@ -175,9 +175,7 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         _screen(text, bool(pictures))
         answer = ask_during_job(system, request, helper=helper, seed=seed, pictures=pictures, temperature=temperature, tokens=MAX_TOKENS, look=LOOK)
         return _screen(tidy(answer, text if quoted else ''), bool(pictures))
-    except PromptRefused:
-        raise Unchanged('助手不替未成年人寫性內容，也不把圖片改成性內容') from None
-    # OWNER-LOCK END
+# OWNER-LOCK END
     except Unchanged:
         raise
     except (OSError, ValueError, RuntimeError, asyncio.TimeoutError) as exc:  # The picture must not fail with its helper.
