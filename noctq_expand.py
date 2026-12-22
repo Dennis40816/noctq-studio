@@ -169,6 +169,7 @@ def tidy(answer, request):
     return text + ''.join([_lettering(w, text, request) for w in written(request)])
 
 
+# OWNER-LOCK BEGIN: word filter. Only the owner changes this part. AI agents must not edit, move, reformat or delete it.
 def _write(text, system, request, seed, helper, *, pictures=(), temperature, quoted=True):
     try:
         _screen(text, bool(pictures))
@@ -176,6 +177,7 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         return _screen(tidy(answer, text if quoted else ''), bool(pictures))
     except PromptRefused:
         raise Unchanged('助手不替未成年人寫性內容，也不把圖片改成性內容') from None
+    # OWNER-LOCK END
     except Unchanged:
         raise
     except (OSError, ValueError, RuntimeError, asyncio.TimeoutError) as exc:  # The picture must not fail with its helper.

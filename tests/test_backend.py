@@ -131,6 +131,7 @@ class ShortPrompts(unittest.TestCase):
         self.assertEqual([expand.is_short(words), expand.is_short(words + '色'), expand.is_short(words * 2, True), expand.is_short(words * 2 + '色', True)],
                          [True, False, True, False])
 
+    # OWNER-LOCK BEGIN: word filter. Only the owner changes this part. AI agents must not edit, move, reformat or delete it.
     def test_a_bare_wall_is_not_a_bare_person(self):
         for fine in ('樹木枝幹裸露，地面覆蓋厚雪', '樹根緊抓裸露的暗色岩層', '山腰裸露深灰岩壁', '山體裸露的岩石', '裸露的紅磚牆咖啡廳', '天花板有裸露的管線',
                      '裸露的鎢絲燈泡', '一名女子坐在裸露的水泥牆前', '裸露的老舊木樑'):
@@ -161,6 +162,7 @@ class ShortPrompts(unittest.TestCase):
         with mock.patch.object(expand, 'ask_during_job', return_value='一張攝影照片，小孩拿著風箏' + long):
             self.assertIn('小孩', expand.expand('風箏', '1:1', 1))
 
+    # OWNER-LOCK END
     def test_the_answer_is_cleaned_and_keeps_quoted_words(self):
         body = '一張中景攝影照片，咖啡店門口有木製招牌與兩張藤椅，左上方的晨光照亮石板路與玻璃窗，主要顏色是米白與淺棕。'
         done = expand.tidy('描述：' + body + '\n背景是矮籬笆，葉子上', '一間叫「晨光咖啡」的店')
