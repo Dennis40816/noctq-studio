@@ -272,13 +272,49 @@ class BoardFlow(unittest.TestCase):
             self.assertEqual((job['status'], job['options']['typed']), ('done', said), job)
         self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
         alone = self.main.wait(self.main.submit(prompt=said, upload=png(picture()), expand=True))
-        self.assertFalse(alone['options'].get('typed'), alone)
+        self.assertTrue(alone['prompt'].startswith(said), alone)  # With one picture the same words are long, so they stay.
 
-    def test_long_prompts_stay_as_they_are(self):
-        long = 'A red fox stands on a mossy log in an autumn forest at dawn, ' * 4
+    def test_a_long_prompt_keeps_every_word_and_gets_details_behind_it(self):
+        long = ('A red fox stands on a mossy log in an autumn forest at dawn, ' * 4).strip()
+        more = 'Its fur is thick and orange with a white chest, and low light from the left touches the wet bark.'
+        self.main.control(writer=more)
         for body in ({'prompt': long}, {'prompt': long, 'upload': png(picture())}):
             job = self.main.wait(self.main.submit(expand=True, **body))
-            self.assertNotIn('typed', {k: v for k, v in job['options'].items() if v})
+            self.assertEqual((job['status'], job['prompt'], job['options']['typed']), ('done', f'{long}. {more}', long), job)
+
+    def test_details_can_be_read_before_anything_is_drawn(self):
+        before = len(self.main.call('/api/jobs')[1]['jobs'])
+        status, first = self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft'})
+        self.assertEqual(status, 200, first)
+        self.assertTrue(first['text'].startswith('一碗拉麵，置於畫面中央'))
+        more = '碗緣有一圈細細的藍色花紋，湯面浮著幾點金黃色的油光，後方木桌上放著一雙深色筷子和一個小陶杯。'
+        self.main.control(writer=more)
+        text = first['text']
+        for _ in range(2):  # every round keeps the last one
+            status, again = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
+            self.assertEqual((status, again), (200, {'text': text + more}))
+            text = again['text']
+        status, edit = self.main.call('/api/write-preview', {'prompt': '把 pic1 的雪橇換成藍色', 'preset': 'draft', 'upload': png(picture()), 'upload2': png(picture())})
+        self.assertEqual((status, edit['text']), (200, more), edit)
+        self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
+        self.assertEqual(len(self.main.call('/api/jobs')[1]['jobs']), before)
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'preset': 'draft'})[0], 400)
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '', 'extend': '1:1', 'upload': png(picture())})[0], 400)
+        self.main.control(writer='too short')
+        status, failed = self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft'})
+        self.assertEqual(status, 400, failed)
+
+    def test_the_look_that_was_read_first_is_drawn_without_a_second_writer(self):
+        style, base = {'name': '水彩', 'text': '透明水彩，紙紋明顯。'}, png(picture())
+        status, seen = self.main.call('/api/write-preview', {'prompt': '', 'preset': 'draft', 'upload': base, 'style': style})
+        self.assertEqual(status, 200, seen)
+        asked = len(self.main.control()['asked'])
+        job = self.main.wait(self.main.submit(prompt=seen['text'], look=True, upload=base, style=style))
+        self.assertEqual((job['status'], job['prompt'], job['options']['style_details']), ('done', '改成水彩', seen['text']), job)
+        self.assertEqual(len(self.main.control()['asked']), asked)
+        sent = json.loads(Image.open(io.BytesIO(self.main.call('/image/' + job['id'], raw=True)[1])).info['prompt'])['5']['inputs']['prompt']
+        self.assertIn('畫面裡的東西重畫後的樣子：' + seen['text'], sent)
+        self.assertNotIn('同時照這個要求修改內容', sent)
 
     def test_a_stop_during_the_writing_ends_the_job(self):
         self.main.control(steps_delay=.3)

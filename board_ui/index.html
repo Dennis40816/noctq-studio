@@ -146,7 +146,7 @@
 
   <label for="prompt" id="promptLabel" class="visually-hidden">提示詞</label>
   <textarea id="prompt" maxlength="4000" rows="2" required placeholder="描述你想要的畫面。"></textarea>
-  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><small id="shortTextNote" class="quiet"></small><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
+  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><small id="shortTextNote" class="quiet" role="status"></small><button type="button" id="writePreview" class="text-action" title="只補寫文字，不會送出生圖">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
   <p id="editHint" class="quiet" hidden></p>
   <div class="row prompt-help" id="promptHelp" hidden><button id="promptTranslate" class="text-action" type="button">產生中英對照</button><button id="promptRestore" class="text-action" type="button" hidden>還原原文</button><span id="promptHelpStatus" class="quiet" role="status"></span></div>
 

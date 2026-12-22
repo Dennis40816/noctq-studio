@@ -210,6 +210,35 @@ const flows = {
     await make('Paint the middle blue');
     assert.equal(await p.run(both), 1);
   },
+  async writing() {
+    const more = '碗緣有一圈細細的藍色花紋，湯面浮著幾點金黃色的油光，後方木桌上放著一雙深色筷子和一個小陶杯。';
+    const drawn = await p.run('data.jobs.length');
+    const wait = words => p.until(`document.querySelector('#prompt').value.endsWith(${JSON.stringify(words)})&&!document.querySelector('#writePreview').disabled`);
+    await p.type('#prompt', '一碗拉麵');
+    assert.equal(await p.run(text('#writePreview')), '先看補寫');
+    await tidy('short prompt');
+    await p.click('#writePreview');
+    await p.until(`/^一碗拉麵，置於畫面中央/.test(document.querySelector('#prompt').value)&&!document.querySelector('#writePreview').disabled`);
+    const first = await p.run(`document.querySelector('#prompt').value`);
+    assert.equal(await p.run(text('#writePreview')), '再補一輪');
+    await tidy('written prompt');
+    await control({writer: more});
+    await p.click('#writePreview');
+    await wait(more);
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), first + more);
+    assert.equal(await p.run('data.jobs.length'), drawn, 'nothing was drawn');
+    await p.click('#submit');
+    await p.until(finished(1));
+    assert.deepEqual(await p.run('[data.jobs[0].prompt,!!data.jobs[0].options.expanded]'), [first + more, false], 'no second writer');
+    // A new long prompt is written out again, because the switch is still on.
+    const long = '一位年輕的陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙，頭髮在腦後綁成一束，身後的木架上整齊擺滿大小不同的杯子和花瓶，窗外是一片綠色的庭院。';
+    await p.type('#prompt', long);
+    assert.equal(await p.run(shown('#writeDetails')), true);
+    assert.equal(await p.run(`document.querySelector('#writeDetails').checked`), true);
+    await p.click('#submit');
+    await p.until(finished(2));
+    assert.deepEqual(await p.run('[data.jobs[0].prompt,data.jobs[0].options.typed]'), [long + more, long]);
+  },
   async batch() {
     await p.click('#countMenu summary');
     await tidy('count menu');

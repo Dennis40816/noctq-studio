@@ -39,8 +39,8 @@ import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import Unchanged, expand, instruct, is_short, restyle
-from noctq_gpu import LEASE, GpuAdmissionError, keep_warm, release_memory
+from noctq_expand import Unchanged, expand, instruct, restyle
+from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_helper import BUILT_IN, WRITER, chosen
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
@@ -383,17 +383,26 @@ def composite(jid, reference, opts, res):
     return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0))
 
 
+def details_for(opts, prompt, pictures):
+    """The longer text for these options. For a style without words it says how the things in the picture look then."""
+    seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
+    if opts.get('style_only') and not opts.get('style_details'):
+        return restyle(style, pictures, seed, helper)
+    if pictures:
+        return instruct(prompt, pictures, seed, helper, style, more)
+    return expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more)
+
+
 def write_details(jid, opts, prompt, pictures=()):
     """Store the longer text with the job before the picture starts. A batch writes it once and keeps it."""
     del opts['expand']
-    helper, style, alone, changed = opts.get('helper'), opts.get('style'), opts.get('style_only'), {}
+    alone, changed = opts.get('style_only'), {}
     try:
         if alone:  # The prompt of such a job is only its title, so it stays.
-            text = opts['style_details'] = restyle(style, pictures, opts['seed'], helper)
+            text = opts['style_details'] = details_for(opts, prompt, pictures)
             opts['expanded'] = True
         else:
-            text = changed['prompt'] = (instruct(prompt, pictures, opts['seed'], helper, style) if pictures else
-                                        expand(prompt, opts['aspect'], opts['seed'], helper, opts.get('backdrop'), style))
+            text = changed['prompt'] = details_for(opts, prompt, pictures)
             if opts.get('typed'):
                 opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
             opts.update(expanded=True, typed=opts.get('typed') or prompt)
@@ -1212,6 +1221,75 @@ async def prompt_preview(req):
                         {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。')
 
 
+async def draft_pictures(b):
+    """The pictures of a draft, before any job owns a copy of them. Returns functions that open them."""
+    again, previous = b.get('reference_from'), b.get('previous')
+    if again:
+        row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
+        if not row or not row['reference']:
+            raise ValueError('找不到要沿用參考圖的那筆工作。')
+        second = json.loads(row['options']).get('reference2')
+        return [lambda name=name: stored(name) for name in (row['reference'], second) if name]
+    if previous:
+        path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
+        if path is None:
+            raise ValueError('原成品找不到，請重新選圖。')
+        raw = [await asyncio.to_thread(path.read_bytes)]
+    else:
+        raw = [await decode(b['upload'], '底圖')] if b.get('upload') else []
+    if b.get('upload2'):
+        raw.append(await decode(b['upload2'], '參考圖'))
+    return [lambda data=data: load_small(data) for data in raw]
+
+
+def load_small(data):
+    with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as source:
+        if source.width * source.height > sizes.MAX_PIXELS:
+            raise ValueError('圖片必須是 1 億像素以下。')
+        return ImageOps.exif_transpose(source)
+
+
+async def write_draft(opts, prompt, sources):
+    """The same writing as in a job, without the picture."""
+    def work():
+        uid = uuid.uuid4().hex
+        try:
+            with image_slot(noctq_comfy.api):
+                names = [noctq_comfy.upload(extension.png(flatten(source())), uid, n) for n, source in enumerate(sources, 1)]
+                return {'text': details_for(opts, prompt, names)}
+        finally:
+            noctq_comfy.clear_staged(uid)
+    handle = noctq_stop.Generation(uuid.uuid4().hex)
+    token = noctq_stop.current.set(handle)
+    try:
+        return await asyncio.to_thread(work)
+    except asyncio.CancelledError:
+        handle.request()
+        raise
+    finally:
+        noctq_stop.current.reset(token)
+
+
+async def write_preview(req):
+    """Write the details of a draft and show them. It takes the body of a job and draws nothing."""
+    if taken():
+        return error(409, BUSY)
+    try:
+        b = await body(req)
+        prompt, _, _, opts = check_request({**b, 'expand': 'now', 'count': 1})
+        if 'expand' not in opts:
+            raise ValueError('這個做法不需要文字，沒有可以補寫的內容。')
+        opts['more'] = b.get('more') is True
+        sources = await draft_pictures(b)
+    except json.JSONDecodeError:
+        return error(400, '資料格式不正確。')
+    except ValueError as exc:
+        return error(400, str(exc))
+    if not await clear_way():
+        return error(409, BUSY)
+    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。')
+
+
 def insert(token, prompt, reference, opts):
     with db() as c:
         c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage) VALUES (?,?,?,?,?,?,?)',
@@ -1228,9 +1306,14 @@ def check_request(b):
     if extend is not None and extend not in sizes.ASPECTS:
         raise ValueError('不支援的畫面比例。')
     # These work without a word from the user.
+    has_base = any(b.get(k) for k in ('upload', 'previous', 'reference_from'))
+    # The user has read what the writer said about a style without words. It is no request to change something.
+    look = prompt if b.get('look') is True and style and has_base else ''
+    if len(look) + len(style['text'] if style else '') > 4000:
+        raise ValueError('提示詞和畫風合計最多 4,000 字。')
+    prompt = '' if look else prompt
     style_only = bool(style) and not prompt
     extend_only = bool(extend) and not prompt and not style
-    has_base = any(b.get(k) for k in ('upload', 'previous', 'reference_from'))
     cutout_only = backdrop == 'none' and not prompt and not style and has_base
     if refining or extend_only or cutout_only or style_only:
         prompt = prompt or (REFINE_TEXT if refining else CUTOUT_TEXT if cutout_only else ('改成' if has_base else '') + style['name'] if style_only else f'把畫面自然延伸到 {extend}。')
@@ -1280,18 +1363,17 @@ def check_request(b):
         raise ValueError('無縫圖樣只支援文字生圖。')
     if backdrop and has_first and (has_mask or b.get('upload2') or size or extend or refining):
         raise ValueError('去背只需要一張底圖，不能和其他改圖方式一起用。')
-    pair = bool(b.get('upload2') or (stored_options(b.get('reference_from')) or {}).get('reference2'))
     if style_only:
-        writes = has_first and not extend and not backdrop
+        writes = has_first and not extend and not backdrop and (not look or b.get('expand') == 'now')
     else:
-        writes = is_short(prompt, pair) and not (refining or extend_only or (backdrop and has_first))
+        writes = not (refining or extend_only or (backdrop and has_first))
     # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step.
     turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or not (negative or '').strip())
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
         'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
-        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {})} if b.get('expand') is True and writes else {}),
+        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}),
@@ -1520,7 +1602,7 @@ def create_app():
         web.post('/api/redraw', draw_again),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe),
-        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview),
+        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask)])
