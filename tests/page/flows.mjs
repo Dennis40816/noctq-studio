@@ -24,7 +24,7 @@ async function tidy(where) {
       if(r.left<-1||r.right>w+1){let q=e.parentElement;while(q&&q.scrollWidth<=q.clientWidth+1)q=q.parentElement;if(!q||q===document.documentElement||q===document.body){out.push(name+' leaves the page');}continue;}
       if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2)out.push(name+' text is cut');
       const hit=document.elementFromPoint(x,y);
-      if(hit?.closest('#toast')&&e.closest('#jobs'))continue; // a message may pass over the pictures
+      if(hit?.closest('#toast')&&e.closest('#jobs,.batch-grid'))continue; // a message may pass over the pictures
       const panel=hit?.closest('.side,.history,.sheet,#styleAnswer');
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
         let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom))clipped=true;q=q.parentElement;}
@@ -99,9 +99,18 @@ const flows = {
     await p.until(`!data.active&&data.jobs[0].status==='failed'`, 'the job stops');
     assert.match(await p.run(text('#canvasStatus')), /停止|沒有成品/);
     await tidy('stopped');
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a quiet harbour at dawn', 'the words are back in the box');
+    await p.until(`/已放回輸入框/.test(${text('#toastText')})`, 'the page says so');
+    // Something new in the box stays there.
+    await send('');
+    await p.until(shown('#emergencyStop'));
+    await p.type('#prompt', 'a new idea');
+    await p.click('#emergencyStop');
+    await p.until(`!data.active&&data.jobs.length===2&&data.jobs[0].status==='failed'`, 'the second job stops');
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a new idea');
     await control({steps_delay: .01, mode: 'oom'});
     await send('a quiet harbour at dawn');
-    await p.until(`!data.active&&data.jobs.length===2&&data.jobs[0].status==='failed'`, 'the job fails');
+    await p.until(`!data.active&&data.jobs.length===3&&data.jobs[0].status==='failed'`, 'the job fails');
     await p.until(`/顯存/.test(${text('#canvasStatus')})`, 'the reason is on the canvas');
     await tidy('failed');
     assert.equal(await p.run(shown('#notice')), false, 'one failure, one message');
@@ -304,6 +313,24 @@ const flows = {
     assert.match(await p.run(`document.querySelector('#compareLeft').textContent+document.querySelector('#compareRight').textContent`), /^版本 1 · 種子 \d+版本 3 · 種子 \d+$/);
     assert.deepEqual(await p.run(`['compareBefore','compareAfter'].map(id=>new URL(document.getElementById(id).src).pathname)`), await p.run(`[data.jobs[3],data.jobs[0]].map(j=>'/image/'+j.id)`));
     await tidy('two versions');
+    await p.click('#compareDialog .image-preview-close');
+    // The version in the middle goes with one click. The others stay together, and the offer to undo is on the sheet.
+    const count = n => `document.querySelectorAll('.batch-dialog[open] .batch-card').length===${n}`, middle = await p.run('data.jobs[1].id');
+    await p.click('.batch-card:nth-child(2) .archive-row');
+    await p.until(count(2), 'one version less');
+    assert.equal(await p.run(`document.querySelector('#archiveDialog').open`), false, 'no question for one picture');
+    assert.equal(await p.run(`data.trash.some(j=>j.id==='${middle}')`), true);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 1', '版本 2']);
+    await p.until(shown('#toast'));
+    await tidy('a version less');
+    await p.click('#undoArchive');
+    await p.until(count(3), 'undo brings the version back');
+    await p.click('.batch-card:nth-child(2) .archive-row');
+    await p.until(count(2));
+    await p.key('z', 90, 2);
+    await p.until(count(3), 'Ctrl+Z works on the sheet');
+    for (const n of [2, 1, 0]) { await sleep(600); await p.click('.batch-card:nth-child(1) .archive-row'); await p.until(n ? count(n) : `!document.querySelector('.batch-dialog').open`, n + ' versions left'); }
+    assert.equal(await p.run(`document.querySelector('#toast').parentElement===document.body&&data.jobs.length`), 1, 'the other picture stays');
   },
   async library() {
     for (const words of ['a green teapot', 'a yellow lighthouse', 'a blue bicycle']) await make(words);
@@ -311,6 +338,20 @@ const flows = {
     await p.run(`document.querySelector('#reel .tile').focus()`);
     await p.key('ArrowDown', 40);
     assert.equal(await p.run(`document.activeElement===document.querySelectorAll('#reel .tile')[1]`), true, 'arrows move along the strip');
+    const tiles = n => `document.querySelectorAll('#reel .tile').length===${n}&&!archiving`;
+    await p.key('Delete', 46);
+    await p.until(tiles(2), 'Delete takes the picture from the strip');
+    assert.equal(await p.run(`document.activeElement===document.querySelectorAll('#reel .tile')[1]`), true, 'the next picture has the keyboard');
+    await p.key('z', 90, 2);
+    await p.until(tiles(3), 'Ctrl+Z brings it back');
+    await p.run(`document.querySelector('#reel .tile').scrollIntoView()`);
+    const spot = await p.run(`(()=>{const r=document.querySelector('#reel .tile').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot[0], y: spot[1]});
+    await p.click('#reel .tile-drop');
+    await p.until(tiles(2), 'one click takes the picture from the strip');
+    await tidy('strip after one is gone');
+    await p.click('#undoArchive');
+    await p.until(tiles(3));
     await p.click('#historyToggle');
     await p.until(`document.querySelectorAll('#jobs .job').length===3`);
     await tidy('library');

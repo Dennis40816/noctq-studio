@@ -249,7 +249,9 @@ if(PAGE.visionModel||PAGE.helperClip){
 function setHelper(name){helper.value=Object.hasOwn(HELPERS,name)?name:'builtin';explainHelper();}
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
-function hideToast(){clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
+function hideToast(){
+ const host=document.querySelector('.batch-dialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else.
 function toast(t,undo=false){
  hideToast();undoAction=typeof undo==='function'?undo:null;
@@ -404,7 +406,7 @@ function effectiveEdit(){
  const text=prompt.value.trim();return desktopRoleText?desktopRoleText(text):text;
 }
 // Seconds to write the details of a short prompt.
-const WRITING={brief:4,usual:6,rich:10},writeLength=el('writeLength');
+const WRITING={brief:5,usual:6,rich:12},writeLength=el('writeLength');
 const withLength=body=>writeLength.value==='usual'?body:{...body,detail:writeLength.value};
 writeLength.onchange=()=>{touchComposer();count();save();setButton();};
 // Words that the writer or a finished picture put into the box. They are drawn as they are, also after small changes.
@@ -766,8 +768,10 @@ function downloadPng(result){
  link.download=file||'noct-q.png';
  return setIcon(link,'下載 PNG','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
 }
-function archiveIcon(job,permanent=false){
- const action=permanent?()=>openPurge('selected',[job.id]):()=>confirmArchive([job.id],true);
+// One picture goes at once, because the message brings it back. The second click of a double click must not take the next one.
+const trashOne=(id,next)=>e=>{if(!(e.detail>1))void archiveNow([id],true,next);};
+function archiveIcon(job,permanent=false,next){
+ const action=permanent?()=>openPurge('selected',[job.id]):trashOne(job.id,next);
  const control=btn('',action,'button inline-icon archive-row');
  return setIcon(control,permanent?'永久刪除此筆記錄':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
@@ -891,7 +895,7 @@ function fillInfo(j){
  const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
- if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',()=>confirmArchive([j.id],true),'ghost named'));
+ if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
  el('infoTimings').textContent=timingText(r);
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製檔案路徑。')),cleanDownload(r));
  if(j.status==='done'&&r&&!j.archived_at&&!j.missing)extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
@@ -901,7 +905,9 @@ function fillInfo(j){
 // The strip of recent pictures beside the canvas. One tab stop, arrows move inside it.
 const reel=el('reel'),tiles=new Map();
 reel.onkeydown=e=>{
- const all=[...reel.children],at=all.indexOf(document.activeElement),to={ArrowDown:at+1,ArrowRight:at+1,ArrowUp:at-1,ArrowLeft:at-1,Home:0,End:all.length-1}[e.key];
+ const all=[...reel.querySelectorAll('.tile')],at=all.indexOf(document.activeElement);
+ if(at>=0&&e.key==='Delete'&&!e.repeat){e.preventDefault();const drop=all[at].parentElement.querySelector('.tile-drop');if(!drop.hidden)drop.click();return;}
+ const to={ArrowDown:at+1,ArrowRight:at+1,ArrowUp:at-1,ArrowLeft:at-1,Home:0,End:all.length-1}[e.key];
  if(at<0||to===undefined||e.ctrlKey||e.altKey||e.metaKey)return;
  e.preventDefault();const next=all[Math.max(0,Math.min(all.length-1,to))];next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});
 };
@@ -909,17 +915,25 @@ function renderReel(){
  const now=data.jobs.find(j=>j.id===data.active),shown=studio?.current();
  const list=[...(now?[now]:[]),...data.jobs.filter(j=>j!==now&&j.result&&!j.missing&&!j.archived_at)].slice(0,16);
  reel.hidden=!list.length;
- for(const [id,tile] of tiles)if(!list.some(j=>j.id===id)){tile.remove();tiles.delete(id);}
+ for(const [id,tile] of tiles)if(!list.some(j=>j.id===id)){tile.parentElement.remove();tiles.delete(id);}
  list.forEach((j,i)=>{
   let tile=tiles.get(j.id);
-  if(!tile){tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===j.id);if(k)studio.show(k);};tiles.set(j.id,tile);}
-  if(reel.children[i]!==tile)reel.insertBefore(tile,reel.children[i]??null);
+  if(!tile){
+   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===j.id);if(k)studio.show(k);};tiles.set(j.id,tile);
+   const slot=document.createElement('div');slot.className='tile-slot';
+   const drop=archiveIcon(j,false,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});let place=0;
+   drop.className='tile-drop';drop.tabIndex=-1;drop.addEventListener('click',()=>{place=[...reel.children].indexOf(slot);},true);
+   slot.append(tile,drop);
+  }
+  const slot=tile.parentElement;if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
+  slot.lastChild.hidden=!eligible(j);
   const running=!j.result,part=running&&j.total>0?j.step/j.total:0,cls='tile'+(running?' running':'')+(needsLook(j)?' warned':'');
   if(tile.className!==cls){
    tile.className=cls;tile.replaceChildren();
    if(running)tile.append(document.createElement('span'));
    else{const x=document.createElement('img');x.alt='';setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);tile.append(x);}
    tile.title=asked(j).replace(/\s+/g,' ').slice(0,80);tile.setAttribute('aria-label',(running?'處理中：':'')+tile.title);
+   slot.lastChild.setAttribute('aria-label','移到垃圾桶：'+tile.title.slice(0,20));
   }
   if(running){tile.style.setProperty('--done',part);tile.firstChild.textContent=part?Math.round(part*100)+'%':'…';}
   if(shown===j.id)tile.setAttribute('aria-current','true');else tile.removeAttribute('aria-current');
@@ -1093,7 +1107,7 @@ function draw(){
  let jobs=source.filter(j=>matches([j.prompt,asked(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['queued','running'].includes(j.status))));
  // Versions of one picture take one place. A search, a filter or picking several shows every picture.
  const sizes=new Map();
- if(!showTrash&&!managing&&!s&&f==='all'){const all=families(jobs);jobs=all.map(f=>f.shown);for(const f of all)sizes.set(f.shown.id,f.size);}
+ if(!showTrash&&!managing&&!s&&f==='all'){const all=families(jobs,everyJob());jobs=all.map(f=>f.shown);for(const f of all)sizes.set(f.shown.id,f.size);}
  const visible=jobs.slice(0,maxRows),target=el('jobs');visibleJobs=visible;bulkUI();visionControls();
  let prev=null;
  for(const j of visible){
@@ -1127,16 +1141,17 @@ function familyRoot(byId,id){
  return id;
 }
 // Newest first in, newest first out. A finished or running picture stands for its family, not a failed try.
-function families(jobs){
- const byId=new Map(jobs.map(j=>[j.id,j])),found=new Map();
+function families(jobs,known=jobs){
+ const byId=new Map(known.map(j=>[j.id,j])),found=new Map();
  for(const j of jobs){const root=familyRoot(byId,j.id);found.has(root)?found.get(root).push(j):found.set(root,[j]);}
  return [...found.values()].map(all=>({shown:all.find(j=>j.result||j.status==='running'||j.status==='queued')??all[0],size:all.length}));
 }
 // Every version of one picture, oldest first.
-function familyIds(jobs,id){
- const byId=new Map(jobs.map(j=>[j.id,j])),root=familyRoot(byId,id);
+function familyIds(jobs,id,known=jobs){
+ const byId=new Map(known.map(j=>[j.id,j])),root=familyRoot(byId,id);
  return jobs.filter(j=>familyRoot(byId,j.id)===root).map(j=>j.id).reverse();
 }
+const everyJob=()=>[...data.jobs,...(data.trash??[])];
 // The rows that sort after the newest page, newest first. A row that a newer one pushed off that page is kept.
 function pastPage(rows,page,key){
  const last=page.at(-1),seen=new Set(page.map(j=>j.id));
@@ -1265,6 +1280,16 @@ function samplingEstimate(job,now){
  return used+(typical&&elapsed>=0&&typical>elapsed?'依同類任務約剩 '+formatDuration(typical-elapsed):'正在準備');
 }
 let stopPending=false,settledAt=0;
+// What the box held when it was sent. Stopping that job puts it back, unless something new is in the box.
+let lastSent=null,givenBack='';
+function giveBack(id,batch){
+ const job=data.jobs.find(j=>j.id===id),o=job?.options??{},sent=lastSent&&(lastSent.id===id||lastSent.id===batch)?lastSent:null;
+ if(!job||prompt.value.trim()||!sent&&(o.refine||o.redraw_of||o.extend_only||o.cutout_only||o.style_only))return;
+ const text=sent?sent.text:asked(job);touchComposer();
+ if(sent){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
+ written=sent?sent.written:o.expanded||o.expand?null:{text};
+ prompt.value=text;controls(true);count();save();setButton();givenBack=id;
+}
 function renderStop(){
  const button=el('emergencyStop'),status=data.stop;
  button.hidden=!status;
@@ -1276,7 +1301,7 @@ function renderStop(){
  message.textContent=status?.problem||'';
 }
 el('emergencyStop').onclick=async()=>{
- const target=data.stop?.key;
+ const target=data.stop?.key,batch=data.batch?.id;
  if(!target||stopPending||data.stop.requested)return;
  stopPending=true;renderStop();
  try{
@@ -1284,6 +1309,7 @@ el('emergencyStop').onclick=async()=>{
   const result=await response.json();
   if(!response.ok||!result.requested)throw Error(result.error||'未確認停止，請查看目前狀態。');
   if(data.stop?.key===target)data.stop.requested=true;
+  giveBack(target,batch);
  }catch(e){
   toastError('停止沒有成功。'+reason(e,'請查看目前狀態。'));
  }
@@ -1462,7 +1488,7 @@ async function poll(){
     if(b.warned>0)showNotice(done+'，其中 '+b.warned+' 張請確認。');else toast(done+'。');
    }
   }
-  if(finished&&data.jobs.find(j=>j.id===finished.id)?.stage==='已停止'&&!failureOnCanvas(finished.id))toast('已停止。');
+  if(finished&&data.jobs.find(j=>j.id===finished.id)?.stage==='已停止'&&(givenBack===finished.id||!failureOnCanvas(finished.id)))toast(givenBack!==finished.id?'已停止。':prompt.value.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
   if(finished && el('filter').value==='active'){
    el('filter').value=finished.status;
    maxRows=PAGE_ROWS;
@@ -1528,6 +1554,7 @@ el('form').onsubmit=async e=>{
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
+  lastSent={id:j.id,text:raw,written,art,size:size.value,backdrop,quantity:String(total)};
   if(total>1){candidates=data.batch={id:j.id,total,done:0,left:total-1,current:j.id};quantity.value='1';}
   const newerDraft=revision!==composerRevision||restoreAtSubmit!==restoreRequest;
   if(!newerDraft){
@@ -1586,10 +1613,14 @@ async function changeArchive(ids,archive){
  const res=await fetch('/api/archive',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids,archive})});
  const j=await res.json();if(!res.ok)throw Error(j.error??'變更未完成。');return j;
 }
-el('archiveDialog').addEventListener('close',async()=>{
+el('archiveDialog').addEventListener('close',()=>{
  const change=pendingArchive;pendingArchive=null;
- if(el('archiveDialog').returnValue!=='apply'||!change||archiving)return;
- const {ids,archive,returnTo}=change;
+ if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,change.archive,null,change.returnTo);
+});
+// Where the keyboard goes when the control that had it is gone.
+const restingPlace=()=>document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'historyToggle':showTrash?'trash':'gallery');
+async function archiveNow(ids,archive,next=null,returnTo=document.activeElement){
+ if(!ids.length||archiving)return;
  archiving=true;bulkUI();
  try{
   const before=new Set((archive?data.jobs:(data.trash??[])).filter(eligible).map(j=>j.id));
@@ -1602,10 +1633,10 @@ el('archiveDialog').addEventListener('close',async()=>{
   if(archive&&changed&&moved.length)lastArchive={ids:moved,expires:Date.now()+12000};
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
   toast(archive?'已移到垃圾桶 '+changed+' 筆':'已還原 '+changed+' 筆',archive&&!!changed&&!!moved.length);
-  if(!returnTo?.isConnected||document.activeElement===document.body)(showTrash?el('trash'):el('gallery')).focus({preventScroll:true});
+  if(!returnTo?.isConnected||document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
  }catch(e){toastError('變更沒有完成。'+reason(e,'請查看歷史再試一次。'));}
  finally{archiving=false;bulkUI();}
-});
+}
 let pendingPurge=null;
 function openPurge(mode,items=selected){
  const ids=[...items];
@@ -1642,7 +1673,7 @@ async function undoArchive(){
  const {ids}=lastArchive;archiving=true;
  try{
   const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();
-  if(document.activeElement===el('undoArchive'))(showTrash?el('trash'):el('gallery')).focus({preventScroll:true});
+  if(document.activeElement===el('undoArchive')||document.activeElement===document.body)restingPlace().focus({preventScroll:true});
   toast('已復原 '+j.changed+' 筆');
  }catch(e){toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{archiving=false;bulkUI();}
 }
@@ -1761,12 +1792,13 @@ imagePreview.addEventListener('close',()=>{
 });
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
 document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]'))return;
- const t=e.target;if(!(t instanceof Element)||(!el('history').contains(t)&&t!==el('undoArchive')))return;
- if(t.closest('textarea,select,[contenteditable]:not([contenteditable="false"]),input:not([type=checkbox])'))return;
+ if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]:not(.batch-dialog)'))return;
+ const t=e.target;if(!(t instanceof Element)||t.closest('textarea,select,[contenteditable]:not([contenteditable="false"]),input:not([type=checkbox])'))return;
  const ctrl=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ // The offer to undo also comes from the strip and from the sheet of versions.
+ if(ctrl&&!e.altKey&&!e.shiftKey&&key==='z'&&!archiving&&lastArchive?.expires>Date.now()){e.preventDefault();undoArchive();return;}
+ if(document.querySelector('dialog[open]')||!el('history').contains(t)&&t!==el('undoArchive'))return;
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&managing&&!el('selectVisible').disabled){e.preventDefault();for(const job of visibleJobs.filter(eligible))selected.add(job.id);draw();}
- else if(ctrl&&!e.altKey&&!e.shiftKey&&key==='z'&&!archiving&&lastArchive?.expires>Date.now()){e.preventDefault();undoArchive();}
  else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected],true);}
  else if(!ctrl&&!e.altKey&&key==='escape'&&managing){e.preventDefault();managing=false;selected.clear();draw();el('manage').focus();}
  else if(!ctrl&&!e.altKey&&e.key==='?'){e.preventDefault();el('keys').click();}
@@ -2178,7 +2210,7 @@ function createStudio(){
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
   el('canvasActions').hidden=!resultView;showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
-  const versions=resultView&&!job.archived_at?familyIds(data.jobs,job.id).length:0;el('canvasVersions').hidden=versions<2;el('canvasVersions').textContent=versions+' 個版本';
+  const versions=resultView&&!job.archived_at?familyIds(data.jobs,job.id,everyJob()).length:0;el('canvasVersions').hidden=versions<2;el('canvasVersions').textContent=versions+' 個版本';
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
   el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
   el('backToDraft').hidden=!job||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
@@ -2940,9 +2972,11 @@ controls(true);count();poll();
  const close=document.createElement('button');close.type='button';close.className='button';close.textContent='關閉';close.onclick=()=>dialog.close();head.append(close);
  const note=document.createElement('p');note.className='quiet';note.setAttribute('role','status');
  const tools=document.createElement('div');tools.className='batch-actions';
- const compareNote=document.createElement('p');compareNote.className='quiet';compareNote.textContent='勾選兩張就能左右對照。';
+ const compareNote=document.createElement('p');compareNote.className='quiet';compareNote.setAttribute('role','status');
  const grid=document.createElement('div');grid.className='batch-grid';
- dialog.append(head,note,compareNote,tools,grid);document.body.append(dialog);
+ close.classList.add('batch-close');head.insertBefore(note,close);
+ const line=document.createElement('div');line.className='batch-line';line.append(compareNote,tools);
+ dialog.append(head,line,grid);document.body.append(dialog);
  function jobs(){return Array.isArray(data.jobs)?data.jobs:[]}
  function find(id){return jobs().find(j=>j.id===id)}
  const starred=id=>!!find(id)?.starred;
@@ -2968,8 +3002,18 @@ controls(true);count();poll();
   const label=document.createElement('span');label.className='quiet';label.textContent=sourceLabel(j);node.append(label);
   const link=button('所有版本',()=>openVersions(j.id,link));node.append(link);
  }
- function currentIds(){return mode==='batch'?[...order.filter(starred),...order.filter(id=>!starred(id))]:familyIds(jobs(),versionRoot).slice(-100)}
- function openVersions(id,trigger){if(!idOk(id)||dialog.open)return;mode='versions';versionRoot=id;selected.clear();opener=trigger;lastKey='';dialog.showModal();render()}
+ function currentIds(){
+  if(mode!=='batch')return familyIds(jobs(),versionRoot,everyJob()).slice(-100);
+  const gone=new Set((data.trash??[]).map(j=>j.id)),left=order.filter(id=>!gone.has(id));
+  return [...left.filter(starred),...left.filter(id=>!starred(id))];
+ }
+ const nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(ids.indexOf(id)+1);
+ function openVersions(id,trigger){
+  if(!idOk(id)||dialog.open)return;
+  // The first picture names the family, so the sheet stays when the one it was opened from goes to the trash.
+  mode='versions';versionRoot=familyRoot(new Map(everyJob().map(j=>[j.id,j])),id);selected.clear();opener=trigger;lastKey='';dialog.showModal();render();
+  grid.querySelector('[aria-current]')?.scrollIntoView({block:'center'});
+ }
  // Nothing else can run during a batch, so its jobs are the ones created right after the first.
  function follow(){
   const view=data.batch||data.last_batch;if(!view||view.total<2||view.id===dismissed)return;
@@ -2985,41 +3029,52 @@ controls(true);count();poll();
   return JSON.stringify([mode,ids,ids.map(id=>{const j=find(id);return [id,j?.status,j?.stage,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.result?.followed,j?.result?.seed,j?.reference_url,j?.options?.previous,j?.starred]}),[...selected]]);
  }
  function imageFor(j){
-  const holder=document.createElement('div');holder.className='batch-thumb';
-  if(available(j)){
-   const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='候選成品';img.onload=()=>img.classList.add('is-loaded');setThumb(img,j.result.thumb_url,j.result.url);showClear(img,j.result);img.addEventListener('error',()=>{if(img.src.endsWith(j.result.url)){img.hidden=true;holder.dataset.error='圖片無法載入'}});holder.append(img);
-  }else holder.dataset.error=caption(j);
-  return holder;
+  const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='';img.onload=()=>img.classList.add('is-loaded');
+  setThumb(img,j.result.thumb_url,j.result.url);showClear(img,j.result);
+  img.addEventListener('error',()=>{if(img.src.endsWith(j.result.url)){img.hidden=true;img.parentElement.dataset.error='圖片無法載入'}});
+  return img;
  }
  function showResult(id){const j=find(id);if(!available(j)){lastKey='';render();return}dialog.close();studio.show(j)}
- function card(id,index){
-  const j=find(id),card=document.createElement('article');card.className='batch-card';
-  const h=document.createElement('h3');h.textContent=mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(index+1);
-  const status=document.createElement('p');status.className='batch-status';status.textContent=caption(j);status.hidden=available(j);
-  const seed=document.createElement('p');seed.className='quiet';const actualSeed=j?.result?.seed??j?.options?.seed;seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'種子尚未回報';
-  const words=document.createElement('p');words.className='batch-words';words.hidden=mode==='batch'||!j;if(j){words.textContent=words.title=asked(j)||kindName(j);seed.textContent=kindName(j)+' · '+seed.textContent}
-  card.append(h,imageFor(j),status,words,seed);if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
-  const actions=document.createElement('div');actions.className='batch-actions';
-  if(available(j)){
-   actions.append(button('在畫布查看',()=>showResult(id),'view-'+id));
-   const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.checked=selected.has(id);box.dataset.batchFocus='compare-'+id;
-   box.onchange=()=>{if(box.checked&&selected.size>=2){box.checked=false;note.textContent='一次最多選兩張。';return}if(box.checked)selected.add(id);else selected.delete(id);lastKey='';render()};
-   label.append(box,document.createTextNode('選入比較'));actions.append(label);
-   if(j.reference_url==='/reference/'+id){const b=button('前後對照',()=>{const fresh=find(id);if(!available(fresh)||fresh.reference_url!=='/reference/'+id){lastKey='';render();return}openCompare(fresh,b)},'before-'+id);actions.append(b)}
+ // The picture carries its controls, as in the library, so every card has the same height however many there are.
+ function card(id){
+  const j=find(id),ready=available(j),card=document.createElement('article');card.className='batch-card';
+  const thumb=document.createElement('div');thumb.className='batch-thumb';
+  if(ready){
+   const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選入比較';box.type='checkbox';box.checked=selected.has(id);box.dataset.batchFocus='compare-'+id;
+   box.onchange=()=>{if(box.checked&&selected.size>=2){box.checked=false;compareNote.textContent='一次最多選兩張，請先取消一張。';return}if(box.checked)selected.add(id);else selected.delete(id);lastKey='';render()};
+   pick.append(box);
+   const show=button('',()=>showResult(id),'view-'+id);show.className='batch-open';show.title='在畫布查看';show.append(imageFor(j));
+   const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star star';showStar(star,j);
+   thumb.append(show,pick,star);
+  }else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
+  const deeds=document.createElement('div');deeds.className='batch-deeds';
+  if(ready){
+   if(j.reference_url==='/reference/'+id){const b=button('對照',()=>{const fresh=find(id);if(!available(fresh)||fresh.reference_url!=='/reference/'+id){lastKey='';render();return}openCompare(fresh,b)},'before-'+id);b.title='前後對照';deeds.append(b)}
+   deeds.append(downloadPng(j.result));
   }
-  if(available(j)){actions.append(downloadPng(j.result));const box=document.createElement('div');box.className='checks';showChecks(box,j);if(!box.hidden)card.append(box);}
-  if(available(j)){const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.classList.add('inline-icon','star');showStar(star,j);actions.append(star)}
-  if(mode==='batch'){
-   if(j?.status==='failed'&&!j.archived_at){actions.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id))}
+  if(j&&['done','failed'].includes(j.status)&&!j.archived_at){
+   let place=0;const drop=archiveIcon(j,false,()=>grid.children[Math.min(place,grid.children.length-1)]?.querySelector('.archive-row'));
+   drop.dataset.batchFocus='trash-'+id;drop.addEventListener('click',()=>{place=[...grid.children].indexOf(card)},true);deeds.append(drop);
   }
-  card.append(actions);return card;
+  if(deeds.children.length)thumb.append(deeds);
+  const view=ready&&checkView(j.result.checks,j.result.followed);
+  if(view){const flag=document.createElement('span');flag.className='job-flag';flag.textContent='請確認';flag.title=view.items.map(x=>x.title+(x.detail?'：'+x.detail:'')).join('\n');thumb.append(flag)}
+  const line=document.createElement('div'),name=document.createElement('h3'),seed=document.createElement('span');line.className='batch-name';
+  const actualSeed=j?.result?.seed??j?.options?.seed;seed.className='quiet';seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'';line.append(name,seed);
+  card.append(thumb,line);
+  if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(words)}
+  if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
+  if(mode==='batch'&&j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
+  return card;
  }
  let cards=new Map();
  function renderTools(){
   tools.replaceChildren();const ids=currentIds();selected=new Set(ids.filter(id=>selected.has(id)&&available(find(id))));
+  const picks=[...selected].map(id=>nameOf(id,ids)),hint=picks.length?'已選'+picks.join(' 和')+(picks.length<2?'，再選一張就能左右對照。':'。'):'勾選兩張，就能左右對照。';
+  compareNote.textContent=ids.length>1?hint:'';
   if(selected.size===2){
-   const [a,b]=[...selected].map(find),name=j=>(mode==='batch'?'候選 '+(batch.ids.indexOf(j.id)+1):'版本 '+(ids.indexOf(j.id)+1))+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
-   const both=button('左右對照這兩張',()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');both.classList.add('primary');tools.append(both);
+   const [a,b]=[...selected].map(find),name=j=>nameOf(j.id,ids)+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
+   const both=button('左右對照這兩張',()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');both.className='primary';tools.append(both);
   }
   if(mode!=='batch'||!order.some(starred))return;
   const picked=order.filter(id=>starred(id)&&available(find(id))),rest=order.filter(id=>!starred(id)&&eligible(find(id)??{})&&!find(id).archived_at);
@@ -3031,12 +3086,21 @@ controls(true);count();poll();
   if(!dialog.open)return;
   const key=stateKey();if(key===lastKey)return;lastKey=key;
   const active=document.activeElement,focus=dialog.contains(active)?active?.dataset?.batchFocus:null;
+  const ids=currentIds(),keep=new Map(),now=studio?.current();
+  if(!ids.length){dialog.close();return}
   title.textContent=mode==='batch'?'批次候選':'同一張圖的版本';
-  note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張。':'從同一張圖改出來的版本，舊的在前。沒有載入的記錄不會列出。';
-  const ids=currentIds(),keep=new Map();
+  note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':ids.length+' 個，舊的在前'+(data.has_more?'。更早的記錄還沒載入':'');
+  // A few versions get large pictures, many get small ones. All stand in the shape of the first, and none is cut.
+  const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
+  grid.style.setProperty('--card',(ids.length<=4?300:ids.length<=10?230:186)+'px');grid.style.setProperty('--thumb',String(Math.max(.75,Math.min(1.8,shape))));
   const nodes=ids.map((id,i)=>{
-   const j=find(id),own=JSON.stringify([mode,mode==='batch'?0:i,j?.status,j?.stage,j?.error,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.starred,selected.has(id)]);
-   const old=cards.get(id),entry=old?.own===own?old:{own,node:card(id,i)};keep.set(id,entry);return entry.node;
+   const j=find(id),own=JSON.stringify([mode,j?.status,j?.stage,j?.error,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.starred]);
+   const old=cards.get(id),entry=old?.own===own?old:{own,node:card(id)};keep.set(id,entry);
+   // The number changes when an older version goes. That needs no new picture.
+   const name=nameOf(id,ids),node=entry.node;node.querySelector('h3').textContent=name+(id===now?' · 目前':'');node.classList.toggle('picked',selected.has(id));
+   if(id===now)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
+   for(const [part,what] of [['.batch-open','在畫布查看'],['.batch-pick input','選入比較'],['.batch-star','收藏'],['.archive-row','移到垃圾桶']])node.querySelector(part)?.setAttribute('aria-label',what+'：'+name);
+   return node;
   });
   cards=keep;nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});
   while(grid.children.length>nodes.length)grid.lastElementChild.remove();
@@ -3049,7 +3113,7 @@ controls(true);count();poll();
   render();
  }
  open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;lastKey='';dialog.showModal();render()};
- dialog.addEventListener('close',()=>{lastKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
+ dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
  window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions});
 })();
 

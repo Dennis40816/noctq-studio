@@ -31,6 +31,9 @@ test('versions of one picture form one family', () => {
   const jobs = [job('d', {previous: 'b'}, null), job('x'), job('c', {previous: 'gone'}), job('b', {previous: 'a'}), job('r', {redraw_of: 'gone'}), job('a')];
   assert.deepEqual(plain(ui.families(jobs)).map(f => [f.shown.id, f.size]), [['b', 3], ['x', 1], ['c', 2]]);
   assert.deepEqual(plain(ui.familyIds(jobs, 'b')), ['a', 'b', 'd']);
+  const kept = jobs.filter(j => j.id !== 'b');
+  assert.equal(plain(ui.families(kept, jobs)).find(f => f.shown.id === 'a').size, 2, 'a version in the trash still ties the rest together');
+  assert.deepEqual(plain(ui.familyIds(kept, 'a', jobs)), ['a', 'd']);
   assert.deepEqual(plain(ui.familyIds([job('p', {previous: 'q'}), job('q', {previous: 'p'})], 'p')).length > 0, true, 'a loop ends');
 });
 

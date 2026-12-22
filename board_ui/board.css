@@ -335,7 +335,15 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #reel{grid-area:reel;display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px 4px;overflow:hidden auto;scrollbar-width:none;align-items:flex-end}
 .tile{position:relative;flex:none;width:64px;height:64px;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--raised2);opacity:.62;transition:opacity .15s}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
-.tile:hover,.tile[aria-current=true]{opacity:1}
+.tile:hover,.tile-slot:hover .tile,.tile[aria-current=true]{opacity:1}
+.tile-slot{position:relative;flex:none}
+.tile-slot .tile{display:block}
+.tile-slot .tile.running{display:grid}
+.tile-drop{position:absolute;right:3px;bottom:3px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:#16181ee6;color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s}
+.tile-drop svg{width:16px;height:16px}
+.tile-drop:hover{background:#4a2024}
+.tile-slot:hover .tile-drop,.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto}}
 .tile[aria-current=true]{box-shadow:0 0 0 2px var(--night),0 0 0 4px var(--moon)}
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
@@ -520,22 +528,47 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #graphFields dd{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22vh;overflow:auto}
 .graph-handoff{display:grid;gap:10px;color:var(--dim)}
 .batch-strip{display:flex;align-items:center;justify-content:center;gap:12px;font-size:14px;color:var(--dim);padding-bottom:6px}
-.batch-dialog{width:min(1240px,96vw)}
-.batch-dialog[open]{display:grid;gap:12px}
-.batch-dialog-head{display:flex;align-items:center;justify-content:space-between}
-.batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px 14px}
-.batch-card{min-width:0;display:grid;gap:6px;align-content:start;font-size:14px}
-.batch-card h3{color:var(--text)}
+.batch-dialog{width:min(1400px,96vw)}
+.batch-dialog[open]{display:flex;flex-direction:column;gap:10px;overflow:hidden;padding-bottom:0}
+.batch-dialog-head{display:flex;align-items:baseline;gap:14px}
+.batch-dialog-head .batch-close{margin-left:auto}
+.batch-line{display:flex;align-items:center;gap:14px;min-height:36px}
+.batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--card),42vw),1fr));gap:20px 14px;min-height:0;overflow:auto;padding:4px 4px 26px;margin:0 -4px;scrollbar-width:thin;scrollbar-gutter:stable}
+.batch-card{min-width:0;display:grid;gap:4px;align-content:start;font-size:14px}
+.batch-card h3{color:var(--text);white-space:nowrap}
+.batch-name{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px}
+.batch-name .quiet{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-words{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.batch-thumb{position:relative;aspect-ratio:4/3;display:grid;place-items:center;overflow:hidden;background:var(--raised2);border-radius:14px;color:var(--dim);font-size:13px}
-.batch-thumb:empty::after,.batch-thumb[data-error]::after{content:attr(data-error);padding:10px;text-align:center}
-.batch-thumb img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .18s}
+.batch-thumb{position:relative;aspect-ratio:var(--thumb,4/3);display:grid;place-items:center;overflow:hidden;background:var(--raised2);border-radius:14px;color:var(--dim);font-size:13px}
+.batch-open{position:absolute;inset:0;display:grid;place-items:center;padding:0;border:0;border-radius:14px;overflow:hidden;background:none;color:inherit}
+.batch-open[data-error]::after{content:attr(data-error);padding:10px}
+.batch-open:focus-visible{outline-offset:-3px}
+.batch-thumb img{width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .18s}
+.batch-status{padding:10px;text-align:center}
+.batch-card.picked .batch-thumb{box-shadow:0 0 0 3px var(--hue)}
+.batch-card[aria-current]:not(.picked) .batch-thumb{box-shadow:0 0 0 2px var(--moon)}
+.batch-pick{position:absolute;left:0;top:0;padding:8px;cursor:pointer}
+.batch-pick input{display:block;width:20px;height:20px;margin:0;opacity:.75;cursor:pointer}
+.batch-card:hover .batch-pick input,.batch-pick input:is(:checked,:focus-visible){opacity:1}
+.batch-star,.batch-deeds>*{display:grid;place-items:center;height:32px;min-height:32px;padding:0;border:0;border-radius:9px;background:#16181ee6;color:var(--text)}
+.batch-star{position:absolute;right:8px;top:8px;width:32px;opacity:0;transition:opacity .15s}
+.batch-star.star[aria-pressed=true]{color:var(--warn)}
+.batch-star svg,.batch-deeds svg{width:17px;height:17px}
+.batch-thumb .job-flag{left:8px;right:auto;top:auto;bottom:8px;pointer-events:auto}
+.batch-deeds{position:absolute;right:8px;bottom:8px;display:flex;gap:4px;opacity:0;transition:opacity .15s}
+.batch-deeds>*{width:32px;font-size:13px}
+.batch-deeds>.button:not(.inline-icon){width:auto;padding:0 10px}
+.batch-deeds>.archive-row:hover{background:#4a2024}
+.batch-card:is(:hover,:has(:focus-visible)) :is(.batch-star,.batch-deeds),.batch-star[aria-pressed=true]{opacity:1}
+@media(hover:none){.batch-star,.batch-deeds{opacity:1}}
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
+.batch-actions .primary{min-height:34px;padding:0 16px;font-size:13px}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
-body:has(#history:not([hidden])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
+.batch-dialog #toast{top:auto;bottom:24px}
+body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
 #toast .text-action{color:inherit;text-decoration-color:currentColor}
 #toast .icon{color:inherit}
