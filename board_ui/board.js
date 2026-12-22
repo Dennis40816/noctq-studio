@@ -775,13 +775,14 @@ function archiveIcon(job,permanent=false,next){
  const control=btn('',action,'button inline-icon archive-row');
  return setIcon(control,permanent?'永久刪除此筆記錄':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
-// A row that stands for all versions of a picture asks which are meant: all of them, or only the one that it shows.
+// A row that stands for all versions of a picture takes them all along, except the favourites.
 function familyIcon(job,versions){
- const control=btn('',()=>{
-  const ids=familyIds(data.jobs,job.id,everyJob()).filter(id=>eligible(data.jobs.find(j=>j.id===id)));
-  confirmArchive(ids,true,job.id);
+ const control=btn('',e=>{
+  if(e.detail>1)return;
+  const all=familyIds(data.jobs,job.id,everyJob()).map(id=>data.jobs.find(j=>j.id===id)).filter(eligible),plain=all.filter(j=>!j.starred);
+  if(plain.length)void archiveNow(plain.map(j=>j.id),true,null,control,all.length-plain.length);else confirmArchive(all.map(j=>j.id),true);
  },'button inline-icon archive-row');
- return setIcon(control,'移到垃圾桶（'+versions+' 個版本）','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+ return setIcon(control,'整組 '+versions+' 個版本移到垃圾桶，收藏的會留下','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
 // A see-through picture stands on a checkerboard of exactly its own shape.
 function showClear(image,result){
@@ -1609,16 +1610,14 @@ el('gallery').onclick=()=>switchHistory(false);
 el('trash').onclick=()=>switchHistory(true);
 el('manage').onclick=()=>{managing=!managing;selected.clear();draw();if(managing&&!el('selectVisible').disabled)el('selectVisible').focus();};
 el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);const had=list.every(j=>selected.has(j.id));for(const j of list){if(had)selected.delete(j.id);else selected.add(j.id);}draw();};
-function confirmArchive(ids,archive,one=null){
+function confirmArchive(ids,archive){
  if(!ids.length||archiving)return;
  const dlg=el('archiveDialog');if(dlg.open)return;
- pendingArchive={ids:[...ids],archive,one,returnTo:document.activeElement};
- const kept=archive?ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length:0,group=!!one&&ids.length>1;
- const older=group&&olderVersions(familyRoot(new Map(everyJob().map(j=>[j.id,j])),one));
- el('archiveOne').hidden=!group;
- el('archiveTitle').textContent=group?'這張圖有 '+ids.length+' 個版本':archive?'移到垃圾桶：'+ids.length+' 筆':'還原 '+ids.length+' 筆';
- el('archiveText').textContent=archive?(kept?'其中 '+kept+' 張是收藏。':'')+(older?'更早的版本還沒載入，不會一起移走。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。':'還原後會重新顯示在歷史。';
- el('archiveConfirm').textContent=group?'整組 '+ids.length+' 個移到垃圾桶':archive?'移到垃圾桶':'還原';
+ pendingArchive={ids:[...ids],archive,returnTo:document.activeElement};
+ const kept=archive?ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length:0;
+ el('archiveTitle').textContent=archive?'移到垃圾桶：'+ids.length+' 筆':'還原 '+ids.length+' 筆';
+ el('archiveText').textContent=archive?(kept?'其中 '+kept+' 張是收藏。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。':'還原後會重新顯示在歷史。';
+ el('archiveConfirm').textContent=archive?'移到垃圾桶':'還原';
  dlg.returnValue='cancel';dlg.showModal();
 }
 el('bulkAction').onclick=()=>confirmArchive([...selected],!showTrash);
@@ -1628,12 +1627,11 @@ async function changeArchive(ids,archive){
 }
 el('archiveDialog').addEventListener('close',()=>{
  const change=pendingArchive;pendingArchive=null;
- const answer=el('archiveDialog').returnValue,ids=answer==='apply'?change?.ids:answer==='one'&&change?.one?[change.one]:null;
- if(ids)void archiveNow(ids,change.archive,null,change.returnTo);
+ if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,change.archive,null,change.returnTo);
 });
 // Where the keyboard goes when the control that had it is gone.
 const restingPlace=()=>document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'historyToggle':showTrash?'trash':'gallery');
-async function archiveNow(ids,archive,next=null,returnTo=document.activeElement){
+async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,kept=0){
  if(!ids.length||archiving)return;
  archiving=true;bulkUI();
  try{
@@ -1646,7 +1644,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement)
   const moved=ids.filter(id=>before.has(id)&&trashIds.has(id));
   if(archive&&changed&&moved.length)lastArchive={ids:moved,expires:Date.now()+12000};
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
-  toast(archive?'已移到垃圾桶 '+changed+' 筆':'已還原 '+changed+' 筆',archive&&!!changed&&!!moved.length);
+  toast(archive?'已移到垃圾桶 '+changed+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''):'已還原 '+changed+' 筆',archive&&!!changed&&!!moved.length);
   if(!returnTo?.isConnected||document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
  }catch(e){toastError('變更沒有完成。'+reason(e,'請查看歷史再試一次。'));}
  finally{archiving=false;bulkUI();}
@@ -2995,6 +2993,8 @@ controls(true);count();poll();
  function find(id){return jobs().find(j=>j.id===id)}
  const starred=id=>!!find(id)?.starred;
  function available(j){return !!j&&idOk(j.id)&&j.status==='done'&&!j.archived_at&&!j.missing&&j.result?.url==='/image/'+j.id}
+ const pickable=id=>{const j=find(id);return !!j&&eligible(j)&&!j.archived_at};
+ let lastPick=null;
  function button(text,action,focusKey){const b=document.createElement('button');b.type='button';b.className='button';b.textContent=text;if(focusKey)b.dataset.batchFocus=focusKey;b.onclick=action;return b}
  function caption(j){
   if(!j)return '目前歷史未載入或記錄已移除';
@@ -3055,20 +3055,21 @@ controls(true);count();poll();
  function card(id){
   const j=find(id),ready=available(j),card=document.createElement('article');card.className='batch-card';
   const thumb=document.createElement('div');thumb.className='batch-thumb';
+  const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選取。按住 Shift 可以選一整段';box.type='checkbox';box.dataset.batchFocus='pick-'+id;
+  box.onclick=e=>{
+   const ids=currentIds(),from=ids.indexOf(lastPick),to=ids.indexOf(id);
+   for(const at of e.shiftKey&&from>=0?ids.slice(Math.min(from,to),Math.max(from,to)+1):[id])if(box.checked&&pickable(at))selected.add(at);else selected.delete(at);
+   lastPick=id;render();
+  };
+  pick.append(box);
   if(ready){
-   const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選入比較';box.type='checkbox';box.checked=selected.has(id);box.dataset.batchFocus='compare-'+id;
-   box.onchange=()=>{if(box.checked&&selected.size>=2){box.checked=false;compareNote.textContent='一次最多選兩張，請先取消一張。';return}if(box.checked)selected.add(id);else selected.delete(id);lastKey='';render()};
-   pick.append(box);
    const show=button('',()=>showResult(id),'view-'+id);show.className='batch-open';show.title='在畫布查看';show.append(imageFor(j));
    const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star star';showStar(star,j);
-   thumb.append(show,pick,star);
+   thumb.append(show,star);
   }else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
   const deeds=document.createElement('div');deeds.className='batch-deeds';
-  if(ready){
-   if(j.reference_url==='/reference/'+id){const b=button('對照',()=>{const fresh=find(id);if(!available(fresh)||fresh.reference_url!=='/reference/'+id){lastKey='';render();return}openCompare(fresh,b)},'before-'+id);b.title='前後對照';deeds.append(b)}
-   deeds.append(downloadPng(j.result));
-  }
-  if(j&&['done','failed'].includes(j.status)&&!j.archived_at){
+  if(pickable(id)){
+   thumb.append(pick);
    let place=0;const drop=archiveIcon(j,false,()=>grid.children[Math.min(place,grid.children.length-1)]?.querySelector('.archive-row'));
    drop.dataset.batchFocus='trash-'+id;drop.addEventListener('click',()=>{place=[...grid.children].indexOf(card)},true);deeds.append(drop);
   }
@@ -3085,20 +3086,22 @@ controls(true);count();poll();
  }
  let cards=new Map();
  function renderTools(){
-  tools.replaceChildren();const ids=currentIds();selected=new Set(ids.filter(id=>selected.has(id)&&available(find(id))));
-  const picks=[...selected].map(id=>nameOf(id,ids)),hint=picks.length?'已選'+picks.join(' 和')+(picks.length<2?'，再選一張就能左右對照。':'。'):'勾選兩張，就能左右對照。';
-  compareNote.textContent=ids.length>1?hint:'';
-  if(selected.size===2){
-   const [a,b]=[...selected].map(find),name=j=>nameOf(j.id,ids)+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
-   const both=button('左右對照這兩張',()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');both.className='primary';tools.append(both);
+  tools.replaceChildren();const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
+  const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);
+  compareNote.textContent=picks.length?'已選 '+picks.length+' 張':able.length>1?'勾選後可以對照、下載或移到垃圾桶。':'';
+  if(able.length>1){
+   // Favourites are kept out of "all", so that all but the good ones can go in two clicks.
+   const every=plain.length?plain:able,full=every.every(id=>selected.has(id));
+   tools.append(button(full?'取消選取':every.length<able.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render()},'all'));
   }
-  const done=ids.filter(id=>eligible(find(id)??{})&&!find(id).archived_at),picked=done.filter(id=>starred(id)&&available(find(id))),rest=done.filter(id=>!starred(id));
-  // "All" is said only when nothing of the set is still being drawn.
-  const everything=ids.length>1&&done.length===ids.length?button('全部 '+done.length+' 張移到垃圾桶',()=>confirmArchive(done,true),'trash-all'):null;
-  if(!ids.some(starred)){if(everything)tools.append(everything);return}
-  const down=button('下載收藏的 '+picked.length+' 張',()=>{for(const id of picked)downloadPng(find(id).result).click()},'stars-down');down.disabled=!picked.length;
-  const drop=button('其餘 '+rest.length+' 張移到垃圾桶',()=>confirmArchive(rest,true),'stars-rest');drop.disabled=!rest.length;
-  tools.append(down,drop);if(everything)tools.append(everything);
+  if(!picks.length)return;
+  const [a,b]=pictures;
+  if(picks.length===2&&b){
+   const name=j=>nameOf(j.id,ids)+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
+   const both=button('左右對照',()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');tools.append(both);
+  }else if(picks.length===1&&a?.reference_url==='/reference/'+a.id){const before=button('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
+  if(a)tools.append(button('下載',()=>{for(const j of pictures)downloadPng(j.result).click()},'download'));
+  tools.append(button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function render(){
   if(!dialog.open)return;
@@ -3106,6 +3109,7 @@ controls(true);count();poll();
   const active=document.activeElement,focus=dialog.contains(active)?active?.dataset?.batchFocus:null;
   const ids=currentIds(),keep=new Map(),now=studio?.current();
   if(!ids.length){dialog.close();return}
+  selected=new Set(ids.filter(id=>selected.has(id)&&pickable(id)));
   title.textContent=mode==='batch'?'批次候選':'同一張圖的版本';
   note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':ids.length+' 個，舊的在前'+(olderVersions(versionRoot)?'。更早的版本還沒載入':'');
   // A few versions get large pictures, many get small ones. All stand in the shape of the first, and none is cut.
@@ -3116,8 +3120,9 @@ controls(true);count();poll();
    const old=cards.get(id),entry=old?.own===own?old:{own,node:card(id)};keep.set(id,entry);
    // The number changes when an older version goes. That needs no new picture.
    const name=nameOf(id,ids),node=entry.node;node.querySelector('h3').textContent=name+(id===now?' · 目前':'');node.classList.toggle('picked',selected.has(id));
+   const box=node.querySelector('.batch-pick input');if(box)box.checked=selected.has(id);
    if(id===now)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
-   for(const [part,what] of [['.batch-open','在畫布查看'],['.batch-pick input','選入比較'],['.batch-star','收藏'],['.archive-row','移到垃圾桶']])node.querySelector(part)?.setAttribute('aria-label',what+'：'+name);
+   for(const [part,what] of [['.batch-open','在畫布查看'],['.batch-pick input','選取'],['.batch-star','收藏'],['.archive-row','移到垃圾桶']])node.querySelector(part)?.setAttribute('aria-label',what+'：'+name);
    return node;
   });
   cards=keep;nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});

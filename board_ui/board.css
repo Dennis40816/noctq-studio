@@ -557,14 +557,12 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .batch-thumb .job-flag{left:8px;right:auto;top:auto;bottom:8px;pointer-events:auto}
 .batch-deeds{position:absolute;right:8px;bottom:8px;display:flex;gap:4px;opacity:0;transition:opacity .15s}
 .batch-deeds>*{width:32px;font-size:13px}
-.batch-deeds>.button:not(.inline-icon){width:auto;padding:0 10px}
 .batch-deeds>.archive-row:hover{background:#4a2024}
 .batch-card:is(:hover,:has(:focus-visible)) :is(.batch-star,.batch-deeds),.batch-star[aria-pressed=true]{opacity:1}
 @media(hover:none){.batch-star,.batch-deeds{opacity:1}}
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
-.batch-actions .primary{min-height:34px;padding:0 16px;font-size:13px}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 .batch-dialog #toast{top:auto;bottom:24px}
