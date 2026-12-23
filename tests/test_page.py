@@ -43,7 +43,7 @@ class PageTest(unittest.TestCase):
                 env.stop()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'steps', 'phone', 'writing', 'training'):
+for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'steps', 'phone', 'writing', 'training', 'tips'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

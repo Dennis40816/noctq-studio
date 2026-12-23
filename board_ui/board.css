@@ -63,6 +63,14 @@ summary::-webkit-details-marker{display:none}
 .switch button:disabled{opacity:.4;cursor:default}
 .switch input:focus-visible+span{outline:2px solid var(--hue)}
 
+/* An i that says what the feature beside it is for. It goes away with that feature. */
+.tip{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none;color:var(--faint);cursor:help}
+.tip::before{content:"i";width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 1.4px currentColor;font:600 11px/16px var(--face);text-align:center}
+.tip:hover,.tip:focus-visible{color:var(--text)}
+[hidden]+.tip{display:none}
+.with-tip{display:flex;align-items:center;gap:4px;min-width:0}
+#tipBubble{position:fixed;inset:auto;margin:0;border:0;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:10px 14px;border-radius:12px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);font:400 14px/1.6 var(--face);white-space:pre-line;overflow-wrap:anywhere}
+
 /* Fields */
 input:is([type=text],[type=search],[type=number],:not([type])),textarea,select:not(.plain-select){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:8px 12px;min-height:38px;min-width:0;width:100%}
 textarea{resize:vertical;line-height:1.6}
@@ -372,10 +380,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #infoNotes,#infoTimings{white-space:pre-wrap;font-size:14px}
 .info-actions{display:flex;flex-wrap:wrap;gap:8px}
 /* What only some people need waits behind one line. */
-#settingsDialog .prompt-option+.quiet{margin-top:-10px;font-size:14px}
-#settingsDialog .prompt-option:has(>input)+.quiet{padding-left:27px}
 #settingsMore{padding-top:4px}
-#settingsMore .prompt-option+.quiet{margin-top:-6px}
 .more>summary{cursor:pointer;color:var(--dim)}
 .more>summary:hover{color:var(--text)}
 .more[open]::details-content{display:grid;gap:12px;padding-top:12px}
@@ -525,7 +530,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-head{display:flex;align-items:center;gap:14px}
 .train-head select{width:auto;max-width:min(320px,46vw);margin-right:auto}
 #trainNew{display:grid;gap:6px;max-width:460px}
-.train-look{display:grid;gap:4px}
+.field{display:grid;align-content:start;gap:4px;min-width:0}
 #trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:16px}
 .train-card{position:relative;display:grid;gap:8px;align-content:start}
 #trainShots{display:grid;gap:10px}
@@ -550,7 +555,6 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainAdd span{font-size:14px}
 #trainAdd:hover{background:var(--hover);color:var(--text)}
 #trainFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px 18px}
-#trainFields label{display:grid;align-items:start;justify-content:stretch;align-content:start;gap:4px}
 #trainFields :is(input,select,textarea){width:100%}
 #trainFields .wide{grid-column:1/-1}
 .train-deep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px 18px}
@@ -651,6 +655,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #runtimeETA{display:none}
 }
 @media(max-width:820px){
+#presetTip{display:none}
  :root{--bar:52px}
  .topbar{grid-template-columns:auto minmax(0,1fr) auto;padding:0 10px;gap:8px}
  .runtime{max-width:100%;justify-self:center;padding:0 12px;gap:8px}

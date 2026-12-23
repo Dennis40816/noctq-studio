@@ -1,4 +1,6 @@
 'use strict';
+// The words of an i beside a feature are its label, so the bubble and a screen reader say the same.
+const TIP='說明：',setTip=(id,...lines)=>el(id).setAttribute('aria-label',TIP+lines.join('\n'));
 const el=id=>document.getElementById(id), prompt=el('prompt'), preset=el('preset'), size=el('size'), submit=el('submit');
 const PAGE=document.documentElement.dataset;
 if(PAGE.label){el('environmentLabel').textContent=PAGE.label+' · '+location.port;el('environmentLabel').hidden=false;}
@@ -193,6 +195,7 @@ const textSize=()=>presets[preset.value]?.text[aspect.value]??[1920,1080];
 function renderChoices(){
  const key=Object.hasOwn(presets,wantedPreset)?wantedPreset:Object.hasOwn(presets,'quality')?'quality':Object.keys(presets)[0];
  preset.replaceChildren(...Object.entries(presets).map(([k,p])=>new Option(p.label,k)));preset.value=key;
+ setTip('presetTip',...Object.values(presets).map(p=>p.label+(p.note?'：'+p.note+'。':'')));
  const sizes=presets[key].text;
  aspect.replaceChildren(...Object.keys(sizes).map(k=>new Option(k+' '+ASPECT_NAMES[k],k)));
  aspect.value=Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';
@@ -239,10 +242,10 @@ const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>helper.value==='ollama',withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{el('helperNote').textContent=HELPER_NOTES[helper.value];};
+const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[helper.value]);};
 if(PAGE.visionModel||PAGE.helperClip){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
- el('helperRow').hidden=el('helperNote').hidden=false;
+ el('helperRow').hidden=false;
  try{const v=localStorage.getItem('noctq.helper');if(v&&Object.hasOwn(HELPERS,v))helper.value=v;}catch{}
  explainHelper();
  helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();refreshEdit();visionControls();setButton();};
@@ -492,7 +495,7 @@ function renderBackdrop(){
  el('backdropBox').hidden=!words&&!plainEdit();el('backdropTile').hidden=!words;
  el('backdropNone').textContent=words?'透明':'去背';
  for(const x of document.getElementsByName('backdrop'))x.checked=x.value===now;
- el('backdropHint').textContent=now==='tile'?'上下左右都接得起來，適合布料、桌布和材質。':now?(words?'只畫主體，存成透明 PNG。':'只留下主體，位置和大小不變。'):'';
+ setTip('backdropHint',...words?['透明：只畫主體，存成透明 PNG。','無縫圖樣：上下左右接得起來，適合布料、桌布和材質。']:['去背：只留下主體，存成透明 PNG。位置和大小不變。']);
  chip.hidden=!now;chip.textContent=now?(words?BACKDROPS[now]:'去背')+' ×':'';chip.title=now?'改回一般背景':'';
  markExtras();
 }
@@ -500,7 +503,7 @@ function renderSteps(){
  const own=usesText()&&ownNegative();
  el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||!allSteps;
  for(const x of document.getElementsByName('steps')){x.checked=(x.value==='turbo')===turboNow();x.disabled=own;}
- el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':allSteps?'比較慢。要畫對數量，或想要更多構圖變化時用。':'比較快，但數量較容易畫錯。';
+ el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':'';
 }
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
@@ -708,6 +711,30 @@ for(const p of pops){
  // A menu gives way to the dialog it opened, and gets the focus back afterwards.
  p.addEventListener('click',e=>{if(e.target.closest('[aria-haspopup=dialog]')){p.open=false;p.back=true;}});
  p.addEventListener('keydown',e=>{if(e.key==='Escape'&&p.open&&!e.defaultPrevented){e.preventDefault();p.open=false;p.querySelector('summary').focus();}});
+}
+// The bubble of an i. It opens under the mouse, with the keyboard and on a tap, and it lies above menus and dialogs.
+{
+ const bubble=document.createElement('div');bubble.id='tipBubble';bubble.popover='manual';bubble.setAttribute('aria-hidden','true');
+ let shown=null,leaving;
+ const at=e=>e.target.closest?.('.tip');
+ const hide=()=>{clearTimeout(leaving);if(shown){shown=null;bubble.remove();}};
+ const show=icon=>{
+  clearTimeout(leaving);if(shown===icon)return;
+  hide();shown=icon;bubble.textContent=icon.getAttribute('aria-label').slice(TIP.length);
+  (icon.closest('dialog')??document.body).append(bubble);bubble.showPopover();
+  const a=icon.getBoundingClientRect(),b=bubble.getBoundingClientRect(),gap=4,edge=8;
+  bubble.style.left=Math.max(edge,Math.min(a.left+a.width/2-b.width/2,innerWidth-b.width-edge))+'px';
+  bubble.style.top=(a.top-gap-b.height>=edge?a.top-gap-b.height:a.bottom+gap)+'px';
+ };
+ document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'){if(at(e))show(at(e));else if(bubble.contains(e.target))clearTimeout(leaving);}});
+ document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&shown&&(at(e)===shown||bubble.contains(e.target))){clearTimeout(leaving);leaving=setTimeout(hide,150);}});
+ document.addEventListener('focusin',e=>{const icon=at(e);if(icon?.matches(':focus-visible'))show(icon);else if(shown&&!icon)hide();});
+ document.addEventListener('click',e=>{const icon=at(e);if(icon){e.preventDefault();if(shown===icon&&e.pointerType!=='mouse')hide();else show(icon);}});
+ document.addEventListener('pointerdown',e=>{if(shown&&at(e)!==shown&&!bubble.contains(e.target))hide();},true);
+ // The first Escape only closes the bubble. The menu or dialog around it stays.
+ document.addEventListener('keydown',e=>{if(shown&&e.key==='Escape'){e.preventDefault();e.stopPropagation();hide();}},true);
+ document.addEventListener('scroll',e=>{if(shown&&e.target!==bubble)hide();},true);
+ addEventListener('resize',hide);
 }
 el('realExample').onclick=()=>{
  examples.open=false;
@@ -983,7 +1010,7 @@ function showFollowed(j){
  el('infoPoints').replaceChildren(...points.map(pointLine));
  el('infoPoints').hidden=!points.length;
  el('infoLook').hidden=busy;el('infoLook').textContent=points.length?'再看一次':'看圖核對';el('infoLook').onclick=()=>void lookAgain(j);
- el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'等目前的工作完成後核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:points.length?'模型看圖判斷，可能看錯。':'列出沒有照指令做的地方。';
+ el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'等目前的工作完成後核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:'';
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing);
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
@@ -2783,7 +2810,7 @@ controls(true);count();poll();
    input.value=Array.isArray(value)?value.join('\n'):value;
   }
   const edges=now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.edge),large=edges.filter(e=>e===1024).length;
-  el('trainEdgeNote').textContent=now.settings['圖片邊長']?'原圖不到這個大小時，選大的沒有用。':'自動會看每張原圖的大小。'+(!edges.length?'':large&&large<edges.length?large+' 張用 1024，'+(edges.length-large)+' 張用 768。':'現在都用 '+edges[0]+'。');
+  el('trainEdgeNote').textContent=now.settings['圖片邊長']?'':(!edges.length?'':large&&large<edges.length?large+' 張用 1024，'+(edges.length-large)+' 張用 768。':'現在都用 '+edges[0]+'。');
  }
  let versionsShown='',scenesShown='';
  function showResults(){
@@ -3113,7 +3140,7 @@ controls(true);count();poll();
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!storageOK||!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
   const field=mode.value==='field';apply.textContent=field?'用這個畫風':'放進提示詞';
-  el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'畫新圖時附上，模型會照它的畫法畫。';
+  el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'';
   let result='';
   try{
    if(!source.value.trim())throw Error('請先寫畫風的內容。');

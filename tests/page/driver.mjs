@@ -70,6 +70,7 @@ export async function launch(folder) {
       await p.press(...at);
     };
     p.press = async (x, y) => { await mouse('mouseMoved', x, y, 'none'); await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };
+    p.hover = async selector => { const [x, y] = await p.run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await mouse('mouseMoved', x, y, 'none'); };
     p.drag = async (from, to) => { await mouse('mousePressed', ...from); for (let i = 1; i <= 8; i++) await mouse('mouseMoved', ...from.map((v, k) => v + (to[k] - v) * i / 8)); await mouse('mouseReleased', ...to); };
     p.key = async (key, code, modifiers = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: code, modifiers}); };
     p.type = async (selector, text) => { await p.run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.focus();e.select?.()})()`); await send('Input.insertText', {text}); };
