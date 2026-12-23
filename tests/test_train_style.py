@@ -30,7 +30,7 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
-        training.change(self.folder, {'去背': False})
+        training.change(self.folder, {'去背': False, '描述長度': 'usual'})
         training.LORAS.mkdir()
 
     def add(self, name='a.png', size=(800, 600), image=None, words=None):
@@ -517,7 +517,9 @@ class TrainingPage(unittest.TestCase):
 
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
-        self.send('大模型/create')
+        fresh = self.send('大模型/create')['settings']
+        self.assertEqual((fresh['描述模型'], fresh['描述長度']), ('ollama', 'rich'), 'a new training begins with the best pair')
+        self.send('大模型/settings', {'描述長度': 'usual'})
         for n in range(3):
             self.send('大模型/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
         self.send('大模型/settings', {'描述模型': 'ollama'})
@@ -535,6 +537,7 @@ class TrainingPage(unittest.TestCase):
             self.send(f'{bad}/create', code=400)
         self.send('厚塗/words', {'file': 'a.png', 'words': 'x'}, code=404)
         self.assertEqual(self.send('厚塗/create')['next'], 'open')
+        self.send('厚塗/settings', {'描述模型': 'builtin', '描述長度': 'usual'})
         view = self.send('厚塗/picture', {'file': r'C:\pic\男孩.png', 'data': png(picture((640, 480)))})
         self.send('厚塗/picture', {'file': '男孩.png', 'data': png(picture((640, 480)))})  # The same one again.
         view = self.send('厚塗/picture', {'file': '男孩.png', 'data': png(picture((640, 520)))})

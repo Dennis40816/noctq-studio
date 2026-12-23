@@ -3001,7 +3001,8 @@ const openPack=(()=>{
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding went, until the person does something else.
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding or checking went, until the person does something else.
+ let sweep=false; // Every picture is being described or checked, not one of them alone.
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
  const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
  const cutAt=(p,more='')=>pictureAt(p.file)+'?of=cutout&v='+p.cut.made+more;
@@ -3048,7 +3049,7 @@ const openPack=(()=>{
    return (text,off=false)=>{b.hidden=!text;b.disabled=off;title.textContent=text;};
   };
   // While others are being done, this one joins the line.
-  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
+  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else sweep=false;void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
   const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
@@ -3232,8 +3233,15 @@ const openPack=(()=>{
   return before;
  }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
+ // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
+ function sift(before,state){
+  if(!sweep||before?.name!==state.name||!before.run?.going||state.run?.going)return;
+  sweep=false;const bad=state.pictures.filter(p=>p.doubts.length).length;if(!bad||state.run?.failed)return;
+  const only=!grid.contains(document.activeElement);if(only)grid.classList.add('doubted');
+  told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'};
+ }
  function show(state){
-  now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  sift(now,state);now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
   let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
   if(began)el('trainLive').scrollIntoView({block:'nearest'});
  }
@@ -3308,7 +3316,7 @@ const openPack=(()=>{
  el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(v==='ollama'?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
- const run=(step,more={})=>{const name=now.name;void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
+ const run=(step,more={})=>{const name=now.name;sweep=['describe','check'].includes(step);void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};

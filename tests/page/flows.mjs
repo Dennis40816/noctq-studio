@@ -1090,6 +1090,8 @@ const flows = {
     await open();
     await p.until(shown('#trainName'), 'nothing is trained yet, so it asks for a name'); await tidy('a new training'); await look('new');
     await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
+    await p.until(`document.querySelector('#trainWriter').value==='ollama'&&document.querySelector('#trainLength').value==='rich'`, 'a new training begins with the model that makes the fewest mistakes');
+    await p.pick('#trainWriter', 'builtin'); await p.pick('#trainLength', 'usual');
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
@@ -1184,6 +1186,7 @@ const flows = {
     await change(words(0), '一位少年，口袋，坐著。'); await control({verdicts: '1｜對\n2｜錯\n3｜對', instead: '2｜沒有口袋'});
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`); await p.click('#trainCheck');
     await p.until(`${doubt}?.textContent==='口袋 → 拿掉'&&${drop}.textContent==='可能寫錯的都拿掉 · 2 句'&&!${drop}.disabled`, 'nothing takes the place of what is not there');
+    await p.until(`document.querySelector('#trainGrid').classList.contains('doubted')&&/2 張有可能寫錯的句子。下面先只列出這幾張/.test(${text('#trainNote')})`, 'what needs a look is listed by itself');
     await tidy('phrases to take out'); await look('drop');
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='一位少年，坐著。'&&${drop}.textContent==='可能寫錯的都拿掉 · 1 句'`, 'one phrase less');
     await p.click('#trainDrop'); await p.until(`${words(1)}.value===''&&${drop}.hidden`, 'all of them at once');
