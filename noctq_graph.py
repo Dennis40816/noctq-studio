@@ -8,6 +8,7 @@ All: 20 APG and 21 FreSca when guidance shaping is on, 22 EasyCache when steps m
 28 says where the worked-out references are kept, 29 and 30 are the few-step LoRA and its noise schedule.
 An edit at cfg 1 encodes its words once: 31/32 the references at the size of the edit, 33/34 their latents,
 35/36 hand those to the model, 37 is the canvas. 38 has the words without the references and 39 draws the first steps from them.
+60 is the LoRA of a trained style.
 """
 from noctq_config import CONFIG
 
@@ -82,6 +83,16 @@ def _decoded(graph, *, tile=False, alpha=False):
         return ['7', 0]
     graph['25'] = node('SplitImageWithAlpha', image=['7', 0])
     return ['25', 0]
+
+
+def trained(graph, style):
+    """Put the LoRA of a trained style onto the model, below everything else that changes it. Other styles leave the graph as it is."""
+    if style and style.get('lora'):
+        for part in graph.values():
+            if part['inputs'].get('model') == ['1', 0]:
+                part['inputs']['model'] = ['60', 0]
+        graph['60'] = node('LoraLoaderModelOnly', model=['1', 0], lora_name=style['lora'], strength_model=float(style['strength']))
+    return graph
 
 
 def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None, negative=NEGATIVE, reuse=None, tile=False, alpha=False, turbo=False):

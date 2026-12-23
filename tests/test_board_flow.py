@@ -311,9 +311,31 @@ class BoardFlow(unittest.TestCase):
             self.assertEqual(set(self.graph_of(job['id'])) & {'20', '21'}, nodes)
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', style={**plain, 'soft': False}, expand=False))['options']['style'], plain)
 
+    def test_a_trained_style_goes_onto_the_model_in_every_kind_of_picture(self):
+        style = {'name': '我的', 'text': 'NQ, thick paint', 'lora': 'mine-600.safetensors', 'strength': .8}
+        shown = [png(picture())]
+        for more in ({}, {'upload': png(picture())}, {'style_pictures': shown}):
+            with self.subTest(more=list(more)):
+                job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, expand=False, **more))
+                self.assertEqual((job['status'], job['options']['style']), ('done', style), job)
+                graph = self.graph_of(job['id'])
+                self.assertEqual(graph['60']['inputs'], {'model': ['1', 0], 'lora_name': 'mine-600.safetensors', 'strength_model': .8})
+                self.assertEqual([k for k, n in graph.items() if n['inputs'].get('model') == ['1', 0]], ['60'])
+        plain = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style={'name': 'a', 'text': 'b'}, expand=False))
+        self.assertNotIn('60', self.graph_of(plain['id']))
+
+    def test_the_page_gets_the_trained_styles_with_their_words(self):
+        folder = self.main.folder / 'comfy/output/loras'
+        folder.mkdir(parents=True, exist_ok=True)
+        head = json.dumps({'__metadata__': {'noctq_name': '我的', 'noctq_look': 'NQ, thick paint'}}).encode()
+        (folder / 'mine-600.safetensors').write_bytes(len(head).to_bytes(8, 'little') + head)
+        self.assertEqual(self.main.call('/api/trained-styles'), (200, [{'file': 'mine-600.safetensors', 'name': '我的', 'text': 'NQ, thick paint'},
+                                                                    {'file': 'other.safetensors', 'name': '', 'text': ''},
+                                                                    {'file': 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'name': '', 'text': ''}]))
+
     def test_a_style_is_refused_where_it_makes_no_sense(self):
         image, good = png(picture()), {'name': 'a', 'text': 'b'}
-        for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}}, {'style': {**good, 'soft': 'yes'}},
+        for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}}, {'style': {**good, 'soft': 'yes'}}, {'style': {**good, 'lora': 'a.txt'}}, {'style': {**good, 'lora': 'a.safetensors', 'strength': 'x'}},
                       {'style': {'name': 'a', 'text': 'b' * 4000}}, {'style': good, 'upload': image, 'refine': True},
                       {'style': good, 'upload': image, 'region_mask': image}):
             with self.subTest(extra={k: str(v)[:20] for k, v in extra.items()}):

@@ -534,8 +534,13 @@ const styleTemplates=(()=>{
       if(!item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim()||typeof item.text!=='string'||!item.text.trim()) throw new Error('範本名稱與內容都必須填寫。');
       const name=item.name.trim();
       if(names.has(name)) throw new Error('範本名稱不可重複：'+name);
-      names.add(name);return {name,text:item.text,...(item.soft===true?{soft:true}:{})};
+      names.add(name);return {name,text:item.text,...ways(item)};
     });
+  }
+  // What a look says besides its name and its words: soft colouring, and the file of a trained style with its strength.
+  function ways(item){
+    const lora=typeof item?.lora==='string'&&item.lora,strength=Number(item?.strength??1);
+    return {...(item?.soft===true?{soft:true}:{}),...(lora?{lora,strength:Number.isFinite(strength)?strength:1}:{})};
   }
   function load(storage){
     const raw=storage.getItem(KEY);
@@ -549,11 +554,12 @@ const styleTemplates=(()=>{
     storage.setItem(KEY,JSON.stringify(clean));
     return clean;
   }
-  return Object.freeze({fields,render,load,save});
+  return Object.freeze({fields,render,load,save,ways});
 })();
 // END NOCTQ STYLE TEMPLATES
 
 // ---------- art style ----------
+const lookWays=styleTemplates.ways,sameWays=(a,b)=>JSON.stringify(lookWays(a))===JSON.stringify(lookWays(b));
 // The pictures that go with a look of one's own: {file,url} each. They are too large for the local storage.
 const lookPictures=(()=>{
  const kept=new Map(),others='BroadcastChannel' in window?new BroadcastChannel('noctq.looks'):null;
@@ -623,12 +629,11 @@ function artEntry(key=art.key){
  return looks.find(x=>'s:'+x.id===key)??[GAME_LOOK,...ownLooks].find(x=>'m:'+x.name===key)??null;
 }
 const artKeys=()=>art.key==='once'?[]:styleTemplates.fields(artEntry()?.text??'');
-// {name,text} and perhaps soft, or {name,problem} while it cannot be sent.
+// {name,text} and its ways, or {name,problem} while it cannot be sent.
 function artNow(){
  const entry=artAllowed()?artEntry():null;if(!entry)return null;
- const soft=entry.soft?{soft:true}:{};
- if(art.key==='once')return {name:entry.name,text:entry.text,...soft};
- try{return {name:entry.name,text:styleTemplates.render(entry.text,art.values),...soft};}
+ if(art.key==='once')return {name:entry.name,text:entry.text,...lookWays(entry)};
+ try{return {name:entry.name,text:styleTemplates.render(entry.text,art.values),...lookWays(entry)};}
  catch(e){return {name:entry.name,problem:e.message};}
 }
 // An edit needs only the style. A new picture needs words, unless the person's own template holds them.
@@ -638,13 +643,13 @@ function setArt(next){touchComposer();art=next;controls(true);save();}
 // pictures: what the job sent along with the style, or null when it could not send any.
 function artFrom(style,pictures=null){
  if(!style?.name||!style.text)return NO_ART;
- const known=[...looks.map(x=>['s:'+x.id,x]),...ownLooks.map(x=>['m:'+x.name,x])].find(([key,x])=>x.name===style.name&&x.text===style.text&&!x.soft===!style.soft&&(!pictures||lookPictures.of(key).length===pictures.length));
- return known?{key:known[0],values:{}}:{key:'once',values:{},once:{name:style.name,text:style.text,...(style.soft?{soft:true}:{}),...(pictures?.length?{pictures}:{})}};
+ const known=[...looks.map(x=>['s:'+x.id,x]),...ownLooks.map(x=>['m:'+x.name,x])].find(([key,x])=>x.name===style.name&&x.text===style.text&&sameWays(x,style)&&(!pictures||lookPictures.of(key).length===pictures.length));
+ return known?{key:known[0],values:{}}:{key:'once',values:{},once:{name:style.name,text:style.text,...lookWays(style),...(pictures?.length?{pictures}:{})}};
 }
 function savedArt(v){
  if(!v||typeof v.key!=='string'||!v.key)return NO_ART;
  const values=Object.fromEntries(Object.entries(v.values??{}).filter(x=>typeof x[1]==='string'));
- const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text,...(v.once.soft===true?{soft:true}:{}),...(v.once.pictures?.length||v.once.waits?{waits:true}:{})}:null;
+ const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text,...lookWays(v.once),...(v.once.pictures?.length||v.once.waits?{waits:true}:{})}:null;
  return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(once?{once}:{})};
 }
 function lookItem(key,name,picture){
@@ -2040,7 +2045,7 @@ async function draftBody(text,drawn=true){
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspect.value,source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit')body.region_mask=await bytes(mask);
- if(look?.text)body.style={name:look.name,text:look.text,...(look.soft?{soft:true}:{})};
+ if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
  if(seed!=='')body.seed=Number(seed);
@@ -2676,6 +2681,26 @@ controls(true);count();poll();
  const dialog=el('styleDialog'),choice=el('styleChoice'),name=el('recipeName'),source=el('recipeSource');
  const fields=el('recipeFields'),note=el('recipeNote'),apply=el('recipeApply'),mode=el('recipeMode');
  const preview=el('recipePreview'),saveButton=el('recipeSave'),remove=el('recipeDelete'),soft=el('recipeSoft');
+ const lora=el('recipeLora'),strength=el('recipeStrength');let trained=[],filled='';
+ const chosenWays=()=>lookWays({soft:soft.checked,lora:lora.value,strength:strength.value});
+ function showStrength(){el('strengthRow').hidden=!lora.value;el('strengthValue').textContent=Number(strength.value).toFixed(1);}
+ // A look keeps its file in the list, also when the file is gone or ComfyUI does not answer.
+ function fillTrained(value=lora.value){
+  const files=trained.map(x=>x.file),lost=value&&!files.includes(value);
+  lora.replaceChildren(new Option('不使用',''),...files.map(f=>new Option(f.replace(/\.safetensors$/,''),f)),...(lost?[new Option(value.replace(/\.safetensors$/,'')+'（找不到檔案）',value)]:[]));
+  lora.value=value;el('loraGroup').hidden=!files.length&&!lost;showStrength();
+ }
+ async function readTrained(){
+  try{const r=await fetch('/api/trained-styles',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){trained=await r.json();if(dialog.open)fillTrained();}}
+  catch{/* The list stays as it is. */}
+ }
+ // A style that was trained here brings its own words. Words of the person stay.
+ lora.onchange=()=>{
+  const row=trained.find(x=>x.file===lora.value);showStrength();
+  if(row?.text&&(!source.value.trim()||source.value===filled)){source.value=filled=row.text;if(!name.value.trim())name.value=row.name;rebuild(true);}
+ };
+ strength.oninput=showStrength;
+ void readTrained(); // Before the window opens, so that nothing in it moves later.
  let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
@@ -2815,7 +2840,7 @@ controls(true);count();poll();
   selected=choice.value=key;
   const entry=chosen();
   el('recipeEdit').open=key==='new';
-  name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';soft.checked=!!entry?.soft;
+  name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';soft.checked=!!entry?.soft;strength.value=entry?.strength??1;filled='';fillTrained(entry?.lora??'');
   cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;
   setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);
   name.placeholder=shipped(key)?'輸入名稱，另存自己的版本':'例如 雨夜街景';
@@ -2839,12 +2864,12 @@ controls(true);count();poll();
   try{entries=styleTemplates.load(localStorage);}catch(e){storageOK=false;failure(e);}
   const mine=entries.findIndex(x=>'m:'+x.name===art.key),key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name||!entries.length?'preset':'0';
   fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
-  dialog.showModal();dialog.scrollTop=0;
+  dialog.showModal();dialog.scrollTop=0;void readTrained();
  };
  choice.onchange=()=>choose(choice.value);
  source.oninput=()=>rebuild(true);fields.oninput=name.oninput=mode.onchange=refresh;
  saveButton.onclick=async()=>{
-  const item={name:name.value.trim(),text:source.value,...(soft.checked?{soft:true}:{})},files=shots.map(x=>x.file);
+  const item={name:name.value.trim(),text:source.value,...chosenWays()},files=shots.map(x=>x.file);
   const i=Number(selected),next=entries.slice();
   const update=entries[i]?.name===item.name;
   if(update)next[i]=item;else next.push(item);
@@ -2868,8 +2893,8 @@ controls(true);count();poll();
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
-   const entry=chosen(),same=entry?.text===source.value&&!entry.soft===!soft.checked&&!shotsChanged;
-   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values()}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',text:result,...(soft.checked?{soft:true}:{}),...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
+   const entry=chosen(),same=entry?.text===source.value&&sameWays(entry,chosenWays())&&!shotsChanged;
+   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values()}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',text:result,...chosenWays(),...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
    dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，尚未送出。');return;
   }
   if(prompt.value!==before){notify('原稿已變更，請關閉後重新預覽。',true);return;}

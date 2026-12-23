@@ -916,6 +916,20 @@ const flows = {
     await p.until(`art.key==='m:只有文字'&&artNow().soft===true`);
     await edit(); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), true);
     await p.pick('#styleChoice', 'preset'); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), false);
+    // A trained style: its file fills in nothing over words of the person, goes to the job with its strength, and comes back with the settings.
+    await p.pick('#styleChoice', 'new');
+    await p.until(`document.querySelectorAll('#recipeLora option').length===4&&!document.querySelector('#loraGroup').hidden`, 'the trained styles');
+    assert.equal(await p.run(`document.querySelector('#strengthRow').hidden`), true);
+    await p.type('#recipeName', '練過的'); await p.type('#recipeSource', 'NQ thick paint'); await p.pick('#recipeLora', 'mine-600.safetensors');
+    await p.run(`(()=>{const s=document.querySelector('#recipeStrength');s.value='0.8';s.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    assert.deepEqual(await p.run(`[document.querySelector('#strengthRow').hidden,document.querySelector('#strengthValue').textContent,document.querySelector('#recipeSource').value]`), [false, '0.8', 'NQ thick paint']);
+    await tidy('a trained style');
+    await p.click('text=另存範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await p.click('text=用這個畫風'); await make('a green boat');
+    assert.deepEqual(await p.run(`[${last}.options.style.lora,${last}.options.style.strength]`), ['mine-600.safetensors', .8]);
+    await p.run(`setArt(NO_ART);restore(${last})`);
+    await p.until(`art.key==='m:練過的'&&artNow().strength===.8`);
+    await edit(); assert.equal(await p.run(`document.querySelector('#recipeLora').value`), 'mine-600.safetensors');
   },
   async phone() {
     await p.size(390, 844);

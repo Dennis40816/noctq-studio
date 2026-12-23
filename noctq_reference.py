@@ -14,7 +14,7 @@ import noctq_stop
 from noctq_comfy import api, clear_staged, execute, upload
 from noctq_config import CONFIG
 from noctq_gpu import image_slot
-from noctq_graph import edit_graph, refine_graph
+from noctq_graph import edit_graph, refine_graph, trained
 from noctq_owned_png import output_uid
 from noctq_quality import load
 from noctq_styles import compose, compose_like, scene
@@ -135,7 +135,7 @@ def edit(a, rewrite=None, staged=None):
             # The model knows its references as <image1> and <image2>.
             prompt = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], prompt)
             graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
-            image, seconds, peak, retried = execute(graph, '8')
+            image, seconds, peak, retried = execute(trained(graph, a.get('style')), '8')
         # The replay package of a cropped region edit contains the staged bytes. It goes when the job is deleted for good.
         needed = names[0].endswith('-roi.png')
     except noctq_stop.Detached:
@@ -176,7 +176,7 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
             text = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], text)
             graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render,
                                lead=(scene(prompt, style), sizes.lead_steps(sampling['steps'])), **sampling)
-            image, seconds, peak, retried = execute(graph, '8')
+            image, seconds, peak, retried = execute(trained(graph, style), '8')
     except noctq_stop.Detached:
         needed = True  # ComfyUI still works on it.
         raise

@@ -24,6 +24,7 @@ port, folder = int(sys.argv[1]), Path(sys.argv[2])
 (folder / 'input').mkdir(parents=True, exist_ok=True)
 (folder / 'output').mkdir(parents=True, exist_ok=True)
 state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'asked': [], 'texts': '{"texts": []}',
+         'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
 counts = {'free': 0, 'prompt': 0}
@@ -204,6 +205,10 @@ async def object_info(request):
     return web.json_response({kind: NODES[kind]} if kind in NODES else {})
 
 
+async def loras(request):
+    return web.json_response(state['loras'])
+
+
 async def record(request):
     if state['history_errors']:
         state['history_errors'] -= 1
@@ -250,7 +255,7 @@ async def start(app):
 
 app = web.Application(client_max_size=64 * 1024 ** 2)
 app.on_startup.append(start)
-app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info),
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
                 web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
 if __name__ == '__main__':

@@ -4,7 +4,11 @@ A style is a name and a look. The look names the marks of the technique, because
 follows visible facts better than the name of a style. The words of the user stay separate, so the
 style can be changed without touching them.
 """
+import json
+import math
+
 NAME, LOOK = 72, 4000
+WAYS = {'soft', 'lora', 'strength'}  # What a style may say besides its name and its words.
 STYLES = (
     ('ink', '水墨畫', '傳統水墨畫。濃淡不同的墨色在宣紙上暈染，輪廓是粗細變化的毛筆線，邊緣有乾筆的飛白，背景大片留白，只有極少的淡彩。'),
     ('watercolour', '水彩', '透明水彩畫。顏料在粗紋水彩紙上暈開，看得見水痕、疊色和留白的紙面，邊緣柔軟，細節簡化成色塊。'),
@@ -39,15 +43,35 @@ def listed():
 
 
 def checked(value):
-    """The style of a request: {'name', 'text'} or None. soft: True draws it without the sharpening of detail."""
+    """The style of a request: {'name', 'text'} or None.
+
+    soft: True draws it without the sharpening of detail. lora: the file of a trained style, strength: how much of it.
+    """
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {'soft'} != {'name', 'text'} or not all(isinstance(value[k], str) for k in ('name', 'text')) or type(value.get('soft', False)) is not bool:
+    if not isinstance(value, dict) or set(value) - WAYS != {'name', 'text'} or not all(isinstance(value[k], str) for k in ('name', 'text')) or type(value.get('soft', False)) is not bool:
         raise ValueError('畫風格式錯誤。')
+    lora, strength = value.get('lora'), value.get('strength', 1)
+    if lora is not None and (not isinstance(lora, str) or not lora.endswith('.safetensors')) or type(strength) not in (int, float) or not math.isfinite(strength):
+        raise ValueError('訓練過的畫風格式錯誤。')
     name, text = (value[k].strip() for k in ('name', 'text'))
     if not name or not text or len(name) > NAME or len(text) > LOOK:
         raise ValueError('畫風需要名稱與內容。')
-    return {'name': name, 'text': text, **({'soft': True} if value.get('soft') else {})}
+    return {'name': name, 'text': text, **({'soft': True} if value.get('soft') else {}), **({'lora': lora, 'strength': strength} if lora else {})}
+
+
+def trained_styles(files, folder):
+    """[{'file', 'name', 'text'}] for the page. A style from tools/train_style.py carries its own name and words in the file."""
+    rows = []
+    for file in files:
+        about = {}
+        try:
+            with (folder / file).open('rb') as f:
+                about = json.loads(f.read(min(int.from_bytes(f.read(8), 'little'), 4 << 20))).get('__metadata__') or {}
+        except (OSError, ValueError, AttributeError):
+            pass  # Another folder of ComfyUI holds it, or another program wrote it.
+        rows.append({'file': file, 'name': str(about.get('noctq_name', '')), 'text': str(about.get('noctq_look', ''))})
+    return rows
 
 
 def scene(prompt, style):

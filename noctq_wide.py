@@ -5,7 +5,7 @@ import noctq_sizes as sizes
 from noctq_comfy import api, execute
 from noctq_config import CONFIG
 from noctq_gpu import image_slot
-from noctq_graph import NEGATIVE, text_graph
+from noctq_graph import NEGATIVE, text_graph, trained
 from noctq_owned_png import output_uid
 from noctq_quality import load
 from noctq_styles import compose
@@ -23,7 +23,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
     """rewrite(prompt) may return a better text. It runs while the graphics card is ours.
 
     backdrop: 'none' for a transparent background, 'tile' for a pattern that repeats without a seam.
-    style: {'name', 'text'} and perhaps soft, from noctq_styles. The prompt may then be empty.
+    style: {'name', 'text'} and its ways, from noctq_styles. The prompt may then be empty.
     """
     if backdrop not in (None, 'none', 'tile'):
         raise ValueError('不支援的背景。')
@@ -43,7 +43,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
         prompt = CUTOUT.format(prompt) if backdrop == 'none' else prompt
         graph = text_graph(prompt, render=render, output=output, seed=seed, prefix='NoctQ_Wide_' + output_uid(),
                            negative=negative, tile=backdrop == 'tile', alpha=backdrop == 'none', **sampling)
-        image, seconds, peak, retried = execute(graph, '9')
+        image, seconds, peak, retried = execute(trained(graph, style), '9')
     path = CONFIG.comfy_output / image['filename']
     size = load(path).size
     if size != output:

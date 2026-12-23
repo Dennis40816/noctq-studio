@@ -1012,6 +1012,16 @@ async def options(req):
     return reply({**sizes.options(), 'styles': styles.listed()})
 
 
+async def trained_styles(req):
+    """The LoRA files that ComfyUI can load, without the one for fewer steps."""
+    try:
+        files = await asyncio.to_thread(noctq_comfy.api, '/models/loras')
+    except (noctq_comfy.ComfyError, OSError, ValueError):
+        return error(503, 'ComfyUI 沒有回應，讀不到訓練過的畫風。')
+    files = [f for f in files if f.endswith('.safetensors') and f != CONFIG.turbo_lora]
+    return reply(await asyncio.to_thread(styles.trained_styles, files, CONFIG.comfy_output / 'loras'))
+
+
 def stop_state():
     if generation is not None and active == generation.jid:
         return {'key': generation.jid, 'requested': generation.requested.is_set(), 'problem': generation.problem}
@@ -1799,7 +1809,7 @@ def create_app():
         await asyncio.to_thread(LEASE.cool)
     app.cleanup_ctx.append(lifetime)
     app.add_routes([
-        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options),
+        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/trained-styles', trained_styles),
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
