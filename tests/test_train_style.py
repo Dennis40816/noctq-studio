@@ -493,7 +493,9 @@ class TrainStyle(unittest.TestCase):
         (self.folder / training.SETTINGS).write_text('{"步數": 700}', 'utf-8')
         self.assertFalse(training.settings(self.folder)['自動修正'], 'a training from before this setting stays what it was')
         (training.HOME / '新的').mkdir()
-        self.assertTrue(training.settings(training.HOME / '新的')['自動修正'])
+        self.assertEqual(training.settings(training.HOME / '新的')['自動修正'], training.measured(training.BEST))
+        with mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': 'own-Qwen4:32k', 'ollama:big:35b': 'big:35b'})):
+            self.assertEqual([training.measured(helper) for helper in ('ollama', 'ollama:big:35b', 'builtin')], [True, False, False], 'a new training corrects by itself with a model that was measured')
 
     def test_words_can_be_written_again_and_again(self):
         path, asked = self.add(), []
@@ -694,7 +696,7 @@ class TrainStyle(unittest.TestCase):
         """Answers the check: these words are wrong with this likelihood, and everything else is right."""
         return lambda request: ''.join(f'{n}｜{next((v for word, v in likely.items() if word in p), 0):.2f}\n' for n, p in re.findall(r'(\d+)[.] (.*)', request))
 
-    LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': ''}
+    LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': '', '必寫項目': ''}
 
     def test_what_is_doubted_is_put_right_in_two_rounds(self):
         asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.4, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
@@ -780,9 +782,9 @@ class TrainStyle(unittest.TestCase):
             tool.correct(path)
         self.assertEqual((training.words_of(path), kept.called, training.unchecked(self.folder)), ('我寫的', False, [path]))
 
-    def test_only_words_of_the_model_are_corrected_and_only_by_one_that_was_measured(self):
+    def test_only_words_of_the_model_are_corrected_and_only_when_the_person_wants_it(self):
         path = self.add(words='一位少年')
-        for on, tag, written, wanted in ((True, 'own-qwen4:32k', '一位少年', 'correct'), (False, 'own-qwen4:32k', '一位少年', 'compare'), (True, 'qwen3.6:35b', '一位少年', 'compare'), (True, 'own-qwen4:32k', '別的字', 'compare')):
+        for on, tag, written, wanted in ((True, 'own-qwen4:32k', '一位少年', 'correct'), (False, 'own-qwen4:32k', '一位少年', 'compare'), (True, 'qwen3.6:35b', '一位少年', 'correct'), (True, 'own-qwen4:32k', '別的字', 'compare')):
             training.keep_check(path, '', [], written)
             with (self.subTest(on=on, tag=tag, written=written), mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': tag})), mock.patch.object(tool, 'correct') as correct,
                   mock.patch.object(tool, 'compare') as compare, mock.patch.object(tool, 'settings', lambda folder, on=on: {**training.DEFAULTS, '檢查模型': 'ollama', '自動修正': on})):
@@ -939,7 +941,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1216, 928], '只學主體': False}])
         self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
         self.assertEqual(made['模型']['生圖'], {'檔名': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', '下載': 'https://huggingface.co/owner/model/resolve/main/files/model.safetensors'})
-        self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '檢查模型': 'builtin', '描述長度': 'usual', '描述方向': ''})
+        self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '檢查模型': 'builtin', '描述長度': 'usual', '描述方向': '', '自動修正': False, '必寫項目': ''})
         self.assertEqual(made['模型']['VAE'], {'檔名': tool.CONFIG.vae, 'bytes': 7}, 'a model that the catalog does not know')
         self.assertIn('我的-v2-700.safetensors', json.dumps(made['試畫的 ComfyUI 工作流'], ensure_ascii=False))
         self.assertNotIn(self.root.name, json.dumps(made), 'no path of this computer')
@@ -1075,7 +1077,7 @@ class TrainingPage(unittest.TestCase):
     def test_one_press_goes_from_the_words_to_the_training(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
         self.send('一次做完/create')
-        self.send('一次做完/settings', {'描述長度': 'usual', '去背': False, '寫完就訓練': True})
+        self.send('一次做完/settings', {'描述長度': 'usual', '去背': False, '寫完就訓練': True, '自動修正': True})
         self.send('一次做完/picture', {'file': 'a.png', 'data': png(picture((640, 500)))})
         self.send('一次做完/settings', {'考題': ['a.png']})  # Nothing is left to learn from, so it stops before it needs the real card.
         self.send('一次做完/run', {'step': 'describe'})

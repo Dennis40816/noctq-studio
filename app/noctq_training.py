@@ -39,7 +39,7 @@ RECIPES = '訓練設定'  # One file for every training: the models, the setting
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
-CORRECTED = ('qwen4',)  # The families of models whose correction was measured. With another one the doubts are only shown.
+CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
 ALL = '*'  # Instead of file names: every picture, also those that have it already.
@@ -50,11 +50,19 @@ SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
 LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
 BEST = current(f'{OLLAMA}:{CONFIG.training_model}') if CONFIG.training_model else OLLAMA if CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training.
+
+
+def measured(helper):
+    """Whether it is known how well this model corrects without a person."""
+    tag = str(CONFIG.large.get(current(helper), '')).lower()
+    return any(family in tag for family in CORRECTED)
+
+
 CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': True, '必寫項目': '', '寫完就訓練': False,
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '寫完就訓練': False,
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -198,12 +206,6 @@ def only_written(folder):
     """The pictures whose words still wait for the check that follows by itself, because a run was cut off."""
     known = checks(folder)
     return [p for p in pictures(folder) if words_of(p) and p.name in known and not known[p.name]['words'] and not known[p.name]['wrong']]
-
-
-def corrects(chosen):
-    """Whether the model that checks may also correct without a person."""
-    tag = str(CONFIG.large.get(current(chosen['檢查模型']), '')).lower()
-    return any(family in tag for family in CORRECTED)
 
 
 def drop_doubts(folder):
@@ -537,7 +539,7 @@ def detail(name):
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
-    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
+    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
