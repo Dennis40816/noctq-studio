@@ -32,6 +32,9 @@ REDRAW = ('把整張畫面用下面的畫風重新畫過。畫風：{}\n主體�
           '主體的身分、姿勢、位置、取景和原本的構圖都維持不變。')
 
 
+# For a selection. Told to redraw the whole picture, the model also moves what lies outside, and then the part does not fit back in.
+PART = '{}\n新畫的部分和整張圖用同一種畫風：{}。沒有提到的東西維持原樣，光線和周圍接得上。'
+PART_ONLY = '把這張圖的主體用這種畫風重新畫過：{}。人物的身分、表情、姿勢、位置和構圖不變，光線和周圍接得上。'
 # For a new picture that comes with pictures of its style. Without the list of what is new, the pose of the example comes along.
 LIKE = ('只把{0}當成畫風參考，畫一張全新的圖，就像同一位畫師替同一系列畫的另一張圖。畫法要完全一致，特別是皮膚與材質的光澤和陰影。'
         '人物、髮型、頭飾、衣服、姿勢、手的動作、鏡頭、物品和背景都照下面的畫面重新設計，和{0}不同。\n{1}')
@@ -84,10 +87,15 @@ def compose_like(prompt, style, examples):
     return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', scene(prompt, style))
 
 
-def compose(prompt, style, editing, details=''):
-    """The words for the image model. prompt may be empty: a style alone redraws a picture. details say how its things look then."""
+def compose(prompt, style, editing, details='', part=False):
+    """The words for the image model. prompt may be empty: a style alone redraws a picture. details say how its things look then.
+
+    part: only a selection of the picture is replaced."""
     if not style:
         return prompt
+    if editing and part:
+        look = style['text'].rstrip('。.')
+        return PART.format(prompt, look) if prompt else PART_ONLY.format(look) + (f'\n畫面裡的東西重畫後的樣子：{details}' if details else '')
     if editing:
         return REDRAW.format(style['text']) + (f'\n畫面裡的東西重畫後的樣子：{details}' if details else '') + (f'\n同時照這個要求修改內容：{prompt}' if prompt else '')
     return f"{prompt}\n\n整張畫面的畫風：{style['text']}" if prompt else style['text']

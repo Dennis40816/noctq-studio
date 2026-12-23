@@ -266,6 +266,11 @@ const flows = {
     await make('Change the middle to a red ball');
     assert.equal(await p.run(`!!data.jobs[0].options.region_mask`), true);
     await tidy('region result');
+    // A look goes onto the selection too, and says that only this part is drawn again.
+    await p.click('#artMenu summary'); await p.click('.look:has([value="s:ink"])'); await p.until(`!document.querySelector('#artMenu').open`);
+    await p.click('#artMenu summary'); await p.until(`/只重畫選區/.test(${text('#artNote')})`); await tidy('a look for the selection'); await p.click('#artMenu summary');
+    await make('Change the middle to a blue ball');
+    assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.style.name]`), [true, '水墨畫']);
   },
   async pair() {
     const small = [path.join(folder, 'small.png')];
@@ -812,9 +817,9 @@ const flows = {
     await p.until(`${label}==='油畫'&&${shown('#thumb1')}`, 'the style comes back');
     assert.equal(await p.run(`prompt.value`), '');
     if (await p.run(shown('#info'))) await p.click('#infoClose');
-    // A selection keeps every other pixel, so a style for the whole picture makes no sense there.
+    // A selection takes the chosen style too.
     await p.run(`(()=>{regionFile=new File(['x'],'m.png');controls(true)})()`);
-    assert.deepEqual(await p.run(`[${shown('#artMenu')},artNow()]`), [false, null]);
+    assert.deepEqual(await p.run(`[${shown('#artMenu')},!!artNow()]`), [true, true]);
     await p.run(`(()=>{regionFile=null;controls(true)})()`);
     assert.equal(await p.run(shown('#artMenu')), true);
     await p.click('#rm1');

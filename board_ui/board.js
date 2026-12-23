@@ -625,8 +625,8 @@ const looksReady=lookPictures.load().catch(()=>{}).then(()=>{
 });
 function readOwnLooks(){try{ownLooks=styleTemplates.load(localStorage);}catch{ownLooks=[];}}
 readOwnLooks();
-// A selection keeps every other pixel, and a borrowed style is a style already.
-const artAllowed=()=>intent!=='style'&&!(slots[0]&&regionFile);
+// A borrowed style is a style already.
+const artAllowed=()=>intent!=='style';
 function artEntry(key=art.key){
  if(key==='once')return art.once??null;
  return looks.find(x=>'s:'+x.id===key)??[GAME_LOOK,...ownLooks].find(x=>'m:'+x.name===key)??null;
@@ -670,7 +670,7 @@ let artListed='',artShownFields='';
 function renderArt(){
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
- el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name:'整張圖的畫風';
+ el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name:'畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(lookItem('','不指定'),...looks.map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
@@ -684,7 +684,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):'整張圖會重新畫過，構圖、姿勢和人物不變。可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':''));
+ el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':'整張圖會重新畫過，構圖、姿勢和人物不變。')+'可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':''));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){

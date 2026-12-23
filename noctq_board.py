@@ -413,7 +413,7 @@ def details_for(opts, prompt, pictures):
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, style, more, detail)
+        return instruct(prompt, pictures, seed, helper, style, more, detail, bool(opts.get('region_mask')))
     return expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
 
 
@@ -498,6 +498,8 @@ async def process(jid, opts, reference, prompt):
                     args['turbo'] = True
                 if opts.get('reference2'):
                     args['reference2'] = opts['reference2']
+                if opts.get('region_mask'):
+                    args['part'] = True
                 if opts.get('extend'):
                     args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
                 if opts.get('backdrop') == 'none':
@@ -1520,8 +1522,8 @@ def check_request(b):
         raise ValueError('提示詞需為 1–4,000 字。')
     if style and len(prompt) + len(style['text']) > 4000:
         raise ValueError('提示詞和畫風合計最多 4,000 字。')
-    if style and (refining or b.get('region_mask') is not None):
-        raise ValueError('畫風會重畫整張圖，不能和選區或放大精修一起用。')
+    if style and refining:
+        raise ValueError('畫風會重畫整張圖，不能和放大精修一起用。')
     typed, negative = b.get('typed'), b.get('negative')
     if typed is not None and (not isinstance(typed, str) or len(typed) > 4000):
         raise ValueError('原句最多 4,000 字。')
@@ -1664,8 +1666,6 @@ async def store_references(b, token, opts, made):
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
         if opts['region_mask'] and opts['size']:
             raise ValueError('選區改圖不能另外指定輸出尺寸。')
-        if opts.get('style') and opts['region_mask']:
-            raise ValueError('畫風會重畫整張圖，不能和選區一起用。')
         if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or opts['reference2']):
             raise ValueError('延伸畫面、去背與放大精修不能和選區或第二張圖一起用。')
         await asyncio.to_thread(check_shape, names['reference'], opts)

@@ -16,9 +16,10 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+import noctq_styles
 from lab import Environment, mask, picture, png
 from noctq_supervise import keep
 
@@ -325,6 +326,31 @@ class BoardFlow(unittest.TestCase):
         plain = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style={'name': 'a', 'text': 'b'}, expand=False))
         self.assertNotIn('60', self.graph_of(plain['id']))
 
+    def test_only_the_selection_is_drawn_in_a_style(self):
+        style, size, box = {'name': '我的', 'text': 'NQ, thick paint.', 'lora': 'mine-600.safetensors', 'strength': 1}, (1200, 800), (300, 200, 800, 600)
+        base = picture(size)
+        given = {'upload': png(base), 'region_mask': mask(size, box), 'style': style, 'expand': False}
+        for prompt, preset, words in (('把頭髮改成白色短髮', 'draft', noctq_styles.PART.format('把頭髮改成白色短髮', 'NQ, thick paint')),
+                                      ('', 'draft', noctq_styles.PART_ONLY.format('NQ, thick paint')),
+                                      ('把頭髮改成白色', 'localfast', noctq_styles.PART.format('把頭髮改成白色', 'NQ, thick paint'))):
+            with self.subTest(prompt=prompt, preset=preset):
+                job = self.main.wait(self.main.submit(prompt=prompt, preset=preset, **given))
+                self.assertEqual((job['status'], job['options']['style']), ('done', style), job)
+                body = self.main.call('/image/' + job['id'], raw=True)[1]
+                with Image.open(io.BytesIO(body)) as made:
+                    self.assertEqual(made.size, size)
+                    changed = ImageChops.difference(made.convert('RGB'), base.convert('RGB')).getbbox()
+                    self.assertTrue(changed and changed[0] >= box[0] and changed[1] >= box[1] and changed[2] <= box[2] + 1 and changed[3] <= box[3] + 1, changed)
+                graph = self.graph_of(job['id'])
+                self.assertEqual(graph['5']['inputs']['prompt'], words)
+                self.assertEqual(graph['60']['inputs']['lora_name'], 'mine-600.safetensors')
+        again = self.main.wait(self.main.submit(prompt='x', reference_from=job['id'], style=style, expand=False))
+        self.assertEqual((again['status'], bool(again['options']['region_mask'])), ('done', True), again)
+        self.assertEqual(self.words_in(again['id'], '5'), noctq_styles.PART.format('x', 'NQ, thick paint'))
+        # The writer hears that only a part is changed.
+        self.main.wait(self.main.submit(prompt='把頭髮改成白色短髮', **{**given, 'expand': True}))
+        self.assertIn('The changed part is also drawn in one art style', json.dumps(self.main.control()['last_writer']))
+
     def test_the_page_gets_the_trained_styles_with_their_words(self):
         folder = self.main.folder / 'comfy/output/loras'
         folder.mkdir(parents=True, exist_ok=True)
@@ -337,8 +363,7 @@ class BoardFlow(unittest.TestCase):
     def test_a_style_is_refused_where_it_makes_no_sense(self):
         image, good = png(picture()), {'name': 'a', 'text': 'b'}
         for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}}, {'style': {**good, 'soft': 'yes'}}, {'style': {**good, 'lora': 'a.txt'}}, {'style': {**good, 'lora': 'a.safetensors', 'strength': 'x'}},
-                      {'style': {'name': 'a', 'text': 'b' * 4000}}, {'style': good, 'upload': image, 'refine': True},
-                      {'style': good, 'upload': image, 'region_mask': image}):
+                      {'style': {'name': 'a', 'text': 'b' * 4000}}, {'style': good, 'upload': image, 'refine': True}):
             with self.subTest(extra={k: str(v)[:20] for k, v in extra.items()}):
                 self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'preset': 'draft', **extra})[0], 400)
 

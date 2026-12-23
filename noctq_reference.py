@@ -90,7 +90,7 @@ def edit(a, rewrite=None, staged=None):
 
     staged names the uploads. The pictures of one batch share it: ComfyUI then finds what it already encoded.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
@@ -127,7 +127,7 @@ def edit(a, rewrite=None, staged=None):
                 prompt = rewrite(prompt, uploads)
             elif rewrite:  # A style and no words: the writer says what the things in the picture become.
                 details = rewrite('', uploads)
-            prompt = compose(prompt, a.get('style'), editing=True, details=details)
+            prompt = compose(prompt, a.get('style'), editing=True, details=details, part=bool(a.get('part')))
             if extend:
                 prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
             if cutout:

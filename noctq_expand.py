@@ -135,6 +135,10 @@ STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word fo
 RESTYLED = ('\nThe whole picture is also redrawn in another art style. That is added to your answer, so do not mention it. Write only the requested '
             'change and its place. Never say that light, texture, material, colours or the look of anything stays the same.')
 
+# For a selection the light and the surroundings do stay, so the writer may say so.
+RESTYLED_PART = ('\nThe changed part is also drawn in one art style. That is added to your answer, so do not mention it. Write only the requested '
+                 'change and its place.')
+
 
 # A style alone changes little on a photograph, because the model repeats every surface that is not named. So the writer names them.
 RESTYLE_SYSTEM = """\
@@ -341,14 +345,14 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
                  lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
     note = MORE_EDIT.strip() + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
     if more or not is_short(text, len(pictures) > 1):
         return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
                      lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    return _full(_write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
+    return _full(_write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
                  lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
 
 
