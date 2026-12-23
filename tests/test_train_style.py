@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import math
 import os
 import sys
 import tempfile
@@ -77,6 +78,9 @@ class TrainStyle(unittest.TestCase):
         training.change(self.folder, {'代號': 'AB1', '畫風說明': '水彩', '步數': 900, '每幾步存一份': 300})
         own = training.settings(self.folder)
         self.assertEqual((own['steps'], own['every'], own['look'], own['容量']), (900, 300, 'AB1，水彩', 16))
+        (self.folder / training.SETTINGS).write_text('{"步數": 900}', 'utf-8')  # From before one could choose who writes, and how much.
+        with mock.patch.dict(training.DEFAULTS, {'描述模型': 'ollama'}):
+            self.assertEqual([training.settings(self.folder)[k] for k in ('描述模型', '描述長度', '去背')], ['builtin', 'usual', False])
         for bad in ({'步數': '多'}, {'步數': 1.5}, {'容量': 0}, {'畫風說明': ' '}, {'試畫': []}, {'試畫': ['']}, {'考題': ['none.png']}, {'考題': 'a.png'}, {'沒有': 1}, {'步數': True}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 training.change(self.folder, bad)
@@ -335,7 +339,32 @@ class TrainStyle(unittest.TestCase):
             learn(onward=True)
             with self.assertRaises(MemoryError):
                 learn(crash=40)
-        self.assertEqual(sorted(training.versions('我的')), [1, 2, 3, 4], 'going on belongs to the same training')
+            # A new training that is stopped while the models load leaves the one that was cut off alone.
+            (training.HOME / 'stop').touch()
+            with self.assertRaises(tool.Stopped):
+                tool.learn('我的', self.folder, chosen)
+            self.assertEqual((training.rest(self.folder, chosen)['step'], max(training.versions('我的'))), (25, 4))
+            # A stop in the last step comes too late: the training is complete.
+            with self.assertRaises(tool.Stopped):
+                learn(onward=True, stop=60)
+            self.assertIsNone(training.rest(self.folder, chosen))
+            with mock.patch.object(torch, 'save', side_effect=RuntimeError('unexpected pos')):  # A full disk.
+                learn()
+            self.assertIn(60, [steps for steps, _ in training.saved('我的')])
+            self.assertEqual([p.name for p in self.folder.iterdir() if p.name.startswith('接續')], [])
+            # After a training that went wrong nothing offers to go on.
+            with self.assertRaises(tool.Stopped):
+                learn(stop=30)
+            with mock.patch.object(math, 'isfinite', return_value=False), self.assertRaisesRegex(SystemExit, '發散'):
+                learn(onward=True)
+            self.assertIsNone(training.rest(self.folder, chosen))
+            # Words that change while they are being read are seen as a change.
+            with mock.patch.object(tool, 'encoded', lambda *a: (self.add(words='一位少女'), rows)[1]), self.assertRaises(tool.Stopped):
+                learn(stop=30)
+            self.assertFalse(training.rest(self.folder, chosen)['same'])
+            with self.assertRaises(MemoryError):
+                learn(crash=40)
+        self.assertEqual(sorted(training.versions('我的'))[:4], [1, 2, 3, 4], 'going on belongs to the same training')
         self.assertTrue(any(v.abs().sum() > 0 for v in made(1).values()))
         for number in (2, 3):
             for key, value in made(1).items():
@@ -579,6 +608,10 @@ class TrainStyle(unittest.TestCase):
         self.assertIsNone(training.running())
         self.assertIn('中斷', training.last('我的')['text'])
         self.assertIsNone(training.last('別的'))
+        for phase, kept, wanted in (('train', None, '請重新訓練。'), ('train', {'same': True}, '可以從存好的地方接著練。'), ('train', {'same': False}, '改過了，請重新訓練。'), ('try', None, '再按一次會接著做。')):
+            with self.subTest(phase=phase, kept=kept), mock.patch.object(training, 'rest', return_value=kept):
+                training.note(phase=phase)
+                self.assertTrue(training.last('我的')['text'].endswith(wanted))
 
     def test_two_runs_never_meet(self):
         self.add(words='一位學生')
