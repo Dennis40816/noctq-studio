@@ -17,9 +17,11 @@ library of ComfyUI and plain attention, and it waits for the graphics card like 
 import asyncio
 import gc
 import io
+import json
 import math
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -39,13 +41,23 @@ from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
 from noctq_styles import compose
-from noctq_training import (FOUND, ONE_BY_ONE, SMALL, TRIALS, edge_for, fair, is_cut, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings,
+from noctq_training import (FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge_for, fair, is_cut, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings,
                             size_for, taught, trial, uncut, versions, words_of)
 
-DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese as used in Taiwan, 60 to 140 characters, one paragraph. '
-            'Say what is in the picture: place and time of day, the person and how close the view is, expression and look, hair, eye colour, '
-            'clothes, objects, background, and where the light comes from. '
-            'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no guesses, no headings.')
+# Line by line it sees more and gets more right than in one paragraph. Shown its own old words, it only copied them, with their mistakes.
+DESCRIBE = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. '
+            'The phrases are joined without their labels later, so each one must be clear by itself, such as 黑色短髮 or 棕色眼睛看著左下方. Say only what can be seen. Write 無 for what is not in the picture.\n'
+            '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, and what they are doing\n'
+            '景別：how close the view is, and from which side\n'
+            '頭髮：colour, length and shape\n'
+            '眼睛：colour, and where they look\n'
+            '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
+            '姿勢：how body and head are turned, and what each hand does or holds\n'
+            '衣服：every piece with its colour\n'
+            '背景：place, objects and colours\n'
+            '光線：time of day, and where the light comes from\n'
+            'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no age in numbers.')
+PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|衣服|背景|光線|光线)\s*[：:]\s*(.*)')
 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
@@ -89,11 +101,15 @@ def check(folder):
 
 
 # ---------- describe, and find the subject ----------
-def described(picture):
-    """What is in a picture. The model slips into simplified characters now and then, and those are not in the Big5 code page."""
-    for request in ('請用台灣的繁體中文，描述這張圖的畫面。', '請只用繁體中文，不要用簡體字，描述這張圖的畫面。'):
-        answer, _ = asyncio.run(ask(DESCRIBE, request, helper=BUILT_IN, png=picture, tokens=400))
-        words = ' '.join(answer.split())
+def described(picture, again=False):
+    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose.
+
+    The model slips into simplified characters now and then, and those are not in the Big5 code page."""
+    how = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}
+    for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
+        answer, _ = asyncio.run(ask(DESCRIBE, request, helper=BUILT_IN, png=picture, tokens=500, **how))
+        parts = [m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m]
+        words = '，'.join(p for p in parts if p and p != '無') + '。' if any(parts) else ' '.join(answer.split())
         if words == words.encode('cp950', 'ignore').decode('cp950'):
             break
     return words
@@ -117,7 +133,7 @@ def cut_out(path):
 def write_out(path):
     before, data = words_of(path), io.BytesIO()
     opened(path).save(data, 'PNG')
-    words = described(data.getvalue())
+    words = described(data.getvalue(), bool(before))
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         path.with_suffix('.txt').write_text(words, 'utf-8')
         say(path.name, words)
@@ -259,6 +275,30 @@ def adapted(net, rank, dice, device):
     return pairs
 
 
+def recipe(name, number, folder, chosen, find):
+    """What a training is made with, so that it can be done again later. File names only: no path of this computer is in it."""
+    import torch
+    from comfyui_version import __version__
+    known = {(m['name'], m['bytes']): m for m in json.loads((ROOT / 'models.json').read_text('utf-8'))['models']}
+
+    def model(kind, file):
+        size = os.path.getsize(find(kind, file))
+        return {'檔名': file, 'bytes': size, **{k: v for k, v in known.get((file, size), {}).items() if k in ('sha256', 'repo', 'revision')}}
+
+    found, scene = taught(folder, chosen), chosen['試畫'][0]
+    return {
+        '畫風': name, '版本': number, '開始時間': time.strftime('%Y-%m-%d %H:%M:%S'),
+        '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
+                 '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND},
+        '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
+        '考題': chosen['考題'],
+        '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
+                 **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},
+        '環境': {'ComfyUI': __version__, 'PyTorch': torch.__version__, '顯示卡': torch.cuda.get_device_name() if torch.cuda.is_available() else 'CPU'},
+        '試畫的 ComfyUI 工作流': scene_graph(scene, chosen['look'], f"{name}-v{number}-{chosen['steps']}.safetensors"),
+    }
+
+
 def learn(name, folder, chosen):
     training.note(text='正在載入模型，大約 1 分鐘')
     find = library()
@@ -276,7 +316,10 @@ def learn(name, folder, chosen):
     random.seed(7)
     pairs = adapted(model.diffusion_model, rank, dice, device)
     values = [p for pair in pairs.values() for p in pair]
-    title = f'{name}-v{max(versions(name), default=0) + 1}'
+    number = max(versions(name), default=0) + 1
+    title = f'{name}-v{number}'
+    (folder / RECIPES).mkdir(exist_ok=True)
+    (folder / RECIPES / f'{title}.json').write_text(json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2), 'utf-8')
     optimizer = torch.optim.AdamW(values, lr=rate, weight_decay=.01)
     warm, late = max(1, min(50, steps // 10)), steps * .6
     pace = torch.optim.lr_scheduler.LambdaLR(
@@ -350,14 +393,18 @@ def train(name):
 
 
 # ---------- try ----------
-def draw(prompt, look, lora, target, like=None, seed=11):
+def scene_graph(prompt, look, lora, like=None, seed=11):
     size = training.shape(like) if like else (4, 3)
     aspect = min(sizes.ASPECTS, key=lambda a: abs(math.log(size[0] / size[1] * int(a.split(':')[1]) / int(a.split(':')[0]))))
     render, output = sizes.text_size('quality', aspect)
     graph = text_graph(compose(prompt, {'text': look}, editing=False), render=render, output=output, seed=seed, prefix='NoctQ_Style_' + output_uid(),
                        **sizes.text_sampling('quality', bool(CONFIG.turbo_lora), soft=True))
+    return trained(graph, {'lora': lora, 'strength': 1} if lora else None)
+
+
+def draw(prompt, look, lora, target, like=None):
     with image_slot(comfy_service.api):
-        image, *_ = comfy_service.execute(trained(graph, {'lora': lora, 'strength': 1} if lora else None), '9')
+        image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
     source = CONFIG.comfy_output / image['filename']
     with Image.open(source) as picture:
         ImageOps.contain(picture.convert('RGB'), (960, 960), Image.Resampling.LANCZOS).save(target, quality=93)

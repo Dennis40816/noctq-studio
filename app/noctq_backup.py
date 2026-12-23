@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image
 
 import noctq_styles as styles
-from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, SETTINGS, SUFFIXES, TRIALS, fair, pictures, saved, scenes, settings, shape, trial
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, RECIPES, SETTINGS, SUFFIXES, TRIALS, fair, pictures, saved, scenes, settings, shape, trial
 
 ABOUT, SHOTS, COVER, RESULTS = '畫風.json', '畫風圖', '預覽', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
@@ -53,11 +53,12 @@ def picture_kind(data):
 
 
 def training_parts(name):
-    """[(path, its place in the zip)] of a training: pictures, words, settings, cutouts and scenes."""
+    """[(path, its place in the zip)] of a training: pictures, words, settings, cutouts, scenes, and what every training was made with."""
     folder = HOME / name
     chosen, found = settings(folder), pictures(folder)
     parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS)]
     parts += [(folder / CUTOUTS / f'{p.stem}.png', f'{CUTOUTS}/{p.stem}.png') for p in found]
+    parts += [(p, f'{RECIPES}/{p.name}') for p in sorted((folder / RECIPES).glob('*.json'))]
     for result in (None, *(f for _, f in saved(name))):  # They are small, and the comparison stays complete.
         drawn = (trial(result, words, chosen['look']) for words, _ in scenes(folder, chosen))
         parts += [(folder / TRIALS / t, f'{TRIALS}/{t}') for t in drawn]
@@ -103,7 +104,7 @@ def first_free(name, free):
 
 
 def place(inner):
-    """Where a part of the zip belongs: '' for the training itself, TRIALS, CUTOUTS, RESULTS, SHOTS or ABOUT.
+    """Where a part of the zip belongs: '' for the training itself, TRIALS, CUTOUTS, RECIPES, RESULTS, SHOTS or ABOUT.
 
     None for everything that no style holds, such as a path that leads out."""
     if not all(fair(x) for x in inner):
@@ -111,7 +112,7 @@ def place(inner):
     suffix = Path(inner[-1]).suffix.lower()
     if len(inner) == 1:
         return ABOUT if inner[0] == ABOUT else '' if inner[0] == SETTINGS or suffix in SUFFIXES or suffix == '.txt' else None
-    wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())
+    wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RECIPES: {'.json'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())
     return inner[0] if len(inner) == 2 and suffix in wanted else None
 
 
@@ -136,7 +137,7 @@ def unpack(source, stem):
             raise ValueError(f'{ABOUT} 的格式有誤。') from None
         old = top if fair(top) else stem
         # A result belongs to this training only under its own name. So every file that is written gets the name that is free.
-        own = re.compile(re.escape(old) + r'-v\d+-(\d+\.safetensors|\d+-[0-9a-f]{8}\.jpg)')
+        own = re.compile(re.escape(old) + r'-v\d+(\.json|-\d+\.safetensors|-\d+-[0-9a-f]{8}\.jpg)')
 
         def called(file, new):
             return new + file[len(old):] if own.fullmatch(file) else file
@@ -161,12 +162,12 @@ def unpack(source, stem):
 
         fresh, there = HOME / f'.import-{uuid.uuid4().hex}', {}
         try:
-            for part in (TRIALS, CUTOUTS):
+            for part in (TRIALS, CUTOUTS, RECIPES):
                 (fresh / part).mkdir(parents=True)
             LORAS.mkdir(parents=True, exist_ok=True)
             if taught:
                 for info, inner, at in parts:
-                    if at in ('', TRIALS, CUTOUTS):
+                    if at in ('', TRIALS, CUTOUTS, RECIPES):
                         write(info, fresh / at / called(inner[-1], name) if at else fresh / inner[0])
                 settings(fresh)
                 for path in pictures(fresh):

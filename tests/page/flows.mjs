@@ -1118,7 +1118,13 @@ const flows = {
     await deed(2, '重做去背'); await p.until(`${cutout}!==${JSON.stringify(wrong)}&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
     // Words can be written again too, and the old ones come back.
     await deed(1, '重寫描述'); await p.until(`${words(0)}.value!=='我寫的描述'&&${words(0)}.value!==''&&!document.querySelector('#trainGo').hidden`, 'the model wrote it again');
-    await deed(1, '換回上一版描述'); await p.until(`${words(0)}.value==='我寫的描述'`, 'the old words are back');
+    const turn = `document.querySelector('.train-card .train-turn')`;
+    assert.deepEqual(await p.run(`[${turn}.textContent,${turn}.lastChild.disabled]`), ['‹2/2›', true]); await tidy('two versions of the words');
+    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value==='我寫的描述'`, 'the old words are back');
+    await p.click('.train-card .train-turn button:last-child'); await p.until(`${words(0)}.value!=='我寫的描述'&&${turn}.lastChild.disabled`, 'and the new ones again');
+    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value==='我寫的描述'`);
+    await p.run(`(()=>{const [back,on]=${turn}.querySelectorAll('button');for(let n=0;n<4;n++){on.click();back.click();}})()`); await sleep(600);
+    assert.deepEqual(await p.run(`[${words(0)}.value,${turn}.textContent]`), ['我寫的描述', '‹1/2›'], 'late answers do not undo what was chosen last');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
     await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');

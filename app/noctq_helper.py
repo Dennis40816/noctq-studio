@@ -108,18 +108,20 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
     return asyncio.run(_stoppable(noctq_ollama.chat(system, text, pictures=shown, temperature=temperature, tokens=tokens)))[0]
 
 
-def _ask_comfy(system, text, png, tokens, look, helper):
+def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
     uid = uuid.uuid4().hex
     try:
         with image_slot(api):
-            return _generate(system, text, SEED, helper=helper, pictures=[upload(png, uid)] if png else (), temperature=.2, tokens=tokens, look=look)
+            return _generate(system, text, seed, helper=helper, pictures=[upload(png, uid)] if png else (), temperature=temperature, tokens=tokens, look=look)
     finally:
         if png:
             clear_staged(uid)
 
 
-async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None):
-    """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card."""
+async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2):
+    """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
+
+    seed and temperature are for the models that run in ComfyUI."""
     if helper == OLLAMA:
         stage('gpu')
         async with LEASE.hold_async('vision', wait=HELPER_WAIT):
@@ -133,7 +135,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         handle = noctq_stop.Generation(uuid.uuid4().hex)
         token = noctq_stop.current.set(handle)
         try:
-            answer, complete = await asyncio.to_thread(_ask_comfy, system, text, png, tokens, look, helper), True
+            answer, complete = await asyncio.to_thread(_ask_comfy, system, text, png, tokens, look, helper, seed, temperature), True
         except asyncio.CancelledError:
             handle.request()
             raise

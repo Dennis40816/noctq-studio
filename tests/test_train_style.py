@@ -243,6 +243,34 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(path), '少年側臉凝視前方，額前戴著髮帶。')
         self.assertEqual(len(answers), 1)
 
+    def test_words_can_be_written_again_and_again(self):
+        path, asked = self.add(), []
+
+        async def answer(system, request, **how):
+            asked.append((request, how.get('seed'), how.get('temperature')))
+            return f'人物：一位少年\n頭髮：第 {len(asked)} 種黑髮。\n背景：無', True
+        with mock.patch.object(tool, 'ask', answer):
+            for _ in range(3):
+                tool.run('我的', 'describe', 'a.png')
+        self.assertEqual(training.words_of(path), '一位少年，第 3 種黑髮。', 'the labels and what is not there are left out')
+        self.assertEqual(asked[0][1:], (None, None), 'the first words of a picture are the same every time')
+        self.assertEqual(len({seed for _, seed, _ in asked}), 3, 'after that every round is another one')
+
+    def test_a_training_keeps_what_it_was_made_with(self):
+        self.add('船.png', size=(1200, 900), words='一艘船')
+        self.add('考.png', words='一隻貓')
+        training.change(self.folder, {'考題': ['考.png'], '步數': 700})
+        model = self.root / 'model.safetensors'
+        model.write_bytes(b'weights')
+        with mock.patch.dict(sys.modules, {'comfyui_version': mock.Mock(__version__='0.49.0'), 'torch': mock.MagicMock(__version__='2.14')}):
+            sys.modules['torch'].cuda.get_device_name.return_value = 'Card'
+            made = json.loads(json.dumps(tool.recipe('我的', 2, self.folder, training.settings(self.folder), lambda kind, file: str(model)), ensure_ascii=False))
+        self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1184, 896], '只學主體': False}])
+        self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
+        self.assertEqual((made['模型']['生圖']['檔名'], made['模型']['生圖']['bytes']), (tool.CONFIG.unet, 7))
+        self.assertIn('我的-v2-700.safetensors', json.dumps(made['試畫的 ComfyUI 工作流'], ensure_ascii=False))
+        self.assertNotIn(self.root.name, json.dumps(made), 'no path of this computer')
+
     def test_training_waits_for_the_words_of_every_picture(self):
         self.add()
         with self.assertRaisesRegex(SystemExit, 'a.png'):
@@ -465,6 +493,9 @@ class TrainingPage(unittest.TestCase):
         self.send('水彩/run', {'step': 'cut'})
         self.wait('水彩')
         (loras / '水彩-v1-650.safetensors').write_bytes(result)
+        recipe = self.home / '水彩' / training.RECIPES / '水彩-v1.json'
+        recipe.parent.mkdir()
+        recipe.write_text('{"模型": 1}', 'utf-8')
         self.send('水彩/run', {'step': 'try'})
         before = self.wait('水彩')
         self.assertEqual(before['next'], 'pick', before['run'])
@@ -472,13 +503,13 @@ class TrainingPage(unittest.TestCase):
         style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
         packed, bare, old = self.export(**style, training='水彩'), self.export(training='水彩'), io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(packed)) as z, zipfile.ZipFile(old, 'w') as before_styles:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, '畫風檔', '畫風.json'})
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, '畫風檔', '畫風.json'})
             self.assertEqual(z.read('水彩/畫風檔/水彩-v1-650.safetensors'), result)
             for info in z.infolist():
                 if not info.filename.endswith('畫風.json'):
                     before_styles.writestr(info, z.read(info))
         with zipfile.ZipFile(io.BytesIO(bare)) as z:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS}, 'the pictures alone')
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES}, 'the pictures alone')
 
         def same(view, name):
             for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next'):
@@ -491,6 +522,7 @@ class TrainingPage(unittest.TestCase):
         back = {'kind': 'style', **style, 'cover': None, 'pictures': []}
         self.assertEqual(self.bring('x.zip', packed), {**back, 'training': '水彩-2'}, 'the style keeps the file that it had')
         same(self.main.call('/api/training/' + training_path('水彩-2'))[1], '水彩-2')
+        self.assertEqual((self.home / '水彩-2' / training.RECIPES / '水彩-2-v1.json').read_text('utf-8'), '{"模型": 1}')
         self.assertEqual((loras / '水彩-2-v1-650.safetensors').read_bytes(), result)
         self.assertNotIn('水彩', [s['name'] for s in self.send('水彩/forget')['styles']])
         self.assertTrue((loras / '水彩-v1-650.safetensors').exists(), 'a style that is in use stays')

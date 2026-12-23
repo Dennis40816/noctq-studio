@@ -571,8 +571,11 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-menu .sheet{width:200px;padding:6px;gap:2px}
 .train-menu .deed{padding:8px 10px;font-size:14px}
 .train-card textarea{width:100%;min-height:76px;max-height:220px;font-size:14px;field-sizing:content;resize:vertical}
-.train-card>.row:not(:has(:not(:empty))){display:none}
+.train-card>.row:not(:has(>:not(:empty,[hidden]))){display:none}
 .train-small{color:var(--warn)}
+.train-turn{display:flex;align-items:center;gap:2px}
+.train-turn[hidden]{display:none}
+.train-turn button{min-width:32px;min-height:32px;padding:0}
 #trainAdd{display:grid;place-content:center;justify-items:center;gap:4px;aspect-ratio:4/3;border:1px dashed #ffffff38;border-radius:12px;background:none;color:var(--dim);font-size:22px}
 #trainAdd span{font-size:14px}
 #trainAdd:hover{background:var(--hover);color:var(--text)}

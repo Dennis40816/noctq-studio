@@ -1239,26 +1239,26 @@ function boardGraph(raw,job){
  const type=id=>raw[id]?.class_type,ref=type('4')==='LoadImage',refine=!ref&&type('5')==='LoadImage';
  // At guidance 1 the words are encoded once. An edit then prepares its references in steps of its own.
  const words=ref?'5':'4',once=type(words)==='TextEncodeMingImageEdit',encode=once?'TextEncodeMingImageEdit':'TextEncodeQwenImage21';
- const kinds={1:'UNETLoader',2:'CLIPLoader',3:'VAELoader',6:'KSampler',7:type('7')==='VAEDecodeTiled'?'VAEDecodeTiled':'VAEDecode',
+ const wordings={1:'UNETLoader',2:'CLIPLoader',3:'VAELoader',6:'KSampler',7:type('7')==='VAEDecodeTiled'?'VAEDecodeTiled':'VAEDecode',
   ...(ref?{4:'LoadImage',5:encode,8:'SaveImage'}:{4:encode,5:refine?'LoadImage':'EmptyLatentImage',9:'SaveImage'}),
   ...(refine?{26:'ImageScale',27:'VAEEncode'}:{}),...(ref&&once?{31:'ImageScale',33:'VAEEncode',35:'ReferenceLatent',37:'EmptyLatentImage'}:{}),
   ...(ref&&once&&raw[10]?{32:'ImageScale',34:'VAEEncode',36:'ReferenceLatent'}:{})};
  // These steps depend on the job. A picture that leaves the sampler at another size has a step 8.
  const extra=ref?{10:'LoadImage'}:refine?{}:{8:type('8')==='ImageScale'?'ImageScale':'ImageCrop',24:'SeamlessTilingVAE'};
- for(const [id,kind] of Object.entries({...extra,25:'SplitImageWithAlpha'}))if(raw[id])kinds[id]=kind;
+ for(const [id,kind] of Object.entries({...extra,25:'SplitImageWithAlpha'}))if(raw[id])wordings[id]=kind;
  // These model patches may stand before the sampler, in this order.
  const patches=[['60','LoraLoaderModelOnly'],['29','LoraLoaderModelOnly'],['30','ModelSamplingFlux'],['23','SeamlessTiling'],...(ref?[['28','QwenImage21Cache']]:[]),['22','EasyCache'],['20','APG'],['21','FreSca'],...(ref?[['65','ZImageFunControlnet']]:[])].filter(([id])=>raw[id]);
- for(const [id,kind] of patches)kinds[id]=kind;
- if(kinds[65])Object.assign(kinds,{61:'ModelPatchLoader',62:'LoadImage',63:'LoadImage',64:'LoadImageMask'});
- if(Object.keys(kinds).length!==Object.keys(raw).length)invalid();
+ for(const [id,kind] of patches)wordings[id]=kind;
+ if(wordings[65])Object.assign(wordings,{61:'ModelPatchLoader',62:'LoadImage',63:'LoadImage',64:'LoadImageMask'});
+ if(Object.keys(wordings).length!==Object.keys(raw).length)invalid();
  const graph={};
- for(const [id,kind] of Object.entries(kinds)){
+ for(const [id,kind] of Object.entries(wordings)){
   const n=raw[id],v=n?.inputs;
   if(n?.class_type!==kind||typeof v!=='object'||!v||Array.isArray(v))invalid();
   for(const [key,value] of Object.entries(v)){
    if(!/^[a-z][a-z0-9_.]*$/.test(key)||key==='constructor'||key==='prototype')invalid();
    if(Array.isArray(value)){
-    if(value.length!==2||typeof value[0]!=='string'||!Object.hasOwn(kinds,value[0])||!Number.isInteger(value[1]))invalid();
+    if(value.length!==2||typeof value[0]!=='string'||!Object.hasOwn(wordings,value[0])||!Number.isInteger(value[1]))invalid();
    }else if(!['string','boolean'].includes(typeof value)&&!Number.isFinite(value))invalid();
   }
   if(kind.startsWith('LoadImage')&&!/^[0-9a-f]{32}\.png$/.test(v.image))invalid();
@@ -2999,12 +2999,19 @@ const openPack=(()=>{
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-  const file=p.file,name=now.name;let saved=p.words,older=null,asked=null,seen=p;
+  const file=p.file,name=now.name;let saved=p.words,wordings=[saved],at=0,sending=0,seen=p;
   const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',ariaLabel:'放大比較 '+file+' 去背前後'},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:3,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
-  const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'}),item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},about,weak));
+  const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'});
+  // An answer to an earlier change still holds the words from before the last one.
+  const send=()=>{sending++;void act('words',{file,words:saved},name).then(()=>sending--);};
+  const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send();};
+  const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
+  const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
+  const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};
+  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak));
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3017,20 +3024,20 @@ const openPack=(()=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
   };
-  const write=deed(()=>{asked=words.value;single('describe');}),back=deed(()=>{[older,saved]=[words.value,older];words.value=saved;void act('words',{file,words:saved},name);});
+  const write=deed(()=>single('describe'));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
-  words.onchange=()=>{saved=words.value;void act('words',{file,words:words.value},name);};
+  words.onchange=()=>{saved=wordings[at]=words.value.trim();send();};
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>openCompare({reference_url:pictureAt(file)+'?large=1',result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
   return {item,fill(p){
    seen=p;const src=p.cut?.found?cutAt(p):'';pair.disabled=cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
-   if(p.words!==saved&&document.activeElement!==words){ // Written by the model meanwhile.
-    if(asked!==null){older=asked.trim()?asked:null;asked=null;}
-    words.value=saved=p.words;
+   if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
+    if(wordings.at(-1).trim())wordings.push(p.words);else wordings[wordings.length-1]=p.words;
+    at=wordings.length-1;words.value=saved=p.words;which();
    }
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut'].includes(now.run.step);
-   write(p.words?'重寫描述':'替這張寫描述',busy);back(older===null?'':'換回上一版描述');
+   write(p.words?'重寫描述':'替這張寫描述',busy);
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';

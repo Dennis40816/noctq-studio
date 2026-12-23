@@ -30,6 +30,7 @@ TOOL = ROOT / 'tools' / 'train_style.py'
 KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
 SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
+RECIPES = '訓練設定'  # One file for every training: the models, the settings and the words that it was made with.
 ONE_BY_ONE = ('describe', 'cut')  # The steps that can also be done for a single picture.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
