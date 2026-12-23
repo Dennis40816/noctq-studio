@@ -150,6 +150,12 @@
 
 工作台設定和訓練頁的選單都會列出來。沒有選別的時候，仍然使用 `vision_model` 那一個。
 
+新的訓練想預設用另一個模型寫描述和檢查時，再填 `training_model`。已經建立的訓練不會跟著變：
+
+```powershell
+.\Setup-NoctQ.ps1 --set training_model=模型名稱 --write --force
+```
+
 ## 設定
 
 所有和電腦有關的設定都在 `noctq.local.json`，Git 會忽略這個檔案。每個鍵的說明在 [noctq.example.json](noctq.example.json)。

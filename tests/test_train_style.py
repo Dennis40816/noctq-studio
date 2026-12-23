@@ -484,6 +484,18 @@ class TrainStyle(unittest.TestCase):
         row = training.detail('我的')['pictures'][0]
         self.assertEqual((row['checked'], row['doubts']), (True, []), 'what is left was checked')
 
+    def test_every_model_has_its_own_line_between_right_and_doubtful(self):
+        self.add()
+        large = {'ollama': 'owner/Big-3.6-35B:Q4', 'ollama:my-Qwen4:32k': 'my-Qwen4:32k'}
+        for helper, doubtful in (('ollama', ['黑色短髮', '坐著', '手拿書']), ('ollama:my-Qwen4:32k', ['手拿書']), ('ollama:gone:1b', ['手拿書'])):
+            async def answer(system, request, **how):
+                if system == tool.INSTEAD:
+                    return '', True
+                return ('1｜0.10\n2｜0.21\n3｜0.55\n4｜0.56' if how['odds'] and how['helper'] != 'builtin' else '1｜對\n2｜對\n3｜對\n4｜錯'), True
+            with self.subTest(helper=helper), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='', large=large)):
+                wrong, missed = tool.compared(tool.shown(self.folder / 'a.png'), '一位少年，黑色短髮，坐著，手拿書', {**training.DEFAULTS, '描述模型': helper})
+                self.assertEqual(([said for said, _ in wrong], missed), (doubtful, []))
+
     def test_a_long_description_is_checked_in_parts(self):
         said = [f'第{n}句' for n in range(1, tool.AT_ONCE + 4)]
         self.add(words='，'.join(said) + '。')

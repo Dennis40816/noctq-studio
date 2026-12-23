@@ -294,6 +294,11 @@ class Checks(Case):
         cfg = self.config(**data)
         self.assertEqual(cfg.large, {'ollama': 'a/Big-35B:Q4', 'ollama:my.other:32k': 'my.other:32k'})
         self.assertEqual(cfg.large_names, {'ollama': '第一個', 'ollama:my.other:32k': ''})
+        for own, large in (('my.other:32k', cfg.large), ('a/Big-35B:Q4', cfg.large), ('third:8b', {**cfg.large, 'ollama:third:8b': 'third:8b'})):
+            with self.subTest(training_model=own):
+                self.assertEqual(self.config(**data, training_model=own).large, large, 'it can be chosen, and it is there once')
+        with self.assertRaisesRegex(ValueError, 'training_model'):
+            self.config(training_model='bad tag')
         for wrong in ({'bad tag': ''}, {'fine:1b': 3}):
             with self.assertRaisesRegex(ValueError, 'vision_models'):
                 self.config(vision_models=wrong)

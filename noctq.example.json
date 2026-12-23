@@ -34,6 +34,9 @@
   "vision_model": "",
   "_vision_models": "More of them to choose from, each with the name to show: {\"owner/model:tag\": \"My name\"}. An empty name shows the tag. vision_model may be in here too, to give it a name.",
   "vision_models": {},
+
+  "_training_model": "The Ollama model that describes and checks the pictures of a new training. Empty: vision_model, or the built-in one. Every training keeps what was chosen for it.",
+  "training_model": "",
   "_helper_clip": "A second text encoder in ComfyUI's text_encoders folder, for example an uncensored one. It then appears in the settings and only writes descriptions and reads pictures. Pictures are still drawn with models.clip, so old seeds keep their result. models.json lists one that fits.",
   "helper_clip": "",
   "_turbo_lora": "A LoRA in ComfyUI's loras folder that draws in 8 steps instead of 25. Pictures then take about a third of the time, and the page gets a switch for it under More. Empty means every picture uses all steps. models.json lists the one that was measured. Its licence does not allow commercial use.",

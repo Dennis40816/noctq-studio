@@ -1161,7 +1161,7 @@ const flows = {
     await open();
     await p.until(shown('#trainName'), 'nothing is trained yet, so it asks for a name'); await tidy('a new training'); await look('new');
     await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
-    await p.until(`document.querySelector('#trainWriter').value==='ollama'&&document.querySelector('#trainLength').value==='rich'`, 'a new training begins with the model that makes the fewest mistakes');
+    await p.until(`document.querySelector('#trainWriter').value==='ollama:mine-qwen4:32k'&&document.querySelector('#trainLength').value==='rich'`, 'a new training begins with the model that the settings name for it');
     await p.pick('#trainWriter', 'builtin'); await p.pick('#trainLength', 'usual');
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);

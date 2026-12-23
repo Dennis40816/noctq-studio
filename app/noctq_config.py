@@ -33,6 +33,7 @@ DEFAULTS = {
     'ollama_autostart': True,
     'vision_model': '',
     'vision_models': {},
+    'training_model': '',
     'helper_clip': '',
     'turbo_lora': '',
     'pose_model': '',
@@ -132,6 +133,10 @@ class Config:
         more = merged['vision_models']
         if any(not _TAG.fullmatch(tag) or not isinstance(name, str) for tag, name in more.items()):
             raise ConfigError('vision_models must hold Ollama model tags, each with the name to show or an empty text.')
+        self.training_model = merged['training_model'].strip()
+        if self.training_model and not _TAG.fullmatch(self.training_model):
+            raise ConfigError('training_model must be an Ollama model tag.')
+        more = {**more, **({self.training_model: ''} if self.training_model not in ('', *more) else {})}
         # What the page and the server call each of them. The first keeps its short name, so whatever was chosen before still counts.
         self.large = {**({'ollama': self.vision_model} if self.vision_model else {}), **{'ollama:' + tag: tag for tag in more if tag != self.vision_model}}
         self.large_names = {helper: more.get(tag, '').strip() for helper, tag in self.large.items()}

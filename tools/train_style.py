@@ -118,6 +118,7 @@ INSTEAD = ('Each numbered phrase comes from a description of this picture and is
 SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
 LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
+DOUBTS = {'qwen4': .55}  # The same for the models of a family that is less sure of everything. It is a part of their tag.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
 AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a longer list more mistakes go by, but not with the model in Ollama, and reading the picture takes it most of the time.
 
@@ -169,6 +170,12 @@ def helper_of(chosen):
     here = {OTHER_CLIP: CONFIG.helper_clip, **CONFIG.large}
     name = current(chosen['描述模型'])
     return name if here.get(name) else BUILT_IN
+
+
+def doubt_of(chosen):
+    """How likely a mistake has to be before the person sees it. It is another number for every model."""
+    tag = str(CONFIG.large.get(helper_of(chosen), '')).lower()
+    return next((limit for family, limit in DOUBTS.items() if family in tag), DOUBT)
 
 
 def answered(system, picture, chosen, before='', **how):
@@ -256,7 +263,7 @@ def compared(picture, words, chosen):
                 parts.insert(0, (quiet, False))
             else:
                 missed += quiet
-        if doubts := [(n, p) for n, p in some if likely.get(n, 0) > DOUBT]:
+        if doubts := [(n, p) for n, p in some if likely.get(n, 0) > doubt_of(chosen)]:
             listen()
             seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts)).splitlines()) if m}
             wrong += [(p, '' if MISSING.search(seen.get(n, '看不到')) or seen[n] in p else seen[n]) for n, p in doubts]
