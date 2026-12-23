@@ -16,7 +16,7 @@ import noctq_ollama
 import noctq_stop
 from noctq_comfy import ComfyError, api, clear_staged, finished, upload
 from noctq_config import CONFIG
-from noctq_gpu import HELPER_WAIT, LEASE, admit_gpu, image_slot, release_memory
+from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
 
 BUILT_IN, OTHER_CLIP, OLLAMA = 'builtin', 'clip', 'ollama'
@@ -73,9 +73,9 @@ def json_part(answer):
         return ''
 
 
-def _small(name, look):
-    """A picture of ComfyUI's input folder, at the size that the built-in model would see."""
-    with Image.open(CONFIG.comfy_input / name) as source:
+def smaller(picture, look):
+    """A picture as PNG, at the size that the built-in model would see. picture is a path or an open file."""
+    with Image.open(picture) as source:
         image = source.convert('RGB')
     scale = (look * 1024 ** 2 / (image.width * image.height)) ** .5
     if scale < 1:
@@ -104,8 +104,8 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
     if helper != OLLAMA:
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
     release_memory(api)
-    shown = [_small(name, look) for name in pictures]
-    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, pictures=shown, temperature=temperature, tokens=tokens)))[0]
+    shown = [smaller(CONFIG.comfy_input / name, look) for name in pictures]
+    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
 
 
 def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
@@ -118,16 +118,21 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
             clear_staged(uid)
 
 
-async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2):
+async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0):
     """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
 
-    seed and temperature are for the models that run in ComfyUI."""
+    keep: seconds that the model in Ollama stays for the next question, for a run of many. Such a run also waits longer for the card.
+    LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves."""
     if helper == OLLAMA:
         stage('gpu')
-        async with LEASE.hold_async('vision', wait=HELPER_WAIT):
-            await asyncio.to_thread(admit_gpu, api)
+        async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT) as held:
+            if not held.warm:
+                await asyncio.to_thread(admit_gpu, api)
             stage('analyze')
-            answer, complete = await noctq_ollama.chat(system, text, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=timeout)
+            answer, complete = await noctq_ollama.chat(system, text, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=timeout,
+                                                       temperature=temperature, seed=seed, keep=bool(keep))
+            if keep:
+                held.keep(keep, noctq_ollama.unload)
     else:
         stage('analyze')
         if schema:

@@ -8,7 +8,7 @@ import sys
 from aiohttp import web
 
 port, model = int(sys.argv[1]), sys.argv[2]
-state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0}
+state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'chats': 0}
 
 
 async def show(request):
@@ -19,7 +19,7 @@ async def show(request):
 
 async def chat(request):
     body = await request.json()
-    state.update(asked=body, loaded=True)
+    state.update(asked=body, loaded=True, chats=state['chats'] + 1)
     await asyncio.sleep(state['delay'])
     return web.json_response({'message': {'content': state['answer']}, 'done_reason': 'stop'})
 

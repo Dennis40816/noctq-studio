@@ -138,6 +138,17 @@ class LeaseTest(unittest.TestCase):
             held.keep(.5, lambda: freed.append('expired'))
         self.until(lambda: freed == ['vision', 'expired'] and lease.describe()['state'] == 'free')
 
+    def test_a_model_that_reads_stays_for_the_next_reading_only(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        for warm in (False, True):
+            with lease.hold('vision') as held:
+                self.assertEqual(held.warm, warm)
+                held.keep(30, lambda: freed.append('reader'))
+        self.assertEqual(freed, [])
+        with lease.hold('look') as held:
+            self.assertFalse(held.warm)
+        self.assertEqual(freed, ['reader'])
+
     def test_stopping_while_waiting_leaves_no_ticket(self):
         self.other('main')
         test = Lease(self.folder, 'test')

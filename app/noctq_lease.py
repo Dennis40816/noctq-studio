@@ -227,7 +227,7 @@ class Lease:
         self.folder.mkdir(parents=True, exist_ok=True)
         state = self._take_warm()
         if state:
-            if task in SAME_MODELS and not self._foreign_waiting():
+            if (task == state['task'] or {task, state['task']} <= {*SAME_MODELS}) and not self._foreign_waiting():
                 self._announce(task)
                 return Held(self, state['handle'], task, True)
             self._cool(state)
@@ -262,7 +262,7 @@ class Lease:
         if handle is None:
             return
         if held._keep > 0 and held._free:
-            state = {'handle': handle, 'free': held._free, 'until': time.monotonic() + held._keep,
+            state = {'handle': handle, 'task': held.task, 'free': held._free, 'until': time.monotonic() + held._keep,
                      'wake': threading.Event()}
             self._announce('warm')
             with self._mutex:

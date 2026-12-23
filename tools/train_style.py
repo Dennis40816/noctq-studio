@@ -38,7 +38,7 @@ import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask
+from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, ask, smaller
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
@@ -60,29 +60,37 @@ DESCRIBE = ('You look closely at one picture for the training of an image model.
             '背景：place, objects and colours\n'
             '光線：time of day, and where the light comes from\n'
             'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no age in numbers.')
-RICH = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these twelve lines: a label, ：, and two to four short phrases with ， between them. '
-        'The phrases are joined without their labels later, so each one must be clear by itself, such as 黑色短髮 or 棕色眼睛看著左下方. Every phrase adds something new, and only what can be seen. Write 無 for what is not in the picture.\n'
-        '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, and what they are doing\n'
-        '景別：how close the view is, from which side, and where in the picture the person is\n'
-        '頭髮：colour, length, shape, and how the strands around the face lie\n'
-        '眼睛：colour, how far they are open, and where they look\n'
-        '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
-        '姿勢：how body, shoulders and head are turned\n'
-        '雙手：what each hand does, touches or holds\n'
-        '衣服：every piece with its colour, material, pattern, collar and buttons\n'
-        '配件：glasses, jewellery, hats, bags and what else is worn\n'
-        '背景：the place and its colours, what is near and what is far\n'
-        '物品：every other object, with its colour and where it is\n'
-        '光線：time of day, weather, where the light comes from and what it falls on\n'
+RICH = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and three to five short phrases with ， between them. '
+        'The phrases are joined without their labels later, so each one must be clear by itself, such as 額前的黑色短髮分成幾束 or 棕色眼睛看著左下方. '
+        'Every phrase adds one more detail that can be seen, with its colour, shape, size or place, and none of them says the same thing twice. '
+        'Write fewer when there is nothing more to see, and 無 for what is not in the picture. Never guess.\n%s'
         'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
-WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. '
-        'What fits none of the lines goes into one more line at the end, 補充：.')
-PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|雙手|双手|衣服|配件|背景|物品|光線|光线|補充|补充)\s*[：:]\s*(.*)')
+# One question for all of it gets short answers. The person comes first, and then what is worn and what is around.
+LOOKS = (RICH % ('人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, the build, and what they are doing\n'
+                 '景別：how close the view is, from which side and height, and where in the picture the person is\n'
+                 '頭髮：colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n'
+                 '眼睛：colour, shape, how far they are open, and where they look\n'
+                 '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
+                 '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n'
+                 '左手：what it does, touches or holds, and how the fingers lie\n'
+                 '右手：what it does, touches or holds, and how the fingers lie\n'),
+         RICH % ('衣服：every piece with its colour, material and pattern\n'
+                 '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n'
+                 '配件：glasses, jewellery, hats, bags and what else is worn\n'
+                 '背景：the place, its walls, floor or sky, and their colours\n'
+                 '近處：what is in front of or beside the person, with its colour and place\n'
+                 '遠處：what is behind, with its colour and place\n'
+                 '光線：time of day, weather, where the light comes from, and what it falls on\n'))
+WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. ')
+ANYWHERE = 'What fits none of the lines goes into one more line at the end, 補充：.'
+LATER = 'What fits none of the lines is asked for in another question, so leave it out here.'
+PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|[左右雙双]手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)\s*[：:]\s*(.*)')
 # It says what it sees before it judges, and the example keeps the form. Without one the right words came behind the verdict, or not at all.
 CHECK = ('You compare a description with its picture and find the mistakes. The description comes in numbered phrases, and some of them are wrong. For each phrase answer with one line of three parts with ｜ between them. '
          'Part 1: the number. Part 2: what you see in the picture at this point, in a few words of Traditional Chinese as used in Taiwan, without copying the phrase. '
          'Part 3: 對 when the phrase agrees with part 2, and 錯 when the picture shows something else or when the thing is not there.\n'
          'Example, for a picture of a girl with red hair and empty hands:\n1. 藍色頭髮\n2. 右手拿書\n3. 一位女孩\nAnswer:\n1｜紅色頭髮｜錯\n2｜右手沒有拿東西｜錯\n3｜女孩｜對')
+AT_ONCE = 25  # Phrases in one question of the check. In a longer list more mistakes go by.
 VERDICT = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]\s*(.*?)\s*[｜|]\s*(對|对|錯|错)\s*[。.]?\s*(?:[｜|]\s*(.*?)\s*)?')
 
 
@@ -131,7 +139,10 @@ def answered(system, picture, chosen, before='', **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
-    helper = OTHER_CLIP if chosen['描述模型'] == OTHER_CLIP and CONFIG.helper_clip else BUILT_IN
+    here = {OTHER_CLIP: CONFIG.helper_clip, OLLAMA: CONFIG.vision_model}  # A training from another workbench may name one that is not here.
+    helper = chosen['描述模型'] if here.get(chosen['描述模型']) else BUILT_IN
+    if helper == OLLAMA:  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
+        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
         answer, _ = asyncio.run(ask(system, before + request, helper=helper, png=picture, **how))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
@@ -141,9 +152,12 @@ def answered(system, picture, chosen, before='', **how):
 
 def described(picture, chosen, again=False):
     """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose."""
-    how, rich, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述長度'] == 'rich', chosen['描述方向'].strip()
-    answer = answered((RICH if rich else DESCRIBE) + (WISH if wish else ''), picture, chosen, f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '',
-                      tokens=1100 if rich else 600, **how)
+    how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述方向'].strip()
+    looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
+    for look in looks:
+        listen()
+        answer += answered(look + (WISH + (ANYWHERE if look == looks[-1] else LATER) if wish else ''), picture, chosen,
+                           f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '', tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     parts = [m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m]
     if not any(parts):
         return ' '.join(answer.split())
@@ -156,10 +170,14 @@ def described(picture, chosen, again=False):
 
 def compared(picture, words, chosen):
     """[(phrase, what the picture shows)] for the phrases that seem wrong."""
-    said = phrases(words)
-    answer = answered(CHECK, picture, chosen, '\n'.join(f'{n}. {p}' for n, p in enumerate(said, 1)) + '\n', tokens=200 + 40 * len(said))
-    found = {int(m[1]): (m[4] or m[2]).strip(' 。') for m in map(VERDICT.fullmatch, answer.splitlines()) if m and m[3] in '錯错'}
-    return [(p, found[n]) for n, p in enumerate(said, 1) if found.get(n) and found[n] not in (p, '無')]
+    said, wrong = phrases(words), []
+    for start in range(0, len(said), AT_ONCE):
+        listen()
+        some = said[start:start + AT_ONCE]
+        answer = answered(CHECK, picture, chosen, '\n'.join(f'{n}. {p}' for n, p in enumerate(some, 1)) + '\n', tokens=200 + 40 * len(some))
+        found = {int(m[1]): (m[4] or m[2]).strip(' 。') for m in map(VERDICT.fullmatch, answer.splitlines()) if m and m[3] in '錯错'}
+        wrong += [(p, found[n]) for n, p in enumerate(some, 1) if found.get(n) and found[n] not in (p, '無')]
+    return wrong
 
 
 def cut_out(path):

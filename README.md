@@ -132,11 +132,13 @@
 
 安裝 [Ollama](https://ollama.com/)，下載一個有 vision 能力的模型，再指定模型名稱。模型比顯存大時會明顯變慢。
 
+訓練畫風時也可以用它寫描述和檢查描述。整批圖只載入一次，做完就讓出顯示卡。
+
 ```powershell
 .\Setup-NoctQ.ps1 --set vision_model=模型名稱 --write --force
 ```
 
-`--force` 會保留其他設定，並先備份舊檔。
+`--force` 會保留其他設定，並先備份舊檔。模型不在 Ollama 的預設資料夾時，再加上 `--set ollama_models=資料夾`。
 
 ## 設定
 

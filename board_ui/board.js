@@ -237,9 +237,11 @@ redrawCheck.disabled=!followCheck.checked;
 followCheck.onchange=()=>{redrawCheck.disabled=!followCheck.checked;try{localStorage.setItem('noctq.follow',followCheck.checked?'1':'0')}catch{}};
 redrawCheck.onchange=()=>{try{localStorage.setItem('noctq.redraw',redrawCheck.checked?'1':'0')}catch{}};
 // Another language model is offered only when the settings file names one.
-const HELPERS={builtin:PAGE.helperClip?'官方 8B（內建）':'內建模型'};
-if(PAGE.helperClip)HELPERS.clip=/abliterat|uncensor|heretic/i.test(PAGE.helperClip)?'去審查 8B':PAGE.helperClip.replace(/\.safetensors$/,'');
-if(PAGE.visionModel)HELPERS.ollama=PAGE.visionModel;
+const HELPERS={builtin:PAGE.helperClip?'官方 8B（內建）':'內建模型'},uncensored=name=>/abliterat|uncensor|heretic/i.test(name);
+if(PAGE.helperClip)HELPERS.clip=uncensored(PAGE.helperClip)?'去審查 8B':PAGE.helperClip.replace(/\.safetensors$/,'');
+if(PAGE.visionModel){ // Its full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
+ const name=PAGE.visionModel.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];HELPERS.ollama=size?(uncensored(name)?'去審查 ':'')+size:name;
+}
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
  ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。'};
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>helper.value==='ollama',withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
@@ -469,7 +471,7 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writes=el('writeDetails').checked;
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+PAGE.visionModel+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS.ollama+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
@@ -3121,7 +3123,7 @@ const openPack=(()=>{
  };
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
-  const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');
+  const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫':'全部重寫';
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
@@ -3242,7 +3244,7 @@ const openPack=(()=>{
   const key=input.dataset.key,was=now.settings[key];
   void act('settings',{[key]:Array.isArray(was)?input.value.split('\n').map(x=>x.trim()).filter(Boolean):typeof was==='number'?Number(input.value):input.value.trim()});
  };
- if(PAGE.helperClip){el('trainWriter').replaceChildren(...['builtin','clip'].map(v=>new Option(HELPERS[v],v)));el('trainWriterRow').hidden=false;}
+ el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(v==='ollama'?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
  const run=(step,more={})=>{const name=now.name;void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};

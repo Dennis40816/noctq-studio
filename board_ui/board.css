@@ -574,6 +574,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 /* The words arrive one by one while the page is read, so a card is as tall before as after. */
 #trainDialog .style-editor{overflow-anchor:none}
 .train-card textarea{width:100%;min-height:76px;font-size:14px;resize:vertical}
+.rich>.train-card textarea{min-height:300px}
 .train-card>.row{min-height:32px}
 .train-card>.row:not(:has(>:not(:empty,[hidden]))):has(+.train-doubts:not([hidden])){display:none}
 .train-small{color:var(--warn)}

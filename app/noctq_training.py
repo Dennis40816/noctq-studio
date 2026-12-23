@@ -21,7 +21,7 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 from noctq_config import CONFIG
-from noctq_helper import BUILT_IN, OTHER_CLIP
+from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP
 from noctq_lease import process_key
 from noctq_reference import flatten
 
@@ -38,7 +38,7 @@ ALL = '*'  # Instead of file names: every picture, also those that have it alrea
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
-CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP), '描述長度': ('usual', 'rich')}
+CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA), '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],

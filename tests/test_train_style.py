@@ -268,22 +268,22 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, request, **how):
             asked.append((system, request, how['helper']))
-            return '人物：一位少年，站著\n雙手：右手拿書，一位少年\n補充：衣服是棉布', True
-        for bad in ({'描述模型': 'ollama'}, {'描述長度': 3}, {'描述方向': None}):
+            return '衣服：白色襯衫，站著\n補充：衣服是棉布' if system.startswith(tool.LOOKS[1]) else '人物：一位少年，站著\n右手：右手拿書，一位少年', True
+        for bad in ({'描述模型': 'cloud'}, {'描述長度': 3}, {'描述方向': None}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 training.change(self.folder, bad)
         self.assertEqual({training.settings(self.folder)[k] for k in ('描述模型', '描述長度', '描述方向')}, {'builtin', 'usual', ''})
         training.change(self.folder, {'描述模型': 'clip', '描述長度': 'rich', '描述方向': '衣服要寫材質'})
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='other.safetensors')):
             tool.run('我的', 'describe')
-        self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，衣服是棉布。', 'nothing is said twice')
-        self.assertEqual((asked[0][0], asked[0][2]), (tool.RICH + tool.WISH, 'clip'))
-        self.assertTrue(asked[0][1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n'))
-        self.assertEqual((asked[1][0], asked[1][2]), (tool.CHECK, 'clip'), 'the same model checks what it wrote')
+        self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，白色襯衫，衣服是棉布。', 'nothing is said twice')
+        self.assertEqual([a[0] for a in asked], [tool.LOOKS[0] + tool.WISH + tool.LATER, tool.LOOKS[1] + tool.WISH + tool.ANYWHERE, tool.CHECK], 'a long one takes two looks')
+        self.assertTrue(all(a[1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n') for a in asked[:2]))
+        self.assertEqual({a[2] for a in asked}, {'clip'}, 'the same model checks what it wrote')
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='')):  # A training from another workbench.
             training.change(self.folder, {'描述方向': '', '描述長度': 'usual'})
             tool.run('我的', 'describe', training.ALL)
-        self.assertEqual(asked[2], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
+        self.assertEqual(asked[3], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
 
     def test_the_check_names_the_phrases_that_the_picture_does_not_show(self):
         path, other = self.add(words='一位少年，棕色眼睛看著前方，左手拿書。'), self.add('b.png', words='一隻貓')
@@ -306,6 +306,33 @@ class TrainStyle(unittest.TestCase):
         other.with_suffix('.txt').write_text('一隻狗', 'utf-8')
         self.assertEqual([p.name for p in training.unchecked(self.folder)], ['b.png'])
         self.assertEqual(training.next_step('我的'), 'describe', 'the check is never in the way')
+
+    def test_a_long_description_is_checked_in_parts(self):
+        said = [f'第{n}句' for n in range(1, tool.AT_ONCE + 4)]
+        self.add(words='，'.join(said) + '。')
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append(request.splitlines()[:-1])
+            return '2｜別的｜錯', True
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'check')
+        self.assertEqual([len(a) for a in asked], [tool.AT_ONCE, 3])
+        self.assertEqual(asked[1][0], f'1. {said[tool.AT_ONCE]}', 'every part counts from one')
+        self.assertEqual(training.detail('我的')['pictures'][0]['doubts'], [(said[1], '別的'), (said[tool.AT_ONCE + 1], '別的')])
+
+    def test_the_model_in_ollama_sees_a_smaller_copy_and_stays_until_the_run_is_over(self):
+        self.add(size=(3000, 2000))
+        training.change(self.folder, {'描述模型': 'ollama'})
+        for name, helper, size, stays in (('large:35b', 'ollama', (1536, 1024), 60), ('', 'builtin', (3000, 2000), None)):
+            asked = []
+
+            async def answer(system, request, **how):
+                asked.append((how['helper'], Image.open(io.BytesIO(how['png'])).size, how.get('keep')))
+                return '人物：一位少年', True
+            with self.subTest(name=name), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model=name)):
+                tool.run('我的', 'describe', training.ALL)
+                self.assertEqual(asked, [(helper, size, stays)] * 2, 'without that model the built-in one writes')
 
     def test_a_training_keeps_what_it_was_made_with(self):
         self.add('船.png', size=(1200, 900), words='一艘船')
@@ -402,7 +429,7 @@ class TrainingPage(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(cls.temporary.cleanup)
-        cls.main = Environment(cls.temporary.name, 'main').start()
+        cls.main = Environment(cls.temporary.name, 'main', ollama=True).start()
         cls.addClassCleanup(cls.main.stop)
         cls.home = cls.main.folder / 'data' / 'style-training'
 
@@ -419,6 +446,21 @@ class TrainingPage(unittest.TestCase):
                 return view
             time.sleep(.2)
         self.fail('the run did not end: ' + (self.home / name / training.LOG).read_text('utf-8'))
+
+    def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
+        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
+        self.send('大模型/create')
+        for n in range(3):
+            self.send('大模型/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
+        self.send('大模型/settings', {'描述模型': 'ollama'})
+        self.send('大模型/run', {'step': 'describe'})
+        view = self.wait('大模型')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)] * 3)
+        seen = self.main.control('ollama_url')
+        self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (6, 1, False), 'loaded once for three pictures and three checks')
+        self.assertEqual((seen['asked']['options']['seed'], seen['asked']['keep_alive'] > 60), (7, True))
+        self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_from_pictures_to_a_style_that_can_be_chosen(self):
         for bad in ('a:b', '..', ' '):

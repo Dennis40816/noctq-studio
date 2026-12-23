@@ -12,6 +12,7 @@ from noctq_config import CONFIG
 
 HOST = CONFIG.ollama_url
 MODEL = CONFIG.vision_model
+KEPT = 120  # Seconds until Ollama gives a kept model back by itself, when the program that kept it is gone.
 log = logging.getLogger('noctq-board.ollama')
 
 
@@ -26,7 +27,7 @@ async def healthy(session):
 def serve_command():
     """Start only our own Ollama port, with cloud features off. Never touch another server."""
     env = dict(os.environ, OLLAMA_HOST=f'127.0.0.1:{CONFIG.ollama_port}', OLLAMA_NO_CLOUD='1',
-               OLLAMA_MAX_LOADED_MODELS='1', OLLAMA_NUM_PARALLEL='1')
+               OLLAMA_MAX_LOADED_MODELS='1', OLLAMA_NUM_PARALLEL='1', OLLAMA_NOPRUNE='1')  # The folder may be shared with another server.
     if CONFIG.ollama_models:
         env['OLLAMA_MODELS'] = str(CONFIG.ollama_models)
     return [str(CONFIG.ollama_exe), 'serve'], env
@@ -65,10 +66,20 @@ async def _unload(session):
         log.warning('Could not confirm that %s was unloaded', MODEL)
 
 
-async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, timeout=140):
-    """Return (answer, finished). The caller holds the graphics card and gets it back empty."""
-    request = {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': 0,
-               'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature},
+def unload():
+    """For a caller that kept the model."""
+    async def work():
+        async with ClientSession() as session:
+            await _unload(session)
+    asyncio.run(work())
+
+
+async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=140, keep=False):
+    """Return (answer, finished). The caller holds the graphics card and gets it back empty.
+
+    With keep the model stays for the next question, and the caller has to call unload()."""
+    request = {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
+               'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
         request['format'] = schema
@@ -76,6 +87,7 @@ async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=81
         request['messages'][1]['images'] = [base64.b64encode(data).decode('ascii') for data in pictures]
     async with ClientSession(timeout=ClientTimeout(total=timeout)) as session:
         await ensure(session)
+        body = None
         try:
             async with session.post(HOST + '/api/show', json={'model': MODEL}) as reply:
                 if reply.status == 404:
@@ -90,6 +102,7 @@ async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=81
         except ClientError as exc:
             raise RuntimeError('和 Ollama 的連線中斷，請再試一次。') from exc
         finally:
-            await _unload(session)
+            if not (keep and body):
+                await _unload(session)
     answer = (body.get('message') or {}).get('content') if isinstance(body, dict) else None
     return (answer.strip() if isinstance(answer, str) else ''), body.get('done_reason') != 'length'
