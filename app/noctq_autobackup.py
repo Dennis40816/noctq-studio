@@ -30,19 +30,23 @@ log = logging.getLogger('noctq-board.backup')
 _one = threading.Lock()
 
 
-def state():
+def kept():
     try:
-        kept = json.loads(STATE.read_text('utf-8'))
-        kept = kept if isinstance(kept, dict) else {}
+        found = json.loads(STATE.read_text('utf-8'))
+        return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
-        kept = {}
-    return {'folder': CONFIG.backup_dir, 'last': None, 'problem': '', **kept}
+        return {}
+
+
+def state():
+    """The folder comes from the settings file until the person chooses one on the page."""
+    return {'folder': CONFIG.backup_dir, 'last': None, 'problem': '', **kept()}
 
 
 def remember(**changes):
     PLACE.mkdir(parents=True, exist_ok=True)
     half = STATE.with_suffix('.tmp')
-    half.write_text(json.dumps({**state(), **changes}, ensure_ascii=False, indent=2), 'utf-8')
+    half.write_text(json.dumps({**kept(), **changes}, ensure_ascii=False, indent=2), 'utf-8')
     os.replace(half, STATE)
 
 
