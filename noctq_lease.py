@@ -87,6 +87,17 @@ def _write(path, value):
     temporary.unlink(missing_ok=True)
 
 
+def _remove(path):
+    """Windows refuses to delete a file that somebody is reading, so try again briefly."""
+    for attempt in range(8):
+        try:
+            path.unlink(missing_ok=True)
+            return True
+        except OSError:
+            time.sleep(.01 * (attempt + 1))
+    return False
+
+
 class Held:
     def __init__(self, lease, handle, task, warm):
         self._lease, self._handle = lease, handle
@@ -123,17 +134,9 @@ class Lease:
 
     def _unlock(self, handle):
         # Clear the note while we still own the lock, or it could belong to the next holder.
-        # Windows refuses to delete a file that somebody is reading, so try again briefly.
         note = _read(self._note)
-        if note is None or note.get('pid') == os.getpid():
-            for attempt in range(8):
-                try:
-                    self._note.unlink(missing_ok=True)
-                    break
-                except OSError:
-                    time.sleep(.01 * (attempt + 1))
-            else:
-                _write(self._note, {})
+        if (note is None or note.get('pid') == os.getpid()) and not _remove(self._note):
+            _write(self._note, {})
         try:
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
@@ -251,7 +254,8 @@ class Lease:
                 except OSError:
                     _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
         finally:
-            ticket.unlink(missing_ok=True)
+            # A ticket that stays behind runs out by itself. It must never cost the card that was just won.
+            _remove(ticket)
 
     def release(self, held):
         handle, held._handle = held._handle, None

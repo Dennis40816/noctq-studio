@@ -858,6 +858,8 @@ async def recover(rows):
             opts = json.loads(row['options'])
             res = await asyncio.to_thread(collect_result, jid, opts, row['reference'])
             if not res:
+                if generation.dispatched:  # ComfyUI may note the end of the job before the wait looks at the queue again.
+                    raise noctq_stop.Stopped()
                 raise noctq_comfy.ComfyError('工作台曾中斷，ComfyUI 沒有留下這張圖。請重新送出。')
             await finish(jid, res, None, opts, row['reference'])
             if not (INBOX / f'board-{jid}-roi.png').is_file():

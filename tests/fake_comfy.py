@@ -224,7 +224,10 @@ async def upload(request):
 
 
 async def cancel(request):
-    cancelled.add(request.match_info['pid'])
+    pid = request.match_info['pid']
+    cancelled.add(pid)
+    if state['mode'] == 'noted first':  # The record of the end is there before the job has left the queue.
+        history[pid] = {'prompt': [], 'outputs': {}, 'status': {'status_str': 'error', 'completed': False, 'messages': [['execution_interrupted', {}]]}}
     return web.json_response({'cancelled': True})
 
 

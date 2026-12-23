@@ -184,6 +184,21 @@ class LeaseTest(unittest.TestCase):
         timer.join()
         self.assertEqual(lease.describe()['state'], 'free')
 
+    def test_a_reader_of_the_ticket_does_not_stop_the_job(self):
+        self.folder.mkdir(parents=True)
+        lease, readers = Lease(self.folder, 'main'), []
+
+        def check():
+            if not readers:
+                readers.append(next(self.folder.glob('ticket-*.json')).open('rb'))
+                timer = threading.Timer(.05, readers[0].close)
+                timer.start()
+                self.addCleanup(timer.join)
+        with lease.hold('image', check=check):
+            self.assertEqual(lease.describe()['state'], 'busy')
+        self.assertEqual(lease.describe(), {'state': 'free', 'waiting': []})
+        self.assertEqual(list(self.folder.glob('ticket-*')), [])
+
     def test_a_note_from_a_recycled_process_number_is_ignored(self):
         lease = Lease(self.folder, 'main')
         with lease.hold('image'):

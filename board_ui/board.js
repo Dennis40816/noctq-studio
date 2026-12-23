@@ -1550,6 +1550,8 @@ function giveBack(id,batch){
  if(sent){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
+ // The list was faster than the answer to the stop, so its message came too early to speak of the words.
+ if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
 }
 // The words of an earlier job, as they were typed. The settings stay as they are now.
 function sayAgain(j){
@@ -1749,7 +1751,8 @@ async function poll(hold=0){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
    if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
-   const goesOn=!candidates&&(next.active||lineNow().length);
+   // The answer may still name the ended job as the running one.
+   const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
    if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
    // A picture from the line that is not on the canvas says so, unless a failure still waits to be read.
    if(ended.status==='done'&&!before&&!candidates&&!ended.options?.redraw_of&&studio?.current()!==ended.id&&(el('notice').hidden||!el('notice').classList.contains('failed')))showNotice('畫好了：'+(shorten(asked(ended),30)||kindName(ended)),'看這張',()=>studio?.show(data.jobs.find(x=>x.id===ended.id)??ended));
@@ -2555,15 +2558,17 @@ function createStudio(){
  el('newPicture').onclick=()=>{clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus();toast('已移除底圖，下一句會畫新圖。');};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
- function show(j,output=true,hold=false){
+ function show(j,output=true,hold=false){openHistory(false);follow(j,output,hold);}
+ // The canvas moves on by itself. Somebody who looks through the library stays there.
+ function follow(j,output=true,hold=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
-  job=j;report.hidden=true;openHistory(false);paint(output);if(!info.hidden)fillInfo(j);
+  job=j;report.hidden=true;paint(output);if(!info.hidden)fillInfo(j);
  }
  function sync(next){
   if(!job){
    // Nothing on the canvas: follow the running job, so the finished picture lands here.
    const now=!slots[0]&&next.active!==next.redrawing&&next.jobs.find(j=>j.id===next.active);
-   if(now)show(now);else if(desktop.dataset.view!==(slots[0]||occupied()?'stage':'home'))paint(false);
+   if(now)follow(now);else if(desktop.dataset.view!==(slots[0]||occupied()?'stage':'home'))paint(false);
    return;
   }
   const updated=next.jobs.find(j=>j.id===job.id);
@@ -2589,7 +2594,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,source,sync,refreshReport,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)show(j)}};
+ return {show,source,sync,refreshReport,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
 const saved=load();art=savedArt(saved.art);

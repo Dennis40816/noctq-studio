@@ -1487,10 +1487,10 @@ class Restart(unittest.TestCase):
             env.board.kill()
             env.board.start()
             env.wait(jid, ('running',), where=lambda j: j['stage'] == '接回先前的工作')
-            before = env.control()['free']
+            before = env.control(mode='noted first')['free']
             self.assertEqual(env.call('/api/stop', {'key': jid})[0], 202)
             self.assertEqual(env.wait(jid)['stage'], '已停止')
-            self.assertGreater(env.control()['free'], before)
+            self.assertGreater(env.control(mode='ok')['free'], before)
             # A batch shares one name. When nobody collects its picture, deleting any job of it removes the file.
             jid = env.submit(upload=png(picture()), count=2)
             env.wait(jid, ('running',), where=lambda j: j['step'] >= 1)

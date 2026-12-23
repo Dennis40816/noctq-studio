@@ -142,13 +142,12 @@ const flows = {
     await p.type('#prompt', '');
     await p.click('#historyToggle');
     await p.until(`[...document.querySelectorAll('#jobs .actions button')].some(b=>b.textContent==='取消排隊')`, 'a waiting job is in the library');
+    await p.until(`studio.current()===data.jobs.find(j=>asked(j)==='second harbour')?.id`, 'the canvas follows the next one');
+    assert.equal(await p.run(shown('#history')), true, 'the library stays open meanwhile');
     await tidy('library with a waiting job');
     await p.click('#historyClose');
-    await p.run(`window.LOG=[];{const a=showNotice;showNotice=(...x)=>{LOG.push(['notice',x[0]]);return a(...x)};const h=hideNotice;hideNotice=()=>{LOG.push(['hide',new Error().stack.slice(0,400)]);return h()};const b=withOlder;withOlder=n=>{LOG.push([Math.round(performance.now()),n.active&&n.active.slice(0,4),n.jobs.slice(0,2).map(j=>j.id.slice(0,4)+' '+j.status),studio.current()&&studio.current().slice(0,4),el('notice').hidden,el('noticeText').textContent,el('notice').className,!!candidates,[...data.jobs.filter(j=>['waiting','queued','running'].includes(j.status))].map(j=>j.id.slice(0,4))]);return b(n)}};1`);
     await control({steps_delay: .01});
     await p.until(finished(2), 'the rest is drawn');
-    await sleep(800); console.error(await p.run(`LOG.map(x=>JSON.stringify(x)).join(' @@ ')`));
-    console.error('END', await p.run(`JSON.stringify([el('notice').hidden,el('noticeText').textContent,el('notice').className,studio.current(),pollingError])`));
     assert.equal(await p.run(shown('#lineNote')), false);
     // The later picture is not on the canvas. The page offers it.
     await p.until(`${shown('#noticeAction')}&&/third harbour/.test(${text('#noticeText')})`, 'the page says that it is done');
@@ -199,16 +198,27 @@ const flows = {
     await tidy('stopped');
     assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a quiet harbour at dawn', 'the words are back in the box');
     await p.until(`/已放回輸入框/.test(${text('#toastText')})`, 'the page says so');
+    // The list can be faster than the answer to the stop, and still name the ended job as the running one.
+    await p.run(`(()=>{const real=window.fetch,late=()=>new Promise(ok=>{const t=setInterval(()=>{if(window.told&&!data.active){clearInterval(t);ok();}},20)});window.fetch=async(...a)=>{const r=await real(...a);if(a[0]==='/api/stop'){await late();return r}if(a[0]!=='/api/jobs'||a[1]?.method||!r.ok||window.told)return r;const b=await r.clone().json();if(b.jobs[0]?.status!=='failed'||b.jobs.length<2)return r;window.told=true;b.active=b.jobs[0].id;return new Response(JSON.stringify(b))}})()`);
+    await p.run('hideToast()');
+    await send('');
+    await p.until(shown('#emergencyStop'));
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), '', 'the box is free again');
+    await p.click('#emergencyStop');
+    await p.until(`window.told&&!data.active&&data.jobs.length===2&&data.jobs[0].status==='failed'`, 'the late job stops');
+    assert.match(await p.run(text('#canvasStatus')), /停止|沒有成品/);
+    await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the words are back late');
+    assert.match(await p.run(text('#toastText')), /已放回輸入框/, 'the page says so late');
     // Something new in the box stays there.
     await send('');
     await p.until(shown('#emergencyStop'));
     await p.type('#prompt', 'a new idea');
     await p.click('#emergencyStop');
-    await p.until(`!data.active&&data.jobs.length===2&&data.jobs[0].status==='failed'`, 'the second job stops');
+    await p.until(`!data.active&&data.jobs.length===3&&data.jobs[0].status==='failed'`, 'the third job stops');
     assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a new idea');
     await control({steps_delay: .01, mode: 'oom'});
     await send('a quiet harbour at dawn');
-    await p.until(`!data.active&&data.jobs.length===3&&data.jobs[0].status==='failed'`, 'the job fails');
+    await p.until(`!data.active&&data.jobs.length===4&&data.jobs[0].status==='failed'`, 'the job fails');
     await p.until(`/顯存/.test(${text('#canvasStatus')})`, 'the reason is on the canvas');
     await tidy('failed');
     assert.equal(await p.run(shown('#notice')), false, 'one failure, one message');
