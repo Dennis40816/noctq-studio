@@ -19,6 +19,7 @@ DEFAULTS = {
     'environment': 'main',
     'label': '',
     'data_dir': '',
+    'backup_dir': '',
     'board_port': 18189,
     'comfy_url': 'http://127.0.0.1:18188',
     'comfy_dir': 'ComfyUI',
@@ -107,6 +108,7 @@ class Config:
         self.build = f'{self.environment}-{VERSION}'
         # History, reference copies and logs. Defaults to the program folder.
         self.data_dir = _path(merged['data_dir'], base) if merged['data_dir'] else ROOT
+        self.backup_dir = str(_path(merged['backup_dir'], base)) if merged['backup_dir'].strip() else ''  # Until another folder is chosen on the page.
         self.board_port = _integer('board_port', merged['board_port'], 1024, 65535)
         self.board_addr = f'127.0.0.1:{self.board_port}'
         self.comfy_url, self.comfy_port = _local_url('comfy_url', merged['comfy_url'])

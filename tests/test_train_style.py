@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -24,6 +24,8 @@ import noctq_training as training
 import train_style as tool
 from lab import Environment, _open, picture, png
 
+REAL_LONGER = tool.longer
+
 
 class TrainStyle(unittest.TestCase):
     def setUp(self):
@@ -31,6 +33,7 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
+        self.enterContext(mock.patch.object(tool, 'longer', lambda prompt, look: prompt))
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
         training.change(self.folder, {'去背': False, '描述長度': 'usual'})
@@ -122,6 +125,39 @@ class TrainStyle(unittest.TestCase):
         with Image.open(self.folder / training.TRIALS / '比較.jpg') as image:
             self.assertEqual(image.size, (1296, 1016))
 
+    def test_every_result_is_drawn_with_the_same_longer_words(self):
+        self.add('b.png', words='一位老人')
+        self.result('我的-v1-300', '我的-v1-600')
+        training.change(self.folder, {'試畫': ['貓', '狗'], '考題': ['b.png']})
+        chosen, drawn, asked = training.settings(self.folder), [], []
+        old = [name for file in (None, '我的-v1-300.safetensors', '我的-v1-600.safetensors') for name in training.trials(self.folder, chosen, file)]
+        (self.folder / training.TRIALS).mkdir()
+        for name in old:  # Drawn before the words were written out. They stay as they are, and nothing is missing.
+            Image.new('RGB', (64, 48)).save(self.folder / training.TRIALS / name)
+
+        def longer(prompt, look):
+            asked.append(prompt)
+            return prompt + '坐在窗邊，午後的光'
+        with mock.patch.object(tool, 'longer', longer), mock.patch.object(tool, 'draw', lambda prompt, look, lora, target, like: (drawn.append(prompt), Image.new('RGB', (64, 48)).save(target))):
+            tool.run('我的', 'try')
+            self.assertEqual((drawn, asked), ([], []))
+            (self.folder / training.TRIALS / old[-1]).unlink()
+            tool.run('我的', 'try')
+            self.assertEqual((drawn, asked), (['一位老人', '貓坐在窗邊，午後的光', '狗坐在窗邊，午後的光'] * 3, ['貓', '狗']), 'small and large pictures never stand side by side')
+            self.assertEqual(training.next_step('我的') in ('pick', 'describe', 'train'), True)
+            self.result('我的-v2-600')
+            drawn.clear()
+            tool.run('我的', 'try')
+        self.assertEqual((drawn, asked), (['一位老人', '貓坐在窗邊，午後的光', '狗坐在窗邊，午後的光'], ['貓', '狗']), 'the next training is compared with the same words')
+        self.assertEqual([s['text'] for s in training.detail('我的')['scenes']][1], '貓坐在窗邊，午後的光')
+
+    def test_the_words_of_a_scene_are_written_like_on_the_page(self):
+        self.enterContext(mock.patch.object(tool, 'image_slot', lambda *a: nullcontext()))
+        for answer, wanted in ((mock.Mock(return_value='貓，長毛'), '貓，長毛'), (mock.Mock(side_effect=tool.Unchanged('x')), '貓')):
+            with mock.patch.object(tool, 'expand', answer):
+                self.assertEqual(REAL_LONGER('貓', '水彩'), wanted)
+            self.assertEqual(answer.call_args.kwargs['style']['text'], '水彩')
+
     def test_a_picture_that_was_kept_back_is_drawn_and_not_learned(self):
         self.add('a.png', words='一位學生')
         exam = self.add('b.png', (600, 800), words='一位老人')
@@ -142,7 +178,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(drawn, [('一位老人', exam), ('貓', None)] * 2)
         with Image.open(self.folder / training.TRIALS / '比較.jpg') as image:
             self.assertEqual(image.size, (648 * 3, 1016))
-        self.assertEqual(training.detail('我的')['scenes'], [{'words': '一位老人', 'file': 'b.png'}, {'words': '貓', 'file': None}])
+        self.assertEqual(training.detail('我的')['scenes'], [{'words': '一位老人', 'text': '一位老人', 'file': 'b.png'}, {'words': '貓', 'text': '貓', 'file': None}])
         training.change(self.folder, {'考題': ['a.png', 'b.png']})
         with self.assertRaisesRegex(SystemExit, '至少要有一張'):
             tool.run('我的', 'train')
