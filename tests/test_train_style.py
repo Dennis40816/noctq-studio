@@ -243,12 +243,14 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.DEFAULTS['圖片邊長'], 0)
         self.add('odd.png', (820, 1200), words='x')
         self.add('tiny.png', (600, 600), words='x')
-        for chosen, wanted in ((0, [(1472, 992), (832, 1216), (928, 704), (768, 768)]), (512, [(640, 416), (416, 608), (576, 448), (512, 512)]),
+        for chosen, wanted in ((0, [(1504, 1024), (832, 1216), (928, 704), (768, 768)]), (512, [(640, 416), (416, 608), (576, 448), (512, 512)]),
                                ('820x1200', [(1216, 800), (832, 1216), (1120, 864), (992, 992)]), ('1200x1600', [(1696, 1120), (1152, 1664), (1568, 1216), (1216, 1216)])):
             with self.subTest(chosen=chosen):
                 training.change(self.folder, {'圖片邊長': chosen})
                 self.assertEqual([p['learned'] for p in training.detail('我的')['pictures']], wanted)
                 self.assertAlmostEqual(training.pixels(self.folder, training.settings(self.folder)), sum(w * h for w, h in wanted) / 4e6, 6)
+        for size, wanted in (((1920, 1080), (1920, 1088)), ((3000, 2000), (1760, 1184)), ((2000, 3000), (1184, 1760))):
+            self.assertEqual(training.size_for(size, training.edge_for(size, training.DEFAULTS)), wanted, 'only what is larger gets smaller, in its own shape')
         for wrong in ('820', '820x', '0x1200', '820×1200', '820x1200x3', -1, None):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 training.change(self.folder, {'圖片邊長': wrong})
