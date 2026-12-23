@@ -295,6 +295,21 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(training, 'running', return_value={'name': '別的', 'pid': 1}), self.assertRaisesRegex(SystemExit, '「別的」正在處理'):
             tool.run('我的', 'train')
 
+    def test_the_end_of_a_run_never_comes_with_words_from_before_it(self):
+        # The page stops asking when a run has ended, so it would show empty words until it is opened again.
+        file, read, ended = self.add(), training.words_of, []
+
+        def slow(path):  # The run writes its last words and ends right after this file was read.
+            words = read(path)
+            file.with_suffix('.txt').write_text('一位老師', 'utf-8')
+            ended.append(True)
+            return words
+
+        with mock.patch.multiple(training, words_of=slow, last=lambda name: {'going': not ended}):
+            first, second = training.detail('我的'), training.detail('我的')
+        self.assertEqual((first['run']['going'], first['pictures'][0]['words']), (True, ''))
+        self.assertEqual((second['run']['going'], second['pictures'][0]['words']), (False, '一位老師'))
+
 
 class TrainingPage(unittest.TestCase):
     """The same through the workbench, with the real program and the ComfyUI stand-in."""

@@ -311,6 +311,8 @@ def listed():
 
 
 def detail(name):
+    # Read the run first. When it says that it has ended, everything that it wrote is in what is read after it.
+    run = last(name)
     folder, files = HOME / name, saved(name)
     chosen = settings(folder)
     rows = []
@@ -324,7 +326,7 @@ def detail(name):
                for steps, file in ((0, None), *files)]
     other = running()
     return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
-            'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': last(name), 'results': columns if files else [],
+            'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
 

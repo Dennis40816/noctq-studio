@@ -156,7 +156,7 @@ const flows = {
     // The same settings again, as often as wanted.
     await control({steps_delay: .2});
     await p.click('#canvasAgain');
-    await p.until(`!!data.active`, 'one more');
+    await p.until(`!!data.active&&!sending`, 'one more'); // The answer to the click puts the new job on the canvas.
     await p.run(`studio.show(data.jobs.find(j=>j.result))`);
     await p.click('#canvasAgain');
     await p.until(`data.line?.length===1`, 'and another one waits');
