@@ -46,7 +46,7 @@ import noctq_styles as styles
 from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
@@ -413,6 +413,11 @@ def composite(jid, reference, opts, res):
 
 def details_for(opts, prompt, pictures):
     """The longer text for these options. For a style without words it says how the things in the picture look then."""
+    with one_text():
+        return _details_for(opts, prompt, pictures)
+
+
+def _details_for(opts, prompt, pictures):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail = opts.get('detail')
     if opts.get('style_only') and not opts.get('style_details'):
@@ -450,7 +455,8 @@ def write_missed(opts, text, pictures=()):
     points = opts.get('missed') or []
     if points and text and opts.get('expanded') and not opts.get('style_only'):
         try:
-            text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
+            with one_text():
+                text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
     return redraw.stressed(text, points, bool(pictures))
@@ -1467,7 +1473,7 @@ async def write_draft(opts, prompt, sources):
     def work():
         uid = uuid.uuid4().hex
         try:
-            with image_slot(noctq_comfy.api):
+            with shown_text() if is_large(opts.get('helper')) else image_slot(noctq_comfy.api):
                 names = [noctq_comfy.upload(extension.png(flatten(source())), uid, n) for n, source in enumerate(sources, 1)]
                 return {'text': details_for(opts, prompt, names)}
         finally:

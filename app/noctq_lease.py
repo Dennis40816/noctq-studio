@@ -99,15 +99,15 @@ def _remove(path):
 
 
 class Held:
-    def __init__(self, lease, handle, task, warm):
+    def __init__(self, lease, handle, task, warm, model=None):
         self._lease, self._handle = lease, handle
-        self.task, self.warm = task, warm
+        self.task, self.warm, self.model = task, warm, model  # model: what the job before named to keep().
         self._keep = 0
-        self._free = None
+        self._free = self._model = None
 
-    def keep(self, seconds, free):
-        """After this job, hold the loaded models for a while. free() unloads them."""
-        self._keep, self._free = seconds, free
+    def keep(self, seconds, free, model=None):
+        """After this job, hold the loaded models for a while. free() unloads them. model: the name of the one that stays, when there can be several."""
+        self._keep, self._free, self._model = seconds, free, model
 
 
 class Lease:
@@ -181,7 +181,7 @@ class Lease:
             return None
         if task == state['task'] or {task, state['task']} <= {*SAME_MODELS}:
             self._announce(task)
-            return Held(self, state['handle'], task, True)
+            return Held(self, state['handle'], task, True, state['model'])
         self._cool(state)
         return None
 
@@ -276,7 +276,7 @@ class Lease:
         if handle is None:
             return
         if held._keep > 0 and held._free:
-            state = {'handle': handle, 'task': held.task, 'free': held._free, 'until': time.monotonic() + held._keep,
+            state = {'handle': handle, 'task': held.task, 'free': held._free, 'model': held._model, 'until': time.monotonic() + held._keep,
                      'wake': threading.Event()}
             self._announce('warm')
             with self._mutex:

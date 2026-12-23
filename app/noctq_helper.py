@@ -9,6 +9,8 @@ import asyncio
 import io
 import json
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from PIL import Image
 
@@ -21,6 +23,8 @@ from noctq_graph import node
 
 BUILT_IN, OTHER_CLIP, OLLAMA = 'builtin', 'clip', 'ollama'
 WRITER = '30'
+NEXT_ROUND = 60  # Seconds that a large model stays after a text that was only shown, because the next round often follows.
+_there = ContextVar('noctq_large_model_that_is_loaded', default=None)
 SEED = 7  # The same question about the same picture gets the same answer.
 
 
@@ -110,6 +114,38 @@ async def _stoppable(work):
             await asyncio.gather(task, return_exceptions=True)
 
 
+@contextmanager
+def one_text():
+    """All the questions of one text. A large model is loaded for the first one, and is gone at the end, before the picture starts."""
+    if _there.get() is not None:
+        yield  # Part of a longer one, which ends it.
+        return
+    there = []
+    token = _there.set(there)
+    try:
+        yield
+    finally:
+        _there.reset(token)
+        for model in there:
+            noctq_ollama.unload(model)
+
+
+@contextmanager
+def shown_text():
+    """The card for a text of a large model that is only shown. The model stays for a moment. Whoever else asks for the card ends that at once."""
+    with LEASE.hold('vision', wait=IMAGE_WAIT, check=noctq_stop.check) as held:
+        if not held.warm:
+            admit_gpu(api)
+        there = [held.model] if held.model else []
+        token = _there.set(there)
+        try:
+            yield
+        finally:
+            _there.reset(token)
+            if there:
+                held.keep(NEXT_ROUND, lambda: noctq_ollama.unload(there[0]), there[0])
+
+
 def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, tokens, look):
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
     if not is_large(helper):
@@ -117,9 +153,21 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
     model = noctq_ollama.MODELS.get(current(helper))
     if not model:  # The settings changed while the job waited in line.
         raise RuntimeError('這個助手已經不在設定裡。請改選別的助手。')
-    release_memory(api)
+    there = _there.get()
+    if not there:
+        release_memory(api)
+    elif there != [model]:
+        noctq_ollama.unload(there.pop())
     shown = [smaller(CONFIG.comfy_input / name, look) for name in pictures]
-    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
+    try:
+        answer = asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, keep=there is not None)))[0]
+    except BaseException:
+        if there:
+            there.clear()  # chat() has unloaded it.
+        raise
+    if there is not None:
+        there[:] = [model]
+    return answer
 
 
 def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
@@ -144,11 +192,13 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT) as held:
             if not held.warm:
                 await asyncio.to_thread(admit_gpu, api)
+            elif held.model not in (None, model):
+                await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
             answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=max(timeout, noctq_ollama.PATIENCE),
                                                        temperature=temperature, seed=seed, keep=bool(keep), odds=odds)
             if keep:
-                held.keep(keep, lambda: noctq_ollama.unload(model))
+                held.keep(keep, lambda: noctq_ollama.unload(model), model)
     else:
         stage('analyze')
         if schema:
