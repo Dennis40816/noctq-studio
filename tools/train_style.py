@@ -484,7 +484,8 @@ def rested(folder):
         raise SystemExit(f'接續用的檔案讀不出來，請重新訓練。（{type(exc).__name__}）') from None
 
 
-def learn(name, folder, chosen, onward=False):
+def learn(name, folder, chosen, onward=False, card=None):
+    """card: what this process holds. With it a picture that the person asks for meanwhile is drawn first."""
     training.note(text='正在載入模型，大約 1 分鐘')
     find = library()
     import comfy.model_management as memory
@@ -538,6 +539,28 @@ def learn(name, folder, chosen, onward=False):
         except (OSError, RuntimeError) as exc:  # The training itself is worth more than this copy. On a full disk torch has an error of its own.
             say(f'接續用的檔案沒有存成：{getattr(exc, "strerror", None) or exc}')
             fresh.unlink(missing_ok=True)
+
+    def stow(place):
+        """Move what is learned off the card, or back. The numbers stay exactly the same."""
+        for value in values:
+            value.data = value.data.to(place)
+        for kept in optimizer.state.values():
+            kept.update({k: v.to(place) for k, v in kept.items() if torch.is_tensor(v) and v.dim()})
+
+    def aside():
+        """Let a picture go first. Returns the seconds that it took."""
+        went = time.time()
+        say('有人要生圖，先讓出顯示卡。')
+        memory.in_training = False
+        stow('cpu')
+        leave_card()
+        LEASE.lend(card, check=listen)  # A stop in here ends the training, and what it learned is saved from where it is.
+        training.note(text='圖畫好了，正在把訓練的模型載回來')
+        memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
+        stow(device)
+        memory.in_training = True
+        say('接著訓練。')
+        return time.time() - went
 
     def forget():
         for file in (training.REST, training.RESTING):
@@ -595,7 +618,12 @@ def learn(name, folder, chosen, onward=False):
             # The first two steps take longer than all others. The pictures differ in size, so one step alone says little.
             times, at = [*(times[-59:] if step - start != 3 else []), time.time() - at], time.time()
             try:
-                tell(step, steps, '正在訓練', left=sum(times) / len(times) * (steps - step), phase='train', curve=curve)
+                left = sum(times) / len(times) * (steps - step)
+                tell(step, steps, '正在訓練', left=left, phase='train', curve=curve)
+                if card and step < steps and LEASE.wished():
+                    tell(step, steps, '先讓你畫圖，畫完會自己接著練', left=left)
+                    gone = aside()  # No part of the pace, and no reason to store everything again at once.
+                    at, began, held = at + gone, began + gone, held + gone
             except Stopped:
                 if step % chosen['every'] and step < steps:
                     keep(step)  # What it learned so far can be tried too.
@@ -618,14 +646,14 @@ def train(name, onward=False):
     kept = training.rest(folder, chosen) if onward else None
     if onward and not (kept and kept['same']):
         raise SystemExit(CHANGED)
-    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間工作台不能生圖。")
+    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
     training.note(text='等顯示卡空下來', left=left, after=after, phase='ready')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    with image_slot(comfy_service.api, 'train'):
+    with image_slot(comfy_service.api, 'train') as (card, _):
         release_memory(comfy_service.api)
-        learn(name, folder, chosen, onward)
+        learn(name, folder, chosen, onward, card)
         leave_card()
 
 

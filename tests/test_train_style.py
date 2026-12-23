@@ -339,7 +339,7 @@ class TrainStyle(unittest.TestCase):
             net.pair = torch.nn.Parameter(torch.randn(2, 8, generator=dice)), torch.nn.Parameter(torch.zeros(8, 2))
             return {'diffusion_model.x': net.pair}
 
-        memory = types.SimpleNamespace(get_torch_device=lambda: 'cpu', load_models_gpu=lambda *a, **k: None, in_training=False)
+        memory = types.SimpleNamespace(get_torch_device=lambda: 'cpu', load_models_gpu=lambda *a, **k: None, unload_all_models=lambda: None, soft_empty_cache=lambda: None, in_training=False)
         loader = types.SimpleNamespace(load_diffusion_model=lambda path: types.SimpleNamespace(model=Model()))
         comfy = types.SimpleNamespace(sd=loader, model_management=memory)
         rows = [(torch.randn(1, 4, 8, 8, generator=torch.Generator().manual_seed(n)), torch.zeros(1, 3, 4), None) for n in range(5)]
@@ -400,6 +400,20 @@ class TrainStyle(unittest.TestCase):
             self.assertFalse(training.rest(self.folder, chosen)['same'])
             with self.assertRaises(MemoryError):
                 learn(crash=40)
+            # A picture may go first in the middle. The training ends with the same numbers.
+            at.clear()
+            lent, wishes = [], iter(range(1, 99))
+            with mock.patch.object(tool.LEASE, 'wished', lambda: next(wishes) in (20, 41)), mock.patch.object(tool.LEASE, 'lend', lambda card, check: lent.append((card, memory.in_training))):
+                tool.learn('我的', self.folder, chosen, False, 'card')
+            self.assertEqual((lent, memory.in_training), ([('card', False)] * 2, False))
+            aside = max(training.versions('我的'))
+            with mock.patch.object(tool.LEASE, 'wished', lambda: True), mock.patch.object(tool.LEASE, 'lend', side_effect=tool.Stopped), self.assertRaises(tool.Stopped):
+                tool.learn('我的', self.folder, chosen, False, 'card')
+            self.assertEqual(training.rest(self.folder, chosen)['step'], 1, 'a stop while the picture is drawn')
+            with self.assertRaises(MemoryError):
+                learn(crash=40)
+        for key, value in made(1).items():
+            self.assertTrue(torch.equal(value, made(aside)[key]), key)
         self.assertEqual(sorted(training.versions('我的'))[:4], [1, 2, 3, 4], 'going on belongs to the same training')
         self.assertTrue(any(v.abs().sum() > 0 for v in made(1).values()))
         for number in (2, 3):
@@ -602,10 +616,10 @@ class TrainStyle(unittest.TestCase):
         @contextmanager
         def card(api, task):
             self.assertEqual(task, 'train')
-            yield
+            yield 'held', 0
 
-        def learn(name, folder, chosen, onward):
-            self.assertFalse(onward)
+        def learn(name, folder, chosen, onward, held):
+            self.assertEqual((onward, held), (False, 'held'))
             self.assertEqual(training.running()['step'], 'train')
             self.result('我的-v1-600')
             before = training.last('我的')
