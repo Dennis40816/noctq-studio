@@ -3303,7 +3303,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
    if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
-   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):'')+(run.step==='describe'&&sweep===now.name&&straight()?'。寫完會接著訓練。':''));
+   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):'')+(run.step==='describe'&&run.whole&&!run.stopping&&straight()?'。寫完會接著訓練。':''));
   }
   go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
@@ -3328,7 +3328,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const spent=(at-since)/1000,share=Math.min(.99,spent/(spent+held.left||1));most=Math.max(most,share);
   const percent=Math.floor(most*100);el('livePercent').textContent=percent+'%';el('liveRing').setAttribute('aria-valuenow',percent);el('liveRing').style.setProperty('--part',(most*100).toFixed(2));
   el('liveLeft').textContent=held.left<1.5?'快好了':'還要約 '+longLeft(held.left);
-  el('liveEnd').textContent='預計 '+ending(held.left)+' 完成'+(run.after>0?'，含最後試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
+  el('liveEnd').textContent=!run.phase?'':'預計 '+ending(held.left)+' 完成'+(run.after>0?'，含最後試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
  }
  function showLive(){
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
@@ -3379,7 +3379,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
   let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
-  if(began)el('trainLive').scrollIntoView({block:'nearest'});
+  if(began&&!grid.contains(document.activeElement))el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
   clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
@@ -3455,7 +3455,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  for(const id of ['trainWriter','trainChecker']){
   el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
  }
- el('trainStraight').onchange=()=>void act('settings',{'寫完就訓練':el('trainStraight').checked});
+ el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
  const run=(step,more={})=>{const name=now.name;if(step==='train'||step==='describe'&&straight())askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};

@@ -1,7 +1,7 @@
 """Train a drawing style from a folder of pictures, on the models that the workbench already uses.
 
     python tools/train_style.py                 asks what to do and offers the next step
-    python tools/train_style.py describe NAME   check the pictures and write a description beside each one
+    python tools/train_style.py describe NAME   check the pictures and write a description beside each one. When the page says so, it trains right after that
     python tools/train_style.py cut NAME        find the subject of every picture, so that only this is learned
     python tools/train_style.py check NAME      compare every description with its picture, and tell what may be wrong
     python tools/train_style.py train NAME      train, and save the style every few hundred steps
@@ -309,6 +309,7 @@ def write_out(path):
     words = described(shown(path), settings(path.parent), bool(before))
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         path.with_suffix('.txt').write_text(words, 'utf-8')
+        keep_check(path, '', [])
         say(path.name, words)
         return True
 
@@ -320,26 +321,28 @@ def prepare(folder, step, files=(), joined=0):
     joined: how many of the pictures that were asked for meanwhile are done. The new number comes back."""
     if files == (ALL,):
         files = [p.name for p in pictures(folder)]
-    done, tried, first, written, took = 0, set(), [(step, f) for f in files], [], {}
+    done, tried, first, took = 0, set(), [(step, f) for f in files], {}
+    written = [p.name for p in training.only_written(folder)] if step == 'describe' and not files else []
 
     def soon(kinds):
         """Seconds for these. The first of a kind may have loaded a model, so it counts only as long as it is alone."""
         known = {kind: sum(some) / len(some) for kind, times in took.items() for some in (times[1:] or times,)}
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
-        waiting = [*first, *training.asked()[joined:]]
+        wishes = training.asked()[joined:]
+        waiting = [*first, *wishes]
         chosen = settings(folder)
         apart = helper_of(chosen) != helper_of(checker(chosen))
         if not files:
             rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
-            waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and p.name not in tried]
+            waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
         if not waiting and not written:
             return joined
         ahead = [*(kind for kind, _ in waiting), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
         if first:
             first = first[1:]
-        elif training.asked()[joined:]:
+        elif wishes:
             joined += 1
         if what != 'cut':
             written = [f for f in written if f != file]
@@ -354,7 +357,7 @@ def prepare(folder, step, files=(), joined=0):
                     tell(done, done + len(ahead), f'正在檢查 {file} 的描述', left)
                     compare(path)
             took.setdefault(what, []).append(time.time() - since)
-        tried.add(file)
+        tried.add((what, file))
         done += 1
 
 
@@ -634,7 +637,8 @@ def learn(name, folder, chosen, onward=False):
         memory.in_training = False
 
 
-def train(name, onward=False):
+def train(name, onward=False, joined=0):
+    """joined: see prepare(). The same run may have written the words before."""
     folder = training.HOME / name
     found, chosen = check(folder), settings(folder)
     missing = [p.name for p in found if not words_of(p)]
@@ -642,15 +646,16 @@ def train(name, onward=False):
         raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
     if not taught(folder, chosen):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
-    prepare(folder, 'cut')
+    prepare(folder, 'cut', joined=joined)
     kept = training.rest(folder, chosen) if onward else None
     if onward and not (kept and kept['same']):
         raise SystemExit(CHANGED)
     say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間工作台不能生圖。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
-    training.note(text='等顯示卡空下來', left=left, after=after, phase='ready')
+    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time())  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
+    listen()  # The wait for the card does not hear a stop.
     with image_slot(comfy_service.api, 'train'):
         release_memory(comfy_service.api)
         learn(name, folder, chosen, onward)
@@ -746,11 +751,14 @@ READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定�
 
 def go_on(name, joined):
     """The person does not want to look at the words first: the training begins as soon as they are there."""
+    listen()
     LEASE.cool()  # The model that wrote leaves the card.
+    folder = training.HOME / name
     training.note(step='train')  # From now on the page takes no wish for a single picture. One may have come in the last moment.
-    prepare(training.HOME / name, 'describe', joined=joined)
+    joined = prepare(folder, 'describe', joined=joined)
     training.note(began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
-    train(name)
+    kept = training.rest(folder, settings(folder))
+    train(name, bool(kept and kept['same']), joined)  # A training that was cut off goes on when nothing of it changed, as the page says.
     return attempt(name)
 
 
@@ -760,6 +768,7 @@ def run(name, step, *files):
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
+    training.note(whole=files in ((), (ALL,)))
     try:
         if step in ONE_BY_ONE:
             check(training.HOME / name)
@@ -773,7 +782,8 @@ def run(name, step, *files):
     except Stopped:
         text = '已停止。做好的部分都留著。'
     except BaseException as exc:
-        text = str(exc) if isinstance(exc, SystemExit) else f'沒有完成：{exc or type(exc).__name__}'
+        doing = str(training.state().get('text'))  # With the name of the picture.
+        text = str(exc) if isinstance(exc, SystemExit) else (doing + '時' if doing.startswith(('正在替', '正在檢查')) else '') + f'沒有完成：{exc or type(exc).__name__}'
         if isinstance(exc, (OSError, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
             text += '\n請確認工作台已啟動，而且沒有別的工作占用顯示卡，再執行一次。做好的部分會保留。'
         training.note(ended=True, failed=True, text=text)
@@ -799,7 +809,10 @@ def menu():
     (home / name).mkdir(exist_ok=True)
     labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'check': '檢查描述有沒有寫錯', 'cut': '去背，只留主體', 'train': '開始訓練', 'try': '試畫比較'}
     step = next_step(name)
-    kept = training.rest(home / name, settings(home / name))
+    chosen = settings(home / name)
+    if chosen['寫完就訓練']:
+        labels['describe'] = '替圖寫描述，然後訓練'
+    kept = training.rest(home / name, chosen)
     if kept and kept['same'] and step in ('train', 'try', 'pick'):
         step, labels['onward'] = 'onward', f"從第 {kept['step']} 步接著練"
     step = 'try' if step == 'pick' else step
@@ -813,7 +826,7 @@ def menu():
         print('把圖片放進這個資料夾，放好後再執行一次：', home / name)
     else:
         run(name, *(('train', training.ONWARD) if step == 'onward' else (step,)))
-    os.startfile(home / name if step in ('open', *ONE_BY_ONE) else home / name / TRIALS / '比較.jpg')
+    os.startfile(home / name if step in ('open', *ONE_BY_ONE) and training.state().get('step') != 'train' else home / name / TRIALS / '比較.jpg')
 
 
 def main(args):

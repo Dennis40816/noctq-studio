@@ -321,7 +321,7 @@ class TrainStyle(unittest.TestCase):
                 return words[0], True
             return words[0] + str(len(happened)), True
 
-        def train(name, onward=False):
+        def train(name, onward=False, joined=0):
             now = training.running()
             happened.append(('train', now['step'], now['done'], now['total'], now['curve'], training.words_of(path) != ''))
         begun = ('train', 'train', 0, 0, [], True)
@@ -344,6 +344,11 @@ class TrainStyle(unittest.TestCase):
             happened.clear()
             tool.run('我的', 'check')
             self.assertEqual(happened, [], 'a check alone does not train')
+            # A training that was cut off goes on, unless something of it was changed.
+            for kept, on in (({'same': True}, True), ({'same': False}, False), (None, False)):
+                with self.subTest(kept=kept), mock.patch.object(training, 'rest', return_value=kept), mock.patch.object(tool, 'train') as began:
+                    tool.run('我的', 'describe')
+                    self.assertEqual(began.call_args.args[1], on)
         # Without words for every picture nothing is trained, and it says which one.
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'learn') as learn:
             path.with_suffix('.txt').unlink()
@@ -358,6 +363,72 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe')
             never.assert_not_called()
         self.assertTrue(training.last('我的')['text'].startswith('已停止'))
+
+    def test_what_was_asked_for_on_the_way_is_done_once_and_nothing_is_left_out(self):
+        self.add('a.png')
+        second, third = self.add('b.png', words='舊的'), self.add('c.png')
+        training.change(self.folder, {'寫完就訓練': True, '去背': True})
+        written, cut, whole = [], [], []
+
+        async def answer(system, request, **how):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            written.append(training.running()['text'].split()[1])
+            whole.append(training.last('我的')['whole'])
+            if written == ['a.png']:
+                training.ask_for('describe', 'b.png')
+                training.ask_for('cut', 'c.png')  # It has no words yet, and still gets them.
+            return '新的', True
+
+        def cut_out(path):
+            cut.append(path.name)
+            tool.keep_mask(path, Image.new('L', (800, 600), 255))
+
+        def learn(name, folder, chosen, onward):
+            now = training.running()
+            self.assertEqual((training.uncut(folder, chosen), training.words_of(second), training.words_of(third)), ([], '我改過的', '新的'))
+            self.assertEqual((now['done'], now['total'], now['phase']), (0, 0, 'ready'))
+            self.assertLess(time.time() - now['began'], 5)
+            learned.append(name)
+
+        learned = []
+        tool.LEASE.cool.side_effect = lambda: second.with_suffix('.txt').write_text('我改過的', 'utf-8')  # Just before the training.
+        with mock.patch.multiple(tool, ask=answer, cut_out=cut_out, learn=learn, image_slot=lambda *of: nullcontext(), release_memory=mock.Mock(), attempt=lambda name: '試畫好了'):
+            tool.run('我的', 'describe')
+        self.assertEqual((written, cut, learned, whole), (['a.png', 'b.png', 'c.png'], ['c.png', 'a.png', 'b.png'], ['我的'], [True] * 3))
+        self.assertEqual(training.last('我的')['text'], '試畫好了')
+        with mock.patch.multiple(tool, ask=answer, train=mock.Mock()):
+            tool.run('我的', 'describe', 'b.png')
+        self.assertEqual(whole[3:], [False], 'one picture alone does not lead to the training')
+
+    def test_a_check_that_was_cut_off_comes_with_the_next_run(self):
+        for name in 'ab':
+            self.add(f'{name}.png')
+        self.add('c.png', words='我寫的')
+        training.change(self.folder, {'描述模型': 'clip', '檢查模型': 'ollama'})
+        asked = []
+
+        async def answer(system, request, helper, **how):
+            asked.append((helper, training.running()['text'].split()[1]))
+            return '1｜0.01' if system == tool.JUDGE else '人物：一位少年', True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='other.safetensors', large={'ollama': 'large:35b'})):
+            with mock.patch.object(tool, 'compare', side_effect=tool.Stopped):
+                tool.run('我的', 'describe')
+            self.assertEqual((asked, [p['checked'] for p in training.detail('我的')['pictures']]), ([('clip', 'a.png'), ('clip', 'b.png')], [False] * 3))
+            asked.clear()
+            tool.run('我的', 'describe')
+            self.assertEqual(asked, [('ollama', 'a.png'), ('ollama', 'b.png')], 'what somebody wrote is not checked unasked')
+            asked.clear()
+            tool.run('我的', 'describe')
+        self.assertEqual(asked, [])
+
+    def test_a_failure_names_the_picture(self):
+        self.add('a.png', words='一位少年')
+        self.add('b.png')
+        for step, text in (('describe', '正在替 b.png 寫描述時沒有完成：壞了'), ('check', '正在檢查 a.png 的描述時沒有完成：壞了')):
+            with self.subTest(step=step), mock.patch.object(tool, 'ask', side_effect=tool.comfy_service.ComfyError('壞了')), self.assertRaises(SystemExit):
+                tool.run('我的', step)
+            self.assertTrue(training.last('我的')['text'].startswith(text), training.last('我的')['text'])
 
     def test_every_picture_is_learned_at_the_size_it_has(self):
         self.add('large.png', (1500, 1000), words='x')

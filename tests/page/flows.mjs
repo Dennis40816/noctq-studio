@@ -1409,7 +1409,21 @@ const flows = {
       const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
     const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
     const go = run => p.run(`window.run=${JSON.stringify(run)}`);
+    // It writes first and trains after that. Every page says so, also one that did not begin it, and only while that is true.
+    await p.click('#trainStraight'); await p.until(`${text('#trainGo')}==='寫描述並訓練 · 2 張'`);
+    const writing = {step: 'describe', whole: true, phase: null, done: 1, total: 4, left: 60, after: 0, began: began - 600, text: '正在替 small.png 寫描述', curve: []};
+    await go(writing); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await said('#trainNote', '/寫完會接著訓練。$/'); await tidy('it writes and will train'); await look('writing');
+    await go({...writing, whole: false}); await p.until(`!/接著訓練/.test(${text('#trainNote')})`, 'one picture alone does not lead to it');
+    await go(writing); await said('#trainNote', '/寫完會接著訓練。$/');
+    await go({...writing, stopping: true}); await p.until(`!/接著訓練/.test(${text('#trainNote')})`, 'and a stop is a stop');
+    // The training begins while somebody corrects the words. The page stays with them.
+    await p.size(1366, 420); await p.click('.train-card:nth-child(2) textarea'); const place = `Math.round(document.activeElement.getBoundingClientRect().top)`, here = await p.run(place);
+    await go({...writing, step: 'train', done: 0, total: 2, left: null, text: '正在替 base.png 去背'}); await p.until(`!document.querySelector('#trainLive').hidden`, 'the training is shown'); await sleep(400);
+    assert.deepEqual([await p.run(`document.activeElement.matches('.train-card:nth-child(2) textarea')`), Math.abs(await p.run(place) - here) < 3, await read('#liveEnd')], [true, true, ''], 'nothing moves, and no end is told before it is known');
+    await p.size(1366, 768); await tidy('the subjects before the training'); await look('subjects');
     await go({step: 'train', phase: 'ready', done: 0, total: 1000, left: 4600, after: 300, began: began + 1190, text: '正在準備訓練', curve: []});
+    await said('#livePercent', '/^[01]%$/'); // The time that the words took is not a share of the training.
     await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(shown('#trainLive'), 'the run is shown'); assert.equal(await read('#liveTitle'), '正在準備訓練'); assert.match(await read('#liveLeft'), /^還要約 1 小時 2\d 分$/);
     assert.equal(await p.run(shown('#liveCurveBox')), false, 'no curve before the first steps'); await tidy('a run that gets ready'); await look('ready');
