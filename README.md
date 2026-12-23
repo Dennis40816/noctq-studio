@@ -25,6 +25,7 @@
 | 一張圖是怎麼生出來的 | [原理](docs/HOW-IT-WORKS.md) |
 | 測試環境、測試指令與提交流程 | [開發說明](docs/DEVELOPMENT.md) |
 | 已知問題與接下來要做的事 | [盤查結果](docs/AUDIT.md)、[下個版本](docs/NEXT.md) |
+| 換模型、換做法的實測比較 | [語言模型](docs/MODEL-TESTS.md)、[多層次生圖](docs/MULTI-PASS.md) |
 
 ## 硬體與軟體需求
 
