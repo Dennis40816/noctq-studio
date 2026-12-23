@@ -919,7 +919,7 @@ const flows = {
     await p.pick('#styleChoice', 'preset'); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), false);
     // A trained style: its file fills in nothing over words of the person, goes to the job with its strength, and comes back with the settings.
     await p.pick('#styleChoice', 'new');
-    await p.until(`document.querySelectorAll('#recipeLora option').length===4&&!document.querySelector('#loraGroup').hidden`, 'the trained styles');
+    await p.until(`document.querySelectorAll('#recipeLora option').length===5`, 'the trained styles');
     assert.equal(await p.run(`document.querySelector('#strengthRow').hidden`), true);
     await p.type('#recipeName', '練過的'); await p.type('#recipeSource', 'NQ thick paint'); await p.pick('#recipeLora', 'mine-600.safetensors');
     await p.run(`(()=>{const s=document.querySelector('#recipeStrength');s.value='0.8';s.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -931,6 +931,23 @@ const flows = {
     await p.run(`setArt(NO_ART);restore(${last})`);
     await p.until(`art.key==='m:練過的'&&artNow().strength===.8`);
     await edit(); assert.equal(await p.run(`document.querySelector('#recipeLora').value`), 'mine-600.safetensors');
+    // A file from anywhere: the path is asked for, a copy stays here, and the look remembers where it came from.
+    const picked = `document.querySelector('#recipeLora').value`, from = text('#loraFrom'), head = JSON.stringify({ __metadata__: { noctq_name: '外面的', noctq_look: 'NQO wash' } });
+    const size = Buffer.alloc(8), away = path.join(folder, '雲端.safetensors'); size.writeUInt32LE(Buffer.byteLength(head));
+    await p.run(`document.querySelector('#recipeEdit').open=true`); await p.pick('#recipeLora', '+'); await p.until(shown('#recipePath')); await tidy('the path of a style file');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-path.png'));
+    await p.type('#recipePath', away); await p.click('#recipeFetch'); await p.until(`/找不到這個檔案/.test(${text('#recipeNote')})`, 'a missing file is said in words');
+    assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*style-file[^,]*$/, 'and the browser logs nothing else');
+    fs.writeFileSync(away, Buffer.concat([size, Buffer.from(head)]));
+    await p.click('#recipeFetch'); await p.until(`${picked}==='雲端.safetensors'`, 'the copy is chosen'); fs.unlinkSync(away);
+    assert.ok((await p.run(from)).includes(away)); assert.equal(await p.run(`document.querySelector('#recipeSource').value`), 'NQ thick paint', 'the words of the person stay');
+    await tidy('a style file from a path'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-source.png'));
+    await p.click('text=更新範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await p.click('text=用這個畫風'); await make('a red boat');
+    assert.deepEqual(await p.run(`[${last}.options.style.lora,'source' in ${last}.options.style]`), ['雲端.safetensors', false], 'the path stays in the browser');
+    await edit(); await p.until(`/不見了/.test(${from})`, 'the stand-in does not list the copy, so the look says where to get it again');
+    await p.pick('#recipeLora', '+'); assert.equal(await p.run(`document.querySelector('#recipePath').value`), away);
+    await p.pick('#recipeLora', 'other.safetensors'); assert.equal(await p.run(`document.querySelector('#loraFrom').hidden`), true, 'another file has another source');
   },
   // From a few pictures to a style in the list. The training itself needs the real card, so its files are put here.
   async training() {
@@ -1000,7 +1017,7 @@ const flows = {
     // A result alone is a look at once.
     const size = Buffer.alloc(8); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(alone, Buffer.concat([size, Buffer.from(head)]));
     await p.run(`(()=>{const c=document.querySelector('#trainChoice');c.value='';c.dispatchEvent(new Event('change'));})()`);
-    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是備份/.test(${text('#trainNote')})`, 'another file is refused in words');
+    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是畫風檔/.test(${text('#trainNote')})`, 'another file is refused in words');
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*training-import[^,]*$/, 'and the browser logs nothing else');
     await p.file('#trainImportFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');

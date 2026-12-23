@@ -265,9 +265,13 @@
    <small class="quiet">用 [欄位名] 加入自訂欄位，名稱相同就只填一次。[畫風] 這個欄位會列出內建畫風。範本只存在這個瀏覽器，不含欄位值。</small>
    <label class="prompt-option" for="recipeSoft"><input type="checkbox" id="recipeSoft" aria-describedby="softHelp"> 柔和上色</label>
    <small class="quiet" id="softHelp">關掉細節銳化，皮膚和布料的漸層會比較柔。只影響沒有附圖的新圖。</small>
-   <div id="loraGroup" class="recipe" hidden><label for="recipeLora">訓練過的畫風</label><select id="recipeLora" aria-describedby="loraHelp"></select>
+   <div class="recipe"><label for="recipeLora">畫風檔（LoRA）</label><select id="recipeLora" aria-describedby="loraHelp"></select>
+    <div id="loraPath" class="recipe" hidden><label for="recipePath">檔案的路徑</label>
+     <div class="fill-row"><input id="recipePath" type="text" autocomplete="off" spellcheck="false" aria-describedby="pathHelp" placeholder="例如 D:\LoRA\水彩.safetensors"><button type="button" class="button" id="recipeFetch">讀入</button></div>
+     <small class="quiet" id="pathHelp">別的磁碟、外接硬碟和雲端硬碟都可以。會存一份到本機，之後來源不在也能畫。</small></div>
+    <small class="quiet" id="loraFrom" hidden></small>
     <label id="strengthRow" class="prompt-option" for="recipeStrength" hidden>套用強度 <input type="range" id="recipeStrength" min="0.2" max="1.6" step="0.1" value="1"> <output id="strengthValue" for="recipeStrength">1.0</output></label>
-    <small class="quiet" id="loraHelp">用你自己的圖訓練出來的檔案，只在「當成畫風」時套用。太強會把人都畫成同一張臉，太弱會不像。</small></div>
+    <small class="quiet" id="loraHelp">訓練出來的檔案，要配合現在這個生圖模型，只在「當成畫風」時套用。太強會把人都畫成同一張臉，太弱會不像。</small></div>
    <div role="group" aria-labelledby="shotTitle"><span id="shotTitle">參考圖</span>
     <div class="shots"><span id="recipeShots"></span><button type="button" class="button" id="shotAdd">＋ 加參考圖</button><input type="file" id="shotFile" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
     <small class="quiet" id="shotHelp"></small></div>

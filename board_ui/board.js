@@ -534,7 +534,8 @@ const styleTemplates=(()=>{
       if(!item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim()||typeof item.text!=='string'||!item.text.trim()) throw new Error('範本名稱與內容都必須填寫。');
       const name=item.name.trim();
       if(names.has(name)) throw new Error('範本名稱不可重複：'+name);
-      names.add(name);return {name,text:item.text,...ways(item)};
+      const way=ways(item);
+      names.add(name);return {name,text:item.text,...way,...(way.lora&&typeof item.source==='string'&&item.source?{source:item.source}:{})};
     });
   }
   // What a look says besides its name and its words: soft colouring, and the file of a trained style with its strength.
@@ -2887,25 +2888,50 @@ controls(true);count();poll();
  const dialog=el('styleDialog'),choice=el('styleChoice'),name=el('recipeName'),source=el('recipeSource');
  const fields=el('recipeFields'),note=el('recipeNote'),apply=el('recipeApply'),mode=el('recipeMode');
  const preview=el('recipePreview'),saveButton=el('recipeSave'),remove=el('recipeDelete'),soft=el('recipeSoft');
- const lora=el('recipeLora'),strength=el('recipeStrength');let trained=[],filled='';
- const chosenWays=()=>lookWays({soft:soft.checked,lora:lora.value,strength:strength.value});
- function showStrength(){el('strengthRow').hidden=!lora.value;el('strengthValue').textContent=Number(strength.value).toFixed(1);}
+ const lora=el('recipeLora'),strength=el('recipeStrength'),place=el('recipePath'),fetchFile=el('recipeFetch'),PATH='+';
+ // kept: the file of this look, also while the list stands on "from a path". origin: where the copy came from. It stays in this browser.
+ let trained=[],filled='',kept='',origin='',listRead=false,fetching=null;
+ const chosenWays=()=>lookWays({soft:soft.checked,lora:kept,strength:strength.value});
+ function showFile(){
+  const asks=lora.value===PATH,lost=listRead&&kept&&!trained.some(x=>x.file===kept);
+  el('strengthRow').hidden=!kept;el('strengthValue').textContent=Number(strength.value).toFixed(1);
+  el('loraPath').hidden=!asks;el('loraFrom').hidden=asks||!origin;
+  el('loraFrom').textContent=origin?'來源：'+origin+'。'+(lost?'本機的那一份不見了，請選「從路徑讀入…」再讀一次。':'本機有一份，來源不在也能畫。'):'';
+  fetchFile.disabled=!!fetching;fetchFile.textContent=fetching?'讀入中…':'讀入';
+ }
  // A look keeps its file in the list, also when the file is gone or ComfyUI does not answer.
- function fillTrained(value=lora.value){
-  const files=trained.map(x=>x.file),lost=value&&!files.includes(value);
-  lora.replaceChildren(new Option('不使用',''),...files.map(f=>new Option(f.replace(/\.safetensors$/,''),f)),...(lost?[new Option(value.replace(/\.safetensors$/,'')+'（找不到檔案）',value)]:[]));
-  lora.value=value;el('loraGroup').hidden=!files.length&&!lost;showStrength();
+ function fillTrained(){
+  const files=trained.map(x=>x.file),lost=kept&&!files.includes(kept),asks=lora.value===PATH,plain=f=>f.replace(/\.safetensors$/,'');
+  lora.replaceChildren(new Option('不使用',''),...files.map(f=>new Option(plain(f),f)),...(lost?[new Option(plain(kept)+'（找不到檔案）',kept)]:[]),new Option('從路徑讀入…',PATH));
+  lora.value=asks?PATH:kept;showFile();
  }
  async function readTrained(){
-  try{const r=await fetch('/api/trained-styles',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){trained=await r.json();if(dialog.open)fillTrained();}}
+  try{const r=await fetch('/api/trained-styles',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){trained=await r.json();listRead=true;if(dialog.open)fillTrained();}}
   catch{/* The list stays as it is. */}
  }
  // A style that was trained here brings its own words. Words of the person stay.
- lora.onchange=()=>{
-  const row=trained.find(x=>x.file===lora.value);showStrength();
+ function useFile(file,from=''){
+  if(file!==kept||from)origin=from;
+  kept=file;showFile();
+  const row=trained.find(x=>x.file===file);
   if(row?.text&&(!source.value.trim()||source.value===filled)){source.value=filled=row.text;if(!name.value.trim())name.value=row.name;soft.checked=true;rebuild(true);}
+ }
+ lora.onchange=()=>{if(lora.value!==PATH)return useFile(lora.value);place.value=origin;showFile();place.focus({preventScroll:true});el('loraPath').scrollIntoView({block:'nearest'});};
+ fetchFile.onclick=async()=>{
+  if(fetching)return;
+  if(!place.value.trim()){place.focus();return;}
+  const turn=fetching=Symbol();showFile();notify('正在存一份到本機。雲端硬碟的檔案要等它下載。');
+  try{
+   const r=await fetch('/api/style-file',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({path:place.value})}),out=await r.json();
+   if(turn!==fetching)return;
+   if(!r.ok)throw Error(out.error||'沒有讀入。');
+   trained=[...trained.filter(x=>x.file!==out.file),{file:out.file,name:out.name,text:out.text}];
+   lora.value='';useFile(out.file,out.path);fillTrained();notify('已讀入「'+out.file.replace(/\.safetensors$/,'')+'」。');
+  }catch(e){if(turn===fetching)notify(e instanceof TypeError?'工作台沒有回應，請再試一次。':e.message,true);}
+  finally{if(turn===fetching){fetching=null;showFile();}}
  };
- strength.oninput=showStrength;
+ place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
+ strength.oninput=showFile;
  void readTrained(); // Before the window opens, so that nothing in it moves later.
  let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
@@ -3046,7 +3072,7 @@ controls(true);count();poll();
   selected=choice.value=key;
   const entry=chosen();
   el('recipeEdit').open=key==='new';
-  name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';soft.checked=!!entry?.soft;strength.value=entry?.strength??1;filled='';fillTrained(entry?.lora??'');
+  name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';soft.checked=!!entry?.soft;strength.value=entry?.strength??1;filled='';kept=entry?.lora??'';origin=entry?.source??'';fetching=null;lora.value='';fillTrained();
   cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;
   setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);
   name.placeholder=shipped(key)?'輸入名稱，另存自己的版本':'例如 雨夜街景';
@@ -3075,7 +3101,7 @@ controls(true);count();poll();
  choice.onchange=()=>choose(choice.value);
  source.oninput=()=>rebuild(true);fields.oninput=name.oninput=mode.onchange=refresh;
  saveButton.onclick=async()=>{
-  const item={name:name.value.trim(),text:source.value,...chosenWays()},files=shots.map(x=>x.file);
+  const item={name:name.value.trim(),text:source.value,...chosenWays(),...(origin?{source:origin}:{})},files=shots.map(x=>x.file);
   const i=Number(selected),next=entries.slice();
   const update=entries[i]?.name===item.name;
   if(update)next[i]=item;else next.push(item);
@@ -3095,7 +3121,7 @@ controls(true);count();poll();
   try{for(const key of ['m:'+entries[i].name,coverKey('m:'+entries[i].name)])void lookPictures.put(key,[]).catch(()=>{});persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
  };
  el('styleClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{memory.set(memoryKey(),values());pending=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);source.value=name.value='';preview.textContent='';before='';};
+ dialog.onclose=()=>{memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);source.value=name.value='';preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){

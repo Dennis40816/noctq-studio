@@ -124,8 +124,13 @@ def unpack(source, stem):
     return {'kind': 'training', 'name': name}
 
 
+def stem_of(file):
+    """A name for the copy. A browser adds (1) to a file that it saved twice."""
+    return re.sub(r' \(\d+\)$', '', FORBIDDEN.sub('', Path(file).stem)).strip('. ')[:80] or 'style'
+
+
 def bring_style(source, stem):
-    """Put a result where ComfyUI finds it, and tell which style it is."""
+    """Put a result where ComfyUI finds it, and tell which style it is. It is read once, because it may come from a cloud drive."""
     size = source.seek(0, os.SEEK_END)
     source.seek(0)
     length = int.from_bytes(source.read(8), 'little')
@@ -134,20 +139,39 @@ def bring_style(source, stem):
     except ValueError:
         head = None
     if not isinstance(head, dict):
-        raise ValueError('這不是備份，也不是畫風檔。請選 .zip 或 .safetensors。')
+        raise ValueError('這不是畫風檔（.safetensors），也不是備份（.zip）。')
     about = head.get('__metadata__') or {}
-    source.seek(0)
-    crc = checksum(source)
-    name = first_free(stem, lambda n: not (path := LORAS / f'{n}.safetensors').exists() or holds(path, size, crc))
-    path = LORAS / f'{name}.safetensors'
-    if not path.exists():
-        LORAS.mkdir(parents=True, exist_ok=True)
+    LORAS.mkdir(parents=True, exist_ok=True)
+    half, crc = LORAS / f'.{uuid.uuid4().hex}.tmp', 0
+    try:
         source.seek(0)
-        half = path.with_suffix('.tmp')
         with half.open('wb') as f:
-            shutil.copyfileobj(source, f, PART)
-        os.replace(half, path)
+            while part := source.read(PART):
+                crc = zlib.crc32(part, crc)
+                f.write(part)
+        name = first_free(stem, lambda n: not (path := LORAS / f'{n}.safetensors').exists() or holds(path, size, crc))
+        path = LORAS / f'{name}.safetensors'
+        if not path.exists():
+            os.replace(half, path)
+    finally:
+        half.unlink(missing_ok=True)
     return {'kind': 'style', 'file': path.name, 'name': str(about.get('noctq_name') or name)[:60], 'text': str(about.get('noctq_look') or '')}
+
+
+def bring_path(text):
+    """Keep a copy of the style file at this path, so the style still works when the disk or the cloud drive is away."""
+    text = text.strip().strip('"').strip()  # Explorer copies a path with quotes.
+    if re.match(r'https?://', text, re.I):
+        raise ValueError('這是網址。請先下載檔案，或填雲端硬碟在這台電腦上的路徑。')
+    path = Path(text)
+    if not path.is_absolute():
+        raise ValueError('請填完整的路徑，例如 D:\\LoRA\\水彩.safetensors。')
+    if path.is_dir():
+        raise ValueError('這是資料夾。請填檔案的完整路徑。')
+    with path.open('rb') as source:
+        if source.read(2) == b'PK':
+            raise ValueError('這是訓練的備份。請到「畫風」→「訓練」匯入。')
+        return {**bring_style(source, stem_of(path)), 'path': str(path)}
 
 
 def mount_backup(app, board):
@@ -176,8 +200,7 @@ def mount_backup(app, board):
         return res
 
     async def bring(req):
-        # A browser adds (1) to a file that it saved twice.
-        stem = re.sub(r' \(\d+\)$', '', FORBIDDEN.sub('', Path(req.query.get('file', '')).stem)).strip('. ')[:80] or 'style'
+        stem = stem_of(req.query.get('file', ''))
         try:
             HOME.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=HOME) as out:
@@ -194,4 +217,14 @@ def mount_backup(app, board):
         except OSError as exc:
             return board.error(400, f'沒有匯入：{exc.strerror or exc}')
 
-    app.add_routes([web.get('/api/training/{name}/{kind:backup|style}', give), web.post('/api/training-import', bring)])
+    async def fetch(req):
+        try:
+            return board.reply(await asyncio.to_thread(bring_path, str((await board.body(req)).get('path', ''))))
+        except ValueError as exc:
+            return board.error(400, str(exc))
+        except FileNotFoundError:
+            return board.error(400, '找不到這個檔案。外接或雲端硬碟請先連上，再讀一次。')
+        except OSError as exc:
+            return board.error(400, f'讀不到這個檔案：{exc.strerror or exc}')
+
+    app.add_routes([web.get('/api/training/{name}/{kind:backup|style}', give), web.post('/api/training-import', bring), web.post('/api/style-file', fetch)])

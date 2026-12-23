@@ -503,6 +503,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #recipeFields label{display:grid;gap:4px}
 #recipeClear{justify-self:start}
 .v154-missing:empty{display:none}
+#loraFrom{overflow-wrap:anywhere}
 .fill-row{display:grid;grid-template-columns:1fr auto;gap:8px}
 .v154-favorites{display:flex}
 #recipePreview{white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;padding:12px 14px;border-radius:12px;background:var(--night);margin-top:6px}

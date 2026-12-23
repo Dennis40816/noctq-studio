@@ -331,6 +331,36 @@ class TrainingPage(unittest.TestCase):
         for name in ('水彩', '水彩-2'):
             self.send(name + '/forget')
 
+    def test_a_style_file_is_kept_from_a_path(self):
+        def file(words, name='色鉛筆'):
+            head = json.dumps({'__metadata__': {'noctq_name': name, 'noctq_look': words}}).encode()
+            return len(head).to_bytes(8, 'little') + head
+
+        def take(path, code=200):
+            got, answer = self.main.call('/api/style-file', {'path': str(path)})
+            self.assertEqual(got, code, answer)
+            return answer
+        cloud, loras = Path(self.temporary.name) / '雲端 硬碟', self.main.folder / 'comfy' / 'output' / 'loras'
+        cloud.mkdir()
+        source = cloud / '色鉛筆.safetensors'
+        source.write_bytes(file('透明的色鉛筆'))
+        expected = {'kind': 'style', 'file': '色鉛筆.safetensors', 'name': '色鉛筆', 'text': '透明的色鉛筆', 'path': str(source)}
+        self.assertEqual(take(f'  "{source}" '), expected, 'the quotes of Explorer are no part of the path')
+        self.assertEqual(take(source), expected, 'the same file is not kept twice')
+        # A new version stands beside the old one, because pictures and other styles still name that.
+        source.write_bytes(file('濃的色鉛筆'))
+        self.assertEqual(take(source)['file'], '色鉛筆-2.safetensors')
+        source.unlink()
+        self.assertEqual({p.name: p.read_bytes() for p in loras.glob('色鉛筆*')},
+                         {'色鉛筆.safetensors': file('透明的色鉛筆'), '色鉛筆-2.safetensors': file('濃的色鉛筆')}, 'both stay when the source is away')
+        before = sorted(loras.iterdir())
+        (cloud / 'a.safetensors').write_bytes(b'hello')
+        (cloud / 'b.zip').write_bytes(b'PK\3\4')
+        for path, words in ((source, '找不到'), (cloud, '資料夾'), (cloud / 'a.safetensors', '不是畫風檔'), (cloud / 'b.zip', '備份'),
+                            ('色鉛筆.safetensors', '完整的路徑'), ('', '完整的路徑'), ('https://example.com/a.safetensors', '網址')):
+            self.assertIn(words, take(path, code=400)['error'])
+        self.assertEqual(sorted(loras.iterdir()), before)
+
     def test_a_training_is_deleted_as_a_whole(self):
         self.send('雲/create')
         self.send('雲/picture', {'file': '雲.png', 'data': png(picture((640, 480)))})
