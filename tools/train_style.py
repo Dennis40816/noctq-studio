@@ -107,7 +107,8 @@ EDGE = ('The picture ends at its edges, and things cover one another. Say nothin
 WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. ')
 ANYWHERE = 'What fits none of the lines goes into one more line at the end, 補充：.'
 LATER = 'What fits none of the lines is asked for in another question, so leave it out here.'
-PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)\s*[：:]\s*(.*)')
+LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
+PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
 JUDGE = ('You compare a description with its picture. The description comes in numbered phrases, and some of them are wrong. Look at the picture for each phrase. '
@@ -131,6 +132,7 @@ AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的
 OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
+REFUSED = re.compile("(?:^|[，。：\\s])(?:很|非常)?(?:抱歉|對不起|对不起)[，,。]|[無无]法(?:描述|協助|协助|提供|分析|辨識|辨识|回答|查看|看到|處理|处理)|不能(?:描述|協助|协助|提供|分析|回答)|sorry|can(?:not|'t|’t)|unable to", re.IGNORECASE)
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -153,6 +155,10 @@ SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how
 
 class Stopped(Exception):
     pass
+
+
+class Unclear(Exception):
+    """The answer is no description, such as a refusal. Its text is the message."""
 
 
 def say(*words):
@@ -218,16 +224,39 @@ def answered(system, picture, chosen, before='', **how):
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': ONE_PICTURE}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
-        answer, _ = asyncio.run(ask(system, before + request, helper=helper, png=picture, **how))
+        answer = question(system, before + request, helper=helper, png=picture, **how)
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
             break
     return answer
 
 
+def question(system, request, **how):
+    """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
+    try:
+        return asyncio.run(ask(system, request, **how))[0]
+    except (GpuAdmissionError, LeaseBusy):
+        raise  # Asking again does not make room on the card.
+    except (RuntimeError, OSError) as exc:
+        say(f'再問一次：{exc or type(exc).__name__}')
+    listen()
+    return asyncio.run(ask(system, request, **{**how, 'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))}))[0]
+
+
+def extra(*of, **how):
+    """A question that only adds to words that are there already. Without an answer nothing is added, and the work goes on."""
+    try:
+        return answered(*of, **how)
+    except (GpuAdmissionError, LeaseBusy):
+        raise
+    except (RuntimeError, OSError) as exc:
+        say(f'這一題沒有回答，先略過：{exc or type(exc).__name__}')
+        return ''
+
+
 def hands(picture, chosen):
     """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
     boxes, half = [], ()
-    for part in BOX.findall(answered(POINT, picture, chosen, tokens=400, temperature=.01, schema=BOXES)):  # A brace is missing now and then, and either half may come first.
+    for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=BOXES)):  # A brace is missing now and then, and either half may come first.
         boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
     found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in name and len(edges := re.findall(r'[\d.]+', box)) == 4]
     return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
@@ -242,7 +271,7 @@ def known(seen):
 
 
 def described(picture, chosen, again=False):
-    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose."""
+    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose. Unclear when it is no description."""
     how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述方向'].strip()
     wished = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else ''
     looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
@@ -255,13 +284,18 @@ def described(picture, chosen, again=False):
         answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
                            wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen)
+    words = '，'.join(said) or ' '.join(answer.split())  # Some models write one paragraph without the labels. It does as well.
+    if REFUSED.search(words) or not re.search('[\u4e00-\u9fff]{2}', words):
+        if again:
+            raise Unclear(words)
+        return described(picture, chosen, True)
     if not said:
-        return ' '.join(answer.split())
+        return words
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
         if len(words := '，'.join(said)) >= ENOUGH:
             break
         listen()
-        said = told(answered(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
+        said = told(extra(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
     return '，'.join(said) + '。'
 
 
@@ -344,7 +378,7 @@ def checklist(folder, chosen):
     if not (line := training.points(folder, chosen)):
         wish = chosen['描述方向'].strip()
         usual = [m[0] for look in LOOKS for m in re.finditer('(?m)^[^：\n ]{2,8}：.+$', look)]
-        answer = answered(LIST, None, chosen, 'The usual points:\n' + '\n'.join(usual) + '\n' + (f'What this person wants: {wish}\n' if wish else ''), tokens=300, temperature=.01)
+        answer = extra(LIST, None, chosen, 'The usual points:\n' + '\n'.join(usual) + '\n' + (f'What this person wants: {wish}\n' if wish else ''), tokens=300, temperature=.01)
         points = [*dict.fromkeys(p for p in (p.strip(' 。') for p in re.split('[，,、\n]', answer)) if 0 < len(p) <= 12)]
         if len(points) < 8:  # No list. The names of the usual points do as well.
             points = [line.split('：')[0] for line in usual]
@@ -358,16 +392,16 @@ def left_out(picture, said, points, chosen):
     wish = chosen['描述方向'].strip()
     wished, rule = (f'每一張圖的描述都要照這個要求寫：{wish}\n', WISH) if wish else ('', '')
     listen()
-    answer = answered(ABSENT, picture, chosen, f'Checklist: {"，".join(points)}\n\nDescription:\n{listed(enumerate(said, 1))}', tokens=200, temperature=.01)
+    answer = extra(ABSENT, picture, chosen, f'Checklist: {"，".join(points)}\n\nDescription:\n{listed(enumerate(said, 1))}', tokens=200, temperature=.01)
     absent, new = [p for p in dict.fromkeys(p.strip(' 。') for p in re.split('[，,、\n]', answer)) if p in points], []
     if absent:
         listen()
-        answer = answered(SUPPLY + rule, picture, chosen, wished + '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
+        answer = extra(SUPPLY + rule, picture, chosen, wished + '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
         new = [p for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m for p in phrases(m[1])]
         new = [p for p in dict.fromkeys(new) if p not in said and p != '無' and not MISSING.match(p)]
     if len('，'.join([*said, *new])) < ENOUGH + 40:  # Some of it may go again.
         listen()
-        new = told(answered(MORE + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=700, temperature=.01), [*said, *new])[len(said):]
+        new = told(extra(MORE + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=700, temperature=.01), [*said, *new])[len(said):]
     return [p for p in new if not ABSENCE.search(p)]
 
 
@@ -445,7 +479,8 @@ def correct(path):
     if words_of(path) != words:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
         return
     if not now:  # A picture without words teaches the wrong thing, so a person decides.
-        return compare(path)
+        compare(path)
+        return training.keep_unclear(path, words)
     if changes:  # Without any the words stay just as they are.
         after = '，'.join(now) + '。'
         training.keep_old(path, words)
@@ -464,13 +499,23 @@ def follow_up(path):
 
 
 def write_out(path):
-    """Whether new words were kept."""
-    before = words_of(path)
-    words = described(shown(path), settings(path.parent), bool(before))
+    """Whether new words were kept that can be checked."""
+    before, clear = words_of(path), True
+    try:
+        words = described(shown(path), settings(path.parent), bool(before))
+    except Unclear as exc:
+        words, clear = str(exc), False
+        training.note(odd=[*training.state().get('odd', []), path.name])
+        if before:  # The old words are better than none.
+            say(path.name, '沒有重寫成功：' + words)
+            return
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         training.keep_old(path, before)
         path.with_suffix('.txt').write_text(words, 'utf-8')
         training.keep_fix(path, words, words)  # What was put right in the words before is not in these.
+        if not clear:
+            say(path.name, '這不是描述：' + words)
+            return training.keep_unclear(path, words)
         keep_check(path, '', [], words)
         say(path.name, words)
         return True
@@ -924,10 +969,13 @@ def go_on(name, joined):
     folder = training.HOME / name
     training.note(step='train')  # From now on the page takes no wish for a single picture. One may have come in the last moment.
     joined = prepare(folder, 'describe', joined=joined)
+    if odd := training.unclear(folder):
+        raise SystemExit(f'訓練還沒開始，這幾張的描述沒有寫成功：{"、".join(odd)}。請自己寫，或按那張圖上的 ⋯ 重寫，再按「開始訓練」。')
+    waits = len(training.only_written(folder))
     training.note(began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
     kept = training.rest(folder, settings(folder))
     train(name, bool(kept and kept['same']), joined)  # A training that was cut off goes on when nothing of it changed, as the page says.
-    return attempt(name)
+    return attempt(name) + (f'有 {waits} 張的描述沒有檢查到，請自己看一下。' if waits else '')
 
 
 def run(name, step, *files):
@@ -936,13 +984,14 @@ def run(name, step, *files):
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
-    training.note(whole=files in ((), (ALL,)))
+    training.note(whole=files in ((), (ALL,)), odd=[])
     try:
         if step in ONE_BY_ONE:
             check(training.HOME / name)
             joined = prepare(training.HOME / name, step, files)
             onward = step == 'describe' and files in ((), (ALL,)) and settings(training.HOME / name)['寫完就訓練']  # Asked now, so it can still be switched during the run.
-            text = go_on(name, joined) if onward else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
+            odd = training.state().get('odd')
+            text = go_on(name, joined) if onward else f'這幾張沒有寫成功：{"、".join(odd)}。按那張圖上的 ⋯ 再試一次，或自己寫。' if odd else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
         elif step == 'train' and training.ONWARD not in files and settings(training.HOME / name)['寫完就訓練'] and training.only_written(training.HOME / name):
             text = go_on(name, 0)  # An earlier run was cut off before it had checked everything.
         else:

@@ -459,6 +459,67 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(path), '少年側臉凝視前方，額前戴著髮帶。')
         self.assertEqual(len(answers), 1)
 
+    def test_a_refusal_is_no_description_and_no_training_begins_with_it(self):
+        self.add('a.png'), self.add('b.png'), self.add('c.png')
+        training.change(self.folder, {'寫完就訓練': True})
+        looked, trained = [], []
+
+        async def answer(system, request, **how):
+            if system == tool.JUDGE:
+                return '1｜對\n2｜對', True
+            looked.append((training.running()['text'].split()[1], how.get('seed')))
+            return ('抱歉，我無法描述這張圖片。' if looked[-1][0] == 'b.png' else '**人物**：一位少年\n- 姿勢：坐著'), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'train', lambda *of: trained.append(of)), mock.patch.object(tool, 'attempt', lambda name: '試畫好了。'):
+            with self.assertRaisesRegex(SystemExit, '訓練還沒開始，這幾張的描述沒有寫成功：b.png。'):
+                tool.run('我的', 'describe')
+            self.assertEqual(([name for name, _ in looked], trained), (['a.png', 'b.png', 'b.png', 'c.png'], []), 'it is asked once more, and the others are written')
+            self.assertNotEqual(looked[1][1], looked[2][1], 'in another way')
+            rows = training.detail('我的')['pictures']
+            self.assertEqual([p['words'] for p in rows], ['一位少年，坐著。', '抱歉，我無法描述這張圖片。', '一位少年，坐著。'], 'signs of a list are no part of the words')
+            self.assertEqual(rows[1]['doubts'], [('抱歉', ''), ('我無法描述這張圖片', '')], 'all of it is shown as wrong')
+            self.assertEqual((training.last('我的')['failed'], training.unclear(self.folder)), (True, ['b.png']))
+            # Somebody writes it, and then the training begins.
+            (self.folder / 'b.txt').write_text('一位老人', 'utf-8')
+            self.assertEqual(training.unclear(self.folder), [])
+            tool.run('我的', 'train')
+            self.assertEqual((len(trained), training.last('我的')['text']), (1, '試畫好了。'))
+            # Written again without success, the old words stay.
+            tool.run('我的', 'describe', 'b.png')
+        self.assertEqual((training.words_of(self.folder / 'b.png'), training.last('我的')['text'][:15]), ('一位老人', '這幾張沒有寫成功：b.png。'[:15]))
+
+    def test_a_model_that_writes_one_paragraph_does_as_well(self):
+        chosen = {**training.DEFAULTS, '描述長度': 'usual'}
+        for words, good in (('一位少年坐在公園的長椅上，露出抱歉的表情。', True), ('抱歉，我不能協助這個要求。', False), ("I'm sorry, but I can't help with that.", False), ('', False)):
+            with self.subTest(words=words), mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=(words, True))):
+                if good:
+                    self.assertEqual(tool.described(b'', chosen), words)
+                else:
+                    self.assertRaises(tool.Unclear, tool.described, b'', chosen)
+
+    def test_a_blank_answer_does_not_end_the_work_of_a_night(self):
+        self.add('a.png'), self.add('b.png')
+        training.change(self.folder, {'寫完就訓練': True, '自動修正': True, '描述長度': 'rich'})
+        blank, trained, tries = tool.comfy_service.ComfyError('本機模型的回覆是空白的，請再試一次。'), [], []
+
+        async def answer(system, request, **how):
+            if system.startswith((tool.LIST[:40], tool.ABSENT[:40], tool.SUPPLY[:90])) or '補充：, and then' in system:
+                raise blank
+            if system == tool.JUDGE:
+                return '這些句子大致上都符合圖片。', True
+            tries.append((how.get('seed'), how.get('temperature')))
+            if len(tries) == 1:
+                raise blank
+            return '人物：一位少年\n姿勢：坐著' if system.startswith(tool.LOOKS[0]) else '衣服：白色襯衫', True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'train', lambda *of: trained.append(of)), mock.patch.object(tool, 'attempt', lambda name: '試畫好了。'):
+            tool.run('我的', 'describe')
+        self.assertEqual((len(trained), training.last('我的')['failed'], [bool(p['words']) for p in training.detail('我的')['pictures']]), (1, False, [True, True]))
+        self.assertTrue(tries[1][0] is not None and tries[1][1] >= .5, 'the second try is another one')
+        self.assertIn('有 2 張的描述沒有檢查到，請自己看一下。', training.last('我的')['text'], 'a check without an answer is told of')
+        # Where there is no room on the card, asking again does not help.
+        with mock.patch.object(tool, 'ask', mock.AsyncMock(side_effect=tool.GpuAdmissionError('滿了'))) as asked, self.assertRaises(tool.GpuAdmissionError):
+            tool.extra(tool.LIST, None, training.DEFAULTS)
+        self.assertEqual(asked.await_count, 1)
+
     def test_what_the_model_changed_by_itself_can_be_seen_and_taken_back(self):
         path = self.add(words='一位少年，左手拿書，黑色短髮，站著。')
         seen = lambda: training.detail('我的')['pictures'][0]['fixes']

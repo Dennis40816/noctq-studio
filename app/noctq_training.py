@@ -175,6 +175,19 @@ def keep_check(path, words, wrong, written=None):
     put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {})}}, ensure_ascii=False, indent=1))
 
 
+def keep_unclear(path, words):
+    """These words are no description, such as a refusal. All of them are shown to the person as wrong, and no training begins by itself with them."""
+    entry = checks(path.parent).get(path.name) or {}
+    wrong = [w for w in entry.get('wrong', []) if w[0] in phrases(words)]
+    wrong += [[p, ''] for p in phrases(words) if p not in [w[0] for w in wrong]]
+    put(path.parent / CHECKS, json.dumps({**checks(path.parent), path.name: {'words': words, 'wrong': wrong, 'unclear': words}}, ensure_ascii=False, indent=1))
+
+
+def unclear(folder):
+    known = checks(folder)
+    return [p.name for p in pictures(folder) if (words := words_of(p)) and (known.get(p.name) or {}).get('unclear') == words]
+
+
 def older(path):
     """The words that this description had before, the newest last."""
     return noted(path.parent / OLDER / f'{path.name}.json').get('words', [])
