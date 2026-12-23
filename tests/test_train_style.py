@@ -828,7 +828,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.corrected(b'', '右手把書抱在胸前，畫面中有一隻抱著書的手', self.LOOK)[0], ['右手把書抱在胸前'])
 
     def test_letters_in_the_picture_and_usual_loan_words_stay(self):
-        words = ['白色上衣胸前印有adidas字樣', '招牌上寫著open', '穿著白色T-shirt', '黑色oversize外套', '胸前有「love」']
+        words = ['白色上衣胸前印有adidas字樣', '招牌上寫著open', '穿著白色T-shirt', '黑色oversize外套', '胸前有「love」', '背包上有nike的logo', '瓶身標示milk', '霓虹燈排成cafe']
         asked = self.corrector(JUDGE=self.doubting())
         self.assertEqual((tool.corrected(b'', '，'.join(words), self.LOOK)[0], asked), (words, ['JUDGE']))
         self.corrector(JUDGE=self.doubting(), INSTEAD='1｜黑色shirt' + chr(10) + '2｜various 印花')
@@ -839,6 +839,9 @@ class TrainStyle(unittest.TestCase):
             self.corrector(JUDGE=self.doubting(棕色=doubt), INSTEAD='2｜藍色眼睛，看著畫面左下方')
             self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[:2], (['一位少年', '藍色眼睛看著畫面左下方'], [['棕色眼睛看著畫面左下方', '藍色眼睛看著畫面左下方']]), doubt)
             self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', '藍色眼睛看著畫面左下方')] if doubt > .55 else [])
+        for answer, now in (('看著畫面左下方，藍色眼睛', '藍色眼睛看著畫面左下方'), ('看著畫面右上方，棕色眼睛', '棕色眼睛看著畫面右上方')):
+            self.corrector(JUDGE=self.doubting(左下方=.7), INSTEAD='2｜' + answer)
+            self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', now)], 'in the order of the old phrase')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色眼睛，看著畫面左下方')
         self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], ['一位少年', '棕色眼睛看著畫面左下方'], 'all of it is the same again')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色短髮，髮尾外翹')
