@@ -385,7 +385,7 @@ class TrainStyle(unittest.TestCase):
             cut.append(path.name)
             tool.keep_mask(path, Image.new('L', (800, 600), 255))
 
-        def learn(name, folder, chosen, onward):
+        def learn(name, folder, chosen, onward, held):
             now = training.running()
             self.assertEqual((training.uncut(folder, chosen), training.words_of(second), training.words_of(third)), ([], '我改過的', '新的'))
             self.assertEqual((now['done'], now['total'], now['phase']), (0, 0, 'ready'))
@@ -394,7 +394,7 @@ class TrainStyle(unittest.TestCase):
 
         learned = []
         tool.LEASE.cool.side_effect = lambda: second.with_suffix('.txt').write_text('我改過的', 'utf-8')  # Just before the training.
-        with mock.patch.multiple(tool, ask=answer, cut_out=cut_out, learn=learn, image_slot=lambda *of: nullcontext(), release_memory=mock.Mock(), attempt=lambda name: '試畫好了'):
+        with mock.patch.multiple(tool, ask=answer, cut_out=cut_out, learn=learn, image_slot=lambda *of: nullcontext(('held', 0)), release_memory=mock.Mock(), attempt=lambda name: '試畫好了'):
             tool.run('我的', 'describe')
         self.assertEqual((written, cut, learned, whole), (['a.png', 'b.png', 'c.png'], ['c.png', 'a.png', 'b.png'], ['我的'], [True] * 3))
         self.assertEqual(training.last('我的')['text'], '試畫好了')
