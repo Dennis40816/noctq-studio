@@ -127,7 +127,8 @@ FIRM, SOFT = .2, .55
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
                    '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
-FOREIGN = re.compile('(?<![A-Za-z])(?!(?:polo|logo)(?![A-Za-z]))[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
+FOREIGN = re.compile('(?<![A-Za-z])(?<![Tt][- ])(?!(?:polo|logo|oversized?|tshirt|bob|cosplay|lolita)(?![A-Za-z]))[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
+PRINTED = re.compile('印(?![花象度表])|寫[著有了]|字樣|字母|文字|招牌|標[誌語]|商標|[「『“"]')  # The phrase tells of letters in the picture, such as 胸前印有adidas字樣.
 AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的?')  # Asked what can be seen instead, it says that the phrase is right.
 OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
@@ -341,7 +342,12 @@ def instead(picture, doubts, chosen):
 
     def shows(n, p):
         said = [OPENING.sub('', q) for q in phrases(seen[n])]
-        return [p] if said and AGREED.fullmatch(said[0]) else [q for q in said if not (MISSING.match(q) or DENIED.match(q) or ABSENCE.search(q))]
+        if said and AGREED.fullmatch(said[0]):
+            return [p]
+        said = [q for q in said if not (MISSING.match(q) or DENIED.match(q) or ABSENCE.search(q))]
+        if (other := next((q for q in said if q not in p), None)) and any(q in p for q in said) and not any(p in q for q in said):
+            return [''.join(q for q in said if q in p or q is other)]  # 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the other one stays with it.
+        return said
     return {n: shows(n, p) if n in seen else None for n, p in doubts}
 
 
@@ -357,8 +363,8 @@ def compared(picture, words, chosen):
 
 
 def foreign(phrase, wish):
-    """Whether an English word slipped in. What the person asked for did not slip in."""
-    return not re.search('英文|english', wish, re.IGNORECASE) and any(word not in wish.lower() for word in FOREIGN.findall(phrase))
+    """Whether an English word slipped in. What the person asked for did not slip in, and what is printed in the picture did not either."""
+    return not re.search('英文|english', wish, re.IGNORECASE) and not PRINTED.search(phrase) and any(word not in wish.lower() for word in FOREIGN.findall(phrase))
 
 
 def unsure(phrase, likely, wish=''):
