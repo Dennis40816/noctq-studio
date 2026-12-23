@@ -625,10 +625,13 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-doubts{display:grid;gap:4px;font-size:13px;color:var(--warn)}
 .train-doubts button{display:block;width:100%;padding:6px 8px;border:1px solid #ffffff24;border-radius:8px;background:none;color:var(--text);font-size:13px;line-height:1.5;text-align:left}
 .train-doubts button:hover{background:var(--hover)}
-.train-doubts del{color:var(--dim)}
+.train-doubts del,.train-fixes del{color:var(--dim)}
+.train-fixes{font-size:13px}.train-fixes summary{color:var(--dim)}
+.train-fixes button{display:block;width:100%;margin-top:4px;padding:6px 8px;border:1px solid #ffffff24;border-radius:8px;background:none;color:var(--text);font-size:13px;line-height:1.5;text-align:left}
+.train-fixes button:hover{background:var(--hover)}
 #trainGrid.doubted>.train-card:not(:has(.train-doubts:not([hidden]))),#trainGrid.doubted>#trainAdd{display:none}
 #trainWriting{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}
-#trainWriting .field:first-child{flex:1 1 340px}
+#trainWriting .field:has(textarea){flex:1 1 340px}
 #trainWriting>.row{min-height:42px;font-size:14px}
 #trainWriting>.row label{display:flex;align-items:center;gap:8px}
 #trainWriting textarea{width:100%;min-height:42px;max-height:180px;field-sizing:content;resize:vertical}

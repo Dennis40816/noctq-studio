@@ -3137,7 +3137,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-  const file=p.file,name=now.name;let saved=p.words,wordings=[saved],at=0,sending=0,seen=p;
+  const file=p.file,name=now.name;let saved=p.words,wordings=[...new Set([p.before??saved,saved])],at=wordings.length-1,sending=0,seen=p;
   const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',title:'點一下放大',ariaLabel:'放大 '+file},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
@@ -3148,9 +3148,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send();};
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
-  const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};
-  const wrong=node('div',{className:'train-doubts',hidden:true});
-  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak),wrong);
+  const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
+  const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
+  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak),wrong,better);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3173,6 +3173,15 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    wrong.replaceChildren('可能寫錯，按一下就改：',...list.map(([said,shows])=>node('button',{type:'button',title:shows?'改成這樣':'拿掉這一句',onclick:()=>{
     words.value=shows?words.value.replace(said,()=>shows):without(words.value,said);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+(shows||'拿掉'))));
   };
+  // What the model changed by itself. A click takes one change back, and ‹ takes all of them back.
+  let bettered='';
+  const fix=list=>{
+   if(bettered===JSON.stringify(list))return;bettered=JSON.stringify(list);better.hidden=!list.length;
+   better.firstChild.textContent='自動修正了 '+list.length+' 處';
+   better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:()=>{
+    words.value=was&&is?words.value.replace(is,()=>was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,'，')+was+'。';words.onchange();better.firstChild.focus({preventScroll:true});}},
+    ...(was?[node('del',{textContent:was}),' → '+(is||'拿掉')]:['補上 '+is]))));
+  };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>{
    const whole=pictureAt(file)+'?large=1';
@@ -3183,11 +3192,11 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    seen=p;const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
-    if(wordings.at(-1).trim())wordings.push(p.words);else wordings[wordings.length-1]=p.words;
+    for(const w of p.before?[p.before,p.words]:[p.words])if(w!==wordings.at(-1)){if(wordings.at(-1).trim())wordings.push(w);else wordings[wordings.length-1]=w;}
     at=wordings.length-1;words.value=saved=p.words;which();
    }
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut','check'].includes(now.run.step);
-   write(p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));
+   write(p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(!sending)fix(p.fixes);
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
@@ -3266,7 +3275,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正'];if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
@@ -3455,6 +3464,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  for(const id of ['trainWriter','trainChecker']){
   el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
  }
+ el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
+ el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});
  el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};

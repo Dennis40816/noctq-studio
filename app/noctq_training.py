@@ -4,9 +4,11 @@ The training itself is tools/train_style.py, a process of its own. It writes wha
 shows it after a restart too, and closing the page or the workbench never ends a training of two hours.
 """
 import asyncio
+import difflib
 import functools
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -36,6 +38,7 @@ SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '�
 RECIPES = '訓練設定'  # One file for every training: the models, the settings and the words that it was made with.
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
+FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
 ALL = '*'  # Instead of file names: every picture, also those that have it already.
@@ -50,7 +53,7 @@ CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('u
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '寫完就訓練': False,
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': True, '必寫項目': '', '寫完就訓練': False,
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -139,11 +142,15 @@ def without(words, gone):
     return re.sub(r'[，；,;]$', '。', left)
 
 
-def checks(folder):
+def noted(path):
     try:
-        return json.loads((folder / CHECKS).read_text('utf-8'))
+        return json.loads(got(path))
     except (OSError, ValueError):
         return {}
+
+
+def checks(folder):
+    return noted(folder / CHECKS)
 
 
 def doubts(words, entry):
@@ -158,6 +165,32 @@ def keep_check(path, words, wrong):
     """No words at all stand for a description that a model wrote and that nobody compared with the picture yet."""
     folder = path.parent
     put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1))
+
+
+def keep_fix(path, before, after):
+    """The model changed a description by itself. The person can see what it changed, and take it back."""
+    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after}}, ensure_ascii=False, indent=1))
+
+
+def fixes(words, entry):
+    """[(what the model wrote first, what it made of it)] as far as the description still has it. Nothing stands for a phrase that was taken out, or that is new."""
+    if not entry:
+        return []
+    old, new, said, pairs = phrases(entry['from']), phrases(entry['to']), phrases(words), []
+    for kind, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if kind != 'equal':
+            pairs += itertools.zip_longest(old[a:b], new[c:d], fillvalue='')
+    return [(was, now) for was, now in pairs if (now in said if now else was not in said)]
+
+
+def points(folder, chosen):
+    """What every description has to tell, in one line with commas. The list of the person comes first. The one of the model counts as long as it was made for the same wish. '' when there is none."""
+    made = noted(folder / POINTS)
+    return chosen['必寫項目'].strip() or (made.get('points', '') if made.get('for') == [chosen['描述方向'].strip(), chosen['描述長度']] else '')
+
+
+def keep_points(folder, chosen, words):
+    put(folder / POINTS, json.dumps({'for': [chosen['描述方向'].strip(), chosen['描述長度']], 'points': words}, ensure_ascii=False, indent=1))
 
 
 def only_written(folder):
@@ -237,7 +270,7 @@ def settings(folder):
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
     if path.exists():
-        own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', **own}  # A training from before these settings stays what it was.
+        own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', '自動修正': False, **own}  # A training from before these settings stays what it was.
     values = {**DEFAULTS, **own}
     if '檢查模型' not in own:
         values['檢查模型'] = values['描述模型']  # Until somebody chooses another one, the model that writes also checks.
@@ -274,7 +307,7 @@ def _change(folder, new):
         elif key == '圖片邊長' and isinstance(value, str):
             good = re.fullmatch(r'[1-9]\d{0,4}x[1-9]\d{0,4}', value)
         elif isinstance(DEFAULTS[key], str):
-            good = isinstance(value, str) and (bool(value.strip()) or key == '描述方向')
+            good = isinstance(value, str) and (bool(value.strip()) or key in ('描述方向', '必寫項目'))
         else:
             least = 0 if key in ('步數', '每幾步存一份', '圖片邊長') else 1e-9
             good = type(value) in (int, float) and least <= value < 1e6 and (key == '學習速度' or value == int(value))
@@ -482,14 +515,14 @@ def detail(name):
     # Read the run first. When it says that it has ended, everything that it wrote is in what is read after it.
     run = last(name)
     folder, files = HOME / name, saved(name)
-    chosen, known, asked = settings(folder), checks(folder), told(folder)
+    chosen, known, asked, better = settings(folder), checks(folder), told(folder), noted(folder / FIXES)
     rows = []
     for path in pictures(folder):
         size = shape(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': (changed := fixes(words, better.get(path.name))), 'before': better[path.name]['from'] if changed else None, 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -497,7 +530,7 @@ def detail(name):
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
-    return {'name': name, 'rest': kept, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
+    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 

@@ -458,6 +458,42 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(path), '少年側臉凝視前方，額前戴著髮帶。')
         self.assertEqual(len(answers), 1)
 
+    def test_what_the_model_changed_by_itself_can_be_seen_and_taken_back(self):
+        path = self.add(words='一位少年，黑色短髮，站著，手拿書。')
+        seen = lambda: training.detail('我的')['pictures'][0]
+        self.assertEqual((seen()['fixes'], seen()['before']), ([], None))
+        after = '一位少年，棕色短髮，站著，背後有窗戶，藍色書包。'
+        training.keep_fix(path, training.words_of(path), after)
+        path.with_suffix('.txt').write_text(after, 'utf-8')
+        self.assertEqual((seen()['fixes'], seen()['before']), ([('黑色短髮', '棕色短髮'), ('手拿書', '背後有窗戶'), ('', '藍色書包')], '一位少年，黑色短髮，站著，手拿書。'))
+        path.with_suffix('.txt').write_text('一位少年，黑色短髮，站著，背後有窗戶。', 'utf-8')
+        self.assertEqual(seen()['fixes'], [('手拿書', '背後有窗戶')], 'what was taken back is no longer listed')
+        training.keep_fix(path, '一位少年，黑色短髮，站著，手拿書。', '一位少年，站著，手拿書。')
+        path.with_suffix('.txt').write_text('一位少年，站著，手拿書。', 'utf-8')
+        self.assertEqual(seen()['fixes'], [('黑色短髮', '')], 'it was taken out')
+        path.with_suffix('.txt').write_text('我自己寫的，黑色短髮。', 'utf-8')
+        self.assertEqual((seen()['fixes'], seen()['before']), ([], None))
+
+    def test_the_list_of_what_to_tell_is_of_the_person_or_made_for_the_wish(self):
+        now = lambda: training.points(self.folder, training.settings(self.folder))
+        self.assertEqual(now(), '')
+        training.keep_points(self.folder, training.settings(self.folder), '髮色，視線')
+        self.assertEqual((now(), training.detail('我的')['points'], training.detail('我的')['settings']['必寫項目']), ('髮色，視線', '髮色，視線', ''))
+        training.change(self.folder, {'描述方向': '衣服要寫材質'})
+        self.assertEqual(now(), '', 'another wish needs another list')
+        training.keep_points(self.folder, training.settings(self.folder), '衣服材質，髮色')
+        training.change(self.folder, {'必寫項目': '髮色，鞋子'})
+        self.assertEqual(now(), '髮色，鞋子')
+        training.change(self.folder, {'描述方向': ''})
+        self.assertEqual(now(), '髮色，鞋子', 'what the person wrote stays')
+        training.change(self.folder, {'必寫項目': '', '描述方向': '衣服要寫材質'})
+        self.assertEqual(now(), '衣服材質，髮色')
+        self.assertFalse(training.settings(self.folder).get('自動修正') is None)
+        (self.folder / training.SETTINGS).write_text('{"步數": 700}', 'utf-8')
+        self.assertFalse(training.settings(self.folder)['自動修正'], 'a training from before this setting stays what it was')
+        (training.HOME / '新的').mkdir()
+        self.assertTrue(training.settings(training.HOME / '新的')['自動修正'])
+
     def test_words_can_be_written_again_and_again(self):
         path, asked = self.add(), []
 
