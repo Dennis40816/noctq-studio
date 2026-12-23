@@ -893,6 +893,7 @@ class BoardFlow(unittest.TestCase):
         listing = self.batch_end()
         self.assertEqual((listing['last_batch']['id'], listing['last_batch']['done']), (jid, 4))
         made = listing['jobs'][:4]
+        self.assertEqual(listing['last_batch']['ids'], [j['id'] for j in reversed(made)])
         self.assertEqual([j['options']['seed'] for j in made], [10, 9, 8, 7])
         self.assertTrue(all(j['status'] == 'done' for j in made))
         self.assertTrue(all(j['result']['warm_start'] for j in made[:3]))

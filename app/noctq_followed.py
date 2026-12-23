@@ -86,12 +86,20 @@ Answer with JSON only: {"texts": ["..."]}
 
 
 def parse(answer):
-    """The points of an answer, or None when it cannot be used."""
+    """The points of an answer, or None when it cannot be used. One broken point does not take the others with it."""
     try:
         points = json.loads(json_part(answer))['points']
-        kept = [{'want': clean(p['want']), 'seen': clean(p['seen']), 'verdict': p['verdict']} for p in points[:MAX_POINTS] if p['verdict'] in VERDICTS]
+        points = points if isinstance(points, list) else []
     except (ValueError, KeyError, TypeError):
-        return None
+        points = [json_part(piece) for piece in re.findall(r'\{[^{}]*\}', answer)]  # Cut short, or one wrong mark somewhere.
+        points = [json.loads(piece) for piece in points if piece]
+    kept = []
+    for point in points[:MAX_POINTS]:
+        try:
+            if point['verdict'] in VERDICTS:
+                kept.append({'want': clean(point['want']), 'seen': clean(point['seen']), 'verdict': point['verdict']})
+        except (KeyError, TypeError):
+            continue
     return [weakened(p) for p in kept if p['want'] and p['seen']] or None
 
 
@@ -116,9 +124,12 @@ def about(need, want, needs):
 
 def compared(ask, system, text, pictures):
     """The points for these pictures. Measured: the model lists the ball that a throw needs, and then forgets to look for it.
-    So it is asked once more about what it left out."""
+    So it is asked once more about what it left out. An answer that cannot be read is asked for again, with another seed."""
     answer = ask(system, text, pictures=pictures)
-    points = parse(answer) or []
+    points = parse(answer)
+    if not points:
+        answer = ask(system, text, pictures=pictures, seed=SEED + 1)
+        points = parse(answer) or []
     left = unjudged(answer, points)
     if points and left:
         more = parse(ask(system, text + '\nThe picture has to show: ' + '、'.join(left), pictures=pictures)) or []
@@ -252,6 +263,8 @@ def look(system, text, pictures, helper):
                 names = [upload(png, uid, n) for n, png in enumerate(pictures, 1)]
                 ask = partial(ask_during_job, helper=helper, seed=SEED, temperature=.2, tokens=TOKENS, look=LOOK)
                 points = compared(ask, system, text, names)
+                if not points:  # The words alone would look like a complete check.
+                    return []
                 read = lettering(ask(READ, 'Read the text.', pictures=names[-1:]), words) if words else []
                 return with_lettering(points, read, words)
             except noctq_stop.Stopped:
