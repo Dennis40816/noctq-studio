@@ -48,6 +48,7 @@ from noctq_training import (ALL, FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge
                             scenes, settings, size_for, taught, trial, unchecked, uncut, versions, words_of)
 
 # Asked for the person's own left hand, the models mix the two up, and they invent a second hand. They do better with the side of the picture.
+HOLD = 300  # Seconds. A training that is cut off loses no more than this.
 SIDES = ('Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ')
 # Asked how many hands there are, a model likes to tell of a second one. Asked to point at them, it finds those that are there. The other names keep paws out.
 POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
@@ -463,13 +464,22 @@ def shifted(share, shift):
     return share if shift == 1 else shift * share / (1 + (shift - 1) * share)
 
 
-def learn(name, folder, chosen):
+def rested(folder):
+    import torch
+    try:
+        return torch.load(folder / training.REST, map_location='cpu', weights_only=True)
+    except Exception as exc:  # Half a file, or one of another version.
+        raise SystemExit(f'接續用的檔案讀不出來，請重新訓練。（{type(exc).__name__}）') from None
+
+
+def learn(name, folder, chosen, onward=False):
     training.note(text='正在載入模型，大約 1 分鐘')
     find = library()
     import comfy.model_management as memory
     import comfy.sd
     import torch
     from safetensors.torch import save_file
+    kept = rested(folder) if onward else None
     rows = encoded(folder, chosen, find)
     patcher = comfy.sd.load_diffusion_model(find('diffusion_models', CONFIG.unet))
     model, device = patcher.model, memory.get_torch_device()
@@ -480,10 +490,11 @@ def learn(name, folder, chosen):
     random.seed(7)
     pairs = adapted(model.diffusion_model, rank, dice, device)
     values = [p for pair in pairs.values() for p in pair]
-    number = max(versions(name), default=0) + 1
+    number = kept['number'] if kept else max(versions(name), default=0) + 1
     title = f'{name}-v{number}'
     (folder / RECIPES).mkdir(exist_ok=True)
-    (folder / RECIPES / f'{title}.json').write_text(json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2), 'utf-8')
+    if not kept or not (folder / RECIPES / f'{title}.json').exists():
+        (folder / RECIPES / f'{title}.json').write_text(json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2), 'utf-8')
     optimizer = torch.optim.AdamW(values, lr=rate, weight_decay=.01)
     warm, late = max(1, min(50, steps // 10)), steps * .6
     pace = torch.optim.lr_scheduler.LambdaLR(
@@ -500,11 +511,35 @@ def learn(name, folder, chosen):
         save_file(tensors, str(training.LORAS / f'{title}-{step}.safetensors'), metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
         say(f'已存 {title}-{step}.safetensors')
 
+    def hold(step):
+        """All that the next step needs, so a training that is cut off goes on as if nothing had happened."""
+        fresh, words = folder / (training.REST + '.new'), folder / (training.RESTING + '.new')
+        try:
+            torch.save({'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
+                        'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}, fresh)
+            os.replace(fresh, folder / training.REST)
+            words.write_text(json.dumps({'step': step, 'steps': steps, 'mark': mark}), 'utf-8')
+            os.replace(words, folder / training.RESTING)
+        except OSError as exc:  # The training itself is worth more than this copy.
+            say(f'接續用的檔案沒有存成：{exc.strerror or exc}')
+            fresh.unlink(missing_ok=True)
+
     order, recent, times, curve, began, dtype = [], [], [], [], time.time(), model.get_dtype_inference()
-    at, dot = began, max(1, steps // 100)
+    start, mark = 0, training.mark_of(folder, chosen)
+    if kept:
+        with torch.no_grad():
+            for value, old in zip(values, kept['values'], strict=True):
+                value.copy_(old)
+        optimizer.load_state_dict(kept['optimizer'])
+        pace.load_state_dict(kept['pace'])
+        dice.set_state(kept['dice'])
+        random.setstate(kept['random'])
+        start, order, recent, curve = kept['step'], kept['order'], kept['recent'], kept['curve']
+        del kept
+    at, dot, held = began, max(1, steps // 100), began
     memory.in_training, size = True, training.pixels(folder, chosen)
     try:
-        for step in range(1, steps + 1):
+        for step in range(start + 1, steps + 1):
             order = order or random.sample(range(len(rows)), len(rows))
             latent, words, counts = rows[order.pop()]
             clean = model.process_latent_in(latent.to(device).float())
@@ -524,26 +559,33 @@ def learn(name, folder, chosen):
             if not math.isfinite(recent[-1]):
                 raise SystemExit('訓練發散了。請把「學習速度」減半再試。')
             if step in (10, 30) or step % 50 == 0:
-                each = (time.time() - began) / step
-                training.note(pace=each / size)
+                if step - start >= 10:
+                    training.note(pace=(time.time() - began) / (step - start) / size)
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
             if step % chosen['every'] == 0 or step == steps:
                 keep(step)
             if step % dot == 0 or step == steps:
                 curve.append([step, round(sum(recent) / len(recent), 4)])
+            if step < steps and (step % chosen['every'] == 0 or time.time() - held > HOLD):
+                hold(step)
+                held = time.time()
             # The first two steps take longer than all others. The pictures differ in size, so one step alone says little.
-            times, at = [*(times[-59:] if step != 3 else []), time.time() - at], time.time()
+            times, at = [*(times[-59:] if step - start != 3 else []), time.time() - at], time.time()
             try:
                 tell(step, steps, '正在訓練', left=sum(times) / len(times) * (steps - step), phase='train', curve=curve)
             except Stopped:
                 if step % chosen['every'] and step < steps:
                     keep(step)  # What it learned so far can be tried too.
+                if step < steps:
+                    hold(step)
                 raise
+        for file in (training.REST, training.RESTING):  # It is complete.
+            (folder / file).unlink(missing_ok=True)
     finally:
         memory.in_training = False
 
 
-def train(name):
+def train(name, onward=False):
     folder = training.HOME / name
     found, chosen = check(folder), settings(folder)
     missing = [p.name for p in found if not words_of(p)]
@@ -551,14 +593,18 @@ def train(name):
         raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
     if not taught(folder, chosen):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
-    say(f"開始訓練「{name}」，共 {chosen['steps']} 步。這段時間工作台不能生圖。")
     prepare(folder, 'cut')
+    kept = training.rest(folder, chosen) if onward else None
+    if onward and not (kept and kept['same']):
+        raise SystemExit('圖片、描述或設定改過了，不能接著練，請重新訓練。')
+    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間工作台不能生圖。")
     left, after = training.expected(folder, chosen)
+    left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
     training.note(text='等顯示卡空下來', left=left, after=after, phase='ready')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
     with image_slot(comfy_service.api, 'train'):
         release_memory(comfy_service.api)
-        learn(name, folder, chosen)
+        learn(name, folder, chosen, onward)
         leave_card()
 
 
@@ -638,7 +684,7 @@ def run(name, step, *files):
             text = READY[step]
         else:
             if step == 'train':
-                train(name)
+                train(name, training.ONWARD in files)
             text = attempt(name)
     except Stopped:
         text = '已停止。做好的部分都留著。'
@@ -669,6 +715,9 @@ def menu():
     (home / name).mkdir(exist_ok=True)
     labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'check': '檢查描述有沒有寫錯', 'cut': '去背，只留主體', 'train': '開始訓練', 'try': '試畫比較'}
     step = next_step(name)
+    kept = training.rest(home / name, settings(home / name))
+    if kept and kept['same'] and step in ('train', 'try', 'pick'):
+        step, labels['onward'] = 'onward', f"從第 {kept['step']} 步接著練"
     step = 'try' if step == 'pick' else step
     keys = list(labels)
     for n, key in enumerate(keys, 1):
@@ -679,14 +728,14 @@ def menu():
         settings(home / name)
         print('把圖片放進這個資料夾，放好後再執行一次：', home / name)
     else:
-        run(name, step)
+        run(name, *(('train', training.ONWARD) if step == 'onward' else (step,)))
     os.startfile(home / name if step in ('open', *ONE_BY_ONE) else home / name / TRIALS / '比較.jpg')
 
 
 def main(args):
     if not args:
         menu()
-    elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ())) and fair(args[1]) and all(fair(a) or a == ALL for a in args[2:]) and (training.HOME / args[1]).is_dir():
+    elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ('train',) if args[2:] == [training.ONWARD] else ())) and fair(args[1]) and all(fair(a) or a == ALL for a in args[2:]) and (training.HOME / args[1]).is_dir():
         run(args[1], args[0], *args[2:])
     else:
         raise SystemExit(__doc__)

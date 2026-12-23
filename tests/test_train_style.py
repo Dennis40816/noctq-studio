@@ -1,4 +1,5 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
+import importlib.util
 import io
 import json
 import os
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -268,6 +270,76 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(path), '一位少年，第 3 種黑髮。', 'the labels and what is not there are left out')
         self.assertEqual(asked[0][1:], (None, None), 'the first words of a picture are the same every time')
         self.assertEqual(len({seed for _, seed, _ in asked}), 3, 'after that every round is another one')
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
+        import torch
+        from safetensors.torch import load_file
+        self.add(words='一位少年')
+        self.add('b.png', words='一隻貓')
+
+        class Net(torch.nn.Module):
+            def forward(self, x, sigma, words, transformer_options=None):
+                return x @ self.pair[0].T @ self.pair[1].T
+
+        class Model:
+            diffusion_model = Net()
+            requires_grad_, get_dtype_inference, process_latent_in = lambda self, on: self, lambda self: torch.float32, lambda self, x: x
+
+        def adapted(net, rank, dice, device):
+            net.pair = torch.nn.Parameter(torch.randn(2, 8, generator=dice)), torch.nn.Parameter(torch.zeros(8, 2))
+            return {'diffusion_model.x': net.pair}
+
+        memory = types.SimpleNamespace(get_torch_device=lambda: 'cpu', load_models_gpu=lambda *a, **k: None, in_training=False)
+        loader = types.SimpleNamespace(load_diffusion_model=lambda path: types.SimpleNamespace(model=Model()))
+        comfy = types.SimpleNamespace(sd=loader, model_management=memory)
+        rows = [(torch.randn(1, 4, 8, 8, generator=torch.Generator().manual_seed(n)), torch.zeros(1, 3, 4), None) for n in range(5)]
+        chosen, note, at = {**training.settings(self.folder), 'steps': 60, 'every': 25}, training.note, {}
+
+        def told(**more):
+            note(**more)
+            if at.get('stop', -1) == more.get('done'):
+                (training.HOME / 'stop').touch()
+            if at.get('crash', -1) == more.get('done'):
+                raise MemoryError
+
+        def learn(onward=False, **where):
+            at.clear()
+            at.update(where)
+            (training.HOME / 'stop').unlink(missing_ok=True)
+            tool.learn('我的', self.folder, chosen, onward)
+
+        def made(number):
+            return load_file(training.LORAS / f'我的-v{number}-60.safetensors')
+
+        with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), \
+                mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}):
+            learn()
+            self.assertIsNone(training.rest(self.folder, chosen), 'a training that is complete leaves nothing to go on with')
+            with self.assertRaises(tool.Stopped):
+                learn(stop=37)
+            self.assertEqual(training.rest(self.folder, chosen), {'step': 37, 'steps': 60, 'same': True})
+            learn(onward=True)
+            with self.assertRaises(MemoryError):
+                learn(crash=40)
+            self.assertEqual(training.rest(self.folder, chosen)['step'], 25, 'it goes on from what was saved last')
+            learn(onward=True)
+            with self.assertRaises(MemoryError):
+                learn(crash=40)
+        self.assertEqual(sorted(training.versions('我的')), [1, 2, 3, 4], 'going on belongs to the same training')
+        self.assertTrue(any(v.abs().sum() > 0 for v in made(1).values()))
+        for number in (2, 3):
+            for key, value in made(1).items():
+                self.assertTrue(torch.equal(value, made(number)[key]), f'{number} {key}')
+        # What it learned from has changed, so it cannot go on.
+        self.add('b.png', words='兩隻貓')
+        self.assertFalse(training.rest(self.folder, chosen)['same'])
+        with self.assertRaisesRegex(SystemExit, '不能接著練'), mock.patch.object(tool, 'prepare'):
+            tool.train('我的', True)
+        self.assertEqual(training.detail('我的')['rest'] | {'minutes': 0}, {'step': 25, 'steps': 60, 'same': False, 'minutes': 0})
+        (self.folder / training.REST).write_bytes(b'half')
+        with self.assertRaisesRegex(SystemExit, '重新訓練'):
+            tool.rested(self.folder)
 
     def test_the_person_chooses_the_model_the_length_and_what_every_description_says(self):
         self.add()

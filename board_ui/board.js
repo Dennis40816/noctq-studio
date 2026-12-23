@@ -1762,13 +1762,20 @@ async function refreshHardware(){
  metricsBusy=true;
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
-  hardware=response.ok?await response.json():null;
+  hardware=response.ok?await response.json():null;if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
   const quiet=!data.active&&!data.analyzing&&!reading&&!el('machine').open&&(leaseView(hardware?.lease)?.idle??true);
   metricsNext=Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{hardware=null;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();}
 }
 el('machine').addEventListener('toggle',()=>{if(el('machine').open){metricsNext=0;void refreshHardware();}});
+// Windows shows it, only while this page is not in front. It may appear on a locked screen, so it names no prompt and no style.
+const canTell=()=>'Notification' in window&&Notification.permission==='granted';
+function askToTell(){if('Notification' in window&&Notification.permission==='default')void Notification.requestPermission();}
+function tellAway(title,body,open){
+ if(document.hasFocus()||!canTell())return;
+ try{const n=new Notification(title,{body,icon:'/static/icon.svg',tag:'noctq'});n.onclick=()=>{window.focus();n.close();open?.();};}catch{} // Android allows it only from a service worker.
+}
 const pageTitle=document.title;let titleMark='';
 window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}});
 const failureOnCanvas=id=>studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden;
@@ -1823,6 +1830,7 @@ async function poll(hold=0){
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
   if(before&&!candidates&&next.last_batch?.id===before.id){
+   const {done:n,total,reason}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張後停止。':n+' 張候選都畫好了。');
    if(next.last_batch.reason)batchEnded(next.last_batch);
    else{
     const b=next.last_batch,done='已完成 '+b.done+' 張候選';seenBatch(b);
@@ -2997,6 +3005,7 @@ const openPack=(()=>{
 })();
 
 // ---------- training a style ----------
+let trainingRuns=()=>{}; // Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
@@ -3162,6 +3171,7 @@ const openPack=(()=>{
   armed='';run('describe',{all:true});
  };
  el('trainCheck').onclick=()=>run('check');
+ el('trainOnward').onclick=()=>run('train',{onward:true});
  el('trainDrop').onclick=async()=>{if(await act('drop',{},now.name))toast('拿掉了。按描述下面的 ‹ 可以拿回來。');};
  el('trainDoubts').onclick=()=>{grid.classList.toggle('doubted');showWriting();};
  function showKeep(){
@@ -3179,20 +3189,23 @@ const openPack=(()=>{
  const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
  function showFoot(){
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
-  stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;go.hidden=going||!!adding;
+  stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;go.hidden=going||!!adding;el('trainOnward').hidden=true;
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
-   if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。');
+   if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
    return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):''));
   }
   go.textContent={open:'加入圖片',describe:'讓模型寫描述 · '+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
-  go.className=now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
+  const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
+  if(on){onward.textContent='從第 '+rest.step+' 步接著練 · 約 '+long(rest.minutes);if(now.next==='train')go.textContent='重新訓練 · 約 '+long(now.minutes);}
+  go.className=on||now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
   if(adding)return say(adding);
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
+  if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
@@ -3233,6 +3246,18 @@ const openPack=(()=>{
   return before;
  }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
+ // The end of a long run is worth a notice. Its own slow look, because the window of the training may be closed by then.
+ const DONE={train:['訓練完成','試畫也畫好了，可以挑一份。'],try:['試畫完成','可以挑一份了。'],describe:['描述寫好了','看過之後就能開始訓練。'],check:['描述檢查好了','有可能寫錯的已經標出來。'],cut:['去背做好了','請檢查圈得對不對。']};
+ let watched='',watching=0;
+ function watch(name){if(watched===name)return;watched=name;clearInterval(watching);watching=setInterval(peek,15000);}
+ async function peek(){
+  const name=watched;let out;try{out=await ask('/api/training');}catch{return;}
+  if(watched!==name||out.running===name)return;
+  clearInterval(watching);watched='';const last=out.last;if(last?.name!==name||last.stopped)return;
+  const [title,body]=last.failed?[last.step==='train'?'訓練沒有完成':'訓練的準備沒有做完','打開訓練頁看原因。']:DONE[last.step]??DONE.train;
+  tellAway(title,body,()=>{if(!dialog.open)el('trainOpen').click();});
+ }
+ trainingRuns=()=>{if(!watched)void ask('/api/training').then(out=>{if(out.running)watch(out.running);}).catch(()=>{});};
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
  function sift(before,state){
   if(!sweep||before?.name!==state.name||!before.run?.going||state.run?.going)return;
@@ -3241,13 +3266,13 @@ const openPack=(()=>{
   told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'};
  }
  function show(state){
-  sift(now,state);now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  sift(now,state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
   let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
   if(began)el('trainLive').scrollIntoView({block:'nearest'});
  }
  function choose(name){
   clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
-  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=true;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
  }
@@ -3316,7 +3341,7 @@ const openPack=(()=>{
  el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(v==='ollama'?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
- const run=(step,more={})=>{const name=now.name;sweep=['describe','check'].includes(step);void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
+ const run=(step,more={})=>{const name=now.name;sweep=['describe','check'].includes(step);if(step==='train')askToTell();void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};
