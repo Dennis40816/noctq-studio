@@ -1,6 +1,7 @@
 """The copy of a style that was taken into use: what is in it, where it goes, and what happens while the folder is away."""
 import base64
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -80,6 +81,28 @@ class AutoBackup(unittest.TestCase):
     def test_half_a_copy_never_gets_the_name(self):
         auto.remember(folder=str(self.there))
         with mock.patch.object(auto.shutil, 'copyfile', side_effect=lambda a, b: Path(b).write_bytes(Path(a).read_bytes()[:50])), self.assertLogs(auto.log, 'WARNING'):
+            self.use()
+        self.assertEqual((self.names(), auto.view()['waiting']), ([], 1))
+
+    def test_a_drive_that_tells_the_size_too_late_gets_its_copy(self):
+        auto.remember(folder=str(self.there))
+        real = Path.stat
+
+        def late(path, **how):
+            told = real(path, **how)
+            return os.stat_result([*told[:6], told.st_size - 1, *told[7:10]]) if path.suffix == '.part' else told
+        with mock.patch.object(Path, 'stat', late):
+            self.use()
+        self.assertEqual((self.names(), auto.view()['waiting'], auto.view()['problem']), (['水彩-v2-450.zip'], 0, ''))
+
+    def test_damage_in_the_middle_is_noticed(self):
+        auto.remember(folder=str(self.there))
+
+        def damaged(source, goal):
+            data = bytearray(Path(source).read_bytes())
+            data[data.index(b'weights')] ^= 1
+            Path(goal).write_bytes(data)
+        with mock.patch.object(auto.shutil, 'copyfile', damaged), self.assertLogs(auto.log, 'WARNING'):
             self.use()
         self.assertEqual((self.names(), auto.view()['waiting']), ([], 1))
 

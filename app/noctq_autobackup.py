@@ -6,6 +6,7 @@ belong to a cloud drive or to a disk that is not there right now. What could not
 Nothing in that folder is ever changed or deleted. Pictures and descriptions of the training never go there.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -84,6 +85,11 @@ def contents(path):
         return None
 
 
+def fingerprint(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').digest()
+
+
 def name_in(folder, name, copy):
     """The name for this copy: the first that nothing uses, or the one that holds the same already."""
     return first_free(name, lambda n: not (p := folder / f'{n}.zip').exists() or contents(p) == contents(copy))
@@ -118,7 +124,7 @@ def deliver():
                     half = folder / f'.{name}.{uuid.uuid4().hex}.part'
                     try:
                         shutil.copyfile(copy, half)
-                        if half.stat().st_size != copy.stat().st_size or contents(half) != contents(copy):
+                        if fingerprint(half) != fingerprint(copy):  # Its size says nothing: Google Drive tells an older one for a moment.
                             raise OSError('複製過去的檔案不完整')
                         os.rename(half, goal)  # On Windows this never replaces a file.
                     finally:
