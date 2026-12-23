@@ -3160,15 +3160,20 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const small=now.pictures.filter(p=>p.small).length,kept=now.pictures.filter(p=>now.settings['考題'].includes(p.file)).length,n=now.pictures.length;
   el('trainCount').textContent=[n+' 張'+(kept?'，'+kept+' 張留作考題':''),n<10?'建議 10 到 30 張':'',small?small+' 張偏小':''].filter(Boolean).join(' · ');
  }
+ const edge=el('trainEdge'),ownSides=[el('trainWide'),el('trainHigh')],ownEdge=()=>typeof now.settings['圖片邊長']==='string'?now.settings['圖片邊長'].split('x'):null;
+ const learned=()=>now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.learned);
  function showSettings(){
   if(document.activeElement!==lookInput)lookInput.value=now.settings['畫風說明'];
   for(const input of fields)if(document.activeElement!==input){
-   const value=now.settings[input.dataset.key];
+   const value=input===edge&&ownEdge()?'own':now.settings[input.dataset.key];
    if(input.tagName==='SELECT'&&![...input.options].some(o=>o.value===String(value)))input.add(new Option(String(value),String(value)));
    input.value=Array.isArray(value)?value.join('\n'):value;
   }
-  const edges=now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.edge),large=edges.filter(e=>e===1024).length;
-  el('trainEdgeNote').textContent=now.settings['圖片邊長']?'':(!edges.length?'':large&&large<edges.length?large+' 張用 1024，'+(edges.length-large)+' 張用 768。':'現在都用 '+edges[0]+'。');
+  const own=ownEdge();el('trainOwn').hidden=!own;
+  for(const [n,input] of ownSides.entries())if(own&&document.activeElement!==input)input.value=own[n];
+  const sizes=[...new Map(learned().map(size=>[size.join(' × '),size[0]*size[1]]))].sort((a,b)=>a[1]-b[1]).map(([name])=>name);
+  el('trainEdgeNote').textContent=!sizes.length?'':[sizes.length<2?(own?'每張保持自己的比例，用 ':'每張都用 ')+sizes[0]+'。':own?'每張保持自己的比例，像素和 '+own.join(' × ')+' 差不多。':now.settings['圖片邊長']?'':'最小的用 '+sizes[0]+'，最大的用 '+sizes.at(-1)+'。',
+   own&&own[0]*own[1]>1024*1024?'比 1024 × 1024 大，會更慢，也更吃顯示卡記憶體。':''].join('');
  }
  let versionsShown='',scenesShown='';
  function showResults(){
@@ -3313,9 +3318,11 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
  function sift(before,state){
   if(!sweep||before?.name!==state.name||!before.run?.going||state.run?.going)return;
-  sweep=false;const bad=state.pictures.filter(p=>p.doubts.length).length;if(!bad||state.run?.failed)return;
+  sweep=false;const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
+  const more=left?'有 '+left+' 張沒有檢查完，可以再按一次「檢查有沒有寫錯」。':'';if(state.run?.failed||!bad&&!left)return;
+  if(!bad)return void(told={text:more});
   const only=!grid.contains(document.activeElement);if(only)grid.classList.add('doubted');
-  told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'};
+  told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'+more};
  }
  function show(state){
   sift(now,state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
@@ -3390,6 +3397,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const key=input.dataset.key,was=now.settings[key];
   void act('settings',{[key]:Array.isArray(was)?input.value.split('\n').map(x=>x.trim()).filter(Boolean):typeof was==='number'?Number(input.value):input.value.trim()});
  };
+ // It begins with the size that the pictures have now.
+ edge.onchange=()=>edge.value!=='own'?void act('settings',{'圖片邊長':Number(edge.value)}):void act('settings',{'圖片邊長':(learned()[0]??[1024,1024]).join('x')}).then(()=>{ownSides[0].focus();ownSides[0].select();});
+ for(const input of ownSides)input.onchange=()=>{if(input.reportValidity())void act('settings',{'圖片邊長':ownSides.map(i=>i.value).join('x')});};
  el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};

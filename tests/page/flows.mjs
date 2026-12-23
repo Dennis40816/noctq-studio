@@ -1266,6 +1266,18 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人|base.png'; n++) await sleep(100);
     assert.equal(await p.run(settings), '700|一隻貓,一位老人|base.png');
     await tidy('the settings of a training'); await look('settings');
+    // The pictures are learned as large as they are, or at a size of one's own.
+    const edge = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['圖片邊長'])`, note = text('#trainEdgeNote');
+    assert.match(await p.run(note), /^每張都用 \d+ × \d+。$/);
+    await change(`document.querySelector('#trainEdge')`, 'own'); await p.until(shown('#trainOwn'), 'the fields for a size of its own');
+    await p.until(`document.activeElement.id==='trainWide'`);
+    await change(`document.querySelector('#trainWide')`, '820'); for (let n = 0; n < 50 && !/^820x/.test(await p.run(edge)); n++) await sleep(100);
+    await change(`document.querySelector('#trainHigh')`, '1200'); for (let n = 0; n < 50 && await p.run(edge) !== '820x1200'; n++) await sleep(100);
+    assert.equal(await p.run(edge), '820x1200'); await tidy('a size of its own'); await look('own-size');
+    await change(`document.querySelector('#trainHigh')`, '2400'); await p.until(`/更吃顯示卡記憶體/.test(${note})`, 'a large one tells what it costs');
+    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`);
+    await p.until(`document.querySelector('#trainEdge').value==='own'&&document.querySelector('#trainHigh').value==='2400'&&!document.querySelector('#trainPictures').hidden`, 'it is still there');
+    await change(`document.querySelector('#trainEdge')`, '0'); await p.until(`document.querySelector('#trainOwn').hidden&&/^每張都用/.test(${note})`, 'and back to the size of the pictures');
   },
   // From the finished files to a look that draws, and a copy that brings everything back.
   async trained() {

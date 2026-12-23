@@ -8,6 +8,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -177,8 +178,9 @@ def size_for(size, edge):
 
 
 def edge_for(size, chosen):
-    """The training size of one picture. By itself: a picture that has the pixels keeps its detail, and a smaller one is not blown up for nothing."""
-    return int(chosen['圖片邊長']) or (1024 if size[0] * size[1] >= 1024 ** 2 else 768)
+    """The side of a square with as many pixels as this picture is learned with. By itself: what the picture has, from 768 to 1024. A width and height count as their pixels."""
+    own = chosen['圖片邊長']
+    return math.prod(map(int, own.split('x'))) ** .5 if isinstance(own, str) else int(own) or min(1024, max(768, (size[0] * size[1]) ** .5))
 
 
 def shape(path):
@@ -221,6 +223,8 @@ def change(folder, new):
             good = isinstance(value, bool)
         elif key in CHOICES:
             good = value in CHOICES[key]
+        elif key == '圖片邊長' and isinstance(value, str):
+            good = re.fullmatch(r'[1-9]\d{0,4}x[1-9]\d{0,4}', value)
         elif isinstance(DEFAULTS[key], str):
             good = isinstance(value, str) and (bool(value.strip()) or key == '描述方向')
         else:
@@ -419,7 +423,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'size': size, 'small': min(size) < SMALL, 'edge': edge_for(size, chosen), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
