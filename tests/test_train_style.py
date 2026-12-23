@@ -411,11 +411,11 @@ class TrainingPage(unittest.TestCase):
         loras = self.main.folder / 'comfy' / 'output' / 'loras'
         first, second = self.lora('夜雨-v1-300', 'NQY，夜雨', b'1'), self.lora('夜雨-v2-600', 'NQY，夜雨第二版', b'2')
         files, shot = ['夜雨-v1-300.safetensors', '夜雨-v2-600.safetensors'], png(picture((64, 48)))
-        style = {'name': '夜雨：我的', 'text': 'NQY，夜雨', 'soft': True, 'lora': files[1],
+        style = {'name': '夜雨2.5D：我的', 'text': 'NQY，夜雨', 'soft': True, 'lora': files[1],
                  'loras': [{'file': files[0], 'strength': 1, 'text': '', 'soft': False}, {'file': files[1], 'strength': .8, 'text': 'NQY，夜雨第二版', 'soft': True}]}
         packed = self.export(**style, cover=shot, pictures=[shot, shot])
         with zipfile.ZipFile(io.BytesIO(packed)) as z:
-            self.assertEqual(sorted(z.namelist()), sorted('夜雨：我的/' + x for x in (
+            self.assertEqual(sorted(z.namelist()), sorted('夜雨2.5D：我的/' + x for x in (
                 '畫風.json', '畫風圖/預覽.png', '畫風圖/參考圖-1.png', '畫風圖/參考圖-2.png', *('畫風檔/' + f for f in files))))
         expected = {'kind': 'style', **style, 'cover': shot, 'pictures': [shot, shot], 'training': None}
         self.assertEqual(self.bring('x.zip', packed), expected, 'what is there already is used again')

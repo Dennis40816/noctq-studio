@@ -68,7 +68,7 @@ def pack(wanted, out):
     """wanted: {'name', 'look': a style or None, 'loras': file names, 'training': a name or None, 'shots': [(file name, data)]}.
 
     With a training, the folder in the zip has the name of the training, because its results are known by that."""
-    top = wanted['training'] or stem_of(wanted['name'])
+    top = wanted['training'] or plain(wanted['name'])
     parts = [(LORAS / file, f'{RESULTS}/{file}') for file in wanted['loras']] + (training_parts(wanted['training']) if wanted['training'] else [])
     with zipfile.ZipFile(out, 'w', strict_timestamps=False) as z:  # Stored as they are: pictures do not get smaller.
         if wanted['look']:
@@ -197,9 +197,14 @@ def unpack(source, stem):
             'pictures': [sent(data) for file, data in shots.items() if Path(file).stem != COVER], 'training': name if taught else None}
 
 
+def plain(name):
+    """A name that a file or folder can have. A dot in it stays, as in 2.5D."""
+    return FORBIDDEN.sub('', name).strip('. ')[:80] or 'style'
+
+
 def stem_of(file):
     """A name for the copy. A browser adds (1) to a file that it saved twice."""
-    return re.sub(r' \(\d+\)$', '', FORBIDDEN.sub('', Path(file).stem)).strip('. ')[:80] or 'style'
+    return plain(re.sub(r' \(\d+\)$', '', Path(file).stem))
 
 
 def bring_lora(source, stem):
@@ -297,7 +302,7 @@ def mount_backup(app, board):
             size = out.seek(0, os.SEEK_END)
             out.seek(0)
             res = web.StreamResponse(headers={'Content-Type': 'application/zip', 'Content-Length': str(size), 'Cache-Control': 'no-store',
-                                              'Content-Disposition': attached(f'{stem_of(wanted["name"])}-{time.strftime("%Y%m%d")}.zip')})
+                                              'Content-Disposition': attached(f'{plain(wanted["name"])}-{time.strftime("%Y%m%d")}.zip')})
             await res.prepare(req)
             while part := await asyncio.to_thread(out.read, PART):
                 await res.write(part)
