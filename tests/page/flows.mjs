@@ -949,9 +949,8 @@ const flows = {
     await change(words(0), '我寫的描述');
     await p.until(`/ 1 張$/.test(${go})`);
     await p.click('#trainGo');
-    await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'the model wrote what was missing');
+    await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden&&${words(1)}.value!==''`, 'the model wrote what was missing');
     assert.equal(await p.run(`${words(0)}.value`), '我寫的描述', 'words of the person stay');
-    assert.notEqual(await p.run(`${words(1)}.value`), '');
     await tidy('pictures with words'); await look('pictures');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
@@ -987,6 +986,24 @@ const flows = {
     assert.match(await p.run(text('#graphFields')), /畫風 LoRA厚塗人物-v1-350\.safetensors · 強度 1加速 LoRA沒有使用/); await tidy('a workflow with a trained style'); await look('workflow');
     await p.key('Escape', 27);
     await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
+    // A copy of all of it, then the pictures are deleted, and the copy brings them back.
+    const link = async id => Buffer.from(await p.run(`fetch(document.querySelector('${id}').href).then(r=>r.arrayBuffer()).then(b=>btoa(Array.from(new Uint8Array(b),x=>String.fromCharCode(x)).join('')))`), 'base64');
+    await p.run(`document.querySelector('#trainKeep').open=true`); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete on a phone'); await look('keep-phone');
+    await p.size(1400, 900); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete'); await look('keep');
+    const copy = path.join(folder, '備份.zip'), alone = path.join(folder, '別人的.safetensors'), head = JSON.stringify({__metadata__: {noctq_name: '水墨', noctq_look: 'NQI，水墨插畫'}});
+    fs.writeFileSync(copy, await link('#trainBackup'));
+    await p.click('#trainForget'); assert.match(await p.run(text('#trainForget')), /^再按一次/); assert.equal(await p.run(`document.querySelectorAll('.train-card').length`), 2, 'one click deletes nothing');
+    await p.click('#trainForget'); await p.until(shown('#trainImport'), 'nothing is left'); await tidy('bring a backup back'); await look('import');
+    await p.file('#trainImportFile', [copy]);
+    await p.until(`document.querySelectorAll('.train-card').length===2&&/^重新訓練/.test(${go})&&${words(0)}.value==='我寫的描述'`, 'the pictures, the words and the scenes are back');
+    assert.equal(await p.run(`document.querySelector('#trainChoice').value`), '厚塗人物');
+    // A result alone is a look at once.
+    const size = Buffer.alloc(8); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(alone, Buffer.concat([size, Buffer.from(head)]));
+    await p.run(`(()=>{const c=document.querySelector('#trainChoice');c.value='';c.dispatchEvent(new Event('change'));})()`);
+    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是備份/.test(${text('#trainNote')})`, 'another file is refused in words');
+    assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*training-import[^,]*$/, 'and the browser logs nothing else');
+    await p.file('#trainImportFile', [alone]);
+    await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
   },
   async phone() {
     await p.size(390, 844);

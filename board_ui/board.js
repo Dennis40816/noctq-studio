@@ -2683,7 +2683,7 @@ controls(true);count();poll();
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='';
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='';
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
  const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
  async function ask(path,body){
@@ -2751,7 +2751,7 @@ controls(true);count();poll();
    el('trainVersions').replaceChildren(...rows.map(r=>{
     const label=document.createElement('label'),radio=document.createElement('input'),text=document.createElement('span');
     radio.type='radio';radio.name='train-version';radio.value=r.file??'';text.textContent=r.file?r.steps+' 步':'沒有訓練';
-    radio.onchange=()=>{version=r.file;showResults();};label.append(radio,text);return label;
+    radio.onchange=()=>{version=r.file;showResults();showKeep();};label.append(radio,text);return label;
    }));
   }
   for(const radio of document.getElementsByName('train-version'))radio.checked=radio.value===(version??'');
@@ -2773,6 +2773,13 @@ controls(true);count();poll();
    if(img.getAttribute('src')!==src){if(src)img.src=src;else img.removeAttribute('src');}
   });
   const use=el('trainUse');use.textContent=version?'用 '+row.steps+' 步這份':'選一份';use.disabled=!version;use.className=now.next==='pick'?'primary':'button';
+ }
+ // What is picked above goes into the backup.
+ function showKeep(){
+  const row=now.results.find(r=>r.file===version&&r.file),of=row?'?of='+encodeURIComponent(row.file):'';
+  el('trainBackup').href=address(now.name,'/backup')+of;el('trainStyle').href=address(now.name,'/style')+of;el('trainStyleRow').hidden=!row;
+  el('trainBackupNote').textContent='圖片、描述、設定'+(row?'，加上 '+row.steps+' 步這份':'')+'。存到別的磁碟或雲端，也可以匯入另一個工作台。';
+  el('trainForget').textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';
  }
  const HINTS={
   open:'加入同一種畫風的圖。人物、角度和場景越不同越好，也可以直接貼上或拖進來。',
@@ -2799,12 +2806,12 @@ controls(true);count();poll();
  }
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  showPictures();showSettings();showResults();showFoot();
+  showPictures();showSettings();showResults();showKeep();showFoot();
  }
  function choose(name){
-  clearTimeout(timer);turn++;now=null;version=undefined;read='';choice.value=name;
+  clearTimeout(timer);turn++;now=null;version=undefined;read=armed='';choice.value=name;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=bar.hidden=stop.hidden=go.hidden=true;
-  if(!name){say('給它一個名字，之後會出現在畫風選單。');el('trainName').focus();return;}
+  if(!name){for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。');el('trainName').focus();return;}
   say('');void look(name);
  }
  async function list(wanted){
@@ -2833,21 +2840,43 @@ controls(true);count();poll();
  }
  el('trainAdd').onclick=()=>el('trainFile').click();
  el('trainFile').onchange=()=>{const files=[...el('trainFile').files];el('trainFile').value='';void add(files);};
- for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{const files=[...e[data]?.files??[]];if(files.length){e.preventDefault();e.stopPropagation();void add(files);}});
+ for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{const files=[...e[data]?.files??[]];if(files.length){e.preventDefault();e.stopPropagation();void(now?add(files):bring(files[0]));}});
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
  for(const input of fields)input.onchange=()=>void act('settings',{[input.dataset.key]:input.dataset.key==='試畫'?input.value.split('\n').map(x=>x.trim()).filter(Boolean):input.type==='text'?input.value:Number(input.value)});
  go.onclick=()=>{if(now.next==='open')return el('trainFile').click();const step=now.next==='pick'?'train':now.next,name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};
  stop.onclick=()=>{stop.disabled=true;void act('stop');};
  // The result becomes a look of one's own, under the name of the training. A look that the person wrote keeps its name and its words.
- el('trainUse').onclick=async()=>{
-  const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean),own=styleTemplates.load(localStorage);
-  const written=n=>[GAME_LOOK,...looks].some(x=>x.name===n)||own.some(x=>x.name===n&&!x.lora),name=written(now.name)?now.name+'（訓練）':now.name;
-  const i=own.findIndex(x=>x.name===name),item={name,text:now.look,soft:true,lora:row.file,strength:own[i]?.strength??1};
+ async function use(title,text,file,drawn=''){
+  const own=styleTemplates.load(localStorage);
+  const written=n=>[GAME_LOOK,...looks].some(x=>x.name===n)||own.some(x=>x.name===n&&!x.lora),name=written(title)?title+'（訓練）':title;
+  const i=own.findIndex(x=>x.name===name),item={name,text,soft:true,lora:file,strength:own[i]?.strength??1};
   if(i<0)own.push(item);else own[i]=item;
   try{styleTemplates.save(localStorage,own);}catch(e){say(e.message||'瀏覽器沒有空間存這個畫風。',true);return;}
   readOwnLooks();
-  if(drawn)try{const img=new Image();img.src=pictureAt(drawn,true);await img.decode();await lookPictures.put(coverKey('m:'+name),[await smallPicture(img)]);}catch{/* The first picture that is made with it becomes the preview. */}
+  if(drawn)try{const img=new Image();img.src=drawn;await img.decode();await lookPictures.put(coverKey('m:'+name),[await smallPicture(img)]);}catch{/* The first picture that is made with it becomes the preview. */}
   setArt({key:'m:'+name,values:{}});dialog.close();artMenu.open=false;toast('已選畫風「'+name+'」。寫一句話就能畫。');prompt.focus({preventScroll:true});
+ }
+ el('trainUse').onclick=()=>{const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean);void use(now.name,now.look,row.file,drawn&&pictureAt(drawn,true));};
+ // A backup comes back as a training. A result alone becomes a look at once.
+ async function bring(file){
+  if(!file||el('trainImport').disabled)return;
+  el('trainImport').disabled=true;say('正在匯入「'+file.name+'」…');
+  try{
+   const r=await fetch('/api/training-import?file='+encodeURIComponent(file.name),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-NoctQ-Board':'1'},body:file});
+   const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有匯入，請再試一次。');
+   if(!dialog.open)return;
+   if(out.kind==='training'){await list(out.name);toast('已匯入「'+out.name+'」。');}
+   else if(out.text)await use(out.name,out.text,out.file);
+   else say('已匯入。這個檔案沒有附畫風說明，請到「自訂畫風」新增一個，選「'+out.file.replace(/\.safetensors$/,'')+'」再寫一句說明。');
+  }catch(e){say(reason(e,'請再試一次。'),true);}
+  finally{el('trainImport').disabled=false;}
+ }
+ el('trainImport').onclick=()=>el('trainImportFile').click();
+ el('trainImportFile').onchange=()=>{const file=el('trainImportFile').files[0];void bring(file);el('trainImportFile').value='';};
+ el('trainForget').onclick=async()=>{
+  const name=now.name;if(armed!==name){armed=name;return showKeep();}
+  armed='';turn++;
+  try{await ask(address(name,'/forget'),{});await list();toast('已刪除「'+name+'」的訓練資料。');}catch(e){showKeep();say(reason(e,'請再試一次。'),true);}
  };
  el('trainClose').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});

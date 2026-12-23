@@ -290,7 +290,7 @@
 <dialog id="trainDialog" aria-labelledby="trainTitle">
  <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
  <div class="style-editor">
-  <form id="trainNew"><label for="trainName">新畫風的名稱</label><div class="fill-row"><input type="text" id="trainName" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div></form>
+  <form id="trainNew"><label for="trainName">新畫風的名稱</label><div class="fill-row"><input type="text" id="trainName" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入備份或畫風檔</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇備份或畫風檔"></form>
   <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
    <div class="row between"><h3 id="trainResultsTitle">挑一份</h3><button type="button" id="trainUse" class="button"></button></div>
    <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><small class="quiet">點一下圖可以放大</small></div>
@@ -313,6 +313,10 @@
      <label>代號<input type="text" id="trainMark" autocomplete="off" data-key="代號"><small class="quiet">一個平常不會用到的字，代表這個畫風。</small></label>
      <label class="wide">試畫的句子，一行一題<textarea id="trainAsks" rows="4" data-key="試畫"></textarea><small class="quiet">寫和圖片不同的人物與場景，才看得出有沒有學過頭。</small></label>
     </div></details>
+   <details id="trainKeep"><summary>備份與刪除</summary>
+    <dl><dt><a id="trainBackup" class="button" download>下載備份</a></dt><dd id="trainBackupNote"></dd>
+     <dt id="trainStyleRow"><a id="trainStyle" class="text-action" download>只下載畫風檔</a></dt><dd>不含你的圖片和描述。但畫風檔可能畫出和原圖很像的東西，私人的圖訓練的不要分享。</dd>
+     <dt><button type="button" id="trainForget" class="text-action">刪除這個訓練</button></dt><dd>圖片、描述和試畫會永久刪除，不會進資源回收筒。已經訓練好的畫風照常能用。</dd></dl></details>
   </section>
  </div>
  <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><p id="trainNote" role="status" class="quiet"></p><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainGo" class="primary" hidden></button></div>

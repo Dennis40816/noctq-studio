@@ -1,9 +1,14 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
+import io
+import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
@@ -262,6 +267,87 @@ class TrainingPage(unittest.TestCase):
             self.assertEqual((code, data[:2]), (200, b'\xff\xd8'))
         self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2}], 'running': None})
         self.assertFalse(self.main.call('/health')[1]['busy'])
+
+    def bring(self, file, data, code=200):
+        origin = f'http://127.0.0.1:{self.main.board_port}'
+        request = urllib.request.Request(origin + '/api/training-import?file=' + training_path(file), data=data,
+                                         headers={'Origin': origin, 'X-NoctQ-Board': '1', 'Content-Type': 'application/octet-stream'})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as reply:
+                got, answer = reply.status, json.loads(reply.read())
+        except urllib.error.HTTPError as exc:
+            got, answer = exc.code, json.loads(exc.read())
+        self.assertEqual(got, code, answer)
+        return answer
+
+    def test_a_backup_brings_everything_back(self):
+        loras = self.main.folder / 'comfy' / 'output' / 'loras'
+        loras.mkdir(parents=True, exist_ok=True)
+        about = json.dumps({'__metadata__': {'noctq_name': '水彩', 'noctq_look': 'NQW，水彩插畫'}}).encode()
+        result = len(about).to_bytes(8, 'little') + about + b'numbers'
+        self.send('水彩/create')
+        self.send('水彩/picture', {'file': '船.png', 'data': png(picture((640, 480)))})
+        self.send('水彩/words', {'file': '船.png', 'words': '一艘船'})
+        self.send('水彩/settings', {'步數': 650, '試畫': ['一隻貓'], '代號': 'NQW'})
+        (loras / '水彩-v1-650.safetensors').write_bytes(result)
+        self.send('水彩/run', {'step': 'try'})
+        before = self.wait('水彩')
+        self.assertEqual(before['next'], 'pick', before['run'])
+
+        def backup(of):
+            code, data = self.main.call(f"/api/training/{training_path('水彩')}/{of}", raw=True)
+            self.assertEqual(code, 200, data[:200])
+            return data
+        packed = backup('backup?of=' + training_path('水彩-v1-650.safetensors'))
+        self.assertEqual(backup('style?of=' + training_path('水彩-v1-650.safetensors')), result)
+        with zipfile.ZipFile(io.BytesIO(packed)) as z:
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, '畫風檔'})
+
+        def same(view, name):
+            for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next'):
+                mine = [{**p, 'made': 0} for p in view[key]] if key == 'pictures' else view[key]
+                theirs = [{**p, 'made': 0} for p in before[key]] if key == 'pictures' else before[key]
+                self.assertEqual(mine, theirs, key)
+            self.assertEqual([r['file'] for r in view['results']], [None, f'{name}-v1-650.safetensors'])
+            self.assertTrue(all(all(r['pictures']) for r in view['results']), view['results'])
+        # Beside the one that is there, under the next free name. Then in its own place, after the pictures were deleted.
+        self.assertEqual(self.bring('x.zip', packed), {'kind': 'training', 'name': '水彩-2'})
+        same(self.main.call('/api/training/' + training_path('水彩-2'))[1], '水彩-2')
+        self.assertEqual((loras / '水彩-2-v1-650.safetensors').read_bytes(), result)
+        self.assertNotIn('水彩', [s['name'] for s in self.send('水彩/forget')['styles']])
+        self.assertTrue((loras / '水彩-v1-650.safetensors').exists(), 'a style that is in use stays')
+        self.assertEqual(self.bring('x.zip', packed)['name'], '水彩')
+        same(self.main.call('/api/training/' + training_path('水彩'))[1], '水彩')
+        # A result alone. The same file is there once, another one with its name stands beside it.
+        style = {'kind': 'style', 'name': '水彩', 'text': 'NQW，水彩插畫'}
+        self.assertEqual(self.bring('水彩-v1-650 (1).safetensors', result), {**style, 'file': '水彩-v1-650.safetensors'})
+        self.assertEqual(self.bring('水彩-v1-650.safetensors', result + b'!'), {**style, 'file': '水彩-v1-650-2.safetensors'})
+        for name in ('水彩', '水彩-2'):
+            self.send(name + '/forget')
+
+    def test_a_file_that_is_no_backup_changes_nothing(self):
+        def packed(**files):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, 'w') as z:
+                for name, data in files.items():
+                    z.writestr(name, data)
+            return out.getvalue()
+        image = io.BytesIO()
+        picture((64, 64)).save(image, 'PNG')
+        self.main.call('/api/training')
+        before = sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name)
+        good = packed(**{'夜景/a.png': image.getvalue(), '夜景/a.txt': '一座橋'})
+        for name, data in (('a.zip', good[:60]), ('a.zip', packed(**{'a/b.txt': 'words'})), ('a.zip', packed(**{'a/b.png': b'no picture'})),
+                           ('a.safetensors', b'hello'), ('a.safetensors', b''), ('a.zip', packed(**{'a/../../../b.png': image.getvalue()}))):
+            self.bring(name, data, code=400)
+        self.assertEqual(sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name), before)
+        # Pictures that the person packed without a folder are a training too. Its name is the name of the file.
+        self.assertEqual(self.bring('夜景.zip', packed(**{'a.png': image.getvalue(), 'a.txt': '一座橋', 'run.exe': b'x'}))['name'], '夜景')
+        view = self.main.call('/api/training/' + training_path('夜景'))[1]
+        self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'train'))
+        self.assertFalse(list((self.home / '夜景').glob('*.exe')))
+        self.assertEqual(self.main.call('/api/training/' + training_path('夜景') + '/style', raw=True)[0], 404)
+        self.send('夜景/forget')
 
 
 def training_path(path):

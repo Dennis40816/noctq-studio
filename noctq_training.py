@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -226,7 +227,7 @@ def minutes(folder, chosen):
 
 def listed():
     HOME.mkdir(parents=True, exist_ok=True)
-    folders = sorted((p for p in HOME.iterdir() if p.is_dir()), key=lambda p: -p.stat().st_mtime)
+    folders = sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)), key=lambda p: -p.stat().st_mtime)
     now = running()
     return {'styles': [{'name': p.name, 'pictures': len(pictures(p))} for p in folders], 'running': now and now['name']}
 
@@ -337,7 +338,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop'):
+        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -351,6 +352,12 @@ def mount_training(app, board):
                 now = running()
                 if now and now['name'] == name:
                     (HOME / 'stop').touch()
+            elif what == 'forget':
+                now = running()
+                if now and now['name'] == name:
+                    return board.error(409, '這個訓練正在處理，停止之後才能刪除。')
+                await asyncio.to_thread(shutil.rmtree, HOME / name)
+                return board.reply(await asyncio.to_thread(listed))
             elif what == 'run':
                 step, now = b.get('step'), running()
                 if now:
