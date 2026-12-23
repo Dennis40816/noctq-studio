@@ -4,6 +4,7 @@ The training itself is tools/train_style.py, a process of its own. It writes wha
 shows it after a restart too, and closing the page or the workbench never ends a training of two hours.
 """
 import asyncio
+import functools
 import hashlib
 import io
 import json
@@ -29,12 +30,13 @@ TOOL = ROOT / 'tools' / 'train_style.py'
 KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
 SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
+ONE_BY_ONE = ('describe', 'cut')  # The steps that can also be done for a single picture.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
-    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16, '去背': True, '考題': [],
+    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -98,9 +100,14 @@ def keep_mask(path, alpha):
     os.replace(half, mask)
 
 
+def is_cut(path, chosen):
+    """Whether only the subject of this picture is to be learned."""
+    return chosen['去背'] and path.name not in chosen['不去背']
+
+
 def uncut(folder, chosen):
     """The pictures whose background is still to be found."""
-    return [p for p in taught(folder, chosen) if not mask_of(p)] if chosen['去背'] else []
+    return [p for p in taught(folder, chosen) if is_cut(p, chosen) and not mask_of(p)]
 
 
 def words_of(path):
@@ -112,6 +119,11 @@ def size_for(size, edge):
     """Its own shape, about edge x edge pixels, both sides a multiple of 32. A small picture grows at most twice: more would only teach the blur."""
     scale = min(2.0, edge / (size[0] * size[1]) ** .5)
     return tuple(max(256, round(side * scale / 32) * 32) for side in size)
+
+
+def edge_for(size, chosen):
+    """The training size of one picture. By itself: a picture that has the pixels keeps its detail, and a smaller one is not blown up for nothing."""
+    return int(chosen['圖片邊長']) or (1024 if size[0] * size[1] >= 1024 ** 2 else 768)
 
 
 def shape(path):
@@ -146,8 +158,8 @@ def change(folder, new):
     for key, value in new.items():
         if key not in DEFAULTS:
             raise ValueError('沒有這項設定：' + str(key))
-        if key == '考題':
-            good = isinstance(value, list) and all(fair(v) and (folder / v).is_file() for v in value)
+        if key in ('考題', '不去背'):  # A picture that was removed may come back, so its name may stay.
+            good = isinstance(value, list) and all(fair(v) and ((folder / v).is_file() or v in values.get(key, [])) for v in value)
         elif key == '試畫':
             good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
         elif isinstance(DEFAULTS[key], bool):
@@ -155,11 +167,11 @@ def change(folder, new):
         elif isinstance(DEFAULTS[key], str):
             good = isinstance(value, str) and bool(value.strip())
         else:
-            least = 0 if key in ('步數', '每幾步存一份') else 1e-9
+            least = 0 if key in ('步數', '每幾步存一份', '圖片邊長') else 1e-9
             good = type(value) in (int, float) and least <= value < 1e6 and (key == '學習速度' or value == int(value))
         if not good:
             raise ValueError(f'「{key}」的內容不能用。')
-        if key == '考題':
+        if key in ('考題', '不去背'):
             for file in set(value) ^ set(values.get(key, [])):
                 if (folder / file).is_file():
                     os.utime(folder / file)  # The training that exists did not follow this choice, so the next step is a new one.
@@ -190,15 +202,17 @@ def trial(file, prompt, look):
 
 
 def next_step(name):
-    """open: needs pictures. describe, train, try: what is missing next. pick: all is done."""
+    """open: needs pictures. describe, cut, train, try: what is missing next. pick: all is done."""
     folder, files = HOME / name, saved(name)
     found = pictures(folder)
     if not found:
         return 'open'
     chosen = settings(folder)
-    if any(not words_of(p) for p in found) or uncut(folder, chosen):
+    if any(not words_of(p) for p in found):
         return 'describe'
-    masks = [mask_of(p)[0] for p in taught(folder, chosen)] if chosen['去背'] else []
+    if uncut(folder, chosen):
+        return 'cut'
+    masks = [mask_of(p)[0] for p in taught(folder, chosen) if is_cut(p, chosen)]
     newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found), *masks))
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'
@@ -230,7 +244,8 @@ def begin(name, step, pid):
     now = running()
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
-    (HOME / 'stop').unlink(missing_ok=True)
+    for left in ('stop', 'asked'):
+        (HOME / left).unlink(missing_ok=True)
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), done=0, total=0, left=None, ended=False, failed=False, text='準備中')
 
 
@@ -238,6 +253,20 @@ def running():
     """The run that is going on, or None."""
     now = state()
     return now if now.get('pid') and not now.get('ended') and process_key(now['pid']) == now.get('key') else None
+
+
+def ask_for(step, file):
+    """Add one picture to the run that is going on. Lines are only ever added, so the run counts how many it has done."""
+    with (HOME / 'asked').open('a', encoding='utf-8') as line:
+        line.write(json.dumps([step, file], ensure_ascii=False) + '\n')
+
+
+def asked():
+    """[(step, file)] that joined the run, in their order."""
+    try:
+        return [tuple(json.loads(line)) for line in (HOME / 'asked').read_text('utf-8').splitlines()]
+    except (OSError, ValueError):  # Nothing joined, or a line is half written.
+        return []
 
 
 def last(name):
@@ -252,9 +281,9 @@ def last(name):
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
-def start(name, step):
+def start(name, step, *files):
     folder = HOME / name
-    command = [sys.executable, '-X', 'utf8', str(TOOL), step, name]
+    command = [sys.executable, '-X', 'utf8', str(TOOL), step, name, *files]
     with (folder / LOG).open('ab') as log:
         made = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=ROOT,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
@@ -265,7 +294,7 @@ def start(name, step):
 # ---------- for the page ----------
 def pixels(folder, chosen):
     """Millions of pixels in one step, on average."""
-    sizes = [size_for(shape(p), int(chosen['圖片邊長'])) for p in taught(folder, chosen)]
+    sizes = [size_for(size, edge_for(size, chosen)) for size in map(shape, taught(folder, chosen))]
     return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
 
 
@@ -286,8 +315,8 @@ def detail(name):
     rows = []
     for path in pictures(folder):
         size = shape(path)
-        mask = mask_of(path) if chosen['去背'] else None
-        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'made': path.stat().st_mtime_ns,
+        mask = mask_of(path) if is_cut(path, chosen) else None
+        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'edge': edge_for(size, chosen), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
@@ -389,28 +418,29 @@ def mount_training(app, board):
         body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', 2048 if 'large' in req.query else 480)
         return web.Response(body=body, content_type=kind)
 
+    def picked(folder, file, gone=False):
+        """The file name of a picture in this training."""
+        if not fair(file) or Path(file).suffix.lower() not in SUFFIXES or not (gone or (folder / file).is_file()):
+            raise ValueError('找不到這張圖。')
+        return file
+
     def act(name, what, b, data):
         folder = HOME / name
         if what == 'settings':
             change(folder, b)
         elif what == 'picture':
             add(folder, b.get('file'), data)
-        elif what in ('words', 'remove', 'recut'):
-            file = b.get('file')
-            if not fair(file) or Path(file).suffix.lower() not in SUFFIXES or not (what == 'remove' or (folder / file).is_file()):
-                raise ValueError('找不到這張圖。')
-            if what == 'remove':
-                move(folder, file, b.get('back') is True)
-            elif what == 'recut':
-                (folder / CUTOUTS / (Path(file).stem + '.png')).unlink(missing_ok=True)
-            elif isinstance(b.get('words'), str):
-                (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
-            else:
+        elif what == 'remove':
+            move(folder, picked(folder, b.get('file'), gone=True), b.get('back') is True)
+        elif what == 'words':
+            file = picked(folder, b.get('file'))
+            if not isinstance(b.get('words'), str):
                 raise ValueError('請寫描述。')
+            (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'recut', 'run', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -432,11 +462,12 @@ def mount_training(app, board):
                 return board.reply(await asyncio.to_thread(listed))
             elif what == 'run':
                 step, now = b.get('step'), running()
-                if now:
-                    return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
-                if step not in ('describe', 'train', 'try'):
+                if step not in (*ONE_BY_ONE, 'train', 'try'):
                     return board.error(400, '沒有這個步驟。')
-                await asyncio.to_thread(start, name, step)
+                files = [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else []
+                if now and not (files and now['name'] == name and now['step'] in ONE_BY_ONE):
+                    return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
+                await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
             else:
                 data = await board.decode(b.get('data'), '圖片') if what == 'picture' else None
                 await asyncio.to_thread(act, name, what, b, data)

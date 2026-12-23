@@ -2,8 +2,11 @@
 
     python tools/train_style.py                 asks what to do and offers the next step
     python tools/train_style.py describe NAME   check the pictures and write a description beside each one
+    python tools/train_style.py cut NAME        find the subject of every picture, so that only this is learned
     python tools/train_style.py train NAME      train, and save the style every few hundred steps
     python tools/train_style.py try NAME        draw the same scenes with every saved step, side by side
+
+After describe NAME or cut NAME a file name may follow. Then only this picture is done, also when it was done before.
 
 The page does the same under 畫風 > 訓練, and it starts this program for it. The pictures are in style-training/NAME.
 The result is a LoRA in the output/loras folder of ComfyUI. Nothing is downloaded and nothing leaves this computer.
@@ -36,7 +39,8 @@ from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
 from noctq_styles import compose
-from noctq_training import FOUND, SMALL, TRIALS, fair, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings, size_for, taught, trial, uncut, versions, words_of
+from noctq_training import (FOUND, ONE_BY_ONE, SMALL, TRIALS, edge_for, fair, is_cut, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings,
+                            size_for, taught, trial, uncut, versions, words_of)
 
 DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese as used in Taiwan, 60 to 140 characters, one paragraph. '
             'Say what is in the picture: place and time of day, the person and how close the view is, expression and look, hair, eye colour, '
@@ -84,7 +88,7 @@ def check(folder):
     return found
 
 
-# ---------- describe ----------
+# ---------- describe, and find the subject ----------
 def described(picture):
     """What is in a picture. The model slips into simplified characters now and then, and those are not in the Big5 code page."""
     for request in ('請用台灣的繁體中文，描述這張圖的畫面。', '請只用繁體中文，不要用簡體字，描述這張圖的畫面。'):
@@ -110,25 +114,37 @@ def cut_out(path):
     source.unlink()
 
 
-def cut_all(folder, chosen):
-    waiting = uncut(folder, chosen)
-    for n, path in enumerate(waiting):
-        tell(n, len(waiting), f'正在替 {path.name} 去背')
-        cut_out(path)
+def write_out(path):
+    before, data = words_of(path), io.BytesIO()
+    opened(path).save(data, 'PNG')
+    words = described(data.getvalue())
+    if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
+        path.with_suffix('.txt').write_text(words, 'utf-8')
+        say(path.name, words)
 
 
-def describe(name):
-    folder = training.HOME / name
-    chosen = settings(folder)
-    empty = [p for p in check(folder) if not words_of(p)]  # Words that somebody wrote stay.
-    for n, path in enumerate(empty):
-        tell(n, len(empty), f'正在替 {path.name} 寫描述')
-        data = io.BytesIO()
-        opened(path).save(data, 'PNG')
-        path.with_suffix('.txt').write_text(described(data.getvalue()), 'utf-8')
-        say(path.name, words_of(path))
-    cut_all(folder, chosen)
-    return '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。'
+def prepare(folder, step, files=()):
+    """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first."""
+    done, tried, first, joined = 0, set(), [(step, f) for f in files], 0
+    while True:
+        waiting = [*first, *training.asked()[joined:]]
+        if not files:
+            chosen = settings(folder)
+            rest = uncut(folder, chosen) if step == 'cut' else [p for p in pictures(folder) if not words_of(p)]
+            waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and p.name not in tried]
+        if not waiting:
+            return
+        what, file = waiting[0]
+        if first:
+            first = first[1:]
+        elif training.asked()[joined:]:
+            joined += 1
+        path = folder / file
+        if path.is_file():  # It may have been removed since.
+            tell(done, done + len(waiting), f'正在替 {file} ' + ('去背' if what == 'cut' else '寫描述'))
+            (cut_out if what == 'cut' else write_out)(path)
+        tried.add(file)
+        done += 1
 
 
 # ---------- train ----------
@@ -158,11 +174,11 @@ def leave_card():
 
 def share(path, chosen, width, height):
     """How much of every place in the latent is subject, as a small grey picture. None when all of the picture is learned."""
-    mask = mask_of(path) if chosen['去背'] else None
+    mask = mask_of(path) if is_cut(path, chosen) else None
     if not mask or mask[1] < FOUND:
         return None
     with Image.open(mask[0]) as alpha:
-        return fitted(alpha.convert('L'), int(chosen['圖片邊長'])).resize((width, height), Image.Resampling.BOX)
+        return fitted(alpha.convert('L'), edge_for(alpha.size, chosen)).resize((width, height), Image.Resampling.BOX)
 
 
 def encoded(folder, chosen, find):
@@ -187,7 +203,8 @@ def encoded(folder, chosen, find):
         leave_card()
         vae = comfy.sd.VAE(sd=comfy.utils.load_torch_file(find('vae', CONFIG.vae)))
         for path, text in zip(found, texts, strict=True):
-            image = fitted(opened(path), int(chosen['圖片邊長']))
+            image = opened(path)
+            image = fitted(image, edge_for(image.size, chosen))
             say(path.name, image.size)
             listen()
             latent = vae.encode(tensor(image)[None]).cpu().clone()
@@ -323,7 +340,7 @@ def train(name):
     if not taught(folder, chosen):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
     say(f"開始訓練「{name}」，共 {chosen['steps']} 步。這段時間工作台不能生圖。")
-    cut_all(folder, chosen)
+    prepare(folder, 'cut')
     training.note(text='等顯示卡空下來')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
     with image_slot(comfy_service.api, 'train'):
@@ -383,15 +400,20 @@ def attempt(name):
 
 
 # ---------- one step, and the menu ----------
-def run(name, step):
+READY = {'describe': '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+
+
+def run(name, step, *files):
     """One step from the page or from the menu. What happens stands in the file that the page reads."""
     other = training.running()
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
     try:
-        if step == 'describe':
-            text = describe(name)
+        if step in ONE_BY_ONE:
+            check(training.HOME / name)
+            prepare(training.HOME / name, step, files)
+            text = READY[step]
         else:
             if step == 'train':
                 train(name)
@@ -423,7 +445,7 @@ def menu():
     if not fair(name):
         raise SystemExit('名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
     (home / name).mkdir(exist_ok=True)
-    labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'train': '開始訓練', 'try': '試畫比較'}
+    labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'cut': '去背，只留主體', 'train': '開始訓練', 'try': '試畫比較'}
     step = next_step(name)
     step = 'try' if step == 'pick' else step
     keys = list(labels)
@@ -436,14 +458,14 @@ def menu():
         print('把圖片放進這個資料夾，放好後再執行一次：', home / name)
     else:
         run(name, step)
-    os.startfile(home / name if step in ('open', 'describe') else home / name / TRIALS / '比較.jpg')
+    os.startfile(home / name if step in ('open', *ONE_BY_ONE) else home / name / TRIALS / '比較.jpg')
 
 
 def main(args):
     if not args:
         menu()
-    elif len(args) == 2 and args[0] in ('describe', 'train', 'try') and fair(args[1]) and (training.HOME / args[1]).is_dir():
-        run(args[1], args[0])
+    elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ())) and all(map(fair, args[1:])) and (training.HOME / args[1]).is_dir():
+        run(args[1], args[0], *args[2:])
     else:
         raise SystemExit(__doc__)
 

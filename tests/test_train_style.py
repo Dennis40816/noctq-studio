@@ -139,7 +139,7 @@ class TrainStyle(unittest.TestCase):
         path, plain = self.add(words='一位學生'), self.add('empty.png', (640, 640), words='沒有人的房間')
         self.assertEqual(training.next_step('我的'), 'train')
         training.change(self.folder, {'去背': True})
-        self.assertEqual(training.next_step('我的'), 'describe')
+        self.assertEqual(training.next_step('我的'), 'cut')
         asked = []
 
         def edit(request):
@@ -153,7 +153,7 @@ class TrainStyle(unittest.TestCase):
             return {'image_path': str(self.root / 'made.png')}
 
         with mock.patch.object(tool, 'edit', edit), mock.patch.object(tool, 'INBOX', self.root / 'references'):
-            tool.run('我的', 'describe')
+            tool.run('我的', 'cut')
             self.assertEqual((len(asked), training.next_step('我的'), list((self.root / 'references').iterdir()), (self.root / 'made.png').exists()), (2, 'train', [], False))
             chosen = training.settings(self.folder)
             counts = tool.share(path, chosen, 56, 42)
@@ -169,7 +169,15 @@ class TrainStyle(unittest.TestCase):
             self.assertEqual(training.detail('我的')['uncut'], ['a.png'])
             training.change(self.folder, {'考題': ['a.png']})  # It is not learned, so nothing has to be cut out.
             self.assertEqual(training.next_step('我的'), 'train')
-            training.change(self.folder, {'考題': [], '去背': False})
+            # The person may want all of one picture. Its mask stays, for when that changes.
+            training.change(self.folder, {'考題': [], '不去背': ['a.png', 'empty.png']})
+            self.assertEqual((training.next_step('我的'), tool.share(path, training.settings(self.folder), 56, 42)), ('train', None))
+            self.assertEqual([p['cut'] for p in training.detail('我的')['pictures']], [None, None])
+            training.move(self.folder, 'empty.png')  # The list still names it, and may be changed all the same.
+            training.change(self.folder, {'不去背': ['empty.png']})
+            training.move(self.folder, 'empty.png', back=True)
+            self.assertEqual((training.next_step('我的'), training.detail('我的')['uncut']), ('cut', ['a.png']))
+            training.change(self.folder, {'不去背': [], '去背': False})
             self.assertEqual(training.next_step('我的'), 'train')
             self.assertIsNone(tool.share(plain, training.settings(self.folder), 48, 48))
         with self.assertRaises(ValueError):
@@ -192,6 +200,37 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe')
         self.assertEqual([(self.folder / n).read_text('utf-8') for n in ('a.txt', 'b.txt')], ['我寫的', '一位 學生'])
         self.assertIn('請檢查每一張', training.last('我的')['text'])
+
+    def test_one_picture_is_done_alone_and_others_can_join(self):
+        first, second, third = self.add('a.png', words='舊的'), self.add('b.png'), self.add('c.png', words='不動')
+        done = []
+
+        async def answer(system, text, **options):
+            done.append(training.running()['text'])
+            if len(done) == 1:  # While it writes, the person asks for more, and one of them is gone before its turn.
+                training.ask_for('describe', 'b.png')
+                training.ask_for('describe', 'gone.png')
+                training.ask_for('cut', 'c.png')
+            else:
+                second.with_suffix('.txt').write_text('我剛打的', 'utf-8')
+            return '新的', True
+
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'cut_out', done.append):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual(done, ['正在替 a.png 寫描述', '正在替 b.png 寫描述', third])
+        self.assertEqual([training.words_of(p) for p in (first, second, third)], ['新的', '我剛打的', '不動'], 'what was typed meanwhile stays')
+        with mock.patch.object(tool, 'ask', answer):  # The next run starts with an empty line.
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual(len(done), 4)
+
+    def test_every_picture_is_learned_at_the_size_it_has(self):
+        self.add('large.png', (1500, 1000), words='x')
+        self.add('small.png', (900, 700), words='x')
+        self.assertEqual(training.DEFAULTS['圖片邊長'], 0)
+        self.assertEqual([p['edge'] for p in training.detail('我的')['pictures']], [1024, 768])
+        self.assertAlmostEqual(training.pixels(self.folder, training.settings(self.folder)), (1248 * 832 + 864 * 672) / 2e6, 2)
+        training.change(self.folder, {'圖片邊長': 512})
+        self.assertEqual([p['edge'] for p in training.detail('我的')['pictures']], [512, 512])
 
     def test_words_in_simplified_characters_are_asked_for_again(self):
         path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '不會問到第三次']
@@ -298,17 +337,26 @@ class TrainingPage(unittest.TestCase):
         self.send('厚塗/run', {'step': 'describe'})
         view = self.wait('厚塗')
         self.assertFalse(view['run']['failed'], view['run'])
-        self.assertEqual((view['next'], view['pictures'][1]['words']), ('train', '我寫的'))
+        self.assertEqual((view['next'], view['pictures'][1]['words'], view['uncut']), ('cut', '我寫的', ['男孩-2.png', '男孩.png']))
         self.assertTrue(view['pictures'][0]['words'])
         self.assertGreater(view['minutes'], 2)
-        # The model cut the subject out too. One that is wrong is asked for again.
+        # The subject is a step of its own. One picture can be done alone, and again when it is wrong.
+        self.send('厚塗/run', {'step': 'cut', 'file': '男孩.png'})
+        self.assertEqual(self.wait('厚塗')['uncut'], ['男孩-2.png'])
+        self.send('厚塗/run', {'step': 'cut'})
+        view = self.wait('厚塗')
+        self.assertEqual(view['next'], 'train', view['run'])
         self.assertEqual([p['cut']['found'] for p in view['pictures']], [True, True])
         code, data = self.main.call('/api/training/' + training_path('厚塗/picture/男孩.png?of=cutout'), raw=True)
         self.assertEqual((code, data[8:12]), (200, b'WEBP'))
-        view = self.send('厚塗/recut', {'file': '男孩.png'})
-        self.assertEqual((view['next'], view['uncut']), ('describe', ['男孩.png']))
-        self.send('厚塗/run', {'step': 'describe'})
-        self.assertEqual((self.wait('厚塗')['next']), 'train')
+        for file in ('男孩.png', '男孩-2.png'):  # The second one joins the run of the first.
+            self.send('厚塗/run', {'step': 'cut', 'file': file})
+        again = self.wait('厚塗')
+        self.assertEqual((again['next'], again['run']['failed']), ('train', False), again['run'])
+        self.assertTrue(all(a['cut']['made'] != b['cut']['made'] for a, b in zip(again['pictures'], view['pictures'])))
+        self.send('厚塗/run', {'step': 'cut', 'file': 'none.png'}, code=400)
+        self.assertEqual(self.send('厚塗/settings', {'不去背': ['男孩.png']})['pictures'][1]['cut'], None)
+        self.send('厚塗/settings', {'不去背': []})
         # A picture leaves together with its words, and comes back with them.
         self.assertEqual(len(self.send('厚塗/remove', {'file': '男孩.png'})['pictures']), 1)
         self.assertEqual(self.send('厚塗/remove', {'file': '男孩.png', 'back': True})['pictures'][1]['words'], '我寫的')
@@ -349,7 +397,7 @@ class TrainingPage(unittest.TestCase):
         self.send('水彩/picture', {'file': '船.png', 'data': png(picture((640, 480)))})
         self.send('水彩/words', {'file': '船.png', 'words': '一艘船'})
         self.send('水彩/settings', {'步數': 650, '試畫': ['一隻貓'], '代號': 'NQW'})
-        self.send('水彩/run', {'step': 'describe'})
+        self.send('水彩/run', {'step': 'cut'})
         self.wait('水彩')
         (loras / '水彩-v1-650.safetensors').write_bytes(result)
         self.send('水彩/run', {'step': 'try'})
@@ -461,7 +509,7 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in loras.glob('別的*')}, {'別的-v1-5.safetensors': b'mine'})
         self.send('橋/forget')
         view = self.main.call('/api/training/' + training_path('夜景'))[1]
-        self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'describe'))
+        self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'cut'))
         self.assertFalse(list((self.home / '夜景').glob('*.exe')))
         self.assertEqual(self.main.call('/api/training/' + training_path('夜景') + '/style', raw=True)[0], 404)
         self.send('夜景/forget')

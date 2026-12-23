@@ -2706,7 +2706,7 @@ controls(true);count();poll();
  function act(what,body={},name=now.name){
   turn++;told=null;
   return line=line.then(async()=>{
-   try{const next=await ask(address(name,'/'+what),body);if(what!=='run'&&what!=='stop')read=next.run?.text??'';if(now?.name===name)show(next);return next;}
+   try{const next=await ask(address(name,'/'+what),typeof body==='function'?body():body);if(what!=='run'&&what!=='stop')read=next.run?.text??'';if(now?.name===name)show(next);return next;}
    catch(e){say(reason(e,'請再試一次。'),true);return null;}
   });
  }
@@ -2716,32 +2716,49 @@ controls(true);count();poll();
   catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.going?2000:8000);}
  }
+ // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  function card(p){
-  const item=document.createElement('div'),img=document.createElement('img'),away=document.createElement('button'),words=document.createElement('textarea'),foot=document.createElement('div'),label=document.createElement('label'),kept=document.createElement('input'),small=document.createElement('small');
-  const shot=document.createElement('div'),pair=document.createElement('button'),cut=document.createElement('img'),again=document.createElement('button');
-  item.className='train-card';img.src=pictureAt(p.file);img.alt=p.file;img.loading='lazy';
-  shot.className='train-shot';shot.style.setProperty('--shape',p.size[0]/p.size[1]);pair.type='button';pair.className='train-pair';pair.setAttribute('aria-label','放大比較 '+p.file+' 去背前後');
-  cut.className='clear';cut.alt='';again.type='button';again.className='icon again';again.textContent='↻';again.title='去背不對，重做這張';again.setAttribute('aria-label','重新去背 '+p.file);
-  pair.append(img,cut);shot.append(pair);
-  away.type='button';away.className='icon';away.textContent='×';away.title='移除這張圖';away.setAttribute('aria-label','移除 '+p.file);
-  words.rows=3;words.placeholder='留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。';words.setAttribute('aria-label',p.file+' 的描述');
-  kept.type='checkbox';label.append(kept,' 留作考題');label.title='不拿去訓練。訓練後用同樣的描述畫一張，和它並排比。';
-  small.className='train-small';
-  foot.className='row between';foot.append(label,small);item.append(shot,away,again,words,foot);
-  const file=p.file,name=now.name;let saved=p.words;words.value=saved;
+  const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
+  const file=p.file,name=now.name;let saved=p.words,older=null,asked=null,seen=p;
+  const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',ariaLabel:'放大比較 '+file+' 去背前後'},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
+  const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
+  const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
+  const words=node('textarea',{rows:3,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
+  const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'}),item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},about,weak));
+  shot.style.setProperty('--shape',p.size[0]/p.size[1]);
+  const deed=(run,note='')=>{
+   const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
+   b.onclick=()=>{menu.open=false;menu.firstChild.focus({preventScroll:true});run();};sheet.append(b);
+   return (text,off=false)=>{b.hidden=!text;b.disabled=off;title.textContent=text;};
+  };
+  // While others are being done, this one joins the line.
+  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
+  const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
+   const was=list(key),on=!was.includes(file);
+   void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
+  };
+  const write=deed(()=>{asked=words.value;single('describe');}),back=deed(()=>{[older,saved]=[words.value,older];words.value=saved;void act('words',{file,words:saved},name);});
+  const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
   words.onchange=()=>{saved=words.value;void act('words',{file,words:words.value},name);};
-  kept.onchange=()=>void act('settings',{'考題':kept.checked?[...now.settings['考題'],file]:now.settings['考題'].filter(x=>x!==file)},name);
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
-  again.onclick=()=>void act('recut',{file},name);
-  let seen=p;pair.onclick=()=>openCompare({reference_url:pictureAt(file)+'?large=1',result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
+  pair.onclick=()=>openCompare({reference_url:pictureAt(file)+'?large=1',result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
   return {item,fill(p){
-   seen=p;const src=p.cut?.found?cutAt(p):'';pair.disabled=cut.hidden=!src;again.hidden=!p.cut;
+   seen=p;const src=p.cut?.found?cutAt(p):'';pair.disabled=cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
-   if(p.words!==saved&&document.activeElement!==words)words.value=saved=p.words; // Written by the model meanwhile.
-   kept.checked=now.settings['考題'].includes(file);small.hidden=!p.small&&p.cut?.found!==false;
-   small.textContent=p.cut?.found===false?'找不到主體':'偏小';small.title=p.cut?.found===false?'這張會整張都學。也可以按 ↻ 再試一次。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
+   if(p.words!==saved&&document.activeElement!==words){ // Written by the model meanwhile.
+    if(asked!==null){older=asked.trim()?asked:null;asked=null;}
+    words.value=saved=p.words;
+   }
+   const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut'].includes(now.run.step);
+   write(p.words?'重寫描述':'替這張寫描述',busy);back(older===null?'':'換回上一版描述');
+   recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
+   about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
+ grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
+ grid.addEventListener('keydown',e=>{const m=e.key==='Escape'&&e.target.closest('.train-menu[open]');if(m){e.preventDefault();m.open=false;m.firstChild.focus();}});
+ dialog.addEventListener('pointerdown',e=>{for(const m of grid.querySelectorAll('.train-menu[open]'))if(!m.contains(e.target))m.open=false;});
  function showPictures(){
   const keys=now.pictures.map(p=>JSON.stringify([now.name,p.file,p.size]));
   for(const [key,c] of cards)if(!keys.includes(key)){c.item.remove();cards.delete(key);}
@@ -2761,6 +2778,8 @@ controls(true);count();poll();
    if(input===el('trainEdge')&&![...input.options].some(o=>o.value===String(value)))input.add(new Option(String(value),String(value)));
    input.value=Array.isArray(value)?value.join('\n'):value;
   }
+  const edges=now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.edge),large=edges.filter(e=>e===1024).length;
+  el('trainEdgeNote').textContent=now.settings['圖片邊長']?'原圖不到這個大小時，選大的沒有用。':'自動會看每張原圖的大小。'+(!edges.length?'':large&&large<edges.length?large+' 張用 1024，'+(edges.length-large)+' 張用 768。':'現在都用 '+edges[0]+'。');
  }
  let versionsShown='',scenesShown='';
  function showResults(){
@@ -2804,29 +2823,30 @@ controls(true);count();poll();
  }
  const HINTS={
   open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
-  describe:'模型會看圖，把空白的描述一次寫完。寫好後再改就行，已經有字的不會動。',
+  describe:'模型會看圖，把空白的描述一次寫完，已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
   train:'先看過每一段描述，寫錯的改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
-  checked:'拉滑桿檢查去背，圈錯的按 ↻ 重做。描述寫錯的也改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述寫錯的也改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
   try:'每一份都用同樣的句子畫一次，才能比較。',
   pick:'挑畫法像、而且每個人還是不同人的那一份。',
  };
  const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
  function showFoot(){
-  const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,either=now.pictures.filter(p=>!p.words||now.uncut.includes(p.file)).length;
+  const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
   bar.hidden=stop.hidden=!going;go.hidden=going||!!adding;
+  first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
    return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(run.left>0?'，還要約 '+long(Math.max(1,Math.round(run.left/60))):''));
   }
-  go.textContent={open:'加入圖片',describe:(!bare?'讓模型寫描述':empty?'讓模型寫描述並去背':'去背')+' · '+either+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
+  go.textContent={open:'加入圖片',describe:'讓模型寫描述 · '+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   go.className=now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
   if(adding)return say(adding);
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
-  say(own?run.text:HINTS[now.next==='describe'&&!empty?'cut':now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
+  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
  }
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
@@ -2897,7 +2917,9 @@ controls(true);count();poll();
  });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
  for(const input of fields)input.onchange=()=>void act('settings',{[input.dataset.key]:input.dataset.key==='試畫'?input.value.split('\n').map(x=>x.trim()).filter(Boolean):input.type==='text'?input.value:Number(input.value)});
- go.onclick=()=>{if(now.next==='open')return el('trainFile').click();const step=now.next==='pick'?'train':now.next,name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};
+ const run=step=>{const name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};
+ go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
+ el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};
  // The result becomes a look of one's own, under the name of the training. A look that the person wrote keeps its name and its words.
  async function use(title,text,file,drawn=''){

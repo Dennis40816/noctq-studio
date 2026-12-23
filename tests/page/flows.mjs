@@ -973,7 +973,7 @@ const flows = {
     await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
-    await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述並去背 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
+    await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
     await p.file('#trainFile', [path.join(folder, 'base.png')]);
     await p.until(`/1 張已經有了/.test(${text('#trainNote')})`, 'the same picture is not added twice');
     // A whole folder: every shape of picture, with the words beside it. What is no picture stays out.
@@ -989,8 +989,23 @@ const flows = {
     for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files: [path.join(whole, 'more')], dragOperationsMask: 1}});
     await p.until(`${cards}===3`, 'a folder can be dropped'); await p.click('.train-card:nth-child(3) .icon'); await p.until(`${cards}===2`);
     await change(words(0), '我寫的描述');
-    await p.click('#trainCut'); await p.until(`${go}==='讓模型寫描述 · 1 張'`, 'nothing is cut out when all of the picture is learned');
-    await p.click('#trainCut'); await p.until(`${go}==='讓模型寫描述並去背 · 2 張'`);
+    const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
+    const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
+    const deed = async (n, name) => {
+      await p.click(`${menu(n)} summary`);
+      await p.click(`${menu(n)} .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('${menu(n)} .deed')].findIndex(b=>b.querySelector('span').textContent==='${name}')`)})`);
+    };
+    // Words and subjects are two steps, and either can come first.
+    await p.until(`${go}==='讓模型寫描述 · 1 張'&&!${extra}.hidden&&${extra}.textContent==='先去背 · 2 張'`);
+    await p.click('#trainCut'); await p.until(`${extra}.hidden`, 'nothing is cut out when all of the picture is learned');
+    await p.click('#trainCut'); await p.until(`!${extra}.hidden`);
+    assert.deepEqual(await items(1), ['重寫描述', '替這張去背', '這張不去背', '留作考題']);
+    await p.click(`${menu(2)} summary`); await tidy('the menu of a picture'); await look('menu');
+    await p.key('Escape', 27); assert.deepEqual(await p.run(`[document.querySelector('#trainDialog').open,!!document.querySelector('.train-menu[open]')]`), [true, false], 'Escape closes the menu first');
+    await deed(2, '這張不去背'); await p.until(`${extra}.textContent==='先去背 · 1 張'&&/不去背/.test(${text('.train-card:nth-child(2) .row')})`, 'one picture is learned whole');
+    await deed(2, '這張也去背'); await p.until(`${extra}.textContent==='先去背 · 2 張'`);
+    await deed(1, '替這張去背'); await p.until(`${extra}.textContent==='先去背 · 1 張'&&!${extra}.hidden`, 'one picture is cut out alone');
+    await p.click('#trainCutNow'); await p.until(`${extra}.hidden&&!document.querySelector('#trainGo').hidden&&${go}==='讓模型寫描述 · 1 張'`, 'the others follow');
     await p.click('#trainGo');
     await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden&&${words(1)}.value!==''`, 'the model wrote what was missing');
     assert.equal(await p.run(`${words(0)}.value`), '我寫的描述', 'words of the person stay');
@@ -1002,12 +1017,15 @@ const flows = {
     await tidy('pictures with words'); await look('pictures');
     await p.click('.train-pair'); await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`, 'the picture before and after, large');
     await tidy('a cutout in large'); await look('cutout'); await p.key('Escape', 27); await p.until(`!document.querySelector('#compareDialog').open`);
-    await p.click('.train-card:nth-child(2) .again'); await p.until(`${go}==='去背 · 1 張'`); await look('again');
-    await p.click('#trainGo'); await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
+    const cutout = `document.querySelector('.train-card:nth-child(2) .clear').src`, wrong = await p.run(cutout);
+    await deed(2, '重做去背'); await p.until(`${cutout}!==${JSON.stringify(wrong)}&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
+    // Words can be written again too, and the old ones come back.
+    await deed(1, '重寫描述'); await p.until(`${words(0)}.value!=='我寫的描述'&&${words(0)}.value!==''&&!document.querySelector('#trainGo').hidden`, 'the model wrote it again');
+    await deed(1, '換回上一版描述'); await p.until(`${words(0)}.value==='我寫的描述'`, 'the old words are back');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
     await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');
-    await p.click('.train-card input'); await p.until(`/1 張留作考題/.test(${text('#trainCount')})`);
+    await deed(1, '留作考題'); await p.until(`/1 張留作考題/.test(${text('#trainCount')})`);
     await p.run(`document.querySelector('#trainMore').open=true`);
     await change(`document.querySelector('#trainSteps')`, '700'); await change(`document.querySelector('#trainAsks')`, '一隻貓\n\n一位老人');
     const settings = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['步數'],x.settings['試畫'].join(),x.settings['考題'].join()].join('|'))`;

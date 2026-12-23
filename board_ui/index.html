@@ -310,13 +310,13 @@
   <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
    <label class="train-look">一句話形容這個畫風<input type="text" id="trainLook" autocomplete="off"></label>
    <div class="row between"><h3 id="trainPicturesTitle">圖片</h3><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button></div>
-   <div id="trainShots"><div id="trainCutRow"><label><input type="checkbox" id="trainCut"> 自動去背，只學主體</label><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
+   <div id="trainShots"><div id="trainCutRow"><div class="row"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" id="trainCutNow" class="text-action" hidden></button></div><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
    <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div></div>
    <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
    <details id="trainMore"><summary>設定</summary>
     <div id="trainFields">
      <label>步數<input type="number" id="trainSteps" min="0" step="50" data-key="步數"><small class="quiet">0 是自動。學得不夠就加多，學過頭就減少。</small></label>
-     <label>圖片大小<select id="trainEdge" data-key="圖片邊長"><option value="512">512，最快</option><option value="768">768，建議</option><option value="1024">1024，細節多，約兩倍時間</option></select><small class="quiet">原圖不到這個大小時，選大的沒有用。</small></label>
+     <label>圖片大小<select id="trainEdge" data-key="圖片邊長"><option value="0">自動，建議</option><option value="512">512，最快</option><option value="768">768</option><option value="1024">1024，細節多，約兩倍時間</option></select><small id="trainEdgeNote" class="quiet"></small></label>
      <label class="wide">試畫的句子，一行一題<textarea id="trainAsks" rows="4" data-key="試畫"></textarea><small class="quiet">寫和圖片不同的人物與場景，才看得出有沒有學過頭。</small></label>
      <details class="more wide"><summary>進階，通常不用改</summary><div class="train-deep">
      <label>每幾步存一份<input type="number" id="trainEvery" min="0" step="50" data-key="每幾步存一份"><small class="quiet">0 是自動，全程大約存 4 份。</small></label>

@@ -537,10 +537,13 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-pair img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .train-pair .clear{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
 .train-pair:enabled::after{content:'';position:absolute;inset:0 auto 0 calc(var(--cut) - 1px);width:2px;background:#fff;box-shadow:0 0 3px #000}
-.train-card>.icon{position:absolute;top:6px;right:6px;width:30px;height:30px;min-width:0;min-height:0;border-radius:50%;background:var(--raised);font-size:16px;line-height:1}
-.train-card>.again{right:42px}
+.train-card>.icon{position:absolute;top:6px;right:6px}
+.train-card .icon{display:grid;place-content:center;list-style:none;cursor:pointer;width:30px;height:30px;padding:0;min-width:0;min-height:0;border-radius:50%;background:var(--raised);font-size:16px;line-height:1}
+.train-menu{position:absolute;top:6px;right:42px}
+.train-menu .sheet{width:200px;padding:6px;gap:2px}
+.train-menu .deed{padding:8px 10px;font-size:14px}
 .train-card textarea{width:100%;min-height:76px;max-height:220px;font-size:14px;field-sizing:content;resize:vertical}
-.train-card label{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim)}
+.train-card>.row:not(:has(:not(:empty))){display:none}
 .train-small{color:var(--warn)}
 #trainAdd{display:grid;place-content:center;justify-items:center;gap:4px;aspect-ratio:4/3;border:1px dashed #ffffff38;border-radius:12px;background:none;color:var(--dim);font-size:22px}
 #trainAdd span{font-size:14px}
