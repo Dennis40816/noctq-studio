@@ -784,7 +784,7 @@ const flows = {
   async redraw() {
     const answer = (...points) => JSON.stringify({points: points.map(([want, seen, verdict]) => ({want, seen, verdict}))});
     const without = answer(['風箏', '只有一條線', 'no']), complete = answer(['風箏', '在天空中央', 'yes']);
-    await control({seen: [without, complete], steps_delay: .3}); // Slow enough for the page to see it at work.
+    await control({seen: [without, complete], steps_delay: .15}); // Slow enough for the page to see it at work.
     await make('小孩放風箏');
     await p.until(`data.jobs.length===2&&!!data.redrawing`, 'it starts by itself');
     await control({steps_delay: .01});
@@ -804,7 +804,7 @@ const flows = {
     assert.equal(await p.run(shown('#canvasRedraw')), false, 'one repeat is enough');
     await p.key('Escape', 27);
     // The user sends something else while the page repeats a picture that nobody asked for.
-    await control({seen: [without, complete], steps_delay: .3});
+    await control({seen: [without, complete], steps_delay: .15});
     await send('小孩放風箏');
     await p.until(`!!data.redrawing&&data.jobs.length===4&&/補畫中/.test(${text('#runtimeState')})`, 'the page says that it repeats', 40000);
     await tidy('repeating');
@@ -1200,6 +1200,22 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人|base.png'; n++) await sleep(100);
     assert.equal(await p.run(settings), '700|一隻貓,一位老人|base.png');
     await tidy('the settings of a training'); await look('settings');
+  },
+  // From the finished files to a look that draws, and a copy that brings everything back.
+  async trained() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };
+    const go = text('#trainGo'), words = n => `document.querySelectorAll('.train-card textarea')[${n}]`, loras = path.join(folder, 'main', 'comfy', 'output', 'loras');
+    const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`); };
+    const change = (element, value) => p.run(`(()=>{const e=${element};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change'));})()`);
+    await open(); await p.until(shown('#trainName')); await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${go}==='加入圖片'`);
+    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]); await p.until(`document.querySelectorAll('.train-card').length===2`);
+    await change(words(0), '我寫的描述'); await change(words(1), '第二張的描述'); await p.click('#trainCut'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
+    await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
+    await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
+    await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.run(`document.querySelector('#trainMore').open=true`);
+    await change(`document.querySelector('#trainSteps')`, '700'); await change(`document.querySelector('#trainAsks')`, '一隻貓\n\n一位老人');
+    const settings = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['步數'],x.settings['試畫'].join()].join('|'))`;
+    for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人'; n++) await sleep(100);
     fs.mkdirSync(loras, {recursive: true});
     for (const steps of [350, 700]) fs.writeFileSync(path.join(loras, `厚塗人物-v1-${steps}.safetensors`), '');
     await control({loras: ['厚塗人物-v1-350.safetensors', '厚塗人物-v1-700.safetensors']});

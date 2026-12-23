@@ -9,7 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-WORKERS = min(8, max(2, (os.cpu_count() or 4) // 2))
+WORKERS = min(8, max(4, (os.cpu_count() or 4) // 2))  # The tests mostly wait, so four of them fit on a small machine.
+LONG = ('page.PageTest.test_training', 'page.PageTest.test_trained', 'page.PageTest.test_redraw', 'page.PageTest.test_batch', 'board_flow', 'page.', 'train_style.TrainingPage')
 SHARED = 4  # tests of one class reuse its services, so they travel in small groups. A class may set GROUP.
 
 
@@ -49,7 +50,8 @@ def run_tests(wanted):
         if not wanted or any(w in name for w in wanted):
             groups.setdefault((name.rsplit('.', 1)[0], size), []).append(name)
     parts = split(groups)
-    parts.sort(key=lambda p: 'board_flow' not in p[0])
+    # The longest first, or the last one of them runs alone at the end.
+    parts.sort(key=lambda p: next((n for n, name in enumerate(LONG) if name in p[0]), len(LONG)))
     started, failed, count = time.monotonic(), 0, 0
     with ThreadPoolExecutor(WORKERS) as pool:
         for group, code, output, seconds in pool.map(run, parts):
