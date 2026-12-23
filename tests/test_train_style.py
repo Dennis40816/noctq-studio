@@ -243,7 +243,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.DEFAULTS['圖片邊長'], 0)
         self.add('odd.png', (820, 1200), words='x')
         self.add('tiny.png', (600, 600), words='x')
-        for chosen, wanted in ((0, [(1248, 832), (832, 1216), (896, 704), (768, 768)]), (512, [(640, 416), (416, 608), (576, 448), (512, 512)]),
+        for chosen, wanted in ((0, [(1472, 992), (832, 1216), (928, 704), (768, 768)]), (512, [(640, 416), (416, 608), (576, 448), (512, 512)]),
                                ('820x1200', [(1216, 800), (832, 1216), (1120, 864), (992, 992)]), ('1200x1600', [(1696, 1120), (1152, 1664), (1568, 1216), (1216, 1216)])):
             with self.subTest(chosen=chosen):
                 training.change(self.folder, {'圖片邊長': chosen})
@@ -514,7 +514,7 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(tool, 'ROOT', self.root), mock.patch.dict(sys.modules, {'comfyui_version': mock.Mock(__version__='0.49.0'), 'torch': mock.MagicMock(__version__='2.14')}):
             sys.modules['torch'].cuda.get_device_name.return_value = 'Card'
             made = json.loads(json.dumps(tool.recipe('我的', 2, self.folder, training.settings(self.folder), lambda kind, file: str(model)), ensure_ascii=False))
-        self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1184, 896], '只學主體': False}])
+        self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1216, 928], '只學主體': False}])
         self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
         self.assertEqual(made['模型']['生圖'], {'檔名': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', '下載': 'https://huggingface.co/owner/model/resolve/main/files/model.safetensors'})
         self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '描述長度': 'usual', '描述方向': ''})
