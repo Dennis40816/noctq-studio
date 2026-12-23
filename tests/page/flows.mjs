@@ -1066,7 +1066,7 @@ const flows = {
     await p.click('#recipeShots .shot button');
     await p.click('text=用這個畫風');
     assert.deepEqual(await p.run(`[art.key,artPictures().length,lookPictures.of('m:我的畫風').length]`), ['once', 1, 2]);
-    await p.run('save()'); await sleep(200); await p.go(`http://127.0.0.1:${board}/`);
+    await p.run('save()'); await p.until(`lookPictures.of('once').length===1`, 'the picture is stored'); await p.go(`http://127.0.0.1:${board}/`);
     await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
     // The settings of the first job bring the saved look back.
     await p.click('#canvasInfo').catch(() => {});

@@ -460,8 +460,9 @@ def corrected(picture, words, chosen, points=()):
                     continue
                 other = []
             new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
-    tried = {q for q in new.values() if q}
-    good, after = confirmed(picture, [*tried], chosen)
+    stand_ins = [*dict.fromkeys(q for q in new.values() if q)]
+    tried = {*stand_ins}
+    good, after = confirmed(picture, stand_ins, chosen)
     for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish)]:
         del new[p]
     now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
