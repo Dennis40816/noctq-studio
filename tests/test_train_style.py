@@ -52,7 +52,7 @@ class TrainStyle(unittest.TestCase):
             (training.LORAS / f'{name}.safetensors').write_bytes(b'')
 
     def test_the_noise_of_a_training_changes_only_when_a_comparison_asks_for_it(self):
-        self.assertEqual(tool.SHIFT, 1)
+        self.assertEqual((tool.SHIFT, tool.SEED), (1, 7))
         for share in (.1, .5, .9):
             self.assertIs(tool.shifted(share, 1), share)
             self.assertGreater(tool.shifted(share, 1.83), share)

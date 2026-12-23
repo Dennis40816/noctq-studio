@@ -154,6 +154,7 @@ AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
 SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how much noise the steps of a training have.
+SEED = int(os.environ.get('NOCTQ_TRAIN_SEED', 7))  # Only for comparing too: the same settings trained twice show how much is luck.
 
 
 class Stopped(Exception):
@@ -728,7 +729,7 @@ def recipe(name, number, folder, chosen, find):
     return {
         '畫風': name, '版本': number, '開始時間': time.strftime('%Y-%m-%d %H:%M:%S'),
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
-                 '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
+                 '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
         '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
@@ -771,8 +772,8 @@ def learn(name, folder, chosen, onward=False):
     model.requires_grad_(False)
     memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
     rank, steps, rate = int(chosen['容量']), chosen['steps'], float(chosen['學習速度'])
-    dice = torch.Generator(device).manual_seed(7)
-    random.seed(7)
+    dice = torch.Generator(device).manual_seed(SEED)
+    random.seed(SEED)
     pairs = adapted(model.diffusion_model, rank, dice, device)
     values = [p for pair in pairs.values() for p in pair]
     number = kept['number'] if kept else max(versions(name), default=0) + 1
