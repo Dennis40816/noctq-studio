@@ -470,7 +470,7 @@ function refreshEdit(){
  const writes=el('writeDetails').checked;
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+PAGE.visionModel+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
- el('maskAdvice').hidden=!short||!regionFile;
+ el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
@@ -2261,6 +2261,7 @@ el('poseFile').onchange=async()=>{
   touchComposer();regionFile=png(j.mask,'pose-area.png');regionFile.pose=png(j.figure,'pose.png');poseWords=j.words;done=true;
   el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已照照片圈好範圍、寫好文字。看過再開始畫。';
   replacePrompt(text,'姿勢準備好了，還沒開始畫。',{text,look:false});
+  el('regionPanel').open=false; // The part and the bones show on the picture.
  }catch(e){err(e.name==='TimeoutError'?'讀取姿勢逾時，草稿沒有變更。':reason(e,'沒有讀到姿勢，草稿沒有變更。'));}
  finally{assisting=false;if(!done)el('regionStatus').textContent=note;controls(true);visionControls();void poll();}
 };

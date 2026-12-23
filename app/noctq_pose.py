@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import math
+import re
 import uuid
 
 from PIL import Image, ImageDraw
@@ -146,7 +147,7 @@ def _take(base, photo, picked):
                 raise ValueError('照片裡找不到人物，或看不到肩膀。請換一張只有一個人的照片。')
 
             def say(system, text, name, tokens):
-                return _generate(system, text, SEED, pictures=[name], temperature=.2, tokens=tokens, look=1.0).strip().replace('\n', '')
+                return re.sub(r'\s*\n\s*', '', _generate(system, text, SEED, pictures=[name], temperature=.2, tokens=tokens, look=1.0).strip())
             pose, worn = say(POSE, '描述這個人的姿勢。', names[1], 220), say(WORN, '這個人穿什麼？', names[0], 90).rstrip('。. ')
     finally:
         clear_staged(uid)

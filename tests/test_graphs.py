@@ -58,6 +58,32 @@ class Text(unittest.TestCase):
             validate_graph(graph, (1920, 1080))
 
 
+class Pose(unittest.TestCase):
+    """An edit that follows the pose of a photo."""
+
+    def graph(self, **sampling):
+        real = noctq_graph.CONFIG
+        config = mock.Mock(wraps=real, turbo_lora=min(_TURBO_MODELS), pose_control='control.safetensors', unet=real.unet, clip=real.clip, vae=real.vae)
+        with mock.patch.object(noctq_graph, 'CONFIG', config):
+            graph = edit_graph('kick', uploads=['b' * 32 + '.png'], encoded=[(1376, 768)], side=1024, seed=7, prefix=PREFIX.format('Ref'), **sampling)
+            return noctq_graph.posed(graph, figure='c' * 32 + '.png', base='b' * 32 + '.png', mask='d' * 32 + '.png')
+
+    def test_the_receipt_and_the_page_know_the_control(self):
+        about = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+        for sampling in (dict(steps=8, cfg=1.0, turbo=True), dict(steps=25, cfg=3.0)):
+            graph = self.graph(**sampling)
+            self.assertEqual(validate_graph(graph, (1376, 768))[0], 'reference')
+            self.assertEqual({n['type'] for n in canvas(graph, about, Canvas.IDENT)['nodes']} & {'ModelPatchLoader', 'ZImageFunControlnet', 'LoadImageMask'},
+                             {'ModelPatchLoader', 'ZImageFunControlnet', 'LoadImageMask'})
+
+    def test_a_receipt_with_another_strength_or_file_is_refused(self):
+        for key, field, value in (('65', 'strength', 2.0), ('65', 'mask', ['62', 0]), ('63', 'image', '../secret.png')):
+            graph = self.graph(steps=8, cfg=1.0, turbo=True)
+            graph[key]['inputs'][field] = value
+            with self.assertRaises(ValueError):
+                validate_graph(graph, (1376, 768))
+
+
 class Canvas(unittest.TestCase):
     """The ComfyUI page opens a waiting or running job from this. The expected values were read from that page."""
     ABOUT = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))

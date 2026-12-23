@@ -1,6 +1,7 @@
 {
  "APG": {"input": {"required": {"model": ["MODEL"], "eta": ["FLOAT", {"default": 1.0}], "norm_threshold": ["FLOAT", {"default": 5.0}], "momentum": ["FLOAT", {"default": 0.0}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "CLIPLoader": {"input": {"required": {"clip_name": [[]], "type": [[]]}, "optional": {"device": [[]]}}, "output": ["CLIP"], "output_name": ["CLIP"]},
+ "CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [[]]}}, "output": ["MODEL", "CLIP", "VAE"], "output_name": ["MODEL", "CLIP", "VAE"]},
  "EasyCache": {"input": {"required": {"model": ["MODEL"], "reuse_threshold": ["FLOAT", {"default": 0.2}], "start_percent": ["FLOAT", {"default": 0.15}], "end_percent": ["FLOAT", {"default": 0.95}], "verbose": ["BOOLEAN", {"default": false}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "EmptyLatentImage": {"input": {"required": {"width": ["INT", {"default": 1024}], "height": ["INT", {"default": 1024}], "batch_size": ["INT", {"default": 1}]}}, "output": ["LATENT"], "output_name": ["LATENT"]},
  "FreSca": {"input": {"required": {"model": ["MODEL"], "scale_low": ["FLOAT", {"default": 1.0}], "scale_high": ["FLOAT", {"default": 1.25}], "freq_cutoff": ["INT", {"default": 20}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
@@ -10,12 +11,16 @@
  "KSampler": {"input": {"required": {"model": ["MODEL"], "seed": ["INT", {"default": 0, "control_after_generate": true}], "steps": ["INT", {"default": 20}], "cfg": ["FLOAT", {"default": 8.0}], "sampler_name": [[]], "scheduler": [[]], "positive": ["CONDITIONING"], "negative": ["CONDITIONING"], "latent_image": ["LATENT"], "denoise": ["FLOAT", {"default": 1.0}]}}, "output": ["LATENT"], "output_name": ["LATENT"]},
  "KSamplerAdvanced": {"input": {"required": {"model": ["MODEL"], "add_noise": [["enable", "disable"]], "noise_seed": ["INT", {"default": 0, "control_after_generate": true}], "steps": ["INT", {"default": 20}], "cfg": ["FLOAT", {"default": 8.0}], "sampler_name": [[]], "scheduler": [[]], "positive": ["CONDITIONING"], "negative": ["CONDITIONING"], "latent_image": ["LATENT"], "start_at_step": ["INT", {"default": 0}], "end_at_step": ["INT", {"default": 10000}], "return_with_leftover_noise": [["disable", "enable"]]}}, "output": ["LATENT"], "output_name": ["LATENT"]},
  "LoadImage": {"input": {"required": {"image": [[], {"image_upload": true}]}}, "output": ["IMAGE", "MASK"], "output_name": ["IMAGE", "MASK"]},
+ "LoadImageMask": {"input": {"required": {"image": [[]], "channel": [[]]}}, "output": ["MASK"], "output_name": ["MASK"]},
  "LoraLoaderModelOnly": {"input": {"required": {"model": ["MODEL"], "lora_name": [[]], "strength_model": ["FLOAT", {"default": 1.0}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
+ "ModelPatchLoader": {"input": {"required": {"name": [[]]}}, "output": ["MODEL_PATCH"], "output_name": ["MODEL_PATCH"]},
  "ModelSamplingFlux": {"input": {"required": {"model": ["MODEL"], "max_shift": ["FLOAT", {"default": 1.15}], "base_shift": ["FLOAT", {"default": 0.5}], "width": ["INT", {"default": 1024}], "height": ["INT", {"default": 1024}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "PreviewAny": {"input": {"required": {"source": ["*"]}}, "output": ["STRING"], "output_name": ["STRING"], "output_node": true},
+ "PrimitiveBoundingBox": {"input": {"required": {"x": ["INT", {"default": 0}], "y": ["INT", {"default": 0}], "width": ["INT", {"default": 512}], "height": ["INT", {"default": 512}]}}, "output": ["BOUNDING_BOX"], "output_name": ["BOUNDING_BOX"]},
  "PrimitiveStringMultiline": {"input": {"required": {"value": ["STRING", {"multiline": true}]}}, "output": ["STRING"], "output_name": ["STRING"]},
  "QwenImage21Cache": {"input": {"required": {"model": ["MODEL"], "device": ["COMBO", {"default": "auto"}], "dtype": ["COMBO", {"default": "default"}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "ReferenceLatent": {"input": {"required": {"conditioning": ["CONDITIONING"]}, "optional": {"latent": ["LATENT"]}}, "output": ["CONDITIONING"], "output_name": ["CONDITIONING"]},
+ "SDPoseKeypointExtractor": {"input": {"required": {"model": ["MODEL"], "vae": ["VAE"], "image": ["IMAGE"], "batch_size": ["INT", {"default": 16}]}, "optional": {"bboxes": ["BOUNDING_BOX", {"default": {"x": 0, "y": 0, "width": 512, "height": 512}}]}}, "output": ["POSE_KEYPOINT"], "output_name": ["keypoints"]},
  "SaveImage": {"input": {"required": {"images": ["IMAGE"], "filename_prefix": ["STRING", {"default": "ComfyUI"}]}}, "output": ["IMAGE"], "output_name": ["images"], "output_node": true},
  "SeamlessTiling": {"input": {"required": {"model": ["MODEL"], "tile_x": ["BOOLEAN", {"default": true}], "tile_y": ["BOOLEAN", {"default": true}]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "SeamlessTilingVAE": {"input": {"required": {"vae": ["VAE"], "tile_x": ["BOOLEAN", {"default": true}], "tile_y": ["BOOLEAN", {"default": true}]}}, "output": ["VAE"], "output_name": ["VAE"]},
@@ -26,5 +31,6 @@
  "UNETLoader": {"input": {"required": {"unet_name": [[]], "weight_dtype": [[]]}}, "output": ["MODEL"], "output_name": ["MODEL"]},
  "VAEDecode": {"input": {"required": {"samples": ["LATENT"], "vae": ["VAE"]}}, "output": ["IMAGE"], "output_name": ["IMAGE"]},
  "VAEEncode": {"input": {"required": {"pixels": ["IMAGE"], "vae": ["VAE"]}}, "output": ["LATENT"], "output_name": ["LATENT"]},
- "VAELoader": {"input": {"required": {"vae_name": [[]]}}, "output": ["VAE"], "output_name": ["VAE"]}
+ "VAELoader": {"input": {"required": {"vae_name": [[]]}}, "output": ["VAE"], "output_name": ["VAE"]},
+ "ZImageFunControlnet": {"input": {"required": {"model": ["MODEL"], "model_patch": ["MODEL_PATCH"], "vae": ["VAE"], "strength": ["FLOAT", {"default": 1.0}]}, "optional": {"image": ["IMAGE"], "inpaint_image": ["IMAGE"], "mask": ["MASK"], "start_percent": ["FLOAT", {"default": 0.0}], "end_percent": ["FLOAT", {"default": 1.0}]}}, "output": ["MODEL"], "output_name": ["MODEL"]}
 }
