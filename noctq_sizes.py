@@ -48,8 +48,9 @@ def text_size(preset, aspect):
     return render, OUTPUT.get((preset, aspect), render)
 
 
-def text_sampling(preset, turbo=False):
-    return {**TURBO, 'turbo': True} if turbo else TEXT_SAMPLING[preset]
+def text_sampling(preset, turbo=False, soft=False):
+    """soft: without guidance shaping. It makes detail crisp, and painted skin and cloth hard and glossy."""
+    return {**TURBO, 'turbo': True} if turbo else {**TEXT_SAMPLING[preset], 'shaping': None} if soft else TEXT_SAMPLING[preset]
 
 
 # With no steps of its own, the text loses: the new picture repeats the person, the pose and the clothes of the style pictures.

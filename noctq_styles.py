@@ -39,15 +39,15 @@ def listed():
 
 
 def checked(value):
-    """The style of a request: {'name', 'text'} or None."""
+    """The style of a request: {'name', 'text'} or None. soft: True draws it without the sharpening of detail."""
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) != {'name', 'text'} or not all(isinstance(v, str) for v in value.values()):
+    if not isinstance(value, dict) or set(value) - {'soft'} != {'name', 'text'} or not all(isinstance(value[k], str) for k in ('name', 'text')) or type(value.get('soft', False)) is not bool:
         raise ValueError('畫風格式錯誤。')
     name, text = (value[k].strip() for k in ('name', 'text'))
     if not name or not text or len(name) > NAME or len(text) > LOOK:
         raise ValueError('畫風需要名稱與內容。')
-    return {'name': name, 'text': text}
+    return {'name': name, 'text': text, **({'soft': True} if value.get('soft') else {})}
 
 
 def scene(prompt, style):

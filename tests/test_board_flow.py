@@ -303,9 +303,17 @@ class BoardFlow(unittest.TestCase):
         for wrong in (shown * 3, 'x', [1]):
             self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'preset': 'draft', 'style': style, 'style_pictures': wrong})[0], 400)
 
+    def test_a_soft_style_is_drawn_without_sharpening(self):
+        plain = {'name': '柔和', 'text': 'soft gradients'}
+        for style, nodes in ((plain, {'20', '21'}), ({**plain, 'soft': True}, set())):
+            job = self.main.wait(self.main.submit(prompt='一隻紅狐狸', style=style, expand=False))
+            self.assertEqual((job['status'], job['options']['style'], job['result']['shaped']), ('done', style, bool(nodes)), job)
+            self.assertEqual(set(self.graph_of(job['id'])) & {'20', '21'}, nodes)
+        self.assertEqual(self.main.wait(self.main.submit(prompt='x', style={**plain, 'soft': False}, expand=False))['options']['style'], plain)
+
     def test_a_style_is_refused_where_it_makes_no_sense(self):
         image, good = png(picture()), {'name': 'a', 'text': 'b'}
-        for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}},
+        for extra in ({'style': 'ink'}, {'style': {'name': 'a'}}, {'style': {'name': 'a', 'text': ' '}}, {'style': {**good, 'more': 1}}, {'style': {**good, 'soft': 'yes'}},
                       {'style': {'name': 'a', 'text': 'b' * 4000}}, {'style': good, 'upload': image, 'refine': True},
                       {'style': good, 'upload': image, 'region_mask': image}):
             with self.subTest(extra={k: str(v)[:20] for k, v in extra.items()}):

@@ -23,7 +23,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
     """rewrite(prompt) may return a better text. It runs while the graphics card is ours.
 
     backdrop: 'none' for a transparent background, 'tile' for a pattern that repeats without a seam.
-    style: {'name', 'text'} from noctq_styles. The prompt may then be empty.
+    style: {'name', 'text'} and perhaps soft, from noctq_styles. The prompt may then be empty.
     """
     if backdrop not in (None, 'none', 'tile'):
         raise ValueError('不支援的背景。')
@@ -36,7 +36,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
     render, output = sizes.text_size(preset, aspect)
     if backdrop == 'tile':
         output = render  # Cropping or enlarging would break the match between opposite edges.
-    sampling = sizes.text_sampling(preset, turbo)
+    sampling = sizes.text_sampling(preset, turbo, bool(style and style.get('soft')))
     negative = '' if turbo else NEGATIVE if negative is None else negative
     with image_slot(api) as (held, baseline):
         prompt = compose(rewrite(prompt) if rewrite else prompt, style, editing=False)

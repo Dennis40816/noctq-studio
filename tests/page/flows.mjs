@@ -903,12 +903,19 @@ const flows = {
     // A look of words alone gets its first result as the preview.
     await p.pick('#styleChoice', 'new');
     await p.type('#recipeName', '只有文字'); await p.type('#recipeSource', 'thin pencil lines');
+    await p.click('#recipeSoft');
     await p.click('text=另存範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
     await p.click('text=用這個畫風');
     await open(); assert.equal(await p.run(`!!${cover('只有文字')}`), false); await p.key('Escape', 27);
     await make('a blue boat');
     await p.until(`lookPictures.of('c:m:只有文字').length===1`, 'the first result is the preview');
-    await open(); await p.until(`${cover('只有文字')}?.naturalWidth>0`); await tidy('a look with its first result');
+    await open(); await p.until(`${cover('只有文字')}?.naturalWidth>0`); await tidy('a look with its first result'); await p.key('Escape', 27);
+    // Soft colouring belongs to the look: the job has it, the settings bring it back, and the dialog shows it.
+    assert.deepEqual(await p.run(`[${last}.options.style.soft,${last}.result.shaped]`), [true, false]);
+    await p.run(`setArt(NO_ART);restore(${last})`);
+    await p.until(`art.key==='m:只有文字'&&artNow().soft===true`);
+    await edit(); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), true);
+    await p.pick('#styleChoice', 'preset'); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), false);
   },
   async phone() {
     await p.size(390, 844);

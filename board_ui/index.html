@@ -263,6 +263,8 @@
    <label for="recipeName">名稱</label><input id="recipeName" type="text" maxlength="72" autocomplete="off" placeholder="例如 雨夜街景">
    <label for="recipeSource">畫風的內容</label><textarea id="recipeSource" rows="7" maxlength="4000" placeholder="例如 水彩插畫，[角色] 在 [場景]，柔和的 [光線]。"></textarea>
    <small class="quiet">用 [欄位名] 加入自訂欄位，名稱相同就只填一次。[畫風] 這個欄位會列出內建畫風。範本只存在這個瀏覽器，不含欄位值。</small>
+   <label class="prompt-option" for="recipeSoft"><input type="checkbox" id="recipeSoft" aria-describedby="softHelp"> 柔和上色</label>
+   <small class="quiet" id="softHelp">關掉細節銳化，皮膚和布料的漸層會比較柔。只影響沒有附圖的新圖。</small>
    <div role="group" aria-labelledby="shotTitle"><span id="shotTitle">參考圖</span>
     <div class="shots"><span id="recipeShots"></span><button type="button" class="button" id="shotAdd">＋ 加參考圖</button><input type="file" id="shotFile" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
     <small class="quiet" id="shotHelp"></small></div>
