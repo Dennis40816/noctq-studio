@@ -54,7 +54,7 @@ async def ollama(req):
             if path not in LOADS or asked.get('keep_alive') == 0:
                 await noctq_ollama.ensure(session)
                 return await out.passed(session, data)
-            if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train':
+            if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train' or await asyncio.to_thread(LEASE.lent):  # Lent is for a picture, not for hours of questions.
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
             async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell) as held:
                 if not held.warm:

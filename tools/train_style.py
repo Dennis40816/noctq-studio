@@ -36,7 +36,7 @@ import noctq_comfy as comfy_service
 import noctq_sizes as sizes
 import noctq_training as training
 from noctq_config import CONFIG
-from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller
@@ -819,16 +819,29 @@ def learn(name, folder, chosen, onward=False, card=None):
         for kept in optimizer.state.values():
             kept.update({k: v.to(place) for k, v in kept.items() if torch.is_tensor(v) and v.dim()})
 
-    def aside():
-        """Let a picture go first. Returns the seconds that it took."""
-        went = time.time()
-        say('有人要生圖，先讓出顯示卡。')
+    def aside(step):
+        """Let the workbench have the card. Returns the seconds that it took."""
+        went, full = time.time(), 0
+        say('有人要用顯示卡，先讓出來。')
         memory.in_training = False
         stow('cpu')
+        hold(step)  # Whatever goes wrong from here on costs no step.
         leave_card()
-        LEASE.lend(card, check=listen)  # A stop in here ends the training, and what it learned is saved from where it is.
-        training.note(text='圖畫好了，正在把訓練的模型載回來')
-        memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
+        while True:
+            LEASE.lend(card, check=listen)  # A stop in here ends the training, and what it learned is saved from where it is.
+            if not roomy(comfy_service.api):  # The card stays free for others meanwhile.
+                training.note(text='顯示卡還被別的程式用著，空下來就接著練')
+                continue
+            training.note(text='正在把訓練的模型載回來')
+            try:
+                memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
+                break
+            except torch.OutOfMemoryError:
+                leave_card()
+                full += 1
+                if full == 10:
+                    raise
+                training.note(text='顯示卡還沒有空位，等一下再試')
         stow(device)
         memory.in_training = True
         say('接著訓練。')
@@ -893,9 +906,9 @@ def learn(name, folder, chosen, onward=False, card=None):
                 left = sum(times) / len(times) * (steps - step)
                 tell(step, steps, '正在訓練', left=left, phase='train', curve=curve)
                 if card and step < steps and LEASE.wished():
-                    tell(step, steps, '先讓你畫圖，畫完會自己接著練', left=left)
-                    gone = aside()  # No part of the pace, and no reason to store everything again at once.
-                    at, began, held = at + gone, began + gone, held + gone
+                    tell(step, steps, '先讓出顯示卡，用完會自己接著練', left=left)
+                    gone = aside(step)  # No part of the pace.
+                    at, began, held = at + gone, began + gone, time.time()
             except Stopped:
                 if step % chosen['every'] and step < steps:
                     keep(step)  # What it learned so far can be tried too.
