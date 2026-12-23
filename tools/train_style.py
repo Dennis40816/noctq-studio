@@ -37,6 +37,7 @@ import noctq_sizes as sizes
 import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller
 from noctq_lease import LeaseBusy
@@ -45,7 +46,7 @@ from noctq_reference import INBOX, edit
 from noctq_setup import link
 from noctq_styles import compose
 from noctq_training import (ALL, FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge_for, fair, is_cut, keep_check, keep_mask, mask_of, next_step, opened, phrases, pictures, saved,
-                            scenes, settings, size_for, taught, trial, unchecked, uncut, versions, words_of)
+                            scenes, settings, size_for, taught, unchecked, uncut, versions, words_of)
 
 # Asked for the person's own left hand, the models mix the two up, and they invent a second hand. They do better with the side of the picture.
 HOLD = 300  # Seconds. A training that is cut off loses no more than this.
@@ -638,12 +639,33 @@ def scene_graph(prompt, look, lora, like=None, seed=11):
     return trained(graph, {'lora': lora, 'strength': 1} if lora else None)
 
 
+def longer(prompt, look):
+    """The words that the workbench would write for this scene, because that is how the style is used later."""
+    with image_slot(comfy_service.api):
+        try:
+            return expand(prompt, '4:3', 11, style={'name': '', 'text': look})
+        except Unchanged:
+            return prompt
+
+
+def word_scenes(folder, chosen, pictures):
+    """Every scene gets its words once. A picture that was kept back has its description."""
+    known, look, path = training.told(folder), chosen['look'], folder / TRIALS / training.TOLD
+    left = {words: like for words, like in scenes(folder, chosen) if training.mark(words, look) not in known}
+    for words, like in left.items():
+        if not like:
+            tell(0, pictures, '正在把試畫的句子寫詳細', left=training.state().get('draw', training.DRAW) * pictures, after=0, phase='try')
+        known[training.mark(words, look)] = words if like else longer(words, look)
+        path.write_text(json.dumps(known, ensure_ascii=False, indent=1), 'utf-8')
+    return known
+
+
 def draw(prompt, look, lora, target, like=None):
     with image_slot(comfy_service.api):
         image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
     source = CONFIG.comfy_output / image['filename']
     with Image.open(source) as picture:
-        ImageOps.contain(picture.convert('RGB'), (960, 960), Image.Resampling.LANCZOS).save(target, quality=93)
+        picture.convert('RGB').save(target, quality=93)  # As large as it is, or its lines and its skin could not be judged.
     source.unlink()
 
 
@@ -656,8 +678,11 @@ def attempt(name):
     out.mkdir(exist_ok=True)
     columns = [('沒有訓練', None), *((f'{steps} 步', file) for steps, file in files)]
     rows = scenes(folder, chosen)
-    wanted = [(x, y, out / trial(file, prompt, chosen['look']), label, file, prompt, kept)
-              for x, (label, file) in enumerate(columns) for y, (prompt, kept) in enumerate(rows)]
+    if not all((out / t).exists() for _, file in columns for t in training.trials(folder, chosen, file)):
+        known = word_scenes(folder, chosen, len(columns) * len(rows))
+        rows = [(known[training.mark(words, chosen['look'])], kept) for words, kept in rows]
+    wanted = [(x, y, out / t, label, file, prompt, kept)
+              for x, (label, file) in enumerate(columns) for y, (t, (prompt, kept)) in enumerate(zip(training.trials(folder, chosen, file), rows, strict=True))]
     began, drawn, each, rest = time.time(), 0, training.state().get('draw', training.DRAW), sum(not w[2].exists() for w in wanted)
     for n, (_, y, path, label, file, prompt, kept) in enumerate(wanted):
         if not path.exists():

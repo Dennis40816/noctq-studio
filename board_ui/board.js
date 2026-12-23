@@ -2406,7 +2406,32 @@ function renderPromptHelp(busy=false){
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
-el('settingsOpen').onclick=()=>el('settingsDialog').showModal();
+el('settingsOpen').onclick=()=>{el('settingsDialog').showModal();void readBackup();};
+// The folder belongs to the workbench and not to this browser. The copies are made there.
+const backupFolder=el('backupFolder'),backupNote=el('backupNote');
+async function askBackup(path='',body){
+ const r=await fetch('/api/backup'+path,{cache:'no-store',signal:AbortSignal.timeout(600000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
+ const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'請再試一次。');
+ if(document.activeElement!==backupFolder)backupFolder.value=backupFolder.title=out.folder;
+ noteBackup(!out.folder?'':out.waiting?'還有 '+out.waiting+' 份沒有存過去'+(out.problem?'：'+out.problem:'')+'。連得上之後會自動補存。':out.last?'最近一份：'+out.last.file+'，'+out.last.time+'。':'下次在訓練頁選用一份時開始。');
+ return out;
+}
+function noteBackup(text,failed=false){backupNote.textContent=text;backupNote.hidden=!text;backupNote.className=failed?'error':'quiet';}
+const readBackup=()=>askBackup().catch(e=>noteBackup(reason(e,'請稍後再開一次設定。'),true));
+backupFolder.onchange=async()=>{
+ noteBackup('正在存…');
+ try{await askBackup('',{folder:backupFolder.value});}
+ catch(e){const said='沒有存下備份資料夾。'+reason(e,'請再試一次。');noteBackup(said,true);if(!el('settingsDialog').open)toastError(said);}
+};
+// Only what was trained: the words of the style, its preview and this one LoRA. Its reference pictures stay here.
+async function backUp(name,file){
+ const look=ownLooks.find(x=>x.name===name),row=look?.loras?.find(x=>x.file===file);if(!row)return;
+ try{
+  const cover=lookPictures.of(coverKey('m:'+name))[0];
+  const out=await askBackup('/style',{name,text:look.text,soft:!!look.soft,lora:file,loras:[row],cover:cover?await bytes(cover.file):null});
+  if(out.folder&&out.waiting)toast('備份資料夾現在連不上。這份先記著，連上後會自動補存。');
+ }catch(e){toastError('這份沒有備份。'+reason(e,'可以到「編輯」按「匯出」自己存一份。'));}
+}
 el('promptToggle').onchange=()=>{
  promptEnabled=el('promptToggle').checked;
  if(!promptEnabled){el('promptPair').hidden=true;el('promptHelpStatus').textContent='';}
@@ -3221,7 +3246,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
     if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
     const drawn=document.createElement('img');drawn.className='drawn';drawn.alt='畫出來的';view.append(drawn);
     view.onclick=()=>{const large=item.classList.toggle('large');view.setAttribute('aria-expanded',large);if(large)item.scrollIntoView({block:'nearest'});};
-    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.words;item.append(view,said);return item;
+    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,said);return item;
    }));
   }
   const row=rows.find(r=>r.file===version);
@@ -3434,7 +3459,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  async function use(title,text,file,drawn=''){
   let name;try{name=addTrained(title,text,file);}catch(e){return say(e instanceof DOMException?'瀏覽器沒有空間存這個畫風。':e.message,true);}
   if(drawn&&!lookCover('m:'+name))try{const img=new Image();img.src=drawn;await img.decode();await lookPictures.put(coverKey('m:'+name),[await smallPicture(img)]);}catch{/* The first picture that is made with it becomes the preview. */}
-  wear(name,'已選畫風「'+name+'」。寫一句話就能畫。');
+  wear(name,'已選畫風「'+name+'」。寫一句話就能畫。');void backUp(name,file);
  }
  el('trainUse').onclick=()=>{const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean);void use(now.name,now.look,row.file,drawn&&pictureAt(drawn,true));};
  // A training comes back into this window. A style without one is chosen at once.

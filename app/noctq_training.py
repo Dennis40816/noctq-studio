@@ -33,6 +33,7 @@ KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
 SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
 RECIPES = '訓練設定'  # One file for every training: the models, the settings and the words that it was made with.
+TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
@@ -260,10 +261,25 @@ def saved(name):
     return sorted(found[max(found)]) if found else []
 
 
-def trial(file, prompt, look):
-    """The file name of one scene drawn with one result. Another question is another picture."""
-    mark = hashlib.sha256(f'{prompt}\n{look}'.encode()).hexdigest()[:8]
-    return f'{Path(file).stem if file else "none"}-{mark}.jpg'
+def mark(*parts):
+    return hashlib.sha256('\n'.join(parts).encode()).hexdigest()[:8]
+
+
+def told(folder):
+    """{mark of a scene and a style: the words that it is drawn with}. All results of a scene have the same words, or they could not be compared."""
+    try:
+        kept = json.loads((folder / TRIALS / TOLD).read_text('utf-8'))
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def trials(folder, chosen, file):
+    """The file names of all scenes drawn with one result. Other words are another picture.
+
+    A scene that nobody has written out yet has the name of an older trial: small, and drawn with the short words."""
+    known, look, name = told(folder), chosen['look'], Path(file).stem if file else 'none'
+    return [f"{name}-{mark(known[key], look, 'full size') if (key := mark(words, look)) in known else key}.jpg" for words, _ in scenes(folder, chosen)]
 
 
 def next_step(name):
@@ -281,7 +297,7 @@ def next_step(name):
     newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found), *masks))
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'
-    wanted = [trial(f, p, chosen['look']) for f in (None, *(f for _, f in files)) for p, _ in scenes(folder, chosen)]
+    wanted = [name for f in (None, *(f for _, f in files)) for name in trials(folder, chosen, f)]
     return 'pick' if all((folder / TRIALS / w).exists() for w in wanted) else 'try'
 
 
@@ -423,7 +439,7 @@ def detail(name):
     # Read the run first. When it says that it has ended, everything that it wrote is in what is read after it.
     run = last(name)
     folder, files = HOME / name, saved(name)
-    chosen, known = settings(folder), checks(folder)
+    chosen, known, asked = settings(folder), checks(folder), told(folder)
     rows = []
     for path in pictures(folder):
         size = shape(path)
@@ -433,13 +449,13 @@ def detail(name):
         rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
-                                                           (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
+                                                           trials(folder, chosen, file)]}
                for steps, file in ((0, None), *files)]
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
     return {'name': name, 'rest': kept, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
-            'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
+            'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
 

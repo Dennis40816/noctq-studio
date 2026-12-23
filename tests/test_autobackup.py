@@ -1,0 +1,100 @@
+"""The copy of a style that was taken into use: what is in it, where it goes, and what happens while the folder is away."""
+import base64
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import noctq_autobackup as auto
+import noctq_backup as backup
+import noctq_config as config
+import noctq_training as training
+from lab import picture, png
+
+
+class AutoBackup(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home, loras, place = self.root / 'style-training', self.root / 'loras', self.root / 'backup'
+        for module in (training, backup):
+            self.enterContext(mock.patch.multiple(module, HOME=home, LORAS=loras))
+        self.enterContext(mock.patch.multiple(auto, HOME=home, PLACE=place, STATE=place / 'settings.json'))
+        loras.mkdir()
+        (home / '水彩' / auto.RECIPES).mkdir(parents=True)
+        (home / '水彩' / auto.RECIPES / '水彩-v2.json').write_text(json.dumps({
+            '畫風': '水彩', '訓練': {'步數': 900}, '圖片': [{'檔名': 'mum.png', '描述': '媽媽在廚房'}] * 3, '寫描述': {'描述模型': 'ollama', '描述方向': '寫出她的名字'},
+            '考題': ['媽媽'], '試畫的 ComfyUI 工作流': {'5': '媽媽'}, '模型': {'VAE': 1}}, ensure_ascii=False), 'utf-8')
+        self.file, self.there = '水彩-v2-450.safetensors', self.root / 'cloud' / 'styles'
+        (loras / self.file).write_bytes(b'weights')
+
+    def use(self, text='用水彩畫'):
+        row = {'file': self.file, 'strength': 1}
+        shots = [(backup.COVER, base64.b64decode(png(picture((64, 64)))))]
+        auto.prepare(backup.check({'name': '水彩', 'text': text, 'lora': self.file, 'loras': [row]}, shots))
+        auto.deliver()
+
+    def names(self):
+        return sorted(p.name for p in self.there.iterdir()) if self.there.is_dir() else []
+
+    def test_a_copy_can_be_brought_back_and_holds_nothing_private(self):
+        auto.remember(folder=str(self.there))
+        self.use()
+        self.assertEqual((self.names(), auto.view()['waiting'], auto.view()['last']['file']), (['水彩-v2-450.zip'], 0, '水彩-v2-450.zip'))
+        with zipfile.ZipFile(self.there / '水彩-v2-450.zip') as z:
+            self.assertEqual(sorted(n.split('/', 1)[1] for n in z.namelist()), sorted(['畫風.json', '畫風圖/預覽.png', '畫風檔/' + self.file, '訓練設定/水彩-v2.json']))
+            told = z.read('水彩/訓練設定/水彩-v2.json').decode()
+        self.assertEqual(json.loads(told), {'畫風': '水彩', '訓練': {'步數': 900}, '寫描述': {'描述模型': 'ollama'}, '模型': {'VAE': 1}, '圖片張數': 3})
+        self.assertNotIn('媽媽', told)
+        with (self.there / '水彩-v2-450.zip').open('rb') as f:
+            back = backup.unpack(f, 'x')
+        self.assertEqual((back['name'], back['lora'], back['training']), ('水彩', self.file, None))
+
+    def test_the_same_is_kept_once_and_nothing_is_replaced(self):
+        auto.remember(folder=str(self.there))
+        self.use()
+        first = (self.there / '水彩-v2-450.zip').read_bytes()
+        self.use()
+        self.assertEqual(self.names(), ['水彩-v2-450.zip'])
+        self.use('用厚的水彩畫')
+        self.use('用厚的水彩畫')
+        self.assertEqual(self.names(), ['水彩-v2-450-2.zip', '水彩-v2-450.zip'])
+        self.assertEqual((self.there / '水彩-v2-450.zip').read_bytes(), first)
+        self.assertEqual(auto.waiting(), [])
+
+    def test_a_folder_that_is_away_gets_its_copies_later(self):
+        blocked = self.root / 'cloud'
+        blocked.write_text('')  # No folder can be made in here, like on a drive that is not there.
+        auto.remember(folder=str(self.there))
+        with self.assertLogs(auto.log, 'WARNING'):
+            self.use()
+        self.assertEqual(auto.view()['waiting'], 1)
+        self.assertTrue(auto.view()['problem'])
+        blocked.unlink()
+        auto.deliver()
+        self.assertEqual((self.names(), auto.view()['waiting'], auto.view()['problem']), (['水彩-v2-450.zip'], 0, ''))
+
+    def test_half_a_copy_never_gets_the_name(self):
+        auto.remember(folder=str(self.there))
+        with mock.patch.object(auto.shutil, 'copyfile', side_effect=lambda a, b: Path(b).write_bytes(Path(a).read_bytes()[:50])), self.assertLogs(auto.log, 'WARNING'):
+            self.use()
+        self.assertEqual((self.names(), auto.view()['waiting']), ([], 1))
+
+    def test_without_a_folder_nothing_is_copied(self):
+        self.assertEqual((auto.view()['folder'], auto.view()['waiting']), ('', 0))
+        auto.deliver()
+        with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir=str(self.there))):
+            self.assertEqual(auto.view()['folder'], str(self.there), 'the settings file names the first one')
+            auto.remember(folder='')
+            self.assertEqual(auto.view()['folder'], '', 'and the page has the last word')
+
+    def test_the_settings_file_can_name_a_folder(self):
+        self.assertEqual(config.Config({}).backup_dir, '')
+        self.assertEqual(config.Config({'backup_dir': str(self.there)}).backup_dir, str(self.there))
+
+
+if __name__ == '__main__':
+    unittest.main()
