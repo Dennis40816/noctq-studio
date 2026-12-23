@@ -87,8 +87,8 @@ const flows = {
     await tidy('result');
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoPrompt')), /紅狐狸/);
-    assert.match(await p.run(text('#infoFacts')), /種子\d+/);
-    assert.equal(await p.run(`${text('#infoFacts')}.includes('排除詞'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
+    assert.match(await p.run(text('#infoDeep')), /種子\d+/); assert.equal(await p.run(`document.querySelector('#infoSent').open`), false, 'the words of the user come first'); await p.click('#infoPromptLabel');
+    assert.equal(await p.run(`${text('#infoDeep')}.includes('排除詞'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
     assert.equal(await p.run(text('#infoTyped')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible');
     await tidy('info');
     await p.click('#infoRewrite');
@@ -130,13 +130,17 @@ const flows = {
     await p.click('#emergencyStop');
     await p.until(`${text('#canvasAsked')}==='second harbour'`, 'the next one is on the canvas');
     assert.equal(await p.run(box), 'first harbour', 'the stopped words are back');
+    assert.match(await p.run(text('#toastText')), /已停止.*接著畫下一件/);
     await p.type('#prompt', '');
     await p.click('#historyToggle');
     await p.until(`[...document.querySelectorAll('#jobs .actions button')].some(b=>b.textContent==='取消排隊')`, 'a waiting job is in the library');
     await tidy('library with a waiting job');
     await p.click('#historyClose');
+    await p.run(`window.LOG=[];{const a=showNotice;showNotice=(...x)=>{LOG.push(['notice',x[0]]);return a(...x)};const h=hideNotice;hideNotice=()=>{LOG.push(['hide',new Error().stack.slice(0,400)]);return h()};const b=withOlder;withOlder=n=>{LOG.push([Math.round(performance.now()),n.active&&n.active.slice(0,4),n.jobs.slice(0,2).map(j=>j.id.slice(0,4)+' '+j.status),studio.current()&&studio.current().slice(0,4),el('notice').hidden,el('noticeText').textContent,el('notice').className,!!candidates,[...data.jobs.filter(j=>['waiting','queued','running'].includes(j.status))].map(j=>j.id.slice(0,4))]);return b(n)}};1`);
     await control({steps_delay: .01});
     await p.until(finished(2), 'the rest is drawn');
+    await sleep(800); console.error(await p.run(`LOG.map(x=>JSON.stringify(x)).join(' @@ ')`));
+    console.error('END', await p.run(`JSON.stringify([el('notice').hidden,el('noticeText').textContent,el('notice').className,studio.current(),pollingError])`));
     assert.equal(await p.run(shown('#lineNote')), false);
     // The later picture is not on the canvas. The page offers it.
     await p.until(`${shown('#noticeAction')}&&/third harbour/.test(${text('#noticeText')})`, 'the page says that it is done');
@@ -738,10 +742,12 @@ const flows = {
     await make('a red fox');
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true], 'eight steps are the usual way');
     await p.click('#canvasInfo');
-    assert.match(await p.run(text('#infoFacts')), /步數8（加速）/);
+    assert.match(await p.run(text('#infoDeep')), /步數8（加速）/);
     await p.key('Escape', 27);
     // Every step on request. The choice stays in sight and one click takes it back.
     await open();
+    await tidy('the small menu');
+    await p.click('#extraMore summary');
     await tidy('steps');
     await p.click('label:has([name="steps"][value="all"])');
     await p.click('#exampleMenu summary');
@@ -794,7 +800,7 @@ const flows = {
     await p.type('#prompt', ' '); await p.run(`(()=>{prompt.value='';prompt.dispatchEvent(new Event('input',{bubbles:true}))})()`);
     await open(); await p.click(look('s:oil'));
     assert.equal(await p.run(text('#submit')), '開始改畫風');
-    assert.match(await p.run(text('#shortTextNote')), /換成這種畫風的樣子/);
+    assert.match(await p.run(`document.querySelector('#writeDetails').closest('label').title`), /換成這種畫風的樣子/);
     await tidy('style for an edit');
     await make('');
     assert.ok(await p.run(`${last}.options.style_details?.length`), 'the writer says how the picture looks in that style');
@@ -905,6 +911,7 @@ const flows = {
     // A look of words alone gets its first result as the preview.
     await p.pick('#styleChoice', 'new');
     await p.type('#recipeName', '只有文字'); await p.type('#recipeSource', 'thin pencil lines');
+    await p.run(`document.querySelector('#recipeMore').open=true`);
     await p.click('#recipeSoft');
     await p.click('text=另存範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
     await p.click('text=用這個畫風');

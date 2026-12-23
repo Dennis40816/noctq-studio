@@ -12,6 +12,7 @@ from noctq_config import CONFIG
 
 TTL = 2.0
 TIMEOUT = 1.5
+LOCAL = .3  # Ollama answers in a few milliseconds. A closed port on Windows says nothing for two seconds.
 MAX_BYTES = 2 * 1024 * 1024
 QUEUE_URL = CONFIG.comfy_url + '/queue'
 OLLAMA_URL = CONFIG.ollama_url + '/api/ps'
@@ -73,9 +74,9 @@ async def _gpu():
     if value and not MODEL_NAME.fullmatch(value['name'] or ''):value['name']=None
     return value
 
-async def _get_json(session,url):
+async def _get_json(session,url,seconds=TIMEOUT):
     try:
-        async with session.get(url,allow_redirects=False) as response:
+        async with session.get(url,allow_redirects=False,timeout=ClientTimeout(total=seconds)) as response:
             if response.status!=200:return None
             chunks=[];size=0
             async for part in response.content.iter_chunked(65536):
@@ -89,7 +90,7 @@ async def _sample():
     global _cache,_cache_time
     try:
         async with ClientSession(timeout=ClientTimeout(total=TIMEOUT),trust_env=False) as session:
-            gpu,queue,loaded=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL),return_exceptions=True)
+            gpu,queue,loaded=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL,LOCAL),return_exceptions=True)
     except Exception:
         gpu=queue=loaded=None
     if isinstance(gpu,BaseException):gpu=None

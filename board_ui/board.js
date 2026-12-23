@@ -458,7 +458,9 @@ function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':el('writeDetails').checked?(long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'句子短，會先補上光線、構圖和材質再畫':finalText().trim()?'句子短，會先看原圖，寫清楚要改什麼、保留什麼':'會先看原圖，寫下每樣東西換成這種畫風的樣子')+(helper.value==='clip'?'，由'+HELPERS.clip+' 寫':slowHelper()?'，由 '+PAGE.visionModel+' 寫，會慢很多。':'，約多 '+WRITING[writeLength.value]+' 秒。'):'照原句畫，沒寫到的由模型決定。';
+ const writes=el('writeDetails').checked;
+ el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+PAGE.visionModel+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
  el('maskAdvice').hidden=!short||!regionFile;
 }
 
@@ -497,7 +499,7 @@ function renderSteps(){
  const own=usesText()&&ownNegative();
  el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||!allSteps;
  for(const x of document.getElementsByName('steps')){x.checked=(x.value==='turbo')===turboNow();x.disabled=own;}
- el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':allSteps?'生圖約要三倍時間，改圖約一倍半。要畫對數量，或想要更多構圖變化時用。':'只畫 8 步，清晰度和完整步數相當。顏色較濃，數量較容易畫錯。';
+ el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':allSteps?'比較慢。要畫對數量，或想要更多構圖變化時用。':'比較快，但數量較容易畫錯。';
 }
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
@@ -714,7 +716,9 @@ el('realExample').onclick=()=>{
 };
 const testSeed=el('testSeed');
 // A dot on 更多 when something in there differs from the defaults.
-function markExtras(){examples.classList.toggle('changed',!!backdropNow()||testSeed.value!==''||wantedNegative!==null&&wantedNegative!==negativePrompt||!!PAGE.turboLora&&allSteps);}
+const deepChanged=()=>testSeed.value!==''||wantedNegative!==null&&wantedNegative!==negativePrompt||!!PAGE.turboLora&&allSteps;
+function markExtras(){examples.classList.toggle('changed',!!backdropNow()||deepChanged());}
+examples.addEventListener('toggle',()=>{if(examples.open&&deepChanged())el('extraMore').open=true;});
 function renderSeed(){
  const fixed=testSeed.value!=='',summary=el('seedSummary');
  summary.textContent=fixed?'種子 · 固定 '+testSeed.value:'種子 · 每張隨機';
@@ -976,7 +980,7 @@ function showFollowed(j){
  el('infoPoints').replaceChildren(...points.map(pointLine));
  el('infoPoints').hidden=!points.length;
  el('infoLook').hidden=busy;el('infoLook').textContent=points.length?'再看一次':'看圖核對';el('infoLook').onclick=()=>void lookAgain(j);
- el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'等目前的工作完成後核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:points.length?'本機模型看縮圖判斷，可能看錯。':'本機模型會看這張圖，列出沒有照指令做的地方。';
+ el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'等目前的工作完成後核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:points.length?'模型看圖判斷，可能看錯。':'列出沒有照指令做的地方。';
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing);
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
@@ -990,14 +994,15 @@ function fillInfo(j){
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[j.options.helper]||'另一個模型')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
  el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});
- el('infoPrompt').textContent=sentText(j);if(!same)el('infoPrompt').scrollTop=0;
+ el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖'],...(j.style_urls??[]).map(url=>[url,'','畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);refs.append(x);}
  refs.hidden=!refs.children.length;
- const r=j.result,seed=r?.seed??j.options?.seed,facts=[['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫質',presets[j.options?.preset]?.label],['畫風',j.options?.style?.name],['尺寸',r?sizeText(r):''],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})],['排除詞',typeof r?.negative==='string'?r.negative||'不使用':'']];
- el('infoFacts').replaceChildren(...facts.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
+ const r=j.result,seed=r?.seed??j.options?.seed,facts=[['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
+  deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['排除詞',typeof r?.negative==='string'?r.negative||'不使用':'']];
+ for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
  const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
  if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
@@ -1006,7 +1011,7 @@ function fillInfo(j){
  el('infoTimings').textContent=timingText(r);
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製檔案路徑。')),cleanDownload(r));
  if(workflowInspector.can(j))extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
- el('infoMore').hidden=!extra.children.length&&!el('infoTimings').textContent;
+ el('infoMore').hidden=!extra.children.length&&!el('infoTimings').textContent&&!el('infoDeep').children.length;
  attachReplay(infoRow,j,extra);window.noctqBatchView?.sourceLine(j,extra);
 }
 // The strip of recent pictures beside the canvas. One tab stop, arrows move inside it.
@@ -1565,13 +1570,15 @@ const pageTitle=document.title;let titleMark='';
 window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}});
 const failureOnCanvas=id=>studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden;
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
-async function poll(){
+// A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
+async function poll(hold=0){
  clearTimeout(timer);
- const seq=++requestNumber;
+ const seq=++requestNumber,begun=Date.now();let quick=false;
  void refreshHardware();void loadOptions();
  try{
-  const r=await fetch('/api/jobs',{cache:'no-store',headers:listingTag?{'If-None-Match':listingTag}:{},signal:AbortSignal.timeout(5000)});
+  const r=await fetch('/api/jobs',{cache:'no-store',headers:listingTag?{'If-None-Match':listingTag,...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{},signal:AbortSignal.timeout(5000+hold)});
   if(seq!==requestNumber||seq<=applied)return;
+  quick=r.ok||r.status===304&&hold>0&&Date.now()-begun>hold*.8;
   if(r.status!==304&&!r.ok)throw Error('讀取歷史失敗，請重新整理。');
   const supportsStyle=r.headers.get('X-NoctQ-Style-Fill')==='1';
   if(styleFillAvailable!==supportsStyle){
@@ -1589,7 +1596,8 @@ async function poll(){
   }
   const next=JSON.parse(body);applied=seq;
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
-  const finished=data.active&&!next.active?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
+  // Between two jobs of the line nothing is active for a moment. That is not the end.
+  const finished=data.active&&!next.active&&!next.line?.length?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
   // Also one that waited a moment ago: it can start and end between two looks.
   const running=new Set([...data.jobs.filter(j=>['waiting','queued','running'].includes(j.status)),...lineNow()].map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
   if(data.active&&!next.active)settledAt=Date.now();
@@ -1626,7 +1634,7 @@ async function poll(){
   if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url);controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
- finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(poll,busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400);}
+ finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
 el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{maxRows=PAGE_ROWS;draw();};
@@ -3079,7 +3087,7 @@ controls(true);count();poll();
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!storageOK||!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
   const field=mode.value==='field';apply.textContent=field?'用這個畫風':'放進提示詞';
-  el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'畫新圖時會附上，模型照著它的畫法畫。可以貼上或拖進來。改圖只用上面的文字。';
+  el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'畫新圖時附上，模型會照它的畫法畫。';
   let result='';
   try{
    if(!source.value.trim())throw Error('請先寫畫風的內容。');
@@ -3087,11 +3095,11 @@ controls(true);count();poll();
    result=mode.value==='append'&&before.trim()?before.trim()+'\n\n'+text:text;
    const final=intent==='style'&&adoptedStyle?composePrompt(result,intent,adoptedStyle):result;
    if(final.length+(field?before.length:0)>limits.prompt)throw Error('套用後超過 '+limits.prompt.toLocaleString()+' 字，請縮短文字。');
-   el('recipeCount').textContent=final.length.toLocaleString()+' / '+limits.prompt.toLocaleString();
-   preview.textContent=final;preview.classList.remove('pending');apply.disabled=false;
+   el('recipeCount').textContent=final.length.toLocaleString()+' 字';
+   preview.textContent=final;el('recipeMissing').textContent='';apply.disabled=el('recipeReview').hidden=false;
    return result;
   }catch(e){
-   el('recipeCount').textContent='';preview.textContent=e.message;preview.classList.add('pending');apply.disabled=true;return null;
+   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).length:0;el('recipeMissing').textContent=empty?'還有 '+empty+' 個空欄'+(el('recipeAssist').hidden?'要填。':'。寫一句話再按「補空欄」，模型會填好。'):e.message;apply.disabled=el('recipeReview').hidden=true;return null;
   }
  }
  function rebuild(keep){
@@ -3103,7 +3111,7 @@ controls(true);count();poll();
    label.textContent=key;
    label.append(input);fields.append(label);
   }
-  if(!fields.childElementCount)fields.textContent='這個畫風沒有欄位，可以直接用。內容加入 [欄位名]，就能在這裡填值。';
+  el('recipeClear').hidden=!fields.childElementCount;if(!fields.childElementCount)fields.textContent='沒有要填的欄位，可以直接用。';
   refresh();updateFill();
  }
  function fillChoices(key){
@@ -3115,7 +3123,7 @@ controls(true);count();poll();
  function choose(key){
   selected=choice.value=key;
   const entry=chosen();
-  el('recipeEdit').open=key==='new';
+  el('recipeEdit').open=key==='new';el('recipeMore').open=!!(entry?.lora||entry?.soft);
   name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';soft.checked=!!entry?.soft;strength.value=entry?.strength??1;filled='';kept=entry?.lora??'';origin=entry?.source??'';fetching=null;lora.value='';fillTrained();
   cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;
   setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);

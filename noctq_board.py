@@ -1120,19 +1120,37 @@ def read_jobs(before, query, trash=False, starred=False):
     return {**found, 'count': count, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
+def held(req):
+    """How many seconds a page lets its question for news wait."""
+    try:
+        seconds = float(req.headers.get('X-NoctQ-Wait', 0))
+    except ValueError:
+        return 0
+    return min(seconds, 3) if seconds > 0 else 0
+
+
 async def listing(req):
     before, query, trash = req.query.get('before', ''), req.query.get('q', '').strip()[:200], req.query.get('trash') == '1'
     starred = req.query.get('starred') == '1'
     if before and not ID.fullmatch(before):
         return error(400, '找不到這一頁。')
-    around = {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
-              'last_batch': last_batch, 'line': line, 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
-    mark = json.dumps([started, changes, output_changed(), around, before, query, trash, starred], sort_keys=True)
-    tag = '"' + hashlib.sha256(mark.encode()).hexdigest()[:24] + '"'
-    if req.headers.get('If-None-Match') == tag:
-        return web.Response(status=304, headers={'ETag': tag})
+
+    def around():
+        return {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
+                'last_batch': last_batch, 'line': line, 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
+
+    def mark(now):
+        seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred], sort_keys=True)
+        return '"' + hashlib.sha256(seen.encode()).hexdigest()[:24] + '"'
+
+    # A page that already has this answer may wait here for the next change, so it shows at once.
+    until = time.monotonic() + held(req)
+    while req.headers.get('If-None-Match') == (tag := mark(now := around())):
+        if time.monotonic() >= until:
+            return web.Response(status=304, headers={'ETag': tag})
+        await asyncio.sleep(.05)
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred)
-    return reply({**around, **found, 'owned_png_purge': True}, headers={'ETag': tag})
+    return reply({**now, **found, 'owned_png_purge': True}, headers={'ETag': tag})
 
 
 async def archive(req):

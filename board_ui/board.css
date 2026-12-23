@@ -356,7 +356,8 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .side-body>section{display:grid;gap:6px;justify-items:start}
 .side-body>section>.row{width:100%;min-height:36px}
 #infoTyped{font-size:16px;line-height:1.65;overflow-wrap:anywhere}
-#infoCopy{margin-right:-8px}
+#infoSent{position:relative}
+#infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 #infoPoints{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
@@ -364,13 +365,19 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #infoPoints .mark{color:var(--dim)}
 #infoPoints [data-verdict=no] .mark{color:var(--warn);font-weight:650}
 #infoPoints small{display:block;color:var(--dim);font-size:14px}
-#infoFacts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
-#infoFacts dt{color:var(--dim)}
-#infoFacts dd{min-width:0;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
+.facts dt{color:var(--dim)}
+.facts dd{min-width:0;overflow-wrap:anywhere}
 #infoNotes,#infoTimings{white-space:pre-wrap;font-size:14px}
 .info-actions{display:flex;flex-wrap:wrap;gap:8px}
-#infoMore summary{cursor:pointer;color:var(--dim)}
-#infoMore[open]::details-content{display:grid;gap:12px;padding-top:12px}
+/* What only some people need waits behind one line. */
+#settingsDialog .prompt-option+.quiet{margin-top:-10px;font-size:14px}
+#settingsDialog .prompt-option:has(>input)+.quiet{padding-left:27px}
+#settingsMore{padding-top:4px}
+#settingsMore .prompt-option+.quiet{margin-top:-6px}
+.more>summary{cursor:pointer;color:var(--dim)}
+.more>summary:hover{color:var(--text)}
+.more[open]::details-content{display:grid;gap:12px;padding-top:12px}
 #infoExtra{gap:0}
 #infoExtra>:is(.button,.batch-source-line){width:100%}
 #infoExtra>.button{justify-content:flex-start;background:none;margin:0 -10px;padding:0 10px}
@@ -507,7 +514,6 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .fill-row{display:grid;grid-template-columns:1fr auto;gap:8px}
 .v154-favorites{display:flex}
 #recipePreview{white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;padding:12px 14px;border-radius:12px;background:var(--night);margin-top:6px}
-#recipePreview.pending{color:var(--dim)}
 .recipe-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 #recipeNote{margin-right:auto;min-width:0;font-size:14px}
 .recipe-footer select{width:auto}
@@ -543,6 +549,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainFields label{display:grid;align-items:start;justify-content:stretch;align-content:start;gap:4px}
 #trainFields :is(input,select,textarea){width:100%}
 #trainFields .wide{grid-column:1/-1}
+.train-deep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px 18px}
 #trainScenes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
 #trainScenes figure{display:grid;gap:6px;align-content:start;min-width:0}
 #trainScenes button{display:flex;gap:4px;width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--night);cursor:zoom-in}

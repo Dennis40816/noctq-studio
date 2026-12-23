@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -670,6 +671,34 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(self.main.call('/api/jobs', raw=True, headers={'If-None-Match': tag}), (304, b''))
         jid = self.main.submit()
         self.assertEqual(self.main.call('/api/jobs', raw=True, headers={'If-None-Match': tag})[0], 200)
+        self.main.wait(jid)
+
+    def test_a_waiting_page_hears_of_a_change_at_once(self):
+        self.main.wait(self.main.submit())
+        ask = lambda **more: urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/api/jobs', headers=more)
+        with urllib.request.urlopen(ask(), timeout=5) as answer:
+            tag = answer.headers['ETag']
+
+        def held(seconds):
+            begun = time.monotonic()
+            code = self.main.call('/api/jobs', raw=True, headers={'If-None-Match': tag, 'X-NoctQ-Wait': seconds})[0]
+            return code, time.monotonic() - begun
+
+        code, took = held('0.6')
+        self.assertEqual(code, 304)
+        self.assertGreaterEqual(took, .55)
+        for odd in ('nan', '-5', 'soon'):
+            code, took = held(odd)
+            self.assertEqual(code, 304, odd)
+            self.assertLess(took, .5, odd)
+        heard = []
+        page = threading.Thread(target=lambda: heard.append(held('3')))
+        page.start()
+        time.sleep(.3)
+        jid = self.main.submit()
+        page.join(5)
+        self.assertEqual(heard[0][0], 200)
+        self.assertLess(heard[0][1], 2)
         self.main.wait(jid)
 
     def test_search_and_older_pages(self):
