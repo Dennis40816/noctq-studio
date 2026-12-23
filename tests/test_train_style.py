@@ -428,6 +428,15 @@ class TrainStyle(unittest.TestCase):
             tool.compared(tool.shown(self.folder / 'a.png'), '，'.join(said), {**training.DEFAULTS, '描述模型': 'ollama'})
         self.assertEqual([len(a) for a in asked], [len(said)], 'the model in Ollama takes all of them at once')
 
+    def test_a_model_that_copies_the_phrases_is_understood(self):
+        self.add()
+        said = '站在門的對面，穿著紅色外套，戴著錯視圖案的帽子，手拿一本書'
+        for judged in ('1｜站在門的對面｜對\n2｜穿著紅色外套｜錯\n3｜戴著錯視圖案的帽子｜對\n4｜手拿一本書｜錯。', '1. 站在門的0.02面 0.01\n2. 穿著紅色外套 0.97\n3. 戴著0.60視圖案的帽子 0.05\n4. 手拿一本書：0.88', '1｜對\n2｜錯\n3|对\n4、错'):
+            async def answer(system, request, **how):
+                return ('2｜藍色外套\n4｜看不到' if system == tool.INSTEAD else judged), True
+            with self.subTest(judged=judged), mock.patch.object(tool, 'ask', answer):
+                self.assertEqual(tool.compared(tool.shown(self.folder / 'a.png'), said, training.DEFAULTS), [('穿著紅色外套', '藍色外套'), ('手拿一本書', '')])
+
     def test_the_model_in_ollama_sees_a_smaller_copy_and_stays_until_the_run_is_over(self):
         self.add(size=(3000, 2000))
         training.change(self.folder, {'描述模型': 'ollama'})

@@ -114,7 +114,7 @@ JUDGE = ('You compare a description with its picture. The description comes in n
          'or when it cannot be seen because it is cut off, covered or not there.')
 INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
            'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
-SURE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*([01]\.\d\d|對|对|錯|错)\s*[。.]?\s*')
+SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*[。.]?\s*')  # Some models copy the phrase before the word.
 LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
@@ -245,7 +245,7 @@ def compared(picture, words, chosen):
     for start in range(0, len(said), size):
         listen()
         some = [*enumerate(said[start:start + size], 1)]
-        judged = answered(JUDGE, picture, chosen, listed(some), tokens=60 + 10 * len(some), temperature=.01, odds=('錯', '對'))
+        judged = answered(JUDGE, picture, chosen, listed(some), tokens=100 + 40 * len(some), temperature=.01, odds=('錯', '對'))
         likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in map(SURE.fullmatch, judged.splitlines()) if m}
         if doubts := [(n, p) for n, p in some if likely.get(n, 0) > DOUBT]:
             listen()
