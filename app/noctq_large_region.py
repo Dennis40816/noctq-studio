@@ -19,7 +19,7 @@ from noctq_quality import ring_offset, shift_colour
 from noctq_region_grow import connected
 from noctq_region_job import validate_region_upload as small_mask
 from noctq_region_lock import shrink
-from noctq_sizes import STAGE_EDGE, encoded_size
+from noctq_sizes import REGION_EDGE, STAGE_EDGE, encoded_size
 
 MAX_MASK = 4 * 1024**2
 ROI_FEATHER = 0
@@ -28,7 +28,7 @@ NAME = re.compile(r"board-[a-f0-9]{32}\.png")
 RENDER = re.compile(r"NoctQ_Ref_[a-f0-9]{32}_00001_\.png")
 
 
-def validate_mask(payload, base, destination, *, max_side=STAGE_EDGE):
+def validate_mask(payload, base, destination, *, max_side=REGION_EDGE):
     with Image.open(base) as original:
         size = original.size
     if max(size) <= 1024:
@@ -72,11 +72,10 @@ def pick_feather(mask):
 
 
 def aligned_crop(raw, dimensions, side=None):
-    """Undo the encoder's squeeze. Without a side, accept only a small change of shape."""
-    if side:
-        matches = raw.size == encoded_size(dimensions, side)
-    else:
-        matches = abs((raw.width / raw.height) / (dimensions[0] / dimensions[1]) - 1) <= 0.032
+    """Undo the encoder's squeeze. Without a side, accept only a small change of shape. A crop that was too long to be staged as it is may be a pixel off."""
+    matches = bool(side) and raw.size == encoded_size(dimensions, side)
+    if not side or max(dimensions) > STAGE_EDGE:
+        matches = matches or abs((raw.width / raw.height) / (dimensions[0] / dimensions[1]) - 1) <= 0.032
     if not matches:
         raise ValueError(f"模型輸出 {raw.width}×{raw.height}，和選區的比例不同，沒有貼回。")
     return raw.convert("RGB").resize(dimensions, Image.Resampling.LANCZOS)
@@ -157,7 +156,7 @@ def finish_region(base, mask_path, result, *, feather=None, exact=False):
                 size=final_size, region_roi=list(box), region_audit=audit, region_feather=feather, region_colour=list(colour), region_grown=gained)
 
 
-def enable_large_regions(board, *, max_side=STAGE_EDGE):
+def enable_large_regions(board, *, max_side=REGION_EDGE):
     original = board.edit
     board.validate_region_upload = partial(validate_mask, max_side=max_side)
     board.region_max_side = max_side

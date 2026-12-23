@@ -39,6 +39,8 @@ NAMES = {
 }
 # References are stored and staged at up to this long edge, the longest native one, so nothing is lost before the encoder.
 STAGE_EDGE = 2752
+# With a selection only the part around it is staged, so the picture itself can be as large as one that is drawn here.
+REGION_EDGE = OWN['most']
 # Refining enlarges a picture to the ultra size and runs the last part of the noise schedule again. The composition stays.
 REFINE = {'pixels': 2752 * 1536, 'steps': 10, 'cfg': 3.0, 'denoise': .4, 'shaping': SHAPING}
 MAX_PIXELS = 100_000_000
@@ -62,7 +64,7 @@ def own_render(preset, size):
     side, ratio = TEXT[preset]['1:1'][0], size[0] / size[1]
     middle = side * math.sqrt(ratio) / 32
     near = [(32 * w, 32 * int(w / ratio + .5)) for w in range(math.ceil(middle * .95), int(middle * 1.05) + 1)]
-    return min(near, key=lambda s: (max(.01, round(abs(s[0] / s[1] / ratio - 1), 6)), abs(s[0] * s[1] - side * side)))  # A hundredth is cut off at the edges.
+    return min(near, key=lambda s: (max(.01, round(abs(s[0] / s[1] / ratio - 1), 6)), abs(s[0] * s[1] - side * side)) if s != tuple(size) else ())  # The typed size itself comes first. A hundredth is cut off at the edges.
 
 
 def known_shape(aspect):
@@ -123,7 +125,7 @@ def refine_sampling(turbo=False):
 def refine_size(size):
     """The ultra size in the shape of this picture."""
     ratio = size[0] / size[1]
-    if not 1 / 3 <= ratio <= 3:
+    if not .33 <= ratio <= 3.03:  # A stored picture of 3:1 can be a pixel off.
         raise ValueError('這張圖太長，無法放大精修。')
     if size[0] * size[1] > REFINE['pixels'] * .8:
         raise ValueError('這張圖已經是最大尺寸，不需要放大精修。')
@@ -131,7 +133,7 @@ def refine_size(size):
 
 
 def options():
-    return {'negative_prompt': NEGATIVE, 'turbo_steps': TURBO['steps'] if CONFIG.turbo_lora else 0, 'own_size': OWN, 'limits': {'megapixels': MAX_PIXELS // 1_000_000, 'upload_mib': 20, 'prompt': 4000, 'count': 100, 'region_side': STAGE_EDGE, 'short': SHORT, 'refine': REFINE['pixels']},
+    return {'negative_prompt': NEGATIVE, 'turbo_steps': TURBO['steps'] if CONFIG.turbo_lora else 0, 'own_size': OWN, 'limits': {'megapixels': MAX_PIXELS // 1_000_000, 'upload_mib': 20, 'prompt': 4000, 'count': 100, 'region_side': REGION_EDGE, 'short': SHORT, 'refine': REFINE['pixels']},
             'presets': {key: {'label': label, 'note': note,
                               'text': {a: list(text_size(key, a)[1]) for a in ASPECTS},
                               'render': {a: list(TEXT[key][a]) for a in ASPECTS},

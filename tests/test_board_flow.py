@@ -702,7 +702,7 @@ class BoardFlow(unittest.TestCase):
 
     def test_region_edit_on_a_small_and_a_large_canvas(self):
         """Small canvases used to fail after the whole render, because their sides were not multiples of 32."""
-        for size in ((1000, 700), (1920, 1080), (2752, 1536)):
+        for size in ((1000, 700), (1920, 1080), (2752, 1536), (4096, 1400)):
             w, h = size
             job = self.main.wait(self.main.submit(upload=png(picture(size)), region_mask=mask(size, (w * .3, h * .3, w * .7, h * .7))))
             self.assertEqual(job['status'], 'done', (size, job['error']))
@@ -715,9 +715,9 @@ class BoardFlow(unittest.TestCase):
                                               region_mask=mask(size, (600, 300, 1200, 800))))
         self.assertEqual(job['status'], 'done', job['error'])
         self.assertEqual(tuple(job['result']['size']), size)
-        code, answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture((3000, 900))), 'region_mask': mask((3000, 900), (600, 300, 1200, 800))})
+        code, answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture((4100, 900))), 'region_mask': mask((4100, 900), (600, 300, 1200, 800))})
         self.assertEqual(code, 400)
-        self.assertIn('2752', answer['error'])
+        self.assertIn('4096', answer['error'])
 
     def test_broken_pictures_are_reported(self):
         seen = {}
@@ -1612,6 +1612,13 @@ class Restart(unittest.TestCase):
             job = env.wait(jid, ('done',))
             self.assertTrue(job['result']['recovered'])
             self.assertEqual(env.control()['prompt'], 1)
+            # The pictures of a style are no base picture, so here the workbench brings the result to the typed size.
+            like = env.submit(aspect='820x1200', style={'name': '厚塗', 'text': '厚塗插畫'}, style_pictures=[png(picture())])
+            env.wait(like, ('running',), where=lambda j: j['step'] >= 1)
+            env.board.kill()
+            env.board.start()
+            job = env.wait(like, ('done',))
+            self.assertEqual((job['result']['recovered'], job['result']['size']), (True, [820, 1200]))
             self.assertGreaterEqual(env.control()['free'], 1)
             self.assertEqual(list((env.folder / 'comfy/input').iterdir()), [])
             self.assertEqual(env.wait(env.submit())['status'], 'done')

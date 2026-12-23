@@ -52,10 +52,10 @@ let studio=null;
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
 const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
-const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:2752,short:60,refine:4227072};
+const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
 // A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
 // quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
-const isOwn=aspect=>/^\d*x\d*$/.test(aspect??'');
+const isOwn=aspect=>/^[^:x]*x[^:x]*$/.test(aspect??''); // Also while somebody is still typing.
 function ownSize(aspect,own){
  const size=/^\d{1,6}x\d{1,6}$/.test(aspect??'')&&own?aspect.split('x').map(Number):null;
  return size&&Math.min(...size)>=own.least&&Math.max(...size)<=Math.min(own.most,own.shape*Math.min(...size))?size:null;
@@ -64,7 +64,7 @@ function ownRender(p,size){
  const side=p?.render?.['1:1']?.[0];if(!side)return size;
  const ratio=size[0]/size[1],middle=side*Math.sqrt(ratio)/32,near=[],off=s=>Math.max(.01,Number(Math.abs(s[0]/s[1]/ratio-1).toFixed(6))),far=s=>Math.abs(s[0]*s[1]-side*side);
  for(let w=Math.ceil(middle*.95);w<=Math.floor(middle*1.05);w++)near.push([32*w,32*Math.floor(w/ratio+.5)]);
- return near.reduce((a,b)=>off(b)<off(a)||off(b)===off(a)&&far(b)<far(a)?b:a);
+ return near.find(s=>s.join()===size.join())??near.reduce((a,b)=>off(b)<off(a)||off(b)===off(a)&&far(b)<far(a)?b:a);
 }
 function readLimits(reply){
  const out={...DEFAULT_LIMITS};
@@ -138,8 +138,10 @@ function promptWeight(text){
  const wide=/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/g;
  return (text.match(wide)??[]).length+2*(text.replace(wide,' ').match(/\p{L}+|\p{N}+/gu)??[]).length;
 }
+// Python rounds a half to the even number.
+const even=v=>{const r=Math.round(v);return r-v===.5&&r%2?r-1:r;};
 function encodedSize(w,h,side){
- const fit=v=>Math.max(32,Math.round(v/32)*32);
+ const fit=v=>Math.max(32,even(v/32)*32);
  return [fit(Math.sqrt(side*side*w/h)),fit(Math.sqrt(side*side*h/w))];
 }
 // The canvas a picture grows to, as on the server. Null when it has that shape already.
@@ -147,12 +149,12 @@ function extendSize(p,w,h,ratio){
  const [a,b]=ratio.split(':').map(Number),want=a/b;
  if(!p?.edit_side||!(w>0&&h>0)||Math.abs(w/h/want-1)<=.03)return null;
  const natural=Math.sqrt(Math.max(w,h*want)*Math.max(h,w/want)),side=Math.min(p.edit_side,Math.max(p.edit_least||p.edit_side,natural));
- return [Math.sqrt(want),1/Math.sqrt(want)].map(share=>Math.round(side*share/32)*32);
+ return [Math.sqrt(want),1/Math.sqrt(want)].map(share=>even(side*share/32)*32);
 }
 // The size after refining. Null when the picture is that large already, or too long.
 function refineSize(pixels,w,h){
  const ratio=w/h;
- return ratio>=1/3&&ratio<=3&&w*h<=pixels*.8?[ratio,1/ratio].map(r=>Math.round(Math.sqrt(pixels*r)/16)*16):null;
+ return ratio>=1/3&&ratio<=3&&w*h<=pixels*.8?[ratio,1/ratio].map(r=>even(Math.sqrt(pixels*r)/16)*16):null;
 }
 function splitStage(stage){
  const m=/^(等待顯卡)：([\s\S]+)$/.exec(stage||'');
@@ -226,7 +228,8 @@ function renderChoices(){
 }
 function renderOwn(){
  const on=!!ownLimits&&isOwn(wantedAspect),bad=on&&!ownNow(),typed=wantedAspect.split('x');
- el('ownRow').hidden=!on||!usesText();
+ // A field that nobody sees must not keep the form from being sent.
+ el('ownRow').hidden=el('ownWidth').disabled=el('ownHeight').disabled=!on||!usesText();
  // The browser shows this beside the field when the form is sent.
  el('ownWidth').setCustomValidity(bad&&usesText()?ownRange():'');if(!on)return;
  for(const [n,id] of ['ownWidth','ownHeight'].entries()){const x=el(id);x.setAttribute('aria-invalid',bad);if(document.activeElement!==x)x.value=typed[n];}
@@ -555,6 +558,8 @@ prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();};
 aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();if(own){el('ownWidth').focus();el('ownWidth').select();}};
 for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();};
+// Enter goes on to the next field. It must not send a picture whose height is still the old one.
+for(const [id,next] of [['ownWidth',el('ownHeight')],['ownHeight',prompt]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.focus();if(next!==prompt)next.select();}};
 size.onchange=()=>{touchComposer();if(size.value)backdrop='';controls(true);save();};
 const BACKDROPS={none:'透明背景',tile:'無縫圖樣'};
 function renderBackdrop(){
@@ -1266,12 +1271,13 @@ function renderReel(){
  const stop=list.some(j=>j.id===shown)?shown:list[0]?.id;for(const [id,tile] of tiles)tile.tabIndex=id===stop||tile===document.activeElement?0:-1;
 }
 // BEGIN PURE
+const PNG_MOST=72*1024*1024; // More than any picture that is drawn here.
 // Read only the PNG selected by an explicit action. Never POST a graph or
 // pass prompts or file paths in a URL. This is an editor export, not replay.
 function pngPrompt(buffer){
  const bytes=new Uint8Array(buffer),view=new DataView(buffer);
  const bad=()=>{throw Error('成品沒有完整可用的 PNG 工作流記錄。')};
- if(bytes.length>24*1024*1024||bytes.length<45||view.getUint32(0)!==0x89504e47||view.getUint32(4)!==0x0d0a1a0a)bad();
+ if(bytes.length>PNG_MOST||bytes.length<45||view.getUint32(0)!==0x89504e47||view.getUint32(4)!==0x0d0a1a0a)bad();
  let text=null,done=false;
  for(let p=8;p+12<=bytes.length;){
   const len=view.getUint32(p),kind=view.getUint32(p+4),start=p+8,end=start+len;
@@ -1375,7 +1381,7 @@ function initWorkflowInspector(){
   try{
    const res=await fetch(made?j.result.url:'/api/jobs/'+j.id+'/graph',{signal:request.signal,mode:'same-origin',redirect:'error',cache:'no-store'});
    if(!made&&!res.ok)throw Error((await res.json()).error);
-   if(made&&(!res.ok||res.headers.get('Content-Type')?.split(';')[0]!=='image/png'||Number(res.headers.get('Content-Length'))>24*1024*1024))throw Error('成品已移除或 PNG 檔不符合限制。');
+   if(made&&(!res.ok||res.headers.get('Content-Type')?.split(';')[0]!=='image/png'||Number(res.headers.get('Content-Length'))>PNG_MOST))throw Error('成品已移除或 PNG 檔不符合限制。');
    const raw=made?pngPrompt(await res.arrayBuffer()):await res.json();
    if(controller!==request||!dialog.open||!current(j))return;
    const graph=boardGraph(raw,j),k=graph['6'].inputs,ref=graph['4'].class_type==='LoadImage';
@@ -2094,7 +2100,7 @@ async function regionDifference(before,after,id,signal){
   const response=await fetch(url,{cache:'no-store',signal,redirect:'error'});
   if(!response.ok)throw Error();
   const blob=await response.blob();
-  if(!blob.size||blob.size>(gray?4:20)*1024*1024)throw Error();
+  if(!blob.size||blob.size>(gray?4*1024*1024:PNG_MOST))throw Error();
   const header=new DataView(await blob.slice(0,26).arrayBuffer());
   if(header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a||
      header.getUint32(16)!==w||header.getUint32(20)!==h||header.getUint8(25)!==(gray?0:2))throw Error();
