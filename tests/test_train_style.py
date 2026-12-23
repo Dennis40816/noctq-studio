@@ -318,7 +318,7 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, request, **how):
             asked.append((system, how.get('odds'), request.splitlines()[:-1]))
-            return ('1｜0.02\n2｜0.71\n3｜0.64\n4｜0.19\n5｜錯' if system == tool.JUDGE else '2｜看著左下方。\n3｜看不到\n5｜坐著'), True
+            return ('1｜0.02\n2｜0.71\n3｜0.64\n4｜0.19\n5｜錯' if system == tool.JUDGE else '2｜棕色眼睛看著前方 ｜ 看著左下方。\n3｜看不到\n5｜坐著'), True
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model='large:35b')):
             tool.run('我的', 'check')
         self.assertEqual(asked[0], (tool.JUDGE, ('錯', '對'), ['1. 一位少年', '2. 棕色眼睛看著前方', '3. 毛衣下擺有洗水標', '4. 黑色短髮', '5. 坐著']))

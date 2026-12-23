@@ -247,7 +247,7 @@ def compared(picture, words, chosen):
         likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in map(SURE.fullmatch, judged.splitlines()) if m}
         if doubts := [(n, p) for n, p in some if likely.get(n, 0) > DOUBT]:
             listen()
-            seen = {int(m[1]): m[2].strip(' 。') for m in map(LINE.fullmatch, answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts)).splitlines()) if m}
+            seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts)).splitlines()) if m}
             wrong += [(p, '' if MISSING.search(seen.get(n, '看不到')) or seen[n] in p else seen[n]) for n, p in doubts]
     return wrong
 

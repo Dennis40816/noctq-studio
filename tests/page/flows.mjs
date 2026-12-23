@@ -1179,7 +1179,7 @@ const flows = {
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='一位少年，坐著。'&&${drop}.textContent==='可能寫錯的都拿掉 · 1 句'`, 'one phrase less');
     await p.click('#trainDrop'); await p.until(`${words(1)}.value===''&&${drop}.hidden`, 'all of them at once');
     await p.click('.train-card:nth-of-type(2) .train-turn button'); await p.until(`${words(1)}.value==='第二張的描述'`, 'and back');
-    await change(words(0), '我寫的描述'); await control({verdicts: '1｜對'});
+    await change(words(0), '我寫的描述'); await control({verdicts: '1｜對'}); await p.until(`document.querySelector('#trainCheck').textContent.startsWith('檢查有沒有寫錯')`, 'the typed words are kept');
     // All of them can be written again, after a second click. The old words come back as before.
     await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
     await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
