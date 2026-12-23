@@ -408,6 +408,25 @@ const flows = {
     await p.until(finished(2));
     assert.deepEqual(await p.run('[data.jobs[0].prompt,data.jobs[0].options.typed]'), [long + more, long]);
     assert.equal(await p.run('data.jobs[0].options.detail'), 'rich');
+    // A pause in the typing is enough: the details are there before the picture is asked for, and nothing in the box changes.
+    const asked = async () => (await (await control({})).json()).asked.length, note = text('#shortTextNote');
+    await p.type('#prompt', '一座海邊的燈塔');
+    assert.match(await p.run(note), /約多 12 秒/);
+    await p.until(`${note}==='已經先寫好了'`, 'the details are written ahead');
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), '一座海邊的燈塔');
+    await tidy('written ahead');
+    const count = await asked();
+    await p.click('#submit'); await p.until(finished(3));
+    assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], ['一座海邊的燈塔\n' + more, count], 'the picture takes what was written');
+    // Other words need other details, and the switch turns all of it off.
+    await p.type('#prompt', '一座山上的燈塔');
+    await p.until(`${note}==='已經先寫好了'`);
+    await p.type('#prompt', '一座山上的小屋');
+    assert.match(await p.run(note), /約多/);
+    await p.run(`document.querySelector('#aheadCheck').click()`);
+    const before = await asked(); await sleep(1600);
+    assert.equal(await asked(), before, 'nothing is written ahead any more');
+    assert.equal(await p.run(`document.querySelector('#keepWarm').value`), '300', 'the models stay for the next picture');
   },
   async batch() {
     await p.click('#countMenu summary');

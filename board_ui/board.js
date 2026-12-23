@@ -509,11 +509,32 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writes=el('writeDetails').checked;
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':aheadReady()?'已經先寫好了':'約多 '+WRITING[writeLength.value]+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
+// The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
+const aheadCheck=el('aheadCheck');let ahead={timer:0,sent:'',ready:-1};
+try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
+aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
+const aheadReady=()=>ahead.ready===composerRevision;
+function planAhead(wait=1200,tries=6){
+ clearTimeout(ahead.timer);
+ if(!aheadCheck.checked||!usesText()||otherHelper()||!writesDetails())return;
+ ahead.timer=setTimeout(async()=>{
+  const revision=composerRevision;let ready=false;
+  if(document.hidden||sending||assisting||isBusy()){if(tries)planAhead(4000,tries-1);return;}
+  try{
+   const sent=JSON.stringify(withLength(withHelper({...await draftBody(effectiveEdit(),false),expand:true})));
+   if(sent===ahead.sent&&aheadReady())return;
+   const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:sent});
+   ready=r.ok&&(await r.json()).ready;if(ready)ahead.sent=sent;
+  }catch{return;} // It only saves time. The picture writes its own words then.
+  if(revision!==composerRevision)return;
+  if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
+ },wait);
+}
 function count(){
  window.noctqRefreshRoles?.();
  refreshEdit();
@@ -530,7 +551,7 @@ prompt.onkeydown=e=>{
   e.preventDefault();el('form').requestSubmit(submit);
  }
 };
-prompt.oninput=()=>{touchComposer();count();save();setButton();};
+prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();};
 aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();if(own){el('ownWidth').focus();el('ownWidth').select();}};
 for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();};

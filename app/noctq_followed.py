@@ -275,6 +275,10 @@ class Looker:
         self._task = self._handle = self._now = self._failed = None
         self._paused = False
 
+    @property
+    def busy(self):
+        return self._task is not None
+
     def view(self):
         if not self._line and not self._failed:
             return None

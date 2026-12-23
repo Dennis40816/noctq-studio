@@ -25,8 +25,8 @@ from contextlib import asynccontextmanager, contextmanager
 from ctypes import wintypes
 from pathlib import Path
 
-TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
-SAME_MODELS = ('image', 'look')  # These use what the last picture left in memory.
+TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'ahead': '先補寫', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
+SAME_MODELS = ('image', 'look', 'ahead')  # These use what the last picture left in memory.
 TICKET_TTL = 5.0
 POLL = .3
 log = logging.getLogger('noctq-board')
@@ -184,6 +184,11 @@ class Lease:
             return Held(self, state['handle'], task, True)
         self._cool(state)
         return None
+
+    def kept(self):
+        """The task whose models this process still keeps, or None."""
+        with self._mutex:
+            return self._warm and self._warm['task']
 
     def cool(self):
         """Unload now. Used before a different kind of model needs the memory, and on exit."""
