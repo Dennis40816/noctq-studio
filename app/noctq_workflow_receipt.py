@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image
 from noctq_config import CONFIG
 from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT
-from noctq_sizes import REFINE, TEXT, text_size
+from noctq_sizes import OWN, REFINE, TEXT, own_render, text_size
 
 _SCHEMA = "noctq-comfy-replay/1"
 _SIZE_LIMIT = 24 * 1024 * 1024
@@ -81,6 +81,13 @@ def _decoded(graph, *, tile=False, alpha=False):
         extra.add("25")
         picture = ["25",0]
     return picture, extra
+
+
+def _typed(latent_size, size=None):
+    """Whether a size that the person typed can lead to this render. Without the size, whether any can."""
+    size = size or tuple(latent_size)
+    return (OWN["least"] <= min(size) <= max(size) <= min(OWN["most"], OWN["shape"]*min(size)*1.02)
+            and any(own_render(p, size) == tuple(latent_size) for p in TEXT))
 
 
 def _tiled_decode(graph, latent_size):
@@ -163,7 +170,7 @@ def validate_graph(graph, size, *, allow_region_4k=False):
             sheet = _node(graph, "37", "EmptyLatentImage", ("width","height","batch_size"))
             area = [sheet["width"], sheet["height"]]
             # A new picture in the manner of its references has the size of any other new picture.
-            if sheet["batch_size"] != 1 or area != latent_size and tuple(area) not in {tuple(r) for row in TEXT.values() for r in row.values()}:
+            if sheet["batch_size"] != 1 or area != latent_size and tuple(area) not in {tuple(r) for row in TEXT.values() for r in row.values()} and not _typed(area, tuple(size)):
                 raise ValueError("Unsupported inputs for EmptyLatentImage")
             latent_size = area
             expected.add("37")
@@ -199,17 +206,17 @@ def validate_graph(graph, size, *, allow_region_4k=False):
         final = tuple(size)
         known = {(tuple(r), text_size(p, a)[1]) for p, row in TEXT.items() for a, r in row.items()}
         # A tile keeps its render size, because a crop would break the match between opposite edges.
-        if (tuple(latent_size), final) not in known and not (tile and tuple(latent_size) == final and final in {r for r, _ in known}):
+        if (tuple(latent_size), final) not in known and not _typed(latent_size, final) and not (tile and tuple(latent_size) == final and (final in {r for r, _ in known} or _typed(final))):
             raise ValueError("Unsupported text-render dimensions.")
         mode = "native" if latent_size != [1536,864] else "wide"
         if tuple(latent_size) == final:
             expected.discard("8")
         else:
             post = dict(image=produced, width=final[0], height=final[1])
-            if latent_size[0] == final[0]:
+            if latent_size[0] == final[0] and latent_size[1] > final[1]:
                 _fixed(graph, "8", "ImageCrop", dict(post, x=0, y=(latent_size[1]-final[1])//2))
             else:
-                _fixed(graph, "8", "ImageScale", dict(post, upscale_method="lanczos", crop="disabled"))
+                _fixed(graph, "8", "ImageScale", dict(post, upscale_method="lanczos", crop="disabled" if latent_size[0]*final[1] == latent_size[1]*final[0] else "center"))
             produced = ["8",0]
     else:
         raise ValueError("Not a supported Noct-Q template.")
@@ -305,7 +312,7 @@ def export_png(png_path, *, authorized_root, allow_region_4k=False):
         text=dict(im.text)
         is_verified_composite=(allow_region_4k and re.fullmatch(r"NoctQ_Ref_[a-f0-9]{32}_00003_\.png",path.name)
                                and text.get("region_lock","").startswith("roi-composite; "))
-        edge=4096 if is_verified_composite else 2816
+        edge=OWN["most"]
         if getattr(im, "is_animated", False) or not 256 <= min(im.size) <= max(im.size) <= edge:
             raise ValueError("Expected a supported still output PNG.")
         size = im.size

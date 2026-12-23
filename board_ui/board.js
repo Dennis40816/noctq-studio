@@ -53,6 +53,19 @@ let studio=null;
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
 const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:2752,short:60,refine:4227072};
+// A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
+// quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
+const isOwn=aspect=>/^\d*x\d*$/.test(aspect??'');
+function ownSize(aspect,own){
+ const size=/^\d{1,6}x\d{1,6}$/.test(aspect??'')&&own?aspect.split('x').map(Number):null;
+ return size&&Math.min(...size)>=own.least&&Math.max(...size)<=Math.min(own.most,own.shape*Math.min(...size))?size:null;
+}
+function ownRender(p,size){
+ const side=p?.render?.['1:1']?.[0];if(!side)return size;
+ const ratio=size[0]/size[1],middle=side*Math.sqrt(ratio)/32,near=[],off=s=>Math.max(.01,Number(Math.abs(s[0]/s[1]/ratio-1).toFixed(6))),far=s=>Math.abs(s[0]*s[1]-side*side);
+ for(let w=Math.ceil(middle*.95);w<=Math.floor(middle*1.05);w++)near.push([32*w,32*Math.floor(w/ratio+.5)]);
+ return near.reduce((a,b)=>off(b)<off(a)||off(b)===off(a)&&far(b)<far(a)?b:a);
+}
 function readLimits(reply){
  const out={...DEFAULT_LIMITS};
  for(const key of Object.keys(out)){const v=reply?.limits?.[key];if(Number.isInteger(v)&&v>0)out[key]=v;}
@@ -184,7 +197,7 @@ function timingText(result){
 // END PURE
 // The server owns the list of qualities and their pixel sizes. Older servers have no list.
 const aspect=el('aspect');
-let limits=DEFAULT_LIMITS,wantedNegative=null,negativePrompt='',presets=DEFAULT_PRESETS,optionsState='todo',wantedPreset='quality',wantedAspect='16:9',backdrop='',allSteps=false;
+let ownLimits=null,limits=DEFAULT_LIMITS,wantedNegative=null,negativePrompt='',presets=DEFAULT_PRESETS,optionsState='todo',wantedPreset='quality',wantedAspect='16:9',backdrop='',allSteps=false;
 const usesText=()=>!slots[0]||intent==='style';
 // One base picture and nothing else. Only then can it grow or lose its background.
 const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
@@ -195,7 +208,9 @@ const turboNow=()=>!!PAGE.turboLora&&!allSteps&&!(usesText()&&ownNegative());
 const withSteps=(body,fast)=>fast?{...body,turbo:true}:body;
 const backdropNow=()=>usesText()?backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
 const wordless=()=>!!extendTo()||!usesText()&&backdropNow()==='none'||artAlone();
-const textSize=()=>presets[preset.value]?.text[aspect.value]??[1920,1080];
+const aspectNow=()=>isOwn(wantedAspect)&&ownLimits?wantedAspect:aspect.value,ownNow=()=>ownSize(aspectNow(),ownLimits);
+const textSize=()=>ownNow()??presets[preset.value]?.text[aspect.value]??[1920,1080];
+const ownRange=()=>'自訂尺寸的寬和高要在 '+ownLimits.least+' 到 '+ownLimits.most+' 之間，長邊不超過短邊的 '+ownLimits.shape+' 倍。';
 // With the fast model a new picture is as quick in the larger size, so the small one is offered where it saves time, or while it is chosen.
 const offered=()=>Object.entries(presets).filter(([k])=>k!=='draft'||wantedPreset===k||!turboNow()||!usesText());
 function renderChoices(){
@@ -205,8 +220,16 @@ function renderChoices(){
  setTip('presetTip',...list.map(([,p])=>p.label+(p.note?'：'+p.note+'。':'')));
  const sizes=presets[key].text;
  aspect.replaceChildren(...Object.keys(sizes).map(k=>new Option(k+' '+ASPECT_NAMES[k],k)));
- aspect.value=Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';
+ if(ownLimits)aspect.add(new Option('自訂尺寸','own'));
+ aspect.value=isOwn(wantedAspect)&&ownLimits?'own':Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';renderOwn();
  aspect.disabled=aspect.options.length<2;
+}
+function renderOwn(){
+ const on=!!ownLimits&&isOwn(wantedAspect),bad=on&&!ownNow(),typed=wantedAspect.split('x');
+ el('ownRow').hidden=!on||!usesText();
+ // The browser shows this beside the field when the form is sent.
+ el('ownWidth').setCustomValidity(bad&&usesText()?ownRange():'');if(!on)return;
+ for(const [n,id] of ['ownWidth','ownHeight'].entries()){const x=el(id);x.setAttribute('aria-invalid',bad);if(document.activeElement!==x)x.value=typed[n];}
 }
 async function loadOptions(){
  if(optionsState!=='todo')return;
@@ -217,6 +240,7 @@ async function loadOptions(){
   if(!r.ok)throw Error();
   const reply=await r.json();presets=readPresets(reply)??DEFAULT_PRESETS;negativePrompt=typeof reply?.negative_prompt==='string'?reply.negative_prompt.trim():'';optionsState='done';
   looks=Array.isArray(reply?.styles)?reply.styles.filter(x=>x&&['id','name','text'].every(k=>typeof x[k]==='string'&&x[k])):[];
+  const own=reply?.own_size;ownLimits=own&&['least','most','shape'].every(k=>Number.isInteger(own[k])&&own[k]>0)?own:null;
   limits=readLimits(reply);quantity.max=limits.count;quantity.title='一次 1–'+limits.count+' 張，依序生成，每張使用不同種子';
   renderChoices();controls(true);count();
  }catch{optionsState='todo';}
@@ -378,7 +402,7 @@ function controls(keepSize=false){
  el('regionPanel').hidden=!edit;el('drawOpen').disabled=!edit;
  size.disabled=!plainEdit();
  if(regionFile||edit&&slots[1])size.value='';
- el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;
+ el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;renderOwn();
  if(!keepSize&&!edit)size.value='';
  preset.title=['畫質',presets[preset.value]?.note,paceText()].filter(Boolean).join('。');
  el('regionPanel').querySelector('summary').textContent=regionFile?'局部 · 已選':'局部';
@@ -508,7 +532,8 @@ prompt.onkeydown=e=>{
 };
 prompt.oninput=()=>{touchComposer();count();save();setButton();};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();};
-aspect.onchange=()=>{touchComposer();wantedAspect=aspect.value;controls(true);save();};
+aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();if(own){el('ownWidth').focus();el('ownWidth').select();}};
+for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();};
 size.onchange=()=>{touchComposer();if(size.value)backdrop='';controls(true);save();};
 const BACKDROPS={none:'透明背景',tile:'無縫圖樣'};
 function renderBackdrop(){
@@ -947,7 +972,7 @@ async function restore(j,images=0){
   wantedPreset=Object.hasOwn(presets,j.options?.preset??'')?j.options.preset:'quality';
   if(!a)wantedNegative=typeof j.options?.negative==='string'?j.options.negative:null;
   if(a)reuse={id:j.id,slots:[...slots],region:regionFile};
-  if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')?j.options.aspect:'16:9';
+  if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')||ownSize(j.options?.aspect,ownLimits)?j.options.aspect:'16:9';
   renderChoices();
   size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style,a?null:examples);
   allSteps=!j.options?.turbo&&!(!a&&ownNegative());
@@ -1550,7 +1575,7 @@ function recordVision(seconds){
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
@@ -1565,7 +1590,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -1744,7 +1769,7 @@ function showRuntime(){
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
 function shapeWaiting(job,meter){
- const options=job?.options??{},text=presets[options.preset]?.text,wh=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:text?.[options.aspect||'16:9'])??[16,9],sheet=el('canvasWaiting').style;
+ const options=job?.options??{},text=presets[options.preset]?.text,wh=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:ownSize(options.aspect,ownLimits)??text?.[options.aspect||'16:9'])??[16,9],sheet=el('canvasWaiting').style;
  sheet.setProperty('--shape',String(wh[0]/wh[1]));sheet.setProperty('--done',String(meter.hidden?0:meter.value/meter.max));
 }
 // The newest step, blurry and small. A text picture grows on the waiting sheet, an edit in the corner beside its base picture.
@@ -2270,7 +2295,8 @@ const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():
 async function draftBody(text,drawn=true){
  if(art.once?.waits)await looksReady;
  const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
- const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspect.value,source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
+ if(usesText()&&isOwn(aspectNow())&&!ownNow())throw Error(ownRange());
+ const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit'){body.region_mask=await bytes(mask);if(mask.pose)body.pose=await bytes(mask.pose);}
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
@@ -2702,7 +2728,7 @@ function createStudio(){
 }
 studio=createStudio();
 const saved=load();art=savedArt(saved.art);
-const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??''))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
+const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
 controls(true);count();poll();
 
 
@@ -3708,11 +3734,12 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  function updateSize(){
   const img=el('thumb1'),w=img.naturalWidth,h=img.naturalHeight,has=!usesText()&&w>0&&h>0,locked=!!regionFile&&intent==='edit';
-  const dims=!usesText()?null:backdropNow()==='tile'?presets[preset.value]?.render?.[aspect.value]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
+  const own=usesText()&&ownNow(),drawn=own&&ownRender(presets[preset.value],own),typed=!!drawn&&backdropNow()!=='tile'&&String(own)!==String(drawn);
+  const dims=!usesText()?null:backdropNow()==='tile'?drawn??presets[preset.value]?.render?.[aspect.value]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
-  const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  const own=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),pace=own?'約 '+formatDuration(own):known?'約 '+formatDuration(known):'';
+  const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
+  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),pace=usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
   const line=[said,pace].filter(Boolean).join(' · ');
   if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
  }

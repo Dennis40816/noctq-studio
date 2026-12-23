@@ -636,11 +636,22 @@ class BoardFlow(unittest.TestCase):
 
     def test_sizes_from_the_page_are_accepted(self):
         presets = self.main.call('/api/options')[1]['presets']
-        for preset, aspect in (('draft', '16:9'), ('quality', '3:4'), ('ultra', '1:1')):
+        for preset, aspect in (('draft', '16:9'), ('quality', '3:4'), ('ultra', '1:1'), ('quality', '820x1200'), ('draft', '2560x1440')):
             job = self.main.wait(self.main.submit(preset=preset, aspect=aspect))
             self.assertEqual(job['status'], 'done', (preset, aspect, job['error']))
-            self.assertEqual(job['result']['size'], presets[preset]['text'][aspect])
+            self.assertEqual(job['result']['size'], presets[preset]['text'].get(aspect) or [int(v) for v in aspect.split('x')])
         self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'aspect': '5:1'})[0], 400)
+        code, out = self.main.call('/api/jobs', {'prompt': 'x', 'aspect': '100x5000'})
+        self.assertEqual((code, '256 到 4096' in out['error']), (400, True), out)
+        # A pattern keeps the size that was drawn, because every cut would show as a seam. With the pictures of a style the size is exact too.
+        tile = self.main.wait(self.main.submit(aspect='820x1200', backdrop='tile', preset='quality'))
+        self.assertEqual(tile['result']['size'], [1184, 1728])
+        style = {'name': '我的', 'text': '厚塗插畫'}
+        like = self.main.wait(self.main.submit(aspect='820x1200', style=style, style_pictures=[png(picture())]))
+        self.assertEqual((like['status'], like['result']['size']), ('done', [820, 1200]), like)
+        # The longer text knows which way the picture stands.
+        self.main.wait(self.main.submit(aspect='820x1200', expand=True))
+        self.assertIn('Frame: tall', json.dumps(self.main.control()['last_writer']))
 
     def test_region_edit_on_a_small_and_a_large_canvas(self):
         """Small canvases used to fail after the whole render, because their sides were not multiples of 32."""
@@ -1614,7 +1625,7 @@ class Gateway(unittest.TestCase):
         return self.main.call('/api/gpu-status')[1]['lease']
 
     def test_an_answer_is_passed_on_and_its_model_stays_until_a_picture_needs_the_card(self):
-        self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}]}'))
+        self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}, {"id": "second:35b"}]}'))
         self.assertEqual(self.lease()['state'], 'free', 'a list needs no card')
         self.assertEqual(self.ask(model='helper:test', stream=True), (200, 'data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'))
         self.assertEqual(self.lease()['state'], 'warm')

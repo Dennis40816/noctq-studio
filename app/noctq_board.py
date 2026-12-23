@@ -1541,7 +1541,7 @@ def check_request(b):
     preset, aspect, size = b.get('preset', 'quality'), b.get('aspect') or '16:9', b.get('size') or None
     if preset not in sizes.EDIT:
         raise ValueError('不支援的畫質。')
-    if aspect not in sizes.ASPECTS:
+    if not sizes.known_shape(aspect):
         raise ValueError('不支援的畫面比例。')
     if size not in (None, '1920x1080', '1280x720', '1024x1024'):
         raise ValueError('不支援的輸出尺寸。')
