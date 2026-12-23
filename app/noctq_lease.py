@@ -285,6 +285,25 @@ class Lease:
         else:
             self._unlock(handle)
 
+    def wished(self):
+        """Somebody of this environment waits for the card. Another environment may wait until a long job is over."""
+        return any(n.get('pid') != os.getpid() and n.get('environment') == self.environment for _, _, n in self._tickets())
+
+    def lend(self, held, *, quiet=20, check=lambda: None, tell=None):
+        """Let the others have the card in the middle of a long job, and take it back when nobody has wanted it for a while.
+
+        The caller has unloaded its own models before. Afterwards the card is empty again. When check() raises, the card is not held any more."""
+        handle, held._handle = held._handle, None
+        self._unlock(handle)
+        calm = time.monotonic()
+        while time.monotonic() - calm < quiet:
+            check()
+            if self.wished() or self.describe()['state'] == 'busy':
+                calm = time.monotonic()
+            time.sleep(POLL)
+        again = self.acquire(held.task, wait=float('inf'), check=check, tell=tell)
+        held._handle, again._handle = again._handle, None
+
     @contextmanager
     def hold(self, task, **options):
         held = self.acquire(task, **options)
