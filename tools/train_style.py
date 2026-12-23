@@ -53,6 +53,9 @@ SIDES = ('Left and right are always the sides of the picture as we see it, for h
 POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
          '只輸出 JSON 陣列，座標是 0 到 1000 的相對座標：\n'
          '[{"label":"頭","bbox_2d":[x1,y1,x2,y2]},{"label":"手","bbox_2d":[x1,y1,x2,y2]}]')
+# Left to itself it forgets the label of a box now and then, and a hand is lost.
+BOXES = {'type': 'object', 'required': ['boxes'], 'properties': {'boxes': {'type': 'array', 'items': {'type': 'object', 'required': ['label', 'bbox_2d'], 'properties': {
+    'label': {'type': 'string', 'enum': ['頭', '手', '動物的腳']}, 'bbox_2d': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4}}}}}}
 BOTH = re.compile('[雙双兩两][隻只]?手')
 CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
@@ -181,7 +184,7 @@ def answered(system, picture, chosen, before='', **how):
 def hands(picture, chosen):
     """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
     boxes, half = [], ()
-    for part in BOX.findall(answered(POINT, picture, chosen, tokens=400)):  # A brace is missing now and then, and either half may come first.
+    for part in BOX.findall(answered(POINT, picture, chosen, tokens=400, temperature=.01, schema=BOXES)):  # A brace is missing now and then, and either half may come first.
         boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
     found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in name and len(edges := re.findall(r'[\d.]+', box)) == 4]
     return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
