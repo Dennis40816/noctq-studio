@@ -33,8 +33,10 @@ SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
 RECIPES = '訓練設定'  # One file for every training: the models, the settings and the words that it was made with.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
+REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
 ALL = '*'  # Instead of file names: every picture, also those that have it already.
+ONWARD = '+'  # Instead of file names: go on with the training that was cut off.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
@@ -275,6 +277,24 @@ def next_step(name):
     return 'pick' if all((folder / TRIALS / w).exists() for w in wanted) else 'try'
 
 
+def mark_of(folder, chosen):
+    """Another one when a picture, its words, its cutout or a setting of the training changed. Then it cannot go on."""
+    learned = [[p.name, words_of(p), p.stat().st_mtime_ns, (m := is_cut(p, chosen) and mask_of(p)) and m[0].stat().st_mtime_ns] for p in taught(folder, chosen)]
+    told = [CONFIG.unet, CONFIG.clip, *(chosen[k] for k in ('steps', 'look', '學習速度', '容量', '圖片邊長', '去背')), learned]
+    return hashlib.sha256(json.dumps(told, ensure_ascii=False).encode()).hexdigest()
+
+
+def rest(folder, chosen):
+    """The training that was cut off, or None: its last step, and whether everything is still as it was."""
+    try:
+        kept = json.loads((folder / RESTING).read_text('utf-8'))
+        if (folder / REST).is_file():
+            return {'step': kept['step'], 'steps': kept['steps'], 'same': kept['mark'] == mark_of(folder, chosen)}
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
 # ---------- the running training ----------
 def state():
     for _ in range(40):
@@ -336,10 +356,19 @@ def last(name):
     going = running() is not None
     view = {k: now.get(k) for k in ('step', 'done', 'total', 'left', 'text')}
     if not going and not now.get('ended'):
-        return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。再按一次會接著做。'}
+        again = '再按一次會接著做。' if now.get('step') != 'train' else '可以從存好的地方接著練。' if (HOME / name / RESTING).exists() else '請重新訓練。'
+        return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
         view |= {'elapsed': time.time() - now['began'], **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
+
+
+def ended():
+    """How the last run ended, for a page that waits in the background. None before the first one."""
+    now = state()
+    if not now.get('name'):
+        return None
+    return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止')}
 
 
 def start(name, step, *files):
@@ -365,8 +394,9 @@ def expected(folder, chosen):
     return chosen['steps'] * known.get('pace', PACE) * pixels(folder, chosen), len(scenes(folder, chosen)) * (1 + kept) * known.get('draw', DRAW)
 
 
-def minutes(folder, chosen):
-    return round(sum(expected(folder, chosen)) / 60) + 2
+def minutes(folder, chosen, done=0):
+    learning, trying = expected(folder, chosen)
+    return round((learning * (1 - done / chosen['steps']) + trying) / 60) + 2
 
 
 def listed():
@@ -374,7 +404,8 @@ def listed():
     folders = sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)), key=lambda p: -p.stat().st_mtime)
     now = running()
     found = {p.name: pictures(p) for p in folders}
-    return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files)} for name, files in found.items()], 'running': now and now['name']}
+    return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files)} for name, files in found.items()], 'running': now and now['name'],
+            'last': None if now else ended()}
 
 
 def detail(name):
@@ -393,8 +424,10 @@ def detail(name):
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
                for steps, file in ((0, None), *files)]
-    other = running()
-    return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
+    other, kept = running(), rest(folder, chosen)
+    if kept:
+        kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
+    return {'name': name, 'rest': kept, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
@@ -539,7 +572,7 @@ def mount_training(app, board):
                 if step not in (*ONE_BY_ONE, 'train', 'try'):
                     return board.error(400, '沒有這個步驟。')
                 whole = step in ONE_BY_ONE and b.get('all') is True
-                files = [ALL] if whole else [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else []
+                files = [ALL] if whole else [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else [ONWARD] if step == 'train' and b.get('onward') is True else []
                 if now and not (files and not whole and now['name'] == name and now['step'] in ONE_BY_ONE):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
