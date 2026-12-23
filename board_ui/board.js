@@ -651,7 +651,7 @@ function saveLooks(own){styleTemplates.save(localStorage,own);readOwnLooks();}
 let trainedFiles=[],trainedRead=false;
 const trials=new Map();
 async function readTrained(){
- try{const r=await fetch('/api/trained-styles',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){trainedFiles=await r.json();trainedRead=true;trials.clear();}}
+ try{const r=await fetch('/api/trained-styles',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){trainedFiles=await r.json();trainedRead=true;trials.clear();return true;}}
  catch{/* The list stays as it is. */}
 }
 void readTrained();
@@ -790,7 +790,13 @@ function styleField(key,value=''){
  if(key==='畫風'||key==='風格')input.setAttribute('list','artNames');
  return input;
 }
-artMenu.addEventListener('toggle',()=>{if(artMenu.open){readOwnLooks();renderArt();void readTrained().then(renderArt);}});
+// ComfyUI may still be starting, so the open menu asks until there is an answer.
+let menuTurn=0;
+artMenu.addEventListener('toggle',async()=>{
+ const turn=++menuTurn;if(!artMenu.open)return;
+ readOwnLooks();renderArt();
+ while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
+});
 // A picture that has this shape already cannot grow to it.
 el('thumb1').addEventListener('load',()=>{
  const img=el('thumb1');for(const o of size.options)o.disabled=!!o.value&&!!presets[preset.value]?.edit_side&&!extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,o.value);
@@ -3364,6 +3370,7 @@ const openPack=(()=>{
  function choose(key){
   selected=choice.value=key;
   const entry=chosen();
+  dialog.querySelector('[for=styleChoice]').textContent=entry&&!shipped(key)?'要編輯的畫風':'從哪個畫風開始';
   el('recipeEdit').open=key==='new'||!shipped(key)&&(!!entry?.loras||!styleTemplates.fields(entry?.text??'').length);
   name.value=shipped(key)?'':entry?.name||'';fetching=null;lora.value='';open(entry);el('styleExport').hidden=!entry||!!shipped(key);
   cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;

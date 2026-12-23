@@ -913,6 +913,7 @@ const flows = {
     // The result on the canvas can stand for the look instead. The style pictures stay as they are.
     await edit();
     assert.deepEqual(await p.run(`[document.querySelector('#recipeName').value,document.querySelector('#recipeEdit').open]`), ['我的畫風', true], 'its name and words are open at once');
+    assert.equal(await p.run(text('[for=styleChoice]')), '要編輯的畫風');
     await p.click('#coverNow');
     await p.until(`/儲存後生效/.test(${text('#recipeNote')})&&document.querySelector('#coverPick img').naturalWidth>0`);
     await tidy('the preview of a look');
@@ -1108,6 +1109,11 @@ const flows = {
     await p.click('#trainUse');
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='厚塗人物-v1-350.safetensors'`, 'the result is the chosen look');
     assert.equal(await p.run(`artNow().soft`), true, 'drawn like the pictures that were compared');
+    // While ComfyUI still starts, the menu shows the file of the look, and the others as soon as there is an answer.
+    const offers = `[...document.querySelector('#artLora').options].map(o=>o.textContent).join()`;
+    await p.run(`(()=>{const real=window.fetch;let left=1;window.fetch=(u,...r)=>/trained-styles/.test(u)&&left-->0?Promise.resolve(new Response('{}',{status:503})):real(u,...r);trainedFiles=[];trainedRead=false;})()`);
+    await p.click('#artMenu summary'); await p.until(`${offers}==='第 1 版 · 350 步,不使用'`);
+    await p.until(`${offers}==='第 1 版 · 350 步,第 1 版 · 700 步,不使用'`, 'the open menu asks again'); await p.key('Escape', 27);
     await p.until(`lookPictures.of('c:m:厚塗人物').length===1`, 'its preview is one of the scenes');
     await make('一隻狐狸');
     assert.deepEqual(await p.run(`[data.jobs[0].options.style.lora,data.jobs[0].options.style.name]`), ['厚塗人物-v1-350.safetensors', '厚塗人物']);
