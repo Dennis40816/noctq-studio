@@ -167,6 +167,40 @@ class LeaseTest(unittest.TestCase):
         question.join(6)
         self.assertEqual(order, ['unloaded', ('image', False), ('chat', False)], 'the picture came first')
 
+    def test_a_long_job_lends_the_card_and_takes_it_back(self):
+        lease, seen = Lease(self.folder, 'main'), []
+        with lease.hold('train') as held:
+            self.assertFalse(lease.wished())
+            other = self.other('main', wait=10, ready=False)
+            self.until(lease.wished)
+            lend = threading.Thread(target=lambda: (lease.lend(held, quiet=1), seen.append(lease.describe()['task'])))
+            lend.start()
+            self.assertEqual(other.stdout.readline().strip(), 'held')
+            time.sleep(1.5)
+            self.assertEqual(seen, [], 'it waits until the picture is done')
+            self.finish(other)
+            lend.join(10)
+            self.assertEqual(seen, ['train'])
+        self.assertEqual(lease.describe()['state'], 'free')
+
+    def test_a_job_of_another_environment_does_not_interrupt(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train'):
+            other = self.other('test', wait=10, ready=False)
+            self.until(lambda: lease.describe()['waiting'])
+            self.assertFalse(lease.wished())
+        self.assertEqual(other.stdout.readline().strip(), 'held')
+        self.finish(other)
+
+    def test_a_stop_while_the_card_is_lent_holds_nothing(self):
+        lease = Lease(self.folder, 'main')
+
+        def check():
+            raise RuntimeError('stop')
+        with self.assertRaisesRegex(RuntimeError, 'stop'), lease.hold('train') as held:
+            lease.lend(held, check=check)
+        self.assertEqual(lease.describe()['state'], 'free')
+
     def test_stopping_while_waiting_leaves_no_ticket(self):
         self.other('main')
         test = Lease(self.folder, 'test')
