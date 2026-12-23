@@ -183,13 +183,16 @@ def doubt_of(chosen):
     return next((limit for family, limit in DOUBTS.items() if family in tag), DOUBT)
 
 
+ONE_PICTURE = 'You look closely at one picture and answer questions about it in Traditional Chinese as used in Taiwan.'
+
+
 def answered(system, picture, chosen, before='', **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
     helper = helper_of(chosen)
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
-        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
+        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': ONE_PICTURE}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
         answer, _ = asyncio.run(ask(system, before + request, helper=helper, png=picture, **how))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):

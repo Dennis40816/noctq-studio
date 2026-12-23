@@ -110,14 +110,15 @@ def weighed(tokens, no, yes):
     return said
 
 
-async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None):
+async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
     With keep the model stays for the next question, and the caller has to call unload().
-    odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words."""
+    odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words.
+    first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once."""
     request = {'model': model, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
-               'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
+               'messages': [{'role': 'system', 'content': first}, {'role': 'user', 'content': ''}, {'role': 'user', 'content': f'{system}\n\n{text}'}] if first and pictures else [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
         request['format'] = schema
     if odds:
