@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -1566,6 +1567,80 @@ class Restart(unittest.TestCase):
             self.assertEqual(env.call('/api/trash/purge', {'mode': 'selected', 'ids': [other], 'revision': revision, 'confirm': True})[0], 200)
             self.assertEqual(list(left.iterdir()), [])
             env.stop()
+
+
+class Gateway(unittest.TestCase):
+    """Another program asks for a language model through the workbench, and waits in the same line."""
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.main = Environment(cls.temporary.name, ollama=True).start()
+        cls.address = f'http://127.0.0.1:{cls.main.board_port}/ollama/'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.call('/api/gpu-release', {})
+        self.main.control('ollama_url', answer='好的', delay=0, loaded=False, unloads=0, chats=0)
+
+    def ask(self, path='v1/chat/completions', headers=None, **body):
+        """(status, text). A program sends no Origin, unlike a page."""
+        request = urllib.request.Request(self.address + path, data=json.dumps(body).encode() if body else None, headers={'Content-Type': 'application/json', **(headers or {})})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as reply:
+                return reply.status, reply.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+
+    def lease(self):
+        return self.main.call('/api/gpu-status')[1]['lease']
+
+    def test_an_answer_is_passed_on_and_its_model_stays_until_a_picture_needs_the_card(self):
+        self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}]}'))
+        self.assertEqual(self.lease()['state'], 'free', 'a list needs no card')
+        self.assertEqual(self.ask(model='helper:test', stream=True), (200, 'data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'))
+        self.assertEqual(self.lease()['state'], 'warm')
+        self.assertEqual(json.loads(self.ask(model='helper:test')[1])['choices'][0]['message']['content'], '好的')
+        seen = self.main.control('ollama_url')
+        self.assertEqual((seen['chats'], seen['unloads']), (2, 0))
+        self.assertEqual(self.main.wait(self.main.submit(prompt='一隻狐狸'))['status'], 'done')
+        self.assertEqual(self.main.control('ollama_url')['unloads'], 1, 'the picture got the memory')
+
+    def test_a_question_waits_for_a_picture_and_hears_that_it_is_in_line(self):
+        self.main.control(steps_delay=.8)
+        try:
+            jid = self.main.submit(prompt='一隻貓')
+            self.main.wait(jid, states=('running',), where=lambda j: self.lease()['state'] == 'busy')
+            status, text = self.ask(model='helper:test', stream=True)
+            self.assertEqual(status, 200)
+            self.assertRegex(text, r'^: 顯卡由本環境使用中（生圖.*\n\n')
+            self.assertTrue(text.endswith('data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'), text)
+        finally:
+            self.main.control(steps_delay=.01)
+
+    def test_a_program_that_stops_asking_frees_the_card(self):
+        self.main.control('ollama_url', delay=20)
+        address = urllib.parse.urlsplit(self.address)
+        with socket.create_connection((address.hostname, address.port)) as s:
+            data = json.dumps({'model': 'helper:test', 'stream': True})
+            s.sendall(f'POST /ollama/v1/chat/completions HTTP/1.1\r\nHost: {address.netloc}\r\nContent-Length: {len(data)}\r\n\r\n{data}'.encode())
+            until = time.monotonic() + 8
+            while not self.main.control('ollama_url')['chats'] and time.monotonic() < until:
+                time.sleep(.1)
+            self.assertEqual(self.lease()['state'], 'busy')
+        until = time.monotonic() + 8
+        while self.lease()['state'] == 'busy' and time.monotonic() < until:
+            time.sleep(.1)
+        self.assertEqual(self.lease()['state'], 'warm')
+
+    def test_what_goes_wrong_is_said_in_words(self):
+        self.assertEqual(self.ask(model='other', stream=True)[0], 404)
+        for headers in ({'Origin': 'http://example.com'}, {'Sec-Fetch-Site': 'cross-site'}):
+            self.assertEqual(self.ask(model='helper:test', headers=headers)[0], 403, 'no page of another site')
+        self.assertEqual(self.main.control('ollama_url')['chats'], 0)
 
 
 if __name__ == '__main__':

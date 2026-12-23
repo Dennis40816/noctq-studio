@@ -37,7 +37,7 @@ def main():
     # Without the settings of this computer, a test gives the same answer here and in CI.
     with tempfile.TemporaryDirectory() as folder:
         plain = Path(folder) / 'settings.json'
-        plain.write_text('{}', encoding='utf-8')
+        plain.write_text('{"ollama_url": "http://127.0.0.1:18299"}', encoding='utf-8')  # Never the one that is in use.
         os.environ['NOCTQ_CONFIG'] = str(plain)
         run_tests(sys.argv[1:])
 

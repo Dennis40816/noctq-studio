@@ -149,6 +149,24 @@ class LeaseTest(unittest.TestCase):
             self.assertFalse(held.warm)
         self.assertEqual(freed, ['reader'])
 
+    def test_a_job_of_the_same_process_that_waits_does_not_wait_for_kept_models(self):
+        lease, order = Lease(self.folder, 'main'), []
+
+        def run(task):
+            with lease.hold(task, wait=8) as held:
+                order.append((task, held.warm))
+        with lease.hold('chat') as held:
+            held.keep(60, lambda: order.append('unloaded'))
+            picture = threading.Thread(target=run, args=('image',))
+            picture.start()
+            self.until(lambda: lease.describe()['waiting'])
+            question = threading.Thread(target=run, args=('chat',))
+            question.start()
+            self.until(lambda: len(lease.describe()['waiting']) == 2)
+        picture.join(6)
+        question.join(6)
+        self.assertEqual(order, ['unloaded', ('image', False), ('chat', False)], 'the picture came first')
+
     def test_stopping_while_waiting_leaves_no_ticket(self):
         self.other('main')
         test = Lease(self.folder, 'test')

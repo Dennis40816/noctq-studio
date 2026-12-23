@@ -171,6 +171,7 @@ class Config:
         """Values the PowerShell launchers need, so they never parse the settings twice."""
         return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
                 'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
+                'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe),
                 'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
                 'comfy_args': self.comfy_command(), 'source': str(self.source or '')}
 

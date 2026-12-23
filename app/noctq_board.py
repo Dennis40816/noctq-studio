@@ -44,6 +44,7 @@ import noctq_stop
 import noctq_styles as styles
 from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
+import noctq_gateway
 from noctq_helper import BUILT_IN, WRITER, chosen
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
@@ -944,7 +945,8 @@ async def guard(req, handler):
         if req.method == 'GET' and req.path == '/' and req.host == f'localhost:{CONFIG.board_port}':
             raise web.HTTPFound('http://' + ADDR + '/')
         return error(400, '僅限本機。請用 http://' + ADDR + '/ 開啟。')
-    if req.method == 'POST' and (req.headers.get('Origin') != 'http://' + ADDR or req.headers.get('X-NoctQ-Board') != '1'):
+    outside = req.path.startswith('/ollama/')  # Other programs, not pages. The gateway checks them itself.
+    if req.method == 'POST' and not outside and (req.headers.get('Origin') != 'http://' + ADDR or req.headers.get('X-NoctQ-Board') != '1'):
         return error(403, '不接受從其他網站送來的任務。')
     if maintenance.draining and req.path != '/health':
         return error(503, '工作台正在升級，請保留草稿，稍後再送出。')
@@ -1912,7 +1914,7 @@ def create_app():
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
-        web.get('/api/jobs/{jid}/graph', running_graph)])
+        web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])

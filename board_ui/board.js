@@ -51,7 +51,7 @@ let studio=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
-const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',warm:'保留模型'};
+const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:2752,short:60,refine:4227072};
 function readLimits(reply){
  const out={...DEFAULT_LIMITS};

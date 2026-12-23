@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager, contextmanager
 from ctypes import wintypes
 from pathlib import Path
 
-TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'warm': '保留模型', 'train': '訓練畫風'}
+TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
 SAME_MODELS = ('image', 'look')  # These use what the last picture left in memory.
 TICKET_TTL = 5.0
 POLL = .3
@@ -174,6 +174,17 @@ class Lease:
             state['wake'].set()
         return state
 
+    def _resume(self, task):
+        """Go on with the models that this process kept. Models of another kind are unloaded."""
+        state = self._take_warm()
+        if not state:
+            return None
+        if task == state['task'] or {task, state['task']} <= {*SAME_MODELS}:
+            self._announce(task)
+            return Held(self, state['handle'], task, True)
+        self._cool(state)
+        return None
+
     def cool(self):
         """Unload now. Used before a different kind of model needs the memory, and on exit."""
         state = self._take_warm()
@@ -225,12 +236,8 @@ class Lease:
     def acquire(self, task, *, wait=0, check=lambda: None, tell=None):
         tell = tell or notify.get()
         self.folder.mkdir(parents=True, exist_ok=True)
-        state = self._take_warm()
-        if state:
-            if (task == state['task'] or {task, state['task']} <= {*SAME_MODELS}) and not self._foreign_waiting():
-                self._announce(task)
-                return Held(self, state['handle'], task, True)
-            self._cool(state)
+        if not self._tickets() and (held := self._resume(task)):
+            return held
         order = time.time_ns()
         ticket = self.folder / f'ticket-{self.environment}-{os.getpid()}-{uuid.uuid4().hex[:8]}.json'
         _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
@@ -240,6 +247,8 @@ class Lease:
                 check()
                 line = self._tickets()
                 if not line or line[0][1] == ticket.name or line[0][0] > order:
+                    if held := self._resume(task):  # Another job of this process kept its models in the meantime.
+                        return held
                     handle = self._try_lock()
                     if handle:
                         self._announce(task)

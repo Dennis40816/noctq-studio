@@ -1,6 +1,6 @@
 """A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL
 
-POST /control accepts {"answer", "delay", "vision"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 """
 import asyncio
 import sys
@@ -24,6 +24,28 @@ async def chat(request):
     return web.json_response({'message': {'content': state['answer']}, 'done_reason': 'stop'})
 
 
+async def stream(request):
+    """The way of OpenAI, which most other programs use."""
+    body = await request.json()
+    if body['model'] != model:
+        return web.json_response({'error': {'message': 'model not found'}}, status=404)
+    state.update(asked=body, loaded=True, chats=state['chats'] + 1)
+    await asyncio.sleep(state['delay'])
+    if not body.get('stream'):
+        return web.json_response({'choices': [{'message': {'content': state['answer']}}]})
+    reply = web.StreamResponse(headers={'Content-Type': 'text/event-stream'})
+    await reply.prepare(request)
+    for word in state['answer']:
+        await reply.write(('data: ' + word + '\n\n').encode())
+        await asyncio.sleep(.05)
+    await reply.write(b'data: [DONE]\n\n')
+    return reply
+
+
+async def models(request):
+    return web.json_response({'data': [{'id': model}]})
+
+
 async def generate(request):
     state.update(loaded=False, unloads=state['unloads'] + 1)
     return web.json_response({'done': True})
@@ -45,5 +67,5 @@ async def control(request):
 if __name__ == '__main__':
     app = web.Application(client_max_size=64 * 1024 ** 2)
     app.add_routes([web.get('/api/version', version), web.post('/api/show', show), web.post('/api/chat', chat), web.get('/', version),
-                    web.post('/api/generate', generate), web.get('/api/ps', loaded), web.post('/control', control)])
+                    web.post('/api/generate', generate), web.post('/v1/chat/completions', stream), web.get('/v1/models', models), web.get('/api/ps', loaded), web.post('/control', control)])
     web.run_app(app, host='127.0.0.1', port=port, print=None)

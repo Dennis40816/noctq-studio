@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 import noctq_nvml
+import noctq_ollama
 import noctq_stop
 from noctq_config import CONFIG
 from noctq_lease import Lease
@@ -89,7 +90,7 @@ def release_memory(api, *, wait_seconds=RELEASE_WAIT, read_gpu=used_vram_mib, no
 
 
 def admit_gpu(api, *, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
-              read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep):
+              read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep, leftovers=noctq_ollama.clear):
     """The caller owns the GPU lease. Never unload a different server."""
     require_idle(api)
     if not threshold:
@@ -98,6 +99,7 @@ def admit_gpu(api, *, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
     if initial <= threshold:
         return initial
     free_when_idle(api)
+    leftovers()
     deadline = now() + wait_seconds
     used = initial
     while now() < deadline:

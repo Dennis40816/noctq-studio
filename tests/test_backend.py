@@ -31,7 +31,7 @@ import noctq_region_lock as region_lock
 import noctq_stop
 import noctq_vision as vision
 import run_all
-from lab import free_port, picture
+from lab import Service, free_port, picture
 
 
 class Clock:
@@ -358,6 +358,11 @@ class Memory(unittest.TestCase):
         # The workbench is closing, and ComfyUI still draws.
         self.assertEqual(self.slot(noctq_stop.Detached()), (0, False))
 
+    def test_a_model_that_an_ended_program_left_behind_makes_room(self):
+        used = [22000]
+        self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: used[0], now=self.clock, sleep=self.clock.sleep, leftovers=lambda: used.__setitem__(0, 1500)), 1500)
+        self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: 1500, leftovers=lambda: self.fail('nothing is in the way')), 1500)
+
 
 class Pictures(unittest.TestCase):
     def test_the_quick_way_to_shrink_a_mask_gives_the_same_mask(self):
@@ -458,6 +463,30 @@ class StartScripts(unittest.TestCase):
             self.assertIn('Service-Tools.ps1', text)
             self.assertIn('Backup-Log', text)
             self.assertIn('Wait-PortFree', text)
+
+
+class LeftBehind(unittest.TestCase):
+    def test_only_our_own_model_is_taken_from_a_shared_ollama(self):
+        import noctq_ollama
+        with tempfile.TemporaryDirectory() as folder:
+            port = free_port()
+            server = Service(port, [sys.executable, str(ROOT / 'tests/fake_ollama.py'), str(port), 'helper:test'], None).start()
+            try:
+                def loaded(**values):
+                    request = urllib.request.Request(f'http://127.0.0.1:{port}/control', data=json.dumps(values).encode())
+                    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5) as reply:
+                        return json.load(reply)['loaded']
+                for own, model, left in ((True, '', False), (False, 'mine:1', True), (False, 'helper:test', False)):
+                    loaded(loaded=True)
+                    with mock.patch.multiple(noctq_ollama, HOST=f'http://127.0.0.1:{port}', OWN=own, MODEL=model):
+                        self.assertEqual(noctq_ollama.clear(), not left)
+                        self.assertEqual(loaded(), left)
+                        if not left:
+                            self.assertFalse(noctq_ollama.clear(), 'nothing is there any more')
+            finally:
+                server.kill()
+        with mock.patch.object(noctq_ollama, 'HOST', f'http://127.0.0.1:{port}'):
+            self.assertFalse(noctq_ollama.clear(), 'no Ollama is no problem')
 
 
 class Weighed(unittest.TestCase):

@@ -1,5 +1,5 @@
 # Restart the workbench and its ComfyUI. noctq.local.json decides whether this folder is a sandbox or a normal install.
-# Only processes of this folder are stopped. -Force restarts even while a job is running. -Stop leaves both stopped, which frees their memory.
+# Only processes of this folder are stopped, and the Ollama that it started. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
 param([switch]$Force,[switch]$Stop)
 $ErrorActionPreference='Stop'
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
@@ -47,6 +47,12 @@ $ours | Sort-Object {$_.CommandLine -notlike '*noctq_supervise.py*'} | ForEach-O
   Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
   Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue
   Write-Output "Stopped PID $($_.ProcessId)"
+}
+# Its Ollama starts again with the next question, and then with the settings of today. The one of Ollama's own app, on port 11434, stays.
+$ollama=if($config.ollama_autostart -and $config.ollama_port -ne 11434){Get-Listener $config.ollama_port}
+if($ollama -and (Get-Process -Id $ollama.OwningProcess -ErrorAction SilentlyContinue).ProcessName -eq 'ollama'){
+  taskkill /PID $ollama.OwningProcess /T /F | Out-Null
+  Write-Output "Stopped Ollama, PID $($ollama.OwningProcess)"
 }
 if($Stop){Write-Output "Stopped. Run this script again without -Stop to start both.";return}
 

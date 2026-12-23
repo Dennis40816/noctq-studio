@@ -1,11 +1,13 @@
 """An optional second language model in the user's own Ollama. Only this machine, never a cloud model."""
 import asyncio
 import base64
+import json
 import logging
 import math
 import os
 import subprocess
 import time
+import urllib.request
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
@@ -13,6 +15,7 @@ from noctq_config import CONFIG
 
 HOST = CONFIG.ollama_url
 MODEL = CONFIG.vision_model
+OWN = CONFIG.ollama_port != 11434  # That is where Ollama's own app listens, which other programs use too.
 KEPT = 120  # Seconds until Ollama gives a kept model back by itself, when the program that kept it is gone.
 log = logging.getLogger('noctq-board.ollama')
 
@@ -49,30 +52,48 @@ async def ensure(session):
     raise RuntimeError('Ollama 啟動逾時。可到設定把助手改回內建模型。')
 
 
-async def _unload(session):
+async def _unload(session, model=MODEL):
     """Ask for the memory back and wait until the model is gone, so ComfyUI finds room."""
     short = ClientTimeout(total=4)
     try:
-        async with session.post(HOST + '/api/generate', json={'model': MODEL, 'keep_alive': 0}, timeout=short) as reply:
+        async with session.post(HOST + '/api/generate', json={'model': model, 'keep_alive': 0}, timeout=short) as reply:
             await reply.read()
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             async with session.get(HOST + '/api/ps', timeout=short) as reply:
                 loaded = (await reply.json()).get('models', [])
-            if not any(MODEL in (item.get('name'), item.get('model')) for item in loaded):
+            if not any(model in (item.get('name'), item.get('model')) for item in loaded):
                 return
             await asyncio.sleep(.25)
-        log.warning('%s is still loaded after the unload request', MODEL)
+        log.warning('%s is still loaded after the unload request', model)
     except (ClientError, asyncio.TimeoutError, ValueError):
-        log.warning('Could not confirm that %s was unloaded', MODEL)
+        log.warning('Could not confirm that %s was unloaded', model)
 
 
-def unload():
+def unload(model=MODEL):
     """For a caller that kept the model."""
     async def work():
         async with ClientSession() as session:
-            await _unload(session)
+            await _unload(session, model)
     asyncio.run(work())
+
+
+def clear():
+    """Unload what a program of ours left behind when it was ended in the middle. True when there was something.
+
+    The caller holds the card, so no program that waits in line uses these models. In an Ollama that others share, only our own model goes."""
+    def call(path, body=None, seconds=4):
+        request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
+            return json.load(reply)
+    try:
+        left = [m['name'] for m in call('/api/ps', seconds=.5)['models'] if OWN or m['name'] == MODEL]  # A closed port says nothing for two seconds.
+        for name in left:
+            log.warning('%s was still loaded without a job. It is unloaded now.', name)
+            call('/api/generate', {'model': name, 'keep_alive': 0})
+        return bool(left)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def weighed(tokens, no, yes):
