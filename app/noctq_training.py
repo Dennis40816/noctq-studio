@@ -584,9 +584,9 @@ def add(folder, file, data):
 def move(folder, file, back=False):
     """Take a picture and its words out of the training, or bring them back. Nothing is deleted."""
     aside = folder / REMOVED
-    aside.mkdir(exist_ok=True)
     source, target = (aside, folder) if back else (folder, aside)
-    for name in (file, Path(file).stem + '.txt'):
+    (aside / OLDER).mkdir(parents=True, exist_ok=True)
+    for name in (file, Path(file).stem + '.txt', f'{OLDER}/{file}.json'):  # Another picture may get this name meanwhile.
         if (source / name).exists():
             os.replace(source / name, target / name)
 
