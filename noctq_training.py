@@ -1,0 +1,354 @@
+"""Styles that the person trains: the pictures and their words, the settings, the running training, and the pages for all of it.
+
+The training itself is tools/train_style.py, a process of its own. It writes what it does into one small file, so the page
+shows it after a restart too, and closing the page or the workbench never ends a training of two hours.
+"""
+import asyncio
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from aiohttp import web
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from noctq_config import CONFIG
+from noctq_lease import process_key
+
+ROOT = Path(__file__).resolve().parent
+HOME, LORAS = CONFIG.data_dir / 'style-training', CONFIG.comfy_output / 'loras'
+TOOL = ROOT / 'tools' / 'train_style.py'
+KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
+SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
+SETTINGS, TRIALS, REMOVED, LOG = '設定.json', '試畫', '移除的圖', '訓練紀錄.txt'
+FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+PACE = 6.1  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
+SMALL = 512
+DEFAULTS = {
+    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16,
+    '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
+             '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
+             '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
+             '雨天的街道，一位男學生撐著透明雨傘，胸口以上的近景，黑色短髮，穿深藍色制服外套'],
+}
+
+
+# ---------- the folder of one style ----------
+def fair(name):
+    """A name that is one folder and one file name, on Windows too."""
+    return isinstance(name, str) and bool(name) and not FORBIDDEN.search(name) and name.strip('. ') == name
+
+
+def pictures(folder):
+    return sorted(p for p in folder.iterdir() if p.suffix.lower() in SUFFIXES and p.is_file())
+
+
+def words_of(path):
+    words = path.with_suffix('.txt')
+    return words.read_text('utf-8-sig').strip() if words.exists() else ''
+
+
+def size_for(size, edge):
+    """Its own shape, about edge x edge pixels, both sides a multiple of 32. A small picture grows at most twice: more would only teach the blur."""
+    scale = min(2.0, edge / (size[0] * size[1]) ** .5)
+    return tuple(max(256, round(side * scale / 32) * 32) for side in size)
+
+
+def shape(path):
+    with Image.open(path) as image:  # Only the header is read.
+        turned = image.getexif().get(0x0112, 1) >= 5
+        return image.size[::-1] if turned else image.size
+
+
+def settings(folder):
+    """The settings of a style. Zero means: work it out from the number of pictures. ValueError when the file is broken."""
+    path = folder / SETTINGS
+    try:
+        own = json.loads(path.read_text('utf-8-sig')) if path.exists() else {}
+    except ValueError as exc:
+        raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
+    values = {**DEFAULTS, **own}
+    values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
+    if not path.exists():
+        path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
+    steps = int(values['步數']) or max(600, min(2000, len(pictures(folder)) * 100))
+    return {**values, 'steps': steps, 'every': int(values['每幾步存一份']) or max(100, round(steps / 4 / 50) * 50),
+            'look': f"{values['代號']}，{values['畫風說明']}"}
+
+
+def change(folder, new):
+    """Write settings of the person. ValueError when one of them cannot be used."""
+    settings(folder)
+    path = folder / SETTINGS
+    values = json.loads(path.read_text('utf-8-sig'))
+    for key, value in new.items():
+        if key not in DEFAULTS:
+            raise ValueError('沒有這項設定：' + str(key))
+        if key == '試畫':
+            good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
+        elif isinstance(DEFAULTS[key], str):
+            good = isinstance(value, str) and bool(value.strip())
+        else:
+            least = 0 if key in ('步數', '每幾步存一份') else 1e-9
+            good = type(value) in (int, float) and least <= value < 1e6 and (key == '學習速度' or value == int(value))
+        if not good:
+            raise ValueError(f'「{key}」的內容不能用。')
+        values[key] = value
+    path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
+
+
+# ---------- what the training made ----------
+def versions(name):
+    """{training: [(steps, file name)]}. Every training has its own number, so a style that is in use never changes by itself."""
+    mark, found = re.compile(re.escape(name) + r'-v(\d+)-(\d+)\.safetensors'), {}
+    for path in LORAS.glob('*.safetensors') if LORAS.is_dir() else ():
+        if m := mark.fullmatch(path.name):
+            found.setdefault(int(m[1]), []).append((int(m[2]), path.name))
+    return found
+
+
+def saved(name):
+    """[(steps, file name)] of the newest training, fewest steps first."""
+    found = versions(name)
+    return sorted(found[max(found)]) if found else []
+
+
+def trial(file, prompt, look):
+    """The file name of one scene drawn with one result. Another question is another picture."""
+    mark = hashlib.sha256(f'{prompt}\n{look}'.encode()).hexdigest()[:8]
+    return f'{Path(file).stem if file else "none"}-{mark}.jpg'
+
+
+def next_step(name):
+    """open: needs pictures. describe, train, try: what is missing next. pick: all is done."""
+    folder, files = HOME / name, saved(name)
+    found = pictures(folder)
+    if not found:
+        return 'open'
+    if any(not words_of(p) for p in found):
+        return 'describe'
+    newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found)))
+    if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
+        return 'train'
+    chosen = settings(folder)
+    wanted = [trial(f, p, chosen['look']) for f in (None, *(f for _, f in files)) for p in chosen['試畫']]
+    return 'pick' if all((folder / TRIALS / w).exists() for w in wanted) else 'try'
+
+
+# ---------- the running training ----------
+def state():
+    try:
+        return json.loads((HOME / 'run.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def note(**fields):
+    """Add to what is known about the run. A reader never sees half a file."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    fresh, path = HOME / f'run-{os.getpid()}.tmp', HOME / 'run.json'
+    fresh.write_text(json.dumps({**state(), **fields}, ensure_ascii=False), 'utf-8')
+    for _ in range(20):
+        try:
+            return os.replace(fresh, path)
+        except PermissionError:  # Somebody reads it right now.
+            time.sleep(.05)
+
+
+def begin(name, step, pid):
+    now = running()
+    if now and now['pid'] == pid:
+        return  # The page wrote it already, and it may hold a wish to stop.
+    (HOME / 'stop').unlink(missing_ok=True)
+    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), done=0, total=0, left=None, ended=False, failed=False, text='準備中')
+
+
+def running():
+    """The run that is going on, or None."""
+    now = state()
+    return now if now.get('pid') and not now.get('ended') and process_key(now['pid']) == now.get('key') else None
+
+
+def last(name):
+    """The run for the page: going on, ended, or cut off."""
+    now = state()
+    if now.get('name') != name:
+        return None
+    going = running() is not None
+    view = {k: now.get(k) for k in ('step', 'done', 'total', 'left', 'text')}
+    if not going and not now.get('ended'):
+        return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。再按一次會接著做。'}
+    return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
+
+
+def start(name, step):
+    folder = HOME / name
+    command = [sys.executable, '-X', 'utf8', str(TOOL), step, name]
+    with (folder / LOG).open('ab') as log:
+        made = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=ROOT,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    begin(name, step, made.pid)
+    return made
+
+
+# ---------- for the page ----------
+def pixels(folder, chosen):
+    """Millions of pixels in one step, on average."""
+    sizes = [size_for(shape(p), int(chosen['圖片邊長'])) for p in pictures(folder)]
+    return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
+
+
+def minutes(folder, chosen):
+    return round(chosen['steps'] * state().get('pace', PACE) * pixels(folder, chosen) / 60) + 2
+
+
+def listed():
+    HOME.mkdir(parents=True, exist_ok=True)
+    folders = sorted((p for p in HOME.iterdir() if p.is_dir()), key=lambda p: -p.stat().st_mtime)
+    now = running()
+    return {'styles': [{'name': p.name, 'pictures': len(pictures(p))} for p in folders], 'running': now and now['name']}
+
+
+def detail(name):
+    folder, files = HOME / name, saved(name)
+    chosen = settings(folder)
+    rows = []
+    for path in pictures(folder):
+        size = shape(path)
+        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'made': path.stat().st_mtime_ns})
+    columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
+                                                           (trial(file, scene, chosen['look']) for scene in chosen['試畫'])]}
+               for steps, file in ((0, None), *files)]
+    other = running()
+    return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'steps': chosen['steps'], 'look': chosen['look'],
+            'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': last(name), 'results': columns if files else [],
+            'elsewhere': other['name'] if other and other['name'] != name else None}
+
+
+def add(folder, file, data):
+    """Keep the picture as it came. The same picture is not added twice."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            kind = KINDS.get(image.format)
+            image.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        kind = None
+    if not kind:
+        raise ValueError('請選 PNG、JPG 或 WebP 圖片。')
+    if any(p.stat().st_size == len(data) and p.read_bytes() == data for p in pictures(folder)):
+        return None
+    stem = FORBIDDEN.sub('', Path(str(file)).stem).strip('. ')[:80] or 'picture'
+    taken, target, n = {p.stem.lower() for p in folder.iterdir()}, stem, 2  # The words have the same stem, so no two pictures may share one.
+    while target.lower() in taken:
+        target, n = f'{stem}-{n}', n + 1
+    (folder / (target + kind)).write_bytes(data)
+    return target + kind
+
+
+def move(folder, file, back=False):
+    """Take a picture and its words out of the training, or bring them back. Nothing is deleted."""
+    aside = folder / REMOVED
+    aside.mkdir(exist_ok=True)
+    source, target = (aside, folder) if back else (folder, aside)
+    for name in (file, Path(file).stem + '.txt'):
+        if (source / name).exists():
+            os.replace(source / name, target / name)
+
+
+def small(path):
+    out = io.BytesIO()
+    with Image.open(path) as image:
+        image = ImageOps.exif_transpose(image)
+        image.thumbnail((480, 480), Image.Resampling.LANCZOS)
+        if 'A' in image.getbands() or image.mode == 'P':
+            image = Image.alpha_composite(Image.new('RGBA', image.size, 'white'), image.convert('RGBA'))
+        image.convert('RGB').save(out, 'JPEG', quality=88)
+    return out.getvalue()
+
+
+def mount_training(app, board):
+    async def answer(name):
+        return board.reply(await asyncio.to_thread(detail, name))
+
+    def known(req):
+        name = req.match_info['name']
+        return name if fair(name) and (HOME / name).is_dir() else None
+
+    async def show_list(_req):
+        return board.reply(await asyncio.to_thread(listed))
+
+    async def show(req):
+        name = known(req)
+        if not name:
+            return board.error(404, '找不到這個訓練。')
+        try:
+            return await answer(name)
+        except (ValueError, OSError) as exc:
+            return board.error(400, str(exc))
+
+    async def picture(req):
+        name, file = known(req), req.match_info['file']
+        if not name or not fair(file):
+            return board.error(404, '找不到這張圖。')
+        path = HOME / name / TRIALS / file if req.query.get('of') == 'trial' else HOME / name / file
+        if path.suffix.lower() not in SUFFIXES or not path.is_file():
+            return board.error(404, '找不到這張圖。')
+        body = await asyncio.to_thread(path.read_bytes if req.query.get('of') == 'trial' else lambda: small(path))
+        return web.Response(body=body, content_type='image/jpeg')
+
+    def act(name, what, b, data):
+        folder = HOME / name
+        if what == 'settings':
+            change(folder, b)
+        elif what == 'picture':
+            add(folder, b.get('file'), data)
+        elif what in ('words', 'remove'):
+            file = b.get('file')
+            if not fair(file) or Path(file).suffix.lower() not in SUFFIXES or not (what == 'remove' or (folder / file).is_file()):
+                raise ValueError('找不到這張圖。')
+            if what == 'remove':
+                move(folder, file, b.get('back') is True)
+            elif isinstance(b.get('words'), str):
+                (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
+            else:
+                raise ValueError('請寫描述。')
+
+    async def write(req):
+        name, what = req.match_info['name'], req.match_info['what']
+        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop'):
+            return board.error(404, '沒有這個功能。')
+        if not fair(name):
+            return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
+        try:
+            b = await board.body(req)
+            if what == 'create':
+                await asyncio.to_thread(os.makedirs, HOME / name, exist_ok=True)
+            elif not (HOME / name).is_dir():
+                return board.error(404, '找不到這個訓練。')
+            elif what == 'stop':
+                now = running()
+                if now and now['name'] == name:
+                    (HOME / 'stop').touch()
+            elif what == 'run':
+                step, now = b.get('step'), running()
+                if now:
+                    return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
+                if step not in ('describe', 'train', 'try'):
+                    return board.error(400, '沒有這個步驟。')
+                await asyncio.to_thread(start, name, step)
+            else:
+                data = await board.decode(b.get('data'), '圖片') if what == 'picture' else None
+                await asyncio.to_thread(act, name, what, b, data)
+            return await answer(name)
+        except (ValueError, TypeError) as exc:
+            return board.error(400, str(exc) or '內容不完整。')
+        except OSError as exc:
+            return board.error(500, f'檔案寫不進去：{exc.strerror or exc}')
+
+    app.add_routes([web.get('/api/training', show_list), web.get('/api/training/{name}', show),
+                    web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

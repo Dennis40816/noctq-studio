@@ -5,6 +5,7 @@ import secrets
 import threading
 
 from noctq_config import CONFIG
+from noctq_training import running
 
 BUILD = CONFIG.build
 PREFIX = 'Local\\NoctQBoard-' + CONFIG.environment + '-'
@@ -19,7 +20,7 @@ class Maintenance:
     def unavailable(self, board):
         return bool(self.writes or self.draining or board.active is not None
                     or board.vision_active or board.assistant_task is not None
-                    or board.generation is not None)
+                    or board.generation is not None or running())
 
     async def install(self, app, board):
         if os.name != 'nt':

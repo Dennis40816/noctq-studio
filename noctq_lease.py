@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager, contextmanager
 from ctypes import wintypes
 from pathlib import Path
 
-TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'warm': '保留模型'}
+TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'warm': '保留模型', 'train': '訓練畫風'}
 SAME_MODELS = ('image', 'look')  # These use what the last picture left in memory.
 TICKET_TTL = 5.0
 POLL = .3
@@ -241,7 +241,8 @@ class Lease:
                     if handle:
                         self._announce(task)
                         return Held(self, handle, task, False)
-                if time.monotonic() >= deadline:
+                # A training holds the card for hours. A picture in line waits for its end instead of failing.
+                if time.monotonic() >= deadline and not (task == 'image' and self.describe().get('task') == 'train'):
                     raise LeaseBusy(self._busy_text() + '。這次沒有送出，請稍後再試。')
                 tell(self._busy_text())
                 time.sleep(POLL)

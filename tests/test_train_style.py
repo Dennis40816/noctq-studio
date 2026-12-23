@@ -1,29 +1,41 @@
-"""The parts of the training tool that need no graphics card: pictures, settings, what comes next and the saved files."""
-import json
+"""Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
 import os
 import sys
 import tempfile
+import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'tools')]
+import noctq_training as training
 import train_style as tool
+from lab import Environment, picture, png
 
 
 class TrainStyle(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.multiple(tool, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
-        self.folder = tool.HOME / '我的'
+        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
+        self.enterContext(mock.patch.object(tool, 'say'))
+        self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
+        self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
-        tool.LORAS.mkdir()
+        training.LORAS.mkdir()
 
-    def add(self, name='a.png', size=(800, 600), image=None):
-        (image or Image.new('RGB', size, (120, 90, 60))).save(self.folder / name)
-        return self.folder / name
+    def add(self, name='a.png', size=(800, 600), image=None, words=None):
+        path = self.folder / name
+        (image or Image.new('RGB', size, (120, 90, 60))).save(path)
+        if words is not None:
+            path.with_suffix('.txt').write_text(words, 'utf-8')
+        return path
+
+    def result(self, *names):
+        for name in names:
+            (training.LORAS / f'{name}.safetensors').write_bytes(b'')
 
     def test_the_corners_of_a_rounded_screenshot_are_cut_off(self):
         image = Image.new('RGBA', (400, 300), (0, 0, 0, 0))
@@ -41,72 +53,184 @@ class TrainStyle(unittest.TestCase):
 
     def test_the_settings_follow_the_number_of_pictures_until_somebody_sets_them(self):
         self.add()
-        first = tool.settings(self.folder)
+        first = training.settings(self.folder)
         self.assertEqual((first['steps'], first['look']), (600, 'NQSTYLE，日系 2.5D 厚塗插畫'))
         for n in range(29):
             self.add(f'{n}.png', (64, 64))
-        self.assertEqual(tool.settings(self.folder)['steps'], 2000)
-        path = self.folder / tool.SETTINGS
-        path.write_text(json.dumps({'代號': 'AB1', '畫風說明': '水彩', '步數': 900, '每幾步存一份': 300}, ensure_ascii=False), 'utf-8')
-        own = tool.settings(self.folder)
+        self.assertEqual(training.settings(self.folder)['steps'], 2000)
+        training.change(self.folder, {'代號': 'AB1', '畫風說明': '水彩', '步數': 900, '每幾步存一份': 300})
+        own = training.settings(self.folder)
         self.assertEqual((own['steps'], own['every'], own['look'], own['容量']), (900, 300, 'AB1，水彩', 16))
-        path.write_text('{', 'utf-8')
-        with self.assertRaisesRegex(SystemExit, '格式有誤'):
-            tool.settings(self.folder)
+        for bad in ({'步數': '多'}, {'步數': 1.5}, {'容量': 0}, {'畫風說明': ' '}, {'試畫': []}, {'試畫': ['']}, {'沒有': 1}, {'步數': True}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                training.change(self.folder, bad)
+        (self.folder / training.SETTINGS).write_text('{', 'utf-8')
+        with self.assertRaisesRegex(ValueError, '格式有誤'):
+            training.settings(self.folder)
 
-    def test_the_menu_offers_the_step_that_is_missing(self):
-        self.assertEqual(tool.next_step('我的'), 'open')
-        picture = self.add()
-        self.assertEqual(tool.next_step('我的'), 'describe')
-        picture.with_suffix('.txt').write_text('一位學生', 'utf-8')
-        self.assertEqual(tool.next_step('我的'), 'train')
-        for file in ('我的-v1-1000', '我的-v2-1000', '我的-v2-200', '我的二-v9-5'):
-            (tool.LORAS / f'{file}.safetensors').write_bytes(b'')
-        self.assertEqual(tool.saved('我的'), [(200, '我的-v2-200.safetensors'), (1000, '我的-v2-1000.safetensors')])
-        os.utime(picture, (1, 1))
-        os.utime(picture.with_suffix('.txt'), (1, 1))
-        self.assertEqual(tool.next_step('我的'), 'try')
+    def test_the_next_step_is_the_one_that_is_missing(self):
+        self.assertEqual(training.next_step('我的'), 'open')
+        path = self.add(words=' ')
+        self.assertEqual(training.next_step('我的'), 'describe')
+        path.with_suffix('.txt').write_text('一位學生', 'utf-8')
+        self.assertEqual(training.next_step('我的'), 'train')
+        self.result('我的-v1-1000', '我的-v2-1000', '我的-v2-200', '我的二-v9-5')
+        self.assertEqual(training.saved('我的'), [(200, '我的-v2-200.safetensors'), (1000, '我的-v2-1000.safetensors')])
+        os.utime(path, (1, 1))
+        os.utime(path.with_suffix('.txt'), (1, 1))
+        self.assertEqual(training.next_step('我的'), 'try')
+        with mock.patch.object(tool, 'draw', lambda prompt, look, lora, target: Image.new('RGB', (640, 480)).save(target)):
+            tool.run('我的', 'try')
+        self.assertEqual(training.next_step('我的'), 'pick')
         self.add('new.png')  # One picture more: it needs its words, and then everything is trained again.
-        self.assertEqual(tool.next_step('我的'), 'describe')
+        self.assertEqual(training.next_step('我的'), 'describe')
 
     def test_a_changed_scene_is_drawn_again_and_the_others_are_kept(self):
-        (tool.LORAS / '我的-v1-600.safetensors').write_bytes(b'')
-        path, drawn = self.folder / tool.SETTINGS, []
+        self.result('我的-v1-600')
+        drawn = []
 
         def draw(prompt, look, lora, target):
             drawn.append((prompt, lora))
             Image.new('RGB', (640, 480)).save(target)
 
-        with mock.patch.object(tool, 'draw', draw), mock.patch.object(tool, 'say'):
+        with mock.patch.object(tool, 'draw', draw):
             for scenes in (['貓', '狗'], ['貓', '狗'], ['貓', '鳥']):
-                path.write_text(json.dumps({'試畫': scenes}, ensure_ascii=False), 'utf-8')
-                sheet = tool.attempt('我的')
+                training.change(self.folder, {'試畫': scenes})
+                tool.run('我的', 'try')
         file = '我的-v1-600.safetensors'
         self.assertEqual(drawn, [('貓', None), ('狗', None), ('貓', file), ('狗', file), ('鳥', None), ('鳥', file)])
-        with Image.open(sheet) as image:
+        with Image.open(self.folder / training.TRIALS / '比較.jpg') as image:
             self.assertEqual(image.size, (1296, 1016))
 
     def test_words_that_somebody_wrote_stay(self):
-        self.add('a.png').with_suffix('.txt').write_text('我寫的', 'utf-8')
+        self.add('a.png', words='我寫的')
         self.add('b.png')
 
         async def answer(system, text, **options):
             self.assertTrue(options['png'].startswith(b'\x89PNG'))
             return '一位\n學生 ', True
 
-        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'say'):
-            tool.describe('我的')
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe')
         self.assertEqual([(self.folder / n).read_text('utf-8') for n in ('a.txt', 'b.txt')], ['我寫的', '一位 學生'])
+        self.assertIn('請檢查每一張', training.last('我的')['text'])
 
     def test_training_waits_for_the_words_of_every_picture(self):
         self.add()
-        with mock.patch.object(tool, 'say'), self.assertRaisesRegex(SystemExit, 'a.png'):
-            tool.train('我的')
+        with self.assertRaisesRegex(SystemExit, 'a.png'):
+            tool.run('我的', 'train')
+        self.assertTrue(training.last('我的')['failed'])
 
-    def test_a_missing_service_ends_with_a_plain_message(self):
+    def test_a_training_is_tried_at_once_and_a_wish_to_stop_is_heard(self):
+        self.add(words='一位學生')
+
+        @contextmanager
+        def card(api, task):
+            self.assertEqual(task, 'train')
+            yield
+
+        def learn(name, folder, chosen):
+            self.assertEqual(training.running()['step'], 'train')
+            self.result('我的-v1-600')
+            tool.tell(1, 2, '正在訓練', left=60)
+            self.assertEqual({k: training.last('我的')[k] for k in ('done', 'total', 'left', 'going')}, {'done': 1, 'total': 2, 'left': 60, 'going': True})
+            if stop:
+                (training.HOME / 'stop').touch()
+                self.assertTrue(training.last('我的')['stopping'])
+            tool.tell(2, 2, '正在訓練')
+
+        drawn = []
+        with mock.patch.multiple(tool, image_slot=card, release_memory=mock.Mock(), learn=learn,
+                                 draw=lambda prompt, look, lora, target: (drawn.append(lora), Image.new('RGB', (640, 480)).save(target))):
+            for stop, count, words in ((True, 0, '已停止'), (False, 8, '試畫好了')):
+                tool.run('我的', 'train')
+                self.assertEqual(len(drawn), count)
+                self.assertIn(words, training.last('我的')['text'])
+                self.assertIsNone(training.running())
+
+    def test_a_missing_service_and_a_run_that_was_cut_off_say_so(self):
         self.add()
-        with mock.patch.object(tool, 'ask', side_effect=OSError('refused')), mock.patch.object(tool, 'say'), self.assertRaisesRegex(SystemExit, '確認工作台已啟動'):
-            tool.main(['describe', '我的'])
+        with mock.patch.object(tool, 'ask', side_effect=OSError('refused')), self.assertRaisesRegex(SystemExit, '確認工作台已啟動'):
+            tool.run('我的', 'describe')
+        training.begin('我的', 'train', os.getpid())
+        training.note(pid=4)  # Another program has this number now.
+        self.assertIsNone(training.running())
+        self.assertIn('中斷', training.last('我的')['text'])
+        self.assertIsNone(training.last('別的'))
+
+    def test_two_runs_never_meet(self):
+        self.add(words='一位學生')
+        with mock.patch.object(training, 'running', return_value={'name': '別的', 'pid': 1}), self.assertRaisesRegex(SystemExit, '「別的」正在處理'):
+            tool.run('我的', 'train')
+
+
+class TrainingPage(unittest.TestCase):
+    """The same through the workbench, with the real program and the ComfyUI stand-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(cls.temporary.cleanup)
+        cls.main = Environment(cls.temporary.name, 'main').start()
+        cls.addClassCleanup(cls.main.stop)
+        cls.home = cls.main.folder / 'data' / 'style-training'
+
+    def send(self, path, body=None, code=200):
+        got, answer = self.main.call('/api/training/' + training_path(path), body or {})
+        self.assertEqual(got, code, answer)
+        return answer
+
+    def wait(self, name):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            view = self.main.call('/api/training/' + training_path(name))[1]
+            if not view['run']['going']:
+                return view
+            time.sleep(.2)
+        self.fail('the run did not end: ' + (self.home / name / training.LOG).read_text('utf-8'))
+
+    def test_from_pictures_to_a_style_that_can_be_chosen(self):
+        for bad in ('a:b', '..', ' '):
+            self.send(f'{bad}/create', code=400)
+        self.send('厚塗/words', {'file': 'a.png', 'words': 'x'}, code=404)
+        self.assertEqual(self.send('厚塗/create')['next'], 'open')
+        view = self.send('厚塗/picture', {'file': r'C:\pic\男孩.png', 'data': png(picture((640, 480)))})
+        self.send('厚塗/picture', {'file': '男孩.png', 'data': png(picture((640, 480)))})  # The same one again.
+        view = self.send('厚塗/picture', {'file': '男孩.png', 'data': png(picture((640, 520)))})
+        self.assertEqual([(p['file'], p['small']) for p in view['pictures']], [('男孩-2.png', False), ('男孩.png', True)])
+        self.send('厚塗/picture', {'file': 'x.png', 'data': 'aGVsbG8='}, code=400)
+        self.assertEqual(view['next'], 'describe')
+        self.send('厚塗/words', {'file': '男孩.png', 'words': ' 我寫的 '})
+        self.send('厚塗/words', {'file': '../a.png', 'words': 'x'}, code=400)
+        self.send('厚塗/run', {'step': 'describe'})
+        view = self.wait('厚塗')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual((view['next'], view['pictures'][1]['words']), ('train', '我寫的'))
+        self.assertTrue(view['pictures'][0]['words'])
+        self.assertGreater(view['minutes'], 2)
+        # A picture leaves together with its words, and comes back with them.
+        self.assertEqual(len(self.send('厚塗/remove', {'file': '男孩.png'})['pictures']), 1)
+        self.assertEqual(self.send('厚塗/remove', {'file': '男孩.png', 'back': True})['pictures'][1]['words'], '我寫的')
+        self.send('厚塗/settings', {'步數': -1}, code=400)
+        self.assertEqual(self.send('厚塗/settings', {'步數': 700, '試畫': ['一隻貓']})['steps'], 700)
+        # The training needs the real card. Its result is put here, and the scenes are drawn for real.
+        (self.main.folder / 'comfy' / 'output' / 'loras').mkdir(parents=True, exist_ok=True)
+        (self.main.folder / 'comfy' / 'output' / 'loras' / '厚塗-v1-700.safetensors').write_bytes(b'')
+        self.assertEqual(self.main.call('/api/training/' + training_path('厚塗'))[1]['next'], 'try')
+        self.send('厚塗/run', {'step': 'try'})
+        view = self.wait('厚塗')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual((view['next'], [r['steps'] for r in view['results']]), ('pick', [0, 700]))
+        for path in (f"厚塗/picture/{view['results'][1]['pictures'][0]}?of=trial", '厚塗/picture/男孩.png'):
+            code, data = self.main.call('/api/training/' + training_path(path), raw=True)
+            self.assertEqual((code, data[:2]), (200, b'\xff\xd8'))
+        self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2}], 'running': None})
+        self.assertFalse(self.main.call('/health')[1]['busy'])
+
+
+def training_path(path):
+    from urllib.parse import quote
+    return quote(path, safe='/?=')
 
 
 if __name__ == '__main__':
