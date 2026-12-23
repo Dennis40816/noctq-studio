@@ -1279,7 +1279,7 @@ const flows = {
     // What the model put right by itself is listed under the picture. A click takes one of them back, ‹ all of them.
     const home = path.join(folder, 'main', 'data', 'style-training', '厚塗人物'), fixed = `document.querySelector('.train-fixes')`, list = `document.querySelector('#trainPoints')`;
     const put = (name, text) => fs.writeFileSync(path.join(home, name), typeof text === 'string' ? text : JSON.stringify(text));
-    assert.deepEqual(await p.run(`[document.querySelector('#trainFix').checked,${list}.value,${fixed}.checkVisibility()]`), [true, '', false], 'a new training puts its words right by itself');
+    assert.deepEqual(await p.run(`[document.querySelector('#trainFix').checked,${list}.value.split('，').length>=8,${fixed}.checkVisibility()]`), [true, true, false], 'a new training puts its words right by itself, and the model made its list');
     put('修正.json', {'base.png': {from: '一位少年，黑色短髮，站著，手拿書。', to: '一位少年，棕色短髮，站著，藍色書包，條紋上衣。'}}); put('base.txt', '一位少年，棕色短髮，站著，藍色書包，條紋上衣。');
     put('必寫項目.json', {for: ['衣服要寫材質', 'rich'], points: '髮色，髮型，視線方向，衣服材質'});
     await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
@@ -1292,7 +1292,11 @@ const flows = {
     // The person may change the list. Without words it is the one of the model again.
     await change(list, '髮色，鞋子'); await change(`document.querySelector('#trainWish')`, '別的要求'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述方向']==='別的要求'&&x.points==='髮色，鞋子')`, 'it stays with another wish');
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(list, ''); await p.until(`${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'the list of the model is back');
-    await p.click('#trainFix'); await p.until(`document.querySelector('#trainPointsRow').hidden`, 'nothing is put right, so no list is needed'); await p.click('#trainFix'); await p.until(`!document.querySelector('#trainPointsRow').hidden`);
+    const row = `document.querySelector('#trainPointsRow')`, untried = `document.querySelector('#trainFixNote')`;
+    await p.until(`!${untried}.hidden`, 'it says that this model was not measured'); await tidy('a model that was not measured');
+    await p.pick('#trainChecker', 'ollama:mine-qwen4:32k'); await p.until(`${untried}.hidden`); await p.pick('#trainChecker', 'builtin'); await p.until(`!${untried}.hidden`);
+    await p.click('#trainFix'); await p.until(`${row}.hidden&&${untried}.hidden`, 'nothing is put right, so no list is needed'); await p.click('#trainFix'); await p.until(`!${row}.hidden`);
+    await p.pick('#trainLength', 'usual'); await p.until(`${row}.hidden`, 'a short description does not tell everything'); await p.pick('#trainLength', 'rich'); await p.until(`!${row}.hidden`);
     await change(words(0), '我寫的描述'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.pictures[0].words==='我寫的描述')`);
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);

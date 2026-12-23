@@ -436,7 +436,7 @@ def correct(path):
 def follow_up(path):
     """What comes after the writing: the correction, or only the check. Words that the person changed since are never corrected."""
     chosen, own = settings(path.parent), training.checks(path.parent).get(path.name, {}).get('written') == words_of(path)
-    (correct if own and chosen.get('自動修正') and training.corrects(chosen) else compare)(path)
+    (correct if own and chosen['自動修正'] else compare)(path)
 
 
 def write_out(path):
@@ -627,7 +627,7 @@ def recipe(name, number, folder, chosen, find):
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
                  '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
-        '寫描述': {k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向')},
+        '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
         '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
                  **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},
