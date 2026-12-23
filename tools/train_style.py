@@ -191,11 +191,13 @@ def compare(path):
 
 
 def write_out(path):
+    """Whether new words were kept."""
     before = words_of(path)
     words = described(shown(path), settings(path.parent), bool(before))
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         path.with_suffix('.txt').write_text(words, 'utf-8')
         say(path.name, words)
+        return True
 
 
 def prepare(folder, step, files=()):
@@ -219,7 +221,9 @@ def prepare(folder, step, files=()):
         path = folder / file
         if path.is_file():  # It may have been removed since.
             tell(done, done + len(waiting), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what])
-            {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path)
+            if {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path):  # What the model wrote is checked once at once.
+                tell(done, done + len(waiting), f'正在檢查 {file} 的描述')
+                compare(path)
         tried.add(file)
         done += 1
 
@@ -510,7 +514,7 @@ def attempt(name):
 
 
 # ---------- one step, and the menu ----------
-READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'describe': '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
 
 
 def run(name, step, *files):

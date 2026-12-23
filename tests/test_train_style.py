@@ -195,12 +195,14 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, text, **options):
             self.assertTrue(options['png'].startswith(b'\x89PNG'))
-            return '一位\n學生 ', True
+            return '1｜一位老師｜錯' if system == tool.CHECK else '一位\n學生 ', True
 
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'describe')
         self.assertEqual([(self.folder / n).read_text('utf-8') for n in ('a.txt', 'b.txt')], ['我寫的', '一位 學生'])
-        self.assertIn('請檢查每一張', training.last('我的')['text'])
+        self.assertEqual([(p['checked'], p['doubts']) for p in training.detail('我的')['pictures']],
+                         [(False, []), (True, [('一位 學生', '一位老師')])], 'what the model wrote is checked once by itself')
+        self.assertIn('自動檢查過一次', training.last('我的')['text'])
 
     def test_one_picture_is_done_alone_and_others_can_join(self):
         first, second, third = self.add('a.png', words='舊的'), self.add('b.png'), self.add('c.png', words='不動')
@@ -208,6 +210,8 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, text, **options):
             done.append(training.running()['text'])
+            if system == tool.CHECK:
+                return '1｜一樣｜對', True
             if len(done) == 1:  # While it writes, the person asks for more, and one of them is gone before its turn.
                 training.ask_for('describe', 'b.png')
                 training.ask_for('describe', 'gone.png')
@@ -218,11 +222,11 @@ class TrainStyle(unittest.TestCase):
 
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'cut_out', done.append):
             tool.run('我的', 'describe', 'a.png')
-        self.assertEqual(done, ['正在替 a.png 寫描述', '正在替 b.png 寫描述', third])
+        self.assertEqual(done, ['正在替 a.png 寫描述', '正在檢查 a.png 的描述', '正在替 b.png 寫描述', third])
         self.assertEqual([training.words_of(p) for p in (first, second, third)], ['新的', '我剛打的', '不動'], 'what was typed meanwhile stays')
         with mock.patch.object(tool, 'ask', answer):  # The next run starts with an empty line.
             tool.run('我的', 'describe', 'a.png')
-        self.assertEqual(len(done), 4)
+        self.assertEqual(len(done), 6)
 
     def test_every_picture_is_learned_at_the_size_it_has(self):
         self.add('large.png', (1500, 1000), words='x')
@@ -234,7 +238,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual([p['edge'] for p in training.detail('我的')['pictures']], [512, 512])
 
     def test_words_in_simplified_characters_are_asked_for_again(self):
-        path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '不會問到第三次']
+        path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '1｜一樣｜對', '不會問到第三次']
 
         async def answer(system, request, **how):
             return answers.pop(0), 0
@@ -247,6 +251,8 @@ class TrainStyle(unittest.TestCase):
         path, asked = self.add(), []
 
         async def answer(system, request, **how):
+            if system == tool.CHECK:
+                return '1｜一樣｜對', True
             asked.append((request, how.get('seed'), how.get('temperature')))
             return f'人物：一位少年\n頭髮：第 {len(asked)} 種黑髮。\n背景：無', True
         with mock.patch.object(tool, 'ask', answer):
@@ -273,10 +279,11 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，衣服是棉布。', 'nothing is said twice')
         self.assertEqual((asked[0][0], asked[0][2]), (tool.RICH + tool.WISH, 'clip'))
         self.assertTrue(asked[0][1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n'))
+        self.assertEqual((asked[1][0], asked[1][2]), (tool.CHECK, 'clip'), 'the same model checks what it wrote')
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='')):  # A training from another workbench.
             training.change(self.folder, {'描述方向': '', '描述長度': 'usual'})
             tool.run('我的', 'describe', training.ALL)
-        self.assertEqual(asked[1], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
+        self.assertEqual(asked[2], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
 
     def test_the_check_names_the_phrases_that_the_picture_does_not_show(self):
         path, other = self.add(words='一位少年，棕色眼睛看著前方，左手拿書。'), self.add('b.png', words='一隻貓')

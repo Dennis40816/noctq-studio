@@ -1131,7 +1131,8 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     // The check marks a phrase, and a click takes over what the picture shows.
-    await control({verdicts: '1｜模型看到的｜錯'});
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
+    await change(words(1), '第二張的描述'); await control({verdicts: '1｜模型看到的｜錯'});
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`); await p.click('#trainCheck');
     const doubt = `document.querySelector('.train-doubts button')`, only = `document.querySelector('#trainDoubts')`;
     await p.until(`document.querySelectorAll('.train-doubts button').length===2&&document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'both pictures have something to look at');
@@ -1142,6 +1143,7 @@ const flows = {
     // All of them can be written again, after a second click. The old words come back as before.
     await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
     await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
+    await p.until(`document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'and checked');
     await change(words(0), '我寫的描述');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
