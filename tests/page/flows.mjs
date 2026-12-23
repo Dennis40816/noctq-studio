@@ -1300,7 +1300,8 @@ const flows = {
     await p.until(`document.querySelectorAll('.train-card').length===2`);
     const trials = path.join(folder, 'main', 'data', 'style-training', '厚塗人物', '試畫'); fs.mkdirSync(trials, {recursive: true});
     for (const n of [1, 2, 3, 4, 5]) fs.copyFileSync(path.join(folder, n % 2 ? 'base.png' : 'photo.png'), path.join(trials, `${n}.png`));
-    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{
+    await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
+      const real=window.fetch;window.fetch=async(u,...r)=>{
       const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
       const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
     const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
@@ -1327,6 +1328,31 @@ const flows = {
     assert.match(await p.run(`document.querySelector('#liveTrials img').alt`), /^500 步/, 'the newest comes first'); await said('#liveLeft', '/^還要約 [12][0-9] 秒$/');
     const first = await read('#liveLeft'); await p.until(`${text('#liveLeft')}!==${JSON.stringify(first)}`, 'its clock goes on'); await tidy('the pictures at the end'); await look('try');
     await p.run(`window.run=null`); await p.until(`document.querySelector('#trainLive').hidden&&!document.querySelector('#trainGo').hidden`, 'it is over');
+    // Whoever does something else meanwhile hears of the end, but not of a stop, and not while the page is in front.
+    await p.run(`(()=>{window.told=[];window.Notification=class{static permission='granted';constructor(title,{body}){told.push(title+'：'+body);window.newest=this;}close(){}};
+      window.front=false;document.hasFocus=()=>front;const real=window.fetch;window.fetch=async(u,...r)=>u==='/api/training'&&window.list?Response.json({styles:[{name:'厚塗人物',pictures:2,bytes:1}],...window.list}):real(u,...r);})()`);
+    const ends = async last => {
+      await p.run(`window.list={running:'厚塗人物',last:null};trainingRuns()`); await sleep(200);
+      await p.run(`window.list={running:null,last:${JSON.stringify({name: '厚塗人物', step: 'train', failed: false, stopped: false, ...last})}}`); await sleep(250);
+      return p.run(`told.splice(0)`);
+    };
+    await p.run(`window.list={running:null,last:null}`); await p.click('#trainClose'); await sleep(200);
+    assert.deepEqual(await ends({}), ['訓練完成：試畫也畫好了，可以挑一份。']);
+    await p.run(`newest.onclick()`); await p.until(`document.querySelector('#trainDialog').open`, 'a click opens the training'); await p.click('#trainClose');
+    assert.deepEqual(await ends({failed: true}), ['訓練沒有完成：打開訓練頁看原因。']);
+    assert.deepEqual(await ends({stopped: true}), [], 'whoever stopped it knows');
+    await p.run(`window.front=true`); assert.deepEqual(await ends({}), [], 'the page is in front');
+    // A training that was cut off goes on from there. When something changed since, the page says why it cannot.
+    await p.run(`(()=>{window.list=null;window.rest={step:420,steps:1000,same:true,minutes:31};const real=window.fetch;window.sent=[];window.fetch=async(u,...r)=>{
+      const at=decodeURIComponent(u);if(at.endsWith('/厚塗人物/run')){sent.push(JSON.parse(r[0].body));return real('/api/training/'+encodeURIComponent('厚塗人物'));}
+      const a=await real(u,...r);if(!at.endsWith('/api/training/厚塗人物')||!a.ok)return a;return Response.json({...await a.json(),next:'train',rest:window.rest});};})()`);
+    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainOnward'), 'it can go on');
+    assert.deepEqual([await read('#trainOnward'), (await read('#trainGo')).slice(0, 4), await p.run(`document.querySelector('#trainGo').className`)], ['從第 420 步接著練 · 約 31 分鐘', '重新訓練', 'text-action']);
+    assert.match(await read('#trainNote'), /^上次練到第 420 .+ 1000 步。接著練，前面的不用重來。$/); await tidy('a training that was cut off'); await look('rest');
+    await p.size(390, 844); await tidy('going on, on a phone'); await look('rest-phone'); await p.size(1366, 768);
+    await p.click('#trainOnward'); await p.until(`sent.length===1`); assert.deepEqual(await p.run(`sent[0]`), {step: 'train', onward: true});
+    await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);
   },
   async phone() {
     await p.size(390, 844);
