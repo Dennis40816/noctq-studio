@@ -595,7 +595,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-small{color:var(--warn)}
 .train-turn{display:flex;align-items:center;gap:2px}
 .train-turn[hidden]{display:none}
-.train-turn button{min-width:32px;min-height:32px;padding:0}
+.train-turn button{min-width:32px;min-height:32px;padding:0;border:0;border-radius:8px;color:var(--dim);background:none;font-size:18px}
+.train-turn button:hover:not(:disabled){color:var(--text);background:var(--hover)}.train-turn button:disabled{opacity:.35}
 #trainAdd{display:grid;place-content:center;justify-items:center;gap:4px;aspect-ratio:4/3;border:1px dashed #ffffff38;border-radius:12px;background:none;color:var(--dim);font-size:22px}
 #trainAdd span{font-size:14px}
 #trainAdd:hover{background:var(--hover);color:var(--text)}
