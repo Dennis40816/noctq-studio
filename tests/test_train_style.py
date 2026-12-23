@@ -694,17 +694,20 @@ class TrainStyle(unittest.TestCase):
                 learn(crash=40)
             # A picture may go first in the middle. The training ends with the same numbers.
             at.clear()
-            lent, wishes, room, loads = [], iter(range(1, 99)), iter((True, False, True, True)), []
+            lent, stands, wishes, room, loads = [], [], iter(range(1, 99)), iter((True, False, True, True)), []
 
             def load(models, **how):  # The first load is the beginning. After the second time the card is full once.
                 loads.append(len(lent))
                 if len(loads) == 3:
                     raise torch.OutOfMemoryError('full')
             with mock.patch.object(tool.LEASE, 'wished', lambda: next(wishes) in (20, 41)), mock.patch.object(tool, 'roomy', lambda api: next(room)), mock.patch.object(memory, 'load_models_gpu', load), \
-                    mock.patch.object(tool.LEASE, 'lend', lambda card, check: lent.append((card, memory.in_training, training.rest(self.folder, chosen)['step']))):
+                    mock.patch.object(tool.LEASE, 'lend', lambda card, check: (time.sleep(.05), stands.append((training.state()['gone'], training.state().get('away', 0))), lent.append((card, memory.in_training, training.rest(self.folder, chosen)['step'])))):
                 tool.learn('我的', self.folder, chosen, False, 'card')
             self.assertEqual((lent, memory.in_training), ([('card', False, 20)] + [('card', False, 41)] * 3, False), 'stored before it is lent, and lent again until there is room')
             self.assertEqual(loads, [0, 1, 3, 4])
+            self.assertTrue(all(gone for gone, _ in stands), 'the page knows that it stands still')
+            self.assertEqual((stands[0][1], training.state()['gone']), (0, None))
+            self.assertGreater(training.state()['away'], .15)
             aside = max(training.versions('我的'))
             with mock.patch.object(tool.LEASE, 'wished', lambda: True), mock.patch.object(tool.LEASE, 'lend', side_effect=tool.Stopped), self.assertRaises(tool.Stopped):
                 tool.learn('我的', self.folder, chosen, False, 'card')

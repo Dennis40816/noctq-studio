@@ -394,11 +394,18 @@ class Memory(unittest.TestCase):
 
         def closed(path, body=None):
             raise ConnectionRefusedError('closed')
+
+        def trips(path, body=None):
+            raise RuntimeError('HTTP 500')
+
+        def late(*of, **how):
+            raise TimeoutError('no answer to /free')
         idle = lambda path, body=None: {'queue_running': [], 'queue_pending': []}
         draws = lambda path, body=None: {'queue_running': [1], 'queue_pending': []}
         for name, api, used, admit, room in (('empty', idle, [900], silent, True), ('a game', idle, [9000], silent, False), ('models that go when they are asked', idle, [9000], lambda *a, **k: 900, True),
                                              ('it still draws', draws, [900], silent, False), ('no ComfyUI', closed, [900], silent, True), ('no ComfyUI and a game', closed, [9000, 9000], silent, False),
-                                             ('nothing can be measured', idle, [None], silent, True)):
+                                             ('nothing can be measured', idle, [None], silent, True),
+                                             ('it answers with an error', trips, [900], silent, False), ('one answer is late', idle, [9000], late, False)):
             with self.subTest(name), mock.patch.multiple(gpu, LIMIT_MIB=6000, used_vram_mib=lambda quiet=False: used.pop(0), admit_gpu=admit), mock.patch.object(gpu.noctq_ollama, 'clear'):
                 self.assertEqual(gpu.roomy(api), room)
 

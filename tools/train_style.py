@@ -835,6 +835,7 @@ def learn(name, folder, chosen, onward=False, card=None):
     def aside(step):
         """Let the workbench have the card. Returns the seconds that it took."""
         went, full = time.time(), 0
+        training.note(gone=went)  # The ring on the page stands still meanwhile.
         say('有人要用顯示卡，先讓出來。')
         memory.in_training = False
         stow('cpu')
@@ -858,7 +859,9 @@ def learn(name, folder, chosen, onward=False, card=None):
         stow(device)
         memory.in_training = True
         say('接著訓練。')
-        return time.time() - went
+        gone = time.time() - went
+        training.note(gone=None, away=training.state().get('away', 0) + gone)
+        return gone
 
     def forget():
         for file in (training.REST, training.RESTING):
@@ -948,7 +951,7 @@ def train(name, onward=False, joined=0):
     say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
-    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time())  # The clock of the page begins here, not with the cutouts.
+    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
     listen()  # The wait for the card does not hear a stop.
     with image_slot(comfy_service.api, 'train') as (card, _):
@@ -1054,7 +1057,7 @@ def go_on(name, joined):
     if odd := training.unclear(folder):
         raise SystemExit(f'訓練還沒開始，這幾張的描述沒有寫成功：{"、".join(odd)}。請自己寫，或按那張圖上的 ⋯ 重寫，再按「開始訓練」。')
     waits = len(training.only_written(folder))
-    training.note(began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
+    training.note(began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
     kept = training.rest(folder, settings(folder))
     train(name, bool(kept and kept['same']), joined)  # A training that was cut off goes on when nothing of it changed, as the page says.
     return attempt(name) + (f'有 {waits} 張的描述沒有檢查到，請自己看一下。' if waits else '')

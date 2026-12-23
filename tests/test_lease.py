@@ -7,9 +7,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
+import noctq_lease
 from noctq_lease import Lease, LeaseBusy, process_key
 
 OTHER = '''
@@ -230,6 +232,47 @@ class LeaseTest(unittest.TestCase):
                 lend.join(10)
                 self.assertTrue(held.owned)
 
+    def test_somebody_who_types_does_not_keep_a_training_away(self):
+        lease, typing, stop = Lease(self.folder, 'main'), Lease(self.folder, 'main'), threading.Event()
+
+        def words():  # Every pause in the typing asks for the longer words.
+            while not stop.is_set():
+                try:
+                    with typing.hold('ahead'):
+                        time.sleep(.2)
+                except LeaseBusy:
+                    time.sleep(.05)
+        writer = threading.Thread(target=words)
+        self.addCleanup(writer.join, 10)
+        self.addCleanup(stop.set)
+        with mock.patch.object(noctq_lease, 'TYPING', 1), lease.hold('train') as held:
+            began = time.monotonic()
+            lend = self.lending(held)
+            writer.start()
+            time.sleep(1.1)
+            self.assertFalse(held.owned, 'the words come first for a while')
+            lend.join(10)
+            self.assertTrue(held.owned)
+            self.assertLess(time.monotonic() - began, 6)
+
+    def test_a_note_that_stayed_behind_does_not_keep_a_training_away(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train') as held, mock.patch.object(lease, '_unlock', lambda handle, real=lease._unlock: (real(handle), lease._announce('image'))[0]):
+            lend = self.lending(held)
+            lend.join(8)
+            self.assertFalse(lend.is_alive(), 'nobody holds the card')
+            self.assertTrue(held.owned)
+
+    def test_a_program_that_looks_at_the_lock_file_does_not_end_a_job(self):
+        lease, real, looks = Lease(self.folder, 'main'), Path.open, iter(range(9))
+
+        def looked_at(path, *of, **how):
+            if path.name == 'gpu.lock' and next(looks) < 2:
+                raise PermissionError('somebody reads it')
+            return real(path, *of, **how)
+        with mock.patch.object(Path, 'open', looked_at), lease.hold('train', wait=5) as held:
+            self.assertTrue(held.owned)
+
     def test_a_question_waits_for_the_step_of_its_own_training(self):
         lease = Lease(self.folder, 'main')
         with lease.hold('train'):
@@ -246,6 +289,8 @@ class LeaseTest(unittest.TestCase):
                 Lease(self.folder, 'main').acquire('vision', wait=0, check=check, tell=told.append)
             self.assertEqual(len(told), 3)
             self.assertRaises(LeaseBusy, Lease(self.folder, 'test').acquire, 'vision')
+            with self.assertRaisesRegex(LeaseBusy, '，要等訓練完'):  # It is not lent for a question from outside.
+                Lease(self.folder, 'main').acquire('chat')
 
     def test_a_stop_while_the_card_is_lent_holds_nothing(self):
         lease = Lease(self.folder, 'main')

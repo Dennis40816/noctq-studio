@@ -1446,7 +1446,7 @@ const flows = {
     await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
       const real=window.fetch;window.fetch=async(u,...r)=>{
       const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
-      const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
+      const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
     const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
     const go = run => p.run(`window.run=${JSON.stringify(run)}`);
     // It writes first and trains after that. Every page says so, also one that did not begin it, and only while that is true.
@@ -1475,6 +1475,10 @@ const flows = {
     assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /先讓你畫/);
     assert.equal(await p.run(`document.querySelector('#liveRing svg').getBoundingClientRect().width`), 112, 'the ring goes around its number');
     await tidy('a run'); await look('train');
+    // An hour for which it let others draw is no part of the training. The workbench leaves it out, and the ring follows that.
+    await go({step: 'train', phase: 'train', done: 100, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 330, text: '先讓出顯示卡，用完會自己接著練', curve}); await said('#livePercent', '/^(9|10)%$/');
+    await go({step: 'train', phase: 'train', done: 300, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 1000, text: '正在訓練', curve}); await said('#livePercent', '/^2[45]%$/');
+    await go({step: 'train', phase: 'train', done: 420, total: 1000, left: 1500, after: 300, began, text: '正在訓練', curve}); await said('#livePercent', '/^(39|40)%$/');
     // The steps come unevenly. The time left does not jump, and the ring never goes back.
     await go({step: 'train', phase: 'train', done: 424, total: 1000, left: 1590, after: 300, began, text: '正在訓練', curve});
     await said('#liveTitle', '/第 424/'); await sleep(1200); assert.match(await read('#liveLeft'), /^還要約 (30|29) 分鐘$/); assert.match(await read('#livePercent'), /^(39|40)%$/);

@@ -3347,7 +3347,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function showLive(){
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
   if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return false;}
-  if(held?.id!==run.began){most=0;since=Date.now()-run.elapsed*1000;} // Another run.
+  if(held?.id!==run.began)most=0; // Another run.
+  since=Date.now()-run.elapsed*1000; // Without the time for which it let others draw.
   held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
   if(!on)return false;
   const ready=run.phase==='ready';el('liveTitle').textContent=run.text+(run.phase==='train'?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);

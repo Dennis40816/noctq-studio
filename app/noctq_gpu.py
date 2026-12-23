@@ -119,9 +119,9 @@ def roomy(api):
     answers = True
     try:
         require_idle(api)
-    except GpuAdmissionError as exc:
-        if not isinstance(exc.__context__, OSError):
-            return False  # A workbench that ended in the middle leaves ComfyUI drawing without a lease.
+    except (ValueError, RuntimeError) as exc:
+        if not isinstance(exc.__context__, OSError) or not isinstance(exc, GpuAdmissionError):
+            return False  # A workbench that ended in the middle leaves ComfyUI drawing without a lease. Or it answers with an error just now.
         answers = False
     used = used_vram_mib(quiet=True)
     if not LIMIT_MIB or not used or used <= LIMIT_MIB:
@@ -132,7 +132,7 @@ def roomy(api):
     try:
         admit_gpu(api, measured=used)
         return True
-    except GpuAdmissionError:
+    except (OSError, ValueError, RuntimeError):  # One answer that did not come must not end the training of a night.
         return False
 
 

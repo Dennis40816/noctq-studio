@@ -29,6 +29,8 @@ from pathlib import Path
 
 TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'ahead': '先補寫', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
 SAME_MODELS = ('image', 'look', 'ahead')  # These use what the last picture left in memory.
+NO_REASON = ('chat', 'train', 'ahead')  # A training does not lend the card for these: a question may come all night, and the words that are made longer while somebody types help only after the picture that comes next.
+TYPING = 120  # seconds. So long somebody who types after a picture can hold the card that a training has lent.
 TICKET_TTL = 5.0
 POLL = .3
 log = logging.getLogger('noctq-board')
@@ -86,7 +88,7 @@ def _write(path, value):
             return
         except PermissionError:
             time.sleep(.01 * (attempt + 1))
-    temporary.unlink(missing_ok=True)
+    _remove(temporary)
 
 
 def _remove(path):
@@ -134,7 +136,10 @@ class Lease:
         return self.folder / 'lent.json'
 
     def _try_lock(self):
-        handle = (self.folder / 'gpu.lock').open('a+b')
+        try:
+            handle = (self.folder / 'gpu.lock').open('a+b')
+        except PermissionError:  # Another program looks at the file, such as a virus scanner. A long job must not end for that.
+            return None
         try:
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -242,12 +247,12 @@ class Lease:
                 'label': TASKS.get(note.get('task'), '使用中'),
                 'seconds': max(0, round(now - note.get('since', now))), 'waiting': waiting}
 
-    def _busy_text(self):
+    def _busy_text(self, task=None):
         holder = self.describe()
         if holder['state'] == 'free':
             return '顯卡剛釋出，正在依序取得使用權'
         who = '本環境' if holder['mine'] else f"「{holder['environment']}」環境"
-        then = '' if holder['task'] != 'train' else '，做完這一步就會讓出來' if holder['mine'] else '，要等那邊訓練完'
+        then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
         return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
     def acquire(self, task, *, wait=0, check=lambda: None, tell=None):
@@ -285,8 +290,8 @@ class Lease:
                 # A training holds the card for hours. A picture in line waits for its end, and a question for the end of the step.
                 patient = now.get('task') == 'train' and (task == 'image' or task == 'vision' and now['mine'])
                 if time.monotonic() >= deadline and not patient:
-                    raise LeaseBusy(self._busy_text() + '。這次沒有送出，請稍後再試。')
-                tell(self._busy_text())
+                    raise LeaseBusy(self._busy_text(task) + '。這次沒有送出，請稍後再試。')
+                tell(self._busy_text(task))
                 time.sleep(POLL)
                 if order:
                     try:
@@ -322,7 +327,14 @@ class Lease:
 
     def wished(self):
         """The workbench of this environment waits for the card. Another environment and other programs wait until a long job is over."""
-        return any(n.get('pid') != os.getpid() and n.get('environment') == self.environment and n.get('task') not in ('chat', 'train') for _, _, n in self._tickets())
+        return any(n.get('pid') != os.getpid() and n.get('environment') == self.environment and n.get('task') not in NO_REASON for _, _, n in self._tickets())
+
+    def _taken(self):
+        """Does somebody really hold the card? The note about a job stays behind when another program reads it at the wrong moment."""
+        handle = self._try_lock()
+        if handle:
+            self._unlock(handle)
+        return not handle
 
     def lend(self, held, *, quiet=20, check=lambda: None, tell=None):
         """Let the workbench have the card in the middle of a long job, and stand in line again when it has not wanted it for a while.
@@ -333,12 +345,16 @@ class Lease:
         try:
             handle, held._handle = held._handle, None
             self._unlock(handle)
-            calm = time.monotonic()
-            while time.monotonic() - calm < quiet:
+            asked = calm = time.monotonic()  # The last job that somebody asked for, and the last one at all.
+            while time.monotonic() - calm < quiet and time.monotonic() - asked < quiet + TYPING:
                 check()
                 now = self.describe()
-                if self.wished() or now['state'] == 'busy' and now['mine'] and now['task'] != 'chat':  # The work of others may never end.
+                busy = now['state'] == 'busy' and now['mine'] and now['task'] != 'chat' and self._taken()  # The work of others may never end.
+                wanted = self.wished() or busy and now['task'] != 'ahead'
+                if wanted or busy:
                     calm = time.monotonic()
+                if wanted:
+                    asked = calm
                 time.sleep(POLL)
             again = self.acquire(held.task, wait=float('inf'), check=check, tell=tell)
             held._handle, again._handle = again._handle, None
