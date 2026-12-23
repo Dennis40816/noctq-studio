@@ -115,6 +115,7 @@ class TrainStyle(unittest.TestCase):
         self.result('我的-v1-600')
         for path in self.folder.iterdir():
             os.utime(path, (1, 1))
+        os.utime(training.LORAS / '我的-v1-600.safetensors', (2, 2))  # The clock of Windows may not move between two lines of a test.
         self.assertEqual(training.next_step('我的'), 'try')
         training.change(self.folder, {'考題': ['b.png'], '試畫': ['貓']})
         self.assertEqual(training.next_step('我的'), 'train', 'the training that exists has seen this picture')
