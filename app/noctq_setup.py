@@ -102,9 +102,9 @@ def apply_overrides(data, pairs):
         top, dot, inner = key.strip().partition('.')
         default = settings.DEFAULTS.get(top)
         nested = isinstance(default, dict)
-        if not mark or default is None or nested != bool(dot) or (nested and inner not in default):
+        if not mark or default is None or nested != bool(dot) or (nested and default and inner not in default):
             raise SetupError(f'--set 看不懂「{pair}」。格式是 鍵=值，例如 board_port=18189 或 models.vae=檔名。')
-        if not isinstance(default[inner] if nested else default, str):
+        if not isinstance(default.get(inner, '') if nested else default, str):
             try:
                 value = json.loads(value)
             except ValueError:
@@ -462,23 +462,24 @@ def has_vision(cfg, name):
 def check_ollama(cfg):
     """The built-in model does the same work, so nothing here blocks anything."""
     title = 'Ollama 助手'
-    if not cfg.vision_model and (not cfg.ollama_exe or not cfg.ollama_exe.is_file()):
+    wanted = '、'.join(cfg.large.values())
+    if not wanted and (not cfg.ollama_exe or not cfg.ollama_exe.is_file()):
         return result('ollama', OK, title, '沒有安裝，也不需要。寫描述與看圖由內建模型負責。')
     if not cfg.ollama_exe or not cfg.ollama_exe.is_file():
-        return result('ollama', WARN, title, f'設定了 {cfg.vision_model}，但找不到 ollama.exe。內建模型不受影響。',
+        return result('ollama', WARN, title, f'設定了 {wanted}，但找不到 ollama.exe。內建模型不受影響。',
                       '安裝 Ollama，或用 --set ollama_exe=路徑 指定。')
     try:
         names = [m['name'] for m in ollama_call(cfg, '/api/tags')['models']]
     except (OSError, ValueError, KeyError, TypeError):
         return result('ollama', WARN, title, f'已安裝，但 {cfg.ollama_url} 沒有回應，無法確認模型。內建模型不受影響。',
                       '啟動 Ollama 後再檢查一次。')
-    wanted = cfg.vision_model
+    for name in cfg.large.values():
+        if name not in names and name + ':latest' not in names:
+            return result('ollama', WARN, title, f'找不到模型 {name}', f'執行：ollama pull {name}')
+        if not has_vision(cfg, name):
+            return result('ollama', WARN, title, f'{name} 沒有讀圖能力', '改用有 vision 能力的模型。')
     if wanted:
-        if wanted not in names and wanted + ':latest' not in names:
-            return result('ollama', WARN, title, f'找不到模型 {wanted}', f'執行：ollama pull {wanted}')
-        if has_vision(cfg, wanted):
-            return result('ollama', OK, title, f'{wanted} 可以讀圖')
-        return result('ollama', WARN, title, f'{wanted} 沒有讀圖能力', '改用有 vision 能力的模型。')
+        return result('ollama', OK, title, f'{wanted} 可以讀圖')
     able = [name for name in names if has_vision(cfg, name)]
     if able:
         return result('ollama', OK, title, '目前使用內建模型。也可以改用：' + '、'.join(able),

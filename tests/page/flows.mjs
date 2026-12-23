@@ -1170,9 +1170,9 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     const writer = `document.querySelector('#trainWriter')`, chosen = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述模型'])`;
-    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）'], 'a long name is shown short');
+    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）'], 'a long name is shown short');
     await tidy('who writes the descriptions'); await look('writer');
-    for (const name of ['ollama', 'builtin']) {
+    for (const name of ['ollama:mine-qwen4:32k', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);
       assert.equal(await p.run(chosen), name);
     }

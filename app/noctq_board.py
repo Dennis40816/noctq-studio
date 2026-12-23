@@ -45,7 +45,7 @@ import noctq_styles as styles
 from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
-from noctq_helper import BUILT_IN, WRITER, chosen
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
@@ -1343,14 +1343,14 @@ async def release_gpu(req):
     return reply({'lease': await asyncio.to_thread(LEASE.describe)})
 
 
-async def assist(work, seconds, first_stage, late):
-    """Run one local helper model request, and always clear the busy state."""
+async def assist(work, seconds, first_stage, late, helper=None):
+    """Run one local helper model request, and always clear the busy state. A model in Ollama gets time to load."""
     global vision_active, vision_state
     vision_active = True
     vision_state = {**first_stage, 'started': stamp()}
     bump()
     try:
-        return reply(await wait_assistant(work, seconds))
+        return reply(await wait_assistant(work, seconds + (240 if is_large(helper) else 0)))
     except noctq_stop.Stopped as exc:
         return error(409, str(exc))
     except UnidentifiedImageError:
@@ -1409,7 +1409,7 @@ async def describe(req):
             vision_state['stage'] = name
             bump()
     return await assist(analyze_style(raw, stage, focus.strip(), bilingual=original or b.get('bilingual') is True, original=original, helper=helper),
-                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。')
+                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。', helper)
 
 
 async def prompt_preview(req):
@@ -1425,7 +1425,7 @@ async def prompt_preview(req):
     if not await clear_way():
         return error(409, BUSY)
     return await assist(suggest_style(payload, helper) if style else suggest_prompt(text, helper), 105,
-                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。')
+                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper)
 
 
 async def draft_pictures(b):

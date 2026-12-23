@@ -123,7 +123,7 @@ class Environment:
         self.board_port, comfy_port, ollama_port = free_port(), free_port(), free_port()
         self.settings = {'environment': name, 'board_port': self.board_port, 'comfy_url': f'http://127.0.0.1:{comfy_port}',
                          'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'ollama_autostart': False,
-                         'vision_model': 'helper:test' if ollama else '',
+                         'vision_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'data_dir': 'data', 'gpu_lease_dir': str(lease or self.folder / 'lease'), 'gpu_admission_mib': 0,
                          **settings}
@@ -134,7 +134,7 @@ class Environment:
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []
         self.comfy = Service(comfy_port, [*keeper, *python, str(ROOT / 'tests/fake_comfy.py'), str(comfy_port), str(self.folder / 'comfy')], env)
-        self.ollama = Service(ollama_port, [*python, str(ROOT / 'tests/fake_ollama.py'), str(ollama_port), 'helper:test'], env) if ollama else None
+        self.ollama = Service(ollama_port, [*python, str(ROOT / 'tests/fake_ollama.py'), str(ollama_port), 'helper:test', 'second:35b'], env) if ollama else None
         self.board = Service(self.board_port, [*python, str(ROOT / 'app/noctq_board.py')], env)
 
     def start(self):
