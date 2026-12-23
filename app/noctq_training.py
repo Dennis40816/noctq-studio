@@ -155,10 +155,15 @@ def doubts(words, entry):
 
 
 def keep_check(path, words, wrong):
+    """No words at all stand for a description that a model wrote and that nobody compared with the picture yet."""
     folder = path.parent
-    fresh = folder / (CHECKS + '.tmp')
-    fresh.write_text(json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1), 'utf-8')
-    os.replace(fresh, folder / CHECKS)
+    put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1))
+
+
+def only_written(folder):
+    """The pictures whose words still wait for the check that follows by itself, because a run was cut off."""
+    known = checks(folder)
+    return [p for p in pictures(folder) if words_of(p) and p.name in known and not known[p.name]['words'] and not known[p.name]['wrong']]
 
 
 def drop_doubts(folder):
@@ -387,7 +392,7 @@ def begin(name, step, pid):
         return  # The page wrote it already, and it may hold a wish to stop.
     for left in ('stop', 'asked'):
         (HOME / left).unlink(missing_ok=True)
-    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], ended=False, failed=False, text='準備中')
+    note(name=name, step=step, pid=pid, key=process_key(pid), whole=False, began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], ended=False, failed=False, text='準備中')
 
 
 def running():
@@ -416,7 +421,7 @@ def last(name):
     if now.get('name') != name:
         return None
     going = running() is not None
-    view = {k: now.get(k) for k in ('step', 'done', 'total', 'left', 'text')}
+    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text')}
     if not going and not now.get('ended'):
         again = '再按一次會接著做。'
         if now.get('step') == 'train' and now.get('phase') != 'try':
