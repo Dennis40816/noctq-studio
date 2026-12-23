@@ -796,13 +796,23 @@ class TrainStyle(unittest.TestCase):
     LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': '', '必寫項目': ''}
 
     def test_what_is_doubted_is_put_right_in_two_rounds(self):
-        asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.4, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
+        asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.7, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
                                INSTEAD=lambda request: '\n'.join(f'{n}｜{now}' for n, p in re.findall(r'(\d+)[.] (.*)', request) for word, now in {
                                    '紅色': '藍色外套', '地板': '看不到', '左手': '右手拿著刀', '傾斜': '頭部微微傾斜', '黑色': '黑色短髮'}.items() if word in p))
         now, changes, missed = tool.corrected(b'', '一位少年，紅色外套，地板為棕色，左手拿書，眉毛微蹙，頭部微微傾斜，黑色短髮。', self.LOOK)
         self.assertEqual(now, ['一位少年', '藍色外套', '眉毛微蹙', '黑色短髮'], 'a new phrase that is doubted goes, a vague one needs more doubt, and what is said twice stays unless the doubt is large')
         self.assertEqual(changes, [['紅色外套', '藍色外套'], ['地板為棕色', ''], ['左手拿書', ''], ['頭部微微傾斜', '']])
         self.assertEqual((asked, missed), (['JUDGE', 'INSTEAD', 'JUDGE'], []), 'no third round')
+
+    def test_the_first_phrase_comes_back_when_the_new_one_is_much_worse(self):
+        for first, then, back in ((.3, .8, True), (.3, .5, True), (.3, .49, False), (.55, .9, True), (.56, 1, False), (.3, .1, None)):
+            asked = self.corrector(JUDGE=self.doubting(左手抱書=first, 右手抱書=then), INSTEAD='2｜右手抱書')
+            now, changes, missed = tool.corrected(b'', '一位少年，左手抱書，黑色短髮', self.LOOK)
+            middle = ['右手抱書'] if back is None else ['左手抱書'] if back else []
+            self.assertEqual((now, changes), (['一位少年', *middle, '黑色短髮'], [] if back else [['左手抱書', ''.join(middle)]]), (first, then))
+            self.assertEqual((asked, missed), (['JUDGE', 'INSTEAD', 'JUDGE'], []), 'it costs no question')
+        self.corrector(JUDGE=self.doubting(various=.3, 一雙=.3, 木桌=.9, 兩隻=.9), INSTEAD='2｜木桌' + chr(10) + '4｜兩隻手')
+        self.assertEqual(tool.corrected(b'', '一位少年，various 書籍，雙手抱書，畫面下方有一雙抱著書的手', self.LOOK)[0], ['一位少年', '雙手抱書'], 'an English word and a hand that is told twice do not come back')
 
     def test_a_right_description_stays_as_it_is(self):
         asked = self.corrector(JUDGE=self.doubting())

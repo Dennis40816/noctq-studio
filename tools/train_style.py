@@ -125,6 +125,7 @@ MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
+WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
                    '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
@@ -386,11 +387,12 @@ def unsure(phrase, likely, wish=''):
 
 
 def confirmed(picture, new, chosen):
-    """Those of the new phrases that the picture shows. One without an answer is not kept: nobody would see it."""
+    """Those of the new phrases that the picture shows, and {phrase: how likely it is wrong}. One without an answer is not kept: nobody would see it."""
     if not new:
-        return set()
+        return set(), {}
     listen()
-    return {p for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely and not unsure(p, likely[n], chosen['描述方向'])}
+    found = {p: likely[n] for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely}
+    return {p for p in found if not unsure(p, found[p], chosen['描述方向'])}, found
 
 
 def checklist(folder, chosen):
@@ -429,14 +431,16 @@ def corrected(picture, words, chosen, points=()):
     """(the phrases, [[before, now], ...], the phrases without an answer). It ends after two rounds, and no person looks at it in between.
 
     In the first round a doubted phrase becomes what can be seen there, or it goes, and what was left out comes in. In the second one only the new phrases are checked, and a doubted one goes.
+    When it is doubted much more than the phrase that it stands for, that one comes back.
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
-    said, new, missed, wish = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向']
+    said, new, missed, wish, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], {}
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet
         doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish)]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
+            before[p] = likely.get(n, 0)
             if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
                 if likely.get(n, 0) <= SOFT and not foreign(p, wish):
                     continue
@@ -450,11 +454,14 @@ def corrected(picture, words, chosen, points=()):
             now.remove(p)
     added = [p for p in left_out(picture, now, points, chosen) if p not in new] if points else []  # What just went does not come back.
     fresh = [p for p in dict.fromkeys([*new.values(), *added]) if p and p not in said]
-    good = confirmed(picture, fresh, chosen)
-    now = [p for p in dict.fromkeys([*now, *added]) if p not in fresh or p in good]
+    good, after = confirmed(picture, fresh, chosen)
+    back = {q: p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish) and not MORE_HANDS.search(p)}
+    for p in back.values():
+        del new[p]
+    now = [p for p in dict.fromkeys(back.get(p, p) for p in [*now, *added]) if p not in fresh or p in good]
     if points and len('，'.join(now)) < ENOUGH:  # Too much went. Only then more is asked for once again, and it is checked as well.
         more = [p for p in left_out(picture, now, points, chosen) if p not in new and p not in fresh]
-        good = confirmed(picture, more, chosen)
+        good, _ = confirmed(picture, more, chosen)
         now += [p for p in more if p in good]
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
