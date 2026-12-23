@@ -11,6 +11,15 @@ function Backup-Log([string]$Path){
   }catch{Write-Warning "Could not keep the old log ${Path}: $($_.Exception.Message)"}
 }
 
+# An icon that starts NoctQ. Returns its path. An older one is replaced.
+function New-Shortcut([string]$Folder){
+  $link=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Folder 'NoctQ.lnk'))
+  $link.TargetPath=Join-Path $PSScriptRoot 'Start-NoctQ.cmd'
+  $link.WorkingDirectory=$PSScriptRoot
+  $link.Save()
+  return $link.FullName
+}
+
 # A service that is closing holds its port for a moment. Returns whether the port became free.
 function Wait-PortFree([int]$Port,[int]$Seconds=20){
   $until=(Get-Date).AddSeconds($Seconds)

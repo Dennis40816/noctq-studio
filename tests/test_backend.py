@@ -457,6 +457,28 @@ class StartScripts(unittest.TestCase):
             self.assertEqual(self.shell(f'Wait-PortFree {port} 1'), 'False')
         self.assertEqual(self.shell(f'Wait-PortFree {port} 1'), 'True')
 
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_a_double_click_starts_it_and_a_failure_stays_on_screen(self):
+        with tempfile.TemporaryDirectory(prefix='with space ') as folder:
+            shutil.copy(ROOT / 'Start-NoctQ.cmd', folder)
+            script = Path(folder) / 'Start-NoctQ.ps1'
+            for code in (0, 1):
+                script.write_text(f"param([switch]$NoBrowser)\nSet-Content seen.txt \"$NoBrowser $PWD\"\nexit {code}\n", encoding='utf-8')
+                # From another folder, as a shortcut may. The key press answers the pause.
+                done = subprocess.run(['cmd', '/d', '/c', str(Path(folder) / 'Start-NoctQ.cmd'), '-NoBrowser'], input=b'x', capture_output=True, timeout=60)
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+                self.assertEqual('沒有啟動成功' in done.stdout.decode('utf-8', 'replace'), bool(code))
+                self.assertEqual(Path((Path(folder) / 'seen.txt').read_text().strip().removeprefix('True ')).resolve(), Path(folder).resolve())
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_the_desktop_icon_starts_this_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for _ in range(2):
+                self.shell(f"New-Shortcut '{folder}'")
+            self.assertEqual([p.name for p in Path(folder).iterdir()], ['NoctQ.lnk'])
+            told = self.shell(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{Path(folder) / 'NoctQ.lnk'}');$s.TargetPath;$s.WorkingDirectory")
+            self.assertEqual([Path(x).resolve() for x in told.splitlines()], [(ROOT / 'Start-NoctQ.cmd').resolve(), ROOT.resolve()])
+
     def test_both_scripts_use_them(self):
         for name in ('Start-Test.ps1', 'Start-NoctQ.ps1'):
             text = (ROOT / name).read_text(encoding='utf-8')
