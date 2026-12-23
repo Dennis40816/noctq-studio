@@ -1095,7 +1095,7 @@ function boardGraph(raw,job){
  const extra=ref?{10:'LoadImage'}:refine?{}:{8:type('8')==='ImageScale'?'ImageScale':'ImageCrop',24:'SeamlessTilingVAE'};
  for(const [id,kind] of Object.entries({...extra,25:'SplitImageWithAlpha'}))if(raw[id])kinds[id]=kind;
  // These model patches may stand before the sampler, in this order.
- const patches=[['29','LoraLoaderModelOnly'],['30','ModelSamplingFlux'],['23','SeamlessTiling'],...(ref?[['28','QwenImage21Cache']]:[]),['22','EasyCache'],['20','APG'],['21','FreSca']].filter(([id])=>raw[id]);
+ const patches=[['60','LoraLoaderModelOnly'],['29','LoraLoaderModelOnly'],['30','ModelSamplingFlux'],['23','SeamlessTiling'],...(ref?[['28','QwenImage21Cache']]:[]),['22','EasyCache'],['20','APG'],['21','FreSca']].filter(([id])=>raw[id]);
  for(const [id,kind] of patches)kinds[id]=kind;
  if(Object.keys(kinds).length!==Object.keys(raw).length)invalid();
  const graph={};
@@ -1159,10 +1159,11 @@ function initWorkflowInspector(){
    const raw=made?pngPrompt(await res.arrayBuffer()):await res.json();
    if(controller!==request||!dialog.open||!current(j))return;
    const graph=boardGraph(raw,j),k=graph['6'].inputs,ref=graph['4'].class_type==='LoadImage';
+   const loraOf=id=>graph[id]?graph[id].inputs.lora_name+' · 強度 '+graph[id].inputs.strength_model:'沒有使用';
    const values=[
     ['模型',graph['1'].inputs.unet_name],['CLIP',graph['2'].inputs.clip_name+' · '+graph['2'].inputs.type],
-    ['VAE',graph['3'].inputs.vae_name],['取樣',k.steps+' 步 · CFG '+k.cfg+' · '+k.sampler_name+' · '+k.scheduler+(k.denoise<1?' · 重畫 '+Math.round(k.denoise*100)+'%':'')],
-    ...['29','30','23','28','22','20','21'].filter(id=>graph[id]).map(id=>[graph[id].class_type,Object.entries(graph[id].inputs).filter(([name])=>name!=='model').map(([name,v])=>name+' '+v).join(' · ')]),
+    ['VAE',graph['3'].inputs.vae_name],['畫風 LoRA',loraOf('60')],['加速 LoRA',loraOf('29')],['取樣',k.steps+' 步 · CFG '+k.cfg+' · '+k.sampler_name+' · '+k.scheduler+(k.denoise<1?' · 重畫 '+Math.round(k.denoise*100)+'%':'')],
+    ...['30','23','28','22','20','21'].filter(id=>graph[id]).map(id=>[graph[id].class_type,Object.entries(graph[id].inputs).filter(([name])=>name!=='model').map(([name,v])=>name+' '+v).join(' · ')]),
     ['種子',k.seed],['提示詞',graph[ref?'5':'4'].inputs.prompt],...(ref?[]:[['排除詞',graph['4'].inputs.negative_prompt||'不使用']])
    ];
    for(const [name,value] of values){

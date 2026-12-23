@@ -30,7 +30,7 @@ FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE = 6.1  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
 DEFAULTS = {
-    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16,
+    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16, '考題': [],
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -48,6 +48,17 @@ def pictures(folder):
     return sorted(p for p in folder.iterdir() if p.suffix.lower() in SUFFIXES and p.is_file())
 
 
+def taught(folder, chosen):
+    """The pictures that the training learns from. The person can keep some back, to compare them with what the style draws."""
+    return [p for p in pictures(folder) if p.name not in chosen['考題']]
+
+
+def scenes(folder, chosen):
+    """[(words, picture)]: first the words of every picture that was kept back, then the scenes that nobody has a picture of."""
+    kept = [p for p in pictures(folder) if p.name in chosen['考題'] and words_of(p)]
+    return [*((words_of(p), p) for p in kept), *((words, None) for words in chosen['試畫'])]
+
+
 def words_of(path):
     words = path.with_suffix('.txt')
     return words.read_text('utf-8-sig').strip() if words.exists() else ''
@@ -60,7 +71,7 @@ def size_for(size, edge):
 
 
 def shape(path):
-    with Image.open(path) as image:  # Only the header is read.
+    with Image.open(path, formats=list(KINDS)) as image:  # Only the header is read.
         turned = image.getexif().get(0x0112, 1) >= 5
         return image.size[::-1] if turned else image.size
 
@@ -76,7 +87,7 @@ def settings(folder):
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
         path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
-    steps = int(values['步數']) or max(600, min(2000, len(pictures(folder)) * 100))
+    steps = int(values['步數']) or max(600, min(2000, len(taught(folder, values)) * 100))
     return {**values, 'steps': steps, 'every': int(values['每幾步存一份']) or max(100, round(steps / 4 / 50) * 50),
             'look': f"{values['代號']}，{values['畫風說明']}"}
 
@@ -89,7 +100,9 @@ def change(folder, new):
     for key, value in new.items():
         if key not in DEFAULTS:
             raise ValueError('沒有這項設定：' + str(key))
-        if key == '試畫':
+        if key == '考題':
+            good = isinstance(value, list) and all(fair(v) and (folder / v).is_file() for v in value)
+        elif key == '試畫':
             good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
         elif isinstance(DEFAULTS[key], str):
             good = isinstance(value, str) and bool(value.strip())
@@ -98,6 +111,10 @@ def change(folder, new):
             good = type(value) in (int, float) and least <= value < 1e6 and (key == '學習速度' or value == int(value))
         if not good:
             raise ValueError(f'「{key}」的內容不能用。')
+        if key == '考題':
+            for file in set(value) ^ set(values.get(key, [])):
+                if (folder / file).is_file():
+                    os.utime(folder / file)  # The training that exists did not follow this choice, so the next step is a new one.
         values[key] = value
     path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
 
@@ -136,7 +153,7 @@ def next_step(name):
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'
     chosen = settings(folder)
-    wanted = [trial(f, p, chosen['look']) for f in (None, *(f for _, f in files)) for p in chosen['試畫']]
+    wanted = [trial(f, p, chosen['look']) for f in (None, *(f for _, f in files)) for p, _ in scenes(folder, chosen)]
     return 'pick' if all((folder / TRIALS / w).exists() for w in wanted) else 'try'
 
 
@@ -199,7 +216,7 @@ def start(name, step):
 # ---------- for the page ----------
 def pixels(folder, chosen):
     """Millions of pixels in one step, on average."""
-    sizes = [size_for(shape(p), int(chosen['圖片邊長'])) for p in pictures(folder)]
+    sizes = [size_for(shape(p), int(chosen['圖片邊長'])) for p in taught(folder, chosen)]
     return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
 
 
@@ -222,18 +239,18 @@ def detail(name):
         size = shape(path)
         rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'made': path.stat().st_mtime_ns})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
-                                                           (trial(file, scene, chosen['look']) for scene in chosen['試畫'])]}
+                                                           (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
                for steps, file in ((0, None), *files)]
     other = running()
     return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'steps': chosen['steps'], 'look': chosen['look'],
-            'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': last(name), 'results': columns if files else [],
+            'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': last(name), 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
 
 def add(folder, file, data):
     """Keep the picture as it came. The same picture is not added twice."""
     try:
-        with Image.open(io.BytesIO(data)) as image:
+        with Image.open(io.BytesIO(data), formats=list(KINDS)) as image:
             kind = KINDS.get(image.format)
             image.load()
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
@@ -262,7 +279,7 @@ def move(folder, file, back=False):
 
 def small(path):
     out = io.BytesIO()
-    with Image.open(path) as image:
+    with Image.open(path, formats=list(KINDS)) as image:
         image = ImageOps.exif_transpose(image)
         image.thumbnail((480, 480), Image.Resampling.LANCZOS)
         if 'A' in image.getbands() or image.mode == 'P':

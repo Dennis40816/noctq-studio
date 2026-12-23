@@ -61,7 +61,7 @@ class TrainStyle(unittest.TestCase):
         training.change(self.folder, {'代號': 'AB1', '畫風說明': '水彩', '步數': 900, '每幾步存一份': 300})
         own = training.settings(self.folder)
         self.assertEqual((own['steps'], own['every'], own['look'], own['容量']), (900, 300, 'AB1，水彩', 16))
-        for bad in ({'步數': '多'}, {'步數': 1.5}, {'容量': 0}, {'畫風說明': ' '}, {'試畫': []}, {'試畫': ['']}, {'沒有': 1}, {'步數': True}):
+        for bad in ({'步數': '多'}, {'步數': 1.5}, {'容量': 0}, {'畫風說明': ' '}, {'試畫': []}, {'試畫': ['']}, {'考題': ['none.png']}, {'考題': 'a.png'}, {'沒有': 1}, {'步數': True}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 training.change(self.folder, bad)
         (self.folder / training.SETTINGS).write_text('{', 'utf-8')
@@ -79,7 +79,7 @@ class TrainStyle(unittest.TestCase):
         os.utime(path, (1, 1))
         os.utime(path.with_suffix('.txt'), (1, 1))
         self.assertEqual(training.next_step('我的'), 'try')
-        with mock.patch.object(tool, 'draw', lambda prompt, look, lora, target: Image.new('RGB', (640, 480)).save(target)):
+        with mock.patch.object(tool, 'draw', lambda prompt, look, lora, target, like: Image.new('RGB', (640, 480)).save(target)):
             tool.run('我的', 'try')
         self.assertEqual(training.next_step('我的'), 'pick')
         self.add('new.png')  # One picture more: it needs its words, and then everything is trained again.
@@ -89,7 +89,7 @@ class TrainStyle(unittest.TestCase):
         self.result('我的-v1-600')
         drawn = []
 
-        def draw(prompt, look, lora, target):
+        def draw(prompt, look, lora, target, like):
             drawn.append((prompt, lora))
             Image.new('RGB', (640, 480)).save(target)
 
@@ -101,6 +101,32 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(drawn, [('貓', None), ('狗', None), ('貓', file), ('狗', file), ('鳥', None), ('鳥', file)])
         with Image.open(self.folder / training.TRIALS / '比較.jpg') as image:
             self.assertEqual(image.size, (1296, 1016))
+
+    def test_a_picture_that_was_kept_back_is_drawn_and_not_learned(self):
+        self.add('a.png', words='一位學生')
+        exam = self.add('b.png', (600, 800), words='一位老人')
+        self.result('我的-v1-600')
+        for path in self.folder.iterdir():
+            os.utime(path, (1, 1))
+        self.assertEqual(training.next_step('我的'), 'try')
+        training.change(self.folder, {'考題': ['b.png'], '試畫': ['貓']})
+        self.assertEqual(training.next_step('我的'), 'train', 'the training that exists has seen this picture')
+        chosen = training.settings(self.folder)
+        self.assertEqual([p.name for p in training.taught(self.folder, chosen)], ['a.png'])
+        self.assertEqual(training.scenes(self.folder, chosen), [('一位老人', exam), ('貓', None)])
+        self.result('我的-v2-600')
+        drawn = []
+        with mock.patch.object(tool, 'draw', lambda prompt, look, lora, target, like: (drawn.append((prompt, like)), Image.new('RGB', (720, 960)).save(target))):
+            tool.run('我的', 'try')
+        self.assertEqual(drawn, [('一位老人', exam), ('貓', None)] * 2)
+        with Image.open(self.folder / training.TRIALS / '比較.jpg') as image:
+            self.assertEqual(image.size, (648 * 3, 1016))
+        self.assertEqual(training.detail('我的')['scenes'], [{'words': '一位老人', 'file': 'b.png'}, {'words': '貓', 'file': None}])
+        training.change(self.folder, {'考題': ['a.png', 'b.png']})
+        with self.assertRaisesRegex(SystemExit, '至少要有一張'):
+            tool.run('我的', 'train')
+        training.move(self.folder, 'b.png')  # A name that is gone does no harm.
+        self.assertEqual(len(training.scenes(self.folder, training.settings(self.folder))), 2)
 
     def test_words_that_somebody_wrote_stay(self):
         self.add('a.png', words='我寫的')
@@ -141,7 +167,7 @@ class TrainStyle(unittest.TestCase):
 
         drawn = []
         with mock.patch.multiple(tool, image_slot=card, release_memory=mock.Mock(), learn=learn,
-                                 draw=lambda prompt, look, lora, target: (drawn.append(lora), Image.new('RGB', (640, 480)).save(target))):
+                                 draw=lambda prompt, look, lora, target, like: (drawn.append(lora), Image.new('RGB', (640, 480)).save(target))):
             for stop, count, words in ((True, 0, '已停止'), (False, 8, '試畫好了')):
                 tool.run('我的', 'train')
                 self.assertEqual(len(drawn), count)

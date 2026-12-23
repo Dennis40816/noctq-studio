@@ -36,7 +36,7 @@ from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import flatten
 from noctq_styles import compose
-from noctq_training import SETTINGS, SMALL, TRIALS, fair, next_step, pictures, saved, settings, size_for, trial, versions, words_of
+from noctq_training import SMALL, TRIALS, fair, next_step, pictures, saved, scenes, settings, size_for, taught, trial, versions, words_of
 
 DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese, 60 to 140 characters, one paragraph. '
             'Say what is in the picture: place and time of day, the person and how close the view is, expression and look, hair, eye colour, '
@@ -67,7 +67,7 @@ def listen():
 # ---------- the pictures ----------
 def opened(path):
     """An upright RGB picture. Transparent corners, as in a rounded screenshot, are cut off, because the style would learn them."""
-    with Image.open(path) as source:
+    with Image.open(path, formats=list(training.KINDS)) as source:
         image = ImageOps.exif_transpose(source)
         image.load()
     if 'A' in image.getbands():
@@ -133,7 +133,7 @@ def encoded(folder, chosen, find):
     import comfy.utils
     import numpy
     import torch
-    rows, found = [], pictures(folder)
+    rows, found = [], taught(folder, chosen)
     with torch.no_grad():
         clip = comfy.sd.load_clip([find('text_encoders', CONFIG.clip)], clip_type=comfy.sd.CLIPType.QWEN_IMAGE)
         texts = []
@@ -267,6 +267,8 @@ def train(name):
     missing = [p.name for p in found if not words_of(p)]
     if missing:
         raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
+    if not taught(folder, chosen):
+        raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
     say(f"開始訓練「{name}」，共 {chosen['steps']} 步。這段時間工作台不能生圖。")
     training.note(text='等顯示卡空下來')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
@@ -276,15 +278,17 @@ def train(name):
 
 
 # ---------- try ----------
-def draw(prompt, look, lora, target, seed=11):
-    render, output = sizes.text_size('quality', '4:3')
+def draw(prompt, look, lora, target, like=None, seed=11):
+    size = training.shape(like) if like else (4, 3)
+    aspect = min(sizes.ASPECTS, key=lambda a: abs(math.log(size[0] / size[1] * int(a.split(':')[1]) / int(a.split(':')[0]))))
+    render, output = sizes.text_size('quality', aspect)
     graph = text_graph(compose(prompt, {'text': look}, editing=False), render=render, output=output, seed=seed, prefix='NoctQ_Style_' + output_uid(),
                        **sizes.text_sampling('quality', bool(CONFIG.turbo_lora), soft=True))
     with image_slot(comfy_service.api):
         image, *_ = comfy_service.execute(trained(graph, {'lora': lora, 'strength': 1} if lora else None), '9')
     source = CONFIG.comfy_output / image['filename']
     with Image.open(source) as picture:
-        picture.convert('RGB').resize((640, 480), Image.Resampling.LANCZOS).save(target, quality=93)
+        ImageOps.contain(picture.convert('RGB'), (960, 960), Image.Resampling.LANCZOS).save(target, quality=93)
     source.unlink()
 
 
@@ -296,24 +300,31 @@ def attempt(name):
     chosen, out = settings(folder), folder / TRIALS
     out.mkdir(exist_ok=True)
     columns = [('沒有訓練', None), *((f'{steps} 步', file) for steps, file in files)]
-    wanted = [(x, y, out / trial(file, prompt, chosen['look']), label, file, prompt)
-              for x, (label, file) in enumerate(columns) for y, prompt in enumerate(chosen['試畫'])]
-    for n, (_, y, path, label, file, prompt) in enumerate(wanted):
+    rows = scenes(folder, chosen)
+    wanted = [(x, y, out / trial(file, prompt, chosen['look']), label, file, prompt, kept)
+              for x, (label, file) in enumerate(columns) for y, (prompt, kept) in enumerate(rows)]
+    for n, (_, y, path, label, file, prompt, kept) in enumerate(wanted):
         if not path.exists():
             tell(n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題')
-            draw(prompt, chosen['look'], file, path)
+            draw(prompt, chosen['look'], file, path, kept)
     try:
         font = ImageFont.truetype('msjh.ttc', 24)
     except OSError:  # A Windows without the Chinese fonts.
         font = ImageFont.load_default(24)
-    sheet = Image.new('RGB', (648 * len(columns), 40 + 488 * len(chosen['試畫'])), 'white')
+    beside = any(kept for _, kept in rows)  # The pictures that were kept back stand in the first column.
+    sheet = Image.new('RGB', (648 * (len(columns) + beside), 40 + 488 * len(rows)), 'white')
     pen = ImageDraw.Draw(sheet)
+    if beside:
+        pen.text((8, 4), '你的圖', 'black', font)
+        for y, (_, kept) in enumerate(rows):
+            if kept:
+                sheet.paste(ImageOps.contain(opened(kept), (640, 480)), (0, 40 + 488 * y))
     for x, y, path, label, *_ in wanted:
-        pen.text((648 * x + 8, 4), label, 'black', font)
+        pen.text((648 * (x + beside) + 8, 4), label, 'black', font)
         with Image.open(path) as drawn:
-            sheet.paste(drawn, (648 * x, 40 + 488 * y))
+            sheet.paste(ImageOps.contain(drawn, (640, 480)), (648 * (x + beside), 40 + 488 * y))
     sheet.save(out / '比較.jpg', quality=90)
-    return '試畫好了。挑畫法像、而且每個人還是不同人的那一欄。'
+    return '試畫好了。挑畫法像、而且每個人還是不同人的那一份。'
 
 
 # ---------- one step, and the menu ----------

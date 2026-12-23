@@ -185,6 +185,11 @@ test('the workflow viewer knows the eight step model', () => {
   const fast = (sampler, extra) => { const g = graph(extra, ['30', 0]); Object.assign(g[6].inputs, {sampler_name: sampler, steps: 8, cfg: 1}); return g; };
   const quick = {result: {seed: 7, steps: 8}};
   assert.equal(Object.keys(ui.boardGraph(fast('er_sde', {29: lora, 30: shift}), quick)).length, 11);
+  // The LoRA of a trained style has any name, and it stands below everything else.
+  const style = {class_type: 'LoraLoaderModelOnly', inputs: {model: ['1', 0], lora_name: '厚塗-v2-900.safetensors', strength_model: .8}};
+  const above = {...lora, inputs: {...lora.inputs, model: ['60', 0]}};
+  assert.equal(ui.boardGraph(fast('er_sde', {60: style, 29: above, 30: shift}), quick)[60].inputs.lora_name, '厚塗-v2-900.safetensors');
+  assert.equal(Object.keys(ui.boardGraph(graph({60: style}, ['60', 0]), {result: {seed: 7, steps: 25}})).length, 10);
   for (const bad of [fast('euler', {29: lora, 30: shift}), fast('er_sde', {30: {...shift, inputs: {...shift.inputs, model: ['1', 0]}}}),
     fast('er_sde', {29: {...lora, inputs: {...lora.inputs, lora_name: 'other.safetensors'}}, 30: shift})])
     assert.throws(() => ui.boardGraph(bad, quick), /無法匯出/);
