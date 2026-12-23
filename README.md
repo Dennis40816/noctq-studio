@@ -138,7 +138,7 @@
 .\Setup-NoctQ.ps1 --set vision_model=模型名稱 --write --force
 ```
 
-`--force` 會保留其他設定，並先備份舊檔。模型不在 Ollama 的預設資料夾時，再加上 `--set ollama_models=資料夾`。
+`--force` 會保留其他設定，並先備份舊檔。模型不在 Ollama 的預設資料夾時，再加上 `--set ollama_models=資料夾`。這裡要填實際的資料夾，填捷徑（symlink）時 Ollama 會找不到模型。
 
 ## 設定
 
