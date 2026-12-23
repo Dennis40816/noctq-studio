@@ -9,7 +9,7 @@ import sys
 from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
-state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'chats': 0}
+state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0}
 
 
 async def show(request):
@@ -20,7 +20,8 @@ async def show(request):
 
 async def chat(request):
     body = await request.json()
-    state.update(asked=body, loaded=True, chats=state['chats'] + 1)
+    new = not state['loaded'] or (state['asked'] or {}).get('model') != body['model']
+    state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new)
     await asyncio.sleep(state['delay'])
     asked = str(body['messages'])
     answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked else state['answer']

@@ -1060,6 +1060,23 @@ class Helpers(unittest.TestCase):
         self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
         self.assertGreaterEqual(seen['unloads'], 2)
 
+    def test_one_text_loads_the_large_model_once(self):
+        rounds = [f'第{n}句說明畫面裡的光線、材質和遠近，讓整張圖看起來更完整' for n in range(1, 9)]
+        self.answers('。'.join(rounds) + '。')
+        before = self.main.control('ollama_url')
+        count = lambda: {k: self.main.control('ollama_url')[k] - before[k] for k in ('chats', 'loads')}
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', detail='rich'))
+        self.assertEqual((job['status'], job['options']['expanded']), ('done', True), job)
+        self.assertGreater(count()['chats'], 1)
+        self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (1, False), 'and it is gone before the picture')
+        # A text that is only shown leaves the model for the next round. Another model takes its place, and a picture gets the card.
+        for helper, loads in (('ollama', 2), ('ollama', 2), ('ollama:second:35b', 3)):
+            self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'helper': helper, 'detail': 'rich'})[0], 200)
+            self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (loads, True), helper)
+            self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (3, False))
+
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
         self.assertIn('[["ollama", "helper:test", ""], ["ollama:second:35b", "second:35b", "Second"]]', page)
