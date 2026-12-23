@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'formatDuration'];
+const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -289,4 +289,32 @@ test('every id the script asks for exists in the page', () => {
 test('the page needs no inline style or script', () => {
   const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8');
   assert.doesNotMatch(html, /\sstyle=|<style|\son[a-z]+=|<script(?![^>]*\ssrc=)/i);
+});
+
+test('earlier jobs of a kind say how long the whole job, one step and the end take', () => {
+  const job = (total, wait, sample) => ({result: {seconds: 16, steps: 8, timing: {wait, total, sample, decode: 1.5, save: .5}}});
+  assert.deepEqual(plain(ui.jobPace([job(24, 0, 12), job(66, 42, 12), job(25, 0, 16)])), {total: 24, sample: 12, step: 1.5, tail: 2});
+  assert.deepEqual(plain(ui.jobPace([])), {total: null, sample: null, step: null, tail: null});
+});
+
+test('the countdown never goes up for a small correction, and it ends with the job', () => {
+  let held = null, now = 0;
+  const shown = [];
+  // The estimate jumps about by several seconds, as the three parts of a job used to do.
+  for (let real = 24; real >= 0; real -= .7, now += 700) {
+    held = ui.steadyLeft(held, 'a', Math.max(0, real + 5 * Math.sin(now / 900)), now);
+    shown.push(ui.roundLeft(held.left));
+  }
+  for (let i = 1; i < shown.length; i++) assert.ok(shown[i] <= shown[i - 1], shown.join());
+  assert.ok(held.left < 4, String(held.left));
+  assert.ok(shown.every((v, i) => !i || shown[i - 1] - v <= 5), shown.join());
+});
+
+test('an estimate that was far off is corrected at once, and another job starts its own countdown', () => {
+  const first = ui.steadyLeft(null, 'a', 20, 0);
+  assert.equal(ui.steadyLeft(first, 'a', 90, 1000).left, 90);
+  assert.equal(ui.steadyLeft(first, 'b', 40, 1000).left, 40);
+  assert.equal(ui.steadyLeft(first, 'a', null, 5000).left, 15);
+  assert.equal(ui.steadyLeft(null, 'a', null, 0), null);
+  assert.deepEqual([3.4, 14, 23, 63, 200].map(ui.roundLeft), [4, 14, 25, 70, 210]);
 });

@@ -1,6 +1,6 @@
 # Restart the workbench and its ComfyUI. noctq.local.json decides whether this folder is a sandbox or a normal install.
-# Only processes of this folder are stopped. -Force restarts even while a job is running.
-param([switch]$Force)
+# Only processes of this folder are stopped. -Force restarts even while a job is running. -Stop leaves both stopped, which frees their memory.
+param([switch]$Force,[switch]$Stop)
 $ErrorActionPreference='Stop'
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
 if(-not (Test-Path -LiteralPath $settings)){throw 'First run: use Setup-NoctQ.ps1 -Write to create noctq.local.json.'}
@@ -47,6 +47,7 @@ $ours | Sort-Object {$_.CommandLine -notlike '*noctq_supervise.py*'} | ForEach-O
   Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue
   Write-Output "Stopped PID $($_.ProcessId)"
 }
+if($Stop){Write-Output "Stopped. Run this script again without -Stop to start both.";return}
 
 if($config.sandbox){& (Join-Path $PSScriptRoot 'Start-Test.ps1')}
 else{& (Join-Path $PSScriptRoot 'Start-NoctQ.ps1') -NoBrowser}

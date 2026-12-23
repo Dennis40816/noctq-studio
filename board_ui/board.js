@@ -35,9 +35,12 @@ function candidateNotice(){
  el('countLabel').textContent=(quantity.value||'?')+' 張';
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),each=b?job&&typicalSeconds(job):planned?typicalSeconds(plannedJob()):null;
+ // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
+ if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',each*b.left+(countdown?.id===b.current?countdown.left:each),Date.now()):batchCountdown;
+ else batchCountdown=null;
  el('candidateNote').hidden=!b&&!planned;renderLine();
  el('stopCandidates').hidden=!b||!b.left;
- const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(each?' · 整批約剩 '+formatDuration(each*(b.left+1)):''):
+ const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
   planned?(each?'整批約 '+formatDuration(each*quantity.valueAsNumber)+'。':'')+'依序生成，每張種子不同。送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
@@ -1473,6 +1476,26 @@ function medianDuration(values){
  const m=Math.floor(list.length/2);
  return !list.length?null:list.length%2?list[m]:(list[m]+list[m-1])/2;
 }
+// What earlier jobs of one kind took, wait for the card left out: the whole job, one step, and what follows the last step.
+function jobPace(jobs){
+ const rows=jobs.map(j=>({t:j.result?.timing,steps:j.result?.steps,seconds:j.result?.seconds})),number=x=>Number.isFinite(x)?x:0;
+ const after=t=>number(t.decode)+number(t.save)+number(t.composite)+number(t.check);
+ return {total:medianDuration(rows.map(r=>r.t?.total>0?r.t.total-number(r.t.wait):r.seconds)),
+  sample:medianDuration(rows.map(r=>number(r.t?.sample))),step:medianDuration(rows.map(r=>r.t?.sample>0&&r.steps>0?r.t.sample/r.steps:NaN)),
+  tail:medianDuration(rows.map(r=>r.t?after(r.t):NaN))};
+}
+// One countdown for the whole job. A new estimate makes it faster or holds it still. It goes up only when it was far off.
+function steadyLeft(held,id,target,now){
+ if(!Number.isFinite(target))return held?.id===id?{...held,left:Math.max(0,(held.end-now)/1000)}:null;
+ if(held?.id!==id||!Number.isFinite(held?.end))return {id,at:now,end:now+target*1000,left:target};
+ const passed=Math.max(0,(now-held.at)/1000),left=(held.end-now)/1000,gap=target-left;
+ const change=gap>Math.max(10,.6*Math.max(left,0))?gap:gap>0?Math.min(gap,passed):Math.max(gap,-passed);
+ return {id,at:now,end:held.end+change*1000,left:Math.max(0,left+change)};
+}
+function roundLeft(seconds){
+ const step=seconds>120?30:seconds>60?10:seconds>15?5:1;
+ return Math.max(1,Math.ceil(seconds/step-.2)*step);
+}
 function formatDuration(seconds){
  const n=Math.max(1,Math.ceil(seconds));
  return n<60?n+' 秒':n>=3600?Math.floor(n/3600)+' 小時 '+Math.floor(n%3600/60)+' 分':Math.floor(n/60)+' 分 '+String(n%60).padStart(2,'0')+' 秒';
@@ -1489,7 +1512,7 @@ function recordVision(seconds){
  if(!visionKind||!Number.isFinite(seconds)||seconds<1||seconds>540)return;
  try{localStorage.setItem(etaKey(visionKind),JSON.stringify([...recentVision(visionKind),Math.round(seconds)].slice(-5)));}catch{}
 }
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',j.options?.expanded&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(writesDetails()&&slowHelper())return null;
  const writing=writesDetails()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
@@ -1504,40 +1527,44 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:writesDetails(),helper:otherHelper()?helper.value:undefined,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:writesDetails(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
-function typicalSeconds(job){
+function paceOf(job){
  const kind=kindOf(job);
- return medianDuration(data.jobs.filter(j=>j.status==='done'&&j.result?.seconds>0&&kindOf(j)===kind).slice(0,5).map(j=>j.result.seconds));
+ return jobPace(data.jobs.filter(j=>j.status==='done'&&j.result?.seconds>0&&kindOf(j)===kind).slice(0,5));
+}
+const typicalSeconds=job=>paceOf(job).total;
+let countdown=null,startedAt=null,batchCountdown=null;
+// For the first job of a kind: the times of another card, better than no number.
+function measuredFor(job){
+ const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
+ if(!row||o.refine||o.extend||o.expanded&&o.helper==='clip')return null;
+ return (Array.isArray(row)?row.at(-1)[1]:row)+(o.expanded?WRITING[o.detail]??WRITING.usual:0);
+}
+// Seconds until the picture is there, or null when nothing is known yet.
+function secondsLeft(job,now){
+ const {step,total}=job,usual=paceOf(job),stage=job.stage||'',tail=usual.tail??3;
+ if(step>0&&total>=step&&stage==='取樣中'){
+  if(sampleRun?.id!==job.id||step<sampleRun.last)sampleRun={id:job.id,first:step,from:now,last:step,at:now};
+  const r=sampleRun;
+  if(step>r.last){r.last=step;r.at=now;}
+  // The first steps say little, because the list arrives once a second or less.
+  const own=r.last-r.first>=2?(r.at-r.from)/1000/(r.last-r.first):null,pace=own&&usual.step?(own+usual.step)/2:own??usual.step;
+  return pace?Math.max(0,pace*(total-step)-(now-r.at)/1000)+tail:null;
+ }
+ if(/解碼|儲存|貼回|檢查成品/.test(stage))return Math.min(tail,countdown?.id===job.id?Math.max(0,(countdown.end-now)/1000):tail);
+ const before=usual.total??(job.id===data.active&&measuredFor(job));
+ return before?Math.max((usual.sample??0)+tail,before-(now-startedAt.at)/1000):null;
 }
 function samplingEstimate(job,now){
- if(!job||!['running','queued'].includes(job.status)){sampleRun=null;return '';}
- if(job.status==='queued'){sampleRun=null;return '等候執行 · 尚無預估時間';}
- const elapsed=(now-Date.parse(job.created))/1000;
- const used=elapsed>=1?'已用 '+formatDuration(elapsed)+' · ':'';
- if(splitStage(job.stage).detail){sampleRun=null;return used+'輪到後會自動開始';}
- const step=job.step,total=job.total;
- if(step>0&&total>step&&job.stage==='取樣中'){
-  if(!sampleRun||sampleRun.id!==job.id||sampleRun.total!==total||step<sampleRun.last){
-   sampleRun={id:job.id,total,last:step,at:now,seconds:[]};
-  }
-  const r=sampleRun;
-  if(step>r.last){
-   const delta=(now-r.at)/1000/(step-r.last);
-   if(delta>0){r.seconds.push(delta);if(r.seconds.length>6)r.seconds.shift();}
-   r.last=step;r.at=now;
-  }
-  const pace=medianDuration(r.seconds);
-  if(pace){
-   const remaining=pace*(total-step)-(now-r.at)/1000;
-   return used+(remaining>0?'約剩 '+formatDuration(remaining):'等候下一步回報');
-  }
-  return used+'正在估算剩餘時間';
- }
- sampleRun=null;
- if(step>=total&&total>0||/解碼|儲存/.test(job.stage||''))return used+'快好了，正在存檔';
- const typical=typicalSeconds(job);
- return used+(typical&&elapsed>=0&&typical>elapsed?'依同類任務約剩 '+formatDuration(typical-elapsed):'正在準備');
+ if(!job||!['running','queued'].includes(job.status)){sampleRun=countdown=startedAt=null;return '';}
+ if(job.status==='queued'){countdown=null;return '排隊中';}
+ const elapsed=(now-Date.parse(job.created))/1000,used=elapsed>=1?'已用 '+formatDuration(elapsed):'';
+ // The wait for the card belongs to someone else's work, so the clock of this job starts after it.
+ if(splitStage(job.stage).detail){countdown=null;startedAt={id:job.id,at:now};return [used,'輪到後會自動開始'].filter(Boolean).join(' · ');}
+ if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now)};
+ countdown=steadyLeft(countdown,job.id,secondsLeft(job,now),now);
+ return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }
 let stopPending=false,settledAt=0;
 // What the box held when it was sent. Stopping that job puts it back, unless something new is in the box.
