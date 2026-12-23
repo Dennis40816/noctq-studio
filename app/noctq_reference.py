@@ -47,13 +47,18 @@ def flatten(image):
     return image.convert('RGB')
 
 
-def stored(name):
+def _file(name):
+    """Where a stored picture lies. A name never leads out of the folder."""
     if not isinstance(name, str) or not name or len(name) > 180 or pathlib.Path(name).name != name:
         raise ValueError('只能使用 references 資料夾裡的檔名。')
     path = (INBOX / name).resolve()
     if path.parent != INBOX.resolve() or not path.is_file() or path.stat().st_size > 20 * 1024**2:
         raise ValueError('找不到參考圖，或檔案超過 20 MiB。')
-    with Image.open(path, formats=['PNG', 'JPEG', 'WEBP']) as source:
+    return path
+
+
+def stored(name):
+    with Image.open(_file(name), formats=['PNG', 'JPEG', 'WEBP']) as source:
         if source.width * source.height > sizes.MAX_PIXELS or getattr(source, 'is_animated', False):
             raise ValueError('參考圖必須是 1 億像素以下的靜態圖。')
         image = flatten(ImageOps.exif_transpose(source))
@@ -87,7 +92,7 @@ def fit(path, wanted):
 
 def _part_of(name, box):
     """A stored figure or mask, cut to the part of the picture that the model gets."""
-    with Image.open(INBOX / name) as image:
+    with Image.open(_file(name), formats=['PNG']) as image:
         return extension.png(image.convert('RGB').crop(box) if box else image.convert('RGB'))
 
 

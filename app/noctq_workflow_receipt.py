@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 from noctq_config import CONFIG
-from noctq_graph import SHAPING, TURBO_SAMPLER, TURBO_SHIFT
+from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT
 from noctq_sizes import REFINE, TEXT, text_size
 
 _SCHEMA = "noctq-comfy-replay/1"
@@ -253,6 +253,17 @@ def validate_graph(graph, size, *, allow_region_4k=False):
     led = once and mode == "reference" and "39" in graph
     if led:
         expected |= {"38","39"}
+    if "65" in graph and mode == "reference":
+        # The person follows the pose of a photo: a figure, the picture and the part to draw.
+        _node(graph, "61", "ModelPatchLoader", ("name",))
+        for k, kind in (("62","LoadImage"),("63","LoadImage"),("64","LoadImageMask")):
+            n = _node(graph, k, kind, ("image",) if kind == "LoadImage" else ("image","channel"))
+            if not isinstance(n["image"],str) or not re.fullmatch(r"[a-f0-9]{32}\.png", n["image"]):
+                raise ValueError("Unexpected picture for the pose.")
+        _fixed(graph, "65", "ZImageFunControlnet", dict(model=model, model_patch=["61",0], vae=["3",0], image=["62",0], inpaint_image=["63",0], mask=["64",0],
+                                                        strength=POSE_STRENGTH, start_percent=0.0, end_percent=1.0))
+        expected |= {"61","62","63","64","65"}
+        model = ["65",0]
     if set(graph) != expected:
         raise ValueError("Unexpected nodes in Noct-Q graph")
 

@@ -1247,8 +1247,9 @@ function boardGraph(raw,job){
  const extra=ref?{10:'LoadImage'}:refine?{}:{8:type('8')==='ImageScale'?'ImageScale':'ImageCrop',24:'SeamlessTilingVAE'};
  for(const [id,kind] of Object.entries({...extra,25:'SplitImageWithAlpha'}))if(raw[id])kinds[id]=kind;
  // These model patches may stand before the sampler, in this order.
- const patches=[['60','LoraLoaderModelOnly'],['29','LoraLoaderModelOnly'],['30','ModelSamplingFlux'],['23','SeamlessTiling'],...(ref?[['28','QwenImage21Cache']]:[]),['22','EasyCache'],['20','APG'],['21','FreSca']].filter(([id])=>raw[id]);
+ const patches=[['60','LoraLoaderModelOnly'],['29','LoraLoaderModelOnly'],['30','ModelSamplingFlux'],['23','SeamlessTiling'],...(ref?[['28','QwenImage21Cache']]:[]),['22','EasyCache'],['20','APG'],['21','FreSca'],...(ref?[['65','ZImageFunControlnet']]:[])].filter(([id])=>raw[id]);
  for(const [id,kind] of patches)kinds[id]=kind;
+ if(kinds[65])Object.assign(kinds,{61:'ModelPatchLoader',62:'LoadImage',63:'LoadImage',64:'LoadImageMask'});
  if(Object.keys(kinds).length!==Object.keys(raw).length)invalid();
  const graph={};
  for(const [id,kind] of Object.entries(kinds)){
@@ -1260,7 +1261,7 @@ function boardGraph(raw,job){
     if(value.length!==2||typeof value[0]!=='string'||!Object.hasOwn(kinds,value[0])||!Number.isInteger(value[1]))invalid();
    }else if(!['string','boolean'].includes(typeof value)&&!Number.isFinite(value))invalid();
   }
-  if(kind==='LoadImage'&&!/^[0-9a-f]{32}\.png$/.test(v.image))invalid();
+  if(kind.startsWith('LoadImage')&&!/^[0-9a-f]{32}\.png$/.test(v.image))invalid();
   if(kind==='SaveImage'&&!/^NoctQ_(Ref|Wide)_[0-9a-f]{32}$/.test(v.filename_prefix))invalid();
   graph[id]={class_type:kind,inputs:v};
  }
@@ -1314,7 +1315,7 @@ function initWorkflowInspector(){
    const loraOf=id=>graph[id]?graph[id].inputs.lora_name+' · 強度 '+graph[id].inputs.strength_model:'沒有使用';
    const values=[
     ['模型',graph['1'].inputs.unet_name],['CLIP',graph['2'].inputs.clip_name+' · '+graph['2'].inputs.type],
-    ['VAE',graph['3'].inputs.vae_name],['畫風 LoRA',loraOf('60')],['加速 LoRA',loraOf('29')],['取樣',k.steps+' 步 · CFG '+k.cfg+' · '+k.sampler_name+' · '+k.scheduler+(k.denoise<1?' · 重畫 '+Math.round(k.denoise*100)+'%':'')],
+    ['VAE',graph['3'].inputs.vae_name],['畫風 LoRA',loraOf('60')],['加速 LoRA',loraOf('29')],['姿勢控制',graph['61']&&graph['61'].inputs.name+' · 強度 '+graph['65'].inputs.strength],['取樣',k.steps+' 步 · CFG '+k.cfg+' · '+k.sampler_name+' · '+k.scheduler+(k.denoise<1?' · 重畫 '+Math.round(k.denoise*100)+'%':'')],
     ...['30','23','28','22','20','21'].filter(id=>graph[id]).map(id=>[graph[id].class_type,Object.entries(graph[id].inputs).filter(([name])=>name!=='model').map(([name,v])=>name+' '+v).join(' · ')]),
     ['種子',k.seed],['提示詞',graph[ref?'5':'4'].inputs.prompt],...(ref?[]:[['排除詞',graph['4'].inputs.negative_prompt||'不使用']])
    ];

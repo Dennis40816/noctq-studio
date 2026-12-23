@@ -30,8 +30,9 @@ ENDS = ((3, 4, .55), (6, 7, .55), (9, 10, .25), (12, 13, .25))
 # The colours are part of what the pose control learned. Each one stands for a side and a limb.
 COLOURS = ((255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0), (85, 255, 0), (0, 255, 0), (0, 255, 85), (0, 255, 170),
            (0, 255, 255), (0, 170, 255), (0, 85, 255), (0, 0, 255), (85, 0, 255), (170, 0, 255), (255, 0, 255), (255, 0, 170), (255, 0, 85))
-POSE = ('你只描述圖中人物的姿勢，用繁體中文，一到三句，像在教另一個人擺同樣的動作。依序說：身體朝哪邊、站著或坐著、'
-        '左右兩隻手各在哪裡和手肘怎麼彎、兩條腿怎麼擺、手上拿著什麼。沒拿東西就不要提。不要寫長相、頭髮、衣服、顏色、背景或表情。看不到的部分不要寫。')
+POSE = ('你只描述圖中人物的姿勢，用繁體中文，二到四句，像在教另一個人擺同樣的動作。第一句用動詞說出這是什麼動作，'
+        '只說圖上看得到的，不要猜。再依序說：身體朝哪邊、左右兩隻手各舉到身體的哪個高度和手肘怎麼彎、'
+        '左右兩條腿各抬到哪個高度和膝蓋怎麼彎、手裡握著什麼。沒握東西就不要提。不要寫長相、頭髮、衣服、顏色、表情、背景或旁邊的東西。看不到的部分不要寫。')
 WORN = '你只列出圖中人物身上穿的衣服、褲子或裙子和鞋子，用繁體中文，一句，每件寫顏色和長短。不要寫姿勢、長相、頭髮或背景。看不到的不要寫。'
 WORDS = '讓他改成這個姿勢：{}長相、髮型、衣服和背景都不變。'
 KEEP = '他還是穿著{}。'
@@ -145,7 +146,7 @@ def _take(base, photo, picked):
                 raise ValueError('照片裡找不到人物，或看不到肩膀。請換一張只有一個人的照片。')
 
             def say(system, text, name, tokens):
-                return _generate(system, text, SEED, pictures=[name], temperature=.2, tokens=tokens, look=1.0).strip()
+                return _generate(system, text, SEED, pictures=[name], temperature=.2, tokens=tokens, look=1.0).strip().replace('\n', '')
             pose, worn = say(POSE, '描述這個人的姿勢。', names[1], 220), say(WORN, '這個人穿什麼？', names[0], 90).rstrip('。. ')
     finally:
         clear_staged(uid)

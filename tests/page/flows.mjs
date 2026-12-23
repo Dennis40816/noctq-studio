@@ -300,6 +300,23 @@ const flows = {
     assert.equal(await p.run('art.key'), '');
     await p.click('#canvasEdit'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
   },
+  async pose() {
+    await p.file('#file1', [path.join(folder, 'base.png')]);
+    await p.until(shown('#thumb1'));
+    await p.click('#regionPanel summary');
+    await p.until(shown('#posePick')); await tidy('pose menu');
+    // The photo gives the part and the words. Nothing is drawn until the user has seen them.
+    await p.file('#poseFile', [path.join(folder, 'photo.png')]);
+    await p.until(`document.querySelector('#prompt').value.startsWith('讓他改成這個姿勢：')`, 'the words arrive');
+    assert.deepEqual(await p.run(`[data.jobs.length,!!regionFile,!!regionFile.pose,willWrite()]`), [0, true, true, false]);
+    await p.until(shown('#canvasVeil'), 'the part is drawn over the picture');
+    await tidy('pose ready');
+    await p.click('#regionPanel summary');
+    await p.click('#submit');
+    await p.until(`data.jobs[0]?.status==='done'`, 'the job ends');
+    assert.deepEqual(await p.run(`[!!data.jobs[0].options.pose,!!data.jobs[0].options.region_mask]`), [true, true]);
+    await tidy('pose result');
+  },
   async pair() {
     const small = [path.join(folder, 'small.png')];
     const select = async () => {
