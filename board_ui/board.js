@@ -3400,8 +3400,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
  }
+ let listed=0; // A list that comes late must not take away what somebody has begun meanwhile.
  async function list(wanted){
-  const out=await ask('/api/training');
+  const mine=++listed,out=await ask('/api/training');if(mine!==listed)return;
   choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }

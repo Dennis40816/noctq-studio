@@ -1340,8 +1340,11 @@ const flows = {
     const go = text('#trainGo'), words = n => `document.querySelectorAll('.train-card textarea')[${n}]`, loras = path.join(folder, 'main', 'comfy', 'output', 'loras');
     const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`); };
     const change = (element, value) => p.run(`(()=>{const e=${element};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change'));})()`);
+    // The list of the window comes late. By then somebody has made a style and works on it.
+    await p.run(`(()=>{const real=window.fetch;let late=true;window.fetch=async(...of)=>{const r=await real(...of);if(late&&of[0]==='/api/training'){late=false;await new Promise(done=>setTimeout(done,2500));window.came=true;}return r;};})()`);
     await open(); await p.until(shown('#trainName')); await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${go}==='加入圖片'`);
-    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]); await p.until(`document.querySelectorAll('.train-card').length===2`);
+    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]); await p.until('window.came'); await sleep(200);
+    await p.until(`document.querySelectorAll('.train-card').length===2`, 'the pictures stay', 5000);
     await change(words(0), '我寫的描述'); await change(words(1), '第二張的描述'); await p.click('#trainCut'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
     await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
     await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
