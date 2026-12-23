@@ -1274,9 +1274,9 @@ const flows = {
     await change(`document.querySelector('#trainWide')`, '820'); for (let n = 0; n < 50 && !/^820x/.test(await p.run(edge)); n++) await sleep(100);
     await change(`document.querySelector('#trainHigh')`, '1200'); for (let n = 0; n < 50 && await p.run(edge) !== '820x1200'; n++) await sleep(100);
     assert.equal(await p.run(edge), '820x1200'); await tidy('a size of its own'); await look('own-size');
-    await change(`document.querySelector('#trainHigh')`, '2400'); await p.until(`/更吃顯示卡記憶體/.test(${note})`, 'a large one tells what it costs');
+    await change(`document.querySelector('#trainHigh')`, '3000'); await p.until(`/更吃顯示卡記憶體/.test(${note})`, 'a large one tells what it costs');
     await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`);
-    await p.until(`document.querySelector('#trainEdge').value==='own'&&document.querySelector('#trainHigh').value==='2400'&&document.querySelector('#trainChoice').length>0&&!document.querySelector('#trainPictures').hidden`, 'it is still there');
+    await p.until(`document.querySelector('#trainEdge').value==='own'&&document.querySelector('#trainHigh').value==='3000'&&document.querySelector('#trainChoice').length>0&&!document.querySelector('#trainPictures').hidden`, 'it is still there');
     await change(`document.querySelector('#trainEdge')`, '0'); await p.until(`document.querySelector('#trainOwn').hidden&&/^每張都用/.test(${note})`, 'and back to the size of the pictures');
   },
   // From the finished files to a look that draws, and a copy that brings everything back.
