@@ -23,13 +23,15 @@ class PageTest(unittest.TestCase):
 
     def flow(self, name):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '')
+            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
+                              **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}))
             try:
                 env.start()
                 if name == 'trash':
                     env.fill_trash(230)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
+                picture((900, 1200)).save(Path(folder) / 'photo.png')
                 whole = Path(folder) / 'whole folder'
                 (whole / 'more').mkdir(parents=True)
                 picture((600, 1100)).save(whole / 'tall.png')

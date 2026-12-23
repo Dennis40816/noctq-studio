@@ -917,7 +917,7 @@ async function restore(j,images=0){
  };
  restoring=true;setButton();err();
  try{
-  const [a,b,m,...examples]=await Promise.all([j.reference_url?priorFile(j.reference_url,'原 pic1.png',controller.signal):null,j.reference2_url?priorFile(j.reference2_url,'原 pic2.png',controller.signal):null,j.options?.region_mask?fetch('/api/jobs/'+j.id+'/mask',{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('原遮罩無法讀取。');return new File([await r.blob()],'歷史遮罩.png',{type:'image/png'});}):null,...(j.style_urls??[]).map((url,i)=>priorFile(url,'畫風 '+(i+1)+'.png',controller.signal))]);
+  const [a,b,m,...examples]=await Promise.all([j.reference_url?priorFile(j.reference_url,'原 pic1.png',controller.signal):null,j.reference2_url?priorFile(j.reference2_url,'原 pic2.png',controller.signal):null,j.options?.region_mask?fetch('/api/jobs/'+j.id+'/mask',{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('原遮罩無法讀取。');const file=new File([await r.blob()],'歷史遮罩.png',{type:'image/png'});if(j.options.pose){const p=await fetch('/api/jobs/'+j.id+'/pose',{signal:controller.signal});if(!p.ok)throw Error('原本的姿勢無法讀取。');file.pose=new File([await p.blob()],'pose.png',{type:'image/png'});}return file;}):null,...(j.style_urls??[]).map((url,i)=>priorFile(url,'畫風 '+(i+1)+'.png',controller.signal))]);
   if(ticket!==restoreRequest)return;
   if(changed()){cancelled();return;}
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
@@ -2230,7 +2230,7 @@ async function draftBody(text,drawn=true){
  const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspect.value,source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
  if(again)body.reference_from=again;
- else if(mask&&mode==='edit')body.region_mask=await bytes(mask);
+ else if(mask&&mode==='edit'){body.region_mask=await bytes(mask);if(mask.pose)body.pose=await bytes(mask.pose);}
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
@@ -2238,6 +2238,31 @@ async function draftBody(text,drawn=true){
  if(seed!=='')body.seed=Number(seed);
  return body;
 }
+// The pose of a photo. The area, the figure and the words arrive together, and nothing is drawn before the user has seen them.
+// The figure belongs to its area: it goes wherever that file goes, so a draft, a redo and an edited area all keep it.
+let poseWords='';
+el('poseBox').hidden=!PAGE.pose;
+el('posePick').onclick=()=>el('poseFile').click();
+el('poseFile').onchange=async()=>{
+ const input=el('poseFile'),photo=input.files?.[0],base=slots[0],picked=regionFile&&!regionFile.pose?regionFile:null;input.value='';
+ if(!photo||!base)return;
+ if(!valid(photo)){err('請選 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP 照片。');return;}
+ if(isBusy()){err('請等目前的工作完成，再選姿勢照片。');return;}
+ const source=prompt.value,revision=composerRevision,note=el('regionStatus').textContent,png=(text,name)=>new File([Uint8Array.from(atob(text),c=>c.charCodeAt(0))],name,{type:'image/png'});
+ assisting=true;setButton();err();el('regionStatus').textContent='正在讀取姿勢，還不會開始畫…';void poll();let done=false;
+ try{
+  const body={photo:await bytes(photo),...(previous?{previous:previous.id}:{upload:await bytes(base.file)}),...(picked?{region_mask:await bytes(picked)}:{})};
+  const r=await fetch('/api/pose',{method:'POST',signal:AbortSignal.timeout(190000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw Error(j.error??'沒有讀到姿勢。');
+  if(prompt.value!==source||revision!==composerRevision||slots[0]!==base){toast('草稿已變更，沒有套用姿勢。');return;}
+  const text=poseWords&&source.includes(poseWords)?source.replace(poseWords,()=>j.words):source.trim()?source.trim()+'\n'+j.words:j.words;
+  if(text.length>limits.prompt)throw Error('加入姿勢後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
+  touchComposer();regionFile=png(j.mask,'pose-area.png');regionFile.pose=png(j.figure,'pose.png');poseWords=j.words;done=true;
+  el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已照照片圈好範圍、寫好文字。看過再開始畫。';
+  replacePrompt(text,'姿勢準備好了，還沒開始畫。',{text,look:false});
+ }catch(e){err(e.name==='TimeoutError'?'讀取姿勢逾時，草稿沒有變更。':reason(e,'沒有讀到姿勢，草稿沒有變更。'));}
+ finally{assisting=false;if(!done)el('regionStatus').textContent=note;controls(true);visionControls();void poll();}
+};
 el('writePreview').onclick=async()=>{
  if(el('writePreview').disabled)return;
  if(!testSeed.validity.valid){testSeed.closest('details').open=true;testSeed.reportValidity();return;}
@@ -2504,6 +2529,11 @@ function createStudio(){
   const ctx=cv.getContext('2d');ctx.drawImage(bitmap,0,0);bitmap.close();
   const img=ctx.getImageData(0,0,cv.width,cv.height),d=img.data;
   for(let i=0;i<d.length;i+=4){const on=d[i]>=128;d[i]=255;d[i+1]=90;d[i+2]=65;d[i+3]=on?115:0;}
+  if(view.file.pose){ // The new pose, on top of the area.
+   const figure=await createImageBitmap(view.file.pose);ctx.drawImage(figure,0,0,cv.width,cv.height);figure.close();
+   const bones=ctx.getImageData(0,0,cv.width,cv.height).data;
+   for(let i=0;i<d.length;i+=4)if(bones[i]+bones[i+1]+bones[i+2]>90){d[i]=bones[i];d[i+1]=bones[i+1];d[i+2]=bones[i+2];d[i+3]=255;}
+  }
   ctx.putImageData(img,0,0);
   const blob=await new Promise(ok=>cv.toBlob(ok,'image/png'));
   if(regionView===view&&blob)view.url=URL.createObjectURL(blob);
@@ -2858,7 +2888,7 @@ controls(true);count();poll();
  el('drawApply').onclick=async()=>{
   if(!ready||encoding||badShape||source!==slots[0])return;const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
   try{const blob=await maskPng();if(token!==serial||!dialog.open||source!==slots[0])return;if(blob.size>4*1024*1024)throw Error('遮罩超過 4 MiB，請縮小畫選範圍或改用灰階 PNG。');
-   touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用選區。';err();dirty=false;dialog.close();controls(true);
+   const figure=regionFile?.pose;touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});if(figure)regionFile.pose=figure;el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用選區。';err();dirty=false;dialog.close();controls(true);
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法建立遮罩，請重試。');}
   finally{if(token===serial){encoding=false;el('drawApply').disabled=!ready;}}
  };

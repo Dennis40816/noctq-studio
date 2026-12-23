@@ -23,7 +23,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageOps, PngImagePl
 port, folder = int(sys.argv[1]), Path(sys.argv[2])
 (folder / 'input').mkdir(parents=True, exist_ok=True)
 (folder / 'output').mkdir(parents=True, exist_ok=True)
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -96,6 +96,17 @@ def scene(graph):
     return image
 
 
+def people(name):
+    """What SDPose says about a picture: one person who stands in the middle, with the right arm up in every picture that is higher than wide."""
+    with Image.open(folder / 'input' / name) as image:
+        w, h = image.size
+    arm = [(.4, .2), (.38, .1)] if h > w else [(.38, .45), (.36, .6)]
+    spots = [(.5, .2), (.5, .3), (.43, .3), *arm, (.57, .3), (.62, .45), (.64, .6), (.46, .6), (.46, .75), (.46, .9), (.54, .6), (.54, .75), (.54, .9),
+             (.49, .18), (.51, .18), (.47, .19), (.53, .19)]
+    flat = [v for x, y in spots for v in (x * w, y * h, .9)]
+    return json.dumps([{'people': [{'pose_keypoints_2d': flat}] * state['people'], 'canvas_width': w, 'canvas_height': h}])
+
+
 WRITTEN = '，置於畫面中央，表面紋理清楚可見。前景是木桌，背景是灰色牆面。柔和的日光從左側照來，主要顏色是灰與木褐。'
 
 
@@ -110,6 +121,13 @@ async def work():
         status = {'status_str': 'success', 'completed': True, 'messages': []}
         outputs = {}
         await tell(client, 'execution_start', {'prompt_id': pid})
+        if any(n['class_type'] == 'SDPoseKeypointExtractor' for n in graph.values()):
+            state['last_pose'] = graph
+            outputs = {k: {'text': [people(graph[graph[n['inputs']['source'][0]]['inputs']['image'][0]]['inputs']['image'])]}
+                       for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
+            running.pop(pid, None)
+            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            continue
         writer = next((k for k, n in graph.items() if n['class_type'] == 'TextGenerateV2'), None)
         if writer:
             state['last_writer'] = graph
@@ -163,7 +181,7 @@ async def work():
                 name = graph[save]['inputs']['filename_prefix'] + '_00001_.png'
                 meta = PngImagePlugin.PngInfo()
                 for item in graph.values():
-                    if item['class_type'] == 'LoadImage':  # ComfyUI stores the digest of every input picture.
+                    if item['class_type'] in ('LoadImage', 'LoadImageMask'):  # ComfyUI stores the digest of every input picture.
                         item['is_changed'] = [hashlib.sha256((folder / 'input' / item['inputs']['image']).read_bytes()).hexdigest()]
                 meta.add_text('prompt', json.dumps(graph))
                 for key, value in extra.get('extra_pnginfo', {}).items():

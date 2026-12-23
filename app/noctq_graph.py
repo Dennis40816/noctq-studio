@@ -8,7 +8,7 @@ All: 20 APG and 21 FreSca when guidance shaping is on, 22 EasyCache when steps m
 28 says where the worked-out references are kept, 29 and 30 are the few-step LoRA and its noise schedule.
 An edit at cfg 1 encodes its words once: 31/32 the references at the size of the edit, 33/34 their latents,
 35/36 hand those to the model, 37 is the canvas. 38 has the words without the references and 39 draws the first steps from them.
-60 is the LoRA of a trained style.
+60 is the LoRA of a trained style. 61-65 make a person follow the figure of a pose.
 """
 from noctq_config import CONFIG
 
@@ -21,6 +21,7 @@ SHAPING = {'eta': 1.0, 'norm_threshold': 10.0, 'momentum': 0.3, 'scale_low': 1.0
 TURBO = {'steps': 8, 'cfg': 1.0, 'shaping': None, 'reuse': None}
 TURBO_SHIFT = {'max_shift': .6935, 'base_shift': .5}
 TURBO_SAMPLER = 'er_sde'
+POSE_STRENGTH = .7  # At 1.0 the pose is no closer, and more of the clothes change.
 
 
 def node(kind, **inputs):
@@ -92,6 +93,20 @@ def trained(graph, style):
             if part['inputs'].get('model') == ['1', 0]:
                 part['inputs']['model'] = ['60', 0]
         graph['60'] = node('LoraLoaderModelOnly', model=['1', 0], lora_name=style['lora'], strength_model=float(style['strength']))
+    return graph
+
+
+def posed(graph, *, figure, base, mask):
+    """Make the person in the masked part follow a figure from noctq_pose. The three are staged pictures of one size.
+
+    Call it before trained(): the control works on the finished model, and a LoRA goes below everything."""
+    graph['61'] = node('ModelPatchLoader', name=CONFIG.pose_control)
+    graph['62'] = node('LoadImage', image=figure)
+    graph['63'] = node('LoadImage', image=base)
+    graph['64'] = node('LoadImageMask', image=mask, channel='red')
+    graph['65'] = node('ZImageFunControlnet', model=graph['6']['inputs']['model'], model_patch=['61', 0], vae=['3', 0], image=['62', 0],
+                       inpaint_image=['63', 0], mask=['64', 0], strength=POSE_STRENGTH, start_percent=0.0, end_percent=1.0)
+    graph['6']['inputs']['model'] = ['65', 0]
     return graph
 
 

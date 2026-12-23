@@ -1004,6 +1004,67 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.call('/api/jobs', {'prompt': 'fox', 'preset': 'draft', 'helper': 'cloud'})[0], 400)
 
 
+class PoseOfAPhoto(unittest.TestCase):
+    GROUP = 3
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, pose_model='pose.safetensors', pose_control='control.safetensors').start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def graph(self, job):
+        with Image.open(next((self.main.folder / 'comfy/output').glob(f"*{job['result']['image_path'][-46:-12]}*_00001_.png"), job['result']['image_path'])) as im:
+            return json.loads(im.text['prompt'])
+
+    def staged(self, graph, key):
+        return self.main.folder / 'comfy/input' / graph[key]['inputs']['image']
+
+    def test_a_photo_gives_the_area_the_figure_and_the_words(self):
+        base = picture((1200, 800))
+        code, got = self.main.call('/api/pose', {'upload': png(base), 'photo': png(picture((900, 1200)))})
+        self.assertEqual(code, 200, got)
+        area, figure = (Image.open(io.BytesIO(base64.b64decode(got[key]))) for key in ('mask', 'figure'))
+        self.assertEqual((area.size, area.mode, figure.size), (base.size, 'L', base.size))
+        self.assertEqual([area.getpixel(p) for p in ((600, 400), (5, 5), (1190, 790))], [255, 0, 0])
+        self.assertTrue(got['words'].startswith('讓他改成這個姿勢：'))
+        self.assertIn('他還是穿著', got['words'])
+        self.assertEqual(list((self.main.folder / 'comfy/input').glob('*')), [], 'the staged pictures are gone')
+        self.assertEqual(self.main.call('/api/jobs')[1]['jobs'], [], 'nothing was drawn')
+        # The person that the user marked is the one that is read.
+        self.main.call('/api/pose', {'upload': png(base), 'photo': png(picture((900, 1200))), 'region_mask': mask(base.size, (300, 100, 700, 700))})
+        graph = self.main.control()['last_pose']
+        self.assertEqual([n['inputs'] for n in graph.values() if n['class_type'] == 'PrimitiveBoundingBox'], [{'x': 300, 'y': 100, 'width': 401, 'height': 601}])
+
+        # The person follows the figure, and a job that repeats this one does so too. Both are cut to the part that the model gets.
+        given = {'region_mask': got['mask'], 'pose': got['figure'], 'expand': False}
+        job = self.main.wait(self.main.submit(prompt=got['words'], upload=png(base), **given))
+        again = self.main.wait(self.main.submit(prompt=got['words'], reference_from=job['id'], expand=False))
+        for done in (job, again):
+            self.assertEqual((done['status'], done['options']['pose']), ('done', f"board-{done['id']}-pose.png"), done)
+            graph = self.graph(done)
+            self.assertEqual(graph['6']['inputs']['model'], ['65', 0])
+            self.assertEqual({k: graph['65']['inputs'][k] for k in ('image', 'inpaint_image', 'mask', 'model_patch')},
+                             {'image': ['62', 0], 'inpaint_image': ['63', 0], 'mask': ['64', 0], 'model_patch': ['61', 0]})
+            self.assertEqual(graph['63']['inputs']['image'], graph['4']['inputs']['image'])
+        saved = self.main.folder / 'data/references'
+        self.assertEqual(len(list(saved.glob('board-*-pose.png'))), 2)
+
+    def test_what_cannot_work_is_said(self):
+        base = png(picture((1200, 800)))
+        self.main.control(people=0)
+        self.assertEqual(self.main.call('/api/pose', {'upload': base, 'photo': base}), (400, {'error': '底圖裡找不到人物，或看不到肩膀。有好幾個人時，先圈出要改的那個人。'}))
+        self.main.control(people=1)
+        self.assertEqual(self.main.call('/api/pose', {'photo': base})[0], 400)
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'x', 'upload': base, 'pose': base})[1]['error'], '照片的姿勢要和選區一起送出。')
+        code, answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': base, 'region_mask': mask((1200, 800), (300, 200, 800, 600)), 'pose': png(picture((600, 400)))})
+        self.assertEqual((code, answer['error']), (400, '姿勢圖和底圖的大小不同，請重新選照片。'))
+
+
 class EightSteps(unittest.TestCase):
     GROUP = 3
 

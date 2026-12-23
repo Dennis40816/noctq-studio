@@ -430,6 +430,7 @@ class Files(unittest.TestCase):
         names = {role: item['name'] for role, item in catalog.items()}
         self.assertIn('abliterated', names.pop('helper_clip'))  # offered, never required
         self.assertIn('turbo', names.pop('turbo_lora'))
+        self.assertEqual(['sdpose' in names.pop('pose_model'), 'controlnet' in names.pop('pose_control')], [True, True])
         self.assertEqual(names, setup.settings.DEFAULTS['models'])
         for role, item in catalog.items():
             self.assertRegex(item['sha256'], r'\A[0-9a-f]{64}\Z')

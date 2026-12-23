@@ -17,6 +17,7 @@ import socket
 import sqlite3
 import struct
 import sys
+import tempfile
 import time
 import uuid
 from collections import OrderedDict
@@ -36,6 +37,7 @@ import noctq_comfy
 import noctq_extend as extension
 import noctq_followed as followed
 import noctq_owned_png as owned_png
+import noctq_pose as posing
 import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
@@ -280,7 +282,7 @@ STYLE_FILES = ('style_ref', 'style_ref2')
 
 def reference_names(jid):
     return {'reference': f'board-{jid}.png', 'reference2': f'board-{jid}-2.png', 'region_mask': f'board-{jid}-mask.png',
-            'style_ref': f'board-{jid}-s1.png', 'style_ref2': f'board-{jid}-s2.png'}
+            'pose': f'board-{jid}-pose.png', 'style_ref': f'board-{jid}-s1.png', 'style_ref2': f'board-{jid}-s2.png'}
 
 
 def clone_references(source, target, opts, reference):
@@ -501,6 +503,8 @@ async def process(jid, opts, reference, prompt):
                     args['reference2'] = opts['reference2']
                 if opts.get('region_mask'):
                     args['part'] = True
+                if opts.get('pose'):
+                    args['pose'] = {'figure': opts['pose'], 'mask': opts['region_mask']}
                 if opts.get('extend'):
                     args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
                 if opts.get('backdrop') == 'none':
@@ -1560,6 +1564,8 @@ def check_request(b):
         raise ValueError('這個尺寸僅供參考圖模式使用。')
     if preset == 'localfast' and not b.get('reference_from') and (not has_mask or b.get('upload2') or not has_first):
         raise ValueError('快速局部改色需要一張底圖和選區。')
+    if b.get('pose') and not has_mask:
+        raise ValueError('照片的姿勢要和選區一起送出。')
     if has_mask and (not has_first or size):
         raise ValueError('選區改圖需要底圖，且不能另外指定輸出尺寸。')
     if refining and (not has_first or has_mask or b.get('upload2') or size or extend):
@@ -1664,7 +1670,7 @@ async def store_references(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'notes', 'previous') if old.get(k)})
+        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous') if old.get(k)})
         opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
         if opts['region_mask'] and opts['size']:
@@ -1687,7 +1693,7 @@ async def store_references(b, token, opts, made):
         return None
     second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
     opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
-    mask = b.get('region_mask')
+    mask, figure = b.get('region_mask'), await decode(b['pose'], '姿勢圖') if b.get('pose') else None
 
     def write():
         notes, base = [], INBOX / names['reference']
@@ -1705,6 +1711,10 @@ async def store_references(b, token, opts, made):
             validate_region_upload(mask, base, INBOX / names['region_mask'])
             with Image.open(INBOX / names['region_mask']) as stored:
                 opts['region_feather'] = pick_feather(stored)
+        if figure:
+            opts['pose'] = names['pose']
+            made.append(INBOX / names['pose'])
+            store_figure(figure, base, INBOX / names['pose'])
         if second:
             opts['reference2'] = names['reference2']
             made.append(INBOX / names['reference2'])
@@ -1787,7 +1797,65 @@ async def add(req):
         return error(500, '無法保存本機任務：' + str(exc)[:200])
 
 
+def store_figure(data, base, dest):
+    """Keep the figure of a pose. It has the size of the base picture, so both are cut in the same place."""
+    with Image.open(base) as picture:
+        size = picture.size
+    try:
+        with Image.open(io.BytesIO(data), formats=['PNG']) as image:
+            if image.size != size:
+                raise ValueError('姿勢圖和底圖的大小不同，請重新選照片。')
+            image = image.convert('RGB')
+    except (UnidentifiedImageError, Image.DecompressionBombError):
+        raise ValueError('無法讀取姿勢圖，請重新選照片。') from None
+    with dest.open('xb') as f:
+        image.save(f, 'PNG', compress_level=3)
+
+
+async def pose_from_photo(req):
+    """The area to change, the figure and the words for the pose of a photo. It draws nothing."""
+    if not posing.ready():
+        return error(404, '還沒有設定姿勢模型。請在 noctq.local.json 填入 pose_model 與 pose_control。')
+    if taken():
+        return error(409, BUSY)
+    try:
+        b = await body(req)
+        previous = b.get('previous')
+        if b.get('upload'):
+            source = await decode(b['upload'], '底圖')
+        else:
+            path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
+            if not path:
+                return error(400, '請先選底圖。')
+            source = await asyncio.to_thread(path.read_bytes)
+        photo = await decode(b.get('photo'), '照片')
+        picked = await decode(b['region_mask'], '選區') if b.get('region_mask') else None
+    except (ValueError, TypeError) as exc:
+        return error(400, str(exc) or '無法讀取圖片。')
+    if not await clear_way():
+        return error(409, BUSY)
+
+    def prepare():
+        validate_mask_source(source)
+        with tempfile.TemporaryDirectory(dir=INBOX) as folder:
+            pictures = []
+            for n, data in enumerate((source, photo)):
+                encode_reference(data, pathlib.Path(folder) / f'{n}.png')
+                with Image.open(pathlib.Path(folder) / f'{n}.png') as image:
+                    pictures.append(image.convert('RGB'))
+        pictures[1].thumbnail((1536, 1536), Image.Resampling.LANCZOS)
+        mask = Image.open(io.BytesIO(picked), formats=['PNG']).convert('L').point([0] * 128 + [255] * 128) if picked else None
+        if mask and mask.size != pictures[0].size:
+            raise ValueError('選區和底圖的大小不同，請重新圈選。')
+        return *pictures, mask
+
+    async def work():
+        return await posing.from_photo(*await asyncio.to_thread(prepare))
+    return await assist(work(), 180, {'stage': 'analyze'}, '讀取姿勢逾時，你的提示詞沒有變更。')
+
+
 async def show_region_mask(req):
+    """The mask of a region job, or the figure that its person followed."""
     if (req.remote != '127.0.0.1' or req.headers.get('Sec-Fetch-Site') != 'same-origin'
             or req.headers.get('Origin') not in (None, 'http://' + ADDR)):
         return error(403, '僅允許本機工作台同源請求。')
@@ -1797,8 +1865,9 @@ async def show_region_mask(req):
             or job.get('reference') != 'board-' + jid + '.png' or (job.get('status') == 'done' and not result_file(job))):
         return error(404, '找不到可用的遮罩。')
     try:
-        name = 'board-' + jid + '-mask.png'
-        if json.loads(job['options']).get('region_mask') != name:
+        key = 'pose' if req.path.endswith('/pose') else 'region_mask'
+        name = reference_names(jid)[key]
+        if json.loads(job['options']).get(key) != name:
             return error(404, '找不到可用的遮罩。')
         path = (INBOX / name).resolve(strict=True)
         if path.parent != INBOX.resolve(strict=True) or not path.is_file():
@@ -1838,11 +1907,11 @@ def create_app():
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
-        web.post('/api/describe-original', describe), web.post('/api/describe', describe),
+        web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
-        web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask),
+        web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph)])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     mount_training(app, sys.modules[__name__])

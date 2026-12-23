@@ -100,7 +100,7 @@ def staged_name(uid, slot):
 
 def clear_staged(uid):
     """Delete the pictures of one job from ComfyUI's input folder. No other file can match."""
-    for slot in range(1, 4):
+    for slot in range(1, 5):
         try:
             (CONFIG.comfy_input / staged_name(uid, slot)).unlink(missing_ok=True)
         except OSError as exc:

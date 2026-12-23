@@ -109,6 +109,8 @@ def render_region(args, inbox, runner):
     if plan["_region_source"] != reference:
         with Image.open(ref) as source, (inbox / plan["_region_source"]).open("xb") as f:
             ImageOps.exif_transpose(source).convert("RGB").crop(plan["_region_roi"]).save(f, "PNG")
+        if args.get("pose"):
+            args = dict(args, pose=dict(args["pose"], box=plan["_region_roi"]))
     return dict(runner(dict(args, reference=plan["_region_source"])), **plan)
 
 

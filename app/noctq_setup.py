@@ -29,11 +29,12 @@ MAX_HEADER = 100 * 1024 * 1024
 CHUNK = 4 * 1024 * 1024
 OK, WARN, FAIL = 'OK', 'WARN', 'FAIL'
 # ComfyUI still searches the two older folder names.
-FOLDERS = {'unet': ('diffusion_models', 'unet'), 'clip': ('text_encoders', 'clip'), 'vae': ('vae',), 'helper_clip': ('text_encoders', 'clip'), 'turbo_lora': ('loras',)}
+FOLDERS = {'unet': ('diffusion_models', 'unet'), 'clip': ('text_encoders', 'clip'), 'vae': ('vae',), 'helper_clip': ('text_encoders', 'clip'), 'turbo_lora': ('loras',),
+           'pose_model': ('checkpoints',), 'pose_control': ('model_patches',)}
 # Attention written for INT8 models, and room for the desktop. Without that room a 2K picture can push part of the card's
 # memory into main memory. Every step then waits for it: 50 to 200 s instead of 13. Measured on a 16 GB card.
 FAST = (('--use-ck-attention',), ('--vram-headroom', '1.5'))
-OPTIONAL = ('helper_clip', 'turbo_lora')  # Settings of their own, outside "models". The workbench draws without them.
+OPTIONAL = ('helper_clip', 'turbo_lora', 'pose_model', 'pose_control')  # Settings of their own, outside "models". The workbench draws without them.
 
 
 class SetupError(RuntimeError):

@@ -33,6 +33,8 @@ DEFAULTS = {
     'vision_model': '',
     'helper_clip': '',
     'turbo_lora': '',
+    'pose_model': '',
+    'pose_control': '',
     'models': {
         'unet': 'NoctQ_V4_int8_convrot.safetensors',
         'clip': 'qwen3vl_8b_int8_convrot.safetensors',
@@ -133,6 +135,10 @@ class Config:
         self.turbo_lora = merged['turbo_lora'].strip()
         if self.turbo_lora and not _WEIGHT.fullmatch(self.turbo_lora):
             raise ConfigError('turbo_lora must be a .safetensors filename without a folder.')
+        self.pose_model, self.pose_control = (merged[key].strip() for key in ('pose_model', 'pose_control'))
+        for key in ('pose_model', 'pose_control'):
+            if getattr(self, key) and not _WEIGHT.fullmatch(getattr(self, key)):
+                raise ConfigError(f'{key} must be a .safetensors filename without a folder.')
         self.unet, self.clip, self.vae = (merged['models'][r] for r in ('unet', 'clip', 'vae'))
         self.gpu_lease_dir = _path(merged['gpu_lease_dir'], base)
         self.gpu_admission_mib = _integer('gpu_admission_mib', merged['gpu_admission_mib'], 0, 200000)
@@ -158,6 +164,7 @@ class Config:
         """Only values the local page needs. No paths."""
         return {'title': self.title, 'label': self.label, 'environment': self.environment, 'build': self.build,
                 'comfy-url': self.comfy_url, 'vision-model': self.vision_model, 'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora,
+                'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 
     def launch(self):

@@ -14,7 +14,7 @@ import noctq_stop
 from noctq_comfy import api, clear_staged, execute, upload
 from noctq_config import CONFIG
 from noctq_gpu import image_slot
-from noctq_graph import edit_graph, refine_graph, trained
+from noctq_graph import edit_graph, posed, refine_graph, trained
 from noctq_owned_png import output_uid
 from noctq_quality import load
 from noctq_styles import compose, compose_like, scene
@@ -85,12 +85,18 @@ def fit(path, wanted):
     return target
 
 
+def _part_of(name, box):
+    """A stored figure or mask, cut to the part of the picture that the model gets."""
+    with Image.open(INBOX / name) as image:
+        return extension.png(image.convert('RGB').crop(box) if box else image.convert('RGB'))
+
+
 def edit(a, rewrite=None, staged=None):
     """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
 
     staged names the uploads. The pictures of one batch share it: ComfyUI then finds what it already encoded.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
@@ -122,6 +128,7 @@ def edit(a, rewrite=None, staged=None):
     try:
         with image_slot(api) as (held, baseline):
             uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(sent, 1)]
+            pose = {k: upload(_part_of(a['pose'][k], a['pose'].get('box')), staged, n) for n, k in ((3, 'figure'), (4, 'mask'))} if a.get('pose') else None
             details = a.get('details') or ''
             if rewrite and prompt.strip():
                 prompt = rewrite(prompt, uploads)
@@ -135,6 +142,8 @@ def edit(a, rewrite=None, staged=None):
             # The model knows its references as <image1> and <image2>.
             prompt = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], prompt)
             graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
+            if pose:
+                posed(graph, base=uploads[0], **pose)
             image, seconds, peak, retried = execute(trained(graph, a.get('style')), '8')
         # The replay package of a cropped region edit contains the staged bytes. It goes when the job is deleted for good.
         needed = names[0].endswith('-roi.png')

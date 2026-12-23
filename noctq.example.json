@@ -34,6 +34,9 @@
   "helper_clip": "",
   "_turbo_lora": "A LoRA in ComfyUI's loras folder that draws in 8 steps instead of 25. Pictures then take about a third of the time, and the page gets a switch for it under More. Empty means every picture uses all steps. models.json lists the one that was measured. Its licence does not allow commercial use.",
   "turbo_lora": "",
+  "_pose": "Two files that let a selection follow the pose of a photo. pose_model reads the joints and lies in ComfyUI's checkpoints folder. pose_control makes the image model follow them and lies in model_patches. The page shows the button when both are set. models.json lists the two that were measured. The licence of the second does not allow commercial use.",
+  "pose_model": "",
+  "pose_control": "",
 
   "_models": "File names inside ComfyUI's diffusion_models, text_encoders and vae folders.",
   "models": {

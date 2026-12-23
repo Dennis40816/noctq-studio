@@ -55,6 +55,28 @@
       "path": "chatrlabs-omni-turbo-8step-fp32.safetensors",
       "revision": "main",
       "license": "qwen-research"
+    },
+    {
+      "role": "pose_model",
+      "name": "sdpose_wholebody_fp16.safetensors",
+      "subdir": "checkpoints",
+      "bytes": 1916645792,
+      "sha256": "63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721",
+      "repo": "Comfy-Org/SDPose",
+      "path": "checkpoints/sdpose_wholebody_fp16.safetensors",
+      "revision": "main",
+      "license": "mit"
+    },
+    {
+      "role": "pose_control",
+      "name": "qwen_image_2.1_fun_controlnet_union_int8_convrot.safetensors",
+      "subdir": "model_patches",
+      "bytes": 3779298944,
+      "sha256": "07aa961570ac0e03d4ca936aecd76854d077a33cde69b5092399afba01b3715d",
+      "repo": "Comfy-Org/Qwen-Image-2.1",
+      "path": "model_patches/qwen_image_2.1_fun_controlnet_union_int8_convrot.safetensors",
+      "revision": "main",
+      "license": "qwen-research"
     }
   ]
 }
