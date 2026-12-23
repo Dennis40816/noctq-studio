@@ -125,6 +125,12 @@ def phrases(words):
     return [p.strip() for p in re.split(r'[，。；,;\n]+', words) if p.strip()]
 
 
+def without(words, gone):
+    """The description without these phrases. The others keep their commas, and the end its full stop."""
+    left = ''.join(p for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words) if p.strip('，。；,;\n ') not in gone).strip()
+    return re.sub(r'[，；,;]$', '。', left)
+
+
 def checks(folder):
     try:
         return json.loads((folder / CHECKS).read_text('utf-8'))
@@ -145,6 +151,15 @@ def keep_check(path, words, wrong):
     fresh = folder / (CHECKS + '.tmp')
     fresh.write_text(json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1), 'utf-8')
     os.replace(fresh, folder / CHECKS)
+
+
+def drop_doubts(folder):
+    """Take every phrase that seems wrong out of the descriptions."""
+    found = checks(folder)
+    for path in pictures(folder):
+        words = words_of(path)
+        if wrong := doubts(words, found.get(path.name))[1]:
+            path.with_suffix('.txt').write_text(without(words, {said for said, _ in wrong}), 'utf-8')
 
 
 def unchecked(folder):
@@ -486,10 +501,12 @@ def mount_training(app, board):
             if not isinstance(b.get('words'), str):
                 raise ValueError('請寫描述。')
             (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
+        elif what == 'drop':
+            drop_doubts(folder)
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'remove', 'run', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')

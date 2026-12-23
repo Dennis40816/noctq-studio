@@ -118,11 +118,12 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
             clear_staged(uid)
 
 
-async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0):
+async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0, odds=None):
     """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
 
     keep: seconds that the model in Ollama stays for the next question, for a run of many. Such a run also waits longer for the card.
-    LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves."""
+    LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
+    odds: see noctq_ollama.chat(). The models in ComfyUI answer with the words."""
     if helper == OLLAMA:
         stage('gpu')
         async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT) as held:
@@ -130,7 +131,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
                 await asyncio.to_thread(admit_gpu, api)
             stage('analyze')
             answer, complete = await noctq_ollama.chat(system, text, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=timeout,
-                                                       temperature=temperature, seed=seed, keep=bool(keep))
+                                                       temperature=temperature, seed=seed, keep=bool(keep), odds=odds)
             if keep:
                 held.keep(keep, noctq_ollama.unload)
     else:

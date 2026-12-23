@@ -49,6 +49,13 @@ from noctq_training import (ALL, FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge
 
 # Asked for the person's own left hand, the models mix the two up, and they invent a second hand. They do better with the side of the picture.
 SIDES = ('Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ')
+# Asked how many hands there are, a model likes to tell of a second one. Asked to point at them, it finds those that are there. The other names keep paws out.
+POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
+         '只輸出 JSON 陣列，座標是 0 到 1000 的相對座標：\n'
+         '[{"label":"頭","bbox_2d":[x1,y1,x2,y2]},{"label":"手","bbox_2d":[x1,y1,x2,y2]}]')
+BOTH = re.compile('[雙双兩两][隻只]?手')
+CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
+BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
 # Line by line it sees more and gets more right than in one paragraph. Shown its own old words, it only copied them, with their mistakes.
 DESCRIBE = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. '
             'The phrases are joined without their labels later, so each one must be clear by itself, such as 黑色短髮 or 棕色眼睛看著畫面左下方. Say only what can be seen. Write 無 for what is not in the picture.\n'
@@ -76,7 +83,7 @@ LOOKS = (RICH % ('人物：who it is, such as 一位少年, 一位年輕女性 o
                  '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
                  '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n'
                  '畫面左側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'
-                 '畫面右側的手：the same for a hand on that side\n'),
+                 '畫面右側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'),
          RICH % ('衣服：every piece with its colour, material and pattern\n'
                  '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n'
                  '配件：glasses, jewellery, hats, bags and what else is worn\n'
@@ -89,18 +96,25 @@ ENOUGH, MORE = 400, ('You look closely at one picture for the training of an ima
                      'the shape of the face, ears, neck and shoulders, single strands and folds, materials, small things, what is at the edges of the picture, and where light and shadow fall. '
                      'Every phrase is clear by itself, such as 衣領的邊緣有一圈細縫線. Never repeat, never guess, and never tell what is missing or hidden. '
                      + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
+# The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
+EDGE = ('The picture ends at its edges, and things cover one another. Say nothing of what is cut off, covered or turned away, however likely it is: '
+        'no hem, no pocket, no label, no floor and no second hand that is not in sight. ')
 WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. ')
 ANYWHERE = 'What fits none of the lines goes into one more line at the end, 補充：.'
 LATER = 'What fits none of the lines is asked for in another question, so leave it out here.'
 PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)\s*[：:]\s*(.*)')
-# It says what it sees before it judges, and the example keeps the form. Without one the right words came behind the verdict, or not at all.
-CHECK = ('You compare a description with its picture and find the mistakes. The description comes in numbered phrases, and some of them are wrong. For each phrase answer with one line of three parts with ｜ between them. '
-         'Part 1: the number. Part 2: what you see in the picture at this point, in a few words of Traditional Chinese as used in Taiwan, without copying the phrase. '
-         'Part 3: 對 when the phrase agrees with part 2, and 錯 when the picture shows something else or when the thing is not there.\n'
-         'Example, for a picture of a girl with red hair and empty hands:\n1. 藍色頭髮\n2. 右手拿書\n3. 一位女孩\nAnswer:\n1｜紅色頭髮｜錯\n2｜右手沒有拿東西｜錯\n3｜女孩｜對')
+# Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
+# Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
+JUDGE = ('You compare a description with its picture. The description comes in numbered phrases, and some of them are wrong. Look at the picture for each phrase. '
+         'Answer with one line for each phrase: its number, ｜, and one word. 對 when the picture shows it, 錯 when the picture shows something else, '
+         'or when it cannot be seen because it is cut off, covered or not there.')
+INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
+           'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
+SURE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*([01]\.\d\d|對|对|錯|错)\s*[。.]?\s*')
+LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
+DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
-AT_ONCE = 25  # Phrases in one question of the check. In a longer list more mistakes go by.
-VERDICT = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]\s*(.*?)\s*[｜|]\s*(對|对|錯|错)\s*[。.]?\s*(?:[｜|]\s*(.*?)\s*)?')
+AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a longer list more mistakes go by, but not with the model in Ollama, and reading the picture takes it most of the time.
 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
@@ -144,12 +158,17 @@ def check(folder):
 
 
 # ---------- describe, and find the subject ----------
+def helper_of(chosen):
+    """The model that looks at the pictures. A training from another workbench may name one that is not here."""
+    here = {OTHER_CLIP: CONFIG.helper_clip, OLLAMA: CONFIG.vision_model}
+    return chosen['描述模型'] if here.get(chosen['描述模型']) else BUILT_IN
+
+
 def answered(system, picture, chosen, before='', **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
-    here = {OTHER_CLIP: CONFIG.helper_clip, OLLAMA: CONFIG.vision_model}  # A training from another workbench may name one that is not here.
-    helper = chosen['描述模型'] if here.get(chosen['描述模型']) else BUILT_IN
+    helper = helper_of(chosen)
     if helper == OLLAMA:  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
@@ -159,44 +178,74 @@ def answered(system, picture, chosen, before='', **how):
     return answer
 
 
+def hands(picture, chosen):
+    """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
+    boxes, half = [], ()
+    for part in BOX.findall(answered(POINT, picture, chosen, tokens=400)):  # A brace is missing now and then, and either half may come first.
+        boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
+    found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in name and len(edges := re.findall(r'[\d.]+', box)) == 4]
+    return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
+
+
+def known(seen):
+    """The same in words, for the questions that follow."""
+    if not seen:
+        return ''
+    there = '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side, n in seen.items() if n)
+    return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
+
+
 def described(picture, chosen, again=False):
     """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose."""
     how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述方向'].strip()
     wished = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else ''
     looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
-    for look in looks:
+    large = helper_of(chosen) == OLLAMA
+    seen, strict = hands(picture, chosen) if large else None, lambda look: look.replace(SIDES, EDGE + SIDES) if large else look
+    for last, look in ((look is looks[-1], look) for look in looks):
         listen()
-        answer += answered(look + (WISH + (ANYWHERE if look == looks[-1] else LATER) if wish else ''), picture, chosen,
-                           wished, tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
-    said = told(answer)
+        for side, n in (seen or {}).items():
+            look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
+        answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
+                           wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
+    said = told(answer, seen=seen)
     if not said:
         return ' '.join(answer.split())
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
         if len(words := '，'.join(said)) >= ENOUGH:
             break
         listen()
-        said = told(answered(MORE + (WISH if wish else ''), picture, chosen, f'{wished}已經寫好的描述：{words}\n', tokens=700, **how), said)
+        said = told(answered(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
     return '，'.join(said) + '。'
 
 
-def told(answer, said=()):
+def told(answer, said=(), seen=None):
     """The phrases of an answer behind those that are there already, each of them once."""
-    said = [*said]
-    for phrase in (p for m in map(PART.fullmatch, answer.splitlines()) if m for p in phrases(m[1].strip(' 。'))):
-        if not MISSING.fullmatch(phrase) and phrase not in said:
-            said.append(phrase)
+    said, single = [*said], seen and sum(seen.values()) == 1
+    for line in (m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m):
+        if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
+            line = line.replace('、', '，')
+        for phrase in phrases(line):
+            if MISSING.fullmatch(phrase) or phrase in said or single and BOTH.search(phrase):
+                continue
+            if sum(p.endswith(phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
+                said.append(phrase)
     return said
 
 
 def compared(picture, words, chosen):
-    """[(phrase, what the picture shows)] for the phrases that seem wrong."""
-    said, wrong = phrases(words), []
-    for start in range(0, len(said), AT_ONCE):
+    """[(phrase, what the picture shows)] for the phrases that seem wrong. Nothing stands for what cannot be seen."""
+    said, wrong, listed = phrases(words), [], lambda some: ''.join(f'{n}. {p}\n' for n, p in some)
+    size = OLLAMA_AT_ONCE if helper_of(chosen) == OLLAMA else AT_ONCE
+    for start in range(0, len(said), size):
         listen()
-        some = said[start:start + AT_ONCE]
-        answer = answered(CHECK, picture, chosen, '\n'.join(f'{n}. {p}' for n, p in enumerate(some, 1)) + '\n', tokens=200 + 40 * len(some))
-        found = {int(m[1]): (m[4] or m[2]).strip(' 。') for m in map(VERDICT.fullmatch, answer.splitlines()) if m and m[3] in '錯错'}
-        wrong += [(p, found[n]) for n, p in enumerate(some, 1) if found.get(n) and found[n] not in (p, '無')]
+        some = [*enumerate(said[start:start + size], 1)]
+        judged = answered(JUDGE, picture, chosen, listed(some), tokens=60 + 10 * len(some), temperature=.01, odds=('錯', '對'))
+        likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in map(SURE.fullmatch, judged.splitlines()) if m}
+        if doubts := [(n, p) for n, p in some if likely.get(n, 0) > DOUBT]:
+            listen()
+            seen = {int(m[1]): m[2].strip(' 。') for m in map(LINE.fullmatch, answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts)).splitlines()) if m}
+            wrong += [(p, '' if MISSING.search(seen.get(n, '看不到')) or seen[n] in p else seen[n]) for n, p in doubts]
     return wrong
 
 
@@ -225,7 +274,7 @@ def compare(path):
     if words := words_of(path):
         wrong = compared(shown(path), words, settings(path.parent))
         keep_check(path, words, wrong)
-        say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b}' for a, b in wrong) if wrong else '沒有找到寫錯的地方')
+        say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方')
 
 
 def write_out(path):

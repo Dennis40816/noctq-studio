@@ -460,5 +460,13 @@ class StartScripts(unittest.TestCase):
             self.assertIn('Wait-PortFree', text)
 
 
+class Weighed(unittest.TestCase):
+    def test_every_verdict_becomes_a_number(self):
+        import noctq_ollama
+        sure = [{'token': '對\n', 'logprob': -.22}, {'token': '錯\n', 'logprob': -1.61}]
+        tokens = [{'token': '1｜'}, {'token': '對\n', 'logprob': -.22, 'top_logprobs': sure}, {'token': '2'}, {'token': '｜'}, {'token': '錯', 'logprob': -.1}]
+        self.assertEqual(noctq_ollama.weighed(tokens, '錯', '對'), '1｜0.20\n2｜1.00')
+
+
 if __name__ == '__main__':
     unittest.main()

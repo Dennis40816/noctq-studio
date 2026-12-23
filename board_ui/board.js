@@ -275,6 +275,8 @@ function toastError(t){
  el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;
 }
 el('toastClose').onclick=hideToast;
+// A description without one of its phrases. The others keep their commas, and the end its full stop.
+const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).filter(p=>p.replace(/[，。；,;\n]+$/,'').trim()!==said).join('').trim().replace(/[，；,;]$/,'。');
 // What is being read stays where it is, however much appears above it: the part that is typed in or pointed at, or the first one in view.
 function holdPlace(box,parts,change){
  const {top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect(),shown=e=>at(e).bottom>top&&at(e).top<bottom;
@@ -3041,12 +3043,12 @@ const openPack=(()=>{
   const write=deed(()=>single('describe')),compare=deed(()=>single('check'));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
   words.onchange=()=>{saved=wordings[at]=words.value.trim();send();};
-  // What the check found. A click takes over what the picture shows, and the words can still be typed.
+  // What the check found. A click takes over what the picture shows, or takes out what is not there. The words can still be typed.
   let doubted='';
   const doubt=list=>{
    if(doubted===JSON.stringify(list))return;doubted=JSON.stringify(list);wrong.hidden=!list.length;
-   wrong.replaceChildren('可能寫錯，按一下就改：',...list.map(([said,shows])=>node('button',{type:'button',title:'改成這樣',onclick:()=>{
-    words.value=words.value.replace(said,()=>shows);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+shows)));
+   wrong.replaceChildren('可能寫錯，按一下就改：',...list.map(([said,shows])=>node('button',{type:'button',title:shows?'改成這樣':'拿掉這一句',onclick:()=>{
+    words.value=shows?words.value.replace(said,()=>shows):without(words.value,said);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+(shows||'拿掉'))));
   };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>{
@@ -3138,6 +3140,7 @@ const openPack=(()=>{
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫':'全部重寫';
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
+  const drop=el('trainDrop'),n=now.pictures.reduce((sum,p)=>sum+p.doubts.length,0);drop.hidden=!n;drop.disabled=busy;drop.textContent='可能寫錯的都拿掉 · '+n+' 句';
   only.hidden=!bad;only.setAttribute('aria-pressed',on);only.textContent=on?'顯示全部圖片':'只看可能寫錯的 · '+bad+' 張';
  }
  el('trainAgain').onclick=()=>{
@@ -3145,6 +3148,7 @@ const openPack=(()=>{
   armed='';run('describe',{all:true});
  };
  el('trainCheck').onclick=()=>run('check');
+ el('trainDrop').onclick=async()=>{if(await act('drop',{},now.name))toast('拿掉了。按描述下面的 ‹ 可以拿回來。');};
  el('trainDoubts').onclick=()=>{grid.classList.toggle('doubted');showWriting();};
  function showKeep(){
   el('trainKeep').hidden=false;el('trainForget').firstChild.textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';

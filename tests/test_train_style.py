@@ -195,7 +195,7 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, text, **options):
             self.assertTrue(options['png'].startswith(b'\x89PNG'))
-            return '1｜一位老師｜錯' if system == tool.CHECK else '一位\n學生 ', True
+            return {tool.JUDGE: '1｜錯', tool.INSTEAD: '1｜一位老師'}.get(system, '一位\n學生 '), True
 
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'describe')
@@ -210,8 +210,8 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, text, **options):
             done.append(training.running()['text'])
-            if system == tool.CHECK:
-                return '1｜一樣｜對', True
+            if system == tool.JUDGE:
+                return '1｜對', True
             if len(done) == 1:  # While it writes, the person asks for more, and one of them is gone before its turn.
                 training.ask_for('describe', 'b.png')
                 training.ask_for('describe', 'gone.png')
@@ -238,7 +238,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual([p['edge'] for p in training.detail('我的')['pictures']], [512, 512])
 
     def test_words_in_simplified_characters_are_asked_for_again(self):
-        path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '1｜一樣｜對', '不會問到第三次']
+        path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '1｜對', '不會問到第三次']
 
         async def answer(system, request, **how):
             return answers.pop(0), 0
@@ -251,8 +251,8 @@ class TrainStyle(unittest.TestCase):
         path, asked = self.add(), []
 
         async def answer(system, request, **how):
-            if system == tool.CHECK:
-                return '1｜一樣｜對', True
+            if system == tool.JUDGE:
+                return '1｜對', True
             asked.append((request, how.get('seed'), how.get('temperature')))
             return f'人物：一位少年\n頭髮：第 {len(asked)} 種黑髮。\n背景：無', True
         with mock.patch.object(tool, 'ask', answer):
@@ -279,7 +279,7 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='other.safetensors')):
             tool.run('我的', 'describe')
         self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，白色襯衫，衣服是棉布，領口有縫線，無袖背心。', 'nothing is said twice, and nothing about what is missing')
-        self.assertEqual([a[0] for a in asked], [tool.LOOKS[0] + tool.WISH + tool.LATER, tool.LOOKS[1] + tool.WISH + tool.ANYWHERE, *[tool.MORE + tool.WISH] * 2, tool.CHECK],
+        self.assertEqual([a[0] for a in asked], [tool.LOOKS[0] + tool.WISH + tool.LATER, tool.LOOKS[1] + tool.WISH + tool.ANYWHERE, *[tool.MORE + tool.WISH] * 2, tool.JUDGE],
                          'a long one takes two looks, and two more while it is short')
         self.assertIn('已經寫好的描述：一位少年，站著，右手拿書，白色襯衫，衣服是棉布\n', asked[2][1])
         self.assertTrue(all(a[1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n') for a in asked[:4]))
@@ -292,24 +292,42 @@ class TrainStyle(unittest.TestCase):
     def test_the_check_names_the_phrases_that_the_picture_does_not_show(self):
         path, other = self.add(words='一位少年，棕色眼睛看著前方，左手拿書。'), self.add('b.png', words='一隻貓')
         self.add('c.png')
-        answers = ['1｜一位少年｜對\n2｜看著左下方｜錯\n3. ｜右手拿書 ｜ 錯。\n9｜沒有這一項｜錯', '1｜一隻貓｜錯']
+        answers = ['1｜對\n2｜錯\n3. ｜ 錯。\n9｜錯', '2｜看著左下方\n3. ｜右手拿書。\n9｜沒有這一項', '1｜對']
 
         async def answer(system, request, **how):
-            self.assertEqual(system, tool.CHECK)
+            self.assertEqual(system, tool.INSTEAD if len(answers) == 2 else tool.JUDGE)
             asked.append(request.splitlines()[:-1])
             return answers.pop(0), True
         asked = []
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'check')
-        self.assertEqual(asked, [['1. 一位少年', '2. 棕色眼睛看著前方', '3. 左手拿書'], ['1. 一隻貓']])
+        self.assertEqual(asked, [['1. 一位少年', '2. 棕色眼睛看著前方', '3. 左手拿書'], ['2. 棕色眼睛看著前方', '3. 左手拿書'], ['1. 一隻貓']])
         view = lambda: [(p['checked'], p['doubts']) for p in training.detail('我的')['pictures']]
         wrong = [('棕色眼睛看著前方', '看著左下方'), ('左手拿書', '右手拿書')]
-        self.assertEqual(view(), [(True, wrong), (True, []), (True, [])], 'an answer that repeats the phrase is no mistake')
+        self.assertEqual(view(), [(True, wrong), (True, []), (True, [])])
         path.with_suffix('.txt').write_text('一位少年，看著左下方，左手拿書。', 'utf-8')
         self.assertEqual(view()[0], (True, wrong[1:]), 'what the check itself said is not checked again')
         other.with_suffix('.txt').write_text('一隻狗', 'utf-8')
         self.assertEqual([p.name for p in training.unchecked(self.folder)], ['b.png'])
         self.assertEqual(training.next_step('我的'), 'describe', 'the check is never in the way')
+
+    def test_the_model_in_ollama_is_asked_how_sure_it_is(self):
+        path = self.add(words='一位少年，棕色眼睛看著前方，毛衣下擺有洗水標，黑色短髮，坐著。')
+        training.change(self.folder, {'描述模型': 'ollama'})
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append((system, how.get('odds'), request.splitlines()[:-1]))
+            return ('1｜0.02\n2｜0.71\n3｜0.64\n4｜0.19\n5｜錯' if system == tool.JUDGE else '2｜看著左下方。\n3｜看不到\n5｜坐著'), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model='large:35b')):
+            tool.run('我的', 'check')
+        self.assertEqual(asked[0], (tool.JUDGE, ('錯', '對'), ['1. 一位少年', '2. 棕色眼睛看著前方', '3. 毛衣下擺有洗水標', '4. 黑色短髮', '5. 坐著']))
+        self.assertEqual(asked[1], (tool.INSTEAD, None, ['2. 棕色眼睛看著前方', '3. 毛衣下擺有洗水標', '5. 坐著']), 'only the doubtful ones are looked at again')
+        self.assertEqual(training.detail('我的')['pictures'][0]['doubts'], [('棕色眼睛看著前方', '看著左下方'), ('毛衣下擺有洗水標', ''), ('坐著', '')], 'nothing stands for what is not there')
+        training.drop_doubts(self.folder)
+        self.assertEqual(training.words_of(path), '一位少年，黑色短髮。')
+        row = training.detail('我的')['pictures'][0]
+        self.assertEqual((row['checked'], row['doubts']), (True, []), 'what is left was checked')
 
     def test_a_long_description_is_checked_in_parts(self):
         said = [f'第{n}句' for n in range(1, tool.AT_ONCE + 4)]
@@ -317,18 +335,24 @@ class TrainStyle(unittest.TestCase):
         asked = []
 
         async def answer(system, request, **how):
+            if system == tool.INSTEAD:
+                return '2｜別的', True
             asked.append(request.splitlines()[:-1])
-            return '2｜別的｜錯', True
+            return '2｜錯', True
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'check')
         self.assertEqual([len(a) for a in asked], [tool.AT_ONCE, 3])
         self.assertEqual(asked[1][0], f'1. {said[tool.AT_ONCE]}', 'every part counts from one')
         self.assertEqual(training.detail('我的')['pictures'][0]['doubts'], [(said[1], '別的'), (said[tool.AT_ONCE + 1], '別的')])
+        asked.clear()
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model='large:35b')):
+            tool.compared(tool.shown(self.folder / 'a.png'), '，'.join(said), {**training.DEFAULTS, '描述模型': 'ollama'})
+        self.assertEqual([len(a) for a in asked], [len(said)], 'the model in Ollama takes all of them at once')
 
     def test_the_model_in_ollama_sees_a_smaller_copy_and_stays_until_the_run_is_over(self):
         self.add(size=(3000, 2000))
         training.change(self.folder, {'描述模型': 'ollama'})
-        for name, helper, size, stays in (('large:35b', 'ollama', (1536, 1024), 60), ('', 'builtin', (3000, 2000), None)):
+        for name, helper, size, stays, times in (('large:35b', 'ollama', (1536, 1024), 60, 3), ('', 'builtin', (3000, 2000), None, 2)):
             asked = []
 
             async def answer(system, request, **how):
@@ -336,7 +360,33 @@ class TrainStyle(unittest.TestCase):
                 return '人物：一位少年', True
             with self.subTest(name=name), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model=name)):
                 tool.run('我的', 'describe', training.ALL)
-                self.assertEqual(asked, [(helper, size, stays)] * 2, 'without that model the built-in one writes')
+                self.assertEqual(asked, [(helper, size, stays)] * times, 'without that model the built-in one writes')
+
+    def test_the_model_in_ollama_points_at_the_hands_before_it_writes(self):
+        self.add()
+        training.change(self.folder, {'描述模型': 'ollama', '描述長度': 'rich'})
+        one = '```json\n[{"label":"頭","bbox_2d":[400,100,600,300]},{"bbox_2d":[700,400,800,500],"label":"手"},{"label":"動物的腳","bbox_2d":[10,400,90,500]}]\n```'
+        two = '[{"label":"手","bbox_2d":[100,400,200,500]},{"label":"手","bbox_2d":[700,400,800,500]}]'
+        for boxes, told, left, words in ((one, '已經確認看得到的手：畫面右側一隻。只有這一隻，不要寫成雙手。\n', False, '一位少年，坐著'),
+                                         (two, '已經確認看得到的手：畫面左側一隻，畫面右側一隻。沒有別的手。\n', True, '一位少年，雙手抱著膝蓋，坐著'),
+                                         ('看不到人物', '', True, '一位少年，雙手抱著膝蓋，坐著')):
+            asked = []
+
+            async def answer(system, request, **how):
+                if system == tool.POINT:
+                    return boxes, True
+                if system != tool.JUDGE:
+                    asked.append((system, request))
+                return '人物：一位少年\n姿勢：雙手抱著膝蓋，坐著', True
+            with self.subTest(boxes=boxes), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(vision_model='large:35b')):
+                tool.run('我的', 'describe', training.ALL)
+                self.assertTrue(all(request.startswith(told) for _, request in asked), asked[0][1])
+                self.assertEqual('畫面左側的手：' in asked[0][0], left, 'a side without a hand is not asked about')
+                self.assertEqual(training.words_of(self.folder / 'a.png'), words + '。')
+
+    def test_chained_and_endless_phrases_are_put_right(self):
+        self.assertEqual(tool.told('衣服：紫紅色圓領毛衣、毛衣表面有針織紋理、毛衣下擺寬鬆\n背景：藍天、草地、樹'), ['紫紅色圓領毛衣', '毛衣表面有針織紋理', '毛衣下擺寬鬆', '藍天、草地、樹'])
+        self.assertEqual(tool.told('補充：' + '，'.join(f'{x}右側較暗' for x in ('杯身', '手指', '圍裙', '天空', '髮絲')) + '，杯緣反光'), ['杯身右側較暗', '手指右側較暗', '圍裙右側較暗', '杯緣反光'])
 
     def test_a_training_keeps_what_it_was_made_with(self):
         self.add('船.png', size=(1200, 900), words='一艘船')
@@ -462,7 +512,7 @@ class TrainingPage(unittest.TestCase):
         self.assertFalse(view['run']['failed'], view['run'])
         self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)] * 3)
         seen = self.main.control('ollama_url')
-        self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (6, 1, False), 'loaded once for three pictures and three checks')
+        self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (9, 1, False), 'loaded once for three pictures: where the hands are, the words, and a check')
         self.assertEqual((seen['asked']['options']['seed'], seen['asked']['keep_alive'] > 60), (7, True))
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
@@ -489,7 +539,7 @@ class TrainingPage(unittest.TestCase):
         self.send('厚塗/run', {'step': 'describe', 'all': True})
         self.assertNotEqual(self.wait('厚塗')['pictures'][1]['words'], '我寫的')
         self.send('厚塗/words', {'file': '男孩.png', 'words': '我寫的'})
-        self.main.control(verdicts='1｜模型看到的｜錯')
+        self.main.control(verdicts='1｜錯', instead='1｜模型看到的')
         self.send('厚塗/run', {'step': 'check'})
         view = self.wait('厚塗')
         self.assertFalse(view['run']['failed'], view['run'])

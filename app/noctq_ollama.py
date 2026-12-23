@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import logging
+import math
 import os
 import subprocess
 import time
@@ -74,15 +75,30 @@ def unload():
     asyncio.run(work())
 
 
-async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=140, keep=False):
+def weighed(tokens, no, yes):
+    """The answer with a number in place of every no and yes: how likely no was, from 0.00 to 1.00."""
+    said = ''
+    for token in tokens:
+        text = token['token']
+        if word := next((w for w in (no, yes) if w in text), None):
+            share = {w: sum(math.exp(o['logprob']) for o in token.get('top_logprobs') or [token] if w in o['token']) for w in (no, yes)}
+            text = text.replace(word, f'{share[no] / sum(share.values()):.2f}')
+        said += text
+    return said
+
+
+async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=140, keep=False, odds=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
-    With keep the model stays for the next question, and the caller has to call unload()."""
+    With keep the model stays for the next question, and the caller has to call unload().
+    odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words."""
     request = {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
         request['format'] = schema
+    if odds:
+        request.update(logprobs=True, top_logprobs=12)
     if pictures:
         request['messages'][1]['images'] = [base64.b64encode(data).decode('ascii') for data in pictures]
     async with ClientSession(timeout=ClientTimeout(total=timeout)) as session:
@@ -105,4 +121,6 @@ async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=81
             if not (keep and body):
                 await _unload(session)
     answer = (body.get('message') or {}).get('content') if isinstance(body, dict) else None
+    if odds and body.get('logprobs'):
+        answer = weighed(body['logprobs'], *odds)
     return (answer.strip() if isinstance(answer, str) else ''), body.get('done_reason') != 'length'

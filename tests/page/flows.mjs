@@ -1156,7 +1156,7 @@ const flows = {
     }
     // The check marks a phrase, and a click takes over what the picture shows.
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
-    await change(words(1), '第二張的描述'); await control({verdicts: '1｜模型看到的｜錯'});
+    await change(words(1), '第二張的描述'); await control({verdicts: '1｜錯', instead: '1｜模型看到的'});
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`);
     // Answers arrive while the page is read. What is being read stays where it is, however much appears above it.
     await p.size(390, 844); await p.run(`${words(1)}.focus()`); await sleep(100);
@@ -1169,7 +1169,17 @@ const flows = {
     assert.equal(await p.run(`${doubt}.textContent`), '我寫的描述 → 模型看到的'); await tidy('phrases that may be wrong'); await look('doubts');
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='模型看到的'&&${only}.textContent==='只看可能寫錯的 · 1 張'`, 'the phrase is changed');
     await p.click('#trainDoubts'); assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.checkVisibility())`), [false, true], 'only what may be wrong');
-    await p.click('#trainDoubts'); await change(words(0), '我寫的描述'); await control({verdicts: '1｜一樣｜對'});
+    await p.click('#trainDoubts');
+    // What cannot be seen is taken out, by itself or with all the others, and ‹ brings it back.
+    const drop = `document.querySelector('#trainDrop')`;
+    await change(words(0), '一位少年，口袋，坐著。'); await control({verdicts: '1｜對\n2｜錯\n3｜對', instead: '2｜沒有口袋'});
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`); await p.click('#trainCheck');
+    await p.until(`${doubt}?.textContent==='口袋 → 拿掉'&&${drop}.textContent==='可能寫錯的都拿掉 · 2 句'&&!${drop}.disabled`, 'nothing takes the place of what is not there');
+    await tidy('phrases to take out'); await look('drop');
+    await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='一位少年，坐著。'&&${drop}.textContent==='可能寫錯的都拿掉 · 1 句'`, 'one phrase less');
+    await p.click('#trainDrop'); await p.until(`${words(1)}.value===''&&${drop}.hidden`, 'all of them at once');
+    await p.click('.train-card:nth-of-type(2) .train-turn button'); await p.until(`${words(1)}.value==='第二張的描述'`, 'and back');
+    await change(words(0), '我寫的描述'); await control({verdicts: '1｜對'});
     // All of them can be written again, after a second click. The old words come back as before.
     await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
     await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
