@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image
 
 import noctq_styles as styles
-from noctq_training import CUTOUTS, FIXES, FORBIDDEN, HOME, KINDS, LORAS, OLDER, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, shape, trials
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, shape, trials
 
 ABOUT, SHOTS, COVER, RESULTS = '畫風.json', '畫風圖', '預覽', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
@@ -53,11 +53,12 @@ def picture_kind(data):
 
 
 def training_parts(name):
-    """[(path, its place in the zip)] of a training: pictures, words, settings, cutouts, scenes, and what every training was made with."""
+    """[(path, its place in the zip)] of a training: pictures, words, settings, cutouts, scenes, and what every training was made with.
+
+    Older words stay here. Somebody may have taken something out of them before giving the style to others."""
     folder = HOME / name
     chosen, found = settings(folder), pictures(folder)
-    parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), *(folder / own for own in (SETTINGS, FIXES, POINTS)))]
-    parts += [(folder / OLDER / f'{p.name}.json', f'{OLDER}/{p.name}.json') for p in found]
+    parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS, folder / POINTS)]
     parts += [(folder / CUTOUTS / f'{p.stem}.png', f'{CUTOUTS}/{p.stem}.png') for p in found]
     parts += [(p, f'{RECIPES}/{p.name}') for p in sorted((folder / RECIPES).glob('*.json'))]
     parts.append((folder / TRIALS / TOLD, f'{TRIALS}/{TOLD}'))
@@ -115,10 +116,10 @@ def place(inner):
         return None
     suffix = Path(inner[-1]).suffix.lower()
     if len(inner) == 1:
-        return ABOUT if inner[0] == ABOUT else '' if inner[0] in (SETTINGS, FIXES, POINTS) or suffix in SUFFIXES or suffix == '.txt' else None
+        return ABOUT if inner[0] == ABOUT else '' if inner[0] in (SETTINGS, POINTS) or suffix in SUFFIXES or suffix == '.txt' else None
     if inner == [TRIALS, TOLD]:
         return TRIALS
-    wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RECIPES: {'.json'}, OLDER: {'.json'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())
+    wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RECIPES: {'.json'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())
     return inner[0] if len(inner) == 2 and suffix in wanted else None
 
 
@@ -168,12 +169,12 @@ def unpack(source, stem):
 
         fresh, there = HOME / f'.import-{uuid.uuid4().hex}', {}
         try:
-            for part in (TRIALS, CUTOUTS, RECIPES, OLDER):
+            for part in (TRIALS, CUTOUTS, RECIPES):
                 (fresh / part).mkdir(parents=True)
             LORAS.mkdir(parents=True, exist_ok=True)
             if taught:
                 for info, inner, at in parts:
-                    if at in ('', TRIALS, CUTOUTS, RECIPES, OLDER):
+                    if at in ('', TRIALS, CUTOUTS, RECIPES):
                         write(info, fresh / at / called(inner[-1], name) if at else fresh / inner[0])
                 settings(fresh)
                 for path in pictures(fresh):

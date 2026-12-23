@@ -496,6 +496,12 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual((training.words_of(path), older()[-1]), ('', '草稿二'))
         training.keep_old(path, '我寫的')
         self.assertEqual(older(), ['草稿一，紅色外套', '草稿一，藍色外套。', '草稿二', '我寫的'], 'each of them once, the newest last')
+        training.move(self.folder, 'a.png')
+        self.add('a.png', size=(640, 640))
+        self.assertEqual(older(), [], 'another picture under this name begins anew')
+        training.move(self.folder, 'a.png')
+        self.add('b.png', words='一句話')
+        self.assertEqual(older(), [])
 
     def test_the_list_of_what_to_tell_is_of_the_person_or_made_for_the_wish(self):
         now = lambda: training.points(self.folder, training.settings(self.folder))
@@ -1365,13 +1371,16 @@ class TrainingPage(unittest.TestCase):
         style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
         packed, bare, old = self.export(**style, training='水彩'), self.export(training='水彩'), io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(packed)) as z, zipfile.ZipFile(old, 'w') as before_styles:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.FIXES, training.POINTS, training.OLDER, '畫風檔', '畫風.json'})
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.POINTS, '畫風檔', '畫風.json'})
             self.assertEqual(z.read('水彩/畫風檔/水彩-v1-650.safetensors'), result)
             for info in z.infolist():
                 if not info.filename.endswith('畫風.json'):
                     before_styles.writestr(info, z.read(info))
         with zipfile.ZipFile(io.BytesIO(bare)) as z:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.FIXES, training.POINTS, training.OLDER}, 'the pictures alone')
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.POINTS}, 'the pictures alone')
+
+            self.assertFalse([n for n in z.namelist() if '紅色' in z.read(n).decode('utf-8', 'ignore')], 'words that were replaced do not leave with it')
+        before['pictures'][0].update(older=[], fixes=[])
 
         def same(view, name):
             for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next', 'points'):
