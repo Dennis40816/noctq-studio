@@ -867,7 +867,13 @@ const flows = {
     await p.type('#prompt', 'a red fox'); await p.click('#submit'); await sleep(300);
     assert.match(await p.run(`document.querySelector('#ownWidth').validationMessage+document.activeElement.id`), /256 到 4096.*ownWidth$/, 'it says why nothing was sent');
     assert.equal(await p.run('data.jobs.length'), 0);
-    await fill('#ownHeight', '1200');
+    // A half number keeps the fields, and another shape is free again.
+    await fill('#ownWidth', '820.5'); assert.equal(await p.run(shown('#ownRow')), true); assert.match(await note(), /256 到 4096/);
+    await pick('16:9'); assert.equal(await p.run(`document.querySelector('#form').checkValidity()`), true, 'a hidden field stops nothing');
+    await pick('own'); await fill('#ownWidth', '820'); await fill('#ownHeight', '1200');
+    // Enter in the width goes on to the height, and then to the words.
+    await p.run(`document.querySelector('#ownWidth').focus()`); await p.key('Enter', 13); assert.equal(await p.run('document.activeElement.id'), 'ownHeight');
+    await p.key('Enter', 13); assert.equal(await p.run('document.activeElement.id'), 'prompt'); assert.equal(await p.run('data.jobs.length'), 0, 'nothing was sent');
     await p.click('#submit'); await p.until(finished(1), 'the picture');
     assert.deepEqual(await p.run(`[data.jobs[0].result.size,data.jobs[0].options.aspect]`), [[820, 1200], '820x1200']);
     // Larger than the model draws: no more detail, and the line says so.

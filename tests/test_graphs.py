@@ -284,6 +284,8 @@ class NewKinds(unittest.TestCase):
     def test_a_refined_picture_keeps_its_shape_and_has_a_receipt(self):
         for size in ((1024, 1344), (1920, 1080), (1152, 1152), (928, 1408)):
             render = sizes.refine_size(size)
+            self.assertEqual(sizes.refine_size((2752, 917)), sizes.refine_size((917, 2752))[::-1], 'a stored picture of 3000 x 1000')
+            self.assertEqual(sizes.own_render('ultra', (2400, 1792)), (2400, 1792), 'what the model can draw is drawn as it is')
             self.assertAlmostEqual(render[0] / render[1] / (size[0] / size[1]), 1, delta=.02)
             graph = refine_graph('a fox', upload='b' * 32 + '.png', render=render, seed=1, prefix=PREFIX.format('Ref'), **sizes.refine_sampling())
             self.assertEqual(validate_graph(graph, render)[0], 'refine')

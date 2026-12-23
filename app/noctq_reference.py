@@ -52,8 +52,8 @@ def _file(name):
     if not isinstance(name, str) or not name or len(name) > 180 or pathlib.Path(name).name != name:
         raise ValueError('只能使用 references 資料夾裡的檔名。')
     path = (INBOX / name).resolve()
-    if path.parent != INBOX.resolve() or not path.is_file() or path.stat().st_size > 20 * 1024**2:
-        raise ValueError('找不到參考圖，或檔案超過 20 MiB。')
+    if path.parent != INBOX.resolve() or not path.is_file():
+        raise ValueError('找不到參考圖。')
     return path
 
 

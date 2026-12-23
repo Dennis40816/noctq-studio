@@ -23,12 +23,12 @@ test('presets come from the server, best quality first', () => {
 test('a typed size is drawn the way the server draws it', () => {
   const own = {least: 256, most: 4096, shape: 3}, square = side => ({render: {'1:1': [side, side]}});
   // The same numbers as in test_graphs.py.
-  for (const [size, side, render] of [[[820, 1200], 1440, [1184, 1728]], [[820, 1200], 2048, [1696, 2496]], [[1000, 1000], 1152, [1152, 1152]], [[2560, 1440], 1440, [1920, 1088]], [[3000, 1000], 1440, [2496, 832]]]) {
+  for (const [size, side, render] of [[[820, 1200], 1440, [1184, 1728]], [[820, 1200], 2048, [1696, 2496]], [[1000, 1000], 1152, [1152, 1152]], [[2560, 1440], 1440, [1920, 1088]], [[3000, 1000], 1440, [2496, 832]], [[2400, 1792], 2048, [2400, 1792]]]) {
     assert.deepEqual(plain(ui.ownSize(size.join('x'), own)), size);
     assert.deepEqual(plain(ui.ownRender(square(side), size)), render);
   }
   for (const wrong of ['255x500', '4097x3000', '3100x1000', 'x', '820x', '16:9', undefined]) assert.equal(ui.ownSize(wrong, own), null);
-  assert.deepEqual(['820x1200', 'x', '820x', '16:9', undefined].map(ui.isOwn), [true, true, true, false, false]);
+  assert.deepEqual(['820x1200', 'x', '820x', '820.5x-3', '1e3x', '16:9', 'own', undefined].map(ui.isOwn), [true, true, true, true, true, false, false, false], 'the fields stay while somebody types');
 });
 
 test('a preset that draws near two thousand pixels or more says so', () => {
@@ -108,6 +108,7 @@ test('the shown edit size matches the encoder', () => {
   assert.match(sizes, /round\(math\.sqrt\(side \* side \* ratio\) \/ 32\) \* 32/);
   assert.deepEqual(plain(ui.encodedSize(1600, 900, 1024)), [1376, 768]);
   assert.deepEqual(plain(ui.encodedSize(1000, 1000, 896)), [896, 896]);
+  assert.deepEqual(plain(ui.encodedSize(1280, 720, 960)), [1280, 704], 'a half goes to the even number, as in Python');
   const quality = {edit_least: 1024, edit_side: 1440, edit_pair_side: 896};
   assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [4000, 3000], [0, 0]].map(([w, h]) => ui.editSide(quality, w, h, false)), [1440, 1028, 1024, 1440, 1024]);
   assert.equal(ui.editSide(quality, 1920, 1080, true), 896);
