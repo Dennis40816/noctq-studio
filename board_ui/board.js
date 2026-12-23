@@ -725,7 +725,9 @@ function chooseLora(file){
  own[i]=file?withLora(own[i],file,{words:wordsOf(file)}):{...own[i],lora:''};
  saveLooks(own);setArt({key:art.key,values:art.values});
 }
-el('artLoras').onchange=e=>{try{chooseLora(e.target.value);}catch(e){toastError(e instanceof DOMException?'瀏覽器沒有空間存這個選擇。':e.message);renderArt();}};
+el('artLora').onchange=e=>{try{chooseLora(e.target.value);}catch(e){toastError(e instanceof DOMException?'瀏覽器沒有空間存這個選擇。':e.message);renderArt();}};
+// Escape closes the list first, and the menu around it stays.
+el('artLora').onkeydown=e=>{if(e.key==='Escape'&&e.target.localName==='option')e.stopPropagation();};
 // art.lora: a file other than the one in use, for this draft only, as when the settings of a picture come back.
 // pictures: what the job sent along with the style, or null when it could not send any.
 function artFrom(style,pictures=null){
@@ -749,8 +751,8 @@ function lookItem(key,name,picture){
  shown.textContent=key?[...name][0]:'';
  if(picture){const img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=picture;shown.append(img);}
  radio.onchange=()=>setArt(key==='once'?art:key?{key,values:art.values}:NO_ART);
- // A mouse click is a decision. The arrow keys only walk through the list.
- label.onclick=e=>{if(e.detail&&e.target===radio)queueMicrotask(()=>{if(!artKeys().length&&!(artEntry()?.loras?.length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
+ // A mouse click is a decision, unless the look still has fields to fill or files to choose from. The arrow keys only walk through the list.
+ label.onclick=e=>{if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry();if(!artKeys().length&&!(ownLooks.includes(entry)&&loraOffers(entry).length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
  label.append(radio,shown,said);return label;
 }
@@ -766,14 +768,14 @@ function renderArt(){
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?art.key:'');
- const files=entry&&ownLooks.includes(entry)?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]);
- el('artLoraRow').hidden=!files.length;
- if(artShownLoras!==loras){artShownLoras=loras;el('artLoras').replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
-  const label=document.createElement('label'),radio=document.createElement('input'),said=document.createElement('span');
-  radio.type='radio';radio.name='art-lora';radio.value=file;said.textContent=file?loraLabel(file,entry.name):'不使用';label.append(radio,said);
-  return file?sample(label,file,entry):label;
+ // A look of one's own can be changed right here, and drawn with another of its files or with none.
+ const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
+ el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
+ if(mine){el('artOwnName').textContent=entry.name;el('artEdit').title='編輯「'+entry.name+'」';}
+ if(artShownLoras!==loras){artShownLoras=loras;list.replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
+  const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
- for(const x of document.getElementsByName('art-lora'))x.checked=x.value===(artAs(entry).lora??'');
+ if(files.length){const file=artAs(entry).lora??'';list.value=file;if(file)samples.set(list,samples.get(list.selectedOptions[0]));else samples.delete(list);}
  const keys=entry?artKeys():[],shape=JSON.stringify([art.key,keys]);
  if(artShownFields!==shape){
   artShownFields=shape;
@@ -814,8 +816,10 @@ for(const p of pops){
   clearTimeout(leaving);if(shown===icon)return;
   const seen=samples.get(icon),place=()=>{if(shown!==icon)return;
   const a=icon.getBoundingClientRect(),b=bubble.getBoundingClientRect(),gap=4,edge=8;
-  bubble.style.left=Math.max(edge,Math.min(a.left+a.width/2-b.width/2,innerWidth-b.width-edge))+'px';
-  bubble.style.top=(a.top-gap-b.height>=edge?a.top-gap-b.height:a.bottom+gap)+'px';};
+  // Beside a list, so the other choices stay in view.
+  const right=a.right+12,side=icon.localName!=='option'?-1:right+b.width+edge<=innerWidth?right:a.left-12-b.width;
+  bubble.style.left=(side>=edge?side:Math.max(edge,Math.min(a.left+a.width/2-b.width/2,innerWidth-b.width-edge)))+'px';
+  bubble.style.top=(side>=edge?Math.max(edge,Math.min(a.top+a.height/2-b.height/2,innerHeight-b.height-edge)):a.top-gap-b.height>=edge?a.top-gap-b.height:a.bottom+gap)+'px';};
   hide();shown=icon;bubble.classList.toggle('seen',!!seen);bubble.textContent=seen?seen.words():icon.getAttribute('aria-label').slice(TIP.length);
   const lay=()=>{(icon.closest('dialog')??document.body).append(bubble);bubble.showPopover();place();};
   if(bubble.textContent)lay();
@@ -829,8 +833,9 @@ for(const p of pops){
  document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'){if(at(e))show(at(e));else if(bubble.contains(e.target))clearTimeout(leaving);}});
  document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&shown&&(at(e)===shown||bubble.contains(e.target))){clearTimeout(leaving);leaving=setTimeout(hide,150);}});
  document.addEventListener('focusin',e=>{const icon=at(e);if(icon&&e.target.matches(':focus-visible'))show(icon);else if(shown&&!icon)hide();});
- document.addEventListener('click',e=>{const icon=at(e);if(icon&&samples.has(icon)){if(e.pointerType==='touch')show(icon);}else if(icon){e.preventDefault();if(shown===icon&&e.pointerType!=='mouse')hide();else show(icon);}});
+ document.addEventListener('click',e=>{const icon=at(e);if(icon&&samples.has(icon)){hide();if(e.pointerType==='touch')show(icon.closest('select')??icon);}else if(icon){e.preventDefault();if(shown===icon&&e.pointerType!=='mouse')hide();else show(icon);}});
  document.addEventListener('pointerdown',e=>{if(shown&&at(e)!==shown&&!bubble.contains(e.target))hide();},true);
+ document.addEventListener('change',()=>{if(shown?.localName==='option')hide();},true);
  // The first Escape only closes the bubble. The menu or dialog around it stays.
  document.addEventListener('keydown',e=>{if(shown&&e.key==='Escape'){e.preventDefault();e.stopPropagation();hide();}},true);
  document.addEventListener('scroll',e=>{if(shown&&e.target!==bubble)hide();},true);
@@ -3137,7 +3142,7 @@ const openPack=(()=>{
   try{
    const out=await sendStyle(file);if(!dialog.open)return;
    if(out.kind==='training'){await list(out.name);toast('已匯入「'+out.name+'」。');return;}
-   if(out.kind==='lora'&&!out.text)return say('已存到本機。這個檔案沒有附畫風的說法，請到「新增或修改」，用「加入 LoRA」把「'+loraName(out.file)+'」放進一個畫風。');
+   if(out.kind==='lora'&&!out.text)return say('已存到本機。這個檔案沒有附畫風的說法，請在「畫風」選單選自己的畫風，按「編輯」，再用「加入 LoRA」把「'+loraName(out.file)+'」放進一個畫風。');
    const name=out.kind==='style'?await takeLook(out):addTrained(out.name,out.text,out.file);
    if(out.training){await list(out.training);toast('已匯入畫風「'+name+'」和訓練用的圖片。');}else wear(name,'已匯入並選用畫風「'+name+'」。');
   }catch(e){say(reason(e,'請再試一次。'),true);}
@@ -3376,15 +3381,18 @@ const openPack=(()=>{
   entries=styleTemplates.save(localStorage,next);readOwnLooks();
   if(art.key&&!artEntry())setArt(NO_ART);else renderArt();
  }
+ // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
+ let editing=false;
+ el('artEdit').onclick=()=>{editing=true;el('styleOpen').click();};
  el('styleOpen').onclick=()=>{
-  examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
+  const change=editing;editing=false;examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
   for(const o of mode.options)o.hidden=o.disabled=o.value==='field'?!artAllowed():o.value==='append'&&!before.trim();
   mode.value=artAllowed()?'field':before.trim()?'append':'replace';
   storageOK=true;entries=[];notify('');
   try{entries=styleTemplates.load(localStorage);}catch(e){storageOK=false;failure(e);}
-  const mine=entries.findIndex(x=>'m:'+x.name===art.key),key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name||!entries.length?'preset':'0';
+  const mine=change?entries.findIndex(x=>'m:'+x.name===art.key):-1,key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name?'preset':'new';
   fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
-  if(mine>=0&&art.lora!==undefined)useLora(art.lora);
+  if(mine>=0){el('recipeEdit').open=true;if(art.lora!==undefined)useLora(art.lora);}
   dialog.showModal();dialog.scrollTop=0;void readTrained().then(()=>{if(dialog.open){stow();showLoras();}});
  };
  choice.onchange=()=>choose(choice.value);

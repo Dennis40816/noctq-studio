@@ -312,10 +312,15 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #artFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #artFields[hidden]{display:none}
 /* It stays in view below the looks. The numbers are the padding of the sheet. */
-#artLoraRow{position:sticky;bottom:-18px;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 -18px -18px;padding:12px 18px 18px;background:var(--raised2);box-shadow:0 -1px 0 var(--hair)}
-#artLoraRow[hidden]{display:none}
-.arts:has(#artLoraRow:not([hidden])){scroll-padding-bottom:72px}
-#artLoras{flex-wrap:wrap;max-width:100%}
+#artOwnRow{position:sticky;bottom:-18px;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 -18px -18px;padding:12px 18px 18px;background:var(--raised2);box-shadow:0 -1px 0 var(--hair)}
+#artOwnRow[hidden]{display:none}
+.arts:has(#artOwnRow:not([hidden])){scroll-padding-bottom:72px}
+#artOwnName{min-width:0;max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artLoraPick[hidden]{display:none}
+#artLora{min-width:0;max-width:20em;background-color:var(--hover)}
+#artLora:hover{background-color:var(--press)}
+#artLora::picker-icon{display:block}
+#artEdit{margin-left:auto}
 #artFields label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
 .chip{height:30px;margin-left:6px;padding:0 12px;border:0;border-radius:999px;background:#b3a6ff24;color:var(--hue);font-size:13px;white-space:nowrap}
 .chip:hover{background:#b3a6ff38}
@@ -705,6 +710,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .looks{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px}
  [data-view=home] .arts{max-height:70dvh}
  .art-head{flex-wrap:wrap}
+ #styleOpen{margin-left:auto}
  .art-head #artNote{order:3;flex-basis:100%}
  .button{min-height:40px}
  #notice{flex-wrap:wrap;justify-content:flex-end}

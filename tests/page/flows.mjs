@@ -883,11 +883,12 @@ const flows = {
     const label = text('#artLabel'), last = 'data.jobs[0]', shots = `document.querySelectorAll('#recipeShots .shot').length`;
     const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
-    const edit = async () => { await open(); await p.click('#styleOpen'); await p.until(`document.querySelector('#styleDialog').open`); };
+    const change = async button => { await open(); await p.click(button); await p.until(`document.querySelector('#styleDialog').open`); }, edit = () => change('#artEdit');
     const cover = name => `document.querySelector('#artOwn .look:has([value="m:${name}"]) img')`;
     // Two pictures and a name are enough for a look of one's own.
-    await edit();
-    await p.pick('#styleChoice', 'new');
+    await open(); assert.equal(await p.run(shown('#artOwnRow')), false, 'nothing to change yet'); await p.key('Escape', 27);
+    await change('#styleOpen');
+    assert.deepEqual(await p.run(`[document.querySelector('#styleChoice').value,document.querySelector('#recipeEdit').open]`), ['new', true], 'a new look starts empty');
     await p.file('#shotFile', files);
     await p.until(`${shots}===2&&!${shown('#shotAdd')}`, 'two pictures, and no room for a third');
     assert.match(await p.run(`document.querySelector('#recipeSource').value`), /和參考圖相同的畫法/);
@@ -901,6 +902,7 @@ const flows = {
     assert.match(await p.run(text('#artNote')), /附上 2 張參考圖/);
     await p.until(`${cover('我的畫風')}?.naturalWidth>0`, 'the list shows the picture');
     assert.equal(await p.run(`${cover('我的畫風')}.src===lookPictures.of('m:我的畫風')[0].url`), true, 'the first style picture stands for the look');
+    assert.deepEqual(await p.run(`[${text('#artOwnName')},${shown('#artEdit')},${shown('#artLora')}]`), ['我的畫風', true, false], 'it can be changed, and it has no files to choose from');
     await tidy('the list with an own picture');
     await p.key('Escape', 27);
     await make('a red fox');
@@ -910,7 +912,7 @@ const flows = {
     await p.key('Escape', 27);
     // The result on the canvas can stand for the look instead. The style pictures stay as they are.
     await edit();
-    await p.run(`document.querySelector('#recipeEdit').open=true`);
+    assert.deepEqual(await p.run(`[document.querySelector('#recipeName').value,document.querySelector('#recipeEdit').open]`), ['我的畫風', true], 'its name and words are open at once');
     await p.click('#coverNow');
     await p.until(`/儲存後生效/.test(${text('#recipeNote')})&&document.querySelector('#coverPick img').naturalWidth>0`);
     await tidy('the preview of a look');
@@ -993,8 +995,8 @@ const flows = {
     assert.deepEqual(await p.run(`[${last}.options.style.lora,${last}.options.style.text,'source' in ${last}.options.style]`), ['雲端.safetensors', 'NQO wash', false], 'the path stays in the browser');
     // The menu changes the file of the look. The settings of a picture bring its own file back for one time, and the look keeps what was chosen.
     const now = `[artNow().lora??'',artNow().text,artNow().strength??1]`, chosen = `styleTemplates.load(localStorage).find(x=>x.name==='練過的').lora??''`;
-    await open(); assert.deepEqual(await p.run(`[...document.querySelectorAll('#artLoras input')].map(o=>o.value)`), ['mine-600.safetensors', '雲端.safetensors', '']);
-    const take = n => p.click(`#artLoras label:nth-child(${n})`);
+    await open(); assert.deepEqual(await p.run(`[...document.querySelector('#artLora').options].map(o=>o.value)`), ['mine-600.safetensors', '雲端.safetensors', '']);
+    const take = async n => { await p.click('#artLora'); await p.click(`#artLora option:nth-child(${n})`); };
     await take(1); assert.deepEqual(await p.run(now), ['mine-600.safetensors', 'NQ thick paint', .8]); await tidy('a look with several files');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-pick.png'));
     await p.key('Escape', 27); await p.run(`setArt(NO_ART);restore(${last})`);
@@ -1129,16 +1131,21 @@ const flows = {
     // Another result of the same training is offered with the look, and taking it adds it there.
     await p.click('text=700 步'); await p.click('#trainUse'); await p.until(`artNow()?.lora==='厚塗人物-v1-700.safetensors'`);
     assert.deepEqual(await p.run(`[ownLooks.filter(x=>x.name.startsWith('厚塗人物')).length,ownLooks.find(x=>x.name==='厚塗人物').loras.map(x=>x.file).join()]`), [1, '厚塗人物-v1-350.safetensors,厚塗人物-v1-700.safetensors']);
-    await p.click('#artMenu summary'); await p.until(shown('#artLoras')); assert.deepEqual(await p.run(`[...document.querySelectorAll('#artLoras label')].map(o=>o.textContent)`), ['第 1 版 · 350 步', '第 1 版 · 700 步', '不使用']);
+    await p.click('#artMenu summary'); await p.until(shown('#artLora')); assert.deepEqual(await p.run(`[...document.querySelector('#artLora').options].map(o=>o.textContent)`), ['第 1 版 · 350 步', '第 1 版 · 700 步', '不使用']);
+    await tidy('the menu with a look of a training'); await look('list');
+    await p.size(390, 844); await tidy('that menu on a phone'); await look('list-phone'); await p.size(1400, 900); await p.click('#artLora');
     // Pointing at a file shows what it draws, before it is chosen.
-    const spot = await p.run(`(()=>{const r=document.querySelector('#artLoras label').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    const spot = await p.run(`(()=>{const r=document.querySelector('#artLora option').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
     await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot[0], y: spot[1]});
     await p.until(`document.querySelectorAll('#tipBubble img').length===2&&[...document.querySelectorAll('#tipBubble img')].every(i=>i.naturalWidth>0)`, 'the first two scenes of that result');
     assert.equal(await p.run(`artNow().lora`), '厚塗人物-v1-700.safetensors', 'nothing is chosen by that'); await look('hover');
+    assert.equal(await p.run(`(()=>{const b=document.querySelector('#tipBubble').getBoundingClientRect();return [...document.querySelector('#artLora').options].some(o=>{const r=o.getBoundingClientRect();return r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom})})()`), false, 'the choices stay in view');
     await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 5, y: 5}); await p.until(`!document.querySelector('#tipBubble')`, 'it leaves with the mouse');
-    await tidy('the results of a training in the menu'); await look('choose'); await p.key('Escape', 27);
+    await tidy('the results of a training in the menu'); await p.key('Escape', 27);
+    assert.deepEqual(await p.run(`[document.querySelector('#artLora').matches(':open'),document.querySelector('#artMenu').open]`), [false, true], 'Escape closes the list and leaves the menu');
+    await p.key('Escape', 27); assert.equal(await p.run(`document.querySelector('#artMenu').open`), false);
     // A result alone is a look at once.
-    await open(); await p.until(shown('#trainUse'));
+    await open(); await p.until(`document.querySelector('#trainChoice').value==='厚塗人物'&&${shown('#trainUse')}`, 'the list is read');
     const size = Buffer.alloc(8); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(alone, Buffer.concat([size, Buffer.from(head)]));
     await p.run(`(()=>{const c=document.querySelector('#trainChoice');c.value='';c.dispatchEvent(new Event('change'));})()`);
     await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是 LoRA/.test(${text('#trainNote')})`, 'another file is refused in words');
