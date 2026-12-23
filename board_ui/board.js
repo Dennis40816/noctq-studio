@@ -62,6 +62,7 @@ function readLimits(reply){
 const MEASURED={text:{draft:25,quality:37,ultra:82},edit:{draft:[[768,17],[1024,21]],quality:[[1024,17],[1440,33]],ultra:[[1536,38],[2056,91]]},pair:{draft:19,quality:30,ultra:47},
  // The same rows with the eight step model.
  turbo:{text:{draft:12,quality:12,ultra:28},edit:{draft:[[768,10],[1024,13]],quality:[[1024,13],[1440,26]],ultra:[[1536,32],[2056,62]]},pair:{draft:14,quality:24,ultra:38}}};
+const POSED=1.9; // How much longer the same picture takes with a pose, on the same card.
 function measuredEdit(points,side){
  const [[a,x],[b,y]]=[points[0],points[points.length-1]];
  return a===b||!(side>a)?x:x+(y-x)*Math.min(1,(side-a)/(b-a));
@@ -1544,14 +1545,14 @@ function recordVision(seconds){
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
- return points&&Math.round(measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
+ return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
 }
 function paceText(){
  const own=typicalSeconds(plannedJob()),known=measuredSeconds();
@@ -1559,7 +1560,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -1571,7 +1572,7 @@ let countdown=null,startedAt=null,batchCountdown=null;
 function measuredFor(job){
  const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
  if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
- return (Array.isArray(row)?row.at(-1)[1]:row)+(wrote(job)?WRITING[o.detail]??WRITING.usual:0);
+ return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?WRITING[o.detail]??WRITING.usual:0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){
