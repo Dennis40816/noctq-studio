@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -18,6 +18,17 @@ test('presets come from the server, best quality first', () => {
   const out = ui.readPresets({presets: {draft: {label: '較快', text}, ultra: {label: '極致', note: '最慢', text, edit_side: 1024, edit_least: 768}, quality: {label: '品質優先', text}}});
   assert.deepEqual(Object.keys(out), ['ultra', 'quality', 'draft']);
   assert.deepEqual(plain(out.ultra), {label: '極致', note: '最慢', text, render: text, edit_least: 768, edit_side: 1024, edit_pair_side: 0});
+});
+
+test('a typed size is drawn the way the server draws it', () => {
+  const own = {least: 256, most: 4096, shape: 3}, square = side => ({render: {'1:1': [side, side]}});
+  // The same numbers as in test_graphs.py.
+  for (const [size, side, render] of [[[820, 1200], 1440, [1184, 1728]], [[820, 1200], 2048, [1696, 2496]], [[1000, 1000], 1152, [1152, 1152]], [[2560, 1440], 1440, [1920, 1088]], [[3000, 1000], 1440, [2496, 832]]]) {
+    assert.deepEqual(plain(ui.ownSize(size.join('x'), own)), size);
+    assert.deepEqual(plain(ui.ownRender(square(side), size)), render);
+  }
+  for (const wrong of ['255x500', '4097x3000', '3100x1000', 'x', '820x', '16:9', undefined]) assert.equal(ui.ownSize(wrong, own), null);
+  assert.deepEqual(['820x1200', 'x', '820x', '16:9', undefined].map(ui.isOwn), [true, true, true, false, false]);
 });
 
 test('a preset that draws near two thousand pixels or more says so', () => {

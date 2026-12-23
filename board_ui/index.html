@@ -162,6 +162,7 @@
    <button type="button" id="addImage" class="ghost" title="加入底圖" aria-label="加入底圖"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
    <label class="opt"><span class="visually-hidden">畫質</span><select id="preset" class="plain-select"><option value="quality">品質優先</option><option value="draft">較快</option></select></label><button type="button" class="tip" id="presetTip" aria-label="說明：細節越多，畫得越久。"></button>
    <label class="opt" id="aspectRow"><i id="ratioMark" aria-hidden="true"></i><span class="visually-hidden">比例</span><select id="aspect" class="plain-select"><option value="16:9">16:9</option></select></label>
+   <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
    <details id="artMenu" class="pop"><summary class="plain-select" title="畫風"><span id="artLabel">畫風</span></summary>
     <div class="sheet arts">

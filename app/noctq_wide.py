@@ -27,7 +27,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
     """
     if backdrop not in (None, 'none', 'tile'):
         raise ValueError('不支援的背景。')
-    if preset not in sizes.TEXT or aspect not in sizes.ASPECTS:
+    if preset not in sizes.TEXT or not sizes.known_shape(aspect):
         raise ValueError('不支援的畫質或比例。')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or style):
         raise ValueError('提示詞需為 1–4,000 字。')

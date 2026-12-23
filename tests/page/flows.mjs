@@ -832,6 +832,35 @@ const flows = {
     await p.until(`data.jobs.length===6&&${finished(6)}&&studio.current()===data.jobs[0].id`, 'the second one is on the canvas');
     assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
   },
+  async size() {
+    const note = () => p.run(text('#sizenote')), fill = (id, value) => p.run(`{const x=document.querySelector('${id}');x.value='${value}';x.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    const pick = value => p.run(`{const x=document.querySelector('#aspect');x.value='${value}';x.onchange();}`), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `size-${name}.png`)); } };
+    assert.equal(await p.run(shown('#ownRow')), false);
+    await pick('9:16'); await pick('own');
+    assert.equal(await p.run(`document.querySelector('#ownWidth').value+'x'+document.querySelector('#ownHeight').value+document.activeElement.id`), '1088x1920ownWidth', 'it begins with the size that was there');
+    await fill('#ownWidth', '820'); await fill('#ownHeight', '1200');
+    assert.match(await note(), /^先畫 1184 × 1728，存成 820 × 1200/);
+    await tidy('a typed size'); await look('own');
+    // A size that cannot be drawn says what can, and nothing is sent.
+    await fill('#ownHeight', '9000');
+    assert.match(await note(), /256 到 4096/);
+    assert.equal(await p.run(`document.querySelector('#ownWidth').getAttribute('aria-invalid')`), 'true');
+    await p.type('#prompt', 'a red fox'); await p.click('#submit'); await sleep(300);
+    assert.match(await p.run(`document.querySelector('#ownWidth').validationMessage+document.activeElement.id`), /256 到 4096.*ownWidth$/, 'it says why nothing was sent');
+    assert.equal(await p.run('data.jobs.length'), 0);
+    await fill('#ownHeight', '1200');
+    await p.click('#submit'); await p.until(finished(1), 'the picture');
+    assert.deepEqual(await p.run(`[data.jobs[0].result.size,data.jobs[0].options.aspect]`), [[820, 1200], '820x1200']);
+    // Larger than the model draws: no more detail, and the line says so.
+    await fill('#ownWidth', '2400'); await fill('#ownHeight', '3600');
+    assert.match(await note(), /再放大成 2400 × 3600，細節不會變多/);
+    // The choice stays after a visit, and an old picture brings its size back.
+    await p.go(await p.run('location.href')); await p.until(`document.querySelector('#aspect').value==='own'`, 'the choice is kept');
+    assert.equal(await p.run(`document.querySelector('#ownWidth').value`), '2400');
+    await pick('1:1'); assert.equal(await p.run(shown('#ownRow')), false);
+    await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='own'&&document.querySelector('#ownHeight').value==='1200'`, 'the size of the old picture');
+    await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone');
+  },
   async steps() {
     const choose = value => p.run(`{const x=document.querySelector('#preset');x.value=${JSON.stringify(value)};x.onchange();}`);
     const last = 'data.jobs[0]', open = async () => { await p.click('#exampleMenu summary'); await p.until(`document.querySelector('#exampleMenu').open`); };

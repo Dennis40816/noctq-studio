@@ -291,6 +291,9 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tools{display:flex;align-items:center;gap:2px;min-width:0}
 .opt{display:inline-flex;align-items:center;min-width:0}
 #regionPanel .opt{gap:6px}
+.own-size{gap:5px;color:var(--faint)}.own-size[hidden]{display:none}
+.own-size input{width:64px;height:32px;padding:0 4px;border:1px solid var(--hair);border-radius:8px;color:var(--text);background:none;text-align:center;appearance:textfield}
+.own-size input::-webkit-inner-spin-button{appearance:none}.own-size input[aria-invalid=true]{border-color:var(--error)}
 #ratioMark{flex:none;width:14px;height:8px;border:1.6px solid var(--dim);border-radius:2.5px;margin:0 -3px 0 11px}
 #countMenu>summary{display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 11px;cursor:pointer;list-style:none}
 #countMenu>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
