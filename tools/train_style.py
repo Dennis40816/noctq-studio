@@ -134,7 +134,7 @@ AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的
 OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
-REFUSED = re.compile("(?:^|[，。：\\s])(?:很|非常)?(?:抱歉|對不起|对不起)[，,。]|[無无]法(?:描述|協助|协助|提供|分析|辨識|辨识|回答|查看|看到|處理|处理)|不能(?:描述|協助|协助|提供|分析|回答)|sorry|can(?:not|'t|’t)|unable to", re.IGNORECASE)
+REFUSED = re.compile("(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -287,12 +287,14 @@ def described(picture, chosen, again=False):
                            wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen)
     words = '，'.join(said) or ' '.join(answer.split())  # Some models write one paragraph without the labels. It does as well.
-    if REFUSED.search(words) or not re.search('[\u4e00-\u9fff]{2}', words):
+    good = [p for p in phrases(words) if not REFUSED.search(p) or PRINTED.search(p)]
+    if len(good) < min(3, len(phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):  # Hardly anything is left without the refusal.
         if again:
             raise Unclear(words)
         return described(picture, chosen, True)
     if not said:
-        return words
+        return words if len(good) == len(phrases(words)) else '，'.join(good) + '。'
+    said = [p for p in said if p in good]
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
         if len(words := '，'.join(said)) >= ENOUGH:
             break
