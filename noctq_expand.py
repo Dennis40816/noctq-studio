@@ -296,7 +296,10 @@ def _opening(look):
 def _unstyled(answer, text, style, least=40):
     """Without the phrases that the style says already. A small model repeats them although it is told not to, and then has no room for the clothes."""
     own, known = set(_pairs(text)), set(_pairs(style['text'])) if style else set()
-    kept = []
+    whole, kept = answer, []
+    name = _opening(style['text']).rstrip(END) if style else ''
+    if name and answer.startswith(name):    # the name of the style in front of the person, in one phrase with them
+        answer = answer[len(name):].lstrip('，,；;：: ' + END)
     for part in re.findall(r'(?:[^，,；;。！？.!?]|\.(?=\d))+[，,；;。！？.!?]*["」』”]*\s*', answer):
         pairs = _pairs(part)
         if len(pairs) > 2 and not written(part) and sum(p in known and p not in own for p in pairs) / len(pairs) >= .6:
@@ -305,7 +308,7 @@ def _unstyled(answer, text, style, least=40):
             continue
         kept.append(part)
     left = ''.join(kept).strip()
-    return left if len(left) >= least else answer
+    return left if len(left) >= least else whole
 
 
 def _behind(text, answer):

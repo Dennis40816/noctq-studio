@@ -206,6 +206,9 @@ class ShortPrompts(unittest.TestCase):
         # What the person asked for stays, and so does an answer with nothing else in it.
         self.assertIn('由尖角髮束層層交疊', expand._unstyled(answer, '女生的頭髮由尖角髮束層層交疊', style))
         self.assertEqual(expand._unstyled(style['text'], '女生喝拿鐵', style), style['text'])
+        named = {'text': 'NQ25D，日系 2.5D 厚塗插畫'}
+        person = '一位年輕女學生，臉頰微紅，短髮為深棕色，身穿淺藍色長袖上衣與米白色背心裙，衣料有細緻織紋。'
+        self.assertEqual(expand._unstyled(named['text'] + person, '短髮女學生', named), person)
 
     def test_the_writer_reads_only_the_first_line_of_a_long_style(self):
         self.assertEqual(expand._opening('Soft 2.5D illustration.\nHair: sharp points.\nSkin: matte.'), 'Soft 2.5D illustration.')

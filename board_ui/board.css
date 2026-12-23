@@ -573,7 +573,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #drawDialog.plain :is(#drawCanvas,#maskBox,#drawCursor){opacity:0!important}
 #workflowInspector{width:min(720px,94vw)}
 #workflowInspector[open]{display:grid;gap:14px}
-#graphFields{display:grid;grid-template-columns:72px 1fr;gap:10px 18px}
+#graphFields{display:grid;grid-template-columns:minmax(72px,max-content) 1fr;gap:10px 18px}
 #graphFields dt{color:var(--dim)}
 #graphFields dd{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22vh;overflow:auto}
 .graph-handoff{display:grid;gap:10px;color:var(--dim)}
