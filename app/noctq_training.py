@@ -42,7 +42,7 @@ CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA), '描述長度': ('usu
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': 'builtin', '描述長度': 'usual', '描述方向': '',
+    '描述模型': OLLAMA if CONFIG.vision_model else BUILT_IN, '描述長度': 'rich', '描述方向': '',  # The pair that made the fewest mistakes and missed the least.
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
