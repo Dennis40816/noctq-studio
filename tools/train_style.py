@@ -117,6 +117,7 @@ JUDGE = ('You compare a description with its picture. The description comes in n
 INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
            'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
 SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
+VERDICT = re.compile('[對对錯错]')
 LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 DOUBTS = {'qwen4': .55}  # The same for the models of a family that is less sure of everything. It is a part of their tag.
@@ -135,7 +136,7 @@ ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[�
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 REFUSED = re.compile("(?:^|[，。：\\s])(?:很|非常)?(?:抱歉|對不起|对不起)[，,。]|[無无]法(?:描述|協助|协助|提供|分析|辨識|辨识|回答|查看|看到|處理|处理)|不能(?:描述|協助|协助|提供|分析|回答)|sorry|can(?:not|'t|’t)|unable to", re.IGNORECASE)
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
-HAND, SIDE = re.compile('(?<![扶把選歌助])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推])'), re.compile('([左右])[側邊手上下方]')
+HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
         'Merge them into one line in Traditional Chinese as used in Taiwan: short points of two to eight characters with ， between them, such as 髮色，髮型，視線方向，衣服材質. '
         'What the person wants comes first, every thing on its own. What the person does not want is left out. Each point is one thing that can be seen, and none is there twice. '
@@ -318,6 +319,14 @@ def listed(some):
     return ''.join(f'{n}. {p}\n' for n, p in some)
 
 
+def uncopied(line, some):
+    """The line without the phrase that it repeats. A phrase such as 雙腿交錯 holds a verdict of its own, and Ollama may have put a number there."""
+    phrase = dict(some).get(int(m[1])) if (m := re.match(r'\s*(\d+)', line)) else None
+    if not phrase or not VERDICT.search(phrase):
+        return line
+    return line[:m.end()] + re.sub(''.join(r'(?:[對对錯错]|[01]\.\d\d)' if c in '對对錯错' else re.escape(c) for c in phrase), '', line[m.end():], count=1)
+
+
 def judged(picture, said, chosen):
     """For every part of a long list: [(number, phrase)], {number: how likely it is wrong}, and the phrases that got no answer in the end."""
     size = OLLAMA_AT_ONCE if is_large(helper_of(chosen)) else AT_ONCE
@@ -327,7 +336,7 @@ def judged(picture, said, chosen):
         asked, first = parts.pop(0)
         some = [*enumerate(asked, 1)]
         answer = answered(JUDGE, picture, chosen, listed(some), tokens=100 + 40 * len(some), temperature=.01, odds=('錯', '對'))
-        likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in map(SURE.fullmatch, answer.splitlines()) if m}
+        likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in (SURE.fullmatch(uncopied(line, some)) for line in answer.splitlines()) if m}
         quiet = [p for n, p in some if n not in likely]  # An answer that was cut short. It is no proof that these are right.
         if quiet and first:
             parts.insert(0, (quiet, False))
@@ -416,7 +425,7 @@ def corrected(picture, words, chosen, points=()):
 
     In the first round a doubted phrase becomes what can be seen there, or it goes, and what was left out comes in. In the second one only the new phrases are checked, and a doubted one goes.
     points: what the description has to tell of. Without them nothing is added.
-    Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 5.7 % after, and 9 serious mistakes became 2. Deleting what the page shows leaves 8.4 %."""
+    Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
     said, new, missed, wish = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向']
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet

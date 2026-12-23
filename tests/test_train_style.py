@@ -807,6 +807,18 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.corrected(b'', words, self.LOOK)[0], ['一位老婦人', '雙手抱著貓', '上衣印著 NIKE'])
         self.assertEqual(tool.corrected(b'', '畫面中央有一雙老人的手', self.LOOK)[0], ['畫面中央有一雙老人的手'], 'a picture of nothing but hands')
 
+    def test_a_phrase_that_ends_like_a_verdict_is_no_verdict(self):
+        for answer in ('1. 雙腿交錯｜對', '1. 雙腿交1.00｜0.02', '1｜對', '1｜0.02'):
+            self.corrector(JUDGE=answer + chr(10) + '2. 耳朵戴著耳環一對｜錯', INSTEAD='2｜耳朵上有一個耳環')
+            wrong, missed = tool.compared(b'', '雙腿交錯，耳朵戴著耳環一對', self.LOOK)
+            self.assertEqual((wrong, missed), ([('耳朵戴著耳環一對', '耳朵上有一個耳環')], []), answer)
+
+    def test_a_sailor_suit_is_no_hand(self):
+        self.corrector(JUDGE=self.doubting())
+        for other in ('深藍色水手服', '背景有洗手台', '桌上有一本手帳', '桌上有手電筒'):
+            self.assertEqual(tool.corrected(b'', f'{other}，畫面右側有一隻放在桌上的手', self.LOOK)[0], [other, '畫面右側有一隻放在桌上的手'])
+        self.assertEqual(tool.corrected(b'', '右手把書抱在胸前，畫面中有一隻抱著書的手', self.LOOK)[0], ['右手把書抱在胸前'])
+
     def test_letters_in_the_picture_and_usual_loan_words_stay(self):
         words = ['白色上衣胸前印有adidas字樣', '招牌上寫著open', '穿著白色T-shirt', '黑色oversize外套', '胸前有「love」']
         asked = self.corrector(JUDGE=self.doubting())
