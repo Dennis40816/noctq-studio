@@ -44,11 +44,13 @@ FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
-CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large), '描述長度': ('usual', 'rich')}
+LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
+BEST = current(f'{OLLAMA}:{CONFIG.training_model}') if CONFIG.training_model else OLLAMA if CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training.
+CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': current(f'{OLLAMA}:{CONFIG.training_model}') if CONFIG.training_model else OLLAMA if CONFIG.vision_model else BUILT_IN, '描述長度': 'rich', '描述方向': '',
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '寫完就訓練': False,
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -232,7 +234,9 @@ def settings(folder):
     if path.exists():
         own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', **own}  # A training from before these settings stays what it was.
     values = {**DEFAULTS, **own}
-    values['描述模型'] = current(values['描述模型'])
+    if '檢查模型' not in own:
+        values['檢查模型'] = values['描述模型']  # Until somebody chooses another one, the model that writes also checks.
+    values |= {k: current(values[k]) for k in ('描述模型', '檢查模型')}
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
         put(path, json.dumps(values, ensure_ascii=False, indent=2))

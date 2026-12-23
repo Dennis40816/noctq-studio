@@ -172,6 +172,11 @@ def helper_of(chosen):
     return name if here.get(name) else BUILT_IN
 
 
+def checker(chosen):
+    """The same settings for the check, which may have a model of its own."""
+    return {**chosen, '描述模型': chosen['檢查模型']}
+
+
 def doubt_of(chosen):
     """How likely a mistake has to be before the person sees it. It is another number for every model."""
     tag = str(CONFIG.large.get(helper_of(chosen), '')).lower()
@@ -293,7 +298,7 @@ def shown(path):
 
 def compare(path):
     if words := words_of(path):
-        wrong, missed = compared(shown(path), words, settings(path.parent))
+        wrong, missed = compared(shown(path), words, checker(settings(path.parent)))
         keep_check(path, '，'.join(p for p in phrases(words) if p not in missed), wrong)  # What got no answer still counts as not checked.
         say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
@@ -308,31 +313,47 @@ def write_out(path):
         return True
 
 
-def prepare(folder, step, files=()):
-    """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first."""
+def prepare(folder, step, files=(), joined=0):
+    """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first.
+
+    What the model wrote is checked once at once. With another model for the check everything is written first, so that each of them is loaded once.
+    joined: how many of the pictures that were asked for meanwhile are done. The new number comes back."""
     if files == (ALL,):
         files = [p.name for p in pictures(folder)]
-    done, tried, first, joined, began = 0, set(), [(step, f) for f in files], 0, time.time()
+    done, tried, first, written, took = 0, set(), [(step, f) for f in files], [], {}
+
+    def soon(kinds):
+        """Seconds for these. The first of a kind may have loaded a model, so it counts only as long as it is alone."""
+        known = {kind: sum(some) / len(some) for kind, times in took.items() for some in (times[1:] or times,)}
+        return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
         waiting = [*first, *training.asked()[joined:]]
+        chosen = settings(folder)
+        apart = helper_of(chosen) != helper_of(checker(chosen))
         if not files:
-            chosen = settings(folder)
             rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
             waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and p.name not in tried]
-        if not waiting:
-            return
-        what, file = waiting[0]
+        if not waiting and not written:
+            return joined
+        ahead = [*(kind for kind, _ in waiting), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
+        what, file = waiting[0] if waiting else ('check', written[0])
         if first:
             first = first[1:]
         elif training.asked()[joined:]:
             joined += 1
+        if what != 'cut':
+            written = [f for f in written if f != file]
         path = folder / file
         if path.is_file():  # It may have been removed since.
-            left = (time.time() - began) / done * len(waiting) if done else None
-            tell(done, done + len(waiting), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what], left)
-            if {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path):  # What the model wrote is checked once at once.
-                tell(done, done + len(waiting), f'正在檢查 {file} 的描述', left)
-                compare(path)
+            left, since = soon(ahead), time.time()
+            tell(done, done + len(ahead), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what], left)
+            if {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path):
+                if apart:
+                    written.append(file)
+                else:
+                    tell(done, done + len(ahead), f'正在檢查 {file} 的描述', left)
+                    compare(path)
+            took.setdefault(what, []).append(time.time() - since)
         tried.add(file)
         done += 1
 
@@ -466,7 +487,7 @@ def recipe(name, number, folder, chosen, find):
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
                  '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
-        '寫描述': {k: chosen[k] for k in ('描述模型', '描述長度', '描述方向')},
+        '寫描述': {k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向')},
         '考題': chosen['考題'],
         '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
                  **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},
@@ -723,6 +744,16 @@ def attempt(name):
 READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
 
 
+def go_on(name, joined):
+    """The person does not want to look at the words first: the training begins as soon as they are there."""
+    LEASE.cool()  # The model that wrote leaves the card.
+    training.note(step='train')  # From now on the page takes no wish for a single picture. One may have come in the last moment.
+    prepare(training.HOME / name, 'describe', joined=joined)
+    training.note(began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
+    train(name)
+    return attempt(name)
+
+
 def run(name, step, *files):
     """One step from the page or from the menu. What happens stands in the file that the page reads."""
     other = training.running()
@@ -732,8 +763,9 @@ def run(name, step, *files):
     try:
         if step in ONE_BY_ONE:
             check(training.HOME / name)
-            prepare(training.HOME / name, step, files)
-            text = READY[step]
+            joined = prepare(training.HOME / name, step, files)
+            onward = step == 'describe' and files in ((), (ALL,)) and settings(training.HOME / name)['寫完就訓練']  # Asked now, so it can still be switched during the run.
+            text = go_on(name, joined) if onward else READY[step]
         else:
             if step == 'train':
                 train(name, training.ONWARD in files)
