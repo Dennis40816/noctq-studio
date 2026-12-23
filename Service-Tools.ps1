@@ -13,11 +13,14 @@ function Backup-Log([string]$Path){
 
 # An icon that starts NoctQ. Returns its path. An older one is replaced.
 function New-Shortcut([string]$Folder){
-  $link=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Folder 'NoctQ.lnk'))
-  $link.TargetPath=Join-Path $PSScriptRoot 'Start-NoctQ.cmd'
+  # WScript.Shell cannot write a path with letters that the system code page does not have. The shell itself can, but only into a file that is there.
+  $file=Join-Path $Folder 'NoctQ.lnk'
+  [IO.File]::WriteAllBytes($file,[byte[]]@())
+  $link=(New-Object -ComObject Shell.Application).NameSpace($Folder).ParseName('NoctQ.lnk').GetLink
+  $link.Path=Join-Path $PSScriptRoot 'Start-NoctQ.cmd'
   $link.WorkingDirectory=$PSScriptRoot
   $link.Save()
-  return $link.FullName
+  return $file
 }
 
 # A service that is closing holds its port for a moment. Returns whether the port became free.
