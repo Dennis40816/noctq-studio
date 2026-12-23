@@ -4,11 +4,9 @@ The training itself is tools/train_style.py, a process of its own. It writes wha
 shows it after a restart too, and closing the page or the workbench never ends a training of two hours.
 """
 import asyncio
-import difflib
 import functools
 import hashlib
 import io
-import itertools
 import json
 import math
 import os
@@ -39,6 +37,7 @@ RECIPES = '訓練設定'  # One file for every training: the models, the setting
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
+OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
@@ -176,20 +175,29 @@ def keep_check(path, words, wrong, written=None):
     put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {})}}, ensure_ascii=False, indent=1))
 
 
-def keep_fix(path, before, after):
-    """The model changed a description by itself. The person can see what it changed, and take it back."""
-    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after}}, ensure_ascii=False, indent=1))
+def older(path):
+    """The words that this description had before, the newest last."""
+    return noted(path.parent / OLDER / f'{path.name}.json').get('words', [])
+
+
+def keep_old(path, words):
+    """These words are about to be replaced. The person can bring them back, also when the page was closed meanwhile."""
+    if words:
+        (path.parent / OLDER).mkdir(exist_ok=True)
+        put(path.parent / OLDER / f'{path.name}.json', json.dumps({'words': [*(w for w in older(path) if w != words), words]}, ensure_ascii=False, indent=1))
+
+
+def keep_fix(path, before, after, changes=()):
+    """The model changed a description by itself. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back."""
+    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes]}}, ensure_ascii=False, indent=1))
 
 
 def fixes(words, entry):
     """[(what the model wrote first, what it made of it)] as far as the description still has it. Nothing stands for a phrase that was taken out, or that is new."""
-    if not entry:
-        return []
-    old, new, said, pairs = phrases(entry['from']), phrases(entry['to']), phrases(words), []
-    for kind, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-        if kind != 'equal':
-            pairs += itertools.zip_longest(old[a:b], new[c:d], fillvalue='')
-    return [(was, now) for was, now in pairs if (now in said if now else was not in said)]
+    said = phrases(words)
+    if not entry or not said or sum(p in {*phrases(entry['from']), *phrases(entry['to'])} for p in said) * 2 < len(said):
+        return []  # These are the words of a person, or of another picture under this name.
+    return [(was, now) for was, now in entry['changes'] if (now in said if now else was not in said)]
 
 
 def points(folder, chosen):
@@ -208,12 +216,19 @@ def only_written(folder):
     return [p for p in pictures(folder) if words_of(p) and p.name in known and not known[p.name]['words'] and not known[p.name]['wrong']]
 
 
+def left_over(folder):
+    """How to go on with the descriptions that a run left behind before it checked them. '' when there are none."""
+    waits = len(only_written(folder))
+    return f'有 {waits} 張寫好了，還沒有檢查。按「檢查有沒有寫錯」會接著做。' if waits else ''
+
+
 def drop_doubts(folder):
     """Take every phrase that seems wrong out of the descriptions."""
     found = checks(folder)
     for path in pictures(folder):
         words = words_of(path)
         if wrong := doubts(words, found.get(path.name))[1]:
+            keep_old(path, words)
             path.with_suffix('.txt').write_text(without(words, {said for said, _ in wrong}), 'utf-8')
 
 
@@ -469,6 +484,8 @@ def last(name):
         if now.get('step') == 'train' and now.get('phase') != 'try':
             kept = rest(HOME / name, settings(HOME / name))
             again = '可以從存好的地方接著練。' if kept and kept['same'] else '圖片、描述或設定改過了，請重新訓練。' if kept else '請重新訓練。'
+        elif waits := left_over(HOME / name):
+            again = waits
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
         view |= {'elapsed': time.time() - now['began'], **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
@@ -531,7 +548,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': (changed := fixes(words, better.get(path.name))), 'before': better[path.name]['from'] if changed else None, 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -653,6 +670,8 @@ def mount_training(app, board):
             file = picked(folder, b.get('file'))
             if not isinstance(b.get('words'), str):
                 raise ValueError('請寫描述。')
+            if b.get('keep') is True:  # The page shows another version of the words. The one that it leaves may have been changed by hand.
+                keep_old(folder / file, words_of(folder / file))
             (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
         elif what == 'drop':
             drop_doubts(folder)

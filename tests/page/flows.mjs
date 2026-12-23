@@ -1280,15 +1280,24 @@ const flows = {
     const home = path.join(folder, 'main', 'data', 'style-training', '厚塗人物'), fixed = `document.querySelector('.train-fixes')`, list = `document.querySelector('#trainPoints')`;
     const put = (name, text) => fs.writeFileSync(path.join(home, name), typeof text === 'string' ? text : JSON.stringify(text));
     assert.deepEqual(await p.run(`[document.querySelector('#trainFix').checked,${list}.value.split('，').length>=8,${fixed}.checkVisibility()]`), [true, true, false], 'a new training puts its words right by itself, and the model made its list');
-    put('修正.json', {'base.png': {from: '一位少年，黑色短髮，站著，手拿書。', to: '一位少年，棕色短髮，站著，藍色書包，條紋上衣。'}}); put('base.txt', '一位少年，棕色短髮，站著，藍色書包，條紋上衣。');
+    const draft = '一位少年，身旁有藍色書包的朋友，黑色短髮，站著，手拿書，木頭地板。', better = '一位少年，身旁有藍色書包的朋友，棕色短髮，站著，藍色書包，條紋上衣。';
+    fs.mkdirSync(path.join(home, '舊版描述'), {recursive: true}); put('舊版描述/base.png.json', {words: [draft]}); put('base.txt', better);
+    put('修正.json', {'base.png': {from: draft, to: better, changes: [['黑色短髮', '棕色短髮'], ['手拿書', '藍色書包'], ['木頭地板', ''], ['', '條紋上衣']]}});
     put('必寫項目.json', {for: ['衣服要寫材質', 'rich'], points: '髮色，髮型，視線方向，衣服材質'});
     await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
-    await p.until(`${fixed}.checkVisibility()&&${fixed}.firstChild.textContent==='自動修正了 3 處'&&${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'what was changed, and the list of the model');
-    await p.click('.train-fixes summary'); assert.deepEqual(await p.run(`[...${fixed}.querySelectorAll('button')].map(b=>b.textContent)`), ['黑色短髮 → 棕色短髮', '手拿書 → 藍色書包', '補上 條紋上衣']);
+    await p.until(`${fixed}.checkVisibility()&&${fixed}.firstChild.textContent==='自動修正了 4 處'&&${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'what was changed, and the list of the model');
+    await p.click('.train-fixes summary'); assert.deepEqual(await p.run(`[...${fixed}.querySelectorAll('button')].map(b=>b.textContent)`), ['黑色短髮 → 棕色短髮', '手拿書 → 藍色書包', '木頭地板 → 拿掉', '補上 條紋上衣']);
     await tidy('what the model put right'); await look('fixes');
-    await p.click('.train-fixes button'); await p.until(`${words(0)}.value==='一位少年，黑色短髮，站著，藍色書包，條紋上衣。'&&${fixed}.firstChild.textContent==='自動修正了 2 處'&&${fixed}.open`, 'one is taken back');
-    await p.click('.train-fixes button:last-child'); await p.until(`${words(0)}.value==='一位少年，黑色短髮，站著，藍色書包。'&&${fixed}.firstChild.textContent==='自動修正了 1 處'`, 'and one that was added');
-    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value==='一位少年，黑色短髮，站著，手拿書。'&&${fixed}.hidden`, 'all of them');
+    await p.click('.train-fixes button'); await p.until(`${words(0)}.value==='一位少年，身旁有藍色書包的朋友，黑色短髮，站著，藍色書包，條紋上衣。'&&${fixed}.firstChild.textContent==='自動修正了 3 處'&&${fixed}.open`, 'one is taken back, and the list knows it at once', 3000);
+    await p.click('.train-fixes button'); await p.until(`${words(0)}.value==='一位少年，身旁有藍色書包的朋友，黑色短髮，站著，手拿書，條紋上衣。'&&${fixed}.firstChild.textContent==='自動修正了 2 處'`, 'only the whole phrase is changed, not the friend with the same bag');
+    await p.run(`(()=>{const b=${fixed}.querySelector('button');b.click();b.click();})()`); await p.until(`${words(0)}.value==='一位少年，身旁有藍色書包的朋友，黑色短髮，站著，手拿書，條紋上衣，木頭地板。'&&${fixed}.firstChild.textContent==='自動修正了 1 處'`, 'a double click adds it once');
+    await p.click('.train-fixes button'); await p.until(`${words(0)}.value===${JSON.stringify(draft)}&&${fixed}.hidden`, 'and one that was added');
+    // All of them at once with ‹. What was typed into the newer words is still there after the window was closed.
+    await change(words(0), better.replace('站著', '坐著')); await p.until(`${fixed}.firstChild.textContent==='自動修正了 4 處'`);
+    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value===${JSON.stringify(draft)}&&${fixed}.hidden`, 'as the model wrote it first');
+    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${words(0)}?.value===${JSON.stringify(draft)}`);
+    assert.equal(await p.run(`${turn}.textContent`), '‹1/2›'); await p.click('.train-card .train-turn button:last-child'); await p.until(`${words(0)}.value===${JSON.stringify(better.replace('站著', '坐著'))}`, 'nothing is lost by looking');
+    assert.equal(await p.run(`document.querySelector('#trainFix').closest('.row').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
     // The person may change the list. Without words it is the one of the model again.
     await change(list, '髮色，鞋子'); await change(`document.querySelector('#trainWish')`, '別的要求'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述方向']==='別的要求'&&x.points==='髮色，鞋子')`, 'it stays with another wish');
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(list, ''); await p.until(`${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'the list of the model is back');

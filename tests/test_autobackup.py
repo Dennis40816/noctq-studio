@@ -27,7 +27,7 @@ class AutoBackup(unittest.TestCase):
         loras.mkdir()
         (home / '水彩' / auto.RECIPES).mkdir(parents=True)
         (home / '水彩' / auto.RECIPES / '水彩-v2.json').write_text(json.dumps({
-            '畫風': '水彩', '訓練': {'步數': 900}, '圖片': [{'檔名': 'mum.png', '描述': '媽媽在廚房'}] * 3, '寫描述': {'描述模型': 'ollama', '描述方向': '寫出她的名字'},
+            '畫風': '水彩', '訓練': {'步數': 900}, '圖片': [{'檔名': 'mum.png', '描述': '媽媽在廚房'}] * 3, '寫描述': {'描述模型': 'ollama', '描述方向': '寫出她的名字', '必寫項目': '她的名字，髮色'},
             '考題': ['媽媽'], '試畫的 ComfyUI 工作流': {'5': '媽媽'}, '模型': {'VAE': 1}}, ensure_ascii=False), 'utf-8')
         self.file, self.there = '水彩-v2-450.safetensors', self.root / 'cloud' / 'styles'
         (loras / self.file).write_bytes(b'weights')

@@ -72,7 +72,7 @@ def recipe(lora):
     pictures, writer = told.get('圖片'), told.get('寫描述')
     told = {**{k: v for k, v in told.items() if k not in PRIVATE}, '圖片張數': len(pictures) if isinstance(pictures, list) else None}
     if isinstance(writer, dict):
-        told['寫描述'] = {k: v for k, v in writer.items() if k != '描述方向'}
+        told['寫描述'] = {k: v for k, v in writer.items() if k not in ('描述方向', '必寫項目')}
     return [(f'{made[1]}.json', json.dumps(told, ensure_ascii=False, indent=2))]
 
 
