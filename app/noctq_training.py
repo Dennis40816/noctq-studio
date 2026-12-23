@@ -200,7 +200,7 @@ def settings(folder):
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
     if path.exists():
-        own.setdefault('去背', False)  # A training from before this setting stays what it was.
+        own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', **own}  # A training from before these settings stays what it was.
     values = {**DEFAULTS, **own}
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
@@ -363,7 +363,10 @@ def last(name):
     going = running() is not None
     view = {k: now.get(k) for k in ('step', 'done', 'total', 'left', 'text')}
     if not going and not now.get('ended'):
-        again = '再按一次會接著做。' if now.get('step') != 'train' else '可以從存好的地方接著練。' if (HOME / name / RESTING).exists() else '請重新訓練。'
+        again = '再按一次會接著做。'
+        if now.get('step') == 'train' and now.get('phase') != 'try':
+            kept = rest(HOME / name, settings(HOME / name))
+            again = '可以從存好的地方接著練。' if kept and kept['same'] else '圖片、描述或設定改過了，請重新訓練。' if kept else '請重新訓練。'
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
         view |= {'elapsed': time.time() - now['began'], **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
