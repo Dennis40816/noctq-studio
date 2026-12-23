@@ -12,6 +12,7 @@ import io
 import json
 import os
 import random
+import re
 import struct
 import sys
 import uuid
@@ -23,6 +24,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageOps, PngImagePl
 port, folder = int(sys.argv[1]), Path(sys.argv[2])
 (folder / 'input').mkdir(parents=True, exist_ok=True)
 (folder / 'output').mkdir(parents=True, exist_ok=True)
+def judged(request, verdicts):
+    """Like the real model, an answer for every numbered phrase: right, unless the test says something else."""
+    told = dict(line.split('｜', 1) for line in verdicts.splitlines())
+    return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
+
+
 state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
@@ -145,7 +152,7 @@ async def work():
                 seen = state['seen']
                 if isinstance(seen, list) and system.startswith('You check whether'):
                     seen = seen.pop(0) if len(seen) > 1 else seen[0]
-                usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else state['verdicts'] if system.startswith('You compare a description') else state['instead'] if system.startswith('Each numbered phrase') else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith('You compare a description') else state['instead'] if system.startswith('Each numbered phrase') else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
                 outputs = {k: {'text': [usual]}
                            for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
             running.pop(pid, None)

@@ -239,19 +239,26 @@ def told(answer, said=(), seen=None):
 
 
 def compared(picture, words, chosen):
-    """[(phrase, what the picture shows)] for the phrases that seem wrong. Nothing stands for what cannot be seen."""
-    said, wrong, listed = phrases(words), [], lambda some: ''.join(f'{n}. {p}\n' for n, p in some)
+    """[(phrase, what the picture shows)] for the phrases that seem wrong, and the phrases that got no answer. Nothing stands for what cannot be seen."""
+    said, wrong, missed, listed = phrases(words), [], [], lambda some: ''.join(f'{n}. {p}\n' for n, p in some)
     size = OLLAMA_AT_ONCE if is_large(helper_of(chosen)) else AT_ONCE
-    for start in range(0, len(said), size):
+    parts = [(said[start:start + size], True) for start in range(0, len(said), size)]
+    while parts:
         listen()
-        some = [*enumerate(said[start:start + size], 1)]
+        asked, first = parts.pop(0)
+        some = [*enumerate(asked, 1)]
         judged = answered(JUDGE, picture, chosen, listed(some), tokens=100 + 40 * len(some), temperature=.01, odds=('錯', '對'))
         likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in map(SURE.fullmatch, judged.splitlines()) if m}
+        if quiet := [p for n, p in some if n not in likely]:  # An answer that was cut short. It is no proof that these are right.
+            if first:
+                parts.insert(0, (quiet, False))
+            else:
+                missed += quiet
         if doubts := [(n, p) for n, p in some if likely.get(n, 0) > DOUBT]:
             listen()
             seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts)).splitlines()) if m}
             wrong += [(p, '' if MISSING.search(seen.get(n, '看不到')) or seen[n] in p else seen[n]) for n, p in doubts]
-    return wrong
+    return wrong, missed
 
 
 def cut_out(path):
@@ -277,9 +284,9 @@ def shown(path):
 
 def compare(path):
     if words := words_of(path):
-        wrong = compared(shown(path), words, settings(path.parent))
-        keep_check(path, words, wrong)
-        say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方')
+        wrong, missed = compared(shown(path), words, settings(path.parent))
+        keep_check(path, '，'.join(p for p in phrases(words) if p not in missed), wrong)  # What got no answer still counts as not checked.
+        say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
 
 def write_out(path):
