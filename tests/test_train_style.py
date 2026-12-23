@@ -60,15 +60,31 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.next_step('我的'), 'describe')
         picture.with_suffix('.txt').write_text('一位學生', 'utf-8')
         self.assertEqual(tool.next_step('我的'), 'train')
-        for steps in (1000, 200):
-            (tool.LORAS / f'我的-{steps}.safetensors').write_bytes(b'')
-        (tool.LORAS / '我的二-5.safetensors').write_bytes(b'')
-        self.assertEqual(tool.saved('我的'), [(200, '我的-200.safetensors'), (1000, '我的-1000.safetensors')])
+        for file in ('我的-v1-1000', '我的-v2-1000', '我的-v2-200', '我的二-v9-5'):
+            (tool.LORAS / f'{file}.safetensors').write_bytes(b'')
+        self.assertEqual(tool.saved('我的'), [(200, '我的-v2-200.safetensors'), (1000, '我的-v2-1000.safetensors')])
         os.utime(picture, (1, 1))
         os.utime(picture.with_suffix('.txt'), (1, 1))
         self.assertEqual(tool.next_step('我的'), 'try')
         self.add('new.png')  # One picture more: it needs its words, and then everything is trained again.
         self.assertEqual(tool.next_step('我的'), 'describe')
+
+    def test_a_changed_scene_is_drawn_again_and_the_others_are_kept(self):
+        (tool.LORAS / '我的-v1-600.safetensors').write_bytes(b'')
+        path, drawn = self.folder / tool.SETTINGS, []
+
+        def draw(prompt, look, lora, target):
+            drawn.append((prompt, lora))
+            Image.new('RGB', (640, 480)).save(target)
+
+        with mock.patch.object(tool, 'draw', draw), mock.patch.object(tool, 'say'):
+            for scenes in (['貓', '狗'], ['貓', '狗'], ['貓', '鳥']):
+                path.write_text(json.dumps({'試畫': scenes}, ensure_ascii=False), 'utf-8')
+                sheet = tool.attempt('我的')
+        file = '我的-v1-600.safetensors'
+        self.assertEqual(drawn, [('貓', None), ('狗', None), ('貓', file), ('狗', file), ('鳥', None), ('鳥', file)])
+        with Image.open(sheet) as image:
+            self.assertEqual(image.size, (1296, 1016))
 
     def test_words_that_somebody_wrote_stay(self):
         self.add('a.png').with_suffix('.txt').write_text('我寫的', 'utf-8')

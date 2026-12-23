@@ -13,6 +13,7 @@ library of ComfyUI and plain attention, and it waits for the graphics card like 
 """
 import asyncio
 import gc
+import hashlib
 import io
 import json
 import math
@@ -108,7 +109,7 @@ def check(folder):
     if not found:
         raise SystemExit(f'{folder} 裡還沒有圖片。')
     small = [p.name for p in found if min(opened(p).size) < 512]
-    say(f'{len(found)} 張圖。', '' if len(found) >= 10 else '建議 10 到 20 張。太少時，每個人容易畫成同一張臉。')
+    say(f'{len(found)} 張圖。', '' if len(found) >= 10 else '建議 10 到 30 張。太少時，每個人容易畫成同一張臉。')
     if small:
         say('這些圖的短邊不到 512，學到的線條和皮膚會偏糊，有大圖請換掉：', '、'.join(small))
     return found
@@ -226,6 +227,7 @@ def learn(name, folder, chosen):
     random.seed(7)
     pairs = adapted(model.diffusion_model, rank, dice, device)
     values = [p for pair in pairs.values() for p in pair]
+    title = f'{name}-v{max(versions(name), default=0) + 1}'
     optimizer = torch.optim.AdamW(values, lr=rate, weight_decay=.01)
     warm, late = max(1, min(50, steps // 10)), steps * .6
     pace = torch.optim.lr_scheduler.LambdaLR(
@@ -239,8 +241,8 @@ def learn(name, folder, chosen):
             tensors[path + '.alpha'] = torch.tensor(float(rank))
         LORAS.mkdir(parents=True, exist_ok=True)
         # The page reads these, so choosing the file also fills in the words of the style.
-        save_file(tensors, str(LORAS / f'{name}-{step}.safetensors'), metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
-        say(f'已存 {name}-{step}.safetensors')
+        save_file(tensors, str(LORAS / f'{title}-{step}.safetensors'), metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
+        say(f'已存 {title}-{step}.safetensors')
 
     order, recent, began, dtype = [], [], time.time(), model.get_dtype_inference()
     memory.in_training = True
@@ -286,10 +288,19 @@ def train(name):
 
 
 # ---------- try ----------
+def versions(name):
+    """{training: [(steps, file name)]}. Every training has its own number, so a style that is in use never changes by itself."""
+    mark, found = re.compile(re.escape(name) + r'-v(\d+)-(\d+)\.safetensors'), {}
+    for path in LORAS.glob('*.safetensors') if LORAS.is_dir() else ():
+        if m := mark.fullmatch(path.name):
+            found.setdefault(int(m[1]), []).append((int(m[2]), path.name))
+    return found
+
+
 def saved(name):
-    """[(steps, file name)] of a trained style, fewest steps first."""
-    mark = re.compile(re.escape(name) + r'-(\d+)\.safetensors')
-    return sorted((int(m[1]), p.name) for p in LORAS.glob('*.safetensors') if (m := mark.fullmatch(p.name))) if LORAS.is_dir() else []
+    """[(steps, file name)] of the newest training, fewest steps first."""
+    found = versions(name)
+    return sorted(found[max(found)]) if found else []
 
 
 def draw(prompt, look, lora, target, seed=11):
@@ -317,8 +328,9 @@ def attempt(name):
     for x, (label, file) in enumerate(columns):
         pen.text((648 * x + 8, 4), label, 'black', font)
         for y, prompt in enumerate(chosen['試畫']):
-            path = out / f'{y + 1}-{Path(file).stem if file else "none"}.jpg'
-            if not path.exists() or file and path.stat().st_mtime < (LORAS / file).stat().st_mtime:
+            mark = hashlib.sha256(f"{prompt}\n{chosen['look']}".encode()).hexdigest()[:8]  # Another question is another picture.
+            path = out / f'{Path(file).stem if file else "none"}-{mark}.jpg'
+            if not path.exists():
                 draw(prompt, chosen['look'], file, path)
                 say(f'{label}，第 {y + 1} 題')
             sheet.paste(Image.open(path), (648 * x, 40 + 488 * y))
