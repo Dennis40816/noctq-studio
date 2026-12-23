@@ -262,10 +262,14 @@ def next_step(name):
 
 # ---------- the running training ----------
 def state():
-    try:
-        return json.loads((HOME / 'run.json').read_text('utf-8'))
-    except (OSError, ValueError):
-        return {}
+    for _ in range(40):
+        try:
+            return json.loads((HOME / 'run.json').read_text('utf-8'))
+        except PermissionError:  # It is being replaced right now. Without it the run would look as if it were gone.
+            time.sleep(.01)
+        except (OSError, ValueError):
+            break
+    return {}
 
 
 def note(**fields):

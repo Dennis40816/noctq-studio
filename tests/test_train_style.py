@@ -268,6 +268,8 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, request, **how):
             asked.append((system, request, how['helper']))
+            if system.startswith(tool.MORE):
+                return '補充：領口有縫線，無眼鏡，無袖背心，站著', True
             return '衣服：白色襯衫，站著\n補充：衣服是棉布' if system.startswith(tool.LOOKS[1]) else '人物：一位少年，站著\n右手：右手拿書，一位少年', True
         for bad in ({'描述模型': 'cloud'}, {'描述長度': 3}, {'描述方向': None}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -276,14 +278,16 @@ class TrainStyle(unittest.TestCase):
         training.change(self.folder, {'描述模型': 'clip', '描述長度': 'rich', '描述方向': '衣服要寫材質'})
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='other.safetensors')):
             tool.run('我的', 'describe')
-        self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，白色襯衫，衣服是棉布。', 'nothing is said twice')
-        self.assertEqual([a[0] for a in asked], [tool.LOOKS[0] + tool.WISH + tool.LATER, tool.LOOKS[1] + tool.WISH + tool.ANYWHERE, tool.CHECK], 'a long one takes two looks')
-        self.assertTrue(all(a[1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n') for a in asked[:2]))
+        self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，白色襯衫，衣服是棉布，領口有縫線，無袖背心。', 'nothing is said twice, and nothing about what is missing')
+        self.assertEqual([a[0] for a in asked], [tool.LOOKS[0] + tool.WISH + tool.LATER, tool.LOOKS[1] + tool.WISH + tool.ANYWHERE, *[tool.MORE + tool.WISH] * 2, tool.CHECK],
+                         'a long one takes two looks, and two more while it is short')
+        self.assertIn('已經寫好的描述：一位少年，站著，右手拿書，白色襯衫，衣服是棉布\n', asked[2][1])
+        self.assertTrue(all(a[1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n') for a in asked[:4]))
         self.assertEqual({a[2] for a in asked}, {'clip'}, 'the same model checks what it wrote')
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='')):  # A training from another workbench.
             training.change(self.folder, {'描述方向': '', '描述長度': 'usual'})
             tool.run('我的', 'describe', training.ALL)
-        self.assertEqual(asked[3], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
+        self.assertEqual(asked[5], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
 
     def test_the_check_names_the_phrases_that_the_picture_does_not_show(self):
         path, other = self.add(words='一位少年，棕色眼睛看著前方，左手拿書。'), self.add('b.png', words='一隻貓')
