@@ -127,6 +127,7 @@
       <label for="regionFile">或選一張和底圖一樣大的遮罩圖，白色的地方會改</label>
       <input id="regionFile" type="file" accept="image/png">
       <p id="regionStatus" class="quiet" role="status">只重畫選起來的地方，其他像素不變。</p>
+      <label class="opt" title="例如頭髮換色時漏選的髮絲。只補和選區相連、模型也一起改了的地方。"><input id="regionReach" type="checkbox" checked> 自動補齊漏選的地方</label>
       <button id="regionClear" type="button" class="text-action" hidden>移除選區</button>
      </div>
     </details>

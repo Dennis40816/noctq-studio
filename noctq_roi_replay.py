@@ -22,7 +22,8 @@ if __name__ == '__main__':
 
 from noctq_crop_composite import audit_decoded_png, compose_crop, plan_roi
 from noctq_large_region import CONTEXT, aligned_crop, check_roi
-from noctq_quality import ring_offset
+from noctq_quality import ring_offset, shift_colour
+from noctq_region_grow import connected
 from noctq_sizes import side_of
 from noctq_workflow_receipt import export_png
 
@@ -31,7 +32,9 @@ MEMBERS = ('manifest.json','source.png','mask.png','roi.png','staged.png','raw.p
 OLD_RECIPE = {'context_px':90, 'reference_max_edge':1024, 'resize':'Pillow LANCZOS', 'max_aspect_error':0.032, 'compositor':'inward-feather-v1'}
 # Since 16.0 the crop reaches the encoder at full size, and its shape is checked against the encoder's own rounding.
 RECIPE = {'context_px':90, 'reference_max_edge':2752, 'resize':'Pillow LANCZOS', 'shape':'encoder-rounding-32', 'compositor':'inward-feather-v2-colour-match'}
-RECIPES = RECIPE, {**RECIPE, 'reference_max_edge':2048}, OLD_RECIPE
+# With the connected changes around the selection. They follow from the pictures in the package.
+GROWN = {**RECIPE, 'compositor':'inward-feather-v3-connected'}
+RECIPES = RECIPE, GROWN, {**RECIPE, 'reference_max_edge':2048}, OLD_RECIPE
 MAX_FILE = 40 * 1024 * 1024
 MAX_TOTAL = 160 * 1024 * 1024
 ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -99,11 +102,19 @@ def verify(parts):
             if not side: raise ValueError('Raw picture does not have the shape of the crop')
         rendered=aligned_crop(raw,dimensions,side if current else None)
         expected_meta=f'roi-composite; inward-feather={feather}px; crop={box}; raw={raw.size}'
-        if current: expected_meta+=f'; colour={ring_offset(src.crop(box),rendered,mask.crop(box))}'
+        used=mask
+        if current:
+            colour=ring_offset(src.crop(box),rendered,mask.crop(box))
+            rendered=shift_colour(rendered,colour)
+            expected_meta+=f'; colour={colour}'
+        if m['recipe']==GROWN:
+            used,gained=connected(src,rendered,mask,box)
+            if not gained: raise ValueError('The selection did not grow')
+            expected_meta+='; connected'
         if finalmeta.get('region_lock')!=expected_meta: raise ValueError('Compositing receipt mismatch')
-        rebuilt=compose_crop(src,rendered,mask,box,feather=feather,match=current)
+        rebuilt=compose_crop(src,rendered,used,box,feather=feather)
         if not pixels_equal(rebuilt,final): raise ValueError('Rebuilt pixels differ from final')
-        audit=audit_decoded_png(src,rebuilt,mask)
+        audit=audit_decoded_png(src,rebuilt,used)
         if not audit['passed_pixel_gate']: raise ValueError('Pixel audit failed')
         buf=io.BytesIO();rebuilt.save(buf,'PNG')
         return m,audit,buf.getvalue()
@@ -171,7 +182,7 @@ def build(db,jid,source_root,output_root,input_root):
     if any(result.get(k)!=settings[k] for k in ('seed','steps','cfg')) or result.get('size')!=[settings['width'],settings['height']]: raise ValueError('Job and workflow settings differ')
     box=result.get('region_roi'); feather=result.get('region_feather',0)
     if result.get('_region_roi')!=box or result.get('_region_dimensions')!=[box[2]-box[0],box[3]-box[1]]: raise ValueError('Job crop fields differ')
-    m=dict(schema=SCHEMA,board_id=jid,box=box,feather=feather,recipe=(RECIPE if result.get('encode_side') else OLD_RECIPE).copy(),settings=settings,workflow_api=report['workflow_api'],sha256={k:sha(v) for k,v in parts.items()})
+    m=dict(schema=SCHEMA,board_id=jid,box=box,feather=feather,recipe=(GROWN if result.get('region_grown') else RECIPE if result.get('encode_side') else OLD_RECIPE).copy(),settings=settings,workflow_api=report['workflow_api'],sha256={k:sha(v) for k,v in parts.items()})
     parts['manifest.json']=json.dumps(m,ensure_ascii=True,sort_keys=True,separators=(',',':')).encode()
     verify(parts)
     buf=io.BytesIO()

@@ -13,6 +13,8 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 import numpy as np
 from PIL import Image, ImageOps
 
+from noctq_region_grow import connected
+
 BLOCK = 8
 LUMA = np.array([.299, .587, .114], np.float32)
 BLACK_P99, FLAT_STD, GRAIN = 16, 2.0, .9
@@ -310,6 +312,8 @@ def _region(result, final, raw, before, mask_path, warn, numbers):
         numbers['colour_corrected'] = list(result['region_colour'])
     if seen['changed_cells'] < NOOP_CELLS:
         return warn('unchanged', '選區裡看不出有改動', '請把指令寫得更具體，或把選區畫大一點。')
+    if result.get('region_grown'):  # The border that shows is the one around everything that was pasted.
+        mask = connected(before, shift_colour(render.convert('RGB'), result.get('region_colour') or (0,)), mask, box)[0]
     step = numbers['seam'] = seam(final, before, mask)
     if step >= SEAM:
         warn('seam', '選區邊界可能看得出來', f'邊界內外差 {step:.0f} 級（0–255）。請把選區畫到物件邊緣，或換一個種子。')

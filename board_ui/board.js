@@ -7,7 +7,7 @@ const slots=[null,null], rows=new Map();
 let regionFile=null,composerRevision=0,restoreRequest=0,restoreController=null;
 function touchComposer(){composerRevision++;if(restoreController)restoreController.abort();}
 let regionView=null;
-function clearRegion(){if(regionFile)touchComposer();regionFile=null;el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='請選取與底圖同尺寸的灰階 PNG 遮罩。';}
+function clearRegion(){if(regionFile)touchComposer();regionFile=null;el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='只重畫選起來的地方，其他像素不變。';}
 el('regionClear').onclick=()=>{clearRegion();controls(true);};
 el('regionFile').onchange=()=>{
  const input=el('regionFile'),f=input.files?.[0];
@@ -172,6 +172,7 @@ function timingText(result){
  if(result?.recovered===true)notes.push('工作台重新啟動後接回，沒有耗時記錄');
  if(result?.retried===true)notes.push('ComfyUI 途中當掉，已自動重跑一次');
  if(Array.isArray(result?.region_colour)&&result.region_colour.some(Boolean))notes.push('選區已扣掉模型帶來的色偏');
+ if(result?.region_grown>0)notes.push('已自動補齊漏選的地方，比選區多 '+Math.max(1,Math.round(result.region_grown*100))+'%');
  return [parts.join(' · '),notes.join('；')].filter(Boolean).join('\n');
 }
 // END PURE
@@ -749,7 +750,7 @@ async function priorFile(url,label,signal){
 let reuse=null;
 const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&reuse.slots[1]===slots[1]&&reuse.region===regionFile?reuse.id:null;
 function snapshotDraft(){
- return {text:prompt.value,intent,adoptedStyle,previous,region:regionFile,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label}),
+ return {text:prompt.value,intent,adoptedStyle,previous,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
   writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,art};
 }
@@ -757,6 +758,7 @@ function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
  d.slots.forEach((s,i)=>{if(s)setSlot(i,s.file,s.label,s.url)});previous=d.previous;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
+ el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
  el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper);art=d.art;
  controls(true);count();save();setButton();
@@ -776,7 +778,7 @@ async function restore(j,images=0){
   if(changed()){cancelled();return;}
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
   restoreController=null;epoch++;
-  intent='edit';adoptedStyle='';clearRefs();if(a)setSlot(0,a);if(b)setSlot(1,b);if(m){regionFile=m;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';el('regionPanel').open=true;}
+  intent='edit';adoptedStyle='';clearRefs();if(a)setSlot(0,a);if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';el('regionPanel').open=true;}
   const look=j.options?.style_only&&!j.options.expanded&&j.options.style_details||'';
   prompt.value=look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
   if(styled){intent='style';adoptedStyle=styled.style;}
@@ -2056,6 +2058,7 @@ async function draftBody(text,drawn=true){
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspect.value,source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit')body.region_mask=await bytes(mask);
+ if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
@@ -2680,7 +2683,7 @@ controls(true);count();poll();
  el('drawApply').onclick=async()=>{
   if(!ready||encoding||badShape||source!==slots[0])return;const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
   try{const blob=await maskPng();if(token!==serial||!dialog.open||source!==slots[0])return;if(blob.size>4*1024*1024)throw Error('遮罩超過 4 MiB，請縮小畫選範圍或改用灰階 PNG。');
-   touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用手繪遮罩；只修改塗色範圍。';err();dirty=false;dialog.close();controls(true);
+   touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用選區。';err();dirty=false;dialog.close();controls(true);
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法建立遮罩，請重試。');}
   finally{if(token===serial){encoding=false;el('drawApply').disabled=!ready;}}
  };

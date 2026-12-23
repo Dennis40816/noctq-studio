@@ -189,7 +189,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
 
 
 def state(row):
@@ -403,7 +403,7 @@ def plain_error(exc):
 
 
 def composite(jid, reference, opts, res):
-    return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0))
+    return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0), exact=bool(opts.get('region_exact')))
 
 
 def details_for(opts, prompt, pictures):
@@ -1661,7 +1661,7 @@ async def store_references(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'notes', 'previous') if old.get(k)})
+        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'notes', 'previous') if old.get(k)})
         opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
         if opts['region_mask'] and opts['size']:
@@ -1752,6 +1752,8 @@ async def add(req):
             active = token
             bump()
         reference = await store_references(b, token, opts, made)
+        if opts['region_mask'] and isinstance(b.get('region_exact'), bool):
+            opts['region_exact'] = b['region_exact']
         separate_seed(opts, fixed)
         if count > 1 and (reference or opts.get('style_ref')) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
             opts['staged'] = token

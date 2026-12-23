@@ -30,7 +30,7 @@ def validate_region_upload(text, base, dest):
     except (UnidentifiedImageError, binascii.Error, Image.DecompressionBombError) as exc:
         raise ValueError('無法讀取灰階 PNG 遮罩。') from exc
 
-def save_locked_region(base, mask_path, result, *, feather=None):
+def save_locked_region(base, mask_path, result, *, feather=None, exact=True):
     feather=FEATHER if feather is None else feather
     source=Path(result['image_path'])
     if not re.fullmatch(r'NoctQ_Ref_[a-f0-9]{32}_00001_\.png',source.name):

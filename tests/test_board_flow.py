@@ -16,7 +16,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import noctq_styles
@@ -687,6 +687,32 @@ class BoardFlow(unittest.TestCase):
         code, package = self.main.call(f"/api/jobs/{job['id']}/replay-package", {}, raw=True,
                                        headers={'X-NoctQ-Replay': '1', 'Sec-Fetch-Site': 'same-origin'})
         self.assertEqual((code, package[:2]), (200, b'PK'))
+
+    def test_what_the_selection_missed_comes_along(self):
+        """The fake model paints the middle of the crop. This selection covers a part of that."""
+        size = (1600, 900)
+        base, chosen = picture(size), Image.new('L', size, 0)
+        for box in ((600, 300, 740, 600), (980, 300, 1000, 600)):
+            ImageDraw.Draw(chosen).rectangle(box, fill=255)
+        given = {'upload': png(base), 'region_mask': png(chosen)}
+        for exact in (False, True):
+            with self.subTest(exact=exact):
+                job = self.main.wait(self.main.submit(region_exact=exact, **given))
+                self.assertEqual((job['status'], job['options']['region_exact']), ('done', exact), job)
+                with Image.open(io.BytesIO(self.main.call('/image/' + job['id'], raw=True)[1])) as made:
+                    made = made.convert('RGB')
+                self.assertEqual(made.getpixel((720, 450)), (200, 30, 60))
+                self.assertEqual(made.getpixel((850, 450)) == (200, 30, 60), not exact)
+                self.assertEqual(made.getpixel((850, 330)), base.getpixel((850, 330)))
+                self.assertEqual(job['result']['region_grown'] > 0, not exact)
+                self.assertTrue(exact or 'seam' not in [i['code'] for i in job['result']['checks']['items']])
+                code, package = self.main.call(f"/api/jobs/{job['id']}/replay-package", {}, raw=True,
+                                               headers={'X-NoctQ-Replay': '1', 'Sec-Fetch-Site': 'same-origin'})
+                self.assertEqual((code, package[:2]), (200, b'PK'))
+        again = self.main.wait(self.main.submit(reference_from=job['id']))
+        self.assertTrue(again['options']['region_exact'])
+        again = self.main.wait(self.main.submit(reference_from=job['id'], region_exact=False))
+        self.assertGreater(again['result']['region_grown'], 0)
 
     def test_unchanged_history_costs_no_payload(self):
         self.main.wait(self.main.submit())

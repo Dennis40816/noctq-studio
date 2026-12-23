@@ -131,6 +131,8 @@ test('stage times tolerate missing keys and never print undefined', () => {
   const text = ui.timingText({timing: {wait: 0, sample: 40.25, total: 52}, warm_start: true, size: [1920, 1080], render_size: [1536, 864]});
   assert.equal(text, '取樣 40.3 秒 · 全程 52.0 秒\n以 1536 × 864 生成，再調整為 1920 × 1080；沿用已載入的模型');
   assert.match(ui.timingText({recovered: true}), /重新啟動後接回/);
+  assert.match(ui.timingText({region_grown: .083}), /比選區多 8%/);
+  assert.equal(ui.timingText({region_grown: 0}), '');
 });
 
 function graph(extra = {}, model = ['1', 0]) {

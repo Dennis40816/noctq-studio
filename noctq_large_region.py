@@ -15,7 +15,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 from noctq_crop_composite import audit_decoded_png, compose_crop, plan_roi
-from noctq_quality import ring_offset
+from noctq_quality import ring_offset, shift_colour
+from noctq_region_grow import connected
 from noctq_region_job import validate_region_upload as small_mask
 from noctq_region_lock import shrink
 from noctq_sizes import STAGE_EDGE, encoded_size
@@ -111,7 +112,7 @@ def render_region(args, inbox, runner):
     return dict(runner(dict(args, reference=plan["_region_source"])), **plan)
 
 
-def finish_region(base, mask_path, result, *, feather=None):
+def finish_region(base, mask_path, result, *, feather=None, exact=False):
     feather = ROI_FEATHER if feather is None else feather
     raw_path = Path(result["image_path"])
     if not RENDER.fullmatch(raw_path.name):
@@ -121,17 +122,19 @@ def finish_region(base, mask_path, result, *, feather=None):
     with Image.open(base) as src, Image.open(mask_path) as mask, Image.open(raw_path) as raw:
         rendered = aligned_crop(raw, tuple(result["_region_dimensions"]), result.get("encode_side"))
         colour = ring_offset(src.convert("RGB").crop(box), rendered, mask.crop(box))
-        proposed = compose_crop(src, rendered, mask, box, feather=feather, match=True)
+        rendered = shift_colour(rendered, colour)
+        used, gained = (mask, 0) if exact else connected(src, rendered, mask, box)
+        proposed = compose_crop(src, rendered, used, box, feather=feather)
         metadata = PngImagePlugin.PngInfo()
         for name, value in raw.text.items():
             if isinstance(value, str):
                 metadata.add_text(name, value)
-        metadata.add_text("region_lock", f"roi-composite; inward-feather={feather}px; crop={box}; raw={raw.size}; colour={colour}")
+        metadata.add_text("region_lock", f"roi-composite; inward-feather={feather}px; crop={box}; raw={raw.size}; colour={colour}" + ("; connected" if gained else ""))
         staged = io.BytesIO()
         proposed.save(staged, "PNG", pnginfo=metadata, compress_level=3)
         staged.seek(0)
         with Image.open(staged, formats=["PNG"]) as decoded:
-            audit = audit_decoded_png(src, decoded, mask)
+            audit = audit_decoded_png(src, decoded, used)
         if not audit["editable_changed"]:
             raise ValueError("選區沒有產生可見改動，未採用成品；請調整指令或遮罩後重試。")
         if not audit["passed_pixel_gate"]:
@@ -149,7 +152,7 @@ def finish_region(base, mask_path, result, *, feather=None):
     parts = urlsplit(result["image_url"])
     params = dict(parse_qsl(parts.query), filename=dest.name)
     return dict(result, image_path=str(dest), image_url=urlunsplit(parts._replace(query=urlencode(params))),
-                size=final_size, region_roi=list(box), region_audit=audit, region_feather=feather, region_colour=list(colour))
+                size=final_size, region_roi=list(box), region_audit=audit, region_feather=feather, region_colour=list(colour), region_grown=gained)
 
 
 def enable_large_regions(board, *, max_side=STAGE_EDGE):

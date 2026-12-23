@@ -16,6 +16,7 @@ import noctq_sizes as sizes
 from lab import picture
 from noctq_canvas import canvas
 from noctq_graph import SHAPING, edit_graph, refine_graph, text_graph
+from noctq_region_grow import grow
 from noctq_workflow_receipt import _TURBO_MODELS, validate_graph
 
 PREFIX = 'NoctQ_{}_' + 'a' * 32
@@ -357,6 +358,27 @@ class Region(unittest.TestCase):
             changed = ImageChops.difference(final.convert('RGB'), source).getbbox()
         self.assertEqual(done['region_audit']['protected_changed'], 0)
         self.assertTrue(changed[0] >= box[0] and changed[1] >= box[1] and changed[2] <= box[2] + 1 and changed[3] <= box[3] + 1)
+
+    def test_only_connected_changes_come_along(self):
+        size, chosen = (400, 300), (100, 100, 200, 200)
+        source, selection = picture(size), Image.new('L', size, 0)
+        ImageDraw.Draw(selection).rectangle(chosen, fill=255)
+
+        def grown(*boxes, sides=(True,) * 4):
+            render = source.copy()
+            for box in boxes:
+                ImageDraw.Draw(render).rectangle(box, fill=(230, 40, 60))
+            return grow(source, render, selection, sides)[0]
+        inside, missed, apart, away = (110, 110, 190, 190), (180, 120, 260, 180), (300, 40, 340, 80), (120, 180, 180, 299)
+        self.assertEqual(grown(inside).getbbox(), (100, 100, 201, 201))
+        with_missed = grown(inside, missed, apart)
+        self.assertTrue(all(with_missed.getpixel(at) for at in ((105, 105), (230, 150), (260, 180))))
+        self.assertFalse(any(with_missed.getpixel(at) for at in ((320, 60), (290, 150), (150, 60))))
+        # What runs out of the crop would end in a hard edge there, unless the picture ends there too.
+        self.assertFalse(grown(inside, away).getpixel((150, 280)))
+        self.assertTrue(grown(inside, away, sides=(True, True, True, False)).getpixel((150, 280)))
+        # A scene that was drawn anew does not line up, so nothing of it is added.
+        self.assertEqual(grown((0, 0, 399, 299)).getbbox(), (100, 100, 201, 201))
 
     def test_a_wrong_render_size_is_refused(self):
         with self.assertRaises(ValueError):
