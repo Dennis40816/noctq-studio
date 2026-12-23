@@ -41,6 +41,7 @@ ONWARD = '+'  # Instead of file names: go on with the training that was cut off.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
+OWN_EDGE = 768, 1200  # A smaller picture is too small for the model to draw well, and a larger one takes more time and memory than its detail is worth.
 CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large), '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
@@ -172,15 +173,17 @@ def unchecked(folder):
 
 
 def size_for(size, edge):
-    """Its own shape, about edge x edge pixels, both sides a multiple of 32. A small picture grows at most twice: more would only teach the blur."""
+    """Its own shape, about edge x edge pixels, both sides a multiple of 32. A small picture grows at most twice: more would only teach the blur.
+    A picture that keeps its size goes up to the next multiple, so nothing of it gets smaller."""
     scale = min(2.0, edge / (size[0] * size[1]) ** .5)
-    return tuple(max(256, round(side * scale / 32) * 32) for side in size)
+    whole = math.ceil if scale == 1 else round
+    return tuple(max(256, whole(side * scale / 32) * 32) for side in size)
 
 
 def edge_for(size, chosen):
-    """The side of a square with as many pixels as this picture is learned with. By itself: what the picture has, from 768 to 1024. A width and height count as their pixels."""
+    """The side of a square with as many pixels as this picture is learned with. By itself: what the picture has, within OWN_EDGE. A width and height count as their pixels."""
     own = chosen['圖片邊長']
-    return math.prod(map(int, own.split('x'))) ** .5 if isinstance(own, str) else int(own) or min(1024, max(768, (size[0] * size[1]) ** .5))
+    return math.prod(map(int, own.split('x'))) ** .5 if isinstance(own, str) else int(own) or min(OWN_EDGE[1], max(OWN_EDGE[0], (size[0] * size[1]) ** .5))
 
 
 def shape(path):
