@@ -445,7 +445,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 /* Dialogs */
 dialog{border:0;border-radius:22px;background:var(--raised);color:var(--text);padding:26px 28px;width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;box-shadow:var(--lift);scrollbar-width:thin}
 dialog::backdrop{background:#050609d9}
-dialog>form,dialog[open]:is(#styleDialog,#drawDialog){display:grid;gap:14px}
+dialog>form,dialog[open]:is(#styleDialog,#drawDialog,#trainDialog){display:grid;gap:14px}
 dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
 dialog label:has(>select){display:flex;align-items:center;justify-content:space-between;gap:16px}
 dialog label:has(>select) select{width:auto}
@@ -510,6 +510,42 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .recipe-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 #recipeNote{margin-right:auto;min-width:0;font-size:14px}
 .recipe-footer select{width:auto}
+/* Training a style. The pictures come first until there is a result to choose. */
+#trainDialog{width:min(1120px,94vw)}
+#trainDialog[open]{height:min(900px,calc(100dvh - 28px));grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+#trainDialog[open]:has(#trainNew:not([hidden])){height:auto}
+.train-head{display:flex;align-items:center;gap:14px}
+.train-head select{width:auto;max-width:min(320px,46vw);margin-right:auto}
+#trainNew{display:grid;gap:6px;max-width:460px}
+.train-look{display:grid;gap:4px}
+#trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:16px}
+.train-card{position:relative;display:grid;gap:8px;align-content:start}
+.train-card img{width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:12px;background:var(--night)}
+.train-card>.icon{position:absolute;top:6px;right:6px;width:30px;height:30px;min-width:0;min-height:0;border-radius:50%;background:var(--raised);font-size:16px;line-height:1}
+.train-card textarea{width:100%;min-height:76px;max-height:220px;font-size:14px;field-sizing:content;resize:vertical}
+.train-card label{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim)}
+.train-small{color:var(--warn)}
+#trainAdd{display:grid;place-content:center;justify-items:center;gap:4px;aspect-ratio:4/3;border:1px dashed #ffffff38;border-radius:12px;background:none;color:var(--dim);font-size:22px}
+#trainAdd span{font-size:14px}
+#trainAdd:hover{background:var(--hover);color:var(--text)}
+#trainFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px 18px}
+#trainFields label{display:grid;align-items:start;justify-content:stretch;align-content:start;gap:4px}
+#trainFields :is(input,select,textarea){width:100%}
+#trainFields .wide{grid-column:1/-1}
+#trainScenes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
+#trainScenes figure{display:grid;gap:6px;align-content:start;min-width:0}
+#trainScenes button{display:flex;gap:4px;width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--night);cursor:zoom-in}
+#trainScenes img{flex:1 1 0;min-width:0;height:230px;object-fit:contain}
+#trainScenes .waits .drawn{opacity:0}
+#trainScenes .large{grid-column:1/-1}
+#trainScenes .large button{cursor:zoom-out}
+#trainScenes .large img{height:min(62dvh,640px)}
+#trainScenes figcaption{font-size:13px;color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.judge{margin:0;padding-left:20px;display:grid;gap:4px;color:var(--dim)}
+.judge b{color:var(--text);font-weight:600}
+.train-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.train-foot progress{flex:1 0 100%}
+.train-foot p{flex:1 1 240px;font-size:14px}
 #drawDialog{width:min(94vw,1200px)}
 .draw-head,.draw-tools,.maskRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .draw-head{justify-content:space-between}
@@ -570,7 +606,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .batch-actions .button{min-height:32px;font-size:13px}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
-.batch-dialog #toast{top:auto;bottom:24px}
+:is(.batch-dialog,#trainDialog) #toast{top:auto;bottom:24px}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
 #toast .text-action{color:inherit;text-decoration-color:currentColor}

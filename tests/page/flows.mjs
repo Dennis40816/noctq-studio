@@ -1,5 +1,6 @@
 // One flow per process: node flows.mjs FLOW BOARD_PORT COMFY_PORT FOLDER
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import {launch, sleep} from './driver.mjs';
 
@@ -930,6 +931,62 @@ const flows = {
     await p.run(`setArt(NO_ART);restore(${last})`);
     await p.until(`art.key==='m:練過的'&&artNow().strength===.8`);
     await edit(); assert.equal(await p.run(`document.querySelector('#recipeLora').value`), 'mine-600.safetensors');
+  },
+  // From a few pictures to a style in the list. The training itself needs the real card, so its files are put here.
+  async training() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };
+    const go = text('#trainGo'), words = n => `document.querySelectorAll('.train-card textarea')[${n}]`, loras = path.join(folder, 'main', 'comfy', 'output', 'loras');
+    const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`); };
+    const change = (element, value) => p.run(`(()=>{const e=${element};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change'));})()`);
+    await open();
+    await p.until(shown('#trainName'), 'nothing is trained yet, so it asks for a name'); await tidy('a new training'); await look('new');
+    await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
+    await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
+    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
+    await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
+    await p.file('#trainFile', [path.join(folder, 'base.png')]);
+    await p.until(`/1 張已經有了/.test(${text('#trainNote')})`, 'the same picture is not added twice');
+    await change(words(0), '我寫的描述');
+    await p.until(`/ 1 張$/.test(${go})`);
+    await p.click('#trainGo');
+    await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'the model wrote what was missing');
+    assert.equal(await p.run(`${words(0)}.value`), '我寫的描述', 'words of the person stay');
+    assert.notEqual(await p.run(`${words(1)}.value`), '');
+    await tidy('pictures with words'); await look('pictures');
+    // One picture leaves and comes back with its words. Another is kept back to compare with.
+    await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
+    await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');
+    await p.click('.train-card input'); await p.until(`/1 張留作考題/.test(${text('#trainCount')})`);
+    await p.run(`document.querySelector('#trainMore').open=true`);
+    await change(`document.querySelector('#trainSteps')`, '700'); await change(`document.querySelector('#trainAsks')`, '一隻貓\n\n一位老人');
+    const settings = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['步數'],x.settings['試畫'].join(),x.settings['考題'].join()].join('|'))`;
+    for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人|base.png'; n++) await sleep(100);
+    assert.equal(await p.run(settings), '700|一隻貓,一位老人|base.png');
+    await tidy('the settings of a training'); await look('settings');
+    fs.mkdirSync(loras, {recursive: true});
+    for (const steps of [350, 700]) fs.writeFileSync(path.join(loras, `厚塗人物-v1-${steps}.safetensors`), '');
+    await p.click('#trainClose'); await open();
+    await p.until(`${go}==='試畫比較'`, 'the results are found'); await look('waiting');
+    await p.click('#trainGo');
+    await p.until(shown('#trainStop'), 'the run can be stopped'); await tidy('while it draws'); await look('drawing');
+    await p.until(`/^重新訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'every scene is drawn', 60000);
+    await p.until(`document.querySelectorAll('#trainScenes img').length===4&&[...document.querySelectorAll('#trainScenes img')].every(i=>i.naturalWidth>0)`, 'the picture that was kept back stands beside its scene');
+    assert.equal(await p.run(text('#trainUse')), '用 700 步這份');
+    await tidy('the results'); await look('results');
+    await p.click('#trainScenes button'); assert.equal(await p.run(`document.querySelectorAll('#trainScenes .large').length`), 1); await look('large');
+    const drawn = `document.querySelector('#trainScenes .drawn').src`, before = await p.run(drawn);
+    await p.click('text=350 步'); await p.until(`${drawn}!==${JSON.stringify(before)}`, 'another result shows its own pictures');
+    await p.click('#trainUse');
+    await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='厚塗人物-v1-350.safetensors'`, 'the result is the chosen look');
+    assert.equal(await p.run(`artNow().soft`), true, 'drawn like the pictures that were compared');
+    await p.until(`lookPictures.of('c:m:厚塗人物').length===1`, 'its preview is one of the scenes');
+    await make('一隻狐狸');
+    assert.deepEqual(await p.run(`[data.jobs[0].options.style.lora,data.jobs[0].options.style.name]`), ['厚塗人物-v1-350.safetensors', '厚塗人物']);
+    // The workflow of the picture says which files it was drawn with.
+    await p.run(`workflowInspector.show(data.jobs[0])`); await p.until(shown('#graphFields'), 'the workflow with a trained style can be read');
+    assert.match(await p.run(text('#graphFields')), /畫風 LoRA厚塗人物-v1-350\.safetensors · 強度 1加速 LoRA沒有使用/); await tidy('a workflow with a trained style'); await look('workflow');
+    await p.key('Escape', 27);
+    await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
   },
   async phone() {
     await p.size(390, 844);

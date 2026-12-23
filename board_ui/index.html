@@ -159,7 +159,7 @@
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
    <details id="artMenu" class="pop"><summary class="plain-select" title="整張圖的畫風"><span id="artLabel">畫風</span></summary>
     <div class="sheet arts">
-     <div class="row between art-head"><strong id="artTitle">畫風</strong><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增或修改</button></div>
+     <div class="row between art-head"><strong id="artTitle">畫風</strong><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增或修改</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog" title="用自己的圖訓練一種畫風">訓練</button></div>
      <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artLooks" class="looks"></div><h3 id="artOwnTitle">自訂</h3><div id="artOwn" class="looks own"></div></div>
      <div id="artFields" hidden></div>
      <datalist id="artNames"></datalist>
@@ -286,6 +286,36 @@
  </div>
  <div class="recipe-footer"><span role="status" id="recipeNote" class="quiet"></span><select aria-label="套用方式" id="recipeMode"><option value="field">當成畫風</option><option value="append">把文字加在提示詞後</option><option value="replace">用文字取代提示詞</option></select>
  <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
+</dialog>
+<dialog id="trainDialog" aria-labelledby="trainTitle">
+ <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
+ <div class="style-editor">
+  <form id="trainNew"><label for="trainName">新畫風的名稱</label><div class="fill-row"><input type="text" id="trainName" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div></form>
+  <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
+   <div class="row between"><h3 id="trainResultsTitle">挑一份</h3><button type="button" id="trainUse" class="button"></button></div>
+   <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><small class="quiet">點一下圖可以放大</small></div>
+   <div id="trainScenes"></div>
+   <details><summary>怎麼判斷好不好</summary>
+    <ul class="judge"><li><b>畫法像：</b>和你的圖比皮膚、陰影、頭髮和臉型。切換步數時看同一個位置。</li><li><b>人不一樣：</b>每一題的臉、髮型和姿勢都不同。全都長同一張臉就是學過頭，選步數少的。</li><li><b>聽得懂：</b>描述寫的東西都畫出來了。少了很多也是學過頭。</li><li><b>和「沒有訓練」差不多：</b>學得不夠。選步數多的，或把步數加多再訓練。</li><li><b>整張偏糊：</b>原圖太小。換大圖比加步數有用。</li></ul></details>
+  </section>
+  <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
+   <label class="train-look">一句話形容這個畫風<input type="text" id="trainLook" autocomplete="off"></label>
+   <div class="row between"><h3 id="trainPicturesTitle">圖片</h3><small id="trainCount" class="quiet"></small></div>
+   <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
+   <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片">
+   <details id="trainMore"><summary>設定</summary>
+    <div id="trainFields">
+     <label>步數<input type="number" id="trainSteps" min="0" step="50" data-key="步數"><small class="quiet">0 是自動。學得不夠就加多，學過頭就減少。</small></label>
+     <label>圖片大小<select id="trainEdge" data-key="圖片邊長"><option value="512">512，最快</option><option value="768">768，建議</option><option value="1024">1024，細節多，約兩倍時間</option></select><small class="quiet">原圖不到這個大小時，選大的沒有用。</small></label>
+     <label>每幾步存一份<input type="number" id="trainEvery" min="0" step="50" data-key="每幾步存一份"><small class="quiet">0 是自動，全程大約存 4 份。</small></label>
+     <label>容量<input type="number" id="trainRank" min="1" step="1" data-key="容量"><small class="quiet">預設 16。畫法很複雜、圖又多時才加到 32。</small></label>
+     <label>學習速度<input type="number" id="trainRate" min="0" step="any" data-key="學習速度"><small class="quiet">預設 0.0001。訓練發散時減半。</small></label>
+     <label>代號<input type="text" id="trainMark" autocomplete="off" data-key="代號"><small class="quiet">一個平常不會用到的字，代表這個畫風。</small></label>
+     <label class="wide">試畫的句子，一行一題<textarea id="trainAsks" rows="4" data-key="試畫"></textarea><small class="quiet">寫和圖片不同的人物與場景，才看得出有沒有學過頭。</small></label>
+    </div></details>
+  </section>
+ </div>
+ <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><p id="trainNote" role="status" class="quiet"></p><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainGo" class="primary" hidden></button></div>
 </dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog"><h2 id="settingsTitle">工作台設定</h2><label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300">5 分鐘</option></select></label><p class="quiet">保留時，下一張不必重新載入模型，但會占用顯存。另一個環境要用顯卡時會自動讓出。一次生多張時，中間各張一律保留。</p><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><p class="quiet">本機模型會看成品，列出沒有照指令做的地方。每張多用幾秒顯卡，有新工作時會先讓路。結果只是提醒，不會改動圖片。</p><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><p class="quiet">只用在一次畫一張的時候。補畫會換一個種子，並特別交代漏掉的地方。兩張圖都會留著。你送出新工作時，補畫會立刻讓路。</p><label class="prompt-option" id="helperRow" for="helper" hidden>寫描述與看圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><p class="quiet" id="helperNote" hidden></p><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示本機提示詞助手</label><p class="quiet">預設停用。啟用後可手動要求中英對照，中文只供核對，只有英文版可套用。只處理文字，不上傳參考圖，不會自動送出生圖。</p><details><summary>進階 · 開發用：檢查回放封裝</summary><p>僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details><div class="actions"><button class="button" autofocus>完成</button></div></form></dialog><dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">

@@ -251,7 +251,7 @@ function setHelper(name){helper.value=Object.hasOwn(HELPERS,name)?name:'builtin'
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 function hideToast(){
- const host=document.querySelector('.batch-dialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ const host=document.querySelector('.batch-dialog[open],#trainDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else.
 function toast(t,undo=false){
@@ -2678,6 +2678,181 @@ controls(true);count();poll();
 
 
 
+// ---------- training a style ----------
+// The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
+(()=>{
+ const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
+ const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='';
+ const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
+ const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
+ async function ask(path,body){
+  const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(60000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
+  const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有完成，請再試一次。');return out;
+ }
+ const say=(text,failed=false)=>{note.textContent=text;note.className=failed?'error':'quiet';};
+ // One after the other: words that were just typed arrive before the training that needs them. Every answer is the whole state.
+ function act(what,body={},name=now.name){
+  turn++;
+  return line=line.then(async()=>{
+   try{const next=await ask(address(name,'/'+what),body);if(what!=='run'&&what!=='stop')read=next.run?.text??'';if(now?.name===name)show(next);return next;}
+   catch(e){say(reason(e,'請再試一次。'),true);return null;}
+  });
+ }
+ async function look(name){
+  clearTimeout(timer);const at=turn;
+  try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name)show(next);}
+  catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
+  if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.going?2000:8000);}
+ }
+ function card(p){
+  const item=document.createElement('div'),img=document.createElement('img'),away=document.createElement('button'),words=document.createElement('textarea'),foot=document.createElement('div'),label=document.createElement('label'),kept=document.createElement('input'),small=document.createElement('small');
+  item.className='train-card';img.src=pictureAt(p.file);img.alt=p.file;img.loading='lazy';
+  away.type='button';away.className='icon';away.textContent='×';away.title='移除這張圖';away.setAttribute('aria-label','移除 '+p.file);
+  words.rows=3;words.placeholder='畫面裡有什麼。不用寫畫風。';words.setAttribute('aria-label',p.file+' 的描述');
+  kept.type='checkbox';label.append(kept,' 留作考題');label.title='不拿去訓練。訓練後用同樣的描述畫一張，和它並排比。';
+  small.className='train-small';small.textContent='偏小';small.title='短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
+  foot.className='row between';foot.append(label,small);item.append(img,away,words,foot);
+  const file=p.file,name=now.name;let saved=p.words;words.value=saved;
+  words.onchange=()=>{saved=words.value;void act('words',{file,words:words.value},name);};
+  kept.onchange=()=>void act('settings',{'考題':kept.checked?[...now.settings['考題'],file]:now.settings['考題'].filter(x=>x!==file)},name);
+  away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
+  return {item,fill(p){
+   if(p.words!==saved&&document.activeElement!==words)words.value=saved=p.words; // Written by the model meanwhile.
+   kept.checked=now.settings['考題'].includes(file);small.hidden=!p.small;
+  }};
+ }
+ function showPictures(){
+  const keys=now.pictures.map(p=>JSON.stringify([now.name,p.file,p.size]));
+  for(const [key,c] of cards)if(!keys.includes(key)){c.item.remove();cards.delete(key);}
+  now.pictures.forEach((p,i)=>{
+   let c=cards.get(keys[i]);if(!c)cards.set(keys[i],c=card(p));
+   if(grid.children[i]!==c.item)grid.insertBefore(c.item,grid.children[i]);
+   c.fill(p);
+  });
+  const small=now.pictures.filter(p=>p.small).length,kept=now.pictures.filter(p=>now.settings['考題'].includes(p.file)).length,n=now.pictures.length;
+  el('trainCount').textContent=[n+' 張'+(kept?'，'+kept+' 張留作考題':''),n<10?'建議 10 到 30 張':'',small?small+' 張偏小':''].filter(Boolean).join(' · ');
+ }
+ function showSettings(){
+  if(document.activeElement!==lookInput)lookInput.value=now.settings['畫風說明'];
+  for(const input of fields)if(document.activeElement!==input){
+   const value=now.settings[input.dataset.key];
+   if(input===el('trainEdge')&&![...input.options].some(o=>o.value===String(value)))input.add(new Option(String(value),String(value)));
+   input.value=Array.isArray(value)?value.join('\n'):value;
+  }
+ }
+ let versionsShown='',scenesShown='';
+ function showResults(){
+  const rows=now.results;el('trainResults').hidden=!rows.length;if(!rows.length)return;
+  if(!rows.some(r=>r.file===version))version=rows.at(-1).file;
+  const listed=JSON.stringify([now.name,rows.map(r=>r.file)]);
+  if(versionsShown!==listed){
+   versionsShown=listed;
+   el('trainVersions').replaceChildren(...rows.map(r=>{
+    const label=document.createElement('label'),radio=document.createElement('input'),text=document.createElement('span');
+    radio.type='radio';radio.name='train-version';radio.value=r.file??'';text.textContent=r.file?r.steps+' 步':'沒有訓練';
+    radio.onchange=()=>{version=r.file;showResults();};label.append(radio,text);return label;
+   }));
+  }
+  for(const radio of document.getElementsByName('train-version'))radio.checked=radio.value===(version??'');
+  const asked=JSON.stringify([now.name,now.scenes]);
+  if(scenesShown!==asked){
+   scenesShown=asked;
+   el('trainScenes').replaceChildren(...now.scenes.map(scene=>{
+    const item=document.createElement('figure'),view=document.createElement('button'),said=document.createElement('figcaption');
+    view.type='button';view.setAttribute('aria-expanded','false');view.setAttribute('aria-label','放大：'+scene.words);
+    if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
+    const drawn=document.createElement('img');drawn.className='drawn';drawn.alt='畫出來的';view.append(drawn);
+    view.onclick=()=>{const large=item.classList.toggle('large');view.setAttribute('aria-expanded',large);if(large)item.scrollIntoView({block:'nearest'});};
+    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.words;item.append(view,said);return item;
+   }));
+  }
+  const row=rows.find(r=>r.file===version);
+  el('trainScenes').querySelectorAll('.drawn').forEach((img,i)=>{
+   const file=row.pictures[i],src=file?pictureAt(file,true):'';img.parentElement.classList.toggle('waits',!file);
+   if(img.getAttribute('src')!==src){if(src)img.src=src;else img.removeAttribute('src');}
+  });
+  const use=el('trainUse');use.textContent=version?'用 '+row.steps+' 步這份':'選一份';use.disabled=!version;use.className=now.next==='pick'?'primary':'button';
+ }
+ const HINTS={
+  open:'加入同一種畫風的圖。人物、角度和場景越不同越好，也可以直接貼上或拖進來。',
+  describe:'每張圖要有一段描述，只寫畫面裡有什麼。可以自己寫，也可以讓模型先寫。',
+  train:'先看過每一段描述，寫錯的改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  try:'每一份都用同樣的句子畫一次，才能比較。',
+  pick:'挑畫法像、而且每個人還是不同人的那一份。',
+ };
+ const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
+ function showFoot(){
+  const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length;
+  bar.hidden=stop.hidden=!going;go.hidden=going||!!adding;
+  if(going){
+   if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
+   stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
+   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(run.left>0?'，還要約 '+long(Math.max(1,Math.round(run.left/60))):''));
+  }
+  go.textContent={open:'加入圖片',describe:'讓模型寫描述 · '+empty+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
+  go.className=now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
+  if(adding)return say(adding);
+  if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
+  const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
+  say(own?run.text:HINTS[now.next],own&&run.failed);
+ }
+ function show(state){
+  now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  showPictures();showSettings();showResults();showFoot();
+ }
+ function choose(name){
+  clearTimeout(timer);turn++;now=null;version=undefined;read='';choice.value=name;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=bar.hidden=stop.hidden=go.hidden=true;
+  if(!name){say('給它一個名字，之後會出現在畫風選單。');el('trainName').focus();return;}
+  say('');void look(name);
+ }
+ async function list(wanted){
+  const out=await ask('/api/training');
+  choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
+  choose(wanted??out.running??out.styles[0]?.name??'');
+ }
+ el('trainOpen').onclick=()=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list().catch(e=>say(reason(e,'請稍後再開一次。'),true));};
+ choice.onchange=()=>choose(choice.value);
+ el('trainNew').onsubmit=async e=>{
+  e.preventDefault();const name=el('trainName').value.trim();
+  try{await ask(address(name,'/create'),{});el('trainName').value='';await list(name);}catch(e){say(reason(e,'請再試一次。'),true);}
+ };
+ async function add(files){
+  if(!now||adding||!files.length)return;
+  const good=files.filter(valid),name=now.name,before=now.pictures.length;let last=null,failed=files.length-good.length;
+  for(const [i,file] of good.entries()){
+   adding='正在加入第 '+(i+1)+' / '+good.length+' 張';showFoot();
+   const next=await act('picture',{file:file.name,data:await bytes(file)},name);if(next)last=next;else failed++;
+   if(now?.name!==name)break;
+  }
+  adding='';if(now?.name!==name)return;
+  showFoot();
+  const same=last?good.length-(failed-(files.length-good.length))-(last.pictures.length-before):0;
+  if(failed)say(failed+' 張沒有加入。請選每張 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP。',true);else if(same>0)say(same+' 張已經有了，沒有再加一次。');
+ }
+ el('trainAdd').onclick=()=>el('trainFile').click();
+ el('trainFile').onchange=()=>{const files=[...el('trainFile').files];el('trainFile').value='';void add(files);};
+ for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{const files=[...e[data]?.files??[]];if(files.length){e.preventDefault();e.stopPropagation();void add(files);}});
+ lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
+ for(const input of fields)input.onchange=()=>void act('settings',{[input.dataset.key]:input.dataset.key==='試畫'?input.value.split('\n').map(x=>x.trim()).filter(Boolean):input.type==='text'?input.value:Number(input.value)});
+ go.onclick=()=>{if(now.next==='open')return el('trainFile').click();const step=now.next==='pick'?'train':now.next,name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};
+ stop.onclick=()=>{stop.disabled=true;void act('stop');};
+ // The result becomes a look of one's own, under the name of the training. A look that the person wrote keeps its name and its words.
+ el('trainUse').onclick=async()=>{
+  const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean),own=styleTemplates.load(localStorage);
+  const written=n=>[GAME_LOOK,...looks].some(x=>x.name===n)||own.some(x=>x.name===n&&!x.lora),name=written(now.name)?now.name+'（訓練）':now.name;
+  const i=own.findIndex(x=>x.name===name),item={name,text:now.look,soft:true,lora:row.file,strength:own[i]?.strength??1};
+  if(i<0)own.push(item);else own[i]=item;
+  try{styleTemplates.save(localStorage,own);}catch(e){say(e.message||'瀏覽器沒有空間存這個畫風。',true);return;}
+  readOwnLooks();
+  if(drawn)try{const img=new Image();img.src=pictureAt(drawn,true);await img.decode();await lookPictures.put(coverKey('m:'+name),[await smallPicture(img)]);}catch{/* The first picture that is made with it becomes the preview. */}
+  setArt({key:'m:'+name,values:{}});dialog.close();artMenu.open=false;toast('已選畫風「'+name+'」。寫一句話就能畫。');prompt.focus({preventScroll:true});
+ };
+ el('trainClose').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
+})();
+
 (()=>{
  const dialog=el('styleDialog'),choice=el('styleChoice'),name=el('recipeName'),source=el('recipeSource');
  const fields=el('recipeFields'),note=el('recipeNote'),apply=el('recipeApply'),mode=el('recipeMode');
@@ -2698,7 +2873,7 @@ controls(true);count();poll();
  // A style that was trained here brings its own words. Words of the person stay.
  lora.onchange=()=>{
   const row=trained.find(x=>x.file===lora.value);showStrength();
-  if(row?.text&&(!source.value.trim()||source.value===filled)){source.value=filled=row.text;if(!name.value.trim())name.value=row.name;rebuild(true);}
+  if(row?.text&&(!source.value.trim()||source.value===filled)){source.value=filled=row.text;if(!name.value.trim())name.value=row.name;soft.checked=true;rebuild(true);}
  };
  strength.oninput=showStrength;
  void readTrained(); // Before the window opens, so that nothing in it moves later.
