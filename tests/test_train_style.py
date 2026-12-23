@@ -141,6 +141,16 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual([(self.folder / n).read_text('utf-8') for n in ('a.txt', 'b.txt')], ['我寫的', '一位 學生'])
         self.assertIn('請檢查每一張', training.last('我的')['text'])
 
+    def test_words_in_simplified_characters_are_asked_for_again(self):
+        path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '不會問到第三次']
+
+        async def answer(system, request, **how):
+            return answers.pop(0), 0
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe')
+        self.assertEqual(training.words_of(path), '少年側臉凝視前方，額前戴著髮帶。')
+        self.assertEqual(len(answers), 1)
+
     def test_training_waits_for_the_words_of_every_picture(self):
         self.add()
         with self.assertRaisesRegex(SystemExit, 'a.png'):

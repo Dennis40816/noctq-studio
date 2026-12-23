@@ -38,7 +38,7 @@ from noctq_reference import flatten
 from noctq_styles import compose
 from noctq_training import SMALL, TRIALS, fair, next_step, pictures, saved, scenes, settings, size_for, taught, trial, versions, words_of
 
-DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese, 60 to 140 characters, one paragraph. '
+DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese as used in Taiwan, 60 to 140 characters, one paragraph. '
             'Say what is in the picture: place and time of day, the person and how close the view is, expression and look, hair, eye colour, '
             'clothes, objects, background, and where the light comes from. '
             'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no guesses, no headings.')
@@ -97,6 +97,16 @@ def check(folder):
 
 
 # ---------- describe ----------
+def described(picture):
+    """What is in a picture. The model slips into simplified characters now and then, and those are not in the Big5 code page."""
+    for request in ('請用台灣的繁體中文，描述這張圖的畫面。', '請只用繁體中文，不要用簡體字，描述這張圖的畫面。'):
+        answer, _ = asyncio.run(ask(DESCRIBE, request, helper=BUILT_IN, png=picture, tokens=400))
+        words = ' '.join(answer.split())
+        if words == words.encode('cp950', 'ignore').decode('cp950'):
+            break
+    return words
+
+
 def describe(name):
     folder = training.HOME / name
     settings(folder)
@@ -105,8 +115,7 @@ def describe(name):
         tell(n, len(empty), f'正在替 {path.name} 寫描述')
         data = io.BytesIO()
         opened(path).save(data, 'PNG')
-        answer, _ = asyncio.run(ask(DESCRIBE, 'Describe this picture.', helper=BUILT_IN, png=data.getvalue(), tokens=400))
-        path.with_suffix('.txt').write_text(' '.join(answer.split()), 'utf-8')
+        path.with_suffix('.txt').write_text(described(data.getvalue()), 'utf-8')
         say(path.name, words_of(path))
     return '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。'
 
