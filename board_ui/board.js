@@ -1493,7 +1493,7 @@ function steadyLeft(held,id,target,now){
  return {id,at:now,end:held.end+change*1000,left:Math.max(0,left+change)};
 }
 function roundLeft(seconds){
- const step=seconds>120?30:seconds>60?10:seconds>15?5:1;
+ const step=seconds>120?30:seconds>60?10:seconds>30?5:1;
  return Math.max(1,Math.ceil(seconds/step-.2)*step);
 }
 function formatDuration(seconds){

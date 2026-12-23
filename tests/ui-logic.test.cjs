@@ -316,5 +316,5 @@ test('an estimate that was far off is corrected at once, and another job starts 
   assert.equal(ui.steadyLeft(first, 'b', 40, 1000).left, 40);
   assert.equal(ui.steadyLeft(first, 'a', null, 5000).left, 15);
   assert.equal(ui.steadyLeft(null, 'a', null, 0), null);
-  assert.deepEqual([3.4, 14, 23, 63, 200].map(ui.roundLeft), [4, 14, 25, 70, 210]);
+  assert.deepEqual([3.4, 14, 23, 33, 63, 200].map(ui.roundLeft), [4, 14, 23, 35, 70, 210]);
 });
