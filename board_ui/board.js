@@ -313,6 +313,8 @@ function toastError(t){
 }
 el('toastClose').onclick=hideToast;
 // A description without one of its phrases. The others keep their commas, and the end its full stop.
+// Another phrase may hold the same words, so only a whole one is changed.
+const swapped=(text,said,now)=>{let done=false;const out=text.replace(/[^，。；,;\n]+/g,p=>done||p.trim()!==said?p:(done=true,now));return done?out:text.replace(said,()=>now);};
 const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).filter(p=>p.replace(/[，。；,;\n]+$/,'').trim()!==said).join('').trim().replace(/[，；,;]$/,'。');
 // What is being read stays where it is, however much appears above it: the part that is typed in or pointed at, or the first one in view.
 function holdPlace(box,parts,change){
@@ -3137,15 +3139,15 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-  const file=p.file,name=now.name;let saved=p.words,wordings=[...new Set([p.before??saved,saved])],at=wordings.length-1,sending=0,seen=p;
+  const file=p.file,name=now.name;let saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p;
   const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',title:'點一下放大',ariaLabel:'放大 '+file},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
   const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'});
   // An answer to an earlier change still holds the words from before the last one.
-  const send=()=>{sending++;void act('words',{file,words:saved},name).then(()=>sending--);};
-  const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send();};
+  const send=(keep=false)=>{sending++;void act('words',{file,words:saved,keep},name).then(()=>sending--);};
+  const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send(true);};
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
@@ -3171,15 +3173,16 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const doubt=list=>{
    if(doubted===JSON.stringify(list))return;doubted=JSON.stringify(list);wrong.hidden=!list.length;
    wrong.replaceChildren('可能寫錯，按一下就改：',...list.map(([said,shows])=>node('button',{type:'button',title:shows?'改成這樣':'拿掉這一句',onclick:()=>{
-    words.value=shows?words.value.replace(said,()=>shows):without(words.value,said);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+(shows||'拿掉'))));
+    words.value=shows?swapped(words.value,said,shows):without(words.value,said);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+(shows||'拿掉'))));
   };
   // What the model changed by itself. A click takes one change back, and ‹ takes all of them back.
   let bettered='';
   const fix=list=>{
    if(bettered===JSON.stringify(list))return;bettered=JSON.stringify(list);better.hidden=!list.length;
    better.firstChild.textContent='自動修正了 '+list.length+' 處';
-   better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:()=>{
-    words.value=was&&is?words.value.replace(is,()=>was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,'，')+was+'。';words.onchange();better.firstChild.focus({preventScroll:true});}},
+   better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:e=>{
+    e.currentTarget.disabled=true;bettered=''; // One click is enough. The answer makes the list anew.
+    words.value=was&&is?swapped(words.value,is,was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,'，')+was+'。';words.onchange();better.firstChild.focus({preventScroll:true});}},
     ...(was?[node('del',{textContent:was}),' → '+(is||'拿掉')]:['補上 '+is]))));
   };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
@@ -3192,11 +3195,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    seen=p;const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
-    for(const w of p.before?[p.before,p.words]:[p.words])if(w!==wordings.at(-1)){if(wordings.at(-1).trim())wordings.push(w);else wordings[wordings.length-1]=w;}
-    at=wordings.length-1;words.value=saved=p.words;which();
+    wordings=[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
    }
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut','check'].includes(now.run.step);
-   write(p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(!sending)fix(p.fixes);
+   write(p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
@@ -3295,8 +3297,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  const HINTS={
   open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
-  describe:'模型會看圖，把空白的描述一次寫完，並自動檢查一次。已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
-  straight:'模型會把空白的描述寫完，檢查一次，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  describe:'模型會看圖，把空白的描述一次寫完，再{fix}。已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
+  straight:'模型會把空白的描述寫完，{fix}，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時工作台不能生圖，關掉網頁也會繼續。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
   train:'先看過每一段描述，寫錯的改掉。改過之後可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
   checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述改過之後，可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
@@ -3323,7 +3325,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
-  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)),own&&run.failed);
+  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace('{fix}',now.settings['自動修正']?'自動修正':'檢查一次'),own&&run.failed);
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
  let clock=0,held=null,since=0,most=0;

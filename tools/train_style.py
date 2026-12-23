@@ -126,9 +126,13 @@ FIRM, SOFT = .2, .55
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
                    '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
-FOREIGN = re.compile('(?<![A-Za-z])[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
+FOREIGN = re.compile('(?<![A-Za-z])(?!(?:polo|logo)(?![A-Za-z]))[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
+AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的?')  # Asked what can be seen instead, it says that the phrase is right.
+OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
+ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
+HAND, SIDE = re.compile('(?<![扶把選歌助])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
         'Merge them into one line in Traditional Chinese as used in Taiwan: short points of two to eight characters with ， between them, such as 髮色，髮型，視線方向，衣服材質. '
         'What the person wants comes first, every thing on its own. What the person does not want is left out. Each point is one thing that can be seen, and none is there twice. '
@@ -296,11 +300,15 @@ def judged(picture, said, chosen):
 
 
 def instead(picture, doubts, chosen):
-    """{number: what the picture shows}. Nothing stands for what cannot be seen."""
+    """{number: the phrases for what the picture shows}. None of them when it cannot be seen, and None when there was no answer."""
     listen()
     answer = answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts))
     seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
-    return {n: '' if MISSING.search(seen.get(n, '看不到')) else '，'.join(p for p in re.split('[，,]', seen[n]) if not DENIED.match(p)) for n, _ in doubts}
+
+    def shows(n, p):
+        said = [OPENING.sub('', q) for q in phrases(seen[n])]
+        return [p] if said and AGREED.fullmatch(said[0]) else [q for q in said if not (MISSING.match(q) or DENIED.match(q) or ABSENCE.search(q))]
+    return {n: shows(n, p) if n in seen else None for n, p in doubts}
 
 
 def compared(picture, words, chosen):
@@ -309,13 +317,18 @@ def compared(picture, words, chosen):
     for some, likely, quiet in judged(picture, phrases(words), chosen):
         missed += quiet
         if doubts := [(n, p) for n, p in some if likely.get(n, 0) > doubt_of(chosen)]:
-            seen = instead(picture, doubts, chosen)
+            seen = {n: '，'.join(found or ()) for n, found in instead(picture, doubts, chosen).items()}
             wrong += [(p, '' if seen[n] in p else seen[n]) for n, p in doubts]
     return wrong, missed
 
 
-def unsure(phrase, likely):
-    return bool(FOREIGN.search(phrase)) or likely > (SOFT if VAGUE.search(phrase) and not THINGS.search(phrase) else FIRM)
+def foreign(phrase, wish):
+    """Whether an English word slipped in. What the person asked for did not slip in."""
+    return not re.search('英文|english', wish, re.IGNORECASE) and any(word not in wish.lower() for word in FOREIGN.findall(phrase))
+
+
+def unsure(phrase, likely, wish=''):
+    return foreign(phrase, wish) or likely > (SOFT if VAGUE.search(phrase) and not THINGS.search(phrase) else FIRM)
 
 
 def confirmed(picture, new, chosen):
@@ -323,7 +336,7 @@ def confirmed(picture, new, chosen):
     if not new:
         return set()
     listen()
-    return {p for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely and not unsure(p, likely[n])}
+    return {p for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely and not unsure(p, likely[n], chosen['描述方向'])}
 
 
 def checklist(folder, chosen):
@@ -342,18 +355,20 @@ def checklist(folder, chosen):
 
 def left_out(picture, said, points, chosen):
     """New phrases for the points that nothing is said about, and for more details when the description is too short."""
+    wish = chosen['描述方向'].strip()
+    wished, rule = (f'每一張圖的描述都要照這個要求寫：{wish}\n', WISH) if wish else ('', '')
     listen()
     answer = answered(ABSENT, picture, chosen, f'Checklist: {"，".join(points)}\n\nDescription:\n{listed(enumerate(said, 1))}', tokens=200, temperature=.01)
     absent, new = [p for p in dict.fromkeys(p.strip(' 。') for p in re.split('[，,、\n]', answer)) if p in points], []
     if absent:
         listen()
-        answer = answered(SUPPLY, picture, chosen, '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
-        new = [m[1].strip(' 。') for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m]
+        answer = answered(SUPPLY + rule, picture, chosen, wished + '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
+        new = [p for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m for p in phrases(m[1])]
         new = [p for p in dict.fromkeys(new) if p not in said and p != '無' and not MISSING.match(p)]
     if len('，'.join([*said, *new])) < ENOUGH + 40:  # Some of it may go again.
         listen()
-        new = told(answered(MORE + EDGE, picture, chosen, f'已經寫好的描述：{"，".join([*said, *new])}\n', tokens=700, temperature=.01), [*said, *new])[len(said):]
-    return new
+        new = told(answered(MORE + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=700, temperature=.01), [*said, *new])[len(said):]
+    return [p for p in new if not ABSENCE.search(p)]
 
 
 def corrected(picture, words, chosen, points=()):
@@ -362,25 +377,29 @@ def corrected(picture, words, chosen, points=()):
     In the first round a doubted phrase becomes what can be seen there, or it goes, and what was left out comes in. In the second one only the new phrases are checked, and a doubted one goes.
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 5.7 % after, and 9 serious mistakes became 2. Deleting what the page shows leaves 8.4 %."""
-    said, new, missed = [*dict.fromkeys(phrases(words))], {}, []
+    said, new, missed, wish = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向']
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet
-        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0))]
+        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish)]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
-            if other and (other in p or p in other):  # It was told that this is probably wrong, and says the same again.
-                if likely.get(n, 0) <= SOFT and not FOREIGN.search(p):
+            if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
+                if likely.get(n, 0) <= SOFT and not foreign(p, wish):
                     continue
-                other = ''
-            new[p] = other
-    new |= {p: '' for p in said if MORE_HANDS.search(p) and any('手' in other for other in said if other != p)}
+                other = []
+            new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
     now = [p for p in dict.fromkeys(new.get(p, p) for p in said) if p]
-    added = left_out(picture, now, points, chosen) if points else []
+    for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
+        side = SIDE.search(p)
+        if any(HAND.search(q) and not (side and (other := SIDE.search(q)) and other[1] != side[1]) for q in now if q != p):
+            new[p] = ''
+            now.remove(p)
+    added = [p for p in left_out(picture, now, points, chosen) if p not in new] if points else []  # What just went does not come back.
     fresh = [p for p in dict.fromkeys([*new.values(), *added]) if p and p not in said]
     good = confirmed(picture, fresh, chosen)
     now = [p for p in dict.fromkeys([*now, *added]) if p not in fresh or p in good]
     if points and len('，'.join(now)) < ENOUGH:  # Too much went. Only then more is asked for once again, and it is checked as well.
-        more = left_out(picture, now, points, chosen)
+        more = [p for p in left_out(picture, now, points, chosen) if p not in new and p not in fresh]
         good = confirmed(picture, more, chosen)
         now += [p for p in more if p in good]
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
@@ -398,7 +417,8 @@ def cut_out(path):
         given.unlink(missing_ok=True)
     source = Path(made['image_path'])
     with Image.open(source) as clear:
-        keep_mask(path, clear.convert('RGBA').getchannel('A').resize(image.size, Image.Resampling.LANCZOS))
+        if path.is_file():  # It may have been removed meanwhile.
+            keep_mask(path, clear.convert('RGBA').getchannel('A').resize(image.size, Image.Resampling.LANCZOS))
     source.unlink()
 
 
@@ -426,18 +446,21 @@ def correct(path):
         return
     if not now:  # A picture without words teaches the wrong thing, so a person decides.
         return compare(path)
-    after = '，'.join(now) + '。'
-    path.with_suffix('.txt').write_text(after, 'utf-8')
-    if changes:
-        training.keep_fix(path, words, after)
+    if changes:  # Without any the words stay just as they are.
+        after = '，'.join(now) + '。'
+        training.keep_old(path, words)
+        path.with_suffix('.txt').write_text(after, 'utf-8')
+        training.keep_fix(path, words, after, changes)
     keep_check(path, '，'.join(p for p in now if p not in missed), [])
     say(path.name, '自動修正：' + '；'.join(f'{a or "（漏寫）"} → {b or "拿掉"}' for a, b in changes) if changes else '沒有要修正的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
 
 def follow_up(path):
-    """What comes after the writing: the correction, or only the check. Words that the person changed since are never corrected."""
-    chosen, own = settings(path.parent), training.checks(path.parent).get(path.name, {}).get('written') == words_of(path)
-    (correct if own and chosen['自動修正'] else compare)(path)
+    """What comes after the writing: the correction, or only the check. Words of a person are never corrected, also when they only changed what the model wrote.
+
+    A run may be cut off in between. Then the next check of the person goes on with it."""
+    own = training.checks(path.parent).get(path.name, {}).get('written') == words_of(path)
+    return 'correct' if own and settings(path.parent)['自動修正'] else 'check'
 
 
 def write_out(path):
@@ -445,10 +468,15 @@ def write_out(path):
     before = words_of(path)
     words = described(shown(path), settings(path.parent), bool(before))
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
+        training.keep_old(path, before)
         path.with_suffix('.txt').write_text(words, 'utf-8')
+        training.keep_fix(path, words, words)  # What was put right in the words before is not in these.
         keep_check(path, '', [], words)
         say(path.name, words)
         return True
+
+
+DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'check': '正在檢查 {} 的描述', 'correct': '正在修正 {} 的描述'}
 
 
 def prepare(folder, step, files=(), joined=0):
@@ -481,19 +509,21 @@ def prepare(folder, step, files=(), joined=0):
             first = first[1:]
         elif wishes:
             joined += 1
-        asked = what == 'check' and file not in written  # By the person, whose words are only checked.
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
         if path.is_file():  # It may have been removed since.
             left, since = soon(ahead), time.time()
-            tell(done, done + len(ahead), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what], left)
-            if {'cut': cut_out, 'check': compare if asked else follow_up, 'describe': write_out}[what](path):
+            does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
+            act = follow_up(path) if what == 'check' else what
+            tell(done, done + len(ahead), DOING[act].format(file), left)
+            if does[act](path):
                 if apart:
                     written.append(file)
-                else:
-                    tell(done, done + len(ahead), f'正在檢查 {file} 的描述', left)
-                    follow_up(path)
+                elif path.is_file():  # It may have been removed meanwhile.
+                    act = follow_up(path)
+                    tell(done, done + len(ahead), DOING[act].format(file), left)
+                    does[act](path)
             took.setdefault(what, []).append(time.time() - since)
         tried.add((what, file))
         done += 1
@@ -884,7 +914,7 @@ def attempt(name):
 
 
 # ---------- one step, and the menu ----------
-READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'correct': '描述寫好了，也自動修正過。每張圖下面會列出改了哪些。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
 
 
 def go_on(name, joined):
@@ -912,18 +942,20 @@ def run(name, step, *files):
             check(training.HOME / name)
             joined = prepare(training.HOME / name, step, files)
             onward = step == 'describe' and files in ((), (ALL,)) and settings(training.HOME / name)['寫完就訓練']  # Asked now, so it can still be switched during the run.
-            text = go_on(name, joined) if onward else READY[step]
+            text = go_on(name, joined) if onward else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
+        elif step == 'train' and training.ONWARD not in files and settings(training.HOME / name)['寫完就訓練'] and training.only_written(training.HOME / name):
+            text = go_on(name, 0)  # An earlier run was cut off before it had checked everything.
         else:
             if step == 'train':
                 train(name, training.ONWARD in files)
             text = attempt(name)
     except Stopped:
-        text = '已停止。做好的部分都留著。'
+        text = '已停止。做好的部分都留著。' + training.left_over(training.HOME / name)
     except BaseException as exc:
         doing = str(training.state().get('text'))  # With the name of the picture.
-        text = str(exc) if isinstance(exc, SystemExit) else (doing + '時' if doing.startswith(('正在替', '正在檢查')) else '') + f'沒有完成：{exc or type(exc).__name__}'
+        text = str(exc) if isinstance(exc, SystemExit) else (doing + '時' if doing.startswith(('正在替', '正在檢查', '正在修正')) else '') + f'沒有完成：{exc or type(exc).__name__}'
         if isinstance(exc, (OSError, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
-            text += '\n請確認工作台已啟動，而且沒有別的工作占用顯示卡，再執行一次。做好的部分會保留。'
+            text += '\n請確認工作台已啟動，而且沒有別的工作占用顯示卡，再執行一次。做好的部分會保留。' + training.left_over(training.HOME / name)
         training.note(ended=True, failed=True, text=text)
         if isinstance(exc, (OSError, ValueError, SystemExit, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
             raise SystemExit(text) from None

@@ -460,20 +460,42 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(len(answers), 1)
 
     def test_what_the_model_changed_by_itself_can_be_seen_and_taken_back(self):
-        path = self.add(words='一位少年，黑色短髮，站著，手拿書。')
-        seen = lambda: training.detail('我的')['pictures'][0]
-        self.assertEqual((seen()['fixes'], seen()['before']), ([], None))
-        after = '一位少年，棕色短髮，站著，背後有窗戶，藍色書包。'
-        training.keep_fix(path, training.words_of(path), after)
-        path.with_suffix('.txt').write_text(after, 'utf-8')
-        self.assertEqual((seen()['fixes'], seen()['before']), ([('黑色短髮', '棕色短髮'), ('手拿書', '背後有窗戶'), ('', '藍色書包')], '一位少年，黑色短髮，站著，手拿書。'))
-        path.with_suffix('.txt').write_text('一位少年，黑色短髮，站著，背後有窗戶。', 'utf-8')
-        self.assertEqual(seen()['fixes'], [('手拿書', '背後有窗戶')], 'what was taken back is no longer listed')
-        training.keep_fix(path, '一位少年，黑色短髮，站著，手拿書。', '一位少年，站著，手拿書。')
-        path.with_suffix('.txt').write_text('一位少年，站著，手拿書。', 'utf-8')
-        self.assertEqual(seen()['fixes'], [('黑色短髮', '')], 'it was taken out')
-        path.with_suffix('.txt').write_text('我自己寫的，黑色短髮。', 'utf-8')
-        self.assertEqual((seen()['fixes'], seen()['before']), ([], None))
+        path = self.add(words='一位少年，左手拿書，黑色短髮，站著。')
+        seen = lambda: training.detail('我的')['pictures'][0]['fixes']
+        self.assertEqual(seen(), [])
+        put = lambda words: path.with_suffix('.txt').write_text(words, 'utf-8')
+        after, changes = '一位少年，棕色短髮，站著，藍色書包。', [['左手拿書', ''], ['黑色短髮', '棕色短髮'], ['', '藍色書包']]
+        training.keep_fix(path, training.words_of(path), after, changes)
+        put(after)
+        self.assertEqual(seen(), [tuple(c) for c in changes], 'as the model did it, not guessed from the two texts')
+        put('一位少年，黑色短髮，站著，藍色書包。')
+        self.assertEqual(seen(), [('左手拿書', ''), ('', '藍色書包')], 'what was taken back is no longer listed')
+        put('一位少年，黑色短髮，站著，左手拿書。')
+        self.assertEqual(seen(), [])
+        for other in ('我自己寫的一句話，很好。', ''):
+            put(other)
+            self.assertEqual(seen(), [], 'nothing was put right in these words')
+
+    def test_older_words_can_be_brought_back_after_the_page_was_closed(self):
+        path = self.add(words='我寫的')
+        older = lambda: training.detail('我的')['pictures'][0]['older']
+        words = iter(['草稿一，紅色外套', '草稿二'])
+
+        async def answer(system, request, **how):
+            return (next(words) if system not in (tool.JUDGE, tool.INSTEAD) else '1｜對\n2｜錯' if system == tool.JUDGE else '2｜藍色外套'), True
+        training.change(self.folder, {'自動修正': True})
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', training.ALL)
+            self.assertEqual((training.words_of(path), older()), ('草稿一，藍色外套。', ['我寫的', '草稿一，紅色外套']))
+            training.change(self.folder, {'自動修正': False})
+            tool.run('我的', 'describe', training.ALL)
+        self.assertEqual((training.words_of(path), older()), ('草稿二', ['我寫的', '草稿一，紅色外套', '草稿一，藍色外套。']))
+        self.assertEqual(training.detail('我的')['pictures'][0]['fixes'], [], 'the list is not about these words')
+        training.keep_check(path, '', [['草稿二', '']])
+        training.drop_doubts(self.folder)
+        self.assertEqual((training.words_of(path), older()[-1]), ('', '草稿二'))
+        training.keep_old(path, '我寫的')
+        self.assertEqual(older(), ['草稿一，紅色外套', '草稿一，藍色外套。', '草稿二', '我寫的'], 'each of them once, the newest last')
 
     def test_the_list_of_what_to_tell_is_of_the_person_or_made_for_the_wish(self):
         now = lambda: training.points(self.folder, training.settings(self.folder))
@@ -761,11 +783,14 @@ class TrainStyle(unittest.TestCase):
         training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
         with mock.patch.object(training, 'keep_fix') as kept:
             tool.correct(path)
-            kept.assert_called_once_with(path, '一位少年，紅色外套。', '一位少年，藍色外套。')
+            kept.assert_called_once_with(path, '一位少年，紅色外套。', '一位少年，藍色外套。', [['紅色外套', '藍色外套']])
+            self.assertEqual(training.older(path), ['一位少年，紅色外套。'])
             self.assertEqual((training.words_of(path), training.unchecked(self.folder)), ('一位少年，藍色外套。', []), 'it counts as checked')
             self.corrector(JUDGE=self.doubting())
             tool.correct(path)
-            self.assertEqual((kept.call_count, training.words_of(path)), (1, '一位少年，藍色外套。'), 'nothing to put right')
+            path.with_suffix('.txt').write_text('一位少年；藍色外套', 'utf-8')
+            tool.correct(path)
+            self.assertEqual((kept.call_count, training.words_of(path), training.unchecked(self.folder)), (1, '一位少年；藍色外套', []), 'nothing to put right, so not a letter changes')
 
     def test_a_description_is_never_emptied(self):
         path = self.add(words='紅色外套。')
@@ -788,12 +813,105 @@ class TrainStyle(unittest.TestCase):
 
     def test_only_words_of_the_model_are_corrected_and_only_when_the_person_wants_it(self):
         path = self.add(words='一位少年')
-        for on, tag, written, wanted in ((True, 'own-qwen4:32k', '一位少年', 'correct'), (False, 'own-qwen4:32k', '一位少年', 'compare'), (True, 'qwen3.6:35b', '一位少年', 'correct'), (True, 'own-qwen4:32k', '別的字', 'compare')):
+        for on, tag, written, wanted in ((True, 'own-qwen4:32k', '一位少年', 'correct'), (False, 'own-qwen4:32k', '一位少年', 'check'), (True, 'qwen3.6:35b', '一位少年', 'correct'), (True, 'own-qwen4:32k', '別的字', 'check')):
             training.keep_check(path, '', [], written)
-            with (self.subTest(on=on, tag=tag, written=written), mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': tag})), mock.patch.object(tool, 'correct') as correct,
-                  mock.patch.object(tool, 'compare') as compare, mock.patch.object(tool, 'settings', lambda folder, on=on: {**training.DEFAULTS, '檢查模型': 'ollama', '自動修正': on})):
-                tool.follow_up(path)
-                self.assertEqual((correct.called, compare.called), (wanted == 'correct', wanted == 'compare'))
+            with (self.subTest(on=on, tag=tag, written=written), mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': tag})),
+                  mock.patch.object(tool, 'settings', lambda folder, on=on: {**training.DEFAULTS, '檢查模型': 'ollama', '自動修正': on})):
+                self.assertEqual(tool.follow_up(path), wanted)
+
+    def test_what_was_taken_out_does_not_come_back_unseen(self):
+        long = [f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(30)]
+        self.corrector(JUDGE=self.doubting(夕陽=.95), INSTEAD='31｜看不到', ABSENT='光線方向', SUPPLY='光線方向｜夕陽從右側照過來')
+        now, changes, _ = tool.corrected(b'', '，'.join([*long, '夕陽從右側照過來']), self.LOOK, ['光線方向'])
+        self.assertEqual((now, changes), (long, [['夕陽從右側照過來', '']]))
+        # The answer for one phrase may be another phrase that is doubted itself.
+        self.corrector(JUDGE=self.doubting(左手=.9, 右手=.95), INSTEAD='2｜右手拿刀' + chr(10) + '3｜看不到')
+        self.assertEqual(tool.corrected(b'', '一位少年，左手拿書，右手拿刀', self.LOOK)[0], ['一位少年'])
+
+    def test_two_hands_and_a_watch_are_no_repetition(self):
+        self.corrector(JUDGE=self.doubting())
+        for words in (['畫面左側有一隻握著筆的手', '畫面右側有一隻托著下巴的手'], ['手腕戴著黑色手錶', '桌上放著手機', '畫面右側有一隻托著下巴的手']):
+            self.assertEqual(tool.corrected(b'', '，'.join(words), self.LOOK)[:2], (words, []))
+        self.assertEqual(tool.corrected(b'', '畫面右側的手托著下巴，畫面右側有一隻托著下巴的手', self.LOOK)[0], ['畫面右側的手托著下巴'])
+
+    def test_the_wish_holds_for_what_is_added_too(self):
+        asked, wish = [], '不要寫背景'
+
+        async def answer(system, request, **how):
+            asked.append((system, request))
+            return {tool.JUDGE: '1｜0.01', tool.ABSENT: '髮色'}.get(system, '髮色｜黑色短髮' if system.startswith(tool.SUPPLY) else '補充：手裡拿著書'), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})):
+            tool.left_out(b'', ['一位少年'], ['髮色'], {**self.LOOK, '描述方向': wish})
+        for system, request in asked[1:]:
+            self.assertTrue(system.endswith(tool.WISH) and wish in request, request)
+        self.assertEqual(len(asked), 3)
+
+    def test_answers_that_are_no_phrases_do_not_become_words(self):
+        def shown(answer, *phrases):
+            self.corrector(INSTEAD=answer)
+            return tool.instead(b'', [*enumerate(phrases, 1)], self.LOOK)
+        self.assertEqual(shown('1｜正確。' + chr(10) + '2｜正確，是深色短髮' + chr(10) + '3｜是漸層色的天空' + chr(10) + '4｜無法判斷' + chr(10) + '5｜白色無線耳機，看不到外套', '拿著杯子', '黑色短髮', '純色天空', '戴戒指', '紅色外套', '站著'),
+                         {1: ['拿著杯子'], 2: ['黑色短髮'], 3: ['漸層色的天空'], 4: [], 5: ['白色無線耳機'], 6: None})
+        self.corrector(JUDGE=self.doubting(杯子=.25, 紅色=.9, 短髮=.3), INSTEAD='3｜藍色外套，一位少年' + chr(10) + '4｜正確')
+        self.assertEqual(tool.corrected(b'', '一位少年，手握著杯子，紅色外套，黑色短髮', self.LOOK)[0], ['一位少年', '手握著杯子', '藍色外套', '黑色短髮'], 'no answer is no proof, and nothing is told twice')
+        self.corrector(JUDGE=self.doubting(), ABSENT='配件', SUPPLY='配件｜少年沒有戴眼鏡')
+        long = [f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(30)]
+        self.assertEqual(tool.corrected(b'', '，'.join(long), self.LOOK, ['配件'])[0], long)
+
+    def test_english_that_belongs_there_stays(self):
+        self.corrector(JUDGE=self.doubting(), INSTEAD='1｜various 書籍')
+        self.assertEqual(tool.corrected(b'', '白色 polo 衫，胸前有紅色 logo', self.LOOK)[0], ['白色 polo 衫', '胸前有紅色 logo'])
+        for wish in ('每張都要寫 bokeh', '用英文寫'):
+            self.assertEqual(tool.corrected(b'', '背景有 bokeh', {**self.LOOK, '描述方向': wish})[0], ['背景有 bokeh'])
+
+    def test_a_correction_that_was_cut_off_goes_on(self):
+        self.add('a.png'), self.add('b.png')
+        self.add('c.png', words='我寫的紅色外套')
+        answers = {'WRITE': '人物：一位少年' + chr(10) + '衣服：紅色外套', 'JUDGE': self.doubting(紅色=.9), 'INSTEAD': lambda request: f"{request.split('.')[0]}｜藍色外套"}
+        self.corrector(**answers)
+        training.change(self.folder, {'描述模型': 'builtin', '檢查模型': 'ollama', '自動修正': True})
+        words = lambda: [training.words_of(p) for p in training.pictures(self.folder)]
+
+        def begin():
+            for name in 'ab':
+                (self.folder / f'{name}.txt').unlink(missing_ok=True)
+            with mock.patch.object(tool, 'hands', lambda *a: None), mock.patch.object(tool, 'correct', side_effect=tool.Stopped):
+                tool.run('我的', 'describe')
+            self.assertEqual(words(), ['一位少年，紅色外套。', '一位少年，紅色外套。', '我寫的紅色外套'])
+            self.assertIn('有 2 張寫好了，還沒有檢查', training.last('我的')['text'])
+        begin()
+        tool.run('我的', 'check')
+        self.assertEqual(words(), ['一位少年，藍色外套。', '一位少年，藍色外套。', '我寫的紅色外套'])
+        begin()  # And the training that begins by itself does not begin with what is left behind.
+        training.change(self.folder, {'寫完就訓練': True})
+        with mock.patch.object(tool, 'train') as train, mock.patch.object(tool, 'attempt', lambda name: '試畫好了'):
+            train.side_effect = lambda *a: self.assertEqual(words()[:2], ['一位少年，藍色外套。'] * 2)
+            tool.run('我的', 'train')
+        train.assert_called_once()
+        training.begin('我的', 'describe', os.getpid())  # The same after a power cut.
+        training.note(pid=4)
+        training.keep_check(self.folder / 'a.png', '', [], '一位少年，藍色外套。')
+        self.assertIn('有 1 張寫好了，還沒有檢查', training.last('我的')['text'])
+
+    def test_a_picture_that_is_removed_meanwhile_ends_nothing(self):
+        self.add('a.png'), self.add('b.png')
+
+        async def answer(system, request, **how):
+            if 'a.png' in training.running()['text']:
+                training.move(self.folder, 'a.png')
+            return '1｜對' if system == tool.JUDGE else '一位少年', True
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe')
+        self.assertEqual(([training.words_of(p) for p in training.pictures(self.folder)], training.last('我的')['failed']), (['一位少年'], False))
+        made = self.root / 'made.png'
+
+        def edit(request):
+            Image.new('RGBA', (64, 64)).save(made)
+            training.move(self.folder, 'b.png')
+            return {'image_path': str(made)}
+        with mock.patch.object(tool, 'edit', edit), mock.patch.object(tool, 'INBOX', self.root / 'references'):
+            tool.cut_out(self.folder / 'b.png')
+        self.assertFalse(made.exists())
 
     def test_a_run_writes_corrects_and_leaves_the_words_of_the_person_alone(self):
         path, own = self.add(), self.add('b.png', words='我寫的紅色外套')
@@ -1235,23 +1353,28 @@ class TrainingPage(unittest.TestCase):
         recipe = self.home / '水彩' / training.RECIPES / '水彩-v1.json'
         recipe.parent.mkdir()
         recipe.write_text('{"模型": 1}', 'utf-8')
+        folder = self.home / '水彩'
+        training.keep_old(folder / '船.png', '一艘紅色的船')
+        training.keep_fix(folder / '船.png', '一艘船，紅色的帆', '一艘船', [['紅色的帆', '']])
+        training.keep_points(folder, {'描述方向': '', '描述長度': 'rich'}, '船身，帆')
         self.send('水彩/run', {'step': 'try'})
         before = self.wait('水彩')
         self.assertEqual(before['next'], 'pick', before['run'])
+        self.assertEqual((before['pictures'][0]['older'], before['pictures'][0]['fixes'], before['points']), (['一艘紅色的船'], [['紅色的帆', '']], '船身，帆'))
         # The style may have another name than its training.
         style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
         packed, bare, old = self.export(**style, training='水彩'), self.export(training='水彩'), io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(packed)) as z, zipfile.ZipFile(old, 'w') as before_styles:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, '畫風檔', '畫風.json'})
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.FIXES, training.POINTS, training.OLDER, '畫風檔', '畫風.json'})
             self.assertEqual(z.read('水彩/畫風檔/水彩-v1-650.safetensors'), result)
             for info in z.infolist():
                 if not info.filename.endswith('畫風.json'):
                     before_styles.writestr(info, z.read(info))
         with zipfile.ZipFile(io.BytesIO(bare)) as z:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES}, 'the pictures alone')
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, training.RECIPES, training.FIXES, training.POINTS, training.OLDER}, 'the pictures alone')
 
         def same(view, name):
-            for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next'):
+            for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next', 'points'):
                 mine = [{**p, 'made': 0, 'cut': p['cut']['found']} for p in view[key]] if key == 'pictures' else view[key]
                 theirs = [{**p, 'made': 0, 'cut': p['cut']['found']} for p in before[key]] if key == 'pictures' else before[key]
                 self.assertEqual(mine, theirs, key)
