@@ -30,6 +30,7 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
+        training.change(self.folder, {'去背': False})
         training.LORAS.mkdir()
 
     def add(self, name='a.png', size=(800, 600), image=None, words=None):
@@ -133,6 +134,51 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'train')
         training.move(self.folder, 'b.png')  # A name that is gone does no harm.
         self.assertEqual(len(training.scenes(self.folder, training.settings(self.folder))), 2)
+
+    def test_only_the_subject_is_learned_and_every_picture_has_its_own_mask(self):
+        path, plain = self.add(words='一位學生'), self.add('empty.png', (640, 640), words='沒有人的房間')
+        self.assertEqual(training.next_step('我的'), 'train')
+        training.change(self.folder, {'去背': True})
+        self.assertEqual(training.next_step('我的'), 'describe')
+        asked = []
+
+        def edit(request):
+            given = tool.INBOX / request['reference']
+            with Image.open(given) as sent:
+                asked.append(sent.size)
+                clear = Image.new('RGBA', sent.size, (0, 0, 0, 0))
+            if len(asked) == 1:  # The left half is the subject. Nothing is found in the other picture.
+                clear.paste((90, 90, 90, 255), (0, 0, clear.width // 2, clear.height))
+            clear.save(self.root / 'made.png')
+            return {'image_path': str(self.root / 'made.png')}
+
+        with mock.patch.object(tool, 'edit', edit), mock.patch.object(tool, 'INBOX', self.root / 'references'):
+            tool.run('我的', 'describe')
+            self.assertEqual((len(asked), training.next_step('我的'), list((self.root / 'references').iterdir()), (self.root / 'made.png').exists()), (2, 'train', [], False))
+            chosen = training.settings(self.folder)
+            counts = tool.share(path, chosen, 56, 42)
+            self.assertEqual((counts.size, counts.getpixel((5, 20)), counts.getpixel((50, 20))), ((56, 42), 255, 0))
+            self.assertIsNone(tool.share(plain, chosen, 48, 48), 'nothing was found, so all of it is learned')
+            self.assertEqual([p['cut']['found'] for p in training.detail('我的')['pictures']], [True, False])
+            for of, kind, mode in ((True, 'image/webp', 'RGBA'), (False, 'image/jpeg', 'RGB')):
+                body, got = training.view(path, of)
+                with Image.open(io.BytesIO(body)) as seen:
+                    self.assertEqual((got, seen.mode, seen.size), (kind, mode, (480, 360)))
+            # Another picture under the same name needs its own mask. The one that was asked back before is not used for it.
+            self.add(size=(900, 700), words='一位學生')
+            self.assertEqual(training.detail('我的')['uncut'], ['a.png'])
+            training.change(self.folder, {'考題': ['a.png']})  # It is not learned, so nothing has to be cut out.
+            self.assertEqual(training.next_step('我的'), 'train')
+            training.change(self.folder, {'考題': [], '去背': False})
+            self.assertEqual(training.next_step('我的'), 'train')
+            self.assertIsNone(tool.share(plain, training.settings(self.folder), 48, 48))
+        with self.assertRaises(ValueError):
+            training.change(self.folder, {'去背': 1})
+        # A training from before this setting stays what it was. A new one starts with it.
+        (self.folder / training.SETTINGS).write_text('{"步數": 700}', 'utf-8')
+        self.assertFalse(training.settings(self.folder)['去背'])
+        (training.HOME / '新的').mkdir()
+        self.assertTrue(training.settings(training.HOME / '新的')['去背'])
 
     def test_words_that_somebody_wrote_stay(self):
         self.add('a.png', words='我寫的')
@@ -255,6 +301,14 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((view['next'], view['pictures'][1]['words']), ('train', '我寫的'))
         self.assertTrue(view['pictures'][0]['words'])
         self.assertGreater(view['minutes'], 2)
+        # The model cut the subject out too. One that is wrong is asked for again.
+        self.assertEqual([p['cut']['found'] for p in view['pictures']], [True, True])
+        code, data = self.main.call('/api/training/' + training_path('厚塗/picture/男孩.png?of=cutout'), raw=True)
+        self.assertEqual((code, data[8:12]), (200, b'WEBP'))
+        view = self.send('厚塗/recut', {'file': '男孩.png'})
+        self.assertEqual((view['next'], view['uncut']), ('describe', ['男孩.png']))
+        self.send('厚塗/run', {'step': 'describe'})
+        self.assertEqual((self.wait('厚塗')['next']), 'train')
         # A picture leaves together with its words, and comes back with them.
         self.assertEqual(len(self.send('厚塗/remove', {'file': '男孩.png'})['pictures']), 1)
         self.assertEqual(self.send('厚塗/remove', {'file': '男孩.png', 'back': True})['pictures'][1]['words'], '我寫的')
@@ -295,6 +349,8 @@ class TrainingPage(unittest.TestCase):
         self.send('水彩/picture', {'file': '船.png', 'data': png(picture((640, 480)))})
         self.send('水彩/words', {'file': '船.png', 'words': '一艘船'})
         self.send('水彩/settings', {'步數': 650, '試畫': ['一隻貓'], '代號': 'NQW'})
+        self.send('水彩/run', {'step': 'describe'})
+        self.wait('水彩')
         (loras / '水彩-v1-650.safetensors').write_bytes(result)
         self.send('水彩/run', {'step': 'try'})
         before = self.wait('水彩')
@@ -307,12 +363,12 @@ class TrainingPage(unittest.TestCase):
         packed = backup('backup?of=' + training_path('水彩-v1-650.safetensors'))
         self.assertEqual(backup('style?of=' + training_path('水彩-v1-650.safetensors')), result)
         with zipfile.ZipFile(io.BytesIO(packed)) as z:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, '畫風檔'})
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, '畫風檔'})
 
         def same(view, name):
             for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next'):
-                mine = [{**p, 'made': 0} for p in view[key]] if key == 'pictures' else view[key]
-                theirs = [{**p, 'made': 0} for p in before[key]] if key == 'pictures' else before[key]
+                mine = [{**p, 'made': 0, 'cut': p['cut']['found']} for p in view[key]] if key == 'pictures' else view[key]
+                theirs = [{**p, 'made': 0, 'cut': p['cut']['found']} for p in before[key]] if key == 'pictures' else before[key]
                 self.assertEqual(mine, theirs, key)
             self.assertEqual([r['file'] for r in view['results']], [None, f'{name}-v1-650.safetensors'])
             self.assertTrue(all(all(r['pictures']) for r in view['results']), view['results'])
@@ -405,7 +461,7 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in loras.glob('別的*')}, {'別的-v1-5.safetensors': b'mine'})
         self.send('橋/forget')
         view = self.main.call('/api/training/' + training_path('夜景'))[1]
-        self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'train'))
+        self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'describe'))
         self.assertFalse(list((self.home / '夜景').glob('*.exe')))
         self.assertEqual(self.main.call('/api/training/' + training_path('夜景') + '/style', raw=True)[0], 404)
         self.send('夜景/forget')

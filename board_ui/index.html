@@ -305,7 +305,8 @@
   <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
    <label class="train-look">一句話形容這個畫風<input type="text" id="trainLook" autocomplete="off"></label>
    <div class="row between"><h3 id="trainPicturesTitle">圖片</h3><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button></div>
-   <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
+   <div id="trainShots"><div id="trainCutRow"><label><input type="checkbox" id="trainCut"> 自動去背，只學主體</label><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
+   <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div></div>
    <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
    <details id="trainMore"><summary>設定</summary>
     <div id="trainFields">

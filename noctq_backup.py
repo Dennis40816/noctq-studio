@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
-from noctq_training import FORBIDDEN, HOME, LORAS, SETTINGS, SUFFIXES, TRIALS, fair, pictures, saved, scenes, settings, shape, trial
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, LORAS, SETTINGS, SUFFIXES, TRIALS, fair, pictures, saved, scenes, settings, shape, trial
 
 RESULTS = '畫風檔'
 PART = 1 << 20
@@ -29,6 +29,7 @@ def pack(name, file, out):
     folder = HOME / name
     chosen, found = settings(folder), pictures(folder)
     parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS)]
+    parts += [(folder / CUTOUTS / f'{p.stem}.png', f'{CUTOUTS}/{p.stem}.png') for p in found]
     for result in (None, *(f for _, f in saved(name))):  # They are small, and the comparison stays complete.
         drawn = (trial(result, words, chosen['look']) for words, _ in scenes(folder, chosen))
         parts += [(folder / TRIALS / t, f'{TRIALS}/{t}') for t in drawn]
@@ -64,13 +65,13 @@ def first_free(name, free):
 
 
 def place(inner):
-    """Where a part of the zip belongs: '', TRIALS or RESULTS. None for everything that no backup holds, such as a path that leads out."""
+    """Where a part of the zip belongs: '', TRIALS, CUTOUTS or RESULTS. None for everything that no backup holds, such as a path that leads out."""
     if not all(fair(x) for x in inner):
         return None
     suffix = Path(inner[-1]).suffix.lower()
     if len(inner) == 1:
         return '' if inner[0] == SETTINGS or suffix in SUFFIXES or suffix == '.txt' else None
-    wanted = {TRIALS: '.jpg', RESULTS: '.safetensors'}.get(inner[0])
+    wanted = {TRIALS: '.jpg', CUTOUTS: '.png', RESULTS: '.safetensors'}.get(inner[0])
     return inner[0] if len(inner) == 2 and suffix == wanted else None
 
 
@@ -106,7 +107,8 @@ def unpack(source, stem):
 
         fresh = HOME / f'.import-{uuid.uuid4().hex}'
         try:
-            (fresh / TRIALS).mkdir(parents=True)
+            for part in (TRIALS, CUTOUTS):
+                (fresh / part).mkdir(parents=True)
             for info, inner, at in parts:
                 if at != RESULTS:
                     write(info, fresh / at / called(inner[-1], name) if at else fresh / inner[0])

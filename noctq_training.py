@@ -17,22 +17,24 @@ import uuid
 from pathlib import Path
 
 from aiohttp import web
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 from noctq_config import CONFIG
 from noctq_lease import process_key
+from noctq_reference import flatten
 
 ROOT = Path(__file__).resolve().parent
 HOME, LORAS = CONFIG.data_dir / 'style-training', CONFIG.comfy_output / 'loras'
 TOOL = ROOT / 'tools' / 'train_style.py'
 KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
 SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
-SETTINGS, TRIALS, REMOVED, LOG = '設定.json', '試畫', '移除的圖', '訓練紀錄.txt'
+SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-PACE = 6.1  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
+PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
+FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
-    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16, '考題': [],
+    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 768, '學習速度': 0.0001, '容量': 16, '去背': True, '考題': [],
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -61,6 +63,46 @@ def scenes(folder, chosen):
     return [*((words_of(p), p) for p in kept), *((words, None) for words in chosen['試畫'])]
 
 
+def opened(path):
+    """An upright RGB picture. Transparent corners, as in a rounded screenshot, are cut off, because the style would learn them."""
+    with Image.open(path, formats=list(KINDS)) as source:
+        image = ImageOps.exif_transpose(source)
+        image.load()
+    if 'A' in image.getbands():
+        alpha, (w, h) = image.getchannel('A'), image.size
+        for cut in range(0, 9):
+            x, y = round(w * cut / 100), round(h * cut / 100)
+            if min(alpha.getpixel(p) for p in ((x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y))) > 250:
+                image = image.crop((x, y, w - x, h - y))
+                break
+    return flatten(image)
+
+
+def mask_of(path):
+    """(file, percent of the picture) of where the subject is, or None. Another picture under the same name needs its own."""
+    mask = path.parent / CUTOUTS / (path.stem + '.png')
+    try:
+        with Image.open(mask, formats=['PNG']) as image:  # Only the header is read.
+            return (mask, int(image.info['share'])) if image.info.get('of') == str(path.stat().st_size) else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def keep_mask(path, alpha):
+    about, mask = PngImagePlugin.PngInfo(), path.parent / CUTOUTS / (path.stem + '.png')
+    about.add_text('of', str(path.stat().st_size))
+    about.add_text('share', str(round(sum(n * v for n, v in enumerate(alpha.histogram())) / 2.55 / (alpha.width * alpha.height))))
+    mask.parent.mkdir(exist_ok=True)
+    half = mask.with_suffix('.tmp')
+    alpha.save(half, 'PNG', pnginfo=about)
+    os.replace(half, mask)
+
+
+def uncut(folder, chosen):
+    """The pictures whose background is still to be found."""
+    return [p for p in taught(folder, chosen) if not mask_of(p)] if chosen['去背'] else []
+
+
 def words_of(path):
     words = path.with_suffix('.txt')
     return words.read_text('utf-8-sig').strip() if words.exists() else ''
@@ -85,6 +127,8 @@ def settings(folder):
         own = json.loads(path.read_text('utf-8-sig')) if path.exists() else {}
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
+    if path.exists():
+        own.setdefault('去背', False)  # A training from before this setting stays what it was.
     values = {**DEFAULTS, **own}
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
@@ -106,6 +150,8 @@ def change(folder, new):
             good = isinstance(value, list) and all(fair(v) and (folder / v).is_file() for v in value)
         elif key == '試畫':
             good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
+        elif isinstance(DEFAULTS[key], bool):
+            good = isinstance(value, bool)
         elif isinstance(DEFAULTS[key], str):
             good = isinstance(value, str) and bool(value.strip())
         else:
@@ -149,12 +195,13 @@ def next_step(name):
     found = pictures(folder)
     if not found:
         return 'open'
-    if any(not words_of(p) for p in found):
+    chosen = settings(folder)
+    if any(not words_of(p) for p in found) or uncut(folder, chosen):
         return 'describe'
-    newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found)))
+    masks = [mask_of(p)[0] for p in taught(folder, chosen)] if chosen['去背'] else []
+    newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found), *masks))
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'
-    chosen = settings(folder)
     wanted = [trial(f, p, chosen['look']) for f in (None, *(f for _, f in files)) for p, _ in scenes(folder, chosen)]
     return 'pick' if all((folder / TRIALS / w).exists() for w in wanted) else 'try'
 
@@ -239,12 +286,14 @@ def detail(name):
     rows = []
     for path in pictures(folder):
         size = shape(path)
-        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'made': path.stat().st_mtime_ns})
+        mask = mask_of(path) if chosen['去背'] else None
+        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'made': path.stat().st_mtime_ns,
+                     'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
                for steps, file in ((0, None), *files)]
     other = running()
-    return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'steps': chosen['steps'], 'look': chosen['look'],
+    return {'name': name, 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': last(name), 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
@@ -297,15 +346,15 @@ def forget(folder):
         raise
 
 
-def small(path):
-    out = io.BytesIO()
-    with Image.open(path, formats=list(KINDS)) as image:
-        image = ImageOps.exif_transpose(image)
-        image.thumbnail((480, 480), Image.Resampling.LANCZOS)
-        if 'A' in image.getbands() or image.mode == 'P':
-            image = Image.alpha_composite(Image.new('RGBA', image.size, 'white'), image.convert('RGBA'))
-        image.convert('RGB').save(out, 'JPEG', quality=88)
-    return out.getvalue()
+def view(path, cut=False, edge=480):
+    """The picture as the training sees it, or only its subject."""
+    out, image, mask = io.BytesIO(), opened(path), mask_of(path) if cut else None
+    if mask:
+        with Image.open(mask[0]) as alpha:
+            image.putalpha(alpha.convert('L').resize(image.size, Image.Resampling.BICUBIC))
+    image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+    image.save(out, 'WEBP' if mask else 'JPEG', quality=88)
+    return out.getvalue(), 'image/webp' if mask else 'image/jpeg'
 
 
 def mount_training(app, board):
@@ -335,8 +384,10 @@ def mount_training(app, board):
         path = HOME / name / TRIALS / file if req.query.get('of') == 'trial' else HOME / name / file
         if path.suffix.lower() not in SUFFIXES or not path.is_file():
             return board.error(404, '找不到這張圖。')
-        body = await asyncio.to_thread(path.read_bytes if req.query.get('of') == 'trial' else lambda: small(path))
-        return web.Response(body=body, content_type='image/jpeg')
+        if req.query.get('of') == 'trial':
+            return web.Response(body=await asyncio.to_thread(path.read_bytes), content_type='image/jpeg')
+        body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', 2048 if 'large' in req.query else 480)
+        return web.Response(body=body, content_type=kind)
 
     def act(name, what, b, data):
         folder = HOME / name
@@ -344,12 +395,14 @@ def mount_training(app, board):
             change(folder, b)
         elif what == 'picture':
             add(folder, b.get('file'), data)
-        elif what in ('words', 'remove'):
+        elif what in ('words', 'remove', 'recut'):
             file = b.get('file')
             if not fair(file) or Path(file).suffix.lower() not in SUFFIXES or not (what == 'remove' or (folder / file).is_file()):
                 raise ValueError('找不到這張圖。')
             if what == 'remove':
                 move(folder, file, b.get('back') is True)
+            elif what == 'recut':
+                (folder / CUTOUTS / (Path(file).stem + '.png')).unlink(missing_ok=True)
             elif isinstance(b.get('words'), str):
                 (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
             else:
@@ -357,7 +410,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'run', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'remove', 'recut', 'run', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')

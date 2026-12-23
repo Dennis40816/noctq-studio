@@ -34,14 +34,17 @@ from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, ask
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
-from noctq_reference import flatten
+from noctq_reference import INBOX, edit
 from noctq_styles import compose
-from noctq_training import SMALL, TRIALS, fair, next_step, pictures, saved, scenes, settings, size_for, taught, trial, versions, words_of
+from noctq_training import FOUND, SMALL, TRIALS, fair, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings, size_for, taught, trial, uncut, versions, words_of
 
 DESCRIBE = ('You describe one picture for the training of an image model. Write Traditional Chinese as used in Taiwan, 60 to 140 characters, one paragraph. '
             'Say what is in the picture: place and time of day, the person and how close the view is, expression and look, hair, eye colour, '
             'clothes, objects, background, and where the light comes from. '
             'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no guesses, no headings.')
+
+
+BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
 
 
 class Stopped(Exception):
@@ -65,21 +68,6 @@ def listen():
 
 
 # ---------- the pictures ----------
-def opened(path):
-    """An upright RGB picture. Transparent corners, as in a rounded screenshot, are cut off, because the style would learn them."""
-    with Image.open(path, formats=list(training.KINDS)) as source:
-        image = ImageOps.exif_transpose(source)
-        image.load()
-    if 'A' in image.getbands():
-        alpha, (w, h) = image.getchannel('A'), image.size
-        for cut in range(0, 9):
-            x, y = round(w * cut / 100), round(h * cut / 100)
-            if min(alpha.getpixel(p) for p in ((x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y))) > 250:
-                image = image.crop((x, y, w - x, h - y))
-                break
-    return flatten(image)
-
-
 def fitted(image, edge):
     return ImageOps.fit(image, size_for(image.size, edge), Image.Resampling.LANCZOS)
 
@@ -107,9 +95,31 @@ def described(picture):
     return words
 
 
+def cut_out(path):
+    """Let the image model take the background away, and keep where the subject is. The picture itself stays as it is."""
+    INBOX.mkdir(parents=True, exist_ok=True)
+    image, given = opened(path), INBOX / f'{output_uid()}-train.png'
+    try:
+        fitted(image, 1024).save(given)
+        made = edit({'reference': given.name, 'instruction': '去掉背景，只留下主體。', 'cutout': True, 'keep': True, 'preset': 'draft', 'turbo': bool(CONFIG.turbo_lora)})
+    finally:
+        given.unlink(missing_ok=True)
+    source = Path(made['image_path'])
+    with Image.open(source) as clear:
+        keep_mask(path, clear.convert('RGBA').getchannel('A').resize(image.size, Image.Resampling.LANCZOS))
+    source.unlink()
+
+
+def cut_all(folder, chosen):
+    waiting = uncut(folder, chosen)
+    for n, path in enumerate(waiting):
+        tell(n, len(waiting), f'正在替 {path.name} 去背')
+        cut_out(path)
+
+
 def describe(name):
     folder = training.HOME / name
-    settings(folder)
+    chosen = settings(folder)
     empty = [p for p in check(folder) if not words_of(p)]  # Words that somebody wrote stay.
     for n, path in enumerate(empty):
         tell(n, len(empty), f'正在替 {path.name} 寫描述')
@@ -117,6 +127,7 @@ def describe(name):
         opened(path).save(data, 'PNG')
         path.with_suffix('.txt').write_text(described(data.getvalue()), 'utf-8')
         say(path.name, words_of(path))
+    cut_all(folder, chosen)
     return '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。'
 
 
@@ -145,13 +156,26 @@ def leave_card():
         memory.soft_empty_cache()
 
 
+def share(path, chosen, width, height):
+    """How much of every place in the latent is subject, as a small grey picture. None when all of the picture is learned."""
+    mask = mask_of(path) if chosen['去背'] else None
+    if not mask or mask[1] < FOUND:
+        return None
+    with Image.open(mask[0]) as alpha:
+        return fitted(alpha.convert('L'), int(chosen['圖片邊長'])).resize((width, height), Image.Resampling.BOX)
+
+
 def encoded(folder, chosen, find):
-    """[(latent, words)] for every picture. Both models leave the card again, because the image model needs the room."""
+    """[(latent, words, weight)] for every picture. Both models leave the card again, because the image model needs the room."""
     import comfy.sd
     import comfy.utils
     import numpy
     import torch
     rows, found = [], taught(folder, chosen)
+
+    def tensor(image):
+        return torch.from_numpy(numpy.array(image).astype(numpy.float32) / 255)
+
     with torch.no_grad():
         clip = comfy.sd.load_clip([find('text_encoders', CONFIG.clip)], clip_type=comfy.sd.CLIPType.QWEN_IMAGE)
         texts = []
@@ -166,8 +190,9 @@ def encoded(folder, chosen, find):
             image = fitted(opened(path), int(chosen['圖片邊長']))
             say(path.name, image.size)
             listen()
-            pixels = torch.from_numpy(numpy.array(image).astype(numpy.float32) / 255)[None]
-            rows.append((vae.encode(pixels).cpu().clone(), text))
+            latent = vae.encode(tensor(image)[None]).cpu().clone()
+            subject = share(path, chosen, latent.shape[-1], latent.shape[-2])
+            rows.append((latent, text, None if subject is None else BEHIND + (1 - BEHIND) * tensor(subject)))
         del vae
         leave_card()
     return rows
@@ -178,11 +203,24 @@ def adapted(net, rank, dice, device):
     import comfy.ldm.qwen_image21.model as layers
     import torch
     import torch.utils.checkpoint
+    from torch.nn.functional import linear
 
-    def residual(x, y, gate, prefix):  # ComfyUI writes into x, and the way back still needs it.
-        return x + torch.cat([y[:, :prefix] * gate[0], y[:, prefix:] * gate[1]], dim=1)
+    tables = {}
 
-    layers._gated_residual = residual
+    def table(pair, count, prefix):  # The words and the picture have a value each. All blocks share one table per step.
+        key = id(pair[0]), count
+        if key not in tables:
+            tables[key] = pair, torch.cat([pair[0].expand(-1, prefix, -1), pair[1].expand(-1, count - prefix, -1)], dim=1)
+        return tables[key][1]
+
+    def scaled(norm, x, scale, prefix, zero):
+        even = norm(x)
+        return torch.addcmul(even, even, table(scale, x.shape[1], prefix))
+
+    # ComfyUI writes into x here, and the way back still needs it.
+    layers._gated_residual = lambda x, y, gate, prefix: torch.addcmul(x, y, table(gate, x.shape[1], prefix))
+    layers._modulated_norm = scaled
+    net.register_forward_pre_hook(lambda *_: tables.clear())
     net.diffusion_graphs = False  # It keeps the words between steps, which only works while nothing learns.
     pairs = {}
 
@@ -191,7 +229,7 @@ def adapted(net, rank, dice, device):
         down = torch.nn.Parameter(torch.randn(rank, layer.in_features, device=device, generator=dice) / rank)
         up = torch.nn.Parameter(torch.zeros(layer.out_features, rank, device=device))
         pairs[path] = (down, up)
-        layer.forward = lambda x: plain(x) + ((x.float() @ down.T) @ up.T).to(x.dtype)
+        layer.forward = lambda x: plain(x) + linear(linear(x, down.to(x.dtype)), up.to(x.dtype))
 
     for n, block in enumerate(net.transformer_blocks):
         attn, mlp = block.attn, block.img_mlp
@@ -243,14 +281,15 @@ def learn(name, folder, chosen):
     try:
         for step in range(1, steps + 1):
             order = order or random.sample(range(len(rows)), len(rows))
-            latent, words = rows[order.pop()]
+            latent, words, counts = rows[order.pop()]
             clean = model.process_latent_in(latent.to(device).float())
             noise = torch.randn(clean.shape, device=device, generator=dice)
             sigma = torch.sigmoid(torch.randn((), device=device, generator=dice))  # Most steps in the middle, where the way of drawing forms.
             mixed = ((1 - sigma) * clean + sigma * noise).to(dtype)
-            with torch.autocast('cuda', dtype=torch.bfloat16):
-                guess = model.diffusion_model(mixed, sigma[None].float(), words.to(device, dtype), transformer_options={})
-            loss = torch.nn.functional.mse_loss(guess.float(), noise - clean)
+            # Without autocast: it turned every norm into float32, which cost a third of the time and made the gradient no better.
+            guess = model.diffusion_model(mixed, sigma[None].float(), words.to(device, dtype), transformer_options={})
+            error = (guess.float() - (noise - clean)) ** 2
+            loss = error.mean() if counts is None else (error * counts.to(device)).sum() / (counts.sum().item() * error.shape[1])
             loss.backward()
             torch.nn.utils.clip_grad_norm_(values, 1.0)
             optimizer.step()
@@ -284,6 +323,7 @@ def train(name):
     if not taught(folder, chosen):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
     say(f"開始訓練「{name}」，共 {chosen['steps']} 步。這段時間工作台不能生圖。")
+    cut_all(folder, chosen)
     training.note(text='等顯示卡空下來')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
     with image_slot(comfy_service.api, 'train'):

@@ -27,6 +27,7 @@ async function tidy(where) {
       if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2)out.push(name+' text is cut');
       const hit=document.elementFromPoint(x,y);
       if(hit?.closest('#toast')&&e.closest('#jobs,.batch-grid'))continue; // a message may pass over the pictures
+      if(hit?.closest('#trainCutRow')&&e.closest('#trainGrid'))continue; // the slider stays on top while its pictures scroll by
       const panel=hit?.closest('.side,.history,.sheet,#styleAnswer');
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
         let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom))clipped=true;q=q.parentElement;}
@@ -960,7 +961,7 @@ const flows = {
     await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
-    await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
+    await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述並去背 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
     await p.file('#trainFile', [path.join(folder, 'base.png')]);
     await p.until(`/1 張已經有了/.test(${text('#trainNote')})`, 'the same picture is not added twice');
     // A whole folder: every shape of picture, with the words beside it. What is no picture stays out.
@@ -969,18 +970,28 @@ const flows = {
     await p.until(`${cards}===4&&/跳過 1 個/.test(${text('#trainNote')})`, 'the folder below it is read too');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.querySelector('img').alt+'|'+c.querySelector('textarea').value)`),
       ['base.png|', 'small.png|', 'tall-2.png|直的圖，旁邊有描述', 'tall.png|'], 'two folders may hold the same name');
-    await p.until(`[...document.querySelectorAll('.train-card img')].every(i=>i.naturalWidth>0)`); await tidy('pictures of every shape'); await look('folder');
+    await p.until(`[...document.querySelectorAll('.train-card img:not([hidden])')].every(i=>i.naturalWidth>0)`); await tidy('pictures of every shape'); await look('folder');
     await sleep(8600); assert.match(await p.run(text('#trainNote')), /跳過 1 個/, 'what was left out stays to be read');
     for (const n of [3, 2]) { await p.click(`.train-card:nth-child(${n + 1}) .icon`); await p.until(`${cards}===${n}`); }
     const at = await p.run(`(()=>{const r=document.querySelector('#trainGrid').getBoundingClientRect();return [r.x+40,r.y+40]})()`);
     for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files: [path.join(whole, 'more')], dragOperationsMask: 1}});
     await p.until(`${cards}===3`, 'a folder can be dropped'); await p.click('.train-card:nth-child(3) .icon'); await p.until(`${cards}===2`);
     await change(words(0), '我寫的描述');
-    await p.until(`/ 1 張$/.test(${go})`);
+    await p.click('#trainCut'); await p.until(`${go}==='讓模型寫描述 · 1 張'`, 'nothing is cut out when all of the picture is learned');
+    await p.click('#trainCut'); await p.until(`${go}==='讓模型寫描述並去背 · 2 張'`);
     await p.click('#trainGo');
     await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden&&${words(1)}.value!==''`, 'the model wrote what was missing');
     assert.equal(await p.run(`${words(0)}.value`), '我寫的描述', 'words of the person stay');
+    // One slider for all pictures. A click shows one of them large, and a wrong one is asked for again.
+    await p.until(`document.querySelector('#trainSlide').checkVisibility()&&[...document.querySelectorAll('.train-pair .clear')].every(i=>i.naturalWidth>0)`, 'both subjects are cut out');
+    const line = `getComputedStyle(document.querySelector('.train-pair .clear')).clipPath`, half = await p.run(line);
+    await p.run(`(()=>{const e=document.querySelector('#trainSplit');e.value=80;e.dispatchEvent(new Event('input'));})()`);
+    assert.notEqual(await p.run(line), half, 'the slider moves the line in the pictures');
     await tidy('pictures with words'); await look('pictures');
+    await p.click('.train-pair'); await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`, 'the picture before and after, large');
+    await tidy('a cutout in large'); await look('cutout'); await p.key('Escape', 27); await p.until(`!document.querySelector('#compareDialog').open`);
+    await p.click('.train-card:nth-child(2) .again'); await p.until(`${go}==='去背 · 1 張'`); await look('again');
+    await p.click('#trainGo'); await p.until(`/^開始訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
     await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');
