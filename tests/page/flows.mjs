@@ -1086,6 +1086,10 @@ const flows = {
     for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files: [path.join(whole, 'more')], dragOperationsMask: 1}});
     await p.until(`${cards}===3`, 'a folder can be dropped'); await p.click('.train-card:nth-child(3) .icon'); await p.until(`${cards}===2`);
     await change(words(0), '我寫的描述');
+    // A click shows a picture large, also before its subject is cut out.
+    await p.click('.train-pair'); await p.until(`document.querySelector('#imagePreview').open&&document.querySelector('#imagePreviewPhoto').naturalWidth===1280`, 'the picture, large');
+    assert.equal(await p.run(text('#imagePreviewTitle')), 'base.png'); await tidy('a picture in large'); await look('picture');
+    await p.key('Escape', 27); await p.until(`!document.querySelector('#imagePreview').open&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
     const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
     const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
     const deed = async (n, name) => {
@@ -1133,9 +1137,15 @@ const flows = {
     // The check marks a phrase, and a click takes over what the picture shows.
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
     await change(words(1), '第二張的描述'); await control({verdicts: '1｜模型看到的｜錯'});
-    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`); await p.click('#trainCheck');
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`);
+    // Answers arrive while the page is read. What is being read stays where it is, however much appears above it.
+    await p.size(390, 844); await p.run(`${words(1)}.focus()`); await sleep(100);
+    const places = () => p.run(`[document.querySelector('.train-card').offsetHeight,Math.round(${words(1)}.getBoundingClientRect().top)]`), [tall, top] = await places();
+    await p.run(`document.querySelector('#trainCheck').click()`);
     const doubt = `document.querySelector('.train-doubts button')`, only = `document.querySelector('#trainDoubts')`;
     await p.until(`document.querySelectorAll('.train-doubts button').length===2&&document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'both pictures have something to look at');
+    const [taller, now] = await places(); assert.ok(taller > tall, `the card above grew, ${tall} to ${taller}`); assert.ok(Math.abs(now - top) <= 1, `the card that is read moved from ${top} to ${now}`);
+    await look('doubts-phone'); await p.size(1400, 900);
     assert.equal(await p.run(`${doubt}.textContent`), '我寫的描述 → 模型看到的'); await tidy('phrases that may be wrong'); await look('doubts');
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='模型看到的'&&${only}.textContent==='只看可能寫錯的 · 1 張'`, 'the phrase is changed');
     await p.click('#trainDoubts'); assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.checkVisibility())`), [false, true], 'only what may be wrong');

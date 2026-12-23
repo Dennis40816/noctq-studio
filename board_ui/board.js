@@ -2094,7 +2094,7 @@ function openImagePreview(job,trigger){
  el('imagePreviewMenu').open=false;showChecks(el('previewChecks'),job);
  el('imagePreviewOriginal').href=result.url;
  previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
- el('imagePreviewTitle').textContent=job.id?'成品預覽':'底圖預覽';
+ el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
  showClear(previewPhoto,result);previewZoom.reset();imagePreview.showModal();previewPhoto.src=result.url;
 }
 previewPhoto.onload=()=>{if(imagePreview.open&&previewPhoto.naturalWidth){previewState.hidden=true;previewPhoto.hidden=false;previewZoom.refresh();}};
@@ -3000,10 +3000,10 @@ const openPack=(()=>{
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const file=p.file,name=now.name;let saved=p.words,wordings=[saved],at=0,sending=0,seen=p;
-  const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',ariaLabel:'放大比較 '+file+' 去背前後'},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
+  const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',title:'點一下放大',ariaLabel:'放大 '+file},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
-  const words=node('textarea',{rows:3,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
+  const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
   const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'});
   // An answer to an earlier change still holds the words from before the last one.
   const send=()=>{sending++;void act('words',{file,words:saved},name).then(()=>sending--);};
@@ -3036,9 +3036,13 @@ const openPack=(()=>{
     words.value=words.value.replace(said,()=>shows);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+shows)));
   };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
-  pair.onclick=()=>openCompare({reference_url:pictureAt(file)+'?large=1',result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
+  pair.onclick=()=>{
+   const whole=pictureAt(file)+'?large=1';
+   if(cut.hidden)openImagePreview({title:file,result:{url:whole,size:p.size}},pair);
+   else openCompare({reference_url:whole,result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
+  };
   return {item,fill(p){
-   seen=p;const src=p.cut?.found?cutAt(p):'';pair.disabled=cut.hidden=!src;
+   seen=p;const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
     if(wordings.at(-1).trim())wordings.push(p.words);else wordings[wordings.length-1]=p.words;
@@ -3159,9 +3163,16 @@ const openPack=(()=>{
   if(told&&!own)return say(told.text,told.failed);
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
  }
+ // What is being read stays where it is, however much appears above it: the card in use, or the first one in view.
+ function still(change){
+  const box=grid.closest('.style-editor'),{top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect();
+  const all=box.scrollTop?[...grid.children,el('trainMore')]:[],used=[':focus-within',':hover'].map(s=>grid.querySelector(':scope>'+s)).filter(Boolean);
+  const shown=e=>at(e).bottom>top&&at(e).top<bottom,held=used.find(shown)??all.find(e=>shown(e)&&at(e).top>=top)??all.find(shown),was=held&&at(held).top;
+  change();if(held?.isConnected)box.scrollTop+=at(held).top-was;
+ }
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  showPictures();showSettings();showWriting();showResults();showKeep();showFoot();
+  still(()=>{showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
  }
  function choose(name){
   clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
