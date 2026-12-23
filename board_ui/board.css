@@ -158,7 +158,7 @@ option{background:var(--raised2);color:var(--text)}
 #desktop:has(>#styleAnswer:not([hidden])){--left:0px;--right:552px}
 #desktop:has(>:is(#info,#styleAnswer):not([hidden]))>#reel{visibility:hidden}
 #stage:has(>#canvasToolbar[hidden]){padding-bottom:18px}
-#stage{grid-area:stage;display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;padding:4px 28px 0}
+#stage{grid-area:stage;display:grid;grid-template:minmax(0,1fr) auto / minmax(0,1fr);min-width:0;padding:4px 28px 0}
 #desktop[data-view=home]{grid-template-rows:minmax(0,1fr) auto minmax(0,1.15fr);grid-template-areas:". stage reel" ". composer reel" ". . reel"}
 #desktop[data-view=home] #stage>*{visibility:hidden}
 #canvasSurface{position:relative;min-height:0;container-type:size;display:grid;place-items:center}
@@ -215,12 +215,13 @@ option{background:var(--raised2);color:var(--text)}
 #canvasMeter{position:relative;min-height:3px}
 
 /* What was asked for and what the picture shows of it, right below the picture */
-#said{width:min(920px,100%);margin:0 auto;padding:10px 6px 0;display:grid;gap:4px}
+#said{width:min(920px,100%);margin:0 auto;padding:10px 6px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 #saidWords{color:var(--text);-webkit-line-clamp:1}
-#saidRow{display:flex;align-items:center;gap:14px;min-height:24px}
-#saidRow:not(:has(li)){display:none}
-#saidPoints{flex:1;display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;padding:0;list-style:none;font-size:14px;max-height:66px;overflow:auto;color:var(--dim)}
-#saidPoints li{display:flex;gap:5px}
+/* One line that is there from the start, so the picture above keeps its size when the answer comes. The whole list is in the panel. */
+#saidRow{display:flex;align-items:center;gap:14px;height:34px}
+#saidRow:not(.due):not(:has(li)){display:none}
+#saidPoints{flex:1;min-width:0;display:flex;gap:16px;margin:0;padding:0;list-style:none;font-size:14px;line-height:22px;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin;color:var(--dim)}
+#saidPoints li{display:flex;flex:none;gap:5px}
 #saidPoints small{font-size:13px;margin-left:6px;color:var(--dim)}
 #saidPoints [data-verdict=no]{color:var(--warn)}
 #canvasRedraw{flex:none;min-height:32px}
@@ -251,12 +252,23 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 [data-view=home] .hello{display:block}
 .by-touch{display:none}
 .said{display:grid;gap:8px}
-.said:not(:has(>:not([hidden]))){display:none}
 .said>*{font-size:14px;padding:0 20px 10px}
 #notice,#candidateNote,#lineNote,#nextRow,#visionProgress{display:flex;align-items:center;gap:12px;color:var(--dim)}
+/* It lies over the picture and takes no room, so nothing moves when it comes or goes. */
+#notice{grid-area:stage;place-self:start center;z-index:6;margin-top:10px;max-width:min(680px,calc(100% - 32px));max-height:40dvh;overflow:auto;padding:8px 8px 8px 20px;border-radius:22px;background:var(--raised2);color:var(--text);font-size:14px;box-shadow:var(--lift)}
 #notice.failed{color:var(--error)}
-#noticeText{white-space:pre-wrap;min-width:0}
-#notice .icon{margin-left:auto;flex:none}
+body:has(#toast:not([hidden])) #notice{margin-top:66px}
+#noticeText{white-space:pre-wrap;min-width:0;overflow-wrap:anywhere}
+#notice :is(.button,.icon){flex:none}
+/* The way on, the batch and the queue share one line. While a picture is drawn the line is kept free for them. */
+#wayOn{display:flex;align-items:center;gap:20px;min-height:50px}
+#wayOn:not(:has(>:not([hidden]))){display:none}
+#desktop:has(#canvasWaiting:not([hidden])) #wayOn{display:flex}
+#nextRow{flex:none}
+:is(#candidateNote,#lineNote){min-width:0;white-space:nowrap}
+:is(#candidateNote,#lineNote)>button{flex:none}
+:is(#candidateState,#lineState){min-width:0;overflow:hidden;text-overflow:ellipsis}
+#nextRow:not([hidden])~#lineNote{margin-left:auto}
 #visionProgress{flex-wrap:wrap;font-variant-numeric:tabular-nums}
 #visionProgress strong{color:var(--text);font-weight:600}
 #visionNote{flex-basis:100%}
@@ -723,15 +735,21 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools :is(#countMenu,#artMenu)>summary::after{display:none} /* seven controls share one row */
  .tools .plain-select::picker-icon{display:none}
  .tools #artMenu>summary{max-width:5.6em}
+ .tools :is(#aspectRow,#sizeRow){flex:1 1 4em;min-width:0;max-width:max-content} /* it gives way, so that the row stays one row */
+ .tools :is(#aspect,#size){width:100%;min-width:0;text-overflow:ellipsis}
  .looks{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px}
  [data-view=home] .arts{max-height:70dvh}
  .art-head{flex-wrap:wrap}
  #styleOpen{margin-left:auto}
  .art-head #artNote{order:3;flex-basis:100%}
  .button{min-height:40px}
- #notice{flex-wrap:wrap;justify-content:flex-end}
- #noticeText{flex:1 1 100%}
- #notice .icon{margin-left:0}
+ #notice{width:calc(100% - 20px)}
+ #noticeText{flex:1}
+ #saidRow{height:40px}
+ #wayOn{gap:12px;padding-inline:10px;overflow:auto hidden;scrollbar-width:none}
+ #canvasEdit{margin-left:0}
+ #wayOn>*{flex:none}
+ #lineNext{display:none}
  #maskAdvice{grid-column:1}
  #canvasToolbar{gap:4px 8px;flex-wrap:wrap;justify-content:center}
  .canvas-tools{margin:0}
@@ -749,6 +767,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .compare-track{height:28dvh}
  dialog{padding:18px}
 }
+/* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
+@media(pointer:coarse){:is(input,select,textarea):not(#prompt,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
 @media(max-height:640px){.hello{margin-bottom:14px}.hello p{display:none}}
 
 @media(prefers-reduced-motion:no-preference){

@@ -275,6 +275,13 @@ function toastError(t){
  el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;
 }
 el('toastClose').onclick=hideToast;
+// What is being read stays where it is, however much appears above it: the part that is typed in or pointed at, or the first one in view.
+function holdPlace(box,parts,change){
+ const {top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect(),shown=e=>at(e).bottom>top&&at(e).top<bottom;
+ const used=[':has(:is(input,textarea):focus)',':hover',':focus-within'].flatMap(s=>parts.filter(e=>e.matches(s))),all=box.scrollTop?parts:[];
+ const held=used.find(shown)??all.find(e=>shown(e)&&at(e).top>=top)??all.find(shown),was=held&&at(held).top;
+ change();if(held?.isConnected)box.scrollTop+=at(held).top-was;
+}
 function reason(e,offline){
  if(e?.name==='TimeoutError')return '等候工作台回應逾時。'+offline;
  if(e instanceof TypeError)return '連不上工作台。'+offline;
@@ -322,8 +329,8 @@ const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();
 function renderLine(){
  const all=lineNow(),n=all.length;el('lineNote').hidden=!n;if(!n)return;
  const next=all[0],words=shorten(next.text,24),pictures=all.reduce((sum,x)=>sum+x.count,0);
- const value=(data.line_note?data.line_note+' ':'')+'排隊 '+n+' 件'+(pictures>n?'，共 '+pictures+' 張':'')+(words?'。下一件：'+words:'。');
- if(el('lineState').textContent!==value)el('lineState').textContent=value;
+ const value=(data.line_note?data.line_note+' ':'')+'排隊 '+n+' 件'+(pictures>n?'，共 '+pictures+' 張':''),rest=words?'。下一件：'+words:'。';
+ if(el('lineState').textContent!==value+rest){el('lineCount').textContent=value;el('lineNext').textContent=rest;}
  el('lineAll').hidden=n<2;
 }
 const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
@@ -1117,7 +1124,8 @@ let saidKey=null;
 function showSaid(j){
  const words=j?.result?asked(j).trim():'',points=followPoints(j?.result?.followed),state=j?.result?lookState(j.id):'';
  const key=JSON.stringify([j?.id,words,points,state]);if(key===saidKey)return;saidKey=key;
- el('said').hidden=!words&&!points.length;el('saidWords').hidden=!words;el('saidWords').textContent=words;
+ const due=!!j?.result&&!!j.options?.follow;el('saidRow').classList.toggle('due',due); // The answer is on its way or here.
+ el('said').hidden=!words&&!points.length&&!due;el('saidWords').hidden=!words;el('saidWords').textContent=words;
  const wait=document.createElement('li');wait.textContent=state==='now'?'正在看圖核對…':'等目前的工作完成後核對。';
  const rank=p=>['no','unsure','yes'].indexOf(p.verdict);
  el('saidPoints').replaceChildren(...(state==='now'||state==='waiting'?[wait]:[...points].sort((a,b)=>rank(a)-rank(b)).map(pointLine)));
@@ -1136,7 +1144,10 @@ setIcon(el('infoCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');
 function fillInfo(j){
  const key=JSON.stringify([j.id,j.status,j.stage,j.error,j.missing,j.archived_at,j.result,j.prompt,j.options,lookState(j.id),otherOf(j)?.id,data.redrawing]);
  if(key===infoKey)return;
- const same=infoKey&&JSON.parse(infoKey)[0]===j.id;infoKey=key;
+ const same=!!infoKey&&JSON.parse(infoKey)[0]===j.id,body=el('infoFacts').parentElement;infoKey=key;
+ holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
+}
+function fillParts(j,same){
  const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[j.options.helper]||'另一個模型')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
@@ -3165,13 +3176,7 @@ const openPack=(()=>{
   if(told&&!own)return say(told.text,told.failed);
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
  }
- // What is being read stays where it is, however much appears above it: the card in use, or the first one in view.
- function still(change){
-  const box=grid.closest('.style-editor'),{top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect();
-  const all=box.scrollTop?[...grid.children,el('trainMore')]:[],used=[':focus-within',':hover'].map(s=>grid.querySelector(':scope>'+s)).filter(Boolean);
-  const shown=e=>at(e).bottom>top&&at(e).top<bottom,held=used.find(shown)??all.find(e=>shown(e)&&at(e).top>=top)??all.find(shown),was=held&&at(held).top;
-  change();if(held?.isConnected)box.scrollTop+=at(held).top-was;
- }
+ const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
   still(()=>{showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();

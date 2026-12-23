@@ -20,6 +20,8 @@ const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${coun
 let p;
 
 // Every control that is on screen can be reached, and nothing makes the page scroll sideways.
+// Where the picture lies. It changes only when the person does something.
+const room = `(r=>[r.x,r.y,r.width,r.height].map(Math.round).join())(document.querySelector('#canvasSurface').getBoundingClientRect())`;
 async function tidy(where) {
   await sleep(60);
   const bad = await p.run(`(()=>{
@@ -165,10 +167,15 @@ const flows = {
     await p.click('#canvasAgain');
     await p.until(`!!data.active&&!sending`, 'one more'); // The answer to the click puts the new job on the canvas.
     await p.run(`studio.show(data.jobs.find(j=>j.result))`);
+    const still = await p.run(room);
     await p.click('#canvasAgain');
     await p.until(`data.line?.length===1`, 'and another one waits');
+    await p.until(shown('#lineNote')); assert.equal(await p.run(room), still, 'the queue leaves the picture alone');
+    await p.run(`studio.show(data.jobs.filter(j=>j.result)[1])`);
     await control({steps_delay: .01});
     await p.until(finished(4), 'both are drawn');
+    await p.until(shown('#notice'), 'the page says so'); assert.equal(await p.run(room), still, 'the message leaves it alone');
+    await tidy('a message over the picture');
     assert.equal(await p.run(`new Set(data.jobs.filter(j=>j.result).slice(0,3).map(j=>j.result.seed)).size`), 3, 'each has its own seed');
     // Words come back by key and by a click.
     await p.run(`document.querySelector('#prompt').focus()`);
@@ -730,10 +737,16 @@ const flows = {
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoPoints')), /✓一隻狐狸$/);
     await tidy('all there');
-    await seen(['兩隻狐狸', '只有一隻狐狸', 'no'], ['雪地', '雪地', 'yes'], ['左手舉起', '看不清楚', 'unsure']);
-    await p.click('#infoLook');
+    await seen(['兩隻狐狸', '只有一隻狐狸', 'no'], ['雪地', '雪地', 'yes'], ['左手舉起', '看不清楚', 'unsure'], ...[1, 2, 3, 4, 5, 6].map(n => [`第 ${n} 棵長滿雪的樹`, '看得到', 'yes']));
+    await p.size(1400, 520); // A low window: the panel has room to scroll.
+    const still = await p.run(room), facts = `Math.round(document.querySelector('#infoFacts').getBoundingClientRect().top)`;
+    await p.click('#infoLook'); await p.hover('#infoFacts'); const read = await p.run(facts);
     await p.until(`/只有一隻狐狸/.test(${text('#infoPoints')})&&!data.looking`, 'it looks again');
-    assert.equal(await p.run(`document.querySelectorAll('#infoPoints li').length`), 3);
+    assert.equal(await p.run(`document.querySelectorAll('#infoPoints li').length`), 9);
+    assert.equal(await p.run(room), still, 'a long answer leaves the picture alone');
+    assert.ok(Math.abs(await p.run(facts) - read) < 3, 'what is being read stays where it is');
+    await p.size(1400, 900);
+    assert.equal(await p.run(`document.querySelector('#said').getBoundingClientRect().right<=document.querySelector('#stage').getBoundingClientRect().right`), true, 'the answer stays on the page');
     assert.match(await p.run(text('#saidPoints')), /^✗兩隻狐狸看到的是：只有一隻狐狸？/, 'what is missing comes first');
     assert.equal(await p.run(`!!document.querySelector('#reel .tile.warned')`), true, 'the strip marks it');
     await tidy('something is missing');
@@ -1242,7 +1255,15 @@ const flows = {
   async phone() {
     await p.size(390, 844);
     await tidy('phone start');
-    assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, 'the options share one row');
+    await p.touch(true);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea')].filter(e=>parseFloat(getComputedStyle(e).fontSize)<16).map(e=>e.id)`), [], 'a phone enlarges the page for smaller letters');
+    await tidy('phone with large letters');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'phone-letters.png'));
+    for (const width of [360, 390]) {
+      await p.size(width, 844);
+      assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, `the options share one row at ${width}`);
+    }
+    await p.touch(false);
     await make('a small wooden boat');
     await tidy('phone result');
     await p.click('#canvasInfo'); await sleep(300); await tidy('phone info');

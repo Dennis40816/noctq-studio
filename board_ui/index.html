@@ -97,21 +97,24 @@
  </div>
 </section>
 
+<div id="notice" role="alert" hidden><span id="noticeText"></span><button type="button" class="button" id="noticeAction" hidden></button><button type="button" class="icon" id="noticeClose" aria-label="關閉這則訊息">×</button></div>
+
 <section class="composer" id="composer" aria-label="輸入區">
  <div class="hello"><h1>描述一個畫面</h1><p><span class="by-mouse">或把圖片拖進來修改</span><span class="by-touch">或按 ＋ 加入圖片來修改</span></p></div>
 
  <div class="said">
-  <div id="notice" role="alert" hidden><span id="noticeText"></span><button type="button" class="button" id="noticeAction" hidden></button><button type="button" class="icon" id="noticeClose" aria-label="關閉這則訊息">×</button></div>
   <p id="error" role="alert" class="error" hidden></p>
-  <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
-  <div id="lineNote" hidden><span id="lineState" role="status"></span><button class="text-action" type="button" id="lineLast">取消最後一件</button><button class="text-action" type="button" id="lineAll" hidden>全部取消</button></div>
   <p id="memoryNote" class="quiet" role="status" hidden></p>
   <div id="visionProgress" hidden><strong id="visionStatus" role="status"></strong><span id="visionElapsed"></span><span id="visionETA"></span><p id="visionNote" class="quiet"></p></div>
   <section class="prompt-pair" id="promptPair" aria-label="中英提示詞對照" hidden>
    <div class="row between"><strong>中英對照</strong><button id="promptPairClose" type="button" class="text-action">關閉</button></div>
    <div class="prompt-pair-grid"><div><h3>中文（僅供核對）</h3><p tabindex="0" role="region" aria-label="中文提示詞" id="promptZh"></p></div><div><h3>English</h3><p tabindex="0" role="region" aria-label="英文提示詞" id="promptEn"></p><button type="button" class="button" id="usePromptEn">用英文版</button></div></div>
   </section>
-  <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
+  <div id="wayOn">
+   <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
+   <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
+   <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineLast">取消最後一件</button><button class="text-action" type="button" id="lineAll" hidden>全部取消</button></div>
+  </div>
  </div>
 
  <form id="form" class="box">

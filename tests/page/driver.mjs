@@ -57,6 +57,7 @@ export async function launch(folder) {
       throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
     };
     p.go = async url => { await send('Page.navigate', {url}); await p.until('document.readyState==="complete"&&!!studio&&lastBoardRead>0', 'the page is ready'); };
+    p.touch = on => send('Emulation.setTouchEmulationEnabled', {enabled: on}); // The page then sees a coarse pointer.
     p.shot = async file => fs.writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', {format: 'png'})).data, 'base64'));
     const mouse = (type, x, y, button = 'left') => send('Input.dispatchMouseEvent', {type, x, y, button, clickCount: 1});
     // Click where a person would click, and fail when something else lies on top.
