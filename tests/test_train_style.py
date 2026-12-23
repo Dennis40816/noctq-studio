@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -18,7 +19,7 @@ from PIL import Image, ImageDraw
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_training as training
 import train_style as tool
-from lab import Environment, picture, png
+from lab import Environment, _open, picture, png
 
 
 class TrainStyle(unittest.TestCase):
@@ -273,7 +274,7 @@ class TrainingPage(unittest.TestCase):
         request = urllib.request.Request(origin + '/api/training-import?file=' + training_path(file), data=data,
                                          headers={'Origin': origin, 'X-NoctQ-Board': '1', 'Content-Type': 'application/octet-stream'})
         try:
-            with urllib.request.urlopen(request, timeout=20) as reply:
+            with _open(request, timeout=20) as reply:
                 got, answer = reply.status, json.loads(reply.read())
         except urllib.error.HTTPError as exc:
             got, answer = exc.code, json.loads(exc.read())
@@ -325,6 +326,23 @@ class TrainingPage(unittest.TestCase):
         for name in ('水彩', '水彩-2'):
             self.send(name + '/forget')
 
+    def test_a_training_is_deleted_as_a_whole(self):
+        self.send('雲/create')
+        self.send('雲/picture', {'file': '雲.png', 'data': png(picture((640, 480)))})
+        folder, path = self.home / '雲', self.home / '雲' / training.LOG
+        with path.open('ab'):  # As a run that is just about to end.
+            with mock.patch.object(training, 'HOME', self.home), mock.patch.object(training.time, 'monotonic', side_effect=[0, 99]):
+                self.assertRaises(PermissionError, training.forget, folder) if os.name == 'nt' else None
+            self.assertTrue((folder / '雲.png').exists())
+            closing = threading.Event()
+            threading.Timer(.6, closing.set).start()
+            answer = threading.Thread(target=self.send, args=('雲/forget',))
+            answer.start()
+            closing.wait(5)
+        answer.join(20)
+        self.assertFalse(folder.exists())
+        self.assertFalse(list(self.home.glob('.removed-*')))
+
     def test_a_file_that_is_no_backup_changes_nothing(self):
         def packed(**files):
             out = io.BytesIO()
@@ -343,6 +361,14 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual(sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name), before)
         # Pictures that the person packed without a folder are a training too. Its name is the name of the file.
         self.assertEqual(self.bring('夜景.zip', packed(**{'a.png': image.getvalue(), 'a.txt': '一座橋', 'run.exe': b'x'}))['name'], '夜景')
+        # A result of another training stays out, also when one with its name is there.
+        loras = self.main.folder / 'comfy' / 'output' / 'loras'
+        loras.mkdir(parents=True, exist_ok=True)
+        (loras / '別的-v1-5.safetensors').write_bytes(b'mine')
+        other = packed(**{'橋/a.png': image.getvalue(), '橋/畫風檔/別的-v1-5.safetensors': b'other', '橋/畫風檔/別的-v1-6.safetensors': b'other'})
+        self.assertEqual(self.bring('x.zip', other)['name'], '橋')
+        self.assertEqual({p.name: p.read_bytes() for p in loras.glob('別的*')}, {'別的-v1-5.safetensors': b'mine'})
+        self.send('橋/forget')
         view = self.main.call('/api/training/' + training_path('夜景'))[1]
         self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'train'))
         self.assertFalse(list((self.home / '夜景').glob('*.exe')))

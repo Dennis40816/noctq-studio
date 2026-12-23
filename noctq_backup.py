@@ -22,6 +22,7 @@ from noctq_training import FORBIDDEN, HOME, LORAS, SETTINGS, SUFFIXES, TRIALS, f
 
 RESULTS = '畫風檔'
 PART = 1 << 20
+HEADER = 100_000_000  # The longest header that the safetensors format allows.
 
 
 def pack(name, file, out):
@@ -85,11 +86,15 @@ def unpack(source, stem):
         if not any(at == '' and Path(inner[0]).suffix.lower() in SUFFIXES for _, inner, at in parts):
             raise ValueError('這個檔案裡沒有訓練用的圖片。')
         old = top if fair(top) else stem
+        # A result belongs to this training only under its own name. So every file that is written gets the name that is free.
+        own = re.compile(re.escape(old) + r'-v\d+-(\d+\.safetensors|\d+-[0-9a-f]{8}\.jpg)')
 
         def called(file, new):
-            return new + file[len(old):] if file.startswith(old + '-v') else file
+            return new + file[len(old):] if own.fullmatch(file) else file
 
-        results = [(i, inner[1]) for i, inner, at in parts if at == RESULTS]
+        results = [(i, inner[1]) for i, inner, at in parts if at == RESULTS and own.fullmatch(inner[1])]
+        if sum(i.file_size for i, _, _ in parts) > shutil.disk_usage(HOME).free:
+            raise ValueError('磁碟空間不夠，放不下這個備份。')
         name = first_free(old, lambda new: not (HOME / new).exists() and all(
             not (path := LORAS / called(file, new)).exists() or holds(path, i.file_size, i.CRC) for i, file in results))
 
@@ -125,7 +130,7 @@ def bring_style(source, stem):
     source.seek(0)
     length = int.from_bytes(source.read(8), 'little')
     try:
-        head = json.loads(source.read(length)) if 0 < length < size else None
+        head = json.loads(source.read(length)) if 0 < length < min(size, HEADER) else None
     except ValueError:
         head = None
     if not isinstance(head, dict):

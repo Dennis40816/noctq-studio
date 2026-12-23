@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from aiohttp import web
@@ -278,6 +279,24 @@ def move(folder, file, back=False):
             os.replace(source / name, target / name)
 
 
+def forget(folder):
+    """Delete all of a training or nothing. A run that just ended holds its log for a moment longer."""
+    aside, patience = HOME / f'.removed-{uuid.uuid4().hex}', time.monotonic() + 15
+    while True:
+        try:
+            os.replace(folder, aside)
+            break
+        except PermissionError:
+            if time.monotonic() > patience:
+                raise
+            time.sleep(.2)
+    try:
+        shutil.rmtree(aside)
+    except OSError:
+        os.replace(aside, folder)
+        raise
+
+
 def small(path):
     out = io.BytesIO()
     with Image.open(path, formats=list(KINDS)) as image:
@@ -356,7 +375,7 @@ def mount_training(app, board):
                 now = running()
                 if now and now['name'] == name:
                     return board.error(409, '這個訓練正在處理，停止之後才能刪除。')
-                await asyncio.to_thread(shutil.rmtree, HOME / name)
+                await asyncio.to_thread(forget, HOME / name)
                 return board.reply(await asyncio.to_thread(listed))
             elif what == 'run':
                 step, now = b.get('step'), running()

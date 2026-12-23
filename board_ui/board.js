@@ -1589,7 +1589,8 @@ async function poll(){
   const next=JSON.parse(body);applied=seq;
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
   const finished=data.active&&!next.active?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
-  const running=new Set(data.jobs.filter(j=>['waiting','queued','running'].includes(j.status)).map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
+  // Also one that waited a moment ago: it can start and end between two looks.
+  const running=new Set([...data.jobs.filter(j=>['waiting','queued','running'].includes(j.status)),...lineNow()].map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
   if(data.active&&!next.active)settledAt=Date.now();
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
