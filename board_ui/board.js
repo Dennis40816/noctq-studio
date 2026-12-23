@@ -3173,7 +3173,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   for(const [n,input] of ownSides.entries())if(own&&document.activeElement!==input)input.value=own[n];
   const sizes=[...new Map(learned().map(size=>[size.join(' × '),size[0]*size[1]]))].sort((a,b)=>a[1]-b[1]).map(([name])=>name);
   el('trainEdgeNote').textContent=!sizes.length?'':[sizes.length<2?(own?'每張保持自己的比例，用 ':'每張都用 ')+sizes[0]+'。':own?'每張保持自己的比例，像素和 '+own.join(' × ')+' 差不多。':now.settings['圖片邊長']?'':'最小的用 '+sizes[0]+'，最大的用 '+sizes.at(-1)+'。',
-   own&&own[0]*own[1]>1024*1024?'比 1024 × 1024 大，會更慢，也更吃顯示卡記憶體。':''].join('');
+   own&&own[0]*own[1]>1200*1200?'比 1200 × 1200 大，會更慢，也更吃顯示卡記憶體。':''].join('');
  }
  let versionsShown='',scenesShown='';
  function showResults(){
