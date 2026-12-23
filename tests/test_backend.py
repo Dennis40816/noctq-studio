@@ -516,6 +516,7 @@ class StartScripts(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
     def test_the_icon_works_for_a_folder_with_any_letters(self):
         with tempfile.TemporaryDirectory(suffix=' ąก火') as folder:
+            folder = Path(folder).resolve()  # The shell answers with the long names.
             for name in ('Service-Tools.ps1', 'Start-NoctQ.cmd'):
                 shutil.copy(ROOT / name, folder)
             done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',

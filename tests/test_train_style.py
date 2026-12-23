@@ -484,6 +484,30 @@ class TrainStyle(unittest.TestCase):
         row = training.detail('我的')['pictures'][0]
         self.assertEqual((row['checked'], row['doubts']), (True, []), 'what is left was checked')
 
+    def test_settings_are_never_read_half_written(self):
+        self.add()
+        training.settings(self.folder)
+        wrong, over = [], threading.Event()
+
+        def read():
+            while not over.is_set():
+                try:
+                    training.settings(self.folder)
+                except Exception as exc:
+                    wrong.append(repr(exc))
+        readers = [threading.Thread(target=read) for _ in range(4)]
+        for reader in readers:
+            reader.start()
+        try:
+            for n in range(150):
+                training.change(self.folder, {'步數': 100 + n, '試畫': ['一隻貓' * 400]})
+        finally:
+            over.set()
+            for reader in readers:
+                reader.join()
+        self.assertEqual((wrong[:3], training.settings(self.folder)['步數']), ([], 249))
+        self.assertEqual([p.name for p in self.folder.glob('*.tmp')], [])
+
     def test_every_model_has_its_own_line_between_right_and_doubtful(self):
         self.add()
         large = {'ollama': 'owner/Big-3.6-35B:Q4', 'ollama:my-Qwen4:32k': 'my-Qwen4:32k'}

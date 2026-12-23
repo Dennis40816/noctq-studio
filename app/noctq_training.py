@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -193,11 +194,39 @@ def shape(path):
         return image.size[::-1] if turned else image.size
 
 
+_settings = threading.RLock()  # The page asks and writes at once. Another process is kept out by put() and got().
+
+
+def put(path, text):
+    """Write a small file in one go: who reads it meanwhile gets the old one or the new one, never half of it."""
+    fresh = path.with_name(f'{path.name}.{uuid.uuid4().hex[:8]}.tmp')
+    fresh.write_text(text, 'utf-8')
+    for last in [False] * 40 + [True]:
+        try:
+            return os.replace(fresh, path)
+        except PermissionError:  # Somebody reads it at this moment.
+            if last:
+                fresh.unlink(missing_ok=True)
+                raise
+            time.sleep(.025)
+
+
+def got(path):
+    """The text of such a file. While it changes hands Windows lets nobody in for a moment."""
+    for _ in range(20):
+        try:
+            return path.read_text('utf-8-sig')
+        except PermissionError:
+            time.sleep(.025)
+    return path.read_text('utf-8-sig')
+
+
 def settings(folder):
     """The settings of a style. Zero means: work it out from the number of pictures. ValueError when the file is broken."""
     path = folder / SETTINGS
     try:
-        own = json.loads(path.read_text('utf-8-sig')) if path.exists() else {}
+        with _settings:
+            own = json.loads(got(path)) if path.exists() else {}
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
     if path.exists():
@@ -206,7 +235,7 @@ def settings(folder):
     values['描述模型'] = current(values['描述模型'])
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
-        path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
+        put(path, json.dumps(values, ensure_ascii=False, indent=2))
     steps = int(values['步數']) or max(600, min(2000, len(taught(folder, values)) * 100))
     return {**values, 'steps': steps, 'every': int(values['每幾步存一份']) or max(100, round(steps / 4 / 50) * 50),
             'look': f"{values['代號']}，{values['畫風說明']}"}
@@ -214,9 +243,14 @@ def settings(folder):
 
 def change(folder, new):
     """Write settings of the person. ValueError when one of them cannot be used."""
+    with _settings:
+        _change(folder, new)
+
+
+def _change(folder, new):
     settings(folder)
     path = folder / SETTINGS
-    values = json.loads(path.read_text('utf-8-sig'))
+    values = json.loads(got(path))
     for key, value in new.items():
         if key not in DEFAULTS:
             raise ValueError('沒有這項設定：' + str(key))
@@ -242,7 +276,7 @@ def change(folder, new):
                 if (folder / file).is_file():
                     os.utime(folder / file)  # The training that exists did not follow this choice, so the next step is a new one.
         values[key] = value
-    path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')
+    put(path, json.dumps(values, ensure_ascii=False, indent=2))
 
 
 # ---------- what the training made ----------
