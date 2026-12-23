@@ -241,8 +241,8 @@ def error(status, message):
 def validate_mask_source(source):
     with Image.open(io.BytesIO(source), formats=['PNG', 'JPEG', 'WEBP']) as original:
         edge = max(original.size)
-        if edge > sizes.STAGE_EDGE:
-            raise ValueError(f'局部改圖的原圖長邊不能超過 {sizes.STAGE_EDGE} 像素。')
+        if edge > sizes.REGION_EDGE:
+            raise ValueError(f'局部改圖的原圖長邊不能超過 {sizes.REGION_EDGE} 像素。')
         if edge > 1024:
             if getattr(original, 'is_animated', False):
                 raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
@@ -250,9 +250,9 @@ def validate_mask_source(source):
                 raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
 
 
-def encode_reference(data, dest):
-    """Store an upright RGB copy. Return notes for the user about what had to change."""
-    if not data or len(data) > LIMIT:
+def encode_reference(data, dest, edge=sizes.STAGE_EDGE, own=False):
+    """Store an upright RGB copy. Return notes for the user about what had to change. own: a picture that was drawn here, of any file size."""
+    if not data or not own and len(data) > LIMIT:
         raise ValueError('參考圖必須小於 20 MiB。')
     try:
         with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as im:
@@ -262,13 +262,13 @@ def encode_reference(data, dest):
                 raise ValueError('請選靜態圖片，不支援動畫。')
             notes = []
             before = im.size
-            im.draft('RGB', (sizes.STAGE_EDGE, sizes.STAGE_EDGE))
+            im.draft('RGB', (edge, edge))
             if transparent(im):
                 notes.append('參考圖有透明區域，已補成白底。')
             img = flatten(ImageOps.exif_transpose(im))
-            img.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
-            if max(before) > sizes.STAGE_EDGE:
-                notes.append(f'參考圖已從 {before[0]}×{before[1]} 縮到長邊 {sizes.STAGE_EDGE}。')
+            img.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+            if max(before) > edge:
+                notes.append(f'參考圖已從 {before[0]}×{before[1]} 縮到長邊 {edge}。')
             with dest.open('xb') as dst:
                 img.save(dst, 'PNG', compress_level=3)
             return notes
@@ -937,10 +937,11 @@ def collect_result(jid, opts, reference=None):
             res.update(image_path=str(path), image_url=view_url(path.name))
     elif opts.get('backdrop'):
         res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
-    elif opts.get('size') and list(size) != opts['size']:
+    # ComfyUI scales a new picture itself, but not one that is drawn from the pictures of a style.
+    elif (wanted := opts.get('size') or opts.get('style_ref') and list(sizes.text_size(opts['preset'], opts['aspect'])[1])) and list(size) != wanted:
         padded = path.with_name(path.name.replace('_00001_', '_00002_'))
-        padded = padded if padded.is_file() else fit(path, tuple(opts['size']))
-        res.update(image_path=str(padded), image_url=view_url(padded.name), size=opts['size'])
+        padded = padded if padded.is_file() else fit(path, tuple(wanted))
+        res.update(image_path=str(padded), image_url=view_url(padded.name), size=wanted)
     return res
 
 
@@ -1402,8 +1403,6 @@ async def describe(req):
             if not path:
                 return error(404, '找不到這張成品。')
             raw = await asyncio.to_thread(path.read_bytes)
-            if len(raw) > LIMIT:
-                return error(400, '圖片超過 20 MiB。')
     except json.JSONDecodeError:
         return error(400, '資料格式不正確。')
     except ValueError as exc:
@@ -1736,7 +1735,8 @@ async def store_references(b, token, opts, made):
         except UnidentifiedImageError:
             raise ValueError('無法讀取參考圖。請用 PNG、JPG 或 WebP。') from None
         made.append(base)
-        notes += encode_reference(source, base)
+        # Only the part around a selection goes to the model, so the rest can stay as large as it is.
+        notes += encode_reference(source, base, sizes.STAGE_EDGE if mask is None else sizes.REGION_EDGE, own=not b.get('upload'))
         check_shape(base.name, opts)
         if mask is not None:
             opts['region_mask'] = names['region_mask']
@@ -1873,7 +1873,7 @@ async def pose_from_photo(req):
         with tempfile.TemporaryDirectory(dir=INBOX) as folder:
             pictures = []
             for n, data in enumerate((source, photo)):
-                encode_reference(data, pathlib.Path(folder) / f'{n}.png')
+                encode_reference(data, pathlib.Path(folder) / f'{n}.png', sizes.REGION_EDGE, own=not n)
                 with Image.open(pathlib.Path(folder) / f'{n}.png') as image:
                     pictures.append(image.convert('RGB'))
         pictures[1].thumbnail((1536, 1536), Image.Resampling.LANCZOS)

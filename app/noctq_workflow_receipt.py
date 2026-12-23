@@ -13,7 +13,7 @@ from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT
 from noctq_sizes import OWN, REFINE, TEXT, own_render, text_size
 
 _SCHEMA = "noctq-comfy-replay/1"
-_SIZE_LIMIT = 24 * 1024 * 1024
+_SIZE_LIMIT = 72 * 1024 * 1024  # More than any picture that is drawn here.
 _GRAPH_LIMIT = 64 * 1024
 _NOCT_MODELS = {
     "UNETLoader": dict(unet_name=CONFIG.unet, weight_dtype="default"),
