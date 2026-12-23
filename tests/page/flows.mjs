@@ -1323,8 +1323,19 @@ const flows = {
     await p.click('#trainScenes button'); assert.equal(await p.run(`document.querySelectorAll('#trainScenes .large').length`), 1); await look('large');
     const drawn = `document.querySelector('#trainScenes .drawn').src`, before = await p.run(drawn);
     await p.click('text=350 步'); await p.until(`${drawn}!==${JSON.stringify(before)}`, 'another result shows its own pictures');
+    // A result that is taken into use is copied to the folder that the settings name.
+    const copies = path.join(folder, 'copies'), backedUp = text('#backupNote');
+    await p.run(`document.querySelector('#settingsMore').open=true;document.querySelector('#settingsDialog').showModal();readBackup()`);
+    await p.type('#backupFolder', 'copies'); await p.run(`document.querySelector('#backupFolder').blur()`); await p.until(`/完整路徑/.test(${backedUp})`, 'a folder needs its whole path');
+    assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*api\/backup[^,]*$/, 'and the browser logs that answer alone');
+    await p.type('#backupFolder', copies); await p.run(`document.querySelector('#backupFolder').blur()`); await p.until(`/^下次在訓練頁選用一份時開始/.test(${backedUp})`, 'the folder is kept');
+    await p.run(`document.querySelector('#settingsDialog').close()`);
     await p.click('#trainUse');
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='厚塗人物-v1-350.safetensors'`, 'the result is the chosen look');
+    await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.last?.file==='厚塗人物-v1-350.zip'&&!x.waiting)`, 'its copy is there');
+    assert.deepEqual(fs.readdirSync(copies), ['厚塗人物-v1-350.zip']);
+    await p.run(`document.querySelector('#exampleMenu')&&(document.querySelector('#exampleMenu').open=true);document.querySelector('#settingsOpen').click()`); await p.until(`/^最近一份：厚塗人物-v1-350.zip，20/.test(${backedUp})`);
+    await tidy('settings with a backup folder'); await look('settings'); await p.size(390, 844); await tidy('settings on a phone'); await look('settings-phone'); await p.size(1400, 900); await p.key('Escape', 27);
     assert.equal(await p.run(`artNow().soft`), true, 'drawn like the pictures that were compared');
     // While ComfyUI still starts, the menu shows the file of the look, and the others as soon as there is an answer.
     const offers = `[...document.querySelector('#artLora').options].map(o=>o.textContent).join()`;

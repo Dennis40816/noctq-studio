@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image
 
 import noctq_styles as styles
-from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, RECIPES, SETTINGS, SUFFIXES, TRIALS, fair, pictures, saved, scenes, settings, shape, trial
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, shape, trials
 
 ABOUT, SHOTS, COVER, RESULTS = '畫風.json', '畫風圖', '預覽', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
@@ -59,14 +59,15 @@ def training_parts(name):
     parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS)]
     parts += [(folder / CUTOUTS / f'{p.stem}.png', f'{CUTOUTS}/{p.stem}.png') for p in found]
     parts += [(p, f'{RECIPES}/{p.name}') for p in sorted((folder / RECIPES).glob('*.json'))]
+    parts.append((folder / TRIALS / TOLD, f'{TRIALS}/{TOLD}'))
     for result in (None, *(f for _, f in saved(name))):  # They are small, and the comparison stays complete.
-        drawn = (trial(result, words, chosen['look']) for words, _ in scenes(folder, chosen))
-        parts += [(folder / TRIALS / t, f'{TRIALS}/{t}') for t in drawn]
+        parts += [(folder / TRIALS / t, f'{TRIALS}/{t}') for t in trials(folder, chosen, result)]
     return [(path, inner) for path, inner in parts if path.is_file()]
 
 
 def pack(wanted, out):
     """wanted: {'name', 'look': a style or None, 'loras': file names, 'training': a name or None, 'shots': [(file name, data)]}.
+    'recipes' may hold [(file name, data)] of what the LoRA files were made with, for a copy without the training.
 
     With a training, the folder in the zip has the name of the training, because its results are known by that."""
     top = wanted['training'] or plain(wanted['name'])
@@ -76,6 +77,8 @@ def pack(wanted, out):
             z.writestr(f'{top}/{ABOUT}', json.dumps(wanted['look'], ensure_ascii=False, indent=2))
         for file, data in wanted['shots']:
             z.writestr(f'{top}/{SHOTS}/{file}', data)
+        for file, data in wanted.get('recipes', ()):
+            z.writestr(f'{top}/{RECIPES}/{file}', data)
         for path, inner in parts:
             z.write(path, f'{top}/{inner}')
 
@@ -112,6 +115,8 @@ def place(inner):
     suffix = Path(inner[-1]).suffix.lower()
     if len(inner) == 1:
         return ABOUT if inner[0] == ABOUT else '' if inner[0] == SETTINGS or suffix in SUFFIXES or suffix == '.txt' else None
+    if inner == [TRIALS, TOLD]:
+        return TRIALS
     wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RECIPES: {'.json'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())
     return inner[0] if len(inner) == 2 and suffix in wanted else None
 
@@ -253,34 +258,40 @@ def bring_path(text):
         return {**bring_lora(source, stem_of(path)), 'path': str(path)}
 
 
+def check(b, shots):
+    """What pack() needs, from what the page sent. ValueError when something is missing."""
+    look, training = style_of(b) if b.get('text') else None, b.get('training')
+    if training is not None and not (fair(training) and (HOME / training).is_dir()):
+        raise ValueError('找不到這個訓練。')
+    if not look and not training:
+        raise ValueError('沒有可以匯出的內容。')
+    loras = [row['file'] for row in look['loras']] if look else []
+    if away := [file for file in loras if not (LORAS / file).is_file()]:
+        raise ValueError('找不到這些 LoRA 的檔案：' + '、'.join(away))
+    HOME.mkdir(parents=True, exist_ok=True)
+    size = sum(path.stat().st_size for path in (*(LORAS / file for file in loras), *(path for path, _ in (training_parts(training) if training else ()))))
+    if size > shutil.disk_usage(HOME).free:
+        raise ValueError('磁碟空間不夠，沒辦法準備這個檔案。')
+    return {'name': look['name'] if look else training, 'look': look, 'loras': loras, 'training': training, 'shots': [(file + picture_kind(data), data) for file, data in shots]}
+
+
+async def wanted_from(board, req, checked=check):
+    b = await board.body(req)
+    shots = [(COVER, b['cover'])] if b.get('cover') else []
+    shots += [(f'參考圖-{n}', data) for n, data in enumerate(b.get('pictures') or [], 1)]
+    return await asyncio.to_thread(checked, b, [(file, await board.decode(data, '圖片')) for file, data in shots])
+
+
 def mount_backup(app, board):
     def attached(file):
         return f"attachment; filename*=UTF-8''{quote(file, safe='')}"
 
     waiting = {}
 
-    def check(b, shots):
-        look, training = style_of(b) if b.get('text') else None, b.get('training')
-        if training is not None and not (fair(training) and (HOME / training).is_dir()):
-            raise ValueError('找不到這個訓練。')
-        if not look and not training:
-            raise ValueError('沒有可以匯出的內容。')
-        loras = [row['file'] for row in look['loras']] if look else []
-        if away := [file for file in loras if not (LORAS / file).is_file()]:
-            raise ValueError('找不到這些 LoRA 的檔案：' + '、'.join(away))
-        HOME.mkdir(parents=True, exist_ok=True)
-        size = sum(path.stat().st_size for path in (*(LORAS / file for file in loras), *(path for path, _ in (training_parts(training) if training else ()))))
-        if size > shutil.disk_usage(HOME).free:
-            raise ValueError('磁碟空間不夠，沒辦法準備這個檔案。')
-        return {'name': look['name'] if look else training, 'look': look, 'loras': loras, 'training': training, 'shots': [(file + picture_kind(data), data) for file, data in shots]}
-
     async def ask(req):
         """The page sends what is to be in the file, and gets the address to download it from."""
         try:
-            b = await board.body(req)
-            shots = [(COVER, b['cover'])] if b.get('cover') else []
-            shots += [(f'參考圖-{n}', data) for n, data in enumerate(b.get('pictures') or [], 1)]
-            wanted = await asyncio.to_thread(check, b, [(file, await board.decode(data, '圖片')) for file, data in shots])
+            wanted = await wanted_from(board, req)
         except (ValueError, TypeError) as exc:
             return board.error(400, str(exc) or '內容不完整。')
         except OSError as exc:

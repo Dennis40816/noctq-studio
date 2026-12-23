@@ -56,6 +56,7 @@ from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
 from noctq_seed import ancestors, clear_of, embedded
+from noctq_autobackup import mount_autobackup
 from noctq_backup import mount_backup
 from noctq_training import mount_training
 from noctq_vision import analyze as analyze_style
@@ -1972,6 +1973,7 @@ def create_app():
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
+    mount_autobackup(app, sys.modules[__name__])
     return app
 
 

@@ -8,6 +8,8 @@
 
   "_data_dir": "Where the history database and reference copies live. Empty means the program folder.",
   "data_dir": "",
+  "_backup_dir": "Every style that was trained and taken into use is also copied into this folder, for example on another disk or in a cloud drive. Empty means no copies. The settings on the page can change it.",
+  "backup_dir": "",
 
   "_board_port": "The workbench page is http://127.0.0.1:<board_port>/. Every environment needs its own ports.",
   "board_port": 18189,
