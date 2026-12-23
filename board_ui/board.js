@@ -2685,7 +2685,7 @@ controls(true);count();poll();
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='';
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding went, until the person does something else.
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
  const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
  async function ask(path,body){
@@ -2695,7 +2695,7 @@ controls(true);count();poll();
  const say=(text,failed=false)=>{note.textContent=text;note.className=failed?'error':'quiet';};
  // One after the other: words that were just typed arrive before the training that needs them. Every answer is the whole state.
  function act(what,body={},name=now.name){
-  turn++;
+  turn++;told=null;
   return line=line.then(async()=>{
    try{const next=await ask(address(name,'/'+what),body);if(what!=='run'&&what!=='stop')read=next.run?.text??'';if(now?.name===name)show(next);return next;}
    catch(e){say(reason(e,'請再試一次。'),true);return null;}
@@ -2804,6 +2804,7 @@ controls(true);count();poll();
   if(adding)return say(adding);
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
+  if(told&&!own)return say(told.text,told.failed);
   say(own?run.text:HINTS[now.next],own&&run.failed);
  }
  function show(state){
@@ -2811,7 +2812,7 @@ controls(true);count();poll();
   showPictures();showSettings();showResults();showKeep();showFoot();
  }
  function choose(name){
-  clearTimeout(timer);turn++;now=null;version=undefined;read=armed='';choice.value=name;
+  clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=bar.hidden=stop.hidden=go.hidden=true;
   if(!name){for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。');el('trainName').focus();return;}
   say('');void look(name);
@@ -2853,12 +2854,12 @@ controls(true);count();poll();
    if(now?.name!==name)break;
   }
   adding='';if(now?.name!==name)return;
-  showFoot();
   const news=[],skipped=others.length-pictures.length;
   if(failed.length)news.push(failed.length+' 張沒有加入：'+failed.slice(0,3).join('、')+(failed.length>3?' 等':'')+'。請選每張 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP。');
   if(same)news.push(same+' 張已經有了，沒有再加一次。');
   if(skipped)news.push('跳過 '+skipped+' 個不是 PNG、JPG 或 WebP 的檔案。');
-  if(news.length)say(news.join(''),!!failed.length);
+  if(news.length)told={text:news.join(''),failed:!!failed.length};
+  showFoot();
  }
  el('trainAdd').onclick=()=>el('trainFile').click();
  el('trainPick').onclick=()=>el('trainFolder').click();

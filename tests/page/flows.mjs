@@ -970,6 +970,7 @@ const flows = {
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.querySelector('img').alt+'|'+c.querySelector('textarea').value)`),
       ['base.png|', 'small.png|', 'tall-2.png|直的圖，旁邊有描述', 'tall.png|'], 'two folders may hold the same name');
     await p.until(`[...document.querySelectorAll('.train-card img')].every(i=>i.naturalWidth>0)`); await tidy('pictures of every shape'); await look('folder');
+    await sleep(8600); assert.match(await p.run(text('#trainNote')), /跳過 1 個/, 'what was left out stays to be read');
     for (const n of [3, 2]) { await p.click(`.train-card:nth-child(${n + 1}) .icon`); await p.until(`${cards}===${n}`); }
     const at = await p.run(`(()=>{const r=document.querySelector('#trainGrid').getBoundingClientRect();return [r.x+40,r.y+40]})()`);
     for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files: [path.join(whole, 'more')], dragOperationsMask: 1}});
