@@ -503,7 +503,8 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=('人物：一位少年，坐著\n頭髮：黑色短髮\n表情：抱歉，我無法描述他的表情\n背景：公園', True))):
             self.assertEqual(tool.described(b'', chosen), '一位少年，坐著，黑色短髮，公園。', 'only the line that was refused is left out')
         for phrase, wanted in (('我無法辨識背包上的logo', True), ('抱歉我無法辨識招牌上的文字', True), ("I can't read the logo", True), ('背包：我不能確認上面的字樣', True), ('招牌上的字無法辨識', False), ('招牌上的文字無法辨識', False),
-                               ("衣服上印有 I can't stop 字樣", False), ('衣服上寫著我不能停', False), ('眼睛無法看到', False), ('我字印在衣服上', False)):
+                               ("衣服上印有 I can't stop 字樣", False), ('衣服上寫著我不能停', False), ('胸前寫著：我不能停', False), ('招牌寫著：我們不能沒有你', False), ('書封文字：我不能說的秘密', False), ('眼睛無法看到', False),
+                               ('但我無法辨識背包上的logo', True), ('目前我無法確認標示的內容', True), ("Unfortunately I cannot read the logo", True), ('我字印在衣服上', False)):
             self.assertIs(tool.refused(phrase), wanted, phrase)
         self.assertEqual(tool.told('補充：衣領有縫線，我無法確認顏色，地上有落葉', ['一位少年']), ['一位少年', '衣領有縫線', '地上有落葉'], 'nor does it come in with the details')
 
@@ -899,10 +900,11 @@ class TrainStyle(unittest.TestCase):
             self.corrector(JUDGE=self.doubting(左下方=.7), INSTEAD='2｜' + answer)
             self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', now)], 'in the order of the old phrase')
         for old, answer, now in (('少年的棕色眼睛看著畫面左下方', '棕色眼睛，看著畫面右上方', '棕色眼睛看著畫面右上方'), ('白色上衣搭配藍色長褲與紅色球鞋', '白色上衣，搭配黑色長褲，紅色球鞋', '白色上衣搭配黑色長褲紅色球鞋'),
-                                 ('黑色短髮額前有劉海', '黑色短髮，凌亂，額前有劉海', '黑色短髮凌亂額前有劉海'), ('黑色短髮額前有劉海', '凌亂，黑色短髮，額前有劉海', '凌亂黑色短髮額前有劉海'), ('棕色眼睛看著左邊', '眼睛，棕色眼睛，看著鏡頭', '棕色眼睛看著鏡頭')):
+                                 ('黑色短髮額前有劉海', '黑色短髮，凌亂，額前有劉海', '黑色短髮凌亂額前有劉海'), ('黑色短髮額前有劉海', '凌亂，黑色短髮，額前有劉海', '凌亂黑色短髮額前有劉海'), ('棕色眼睛看著左邊', '眼睛，棕色眼睛，看著鏡頭', '棕色眼睛看著鏡頭'),
+                                 ('穿著白色短袖上衣的少年雙手抱書', '少年，右手抱書', '少年右手抱書'), ('畫面右側的書架上擺滿書籍', '書架上，放著盆栽', '書架上放著盆栽'), ('坐在長椅上的少年看著左方', '看著右方，少年', '少年看著右方')):
             with self.subTest(old=old, answer=answer):
                 self.corrector(JUDGE=self.doubting(**{old: .7}), INSTEAD='2｜' + answer)
-                self.assertEqual(tool.compared(b'', f'一位少年，{old}', self.LOOK)[0], [(old, now)], 'it stands where most of the old words are gone')
+                self.assertEqual(tool.compared(b'', f'一位少年，{old}', self.LOOK)[0], [(old, now)], 'it stands where the old words are gone')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色眼睛，看著畫面左下方')
         self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], ['一位少年', '棕色眼睛看著畫面左下方'], 'all of it is the same again')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色短髮，髮尾外翹')

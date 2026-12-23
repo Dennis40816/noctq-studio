@@ -136,7 +136,8 @@ OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 REFUSED = re.compile("^(?:[^：]{1,7}：)?(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
-OWN = re.compile("(?:[^：]{1,7}：)?(?:(?:很|非常)?(?:抱歉|對不起|对不起))?(?:我|I(?:'m| am| can))")  # It begins with the one who speaks.
+BLIND = re.compile("我[^，。：]{0,4}(?:[無无]法|不能|沒辦法|没办法)[^，。：]{0,3}(?:看|辨|確認|确认|確定|确定|判斷|判断|讀|读|得知|描述|說明|说明|協助|协助|提供|分析|回答|處理|处理)"
+                   "|(?:can(?:not|'t|’t)|unable to) (?:read|see|make out|tell|identify|recogni[sz]e|describe|help)")  # The model cannot see something. 我不能停 may be a print.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -306,7 +307,7 @@ def described(picture, chosen, again=False):
 
 def refused(phrase):
     """Whether the model speaks of itself instead of the picture: 我無法辨識背包上的logo. A phrase that only tells of letters does not: 衣服上印著我不能停."""
-    return bool((found := REFUSED.search(phrase)) and (not PRINTED.search(phrase) or OWN.match(phrase[:found.end()])))
+    return bool(REFUSED.search(phrase) and (not PRINTED.search(phrase) or BLIND.search(phrase)))
 
 
 def told(answer, said=(), seen=None):
@@ -354,12 +355,13 @@ def judged(picture, said, chosen):
 def joined(phrase, said, other):
     """One phrase out of an answer in parts. 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the old one stays with it.
 
-    The new part stands where most of the old words are gone. When none are gone it stands where the answer has it."""
+    The new part stands where the old words are gone that are most like it, or else where the answer has it, or else where most of them are gone."""
     kept = sorted({q for q in said if q in phrase and not any(q != r and q in r for r in said if r in phrase)}, key=phrase.find)
     ends = [0, *(phrase.find(q) + len(q) for q in kept)]
-    gone = [start - end for end, start in zip(ends, [*map(phrase.find, kept), len(phrase)])]
-    told = sum(q in kept for q in said[:said.index(other)])
-    at = max(range(len(gone)), key=lambda i: (max(gone[i], 0), i == told))
+    gone = [phrase[end:start] for end, start in zip(ends, [*map(phrase.find, kept), len(phrase)])]
+    like = [len({*words} & {*other}) for words in gone]  # 右手抱書 and 雙手抱書 have three. One that is the same proves nothing.
+    told, ordered = sum(q in kept for q in said[:said.index(other)]), [q for q in said if q in kept] == kept
+    at = max(range(len(gone)), key=lambda i: (like[i] if max(like) > 1 else 0, ordered and i == told and gone[i] != '', len(gone[i]), i == told))
     return ''.join([*kept[:at], other, *kept[at:]])
 
 
