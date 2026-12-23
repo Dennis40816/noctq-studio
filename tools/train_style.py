@@ -471,6 +471,9 @@ def shifted(share, shift):
     return share if shift == 1 else shift * share / (1 + (shift - 1) * share)
 
 
+CHANGED = '圖片、描述或設定改過了，不能接著練，請重新訓練。'
+
+
 def rested(folder):
     import torch
     try:
@@ -486,7 +489,9 @@ def learn(name, folder, chosen, onward=False):
     import comfy.sd
     import torch
     from safetensors.torch import save_file
-    kept = rested(folder) if onward else None
+    kept, mark = rested(folder) if onward else None, training.mark_of(folder, chosen)  # Before anything is read: a change from now on is seen later.
+    if onward and not (training.rest(folder, chosen) or {}).get('same'):
+        raise SystemExit(CHANGED)
     rows = encoded(folder, chosen, find)
     patcher = comfy.sd.load_diffusion_model(find('diffusion_models', CONFIG.unet))
     model, device = patcher.model, memory.get_torch_device()
@@ -522,17 +527,22 @@ def learn(name, folder, chosen, onward=False):
         """All that the next step needs, so a training that is cut off goes on as if nothing had happened."""
         fresh, words = folder / (training.REST + '.new'), folder / (training.RESTING + '.new')
         try:
-            torch.save({'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
-                        'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}, fresh)
+            with fresh.open('wb') as file:  # By itself torch leaves the file open after an error, and then nobody can delete it.
+                torch.save({'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
+                            'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}, file)
             os.replace(fresh, folder / training.REST)
             words.write_text(json.dumps({'step': step, 'steps': steps, 'mark': mark}), 'utf-8')
             os.replace(words, folder / training.RESTING)
-        except OSError as exc:  # The training itself is worth more than this copy.
-            say(f'接續用的檔案沒有存成：{exc.strerror or exc}')
+        except (OSError, RuntimeError) as exc:  # The training itself is worth more than this copy. On a full disk torch has an error of its own.
+            say(f'接續用的檔案沒有存成：{getattr(exc, "strerror", None) or exc}')
             fresh.unlink(missing_ok=True)
 
+    def forget():
+        for file in (training.REST, training.RESTING):
+            (folder / file).unlink(missing_ok=True)
+
     order, recent, times, curve, began, dtype = [], [], [], [], time.time(), model.get_dtype_inference()
-    start, mark = 0, training.mark_of(folder, chosen)
+    start = 0
     if kept:
         with torch.no_grad():
             for value, old in zip(values, kept['values'], strict=True):
@@ -546,6 +556,7 @@ def learn(name, folder, chosen, onward=False):
     at, dot, held = began, max(1, steps // 100), began
     memory.in_training, size = True, training.pixels(folder, chosen)
     try:
+        listen()  # Loading took a minute. A stop now leaves everything as it was.
         for step in range(start + 1, steps + 1):
             order = order or random.sample(range(len(rows)), len(rows))
             latent, words, counts = rows[order.pop()]
@@ -564,6 +575,7 @@ def learn(name, folder, chosen, onward=False):
             optimizer.zero_grad(set_to_none=True)
             recent = [*recent[-49:], loss.item()]
             if not math.isfinite(recent[-1]):
+                forget()  # It would go wrong again at the same step.
                 raise SystemExit('訓練發散了。請把「學習速度」減半再試。')
             if step in (10, 30) or step % 50 == 0:
                 if step - start >= 10:
@@ -571,6 +583,8 @@ def learn(name, folder, chosen, onward=False):
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
             if step % chosen['every'] == 0 or step == steps:
                 keep(step)
+            if step == steps:
+                forget()  # It is complete.
             if step % dot == 0 or step == steps:
                 curve.append([step, round(sum(recent) / len(recent), 4)])
             if step < steps and (step % chosen['every'] == 0 or time.time() - held > HOLD):
@@ -586,8 +600,6 @@ def learn(name, folder, chosen, onward=False):
                 if step < steps:
                     hold(step)
                 raise
-        for file in (training.REST, training.RESTING):  # It is complete.
-            (folder / file).unlink(missing_ok=True)
     finally:
         memory.in_training = False
 
@@ -603,7 +615,7 @@ def train(name, onward=False):
     prepare(folder, 'cut')
     kept = training.rest(folder, chosen) if onward else None
     if onward and not (kept and kept['same']):
-        raise SystemExit('圖片、描述或設定改過了，不能接著練，請重新訓練。')
+        raise SystemExit(CHANGED)
     say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間工作台不能生圖。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
