@@ -545,6 +545,11 @@ def _receive(url, part, have, size, label):
                     note(f'  下載 {label}：{have * 100 // size}%（{gib(have)}／{gib(size)}）')
 
 
+def link(item, hub=HUB):
+    """Where a model of the catalog can be downloaded."""
+    return f'{hub}/{item["repo"]}/resolve/{item["revision"]}/{item["path"]}'
+
+
 def download_missing(cfg, catalog, hub=HUB, **options):
     if cfg.sandbox:
         raise SetupError('這是隔離測試環境，不下載模型。')
@@ -554,7 +559,7 @@ def download_missing(cfg, catalog, hub=HUB, **options):
         raise SetupError(disk['detail'] + '。空間不足，沒有開始下載。')
     for item in items:
         note(f'下載 {item["name"]}，{gib(item["bytes"])}。授權請見 {page(item)}')
-        url = f'{hub}/{item["repo"]}/resolve/{item["revision"]}/{item["path"]}'
+        url = link(item, hub)
         fetch(url, model_folders(cfg, item['role'])[0] / item['name'], item['bytes'], item['sha256'], **options)
     return [item['name'] for item in items]
 

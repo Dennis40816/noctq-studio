@@ -262,12 +262,15 @@ class TrainStyle(unittest.TestCase):
         training.change(self.folder, {'考題': ['考.png'], '步數': 700})
         model = self.root / 'model.safetensors'
         model.write_bytes(b'weights')
-        with mock.patch.dict(sys.modules, {'comfyui_version': mock.Mock(__version__='0.49.0'), 'torch': mock.MagicMock(__version__='2.14')}):
+        source = {'name': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', 'repo': 'owner/model', 'revision': 'main', 'path': 'files/model.safetensors'}
+        (self.root / 'models.json').write_text(json.dumps({'models': [source]}), 'utf-8')
+        with mock.patch.object(tool, 'ROOT', self.root), mock.patch.dict(sys.modules, {'comfyui_version': mock.Mock(__version__='0.49.0'), 'torch': mock.MagicMock(__version__='2.14')}):
             sys.modules['torch'].cuda.get_device_name.return_value = 'Card'
             made = json.loads(json.dumps(tool.recipe('我的', 2, self.folder, training.settings(self.folder), lambda kind, file: str(model)), ensure_ascii=False))
         self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1184, 896], '只學主體': False}])
         self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
-        self.assertEqual((made['模型']['生圖']['檔名'], made['模型']['生圖']['bytes']), (tool.CONFIG.unet, 7))
+        self.assertEqual(made['模型']['生圖'], {'檔名': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', '下載': 'https://huggingface.co/owner/model/resolve/main/files/model.safetensors'})
+        self.assertEqual(made['模型']['VAE'], {'檔名': tool.CONFIG.vae, 'bytes': 7}, 'a model that the catalog does not know')
         self.assertIn('我的-v2-700.safetensors', json.dumps(made['試畫的 ComfyUI 工作流'], ensure_ascii=False))
         self.assertNotIn(self.root.name, json.dumps(made), 'no path of this computer')
 

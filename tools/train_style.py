@@ -40,6 +40,7 @@ from noctq_helper import BUILT_IN, ask
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
+from noctq_setup import link
 from noctq_styles import compose
 from noctq_training import (FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge_for, fair, is_cut, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings,
                             size_for, taught, trial, uncut, versions, words_of)
@@ -283,7 +284,8 @@ def recipe(name, number, folder, chosen, find):
 
     def model(kind, file):
         size = os.path.getsize(find(kind, file))
-        return {'檔名': file, 'bytes': size, **{k: v for k, v in known.get((file, size), {}).items() if k in ('sha256', 'repo', 'revision')}}
+        source = known.get((file, size))
+        return {'檔名': file, 'bytes': size, **({'sha256': source['sha256'], '下載': link(source)} if source else {})}
 
     found, scene = taught(folder, chosen), chosen['試畫'][0]
     return {
