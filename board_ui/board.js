@@ -582,11 +582,25 @@ const lookPictures=(()=>{
  }};
 })();
 const LOOK_PICTURES=2; // the image model gets them as pic1 and pic2
+// What stands for a look in the list: the preview that the person chose, else the first of its style pictures.
+const coverKey=key=>'c:'+key;
+const lookCover=key=>(lookPictures.of(coverKey(key))[0]??lookPictures.of(key)[0])?.url??(key==='m:'+GAME_LOOK.name?'/static/style-game-3d.jpg':undefined);
+// A small JPEG of a loaded image or a bitmap, enough for a card.
+function smallPicture(source){
+ const w=source.naturalWidth??source.width,h=source.naturalHeight??source.height,k=Math.min(1,360/Math.min(w,h)),cv=document.createElement('canvas');
+ cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext('2d').drawImage(source,0,0,cv.width,cv.height);
+ return new Promise((ok,bad)=>cv.toBlob(b=>b?ok(b):bad(Error('無法讀取這張圖。')),'image/jpeg',.86));
+}
+// A look of one's own that has no picture yet takes its first result as the preview.
+async function firstCover(style,img){
+ const key='m:'+style?.name;if(!style||!artEntry(key)||lookCover(key))return;
+ try{await lookPictures.put(coverKey(key),[await smallPicture(img)]);renderArt();}catch{}
+}
 let keptOnce;
 // A look for one time lives in the draft. Its pictures wait beside it, so they are still there after a reload.
 function keepOnce(){
  const now=art.once?.pictures;if(art.once?.waits||now===keptOnce)return;
- keptOnce=now;lookPictures.put('once',now??[]).catch(()=>{});
+ keptOnce=now;lookPictures.put('once',now??[]).then(renderArt,()=>{});
 }
 const artPictures=(chosen=art)=>chosen.key==='once'?chosen.once?.pictures??[]:lookPictures.of(chosen.key).map(x=>x.file);
 // One list: the looks that come with the workbench, and the templates that this browser keeps.
@@ -645,13 +659,13 @@ function lookItem(key,name,picture){
 }
 let artListed='',artShownFields='';
 function renderArt(){
- const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookPictures.of('m:'+x.name)[0]?.url]),art.once?.name]);
+ const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
  el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name:'整張圖的畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(lookItem('','不指定'),...looks.map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name)]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookPictures.of('m:'+x.name)[0]?.url)));
+  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?art.key:'');
@@ -2351,6 +2365,7 @@ function createStudio(){
   photo.hidden=false;message('');zoom.refresh();
   el('canvasSize').textContent=photo.naturalWidth+' × '+photo.naturalHeight;renderDeeds();
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
+  if(resultView&&!job.archived_at)void firstCover(job.options?.style,photo);
  };
  photo.onerror=()=>{if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')};
  let tiled=false;
@@ -2415,7 +2430,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,source,sync,refreshReport,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)show(j)}};
+ return {show,source,sync,refreshReport,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:()=>!job,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)show(j)}};
 }
 studio=createStudio();
 const saved=load();art=savedArt(saved.art);
@@ -2660,7 +2675,7 @@ controls(true);count();poll();
  const dialog=el('styleDialog'),choice=el('styleChoice'),name=el('recipeName'),source=el('recipeSource');
  const fields=el('recipeFields'),note=el('recipeNote'),apply=el('recipeApply'),mode=el('recipeMode');
  const preview=el('recipePreview'),saveButton=el('recipeSave'),remove=el('recipeDelete');
- let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false;
+ let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -2679,8 +2694,20 @@ controls(true);count();poll();
    away.onclick=()=>{setShots(shots.filter(y=>y!==x).map(y=>y.file));refresh();shotAdd.focus();};
    item.append(img,away);return item;
   }));
-  shotAdd.hidden=shots.length>=LOOK_PICTURES;
+  shotAdd.hidden=shots.length>=LOOK_PICTURES;showCover();
  }
+ // The preview: its own picture, or the first style picture while there is none.
+ const coverPick=el('coverPick'),coverFile=el('coverFile');let coverURL='';
+ function showCover(){
+  URL.revokeObjectURL(coverURL);coverURL=cover?URL.createObjectURL(cover):'';
+  const src=coverURL||shots[0]?.url,img=document.createElement('img');img.alt='';img.src=src??'';
+  coverPick.replaceChildren(src?img:'＋');el('coverNow').hidden=!studio?.picture();
+ }
+ function setCover(file,changed=true){cover=file;coverChanged=changed;showCover();}
+ async function takeCover(source){try{setCover(await smallPicture(await source));notify('預覽圖已換，儲存後生效。');}catch{notify('無法讀取這張圖。',true);}}
+ coverPick.onclick=()=>coverFile.click();
+ coverFile.onchange=()=>{const [file]=coverFile.files;coverFile.value='';if(!file)return;if(valid(file))void takeCover(createImageBitmap(file));else notify('請選 20 MiB 以下的 PNG、JPG 或 WebP。',true);};
+ el('coverNow').onclick=()=>{const picture=studio.picture();if(picture)void takeCover(picture);};
  function addShots(files){
   const good=files.filter(valid);
   if(good.length<files.length)notify('請選每張 20 MiB 以下的 PNG、JPG 或 WebP。',true);
@@ -2788,6 +2815,7 @@ controls(true);count();poll();
   const entry=chosen();
   el('recipeEdit').open=key==='new';
   name.value=shipped(key)?'':entry?.name||'';source.value=entry?.text||'';
+  cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;
   setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);
   name.placeholder=shipped(key)?'輸入名稱，另存自己的版本':'例如 雨夜街景';
   if(storageOK)notify('');
@@ -2824,17 +2852,18 @@ controls(true);count();poll();
   }catch(e){failure(e);return;}
   try{
    if(!update||shotsChanged)await lookPictures.put('m:'+item.name,files);
-   shotsChanged=false;renderArt();if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
-  }catch(e){notify('文字已儲存，參考圖沒有存進瀏覽器：'+(e?.message||'空間不足或不可用')+'。',true);}
+   if(!update||coverChanged)await lookPictures.put(coverKey('m:'+item.name),cover?[cover]:[]);
+   shotsChanged=coverChanged=false;renderArt();if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
+  }catch(e){notify('文字已儲存，圖片沒有存進瀏覽器：'+(e?.message||'空間不足或不可用')+'。',true);}
  };
  el('recipeClear').onclick=()=>{memory.delete(memoryKey());for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
  remove.onclick=()=>{
   const i=Number(selected);if(!entries[i])return;
   if(deleteArmed!==entries[i].name){deleteArmed=entries[i].name;notify('再按一次就會刪除「'+deleteArmed+'」。',true);return;}
-  try{void lookPictures.put('m:'+entries[i].name,[]).catch(()=>{});persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
+  try{for(const key of ['m:'+entries[i].name,coverKey('m:'+entries[i].name)])void lookPictures.put(key,[]).catch(()=>{});persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
  };
  el('styleClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{memory.set(memoryKey(),values());pending=null;revision++;brief.value='';fields.replaceChildren();setShots([],false);source.value=name.value='';preview.textContent='';before='';};
+ dialog.onclose=()=>{memory.set(memoryKey(),values());pending=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);source.value=name.value='';preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){

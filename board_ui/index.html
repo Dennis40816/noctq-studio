@@ -266,6 +266,9 @@
    <div role="group" aria-labelledby="shotTitle"><span id="shotTitle">參考圖</span>
     <div class="shots"><span id="recipeShots"></span><button type="button" class="button" id="shotAdd">＋ 加參考圖</button><input type="file" id="shotFile" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
     <small class="quiet" id="shotHelp"></small></div>
+   <div role="group" aria-labelledby="coverTitle"><span id="coverTitle">預覽圖</span>
+    <div class="shots"><button type="button" class="cover" id="coverPick" title="換一張預覽圖" aria-label="換一張預覽圖"></button><button type="button" class="text-action" id="coverNow" hidden>用畫面上的成品</button><input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp" hidden></div>
+    <small class="quiet">顯示在「畫風」選單裡。沒有選的時候，用第一張參考圖，或這個畫風畫出的第一張成品。</small></div>
    <div class="row"><button type="button" class="button" id="recipeSave">儲存範本</button><button type="button" class="inline-icon icon" hidden id="recipeDelete" aria-label="刪除這個範本"></button></div>
   </details>
   <section class="recipe" aria-labelledby="valuesHeading"><strong id="valuesHeading">填入畫面細節</strong>

@@ -23,7 +23,7 @@ STYLES = (
     ('film', '底片攝影', '三十五釐米彩色底片拍攝的真實照片。自然光，柔和的對比，細緻的銀鹽顆粒，顏色略微偏暖，真實的材質與景深。'),
 )
 NAMES = frozenset(name for _, name, _ in STYLES)
-PICTURES = frozenset(f'style-{key}.jpg' for key, _, _ in STYLES)  # Small examples for the page.
+PICTURES = frozenset(f'style-{key}.jpg' for key in ('game-3d', *(key for key, _, _ in STYLES)))  # Small examples for the page.
 REDRAW = ('把整張畫面用下面的畫風重新畫過。畫風：{}\n主體、背景和每個邊緣都用這種畫風呈現，原本的表面質感與細節全部換掉。'
           '主體的身分、姿勢、位置、取景和原本的構圖都維持不變。')
 

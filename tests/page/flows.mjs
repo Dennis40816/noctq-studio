@@ -840,6 +840,7 @@ const flows = {
     const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
     const edit = async () => { await open(); await p.click('#styleOpen'); await p.until(`document.querySelector('#styleDialog').open`); };
+    const cover = name => `document.querySelector('#artOwn .look:has([value="m:${name}"]) img')`;
     // Two pictures and a name are enough for a look of one's own.
     await edit();
     await p.pick('#styleChoice', 'new');
@@ -854,13 +855,26 @@ const flows = {
     assert.equal(await p.run(label), '我的畫風');
     await open();
     assert.match(await p.run(text('#artNote')), /附上 2 張參考圖/);
-    await p.until(`document.querySelector('#artOwn .look:has([value="m:我的畫風"]) img')?.naturalWidth>0`, 'the list shows the picture');
+    await p.until(`${cover('我的畫風')}?.naturalWidth>0`, 'the list shows the picture');
+    assert.equal(await p.run(`${cover('我的畫風')}.src===lookPictures.of('m:我的畫風')[0].url`), true, 'the first style picture stands for the look');
     await tidy('the list with an own picture');
     await p.key('Escape', 27);
     await make('a red fox');
     assert.deepEqual(await p.run(`[${last}.style_urls.length,${last}.reference_url??null,${label}]`), [2, null, '我的畫風']);
     await p.click('#canvasInfo');
     assert.equal(await p.run(`document.querySelectorAll('#infoRefs img').length`), 2);
+    await p.key('Escape', 27);
+    // The result on the canvas can stand for the look instead. The style pictures stay as they are.
+    await edit();
+    await p.run(`document.querySelector('#recipeEdit').open=true`);
+    await p.click('#coverNow');
+    await p.until(`/儲存後生效/.test(${text('#recipeNote')})&&document.querySelector('#coverPick img').naturalWidth>0`);
+    await tidy('the preview of a look');
+    await p.click('text=更新範本');
+    await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await p.click('#styleClose'); await open();
+    await p.until(`${cover('我的畫風')}?.src===lookPictures.of('c:m:我的畫風')[0]?.url`, 'the chosen preview is in the list');
+    assert.equal(await p.run(`lookPictures.of('m:我的畫風').length`), 2);
     await p.key('Escape', 27);
     // The pictures are still there after a reload, and an edit leaves them out.
     await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`);
@@ -885,7 +899,16 @@ const flows = {
     await edit();
     await p.run(`document.querySelector('#recipeEdit').open=true`);
     await p.click('#recipeDelete'); await p.click('#recipeDelete');
-    await p.until(`lookPictures.of('m:我的畫風').length===0&&/已刪除/.test(${text('#recipeNote')})`);
+    await p.until(`lookPictures.of('m:我的畫風').length===0&&lookPictures.of('c:m:我的畫風').length===0&&/已刪除/.test(${text('#recipeNote')})`);
+    // A look of words alone gets its first result as the preview.
+    await p.pick('#styleChoice', 'new');
+    await p.type('#recipeName', '只有文字'); await p.type('#recipeSource', 'thin pencil lines');
+    await p.click('text=另存範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await p.click('text=用這個畫風');
+    await open(); assert.equal(await p.run(`!!${cover('只有文字')}`), false); await p.key('Escape', 27);
+    await make('a blue boat');
+    await p.until(`lookPictures.of('c:m:只有文字').length===1`, 'the first result is the preview');
+    await open(); await p.until(`${cover('只有文字')}?.naturalWidth>0`); await tidy('a look with its first result');
   },
   async phone() {
     await p.size(390, 844);
