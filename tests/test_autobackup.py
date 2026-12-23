@@ -88,6 +88,9 @@ class AutoBackup(unittest.TestCase):
         auto.deliver()
         with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir=str(self.there))):
             self.assertEqual(auto.view()['folder'], str(self.there), 'the settings file names the first one')
+            self.use()
+        with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir='D:/elsewhere')):
+            self.assertEqual(auto.view()['folder'], 'D:/elsewhere', 'a copy that was made does not fix the folder')
             auto.remember(folder='')
             self.assertEqual(auto.view()['folder'], '', 'and the page has the last word')
 
