@@ -23,7 +23,7 @@ from noctq_comfy import api, clear_staged, upload
 from noctq_config import CONFIG
 from noctq_expand import written
 from noctq_gpu import image_slot, keep_warm
-from noctq_helper import BUILT_IN, OTHER_CLIP, SEED, ask_during_job, json_part
+from noctq_helper import BUILT_IN, OTHER_CLIP, SEED, ask_during_job, json_part, one_text
 from noctq_reference import flatten
 
 MAX_POINTS = 12  # Measured: with six, one in six of the named things was never looked for.
@@ -262,10 +262,11 @@ def look(system, text, pictures, helper):
             try:
                 names = [upload(png, uid, n) for n, png in enumerate(pictures, 1)]
                 ask = partial(ask_during_job, helper=helper, seed=SEED, temperature=.2, tokens=TOKENS, look=LOOK)
-                points = compared(ask, system, text, names)
-                if not points:  # The words alone would look like a complete check.
-                    return []
-                read = lettering(ask(READ, 'Read the text.', pictures=names[-1:]), words) if words else []
+                with one_text():
+                    points = compared(ask, system, text, names)
+                    if not points:  # The words alone would look like a complete check.
+                        return []
+                    read = lettering(ask(READ, 'Read the text.', pictures=names[-1:]), words) if words else []
                 return with_lettering(points, read, words)
             except noctq_stop.Stopped:
                 return None  # Caught in here, so the models stay loaded for the new work.
