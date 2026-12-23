@@ -306,7 +306,8 @@ def listed():
     HOME.mkdir(parents=True, exist_ok=True)
     folders = sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)), key=lambda p: -p.stat().st_mtime)
     now = running()
-    return {'styles': [{'name': p.name, 'pictures': len(pictures(p))} for p in folders], 'running': now and now['name']}
+    found = {p.name: pictures(p) for p in folders}
+    return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files)} for name, files in found.items()], 'running': now and now['name']}
 
 
 def detail(name):

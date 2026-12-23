@@ -6,6 +6,7 @@ style can be changed without touching them.
 """
 import json
 import math
+import os
 
 NAME, LOOK = 72, 4000
 WAYS = {'soft', 'lora', 'strength'}  # What a style may say besides its name and its words.
@@ -64,16 +65,19 @@ def checked(value):
 
 
 def trained_styles(files, folder):
-    """[{'file', 'name', 'text'}] for the page. A style from tools/train_style.py carries its own name and words in the file."""
+    """[{'file', 'name', 'text', 'bytes'}] for the page. A style from tools/train_style.py carries its own name and words in the file.
+
+    bytes is None when another folder of ComfyUI holds the file: the workbench can use it, but it does not copy it."""
     rows = []
     for file in files:
-        about = {}
+        about, size = {}, None
         try:
             with (folder / file).open('rb') as f:
+                size = os.fstat(f.fileno()).st_size
                 about = json.loads(f.read(min(int.from_bytes(f.read(8), 'little'), 4 << 20))).get('__metadata__') or {}
         except (OSError, ValueError, AttributeError):
             pass  # Another folder of ComfyUI holds it, or another program wrote it.
-        rows.append({'file': file, 'name': str(about.get('noctq_name', '')), 'text': str(about.get('noctq_look', ''))})
+        rows.append({'file': file, 'name': str(about.get('noctq_name', '')), 'text': str(about.get('noctq_look', '')), 'bytes': size})
     return rows
 
 

@@ -373,12 +373,13 @@ class TrainingPage(unittest.TestCase):
         for path in (f"厚塗/picture/{view['results'][1]['pictures'][0]}?of=trial", '厚塗/picture/男孩.png'):
             code, data = self.main.call('/api/training/' + training_path(path), raw=True)
             self.assertEqual((code, data[:2]), (200, b'\xff\xd8'))
-        self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2}], 'running': None})
+        size = sum(p.stat().st_size for p in (self.home / '厚塗').glob('*.png'))
+        self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2, 'bytes': size}], 'running': None})
         self.assertFalse(self.main.call('/health')[1]['busy'])
 
     def bring(self, file, data, code=200):
         origin = f'http://127.0.0.1:{self.main.board_port}'
-        request = urllib.request.Request(origin + '/api/training-import?file=' + training_path(file), data=data,
+        request = urllib.request.Request(origin + '/api/style-import?file=' + training_path(file), data=data,
                                          headers={'Origin': origin, 'X-NoctQ-Board': '1', 'Content-Type': 'application/octet-stream'})
         try:
             with _open(request, timeout=20) as reply:
@@ -387,6 +388,54 @@ class TrainingPage(unittest.TestCase):
             got, answer = exc.code, json.loads(exc.read())
         self.assertEqual(got, code, answer)
         return answer
+
+    def export(self, code=200, **wanted):
+        got, answer = self.main.call('/api/style-pack', wanted)
+        self.assertEqual(got, code, answer)
+        if code != 200:
+            return answer['error']
+        got, data = self.main.call(answer['url'], raw=True)
+        self.assertEqual(got, 200, data[:200])
+        return data
+
+    def lora(self, name, words, more=b''):
+        """A LoRA file with its own name and words, in the folder of the workbench."""
+        about = json.dumps({'__metadata__': {'noctq_name': name.split('-v')[0], 'noctq_look': words}}).encode()
+        data = len(about).to_bytes(8, 'little') + about + more
+        folder = self.main.folder / 'comfy' / 'output' / 'loras'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f'{name}.safetensors').write_bytes(data)
+        return data
+
+    def test_a_style_leaves_with_the_loras_that_were_ticked_and_comes_back(self):
+        loras = self.main.folder / 'comfy' / 'output' / 'loras'
+        first, second = self.lora('夜雨-v1-300', 'NQY，夜雨', b'1'), self.lora('夜雨-v2-600', 'NQY，夜雨第二版', b'2')
+        files, shot = ['夜雨-v1-300.safetensors', '夜雨-v2-600.safetensors'], png(picture((64, 48)))
+        style = {'name': '夜雨：我的', 'text': 'NQY，夜雨', 'soft': True, 'lora': files[1],
+                 'loras': [{'file': files[0], 'strength': 1, 'text': ''}, {'file': files[1], 'strength': .8, 'text': 'NQY，夜雨第二版'}]}
+        packed = self.export(**style, cover=shot, pictures=[shot, shot])
+        with zipfile.ZipFile(io.BytesIO(packed)) as z:
+            self.assertEqual(sorted(z.namelist()), sorted('夜雨：我的/' + x for x in (
+                '畫風.json', '畫風圖/預覽.png', '畫風圖/參考圖-1.png', '畫風圖/參考圖-2.png', *('畫風檔/' + f for f in files))))
+        expected = {'kind': 'style', **style, 'cover': shot, 'pictures': [shot, shot], 'training': None}
+        self.assertEqual(self.bring('x.zip', packed), expected, 'what is there already is used again')
+        self.assertEqual(sorted(p.name for p in loras.glob('夜雨*')), files)
+        # In another workbench: one file is missing, and another one has the name of the second.
+        (loras / files[0]).unlink()
+        (loras / files[1]).write_bytes(b'mine')
+        there = self.bring('x.zip', packed)
+        self.assertEqual((there['lora'], [x['file'] for x in there['loras']]), ('夜雨-v2-600-2.safetensors', [files[0], '夜雨-v2-600-2.safetensors']))
+        self.assertEqual([(loras / f).read_bytes() for f in (*files, '夜雨-v2-600-2.safetensors')], [first, b'mine', second])
+        # Without a LoRA it is a style of words and pictures. No training folder comes from it.
+        words = {'name': '字', 'text': '細線'}
+        self.assertEqual(self.bring('x.zip', self.export(**words)), {'kind': 'style', **words, 'soft': False, 'lora': None, 'loras': [], 'cover': None, 'pictures': [], 'training': None})
+        self.assertFalse([p for p in self.home.iterdir() if p.name.startswith(('夜雨', '字', '.import'))])
+        for bad, said in (({**words, 'loras': [{'file': 'none.safetensors'}]}, '找不到這些 LoRA'), ({**words, 'loras': [{'file': '../a.safetensors'}]}, '格式'), ({'name': 'a'}, '沒有可以匯出'),
+                          ({**words, 'training': '沒有這個'}, '找不到這個訓練'), ({**words, 'cover': 'aGVsbG8='}, '沒有匯出'), ({**words, 'loras': 'x'}, '格式')):
+            self.assertIn(said, self.export(400, **bad))
+        self.assertEqual(self.main.call('/api/style-pack/none')[0], 404)
+        for path in loras.glob('夜雨*'):
+            path.unlink()
 
     def test_a_backup_brings_everything_back(self):
         loras = self.main.folder / 'comfy' / 'output' / 'loras'
@@ -403,15 +452,17 @@ class TrainingPage(unittest.TestCase):
         self.send('水彩/run', {'step': 'try'})
         before = self.wait('水彩')
         self.assertEqual(before['next'], 'pick', before['run'])
-
-        def backup(of):
-            code, data = self.main.call(f"/api/training/{training_path('水彩')}/{of}", raw=True)
-            self.assertEqual(code, 200, data[:200])
-            return data
-        packed = backup('backup?of=' + training_path('水彩-v1-650.safetensors'))
-        self.assertEqual(backup('style?of=' + training_path('水彩-v1-650.safetensors')), result)
-        with zipfile.ZipFile(io.BytesIO(packed)) as z:
-            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, '畫風檔'})
+        # The style may have another name than its training.
+        style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': ''}]}
+        packed, bare, old = self.export(**style, training='水彩'), self.export(training='水彩'), io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(packed)) as z, zipfile.ZipFile(old, 'w') as before_styles:
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, '畫風檔', '畫風.json'})
+            self.assertEqual(z.read('水彩/畫風檔/水彩-v1-650.safetensors'), result)
+            for info in z.infolist():
+                if not info.filename.endswith('畫風.json'):
+                    before_styles.writestr(info, z.read(info))
+        with zipfile.ZipFile(io.BytesIO(bare)) as z:
+            self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS}, 'the pictures alone')
 
         def same(view, name):
             for key in ('pictures', 'settings', 'steps', 'look', 'scenes', 'next'):
@@ -421,15 +472,23 @@ class TrainingPage(unittest.TestCase):
             self.assertEqual([r['file'] for r in view['results']], [None, f'{name}-v1-650.safetensors'])
             self.assertTrue(all(all(r['pictures']) for r in view['results']), view['results'])
         # Beside the one that is there, under the next free name. Then in its own place, after the pictures were deleted.
-        self.assertEqual(self.bring('x.zip', packed), {'kind': 'training', 'name': '水彩-2'})
+        back = {'kind': 'style', **style, 'cover': None, 'pictures': []}
+        self.assertEqual(self.bring('x.zip', packed), {**back, 'training': '水彩-2'}, 'the style keeps the file that it had')
         same(self.main.call('/api/training/' + training_path('水彩-2'))[1], '水彩-2')
         self.assertEqual((loras / '水彩-2-v1-650.safetensors').read_bytes(), result)
         self.assertNotIn('水彩', [s['name'] for s in self.send('水彩/forget')['styles']])
         self.assertTrue((loras / '水彩-v1-650.safetensors').exists(), 'a style that is in use stays')
-        self.assertEqual(self.bring('x.zip', packed)['name'], '水彩')
+        self.assertEqual(self.bring('x.zip', old.getvalue()), {'kind': 'training', 'name': '水彩'}, 'a backup from before the styles were in it')
         same(self.main.call('/api/training/' + training_path('水彩'))[1], '水彩')
+        # In another workbench, where a training of the same name has other results, both go by the new name.
+        (loras / '水彩-v1-650.safetensors').write_bytes(b'mine')
+        (loras / '水彩-2-v1-650.safetensors').unlink()
+        self.send('水彩-2/forget')
+        there = self.bring('x.zip', packed)
+        self.assertEqual((there['training'], there['lora']), ('水彩-2', '水彩-2-v1-650.safetensors'))
+        (loras / '水彩-v1-650.safetensors').write_bytes(result)
         # A result alone. The same file is there once, another one with its name stands beside it.
-        style = {'kind': 'style', 'name': '水彩', 'text': 'NQW，水彩插畫'}
+        style = {'kind': 'lora', 'name': '水彩', 'text': 'NQW，水彩插畫'}
         self.assertEqual(self.bring('水彩-v1-650 (1).safetensors', result), {**style, 'file': '水彩-v1-650.safetensors'})
         self.assertEqual(self.bring('水彩-v1-650.safetensors', result + b'!'), {**style, 'file': '水彩-v1-650-2.safetensors'})
         for name in ('水彩', '水彩-2'):
@@ -448,7 +507,7 @@ class TrainingPage(unittest.TestCase):
         cloud.mkdir()
         source = cloud / '色鉛筆.safetensors'
         source.write_bytes(file('透明的色鉛筆'))
-        expected = {'kind': 'style', 'file': '色鉛筆.safetensors', 'name': '色鉛筆', 'text': '透明的色鉛筆', 'path': str(source)}
+        expected = {'kind': 'lora', 'file': '色鉛筆.safetensors', 'name': '色鉛筆', 'text': '透明的色鉛筆', 'path': str(source)}
         self.assertEqual(take(f'  "{source}" '), expected, 'the quotes of Explorer are no part of the path')
         self.assertEqual(take(source), expected, 'the same file is not kept twice')
         # A new version stands beside the old one, because pictures and other styles still name that.
@@ -460,7 +519,7 @@ class TrainingPage(unittest.TestCase):
         before = sorted(loras.iterdir())
         (cloud / 'a.safetensors').write_bytes(b'hello')
         (cloud / 'b.zip').write_bytes(b'PK\3\4')
-        for path, words in ((source, '找不到'), (cloud, '資料夾'), (cloud / 'a.safetensors', '不是畫風檔'), (cloud / 'b.zip', '備份'),
+        for path, words in ((source, '找不到'), (cloud, '資料夾'), (cloud / 'a.safetensors', '不是 LoRA'), (cloud / 'b.zip', '匯入'),
                             ('色鉛筆.safetensors', '完整的路徑'), ('', '完整的路徑'), ('https://example.com/a.safetensors', '網址')):
             self.assertIn(words, take(path, code=400)['error'])
         self.assertEqual(sorted(loras.iterdir()), before)
@@ -495,7 +554,8 @@ class TrainingPage(unittest.TestCase):
         before = sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name)
         good = packed(**{'夜景/a.png': image.getvalue(), '夜景/a.txt': '一座橋'})
         for name, data in (('a.zip', good[:60]), ('a.zip', packed(**{'a/b.txt': 'words'})), ('a.zip', packed(**{'a/b.png': b'no picture'})),
-                           ('a.safetensors', b'hello'), ('a.safetensors', b''), ('a.zip', packed(**{'a/../../../b.png': image.getvalue()}))):
+                           ('a.safetensors', b'hello'), ('a.safetensors', b''), ('a.zip', packed(**{'a/畫風.json': 'x'})), ('a.zip', packed(**{'a/畫風.json': '{"name": "a"}'})),
+                           ('a.zip', packed(**{'a/畫風.json': '{"name": "a", "text": "b"}', 'a/畫風圖/預覽.jpg': b'x'})), ('a.zip', packed(**{'a/../../../b.png': image.getvalue()}))):
             self.bring(name, data, code=400)
         self.assertEqual(sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name), before)
         # Pictures that the person packed without a folder are a training too. Its name is the name of the file.
@@ -511,7 +571,6 @@ class TrainingPage(unittest.TestCase):
         view = self.main.call('/api/training/' + training_path('夜景'))[1]
         self.assertEqual(([p['words'] for p in view['pictures']], view['next']), (['一座橋'], 'cut'))
         self.assertFalse(list((self.home / '夜景').glob('*.exe')))
-        self.assertEqual(self.main.call('/api/training/' + training_path('夜景') + '/style', raw=True)[0], 404)
         self.send('夜景/forget')
 
 

@@ -356,9 +356,9 @@ class BoardFlow(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         head = json.dumps({'__metadata__': {'noctq_name': '我的', 'noctq_look': 'NQ, thick paint'}}).encode()
         (folder / 'mine-600.safetensors').write_bytes(len(head).to_bytes(8, 'little') + head)
-        self.assertEqual(self.main.call('/api/trained-styles'), (200, [{'file': 'mine-600.safetensors', 'name': '我的', 'text': 'NQ, thick paint'},
-                                                                    {'file': 'other.safetensors', 'name': '', 'text': ''},
-                                                                    {'file': 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'name': '', 'text': ''}]))
+        self.assertEqual(self.main.call('/api/trained-styles'), (200, [{'file': 'mine-600.safetensors', 'name': '我的', 'text': 'NQ, thick paint', 'bytes': len(head) + 8},
+                                                                    {'file': 'other.safetensors', 'name': '', 'text': '', 'bytes': None},
+                                                                    {'file': 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'name': '', 'text': '', 'bytes': None}]))
 
     def test_a_style_is_refused_where_it_makes_no_sense(self):
         image, good = png(picture()), {'name': 'a', 'text': 'b'}
