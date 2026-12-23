@@ -901,6 +901,10 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual(seen['asked']['model'], 'second:35b', 'the one that was chosen')
         self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (9, 1, False), 'loaded once for three pictures: where the hands are, the words, and a check')
         self.assertEqual((seen['asked']['options']['seed'], seen['asked']['keep_alive'] > 60), (7, True))
+        # The picture comes before the rules, and what stands before it is the same in every question. So Ollama reads it once.
+        first, shown, last = seen['asked']['messages']
+        self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (tool.ONE_PICTURE, '', 1, False))
+        self.assertIn(tool.JUDGE, last['content'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_one_press_goes_from_the_words_to_the_training(self):
