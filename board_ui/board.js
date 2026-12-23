@@ -3262,10 +3262,12 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const row=now.results.find(r=>r.file===version&&r.file),own=ownLooks.find(x=>x.loras?.some(l=>madeBy(l.file)?.name===now.name));
   void readTrained().then(()=>{if(now)return openPack(own??(row?withLora({name:now.name,text:''},row.file,{words:now.look}):null),now.name);});
  };
+ const straight=()=>!!now.settings['寫完就訓練']; // The training begins by itself when the words are there.
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫':'全部重寫';
+  el('trainStraight').checked=straight();
+  again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
   const drop=el('trainDrop'),n=now.pictures.reduce((sum,p)=>sum+p.doubts.length,0);drop.hidden=!n;drop.disabled=busy;drop.textContent='可能寫錯的都拿掉 · '+n+' 句';
@@ -3285,6 +3287,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const HINTS={
   open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
   describe:'模型會看圖，把空白的描述一次寫完，並自動檢查一次。已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
+  straight:'模型會把空白的描述寫完，檢查一次，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時工作台不能生圖，關掉網頁也會繼續。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
   train:'先看過每一段描述，寫錯的改掉。改過之後可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
   checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述改過之後，可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
@@ -3300,9 +3303,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
    if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
-   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):''));
+   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):'')+(run.step==='describe'&&sweep===now.name&&straight()?'。寫完會接著訓練。':''));
   }
-  go.textContent={open:'加入圖片',describe:'讓模型寫描述 · '+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
+  go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
   if(on){onward.textContent='從第 '+rest.step+' 步接著練 · 約 '+long(rest.minutes);if(now.next==='train')go.textContent='重新訓練 · 約 '+long(now.minutes);}
   go.className=on||now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
@@ -3311,7 +3314,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
-  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
+  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)),own&&run.failed);
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
  let clock=0,held=null,since=0,most=0;
@@ -3366,7 +3369,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
  function sift(state){
   if(sweep!==state.name||state.run?.going)return;
-  setSweep('');const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
+  setSweep('');if(state.run?.step==='train')return; // It went on by itself.
+  const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
   const more=left?'有 '+left+' 張沒有檢查完，可以再按一次「檢查有沒有寫錯」。':'';if(state.run?.failed||!bad&&!left)return;
   if(!bad)return void(told={text:more});
   const only=!grid.contains(document.activeElement);if(only)grid.classList.add('doubted');
@@ -3448,10 +3452,13 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // It begins with the size that the pictures have now.
  edge.onchange=()=>edge.value!=='own'?void act('settings',{'圖片邊長':Number(edge.value)}):void act('settings',{'圖片邊長':(learned()[0]??[1024,1024]).join('x')}).then(()=>{ownSides[0].focus();ownSides[0].select();});
  for(const input of ownSides)input.onchange=()=>{if(input.reportValidity())void act('settings',{'圖片邊長':ownSides.map(i=>i.value).join('x')});};
- el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
+ for(const id of ['trainWriter','trainChecker']){
+  el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
+ }
+ el('trainStraight').onchange=()=>void act('settings',{'寫完就訓練':el('trainStraight').checked});
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
- const run=(step,more={})=>{const name=now.name;if(step==='train')askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};
+ const run=(step,more={})=>{const name=now.name;if(step==='train'||step==='describe'&&straight())askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};

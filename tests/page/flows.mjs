@@ -1162,10 +1162,16 @@ const flows = {
     await p.until(shown('#trainName'), 'nothing is trained yet, so it asks for a name'); await tidy('a new training'); await look('new');
     await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
     await p.until(`document.querySelector('#trainWriter').value==='ollama:mine-qwen4:32k'&&document.querySelector('#trainLength').value==='rich'`, 'a new training begins with the model that the settings name for it');
-    await p.pick('#trainWriter', 'builtin'); await p.pick('#trainLength', 'usual');
+    assert.equal(await p.run(`document.querySelector('#trainChecker').value`), 'ollama:mine-qwen4:32k', 'and the same one checks');
+    await p.pick('#trainWriter', 'builtin'); await p.pick('#trainChecker', 'builtin'); await p.pick('#trainLength', 'usual');
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
+    // With the switch one press does all of it. It belongs to the training, and it is off at first.
+    assert.equal(await p.run(`document.querySelector('#trainStraight').checked`), false);
+    await p.click('#trainStraight'); await p.until(`${go}==='寫描述並訓練 · 2 張'&&/然後直接開始訓練，訓練約 \\d+ 分鐘/.test(${text('#trainNote')})`, 'it says what one press will do');
+    await tidy('the training begins by itself'); await look('straight');
+    await p.click('#trainStraight'); await p.until(`${go}==='讓模型寫描述 · 2 張'`);
     await p.file('#trainFile', [path.join(folder, 'base.png')]);
     await p.until(`/1 張已經有了/.test(${text('#trainNote')})`, 'the same picture is not added twice');
     // A whole folder: every shape of picture, with the words beside it. What is no picture stays out.
