@@ -3136,6 +3136,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.going?2000:8000);}
  }
+ const GAZE=/視線|目光|[看望]向|[看望]著|[注凝直]視|眼[^，。]*閉|閉[^，。]*眼/;
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
@@ -3178,8 +3179,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   // What the model changed by itself. A click takes one change back, and ‹ takes all of them back.
   let bettered='';
   const fix=list=>{
+   // The models are often unsure where somebody looks. Then it goes, and only a person can put the right words there.
+   better.firstChild.textContent='自動修正了 '+list.length+' 處'+(list.some(([was])=>GAZE.test(was))&&!GAZE.test(saved)?'。視線拿掉了，請自己補':'');
    if(bettered===JSON.stringify(list))return;bettered=JSON.stringify(list);better.hidden=!list.length;
-   better.firstChild.textContent='自動修正了 '+list.length+' 處';
    better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:e=>{
     e.currentTarget.disabled=true;bettered=''; // One click is enough. The answer makes the list anew.
     words.value=was&&is?swapped(words.value,is,was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,'，')+was+'。';words.onchange();better.firstChild.focus({preventScroll:true});}},
