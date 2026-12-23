@@ -181,9 +181,14 @@ class TrainStyle(unittest.TestCase):
                 self.assertTrue(training.last('我的')['stopping'])
             tool.tell(2, 2, '正在訓練')
 
-        drawn = []
-        with mock.patch.multiple(tool, image_slot=card, release_memory=mock.Mock(), learn=learn,
-                                 draw=lambda prompt, look, lora, target, like: (drawn.append(lora), Image.new('RGB', (640, 480)).save(target))):
+        drawn, leave = [], mock.Mock()
+
+        def draw(prompt, look, lora, target, like):
+            leave.assert_called_once_with()  # The trained model still on the card leaves no room for a picture.
+            drawn.append(lora)
+            Image.new('RGB', (640, 480)).save(target)
+
+        with mock.patch.multiple(tool, image_slot=card, release_memory=mock.Mock(), learn=learn, leave_card=leave, draw=draw):
             for stop, count, words in ((True, 0, '已停止'), (False, 8, '試畫好了')):
                 tool.run('我的', 'train')
                 self.assertEqual(len(drawn), count)

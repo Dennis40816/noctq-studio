@@ -135,9 +135,18 @@ def library():
     return folder_paths.get_full_path_or_raise
 
 
+def leave_card():
+    """Give back what this process holds on the card. The workbench draws the comparison next and needs that room."""
+    memory = sys.modules.get('comfy.model_management')
+    if memory:
+        gc.collect()  # The model refers to itself, so dropping it is not enough.
+        memory.unload_all_models()
+        gc.collect()
+        memory.soft_empty_cache()
+
+
 def encoded(folder, chosen, find):
     """[(latent, words)] for every picture. Both models leave the card again, because the image model needs the room."""
-    import comfy.model_management as memory
     import comfy.sd
     import comfy.utils
     import numpy
@@ -151,9 +160,7 @@ def encoded(folder, chosen, find):
             full = compose(words, {'text': chosen['look']}, editing=False)  # The same line that the workbench adds for a style.
             texts.append(clip.encode_from_tokens_scheduled(clip.tokenize(full))[0][0].cpu().clone())
         del clip
-        memory.unload_all_models()
-        gc.collect()
-        memory.soft_empty_cache()
+        leave_card()
         vae = comfy.sd.VAE(sd=comfy.utils.load_torch_file(find('vae', CONFIG.vae)))
         for path, text in zip(found, texts, strict=True):
             image = fitted(opened(path), int(chosen['圖片邊長']))
@@ -162,9 +169,7 @@ def encoded(folder, chosen, find):
             pixels = torch.from_numpy(numpy.array(image).astype(numpy.float32) / 255)[None]
             rows.append((vae.encode(pixels).cpu().clone(), text))
         del vae
-        memory.unload_all_models()
-        gc.collect()
-        memory.soft_empty_cache()
+        leave_card()
     return rows
 
 
@@ -284,6 +289,7 @@ def train(name):
     with image_slot(comfy_service.api, 'train'):
         release_memory(comfy_service.api)
         learn(name, folder, chosen)
+        leave_card()
 
 
 # ---------- try ----------
