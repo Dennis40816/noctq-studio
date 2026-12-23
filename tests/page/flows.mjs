@@ -139,7 +139,7 @@ const flows = {
     await tidy('three wait');
     await p.click('#lineLast');
     await p.until(`${line}===JSON.stringify(['second harbour','third harbour'])`, 'the last one leaves');
-    assert.equal(await p.run(box), 'fourth harbour', 'its words are back');
+    await p.until(`${box}==='fourth harbour'`, 'its words are back');
     await p.type('#prompt', '');
     // A stop ends one job. The next one starts and takes the canvas.
     await p.click('#emergencyStop');
@@ -1089,14 +1089,14 @@ const flows = {
     const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
     const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
     const deed = async (n, name) => {
-      await p.click(`${menu(n)} summary`);
+      await p.click(`${menu(n)} summary`); await sleep(150); // The open menu scrolls into view.
       await p.click(`${menu(n)} .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('${menu(n)} .deed')].findIndex(b=>b.querySelector('span').textContent==='${name}')`)})`);
     };
     // Words and subjects are two steps, and either can come first.
     await p.until(`${go}==='讓模型寫描述 · 1 張'&&!${extra}.hidden&&${extra}.textContent==='先去背 · 2 張'`);
     await p.click('#trainCut'); await p.until(`${extra}.hidden`, 'nothing is cut out when all of the picture is learned');
     await p.click('#trainCut'); await p.until(`!${extra}.hidden`);
-    assert.deepEqual(await items(1), ['重寫描述', '替這張去背', '這張不去背', '留作考題']);
+    assert.deepEqual(await items(1), ['重寫描述', '檢查描述', '替這張去背', '這張不去背', '留作考題']);
     await p.click(`${menu(2)} summary`); await tidy('the menu of a picture'); await look('menu');
     await p.key('Escape', 27); assert.deepEqual(await p.run(`[document.querySelector('#trainDialog').open,!!document.querySelector('.train-menu[open]')]`), [true, false], 'Escape closes the menu first');
     await deed(2, '這張不去背'); await p.until(`${extra}.textContent==='先去背 · 1 張'&&/不去背/.test(${text('.train-card:nth-child(2) .row')})`, 'one picture is learned whole');
@@ -1125,6 +1125,24 @@ const flows = {
     await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value==='我寫的描述'`);
     await p.run(`(()=>{const [back,on]=${turn}.querySelectorAll('button');for(let n=0;n<4;n++){on.click();back.click();}})()`); await sleep(600);
     assert.deepEqual(await p.run(`[${words(0)}.value,${turn}.textContent]`), ['我寫的描述', '‹1/2›'], 'late answers do not undo what was chosen last');
+    // What every description has to say, how long it is and who writes it belong to the training.
+    const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
+    await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(`document.querySelector('#trainLength')`, 'rich');
+    for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
+    assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
+    // The check marks a phrase, and a click takes over what the picture shows.
+    await control({verdicts: '1｜模型看到的｜錯'});
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`); await p.click('#trainCheck');
+    const doubt = `document.querySelector('.train-doubts button')`, only = `document.querySelector('#trainDoubts')`;
+    await p.until(`document.querySelectorAll('.train-doubts button').length===2&&document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'both pictures have something to look at');
+    assert.equal(await p.run(`${doubt}.textContent`), '我寫的描述 → 模型看到的'); await tidy('phrases that may be wrong'); await look('doubts');
+    await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='模型看到的'&&${only}.textContent==='只看可能寫錯的 · 1 張'`, 'the phrase is changed');
+    await p.click('#trainDoubts'); assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.checkVisibility())`), [false, true], 'only what may be wrong');
+    await p.click('#trainDoubts'); await change(words(0), '我寫的描述'); await control({verdicts: '1｜一樣｜對'});
+    // All of them can be written again, after a second click. The old words come back as before.
+    await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
+    await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
+    await change(words(0), '我寫的描述');
     // One picture leaves and comes back with its words. Another is kept back to compare with.
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
     await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');
@@ -1166,13 +1184,13 @@ const flows = {
     await p.key('Escape', 27);
     await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
     // A copy of all of it, then the pictures are deleted, and the copy brings them back.
-    await p.run(`document.querySelector('#trainKeep').open=true`); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete on a phone'); await look('keep-phone');
-    await p.size(1400, 900); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete'); await look('keep');
+    await p.click('#trainKeep summary'); await tidy('keep and delete on a phone'); await look('keep-phone');
+    await p.size(1400, 900); await tidy('keep and delete'); await look('keep');
     const copy = path.join(folder, '備份.zip'), alone = path.join(folder, '別人的.safetensors'), head = JSON.stringify({__metadata__: {noctq_name: '水墨', noctq_look: 'NQI，水墨插畫'}});
     await p.click('#trainExport'); await p.until(`document.querySelectorAll('#packLoras .pack-row').length===2`);
     assert.deepEqual(await p.run(`[[...document.querySelectorAll('#packLoras input')].map(x=>x.checked),document.querySelector('#packTraining').checked]`), [[true, false], true], 'the look with its file, and the pictures it learned from');
     fs.writeFileSync(copy, await exported(() => look('export')));
-    await p.click('#trainForget'); assert.match(await p.run(text('#trainForget')), /^再按一次/); assert.equal(await p.run(`document.querySelectorAll('.train-card').length`), 2, 'one click deletes nothing');
+    await p.click('#trainKeep summary'); await p.click('#trainForget'); assert.match(await p.run(text('#trainForget')), /^再按一次/); assert.equal(await p.run(`document.querySelectorAll('.train-card').length`), 2, 'one click deletes nothing');
     await p.click('#trainForget'); await p.until(shown('#trainImport'), 'nothing is left'); await tidy('bring a backup back'); await look('import');
     await p.file('#trainImportFile', [copy]);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^重新訓練/.test(${go})&&${words(0)}.value==='我寫的描述'`, 'the pictures, the words and the scenes are back');

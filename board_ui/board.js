@@ -3011,7 +3011,8 @@ const openPack=(()=>{
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};
-  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak));
+  const wrong=node('div',{className:'train-doubts',hidden:true});
+  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak),wrong);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3024,9 +3025,16 @@ const openPack=(()=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
   };
-  const write=deed(()=>single('describe'));
+  const write=deed(()=>single('describe')),compare=deed(()=>single('check'));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
   words.onchange=()=>{saved=wordings[at]=words.value.trim();send();};
+  // What the check found. A click takes over what the picture shows, and the words can still be typed.
+  let doubted='';
+  const doubt=list=>{
+   if(doubted===JSON.stringify(list))return;doubted=JSON.stringify(list);wrong.hidden=!list.length;
+   wrong.replaceChildren('可能寫錯，按一下就改：',...list.map(([said,shows])=>node('button',{type:'button',title:'改成這樣',onclick:()=>{
+    words.value=words.value.replace(said,()=>shows);words.onchange();words.focus({preventScroll:true});}},node('del',{textContent:said}),' → '+shows)));
+  };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>openCompare({reference_url:pictureAt(file)+'?large=1',result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
   return {item,fill(p){
@@ -3036,8 +3044,8 @@ const openPack=(()=>{
     if(wordings.at(-1).trim())wordings.push(p.words);else wordings[wordings.length-1]=p.words;
     at=wordings.length-1;words.value=saved=p.words;which();
    }
-   const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut'].includes(now.run.step);
-   write(p.words?'重寫描述':'替這張寫描述',busy);
+   const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||!!now.run?.going&&!['describe','cut','check'].includes(now.run.step);
+   write(p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
@@ -3062,7 +3070,7 @@ const openPack=(()=>{
   if(document.activeElement!==lookInput)lookInput.value=now.settings['畫風說明'];
   for(const input of fields)if(document.activeElement!==input){
    const value=now.settings[input.dataset.key];
-   if(input===el('trainEdge')&&![...input.options].some(o=>o.value===String(value)))input.add(new Option(String(value),String(value)));
+   if(input.tagName==='SELECT'&&![...input.options].some(o=>o.value===String(value)))input.add(new Option(String(value),String(value)));
    input.value=Array.isArray(value)?value.join('\n'):value;
   }
   const edges=now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.edge),large=edges.filter(e=>e===1024).length;
@@ -3103,18 +3111,33 @@ const openPack=(()=>{
  }
  // The look that has results of this training, or the one that the picked result would make.
  el('trainExport').onclick=()=>{
+  el('trainKeep').open=false;
   const row=now.results.find(r=>r.file===version&&r.file),own=ownLooks.find(x=>x.loras?.some(l=>madeBy(l.file)?.name===now.name));
   void readTrained().then(()=>{if(now)return openPack(own??(row?withLora({name:now.name,text:''},row.file,{words:now.look}):null),now.name);});
  };
+ function showWriting(){
+  const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
+  const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');
+  again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫':'全部重寫';
+  compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
+  if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
+  only.hidden=!bad;only.setAttribute('aria-pressed',on);only.textContent=on?'顯示全部圖片':'只看可能寫錯的 · '+bad+' 張';
+ }
+ el('trainAgain').onclick=()=>{
+  if(armed!=='*'){armed='*';return showWriting();}
+  armed='';run('describe',{all:true});
+ };
+ el('trainCheck').onclick=()=>run('check');
+ el('trainDoubts').onclick=()=>{grid.classList.toggle('doubted');showWriting();};
  function showKeep(){
-  el('trainForget').textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';
+  el('trainKeep').hidden=false;el('trainForget').firstChild.textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';
  }
  const HINTS={
   open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
   describe:'模型會看圖，把空白的描述一次寫完，已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
-  train:'先看過每一段描述，寫錯的改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
-  checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述寫錯的也改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  train:'先看過每一段描述，寫錯的改掉，也可以按「檢查有沒有寫錯」讓模型先找。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
   try:'每一份都用同樣的句子畫一次，才能比較。',
   pick:'挑畫法像、而且每個人還是不同人的那一份。',
  };
@@ -3138,10 +3161,10 @@ const openPack=(()=>{
  }
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  showPictures();showSettings();showResults();showKeep();showFoot();
+  showPictures();showSettings();showWriting();showResults();showKeep();showFoot();
  }
  function choose(name){
-  clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;
+  clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=bar.hidden=stop.hidden=go.hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
@@ -3204,8 +3227,14 @@ const openPack=(()=>{
   Promise.all(entries.map(within)).then(found=>add(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
  });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
- for(const input of fields)input.onchange=()=>void act('settings',{[input.dataset.key]:input.dataset.key==='試畫'?input.value.split('\n').map(x=>x.trim()).filter(Boolean):input.type==='text'?input.value:Number(input.value)});
- const run=step=>{const name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};
+ for(const input of fields)input.onchange=()=>{
+  const key=input.dataset.key,was=now.settings[key];
+  void act('settings',{[key]:Array.isArray(was)?input.value.split('\n').map(x=>x.trim()).filter(Boolean):typeof was==='number'?Number(input.value):input.value.trim()});
+ };
+ if(PAGE.helperClip){el('trainWriter').replaceChildren(...['builtin','clip'].map(v=>new Option(HELPERS[v],v)));el('trainWriterRow').hidden=false;}
+ dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
+ el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
+ const run=(step,more={})=>{const name=now.name;void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};

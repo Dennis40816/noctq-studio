@@ -256,6 +256,50 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(asked[0][1:], (None, None), 'the first words of a picture are the same every time')
         self.assertEqual(len({seed for _, seed, _ in asked}), 3, 'after that every round is another one')
 
+    def test_the_person_chooses_the_model_the_length_and_what_every_description_says(self):
+        self.add()
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append((system, request, how['helper']))
+            return '人物：一位少年，站著\n雙手：右手拿書，一位少年\n補充：衣服是棉布', True
+        for bad in ({'描述模型': 'ollama'}, {'描述長度': 3}, {'描述方向': None}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                training.change(self.folder, bad)
+        self.assertEqual({training.settings(self.folder)[k] for k in ('描述模型', '描述長度', '描述方向')}, {'builtin', 'usual', ''})
+        training.change(self.folder, {'描述模型': 'clip', '描述長度': 'rich', '描述方向': '衣服要寫材質'})
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='other.safetensors')):
+            tool.run('我的', 'describe')
+        self.assertEqual(training.words_of(self.folder / 'a.png'), '一位少年，站著，右手拿書，衣服是棉布。', 'nothing is said twice')
+        self.assertEqual((asked[0][0], asked[0][2]), (tool.RICH + tool.WISH, 'clip'))
+        self.assertTrue(asked[0][1].startswith('每一張圖的描述都要照這個要求寫：衣服要寫材質\n'))
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='')):  # A training from another workbench.
+            training.change(self.folder, {'描述方向': '', '描述長度': 'usual'})
+            tool.run('我的', 'describe', training.ALL)
+        self.assertEqual(asked[1], (tool.DESCRIBE, '請用台灣的繁體中文，仔細看圖，逐項回答。', 'builtin'))
+
+    def test_the_check_names_the_phrases_that_the_picture_does_not_show(self):
+        path, other = self.add(words='一位少年，棕色眼睛看著前方，左手拿書。'), self.add('b.png', words='一隻貓')
+        self.add('c.png')
+        answers = ['1｜一位少年｜對\n2｜看著左下方｜錯\n3. ｜右手拿書 ｜ 錯。\n9｜沒有這一項｜錯', '1｜一隻貓｜錯']
+
+        async def answer(system, request, **how):
+            self.assertEqual(system, tool.CHECK)
+            asked.append(request.splitlines()[:-1])
+            return answers.pop(0), True
+        asked = []
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'check')
+        self.assertEqual(asked, [['1. 一位少年', '2. 棕色眼睛看著前方', '3. 左手拿書'], ['1. 一隻貓']])
+        view = lambda: [(p['checked'], p['doubts']) for p in training.detail('我的')['pictures']]
+        wrong = [('棕色眼睛看著前方', '看著左下方'), ('左手拿書', '右手拿書')]
+        self.assertEqual(view(), [(True, wrong), (True, []), (True, [])], 'an answer that repeats the phrase is no mistake')
+        path.with_suffix('.txt').write_text('一位少年，看著左下方，左手拿書。', 'utf-8')
+        self.assertEqual(view()[0], (True, wrong[1:]), 'what the check itself said is not checked again')
+        other.with_suffix('.txt').write_text('一隻狗', 'utf-8')
+        self.assertEqual([p.name for p in training.unchecked(self.folder)], ['b.png'])
+        self.assertEqual(training.next_step('我的'), 'describe', 'the check is never in the way')
+
     def test_a_training_keeps_what_it_was_made_with(self):
         self.add('船.png', size=(1200, 900), words='一艘船')
         self.add('考.png', words='一隻貓')
@@ -270,6 +314,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1184, 896], '只學主體': False}])
         self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
         self.assertEqual(made['模型']['生圖'], {'檔名': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', '下載': 'https://huggingface.co/owner/model/resolve/main/files/model.safetensors'})
+        self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '描述長度': 'usual', '描述方向': ''})
         self.assertEqual(made['模型']['VAE'], {'檔名': tool.CONFIG.vae, 'bytes': 7}, 'a model that the catalog does not know')
         self.assertIn('我的-v2-700.safetensors', json.dumps(made['試畫的 ComfyUI 工作流'], ensure_ascii=False))
         self.assertNotIn(self.root.name, json.dumps(made), 'no path of this computer')
@@ -387,6 +432,15 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((view['next'], view['pictures'][1]['words'], view['uncut']), ('cut', '我寫的', ['男孩-2.png', '男孩.png']))
         self.assertTrue(view['pictures'][0]['words'])
         self.assertGreater(view['minutes'], 2)
+        # All of the words again, and then a check of them. The check finds something in the first picture of two.
+        self.send('厚塗/run', {'step': 'describe', 'all': True})
+        self.assertNotEqual(self.wait('厚塗')['pictures'][1]['words'], '我寫的')
+        self.send('厚塗/words', {'file': '男孩.png', 'words': '我寫的'})
+        self.main.control(verdicts='1｜模型看到的｜錯')
+        self.send('厚塗/run', {'step': 'check'})
+        view = self.wait('厚塗')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual((view['pictures'][1]['checked'], view['pictures'][1]['doubts']), (True, [['我寫的', '模型看到的']]))
         # The subject is a step of its own. One picture can be done alone, and again when it is wrong.
         self.send('厚塗/run', {'step': 'cut', 'file': '男孩.png'})
         self.assertEqual(self.wait('厚塗')['uncut'], ['男孩-2.png'])

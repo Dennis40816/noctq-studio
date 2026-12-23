@@ -295,7 +295,7 @@
  <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
 </dialog>
 <dialog id="trainDialog" aria-labelledby="trainTitle">
- <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
+ <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><details id="trainKeep" class="pop down" hidden><summary class="icon" title="匯出或刪除" aria-label="匯出或刪除這個訓練">⋯</summary><div class="sheet deeds"><button type="button" id="trainExport" class="deed" aria-haspopup="dialog"><span>匯出這個畫風</span><small>存成一個檔案當備份，可以包含 LoRA、圖片和描述。</small></button><button type="button" id="trainForget" class="deed"><span></span><small>圖片、描述和試畫會永久刪除。練好的 LoRA 和畫風會留著。</small></button></div></details><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
  <div class="style-editor">
   <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><datalist id="trainNames"></datalist><input type="text" id="trainName" list="trainNames" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入畫風</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></form>
   <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
@@ -308,7 +308,12 @@
   <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
    <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
    <div class="row between"><div class="with-tip"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button></div><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button></div>
-   <div id="trainShots"><div id="trainCutRow"><div class="row"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
+   <div id="trainWriting">
+    <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
+    <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：詳細會多寫衣服材質、配件、雙手和背景物品。&#10;字越多越要檢查，寫錯的地方也會變多。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
+    <div class="field" id="trainWriterRow" hidden><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述和檢查描述都用它。&#10;訓練和生圖用的模型不會變。"></button></div><select id="trainWriter" data-key="描述模型"></select></div>
+    <button type="button" id="trainAgain" class="text-action"></button></div>
+   <div id="trainShots"><div id="trainCutRow"><div class="row"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div><div class="row"><button type="button" id="trainCheck" class="text-action"></button><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button></div><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
    <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div></div>
    <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
    <details id="trainMore"><summary>設定</summary>
@@ -323,9 +328,6 @@
      <div class="field"><div class="with-tip"><label for="trainMark">代號</label><button type="button" class="tip" aria-label="說明：一個平常不會用到的字，代表這個畫風。"></button></div><input type="text" id="trainMark" autocomplete="off" data-key="代號"></div>
      </div></details>
     </div></details>
-   <details id="trainKeep"><summary>匯出與刪除</summary>
-    <dl><dt><button type="button" id="trainExport" class="button" aria-haspopup="dialog">匯出這個畫風</button></dt><dd>存成一個檔案，可以包含 LoRA、圖片和描述。放到別的磁碟或雲端當備份，也可以匯入另一個工作台。</dd>
-     <dt><button type="button" id="trainForget" class="text-action">刪除這個訓練</button></dt><dd>圖片、描述和試畫會永久刪除。訓練好的畫風照常能用。</dd></dl></details>
   </section>
  </div>
  <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><p id="trainNote" role="status" class="quiet"></p><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainGo" class="primary" hidden></button></div>

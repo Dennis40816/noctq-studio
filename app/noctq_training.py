@@ -21,6 +21,7 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 from noctq_config import CONFIG
+from noctq_helper import BUILT_IN, OTHER_CLIP
 from noctq_lease import process_key
 from noctq_reference import flatten
 
@@ -31,13 +32,17 @@ KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
 SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 SETTINGS, TRIALS, CUTOUTS, REMOVED, LOG = '設定.json', '試畫', '去背', '移除的圖', '訓練紀錄.txt'
 RECIPES = '訓練設定'  # One file for every training: the models, the settings and the words that it was made with.
-ONE_BY_ONE = ('describe', 'cut')  # The steps that can also be done for a single picture.
+CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
+ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
+ALL = '*'  # Instead of file names: every picture, also those that have it already.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
+CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP), '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
+    '描述模型': 'builtin', '描述長度': 'usual', '描述方向': '',
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -116,6 +121,38 @@ def words_of(path):
     return words.read_text('utf-8-sig').strip() if words.exists() else ''
 
 
+def phrases(words):
+    return [p.strip() for p in re.split(r'[，。；,;\n]+', words) if p.strip()]
+
+
+def checks(folder):
+    try:
+        return json.loads((folder / CHECKS).read_text('utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def doubts(words, entry):
+    """(checked, [(phrase, what the picture shows)]). A phrase that was changed to what the check saw needs no second check."""
+    wrong = [tuple(w) for w in entry['wrong']] if entry else []
+    known = {*phrases(entry['words']), *(p for _, shown in wrong for p in phrases(shown))} if entry else set()
+    said = phrases(words)
+    return set(said) <= known, [w for w in wrong if w[0] in said]
+
+
+def keep_check(path, words, wrong):
+    folder = path.parent
+    fresh = folder / (CHECKS + '.tmp')
+    fresh.write_text(json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1), 'utf-8')
+    os.replace(fresh, folder / CHECKS)
+
+
+def unchecked(folder):
+    """The pictures with words that were not compared with the picture yet."""
+    known = checks(folder)
+    return [p for p in pictures(folder) for words in (words_of(p),) if words and not doubts(words, known.get(p.name))[0]]
+
+
 def size_for(size, edge):
     """Its own shape, about edge x edge pixels, both sides a multiple of 32. A small picture grows at most twice: more would only teach the blur."""
     scale = min(2.0, edge / (size[0] * size[1]) ** .5)
@@ -165,8 +202,10 @@ def change(folder, new):
             good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
         elif isinstance(DEFAULTS[key], bool):
             good = isinstance(value, bool)
+        elif key in CHOICES:
+            good = value in CHOICES[key]
         elif isinstance(DEFAULTS[key], str):
-            good = isinstance(value, str) and bool(value.strip())
+            good = isinstance(value, str) and (bool(value.strip()) or key == '描述方向')
         else:
             least = 0 if key in ('步數', '每幾步存一份', '圖片邊長') else 1e-9
             good = type(value) in (int, float) and least <= value < 1e6 and (key == '學習速度' or value == int(value))
@@ -315,12 +354,14 @@ def detail(name):
     # Read the run first. When it says that it has ended, everything that it wrote is in what is read after it.
     run = last(name)
     folder, files = HOME / name, saved(name)
-    chosen = settings(folder)
+    chosen, known = settings(folder), checks(folder)
     rows = []
     for path in pictures(folder):
         size = shape(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
-        rows.append({'file': path.name, 'words': words_of(path), 'size': size, 'small': min(size) < SMALL, 'edge': edge_for(size, chosen), 'made': path.stat().st_mtime_ns,
+        words = words_of(path)
+        checked, wrong = doubts(words, known.get(path.name))
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'size': size, 'small': min(size) < SMALL, 'edge': edge_for(size, chosen), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            (trial(file, words, chosen['look']) for words, _ in scenes(folder, chosen))]}
@@ -468,8 +509,9 @@ def mount_training(app, board):
                 step, now = b.get('step'), running()
                 if step not in (*ONE_BY_ONE, 'train', 'try'):
                     return board.error(400, '沒有這個步驟。')
-                files = [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else []
-                if now and not (files and now['name'] == name and now['step'] in ONE_BY_ONE):
+                whole = step in ONE_BY_ONE and b.get('all') is True
+                files = [ALL] if whole else [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else []
+                if now and not (files and not whole and now['name'] == name and now['step'] in ONE_BY_ONE):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
             else:

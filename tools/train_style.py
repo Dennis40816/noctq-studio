@@ -3,10 +3,12 @@
     python tools/train_style.py                 asks what to do and offers the next step
     python tools/train_style.py describe NAME   check the pictures and write a description beside each one
     python tools/train_style.py cut NAME        find the subject of every picture, so that only this is learned
+    python tools/train_style.py check NAME      compare every description with its picture, and tell what may be wrong
     python tools/train_style.py train NAME      train, and save the style every few hundred steps
     python tools/train_style.py try NAME        draw the same scenes with every saved step, side by side
 
-After describe NAME or cut NAME a file name may follow. Then only this picture is done, also when it was done before.
+After describe, cut or check NAME a file name may follow. Then only this picture is done, also when it was done before.
+A * does all of them again.
 
 The page does the same under 畫風 > 訓練, and it starts this program for it. The pictures are in style-training/NAME.
 The result is a LoRA in the output/loras folder of ComfyUI. Nothing is downloaded and nothing leaves this computer.
@@ -36,14 +38,14 @@ import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, ask
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
 from noctq_setup import link
 from noctq_styles import compose
-from noctq_training import (FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge_for, fair, is_cut, keep_mask, mask_of, next_step, opened, pictures, saved, scenes, settings,
-                            size_for, taught, trial, uncut, versions, words_of)
+from noctq_training import (ALL, FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge_for, fair, is_cut, keep_check, keep_mask, mask_of, next_step, opened, phrases, pictures, saved,
+                            scenes, settings, size_for, taught, trial, unchecked, uncut, versions, words_of)
 
 # Line by line it sees more and gets more right than in one paragraph. Shown its own old words, it only copied them, with their mistakes.
 DESCRIBE = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. '
@@ -58,7 +60,30 @@ DESCRIBE = ('You look closely at one picture for the training of an image model.
             '背景：place, objects and colours\n'
             '光線：time of day, and where the light comes from\n'
             'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no age in numbers.')
-PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|衣服|背景|光線|光线)\s*[：:]\s*(.*)')
+RICH = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these twelve lines: a label, ：, and two to four short phrases with ， between them. '
+        'The phrases are joined without their labels later, so each one must be clear by itself, such as 黑色短髮 or 棕色眼睛看著左下方. Every phrase adds something new, and only what can be seen. Write 無 for what is not in the picture.\n'
+        '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, and what they are doing\n'
+        '景別：how close the view is, from which side, and where in the picture the person is\n'
+        '頭髮：colour, length, shape, and how the strands around the face lie\n'
+        '眼睛：colour, how far they are open, and where they look\n'
+        '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
+        '姿勢：how body, shoulders and head are turned\n'
+        '雙手：what each hand does, touches or holds\n'
+        '衣服：every piece with its colour, material, pattern, collar and buttons\n'
+        '配件：glasses, jewellery, hats, bags and what else is worn\n'
+        '背景：the place and its colours, what is near and what is far\n'
+        '物品：every other object, with its colour and where it is\n'
+        '光線：time of day, weather, where the light comes from and what it falls on\n'
+        'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
+WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. '
+        'What fits none of the lines goes into one more line at the end, 補充：.')
+PART = re.compile(r'\s*(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|雙手|双手|衣服|配件|背景|物品|光線|光线|補充|补充)\s*[：:]\s*(.*)')
+# It says what it sees before it judges, and the example keeps the form. Without one the right words came behind the verdict, or not at all.
+CHECK = ('You compare a description with its picture and find the mistakes. The description comes in numbered phrases, and some of them are wrong. For each phrase answer with one line of three parts with ｜ between them. '
+         'Part 1: the number. Part 2: what you see in the picture at this point, in a few words of Traditional Chinese as used in Taiwan, without copying the phrase. '
+         'Part 3: 對 when the phrase agrees with part 2, and 錯 when the picture shows something else or when the thing is not there.\n'
+         'Example, for a picture of a girl with red hair and empty hands:\n1. 藍色頭髮\n2. 右手拿書\n3. 一位女孩\nAnswer:\n1｜紅色頭髮｜錯\n2｜右手沒有拿東西｜錯\n3｜女孩｜對')
+VERDICT = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]\s*(.*?)\s*[｜|]\s*(對|对|錯|错)\s*[。.]?\s*(?:[｜|]\s*(.*?)\s*)?')
 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
@@ -102,18 +127,39 @@ def check(folder):
 
 
 # ---------- describe, and find the subject ----------
-def described(picture, again=False):
-    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose.
+def answered(system, picture, chosen, before='', **how):
+    """The model that the person chose looks at a picture.
 
-    The model slips into simplified characters now and then, and those are not in the Big5 code page."""
-    how = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}
+    It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
+    helper = OTHER_CLIP if chosen['描述模型'] == OTHER_CLIP and CONFIG.helper_clip else BUILT_IN
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
-        answer, _ = asyncio.run(ask(DESCRIBE, request, helper=BUILT_IN, png=picture, tokens=500, **how))
-        parts = [m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m]
-        words = '，'.join(p for p in parts if p and p != '無') + '。' if any(parts) else ' '.join(answer.split())
-        if words == words.encode('cp950', 'ignore').decode('cp950'):
+        answer, _ = asyncio.run(ask(system, before + request, helper=helper, png=picture, **how))
+        if answer == answer.encode('cp950', 'ignore').decode('cp950'):
             break
-    return words
+    return answer
+
+
+def described(picture, chosen, again=False):
+    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose."""
+    how, rich, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述長度'] == 'rich', chosen['描述方向'].strip()
+    answer = answered((RICH if rich else DESCRIBE) + (WISH if wish else ''), picture, chosen, f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '',
+                      tokens=1100 if rich else 600, **how)
+    parts = [m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m]
+    if not any(parts):
+        return ' '.join(answer.split())
+    said = []
+    for phrase in (p for part in parts for p in phrases(part)):
+        if phrase != '無' and phrase not in said:
+            said.append(phrase)
+    return '，'.join(said) + '。'
+
+
+def compared(picture, words, chosen):
+    """[(phrase, what the picture shows)] for the phrases that seem wrong."""
+    said = phrases(words)
+    answer = answered(CHECK, picture, chosen, '\n'.join(f'{n}. {p}' for n, p in enumerate(said, 1)) + '\n', tokens=200 + 40 * len(said))
+    found = {int(m[1]): (m[4] or m[2]).strip(' 。') for m in map(VERDICT.fullmatch, answer.splitlines()) if m and m[3] in '錯错'}
+    return [(p, found[n]) for n, p in enumerate(said, 1) if found.get(n) and found[n] not in (p, '無')]
 
 
 def cut_out(path):
@@ -131,10 +177,22 @@ def cut_out(path):
     source.unlink()
 
 
-def write_out(path):
-    before, data = words_of(path), io.BytesIO()
+def shown(path):
+    data = io.BytesIO()
     opened(path).save(data, 'PNG')
-    words = described(data.getvalue(), bool(before))
+    return data.getvalue()
+
+
+def compare(path):
+    if words := words_of(path):
+        wrong = compared(shown(path), words, settings(path.parent))
+        keep_check(path, words, wrong)
+        say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b}' for a, b in wrong) if wrong else '沒有找到寫錯的地方')
+
+
+def write_out(path):
+    before = words_of(path)
+    words = described(shown(path), settings(path.parent), bool(before))
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         path.with_suffix('.txt').write_text(words, 'utf-8')
         say(path.name, words)
@@ -142,12 +200,14 @@ def write_out(path):
 
 def prepare(folder, step, files=()):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first."""
+    if files == (ALL,):
+        files = [p.name for p in pictures(folder)]
     done, tried, first, joined = 0, set(), [(step, f) for f in files], 0
     while True:
         waiting = [*first, *training.asked()[joined:]]
         if not files:
             chosen = settings(folder)
-            rest = uncut(folder, chosen) if step == 'cut' else [p for p in pictures(folder) if not words_of(p)]
+            rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
             waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and p.name not in tried]
         if not waiting:
             return
@@ -158,8 +218,8 @@ def prepare(folder, step, files=()):
             joined += 1
         path = folder / file
         if path.is_file():  # It may have been removed since.
-            tell(done, done + len(waiting), f'正在替 {file} ' + ('去背' if what == 'cut' else '寫描述'))
-            (cut_out if what == 'cut' else write_out)(path)
+            tell(done, done + len(waiting), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what])
+            {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path)
         tried.add(file)
         done += 1
 
@@ -293,6 +353,7 @@ def recipe(name, number, folder, chosen, find):
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
                  '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
+        '寫描述': {k: chosen[k] for k in ('描述模型', '描述長度', '描述方向')},
         '考題': chosen['考題'],
         '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
                  **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},
@@ -449,7 +510,7 @@ def attempt(name):
 
 
 # ---------- one step, and the menu ----------
-READY = {'describe': '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'describe': '描述寫好了。請檢查每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
 
 
 def run(name, step, *files):
@@ -494,7 +555,7 @@ def menu():
     if not fair(name):
         raise SystemExit('名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
     (home / name).mkdir(exist_ok=True)
-    labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'cut': '去背，只留主體', 'train': '開始訓練', 'try': '試畫比較'}
+    labels = {'open': '打開資料夾放圖', 'describe': '替圖寫描述', 'check': '檢查描述有沒有寫錯', 'cut': '去背，只留主體', 'train': '開始訓練', 'try': '試畫比較'}
     step = next_step(name)
     step = 'try' if step == 'pick' else step
     keys = list(labels)
@@ -513,7 +574,7 @@ def menu():
 def main(args):
     if not args:
         menu()
-    elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ())) and all(map(fair, args[1:])) and (training.HOME / args[1]).is_dir():
+    elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ())) and fair(args[1]) and all(fair(a) or a == ALL for a in args[2:]) and (training.HOME / args[1]).is_dir():
         run(args[1], args[0], *args[2:])
     else:
         raise SystemExit(__doc__)
