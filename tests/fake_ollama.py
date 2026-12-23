@@ -1,4 +1,4 @@
-"""A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL
+"""A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL [MODEL ...]
 
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 """
@@ -7,12 +7,12 @@ import sys
 
 from aiohttp import web
 
-port, model = int(sys.argv[1]), sys.argv[2]
+port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'chats': 0}
 
 
 async def show(request):
-    if (await request.json())['model'] != model:
+    if (await request.json())['model'] not in known:
         return web.json_response({'error': 'model not found'}, status=404)
     return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision']})
 
@@ -27,7 +27,7 @@ async def chat(request):
 async def stream(request):
     """The way of OpenAI, which most other programs use."""
     body = await request.json()
-    if body['model'] != model:
+    if body['model'] not in known:
         return web.json_response({'error': {'message': 'model not found'}}, status=404)
     state.update(asked=body, loaded=True, chats=state['chats'] + 1)
     await asyncio.sleep(state['delay'])
@@ -43,7 +43,7 @@ async def stream(request):
 
 
 async def models(request):
-    return web.json_response({'data': [{'id': model}]})
+    return web.json_response({'data': [{'id': name} for name in known]})
 
 
 async def generate(request):
@@ -52,7 +52,7 @@ async def generate(request):
 
 
 async def loaded(request):
-    return web.json_response({'models': [{'name': model}] * state['loaded']})
+    return web.json_response({'models': [{'name': (state['asked'] or {}).get('model', known[0])}] * state['loaded']})
 
 
 async def version(request):

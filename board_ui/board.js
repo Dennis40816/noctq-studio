@@ -243,16 +243,17 @@ redrawCheck.onchange=()=>{try{localStorage.setItem('noctq.redraw',redrawCheck.ch
 // Another language model is offered only when the settings file names one.
 const HELPERS={builtin:PAGE.helperClip?'官方 8B（內建）':'內建模型'},uncensored=name=>/abliterat|uncensor|heretic/i.test(name);
 if(PAGE.helperClip)HELPERS.clip=uncensored(PAGE.helperClip)?'去審查 8B':PAGE.helperClip.replace(/\.safetensors$/,'');
-if(PAGE.visionModel){ // Its full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
- const name=PAGE.visionModel.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];HELPERS.ollama=size?(uncensored(name)?'去審查 ':'')+size:name;
+for(const [id,tag,called] of JSON.parse(PAGE.largeModels||'[]')){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
+ const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];HELPERS[id]=called||(size?(uncensored(name)?'去審查 ':'')+size:name);
 }
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
- ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。'};
-const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>helper.value==='ollama',withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
+ ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。'},isLarge=v=>v.startsWith('ollama');
+const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[helper.value]);};
-if(PAGE.visionModel||PAGE.helperClip){
+const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[slowHelper()?'ollama':helper.value]);};
+const patience=ms=>AbortSignal.timeout(ms+(slowHelper()?260000:0));
+if(Object.keys(HELPERS).length>1){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
  el('helperRow').hidden=false;
  try{const v=localStorage.getItem('noctq.helper');if(v&&Object.hasOwn(HELPERS,v))helper.value=v;}catch{}
@@ -484,7 +485,7 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writes=el('writeDetails').checked;
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS.ollama+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':'約多 '+WRITING[writeLength.value]+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
@@ -2205,7 +2206,7 @@ async function describe(i,original=false){
   const requestedFocus=el('visionFocus').value.trim();
   const styleFocus='Describe only transferable look (palette, light, texture, rendering); exclude original subject, outfit, objects, setting, pose and layout.';
   const focus=!original&&intent==='style'?[styleFocus,requestedFocus].filter(Boolean).join(' ').slice(0,300):requestedFocus;const body=prior?{previous:prior,focus,bilingual:true}:{upload:await bytes(s.file),focus,bilingual:true};
-  const r=await fetch(original?'/api/describe-original':'/api/describe',{method:'POST',signal:AbortSignal.timeout(original?535000:190000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper(body))});
+  const r=await fetch(original?'/api/describe-original':'/api/describe',{method:'POST',signal:patience(original?535000:190000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper(body))});
   const j=await r.json();if(!r.ok)throw Error(j.error??'讀圖未完成。');
   if(slots[i]!==s){toast('圖片已更換，未套用舊圖的分析。');return;}
   if(original&&(!j.original||!j.prompt_pair?.zh||!Array.isArray(j.source_size)))throw Error('詳細描述沒有完成。');
@@ -2221,7 +2222,7 @@ async function describe(i,original=false){
     const lines=[];
     for(const part of chunks){
      if(slots[i]!==s)break;
-     const translated=await fetch('/api/prompt-preview',{method:'POST',signal:AbortSignal.timeout(110000),
+     const translated=await fetch('/api/prompt-preview',{method:'POST',signal:patience(110000),
       headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper({text:part.trim()}))});
      if(!translated.ok)throw Error('翻譯未完成。');
      const out=await translated.json();
@@ -2312,7 +2313,7 @@ el('writePreview').onclick=async()=>{
  assisting=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
  try{
   const more=reviewed(),sent=withLength(withHelper({...await draftBody(text,false),more}));
-  const r=await fetch('/api/write-preview',{method:'POST',signal:AbortSignal.timeout(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
+  const r=await fetch('/api/write-preview',{method:'POST',signal:patience(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
   const result=await r.json();if(!r.ok)throw Error(result.error??'補寫沒有完成。');
   if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用補寫。');return;}
   // The page adds its own sentences again when the job is sent, so only the new part goes behind the user's words.
@@ -2346,7 +2347,7 @@ el('promptTranslate').onclick=async()=>{
  if(!promptEnabled||el('promptTranslate').disabled)return;
  const source=prompt.value;assisting=true;setButton();el('promptPair').hidden=true;el('promptHelpStatus').textContent='本機助手整理中…';poll();
  try{
-  const r=await fetch('/api/prompt-preview',{method:'POST',signal:AbortSignal.timeout(110000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper({text:source}))});
+  const r=await fetch('/api/prompt-preview',{method:'POST',signal:patience(110000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper({text:source}))});
   const result=await r.json();if(!r.ok)throw Error(result.error??'無法產生對照。');
   if(!promptEnabled||prompt.value!==source){el('promptHelpStatus').textContent='草稿已變更，未套用舊結果。';return;}
   promptPair={zh:result.zh,en:result.en,source};
@@ -3342,7 +3343,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const key=input.dataset.key,was=now.settings[key];
   void act('settings',{[key]:Array.isArray(was)?input.value.split('\n').map(x=>x.trim()).filter(Boolean):typeof was==='number'?Number(input.value):input.value.trim()});
  };
- el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(v==='ollama'?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
+ el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
  const run=(step,more={})=>{const name=now.name;sweep=['describe','check'].includes(step);if(step==='train')askToTell();void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
@@ -3518,7 +3519,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const payload=withHelper({brief:brief.value.trim(),template:source.value,values:values()});
   try{
    const response=await fetch('/api/style-preview',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},
-    body:JSON.stringify(payload),signal:AbortSignal.timeout(110000)});
+    body:JSON.stringify(payload),signal:patience(110000)});
    if(!dialog.open||request!==pending)return;
    if(response.status===404)throw Error('這個工作台尚未啟用風格補寫。');
    const out=await response.json();

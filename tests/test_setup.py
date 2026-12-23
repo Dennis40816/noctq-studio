@@ -285,6 +285,18 @@ class Checks(Case):
             self.assertEqual(check('gone')['status'], 'WARN')
             self.assertIn('eye:latest', check('')['detail'])
             self.assertNotIn('text:1b', check('')['detail'])
+            for more, status in (({'eye:latest': 'Mine'}, 'OK'), ({'text:1b': ''}, 'WARN')):
+                cfg = self.config(ollama_exe=exe, ollama_url=url, vision_model='eye', vision_models=more, board_port=free[0], comfy_url=f'http://127.0.0.1:{free[1]}')
+                self.assertEqual(setup.check_ollama(cfg)['status'], status, 'every one of them is looked at')
+
+    def test_more_large_models_get_a_name(self):
+        data = setup.apply_overrides({'vision_model': 'a/Big-35B:Q4'}, ['vision_models.a/Big-35B:Q4=第一個', 'vision_models.my.other:32k='])
+        cfg = self.config(**data)
+        self.assertEqual(cfg.large, {'ollama': 'a/Big-35B:Q4', 'ollama:my.other:32k': 'my.other:32k'})
+        self.assertEqual(cfg.large_names, {'ollama': '第一個', 'ollama:my.other:32k': ''})
+        for wrong in ({'bad tag': ''}, {'fine:1b': 3}):
+            with self.assertRaisesRegex(ValueError, 'vision_models'):
+                self.config(vision_models=wrong)
 
 
 class Download(Case):
