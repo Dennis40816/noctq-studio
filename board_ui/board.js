@@ -196,10 +196,13 @@ const withSteps=(body,fast)=>fast?{...body,turbo:true}:body;
 const backdropNow=()=>usesText()?backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
 const wordless=()=>!!extendTo()||!usesText()&&backdropNow()==='none'||artAlone();
 const textSize=()=>presets[preset.value]?.text[aspect.value]??[1920,1080];
+// With the fast model a new picture is as quick in the larger size, so the small one is offered where it saves time, or while it is chosen.
+const offered=()=>Object.entries(presets).filter(([k])=>k!=='draft'||wantedPreset===k||!turboNow()||!usesText());
 function renderChoices(){
  const key=Object.hasOwn(presets,wantedPreset)?wantedPreset:Object.hasOwn(presets,'quality')?'quality':Object.keys(presets)[0];
- preset.replaceChildren(...Object.entries(presets).map(([k,p])=>new Option(p.label,k)));preset.value=key;
- setTip('presetTip',...Object.values(presets).map(p=>p.label+(p.note?'：'+p.note+'。':'')));
+ const list=offered();
+ preset.replaceChildren(...list.map(([k,p])=>new Option(p.label,k)));preset.value=key;
+ setTip('presetTip',...list.map(([,p])=>p.label+(p.note?'：'+p.note+'。':'')));
  const sizes=presets[key].text;
  aspect.replaceChildren(...Object.keys(sizes).map(k=>new Option(k+' '+ASPECT_NAMES[k],k)));
  aspect.value=Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';
@@ -517,6 +520,7 @@ function renderBackdrop(){
  markExtras();
 }
 function renderSteps(){
+ if(preset.options.length!==offered().length)renderChoices();
  const own=usesText()&&ownNegative();
  el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||!allSteps;
  for(const x of document.getElementsByName('steps')){x.checked=(x.value==='turbo')===turboNow();x.disabled=own;}
