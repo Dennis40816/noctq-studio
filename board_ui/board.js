@@ -1518,6 +1518,18 @@ function formatDuration(seconds){
  const n=Math.max(1,Math.ceil(seconds));
  return n<60?n+' 秒':n>=3600?Math.floor(n/3600)+' 小時 '+Math.floor(n%3600/60)+' 分':Math.floor(n/60)+' 分 '+String(n%60).padStart(2,'0')+' 秒';
 }
+// The time that a long run still takes. Near its end every second counts, before that nobody wants to see them.
+function longLeft(seconds){
+ if(seconds<600)return formatDuration(roundLeft(seconds));
+ const n=Math.round(seconds/60);return n<60?n+' 分鐘':Math.floor(n/60)+' 小時'+(n%60?' '+n%60+' 分':'');
+}
+// A curve in a box of 100 by 40. It grows to the right, up to the last step.
+function curveOf(points,total){
+ const low=Math.min(...points.map(p=>p[1])),high=Math.max(...points.map(p=>p[1])),span=high-low||1,shift=high===low?.5:0;
+ const at=points.map(([step,value])=>[step/total*100,4+32*(1-(value-low)/span-shift)].map(n=>+n.toFixed(2)));
+ const line='M'+at.map(p=>p.join()).join('L');
+ return {line,under:line+'V40H'+at[0][0]+'Z',end:at.at(-1)};
+}
 // END PURE
 function recentVision(kind){
  try{
@@ -3165,12 +3177,13 @@ const openPack=(()=>{
  const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
  function showFoot(){
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
-  bar.hidden=stop.hidden=!going;go.hidden=going||!!adding;
+  stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;go.hidden=going||!!adding;
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
-   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(run.left>0?'，還要約 '+long(Math.max(1,Math.round(run.left/60))):''));
+   if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。');
+   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):''));
   }
   go.textContent={open:'加入圖片',describe:'讓模型寫描述 · '+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   go.className=now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
@@ -3180,14 +3193,52 @@ const openPack=(()=>{
   if(told&&!own)return say(told.text,told.failed);
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next],own&&run.failed);
  }
+ // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
+ let clock=0,held=null,since=0,most=0;
+ const ending=left=>{
+  const step=left>1200?300000:60000,at=new Date(Math.ceil((Date.now()+left*1000)/step)*step),days=Math.round((new Date(at).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);
+  return (days===1?'明天 ':days>1?days+' 天後 ':'')+String(at.getHours()).padStart(2,'0')+':'+String(at.getMinutes()).padStart(2,'0');
+ };
+ function tick(){
+  const run=now?.run;if(!run?.going||!held)return;
+  const at=Date.now();held=steadyLeft(held,held.id,NaN,at);
+  const spent=(at-since)/1000,share=Math.min(.99,spent/(spent+held.left||1));most=Math.max(most,share);
+  const percent=Math.floor(most*100);el('livePercent').textContent=percent+'%';el('liveRing').setAttribute('aria-valuenow',percent);el('liveRing').style.setProperty('--part',(most*100).toFixed(2));
+  el('liveLeft').textContent=held.left<1.5?'快好了':'還要約 '+longLeft(held.left);
+  el('liveEnd').textContent='預計 '+ending(held.left)+' 完成'+(run.after>0?'，含最後試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
+ }
+ function showLive(){
+  const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
+  if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return false;}
+  if(held?.id!==run.began){most=0;since=Date.now()-run.elapsed*1000;} // Another run.
+  held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
+  if(!on)return false;
+  const ready=run.phase==='ready';el('liveTitle').textContent=run.text+(run.phase==='train'?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
+  const phases=[...el('livePhases').children],place=phases.findIndex(x=>x.dataset.phase===run.phase);el('livePhases').hidden=run.step!=='train';
+  phases.forEach((x,i)=>{x.className=i<place?'past':'';if(i===place)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});
+  const points=run.curve??[];el('liveCurveBox').hidden=points.length<2;
+  if(points.length>1){
+   const c=curveOf(points,Math.max(run.phase==='train'?run.total:0,points.at(-1)[0])),[line,under]=['.line','.under'].map(s=>el('liveCurve').querySelector(s));line.setAttribute('d',c.line);under.setAttribute('d',c.under);
+   el('liveDot').style.left=c.end[0]+'%';el('liveDot').style.top=c.end[1]/40*100+'%';
+   const said=points[0][1].toFixed(3)+' → '+points.at(-1)[1].toFixed(3);el('liveCurveNow').textContent=said;el('liveCurve').setAttribute('aria-label','誤差 '+said);
+  }
+  // What was drawn last comes first.
+  const drawn=run.phase==='try'?now.results.flatMap(r=>r.pictures.map((p,i)=>p&&{p,said:(r.file?r.steps+' 步':'沒有訓練')+'：'+(now.scenes[i]?.words??'')})).slice(0,run.done).filter(Boolean).slice(-4).reverse():[];
+  const strip=el('liveTrials'),known=new Map([...strip.children].map(x=>[x.dataset.file,x]));strip.hidden=!drawn.length;
+  strip.replaceChildren(...drawn.map(({p,said})=>known.get(p)??Object.assign(document.createElement('img'),{src:pictureAt(p,true),alt:said,title:said})));
+  [...strip.children].forEach((x,i)=>{x.dataset.file=drawn[i].p;});
+  clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);tick();
+  return before;
+ }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
  function show(state){
   now=state;el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  still(()=>{showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
+  if(began)el('trainLive').scrollIntoView({block:'nearest'});
  }
  function choose(name){
   clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
-  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=bar.hidden=stop.hidden=go.hidden=true;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
  }

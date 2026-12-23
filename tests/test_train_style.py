@@ -424,7 +424,11 @@ class TrainStyle(unittest.TestCase):
         def learn(name, folder, chosen):
             self.assertEqual(training.running()['step'], 'train')
             self.result('我的-v1-600')
-            tool.tell(1, 2, '正在訓練', left=60)
+            before = training.last('我的')
+            self.assertEqual((before['phase'], before['curve']), ('ready', []))
+            self.assertGreater(before['left'], before['after'], 'how long it will take is known from the start')
+            tool.tell(1, 2, '正在訓練', left=60, phase='train', curve=[[1, .5]])
+            self.assertEqual({k: training.last('我的')[k] for k in ('phase', 'curve', 'after')}, {'phase': 'train', 'curve': [[1, .5]], 'after': before['after']})
             self.assertEqual({k: training.last('我的')[k] for k in ('done', 'total', 'left', 'going')}, {'done': 1, 'total': 2, 'left': 60, 'going': True})
             if stop:
                 (training.HOME / 'stop').touch()
@@ -436,6 +440,9 @@ class TrainStyle(unittest.TestCase):
         def draw(prompt, look, lora, target, like):
             leave.assert_called_once_with()  # The trained model still on the card leaves no room for a picture.
             drawn.append(lora)
+            now = training.last('我的')
+            self.assertEqual((now['phase'], now['after']), ('try', 0))
+            self.assertGreater(now['left'], 0)
             Image.new('RGB', (640, 480)).save(target)
 
         with mock.patch.multiple(tool, image_slot=card, release_memory=mock.Mock(), learn=learn, leave_card=leave, draw=draw):

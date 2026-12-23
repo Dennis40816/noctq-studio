@@ -27,6 +27,11 @@ async function tidy(where) {
   const bad = await p.run(`(()=>{
     const out=[],w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],modal=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open[0];
     if(document.documentElement.scrollWidth>w)out.push('page is '+document.documentElement.scrollWidth+' wide');
+    for(const e of [...(modal??document).querySelectorAll('div,section,form,aside,main,nav,ul,ol'),...(modal?[modal]:[])]){
+      if(e.scrollWidth<=e.clientWidth+1||!e.clientWidth||getComputedStyle(e).overflow!=='auto'||!e.checkVisibility())continue; // A strip that is meant to do so hides what is below it.
+      const right=e.getBoundingClientRect().left+e.clientWidth,wide=[...e.querySelectorAll('*')].filter(c=>c.getBoundingClientRect().right>right+1);
+      out.push((e.id||e.className)+' scrolls sideways, '+e.scrollWidth+' in '+e.clientWidth+': '+wide.slice(0,4).map(c=>c.tagName+'#'+c.id+'.'+(c.className.baseVal??c.className)).join(' '));
+    }
     for(const e of (modal??document).querySelectorAll('button,a,summary,select,input:not([type=file]),textarea')){
       if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
       const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,name=(e.id||e.className||e.tagName)+' "'+(e.getAttribute('aria-label')||e.textContent.trim()).slice(0,16)+'"';
@@ -1261,6 +1266,44 @@ const flows = {
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*style-import[^,]*$/, 'and the browser logs nothing else');
     await p.file('#trainImportFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
+  },
+  // A training takes an hour or more. The answers of the workbench are made up here, the page and its clock are real.
+  async live() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(1100); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `live-${name}.png`)); } };
+    const read = id => p.run(text(id)), said = (id, words) => p.until(`${words}.test(${text(id)})`, `${id} says ${words}`);
+    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName'));
+    await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${text('#trainGo')}==='加入圖片'`);
+    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
+    await p.until(`document.querySelectorAll('.train-card').length===2`);
+    const trials = path.join(folder, 'main', 'data', 'style-training', '厚塗人物', '試畫'); fs.mkdirSync(trials, {recursive: true});
+    for (const n of [1, 2, 3, 4, 5]) fs.copyFileSync(path.join(folder, n % 2 ? 'base.png' : 'photo.png'), path.join(trials, `${n}.png`));
+    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{
+      const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
+      const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
+    const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
+    const go = run => p.run(`window.run=${JSON.stringify(run)}`);
+    await go({step: 'train', phase: 'ready', done: 0, total: 1000, left: 4600, after: 300, began: began + 1190, text: '正在準備訓練', curve: []});
+    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await p.until(shown('#trainLive'), 'the run is shown'); assert.equal(await read('#liveTitle'), '正在準備訓練'); assert.match(await read('#liveLeft'), /^還要約 1 小時 2\d 分$/);
+    assert.equal(await p.run(shown('#liveCurveBox')), false, 'no curve before the first steps'); await tidy('a run that gets ready'); await look('ready');
+    await go({step: 'train', phase: 'train', done: 420, total: 1000, left: 1500, after: 300, began, text: '正在訓練', curve});
+    await said('#liveTitle', '/^正在訓練 · 第 420 .+ 1000 步$/'); await said('#liveLeft', '/^還要約 30 分鐘$/');
+    assert.match(await read('#livePercent'), /^(39|40)%$/, 'the share of the time, with the pictures at the end');
+    assert.match(await read('#liveEnd'), /^預計 (明天 )?\d\d:\d[05] 完成，含最後試畫約 5 分鐘$/);
+    assert.deepEqual(await p.run(`[...document.querySelector('#livePhases').children].map(x=>x.className+(x.getAttribute('aria-current')??''))`), ['past', 'step', '']);
+    assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /不能生圖/);
+    assert.equal(await p.run(`document.querySelector('#liveRing svg').getBoundingClientRect().width`), 112, 'the ring goes around its number');
+    await tidy('a run'); await look('train');
+    // The steps come unevenly. The time left does not jump, and the ring never goes back.
+    await go({step: 'train', phase: 'train', done: 424, total: 1000, left: 1590, after: 300, began, text: '正在訓練', curve});
+    await said('#liveTitle', '/第 424/'); await sleep(1200); assert.match(await read('#liveLeft'), /^還要約 (30|29) 分鐘$/); assert.match(await read('#livePercent'), /^(39|40)%$/);
+    await p.size(390, 844); await tidy('a run on a phone'); await look('train-phone'); await p.size(1366, 768);
+    const results = [{file: null, steps: 0, pictures: ['1.png', '2.png', '3.png']}, {file: '厚塗人物-v1-500.safetensors', steps: 500, pictures: ['4.png', '5.png', null]}];
+    await go({step: 'train', phase: 'try', done: 5, total: 6, left: 21, after: 0, began: began - 1800, text: '正在試畫', curve, results});
+    await p.until(`document.querySelectorAll('#liveTrials img').length===4&&[...document.querySelectorAll('#liveTrials img')].every(i=>i.naturalWidth>0)`, 'the last four pictures');
+    assert.match(await p.run(`document.querySelector('#liveTrials img').alt`), /^500 步/, 'the newest comes first'); await said('#liveLeft', '/^還要約 [12][0-9] 秒$/');
+    const first = await read('#liveLeft'); await p.until(`${text('#liveLeft')}!==${JSON.stringify(first)}`, 'its clock goes on'); await tidy('the pictures at the end'); await look('try');
+    await p.run(`window.run=null`); await p.until(`document.querySelector('#trainLive').hidden&&!document.querySelector('#trainGo').hidden`, 'it is over');
   },
   async phone() {
     await p.size(390, 844);

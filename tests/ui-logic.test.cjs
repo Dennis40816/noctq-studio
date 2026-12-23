@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration'];
+const names = ['readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -317,4 +317,14 @@ test('an estimate that was far off is corrected at once, and another job starts 
   assert.equal(ui.steadyLeft(first, 'a', null, 5000).left, 15);
   assert.equal(ui.steadyLeft(null, 'a', null, 0), null);
   assert.deepEqual([3.4, 14, 23, 33, 63, 200].map(ui.roundLeft), [4, 14, 23, 35, 70, 210]);
+});
+
+test('a long run is counted in minutes, and only its last ten in seconds', () => {
+  assert.deepEqual([12000, 7200, 3570, 660, 200, 14].map(ui.longLeft), ['3 小時 20 分', '2 小時', '1 小時', '11 分鐘', ui.formatDuration(210), ui.formatDuration(14)]);
+});
+
+test('the curve of a run grows to the right and stays in its box', () => {
+  const half = ui.curveOf([[10, .5], [50, .1]], 100);
+  assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', end: [50, 36]});
+  assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).end), [100, 20], 'a level curve lies in the middle');
 });

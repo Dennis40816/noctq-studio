@@ -36,7 +36,7 @@ CHECKS = '檢查.json'  # What the check of the words found. Only the run writes
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
 ALL = '*'  # Instead of file names: every picture, also those that have it already.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-PACE = 4.6  # Seconds for one step and one million pixels, measured on an RTX 5060 Ti. Every training here measures its own.
+PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
 CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA), '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
@@ -305,7 +305,7 @@ def begin(name, step, pid):
         return  # The page wrote it already, and it may hold a wish to stop.
     for left in ('stop', 'asked'):
         (HOME / left).unlink(missing_ok=True)
-    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), done=0, total=0, left=None, ended=False, failed=False, text='準備中')
+    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], ended=False, failed=False, text='準備中')
 
 
 def running():
@@ -337,6 +337,8 @@ def last(name):
     view = {k: now.get(k) for k in ('step', 'done', 'total', 'left', 'text')}
     if not going and not now.get('ended'):
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。再按一次會接著做。'}
+    if going:
+        view |= {'elapsed': time.time() - now['began'], **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
@@ -357,8 +359,14 @@ def pixels(folder, chosen):
     return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
 
 
+def expected(folder, chosen):
+    """Seconds for the steps, and for the trial pictures after them. Loading the models comes on top."""
+    known, kept = state(), -(-chosen['steps'] // chosen['every'])
+    return chosen['steps'] * known.get('pace', PACE) * pixels(folder, chosen), len(scenes(folder, chosen)) * (1 + kept) * known.get('draw', DRAW)
+
+
 def minutes(folder, chosen):
-    return round(chosen['steps'] * state().get('pace', PACE) * pixels(folder, chosen) / 60) + 2
+    return round(sum(expected(folder, chosen)) / 60) + 2
 
 
 def listed():

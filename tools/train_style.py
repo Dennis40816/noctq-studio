@@ -131,9 +131,9 @@ def say(*words):
     print(time.strftime('%H:%M:%S'), *words, flush=True)
 
 
-def tell(done, total, text, left=None):
+def tell(done, total, text, left=None, **more):
     """Progress for the page and for the window. This is also where a wish to stop is heard."""
-    training.note(done=done, total=total, text=text, left=left)
+    training.note(done=done, total=total, text=text, left=left, **more)
     say(f'{done}/{total}', text)
     listen()
 
@@ -294,7 +294,7 @@ def prepare(folder, step, files=()):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first."""
     if files == (ALL,):
         files = [p.name for p in pictures(folder)]
-    done, tried, first, joined = 0, set(), [(step, f) for f in files], 0
+    done, tried, first, joined, began = 0, set(), [(step, f) for f in files], 0, time.time()
     while True:
         waiting = [*first, *training.asked()[joined:]]
         if not files:
@@ -310,9 +310,10 @@ def prepare(folder, step, files=()):
             joined += 1
         path = folder / file
         if path.is_file():  # It may have been removed since.
-            tell(done, done + len(waiting), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what])
+            left = (time.time() - began) / done * len(waiting) if done else None
+            tell(done, done + len(waiting), {'cut': f'正在替 {file} 去背', 'check': f'正在檢查 {file} 的描述', 'describe': f'正在替 {file} 寫描述'}[what], left)
             if {'cut': cut_out, 'check': compare, 'describe': write_out}[what](path):  # What the model wrote is checked once at once.
-                tell(done, done + len(waiting), f'正在檢查 {file} 的描述')
+                tell(done, done + len(waiting), f'正在檢查 {file} 的描述', left)
                 compare(path)
         tried.add(file)
         done += 1
@@ -493,7 +494,8 @@ def learn(name, folder, chosen):
         save_file(tensors, str(training.LORAS / f'{title}-{step}.safetensors'), metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
         say(f'已存 {title}-{step}.safetensors')
 
-    order, recent, began, dtype = [], [], time.time(), model.get_dtype_inference()
+    order, recent, times, curve, began, dtype = [], [], [], [], time.time(), model.get_dtype_inference()
+    at, dot = began, max(1, steps // 100)
     memory.in_training, size = True, training.pixels(folder, chosen)
     try:
         for step in range(1, steps + 1):
@@ -521,8 +523,12 @@ def learn(name, folder, chosen):
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
             if step % chosen['every'] == 0 or step == steps:
                 keep(step)
+            if step % dot == 0 or step == steps:
+                curve.append([step, round(sum(recent) / len(recent), 4)])
+            # The first two steps take longer than all others. The pictures differ in size, so one step alone says little.
+            times, at = [*(times[-59:] if step != 3 else []), time.time() - at], time.time()
             try:
-                tell(step, steps, '正在訓練', left=(time.time() - began) / step * (steps - step))
+                tell(step, steps, '正在訓練', left=sum(times) / len(times) * (steps - step), phase='train', curve=curve)
             except Stopped:
                 if step % chosen['every'] and step < steps:
                     keep(step)  # What it learned so far can be tried too.
@@ -541,7 +547,8 @@ def train(name):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
     say(f"開始訓練「{name}」，共 {chosen['steps']} 步。這段時間工作台不能生圖。")
     prepare(folder, 'cut')
-    training.note(text='等顯示卡空下來')
+    left, after = training.expected(folder, chosen)
+    training.note(text='等顯示卡空下來', left=left, after=after, phase='ready')
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
     with image_slot(comfy_service.api, 'train'):
         release_memory(comfy_service.api)
@@ -579,10 +586,15 @@ def attempt(name):
     rows = scenes(folder, chosen)
     wanted = [(x, y, out / trial(file, prompt, chosen['look']), label, file, prompt, kept)
               for x, (label, file) in enumerate(columns) for y, (prompt, kept) in enumerate(rows)]
+    began, drawn, each, rest = time.time(), 0, training.state().get('draw', training.DRAW), sum(not w[2].exists() for w in wanted)
     for n, (_, y, path, label, file, prompt, kept) in enumerate(wanted):
         if not path.exists():
-            tell(n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題')
+            tell(n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題', left=each * (rest - drawn), after=0, phase='try')
             draw(prompt, chosen['look'], file, path, kept)
+            drawn += 1
+            each = (time.time() - began) / drawn
+    if drawn:
+        training.note(draw=each)
     try:
         font = ImageFont.truetype('msjh.ttc', 24)
     except OSError:  # A Windows without the Chinese fonts.

@@ -524,8 +524,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 /* Only .style-editor scrolls. The head and the button below it stay in place. */
 #styleDialog{width:min(760px,94vw)}
 #styleDialog[open]{grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
-.style-editor{display:grid;gap:22px;align-content:start;overflow:auto;margin:0 -16px;padding:3px 16px;scrollbar-width:thin}
-.recipe{display:grid;gap:8px;min-width:0}
+.style-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-content:start;overflow:auto;margin:0 -16px;padding:3px 16px;scrollbar-width:thin}
+.recipe{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
 #recipeEdit[open]::details-content{gap:8px}
 #recipeSource{field-sizing:content;resize:none}
 #recipeLora{width:auto;justify-self:start;max-width:100%}
@@ -568,7 +568,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .field{display:grid;align-content:start;gap:4px;min-width:0}
 #trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px 16px}
 .train-card{position:relative;display:grid;gap:8px;align-content:start}
-#trainShots{display:grid;gap:10px}
+#trainShots{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 #trainCutRow{position:sticky;top:-3px;z-index:2;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;padding:6px 0;background:var(--raised);font-size:14px}
 #trainCutRow label{display:flex;align-items:center;gap:8px}
 #trainSlide{flex:0 1 420px;color:var(--dim);white-space:nowrap}
@@ -626,6 +626,26 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainWriting textarea{width:100%;min-height:42px;max-height:180px;field-sizing:content;resize:vertical}
 #trainAgain{min-height:42px}
 #trainStyleRow[hidden]+dd{display:none}
+/* A training takes an hour or more: how far it is, how long it still takes, and what it drew last. */
+.live-main{display:flex;align-items:center;gap:20px}
+.ring{position:relative;flex:none;width:112px;height:112px;display:grid;place-items:center}
+.ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke:var(--press);stroke-width:7}
+.ring .arc{stroke:var(--hue);stroke-linecap:round;stroke-dasharray:var(--part,0) 100;transition:stroke-dasharray 1s linear}
+.ring b{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.live-words{display:grid;gap:4px;min-width:0}
+#liveLeft{font-size:20px;font-variant-numeric:tabular-nums}
+.phases{display:flex;gap:6px;margin:6px 0 0;padding:0;list-style:none;font-size:13px;color:var(--dim)}
+.phases li+li::before{content:'';display:inline-block;width:14px;height:1px;margin-right:6px;vertical-align:middle;background:var(--hair)}
+.phases .past{color:var(--text)}
+.phases [aria-current]{color:var(--hue)}
+.curve{position:relative;height:84px;margin-top:6px}
+.curve svg{width:100%;height:100%;overflow:visible}
+.curve .line{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.curve .under{fill:var(--hue);stroke:none;opacity:.1}
+.curve i{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--hue);transition:left .6s,top .6s}
+#liveTrials{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+#liveTrials img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:var(--press)}
 .train-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .train-foot progress{flex:1 0 100%}
 .train-foot p{flex:1 1 240px;font-size:14px}
@@ -775,9 +795,14 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  html:not(.motion-off) :is(.side,.history,#desktop>#styleAnswer){animation:slide .22s cubic-bezier(.2,.8,.3,1)}
  html:not(.motion-off) .runtime[data-state=busy] .dot{animation:pulse 1.6s ease-in-out infinite}
  html:not(.motion-off) #glowImage{transition:opacity .5s}
+ html:not(.motion-off) .curve i{animation:pulse 1.6s ease-in-out infinite}
+ html:not(.motion-off) .ring.ready svg{animation:turn 2.4s linear infinite}
+ html:not(.motion-off) #liveTrials img{animation:appear .6s ease-out}
 }
 @keyframes slide{from{transform:translateX(28px);opacity:0}}
 @keyframes pulse{50%{opacity:.35}}
+@keyframes turn{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes appear{from{opacity:0;transform:scale(.96)}}
 .motion-off *{transition:none!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}
