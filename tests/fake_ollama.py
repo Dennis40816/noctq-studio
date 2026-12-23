@@ -3,6 +3,7 @@
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 """
 import asyncio
+import re
 import sys
 
 from aiohttp import web
@@ -21,7 +22,9 @@ async def chat(request):
     body = await request.json()
     state.update(asked=body, loaded=True, chats=state['chats'] + 1)
     await asyncio.sleep(state['delay'])
-    return web.json_response({'message': {'content': state['answer']}, 'done_reason': 'stop'})
+    asked = str(body['messages'])
+    answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked else state['answer']
+    return web.json_response({'message': {'content': answer}, 'done_reason': 'stop'})
 
 
 async def stream(request):
