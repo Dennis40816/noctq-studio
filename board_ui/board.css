@@ -635,7 +635,6 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainWriting>.row{min-height:42px;font-size:14px}
 #trainWriting>.row label{display:flex;align-items:center;gap:8px}
 #trainWriting textarea{width:100%;min-height:42px;max-height:180px;field-sizing:content;resize:vertical}
-#trainAgain{min-height:42px}
 #trainStyleRow[hidden]+dd{display:none}
 /* A training takes an hour or more: how far it is, how long it still takes, and what it drew last. */
 .live-main{display:flex;align-items:center;gap:20px}

@@ -1345,7 +1345,10 @@ const flows = {
     await open(); await p.until(shown('#trainName')); await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${go}==='加入圖片'`);
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]); await p.until('window.came'); await sleep(200);
     await p.until(`document.querySelectorAll('.train-card').length===2`, 'the pictures stay', 5000);
-    await change(words(0), '我寫的描述'); await change(words(1), '第二張的描述'); await p.click('#trainCut'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
+    // From the words straight to the switch. The words are stored while the button of the mouse is still down, and nothing may move away under it.
+    await p.type('.train-card textarea', '我寫的描述'); const at = await p.run(`(()=>{const e=document.querySelector('#trainCut');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.press(...at, 400); await p.until(`!document.querySelector('#trainCut').checked`, 'the click counts', 3000);
+    await change(words(1), '第二張的描述'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
     await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
     await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
     await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.run(`document.querySelector('#trainMore').open=true`);
