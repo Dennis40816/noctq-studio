@@ -1,5 +1,6 @@
 # Start ComfyUI (offline) and the workbench. Safe to run again: running services are kept.
-param([switch]$NoBrowser)
+# -Shortcut starts nothing. It puts an icon on the desktop that does the same as a double click on Start-NoctQ.cmd.
+param([switch]$NoBrowser,[switch]$Shortcut)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Service-Tools.ps1')
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
@@ -12,6 +13,7 @@ $raw=& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_config.py')
 if($LASTEXITCODE -ne 0){throw 'noctq.local.json is invalid. The reason is printed above.'}
 $config=$raw | ConvertFrom-Json
 if($config.sandbox){throw 'This folder is a sandbox. Use Start-Test.ps1 instead.'}
+if($Shortcut){Write-Output "Shortcut: $(New-Shortcut ([Environment]::GetFolderPath('Desktop')))";return}
 $logs=Join-Path $PSScriptRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $board=Join-Path $PSScriptRoot 'app\noctq_board.py'

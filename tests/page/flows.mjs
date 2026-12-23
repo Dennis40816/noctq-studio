@@ -833,7 +833,10 @@ const flows = {
     assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
   },
   async steps() {
+    const choose = value => p.run(`{const x=document.querySelector('#preset');x.value=${JSON.stringify(value)};x.onchange();}`);
     const last = 'data.jobs[0]', open = async () => { await p.click('#exampleMenu summary'); await p.until(`document.querySelector('#exampleMenu').open`); };
+    const sizes = () => p.run(`[...document.querySelector('#preset').options].map(x=>x.value).join()`);
+    assert.equal(await sizes(), 'ultra,quality', 'the small size saves no time with eight steps');
     await make('a red fox');
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true], 'eight steps are the usual way');
     await p.click('#canvasInfo');
@@ -848,6 +851,14 @@ const flows = {
     await p.click('#exampleMenu summary');
     assert.equal(await p.run(shown('#stepsChip')), true);
     await tidy('all steps');
+    // It does with every step. A choice that was made stays, also when it no longer saves time.
+    assert.equal(await sizes(), 'ultra,quality,draft');
+    await choose('draft');
+    await p.click('#stepsChip');
+    assert.equal(await sizes() + await p.run(`document.querySelector('#preset').value`), 'ultra,quality,draftdraft');
+    await choose('quality');
+    assert.equal(await sizes(), 'ultra,quality');
+    await p.run(`document.querySelector('[name="steps"][value="all"]').click()`);
     await make('a blue owl');
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null]);
     await p.click('#stepsChip');

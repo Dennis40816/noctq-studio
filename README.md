@@ -65,10 +65,12 @@
 
 每一項檢查會顯示 `OK`、`WARN` 或 `FAIL`，並附上下一步。`FAIL` 要先處理，`WARN` 是提醒。
 
-5. 啟動。
+5. 啟動。在資料夾裡雙擊 `Start-NoctQ.cmd`，約 1 分鐘後會自動打開網頁。
+
+   想在桌面放一個圖示，執行一次這個指令：
 
    ```powershell
-   .\Start-NoctQ.ps1
+   .\Start-NoctQ.ps1 -Shortcut
    ```
 
 重啟、停止與更新的做法見 [使用指南](docs/GUIDE.md#1-啟動重啟與停止)。

@@ -16,6 +16,7 @@
 !/Start-Test.ps1
 !/Restart-NoctQ.ps1
 !/Start-NoctQ.ps1
+!/Start-NoctQ.cmd
 !/Service-Tools.ps1
 !/Train-Style.cmd
 !/noctq.example.json
