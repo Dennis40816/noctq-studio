@@ -134,7 +134,7 @@ AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的
 OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
-REFUSED = re.compile("(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
+REFUSED = re.compile("^(?:[^：]{1,7}：)?(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -286,21 +286,23 @@ def described(picture, chosen, again=False):
         answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
                            wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen)
-    words = '，'.join(said) or ' '.join(answer.split())  # Some models write one paragraph without the labels. It does as well.
-    good = [p for p in phrases(words) if not REFUSED.search(p) or PRINTED.search(p)]
-    if len(good) < min(3, len(phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):  # Hardly anything is left without the refusal.
+    words = ' '.join(answer.split())
+    if len(said) < 3 and any(map(refused, phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):
         if again:
             raise Unclear(words)
         return described(picture, chosen, True)
     if not said:
-        return words if len(good) == len(phrases(words)) else '，'.join(good) + '。'
-    said = [p for p in said if p in good]
+        return words  # Some models write one paragraph without the labels. It does as well.
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
         if len(words := '，'.join(said)) >= ENOUGH:
             break
         listen()
         said = told(extra(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
     return '，'.join(said) + '。'
+
+
+def refused(phrase):
+    return REFUSED.search(phrase) and not PRINTED.search(phrase)
 
 
 def told(answer, said=(), seen=None):
@@ -310,7 +312,7 @@ def told(answer, said=(), seen=None):
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
-            if MISSING.fullmatch(phrase) or phrase in said or single and BOTH.search(phrase):
+            if MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
                 continue
             if sum(p.endswith(phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)

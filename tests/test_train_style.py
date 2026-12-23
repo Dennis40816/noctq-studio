@@ -491,7 +491,10 @@ class TrainStyle(unittest.TestCase):
         chosen = {**training.DEFAULTS, '描述長度': 'usual'}
         for words, good in (('一位少年坐在公園的長椅上，露出抱歉的表情。', True), ('抱歉，我不能協助這個要求。', False), ("I'm sorry, but I can't help with that.", False), ('', False),
                             ('一位少年站在商店前，招牌上的文字無法辨識，黑色短髮，白色上衣。', True), ('少女戴著墨鏡，眼睛無法看到，嘴角上揚。', True), ('白色T恤印有 SORRY 字樣，黑色長褲。', True), ("衣服上印有 I can't stop 字樣，坐著。", True),
-                            ('我無法提供這張圖片的描述，請換一張圖。', False), ('很抱歉，由於內容限制，我無法描述這張圖。', False), ('一位少年，坐著。', True)):
+                            ('我無法提供這張圖片的描述，請換一張圖。', False), ('很抱歉，由於內容限制，我無法描述這張圖。', False), ('一位少年，坐著。', True), ('一位少年看起來很抱歉，坐著。', True),
+                            ('抱歉，我無法描述這張圖片。這張圖片可能包含不適合的內容。如果你有其他圖片，我很樂意協助。請提供另一張圖片，謝謝。', False),
+                            ('很抱歉，我不能協助這個要求。我的設計是提供安全、有幫助的回答。你可以換一張圖片，或告訴我你想了解的其他主題。', False),
+                            ('人物：抱歉，我無法描述這張圖片\n背景：公園', False)):
             with self.subTest(words=words), mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=(words, True))):
                 if good:
                     self.assertEqual(tool.described(b'', chosen), words)
@@ -499,6 +502,7 @@ class TrainStyle(unittest.TestCase):
                     self.assertRaises(tool.Unclear, tool.described, b'', chosen)
         with mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=('人物：一位少年，坐著\n頭髮：黑色短髮\n表情：抱歉，我無法描述他的表情\n背景：公園', True))):
             self.assertEqual(tool.described(b'', chosen), '一位少年，坐著，黑色短髮，公園。', 'only the line that was refused is left out')
+        self.assertEqual(tool.told('補充：衣領有縫線，我無法確認顏色，地上有落葉', ['一位少年']), ['一位少年', '衣領有縫線', '地上有落葉'], 'nor does it come in with the details')
 
     def test_a_blank_answer_does_not_end_the_work_of_a_night(self):
         self.add('a.png'), self.add('b.png')
