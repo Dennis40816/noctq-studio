@@ -38,7 +38,7 @@ import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask, is_large, smaller
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
@@ -114,7 +114,7 @@ JUDGE = ('You compare a description with its picture. The description comes in n
          'or when it cannot be seen because it is cut off, covered or not there.')
 INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
            'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
-SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*[。.]?\s*')  # Some models copy the phrase before the word.
+SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
 LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
@@ -166,7 +166,8 @@ def check(folder):
 def helper_of(chosen):
     """The model that looks at the pictures. A training from another workbench may name one that is not here."""
     here = {OTHER_CLIP: CONFIG.helper_clip, **CONFIG.large}
-    return chosen['描述模型'] if here.get(chosen['描述模型']) else BUILT_IN
+    name = current(chosen['描述模型'])
+    return name if here.get(name) else BUILT_IN
 
 
 def answered(system, picture, chosen, before='', **how):

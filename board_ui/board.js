@@ -270,9 +270,14 @@ redrawCheck.onchange=()=>{try{localStorage.setItem('noctq.redraw',redrawCheck.ch
 // Another language model is offered only when the settings file names one.
 const HELPERS={builtin:PAGE.helperClip?'官方 8B（內建）':'內建模型'},uncensored=name=>/abliterat|uncensor|heretic/i.test(name);
 if(PAGE.helperClip)HELPERS.clip=uncensored(PAGE.helperClip)?'去審查 8B':PAGE.helperClip.replace(/\.safetensors$/,'');
-for(const [id,tag,called] of JSON.parse(PAGE.largeModels||'[]')){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
- const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];HELPERS[id]=called||(size?(uncensored(name)?'去審查 ':'')+size:name);
+const LARGE=JSON.parse(PAGE.largeModels||'[]');
+for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
+ const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];let label=called||(size?(uncensored(name)?'去審查 ':'')+size:name);
+ if(Object.values(HELPERS).includes(label))label=name; // Two of the same size are told apart by their full names.
+ HELPERS[id]=label;
 }
+// The main large model has a short name. What was kept while it was one of the others still finds it.
+const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([,tag])=>'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
  ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。'},isLarge=v=>v.startsWith('ollama');
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
@@ -283,12 +288,12 @@ const patience=ms=>AbortSignal.timeout(ms+(slowHelper()?260000:0));
 if(Object.keys(HELPERS).length>1){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
  el('helperRow').hidden=false;
- try{const v=localStorage.getItem('noctq.helper');if(v&&Object.hasOwn(HELPERS,v))helper.value=v;}catch{}
+ try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
  explainHelper();
- helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();refreshEdit();visionControls();setButton();};
+ helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();refreshEdit();visionControls();setButton();planAhead();};
 }
 // Only this draft: the choice in the menu stays as the person left it for the next visit.
-function setHelper(name){helper.value=Object.hasOwn(HELPERS,name)?name:'builtin';explainHelper();}
+function setHelper(name){helper.value=helperNamed(name)??'builtin';explainHelper();}
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 function hideToast(){
@@ -485,7 +490,7 @@ function effectiveEdit(){
 // Seconds to write the details of a short prompt.
 const WRITING={brief:5,usual:6,rich:12},writeLength=el('writeLength');
 const withLength=body=>writeLength.value==='usual'?body:{...body,detail:writeLength.value};
-writeLength.onchange=()=>{touchComposer();count();save();setButton();};
+writeLength.onchange=()=>{touchComposer();count();save();setButton();planAhead();};
 // Words that the writer or a finished picture put into the box. They are drawn as they are, also after small changes.
 let written=null;
 function reviewed(){
@@ -505,7 +510,7 @@ const wantsDetails=()=>canWrite()&&!reviewed();
 const writesDetails=()=>el('writeDetails').checked&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
 const willWrite=()=>writesDetails()||el('writeDetails').checked&&usesText()&&!ownWeight();
-el('writeDetails').onchange=()=>{touchComposer();count();save();window.noctqSizeChanged?.();};
+el('writeDetails').onchange=()=>{touchComposer();count();save();window.noctqSizeChanged?.();planAhead();};
 function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
@@ -518,23 +523,25 @@ function refreshEdit(){
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
 // The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
-const aheadCheck=el('aheadCheck');let ahead={timer:0,sent:'',ready:-1};
+const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1};
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
 const aheadReady=()=>ahead.ready===composerRevision;
+const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
+// It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
- clearTimeout(ahead.timer);
+ const plan=dropAhead();
  if(!aheadCheck.checked||!usesText()||otherHelper()||!writesDetails())return;
  ahead.timer=setTimeout(async()=>{
   const revision=composerRevision;let ready=false;
-  if(document.hidden||sending||assisting||isBusy()){if(tries)planAhead(4000,tries-1);return;}
+  if(document.hidden||sending||assisting||isBusy()){planAhead(4000,tries);return;}
   try{
-   const sent=JSON.stringify(withLength(withHelper({...await draftBody(effectiveEdit(),false),expand:true})));
+   const sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(effectiveEdit(),false),expand:true})),Number(keepWarm.value)));
    if(sent===ahead.sent&&aheadReady())return;
    const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:sent});
    ready=r.ok&&(await r.json()).ready;if(ready)ahead.sent=sent;
   }catch{return;} // It only saves time. The picture writes its own words then.
-  if(revision!==composerRevision)return;
+  if(revision!==composerRevision||plan!==ahead.plan)return;
   if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
  },wait);
 }
@@ -555,9 +562,9 @@ prompt.onkeydown=e=>{
  }
 };
 prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();};
-preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();};
-aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();if(own){el('ownWidth').focus();el('ownWidth').select();}};
-for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();};
+preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();planAhead();};
+aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();planAhead();if(own){el('ownWidth').focus();el('ownWidth').select();}};
+for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();planAhead();};
 // Enter goes on to the next field. It must not send a picture whose height is still the old one.
 for(const [id,next] of [['ownWidth',el('ownHeight')],['ownHeight',prompt]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.focus();if(next!==prompt)next.select();}};
 size.onchange=()=>{touchComposer();if(size.value)backdrop='';controls(true);save();};
@@ -581,7 +588,7 @@ function renderSteps(){
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
 el('stepsChip').onclick=()=>{setSteps(false);prompt.focus({preventScroll:true});};
-function setBackdrop(value){touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();}
+function setBackdrop(value){touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
 for(const x of document.getElementsByName('backdrop'))x.onchange=()=>setBackdrop(x.value);
 el('backdropChip').onclick=()=>{setBackdrop('');prompt.focus({preventScroll:true});};
 // BEGIN NOCTQ STYLE TEMPLATES
@@ -791,7 +798,7 @@ function artNow(){
 // An edit needs only the style. A new picture needs words, unless the person's own template holds them.
 const artAlone=()=>!!artNow()?.text&&(!usesText()||!art.key.startsWith('s:'));
 const artLength=()=>artNow()?.text?.length??0;
-function setArt(next){touchComposer();art=next;controls(true);save();}
+function setArt(next){touchComposer();art=next;controls(true);save();planAhead();}
 // Which file of the look the next pictures are drawn with. The look keeps the choice.
 function chooseLora(file){
  const own=styleTemplates.load(localStorage),i=own.findIndex(x=>'m:'+x.name===art.key);if(i<0)return;
@@ -1209,7 +1216,7 @@ function fillInfo(j){
 function fillParts(j,same){
  const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
- el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[j.options.helper]||'另一個模型')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
+ el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
  el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
@@ -1592,12 +1599,12 @@ function curveOf(points,total){
 function recentVision(kind){
  try{
   const rows=JSON.parse(localStorage.getItem(etaKey(kind))||'[]');
-  if(Array.isArray(rows))return rows.filter(x=>Number.isFinite(x)&&x>=1&&x<=540).slice(-5);
+  if(Array.isArray(rows))return rows.filter(x=>Number.isFinite(x)&&x>=1&&x<=800).slice(-5);
  }catch{}
  return [];
 }
 function recordVision(seconds){
- if(!visionKind||!Number.isFinite(seconds)||seconds<1||seconds>540)return;
+ if(!visionKind||!Number.isFinite(seconds)||seconds<1||seconds>800)return;
  try{localStorage.setItem(etaKey(visionKind),JSON.stringify([...recentVision(visionKind),Math.round(seconds)].slice(-5)));}catch{}
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
@@ -1831,7 +1838,7 @@ const canTell=()=>'Notification' in window&&Notification.permission==='granted';
 function askToTell(){if('Notification' in window&&Notification.permission==='default')void Notification.requestPermission();}
 function tellAway(title,body,open){
  if(document.hasFocus()||!canTell())return;
- try{const n=new Notification(title,{body,icon:'/static/icon.svg',tag:'noctq'});n.onclick=()=>{window.focus();n.close();open?.();};}catch{} // Android allows it only from a service worker.
+ try{const n=new Notification(title,{body,icon:'/static/icon.svg',tag:'noctq',renotify:true});n.onclick=()=>{window.focus();n.close();open?.();};}catch{} // Android allows it only from a service worker.
 }
 const pageTitle=document.title;let titleMark='';
 window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}});
@@ -1950,7 +1957,7 @@ el('form').onsubmit=async e=>{
  if(!quantity.validity.valid){countMenu.open=true;quantity.reportValidity();return;}
  const total=quantity.valueAsNumber;
  const revision=composerRevision,restoreAtSubmit=restoreRequest;
- sending=true;setButton();err();hideNotice();
+ sending=true;dropAhead();setButton();err();hideNotice();
  const raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;
  try{
   const mode=intent,used={slots:[...slots],region:regionFile};
@@ -2219,7 +2226,7 @@ function visionControls(){
  const inUse=reading||occupied()||!!data.analyzing||sending||!!candidates;
  el('insight').hidden=!slots[0]&&!reading;el('describe1').disabled=!slots[0]||inUse;
  el('describeFull').disabled=!slots[0]||inUse;el('visionFocus').disabled=inUse;el('describe2').hidden=!slots[1];el('describe2').disabled=!slots[1]||inUse;
- const note=['style','original'].map(k=>[k,medianDuration(recentVision(k))]),name={style:'風格分析',original:'詳細描述'},limit={style:'最久約 3 分鐘',original:'最久約 9 分鐘'};
+ const note=['style','original'].map(k=>[k,medianDuration(recentVision(k))]),name={style:'風格分析',original:'詳細描述'},limit=slowHelper()?{style:'最久約 7 分鐘',original:'最久約 13 分鐘'}:{style:'最久約 3 分鐘',original:'最久約 9 分鐘'};
  el('visionTime').textContent=note.map(([k,t])=>name[k]+(t?'約 '+formatDuration(t):limit[k])).join('，')+'。分析時不能生圖。';
  updateVisionProgress();
 }
@@ -3069,7 +3076,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
  let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding or checking went, until the person does something else.
- let sweep=false; // Every picture is being described or checked, not one of them alone.
+ let sweep='';try{sweep=sessionStorage.getItem('noctq.sweep')??'';}catch{} // The style whose pictures are all being described or checked, not one of them alone.
+ const setSweep=name=>{sweep=name;try{sessionStorage.setItem('noctq.sweep',name)}catch{}};
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
  const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
  const cutAt=(p,more='')=>pictureAt(p.file)+'?of=cutout&v='+p.cut.made+more;
@@ -3116,7 +3124,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    return (text,off=false)=>{b.hidden=!text;b.disabled=off;title.textContent=text;};
   };
   // While others are being done, this one joins the line.
-  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else sweep=false;void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
+  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
   const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
@@ -3322,16 +3330,16 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  trainingRuns=()=>{if(!watched)void ask('/api/training').then(out=>{if(out.running)watch(out.running);}).catch(()=>{});};
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
- function sift(before,state){
-  if(!sweep||before?.name!==state.name||!before.run?.going||state.run?.going)return;
-  sweep=false;const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
+ function sift(state){
+  if(sweep!==state.name||state.run?.going)return;
+  setSweep('');const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
   const more=left?'有 '+left+' 張沒有檢查完，可以再按一次「檢查有沒有寫錯」。':'';if(state.run?.failed||!bad&&!left)return;
   if(!bad)return void(told={text:more});
   const only=!grid.contains(document.activeElement);if(only)grid.classList.add('doubted');
   told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'+more};
  }
  function show(state){
-  sift(now,state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
   let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
   if(began)el('trainLive').scrollIntoView({block:'nearest'});
  }
@@ -3409,7 +3417,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  el('trainWriter').replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el('trainWriterRow').hidden=el('trainWriter').length<2;
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
- const run=(step,more={})=>{const name=now.name;sweep=['describe','check'].includes(step);if(step==='train')askToTell();void act('run',{step,...more}).then(()=>{if(now?.name===name)void look(name);});};
+ const run=(step,more={})=>{const name=now.name;if(step==='train')askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  stop.onclick=()=>{stop.disabled=true;void act('stop');};

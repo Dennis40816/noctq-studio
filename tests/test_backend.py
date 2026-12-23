@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import logging
+import re
 import shutil
 import socket
 import subprocess
@@ -24,7 +25,9 @@ import noctq_comfy as comfy
 import noctq_expand as expand
 import noctq_followed as followed
 import noctq_gpu as gpu
+import noctq_helper as helper
 import noctq_memory
+import noctq_ollama as ollama
 import noctq_redraw as redraw
 import noctq_reference as reference
 import noctq_region_lock as region_lock
@@ -425,6 +428,16 @@ class Pictures(unittest.TestCase):
             self.assertEqual(sent.convert('RGB').getpixel((9, 9)), (255, 255, 255))
 
 
+class Helpers(unittest.TestCase):
+    def test_a_model_that_became_the_main_one_is_found_under_its_old_name(self):
+        with mock.patch.object(helper, 'CONFIG', mock.Mock(vision_model='big:35b', helper_clip='')), mock.patch.object(ollama, 'MODELS', {'ollama': 'big:35b', 'ollama:other:32k': 'other:32k'}):
+            self.assertEqual([helper.chosen(n) for n in ('ollama', 'ollama:big:35b', 'ollama:other:32k', None)], ['ollama', 'ollama', 'ollama:other:32k', 'builtin'])
+            # A job that waited in line while the settings changed. The models that are loaded stay.
+            with mock.patch.object(helper, 'release_memory') as released, self.assertRaisesRegex(RuntimeError, '不在設定裡'):
+                helper.ask_during_job('', '', helper='ollama:gone:7b', seed=1, temperature=.1, tokens=9, look=.8)
+            released.assert_not_called()
+
+
 class StartScripts(unittest.TestCase):
     def shell(self, script):
         done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
@@ -478,6 +491,46 @@ class StartScripts(unittest.TestCase):
             self.assertEqual([p.name for p in Path(folder).iterdir()], ['NoctQ.lnk'])
             told = self.shell(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{Path(folder) / 'NoctQ.lnk'}');$s.TargetPath;$s.WorkingDirectory")
             self.assertEqual([Path(x).resolve() for x in told.splitlines()], [(ROOT / 'Start-NoctQ.cmd').resolve(), ROOT.resolve()])
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_the_icon_works_for_a_folder_with_any_letters(self):
+        with tempfile.TemporaryDirectory(suffix=' ąก火') as folder:
+            for name in ('Service-Tools.ps1', 'Start-NoctQ.cmd'):
+                shutil.copy(ROOT / name, folder)
+            done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+                                   f". '{folder}/Service-Tools.ps1'; [void](New-Shortcut '{folder}'); $l=(New-Object -ComObject Shell.Application).NameSpace('{folder}').ParseName('NoctQ.lnk').GetLink; "
+                                   f"($l.Path -eq (Join-Path '{folder}' 'Start-NoctQ.cmd')) -and ($l.WorkingDirectory -eq '{folder}')"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.stdout.strip(), 'True', done.stderr)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_two_double_clicks_start_it_once(self):
+        ports = [free_port(), free_port()]
+        serve = 'import socket, sys, time\ntime.sleep(1)\nserver = socket.create_server(("127.0.0.1", %s))\ntime.sleep(60)\n'
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            folder = Path(folder)
+            for name in ('Service-Tools.ps1', 'Start-NoctQ.ps1'):
+                shutil.copy(ROOT / name, folder)
+            (folder / 'app').mkdir()
+            (folder / 'comfy.py').write_text('')
+            config = {'sandbox': False, 'comfy_main': str(folder / 'comfy.py'), 'comfy_args': ['--offline'], 'comfy_port': ports[0], 'board_port': ports[1]}
+            (folder / 'app' / 'noctq_config.py').write_text(f'print({json.dumps(json.dumps(config))})')
+            (folder / 'app' / 'noctq_supervise.py').write_text(serve % ports[0])
+            (folder / 'app' / 'noctq_board.py').write_text(serve % ports[1])
+            (folder / 'noctq.local.json').write_text(json.dumps({'python': sys.executable}))
+            told = [(folder / f'{n}.txt').open('w+', encoding='utf-8') for n in range(2)]  # The services would keep a pipe open.
+            try:
+                runs = [subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(folder / 'Start-NoctQ.ps1'), '-NoBrowser'], stdout=out, stderr=out) for out in told]
+                codes = [run.wait(60) for run in runs]
+                said = [(out.seek(0), out.read())[1] for out in told]
+                self.assertEqual(codes, [0, 0], said)
+                first, second = sorted(said, key=lambda t: 'starting already' in t)
+                self.assertEqual((first.count('Started: '), second.count('Already running: ')), (2, 2), said)
+            finally:
+                for out in told:
+                    out.seek(0)
+                    for pid in re.findall(r'PID (\d+)', out.read()):
+                        subprocess.run(['taskkill', '/F', '/PID', pid], capture_output=True)
+                    out.close()
 
     def test_both_scripts_use_them(self):
         for name in ('Start-Test.ps1', 'Start-NoctQ.ps1'):

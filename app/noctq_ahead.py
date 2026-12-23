@@ -2,7 +2,7 @@
 
 Only the newest draft counts. Whatever was asked for goes first: any other request ends the writing, and a picture
 with the same words waits for it and takes what was written. That picture also takes the seed, so the same words with the
-same seed still give the same picture.
+same seed still give the same picture. Only one picture gets that seed, or two in a row would be the same.
 """
 import asyncio
 import json
@@ -15,7 +15,7 @@ from noctq_expand import Unchanged, frame
 from noctq_gpu import LEASE, image_slot, keep_warm
 from noctq_lease import SAME_MODELS
 
-STAYS = 120  # Seconds that the models stay for the picture that will probably follow.
+STAYS = 120  # Seconds that the models stay at least, for the picture that will probably follow.
 log = logging.getLogger('noctq-board.ahead')
 
 
@@ -35,14 +35,25 @@ class Ahead:
     def __init__(self, api):
         self._api = api
         self._key = self._seed = self._text = self._task = self._handle = None
+        self._given = False  # The seed belongs to a picture already.
 
     @property
     def running(self):
         return self._task is not None
 
     def seed(self, key):
-        """The seed of the words that are written or being written for this key."""
-        return self._seed if key and key == self._key and (self._text or self._task) else None
+        """The seed of the words that are written or being written for this key, as long as no picture has it."""
+        return self._seed if key and key == self._key and not self._given and (self._text or self._task) else None
+
+    def give(self, key):
+        """The same, for the one picture that is drawn with it."""
+        seed = self.seed(key)
+        self._given = self._given or seed is not None
+        return seed
+
+    def suits(self, key, seed=None):
+        """Whether a picture can use the words that are on their way. seed: the one that it must have."""
+        return self.seed(key) is not None and seed in (None, self._seed)
 
     def take(self, key, seed):
         """The words, once. The next picture of the same request gets words of its own."""
@@ -51,21 +62,23 @@ class Ahead:
         text, self._text = self._text, None
         return text
 
-    async def write(self, key, seed, fixed, work):
-        """True when the words are there. work() returns them, in a thread that holds the card."""
-        if key != self._key or fixed and seed != self._seed or not (self._text or self._task):
-            if not await self.pause():
+    async def write(self, key, seed, fixed, work, free, keep=None):
+        """True when the words are there. work() returns them, in a thread that holds the card.
+
+        free: tells whether the workbench still has nothing else to do. keep: seconds that the person wants the models to stay."""
+        if key != self._key or fixed and seed != self._seed or not self._task and (self._given or not self._text):
+            if not await self.pause() or not free():
                 return False
-            self._key, self._seed, self._text = key, seed, None
+            self._key, self._seed, self._text, self._given = key, seed, None, False
             self._handle = noctq_stop.Generation(uuid.uuid4().hex)
-            self._task = asyncio.create_task(self._run(work))
+            self._task = asyncio.create_task(self._run(work, max(STAYS, keep or 0)))
         if self._task:
             await asyncio.wait({self._task})
-        return key == self._key and bool(self._text)
+        return key == self._key and bool(self._text) and not self._given
 
-    async def _run(self, work):
+    async def _run(self, work, stays):
         noctq_stop.current.set(self._handle)
-        keep_warm.set(lambda: STAYS)
+        keep_warm.set(lambda: stays)
         try:
             await asyncio.to_thread(self._hold, work)
         except Exception as exc:  # Nobody waits for it. The picture writes its own words then.

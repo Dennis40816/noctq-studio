@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 from noctq_config import CONFIG
-from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP
+from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
 from noctq_lease import process_key
 from noctq_reference import flatten
 
@@ -202,6 +202,7 @@ def settings(folder):
     if path.exists():
         own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', **own}  # A training from before these settings stays what it was.
     values = {**DEFAULTS, **own}
+    values['描述模型'] = current(values['描述模型'])
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
         path.write_text(json.dumps(values, ensure_ascii=False, indent=2), 'utf-8')

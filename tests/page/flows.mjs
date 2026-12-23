@@ -415,6 +415,9 @@ const flows = {
     await p.until(`${note}==='已經先寫好了'`, 'the details are written ahead');
     assert.equal(await p.run(`document.querySelector('#prompt').value`), '一座海邊的燈塔');
     await tidy('written ahead');
+    // The words belong to one shape and one length. Another choice has them written again, without a key press.
+    const ready = await asked(); await p.pick('#aspect', '1:1'); assert.match(await p.run(note), /約多 12 秒/);
+    await p.until(`${note}==='已經先寫好了'`, 'another shape'); assert.ok(await asked() > ready);
     const count = await asked();
     await p.click('#submit'); await p.until(finished(3));
     assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], ['一座海邊的燈塔\n' + more, count], 'the picture takes what was written');
@@ -1224,7 +1227,7 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     const writer = `document.querySelector('#trainWriter')`, chosen = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述模型'])`;
-    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）'], 'a long name is shown short');
+    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）'], 'a long name is shown short, unless two would be the same');
     await tidy('who writes the descriptions'); await look('writer');
     for (const name of ['ollama:mine-qwen4:32k', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);
@@ -1249,7 +1252,10 @@ const flows = {
     // What cannot be seen is taken out, by itself or with all the others, and ‹ brings it back.
     const drop = `document.querySelector('#trainDrop')`;
     await change(words(0), '一位少年，口袋，坐著。'); await control({verdicts: '1｜對\n2｜錯\n3｜對', instead: '2｜沒有口袋'});
-    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`); await p.click('#trainCheck');
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`);
+    // The window may be closed meanwhile. It lists what was found when it is opened again.
+    await p.run(`document.querySelector('#trainCheck').click();document.querySelector('#trainClose').click()`); await p.until(`fetch('/api/training').then(r=>r.json()).then(x=>!x.running&&x.last?.step==='check')`); await sleep(300);
+    await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(`${doubt}?.textContent==='口袋 → 拿掉'&&${drop}.textContent==='可能寫錯的都拿掉 · 2 句'&&!${drop}.disabled`, 'nothing takes the place of what is not there');
     await p.until(`document.querySelector('#trainGrid').classList.contains('doubted')&&/2 張有可能寫錯的句子。下面先只列出這幾張/.test(${text('#trainNote')})`, 'what needs a look is listed by itself');
     await tidy('phrases to take out'); await look('drop');
@@ -1406,7 +1412,7 @@ const flows = {
     const first = await read('#liveLeft'); await p.until(`${text('#liveLeft')}!==${JSON.stringify(first)}`, 'its clock goes on'); await tidy('the pictures at the end'); await look('try');
     await p.run(`window.run=null`); await p.until(`document.querySelector('#trainLive').hidden&&!document.querySelector('#trainGo').hidden`, 'it is over');
     // Whoever does something else meanwhile hears of the end, but not of a stop, and not while the page is in front.
-    await p.run(`(()=>{window.told=[];window.Notification=class{static permission='granted';constructor(title,{body}){told.push(title+'：'+body);window.newest=this;}close(){}};
+    await p.run(`(()=>{window.told=[];window.Notification=class{static permission='granted';constructor(title,{body,tag,renotify}){told.push(title+'：'+body+(tag&&!renotify?' (without a sound)':''));window.newest=this;}close(){}};
       window.front=false;document.hasFocus=()=>front;const real=window.fetch;window.fetch=async(u,...r)=>u==='/api/training'&&window.list?Response.json({styles:[{name:'厚塗人物',pictures:2,bytes:1}],...window.list}):real(u,...r);})()`);
     const ends = async last => {
       await p.run(`window.list={running:'厚塗人物',last:null};trainingRuns()`); await sleep(200);

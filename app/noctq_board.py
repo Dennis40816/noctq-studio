@@ -1493,7 +1493,7 @@ async def write_preview(req):
         if 'expand' not in opts:
             raise ValueError('這個做法不需要文字，沒有可以補寫的內容。')
         opts['more'] = b.get('more') is True
-        key = with_seed(prompt, opts, fixed)
+        key = written_key(prompt, opts, fixed)
         sources = await draft_pictures(b)
     except json.JSONDecodeError:
         return error(400, '資料格式不正確。')
@@ -1501,15 +1501,27 @@ async def write_preview(req):
         return error(400, str(exc))
     if not await clear_way(key=key):
         return error(409, BUSY)
-    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。')
+    take_seed(key, opts, fixed)
+    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'))
 
 
-def with_seed(prompt, opts, fixed):
-    """The key of a request whose words may be written already. It gets the seed that they were written with."""
-    key = noctq_ahead.key_of(prompt, opts) if opts.get('expand') and not opts.get('style_only') else None
-    if not fixed and (seed := ahead.seed(key)) is not None:
+def key_for(prompt, opts):
+    return noctq_ahead.key_of(prompt, opts) if opts.get('expand') and not opts.get('style_only') else None
+
+
+def written_key(prompt, opts, fixed):
+    """The key of a request that is worth a wait: its words are on their way, with a seed that it can take."""
+    key = key_for(prompt, opts)
+    return key if ahead.suits(key, opts['seed'] if fixed else None) else None
+
+
+def take_seed(key, opts, fixed):
+    """The picture gets the seed that its words were written with. Nobody else gets it."""
+    if not key:
+        return
+    seed = ahead.give(key)
+    if not fixed and seed is not None:
         opts['seed'] = seed
-    return key
 
 
 async def write_ahead(req):
@@ -1518,11 +1530,13 @@ async def write_ahead(req):
         prompt, _, fixed, opts = check_request(await body(req))
     except (ValueError, AttributeError, TypeError) as exc:
         return error(400, str(exc) or '資料格式不正確。')
-    key = with_seed(prompt, opts, fixed)
+    key = key_for(prompt, opts)
+    if not fixed and (seed := ahead.seed(key)) is not None:
+        opts['seed'] = seed
     # A larger model would push the image model out, and an edit has a picture to look at first.
-    ready = bool(key and not opts.get('helper') and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
+    ready = bool(key and not opts.get('helper') and active is None and not line and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
     if ready:
-        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()))
+        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), idle, CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
         looker.start()
     return reply({'ready': ready})
 
@@ -1793,7 +1807,9 @@ async def add(req):
         prompt, count, fixed, opts = check_request(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
-        waits = not await free_now(with_seed(prompt, opts, fixed))
+        key = written_key(prompt, opts, fixed)
+        waits = not await free_now(key)
+        take_seed(key, opts, fixed)
         if not waits:
             active = token
             bump()
