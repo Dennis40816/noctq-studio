@@ -33,6 +33,7 @@ from noctq_config import CONFIG
 from noctq_maintenance import BUILD, Maintenance, announce_ready
 
 maintenance = Maintenance()
+import noctq_ahead
 import noctq_comfy
 import noctq_extend as extension
 import noctq_followed as followed
@@ -418,7 +419,7 @@ def details_for(opts, prompt, pictures):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
         return instruct(prompt, pictures, seed, helper, style, more, detail, bool(opts.get('region_mask')))
-    return expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
+    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
 
 
 def write_details(jid, opts, prompt, pictures=()):
@@ -617,8 +618,11 @@ def add_result(jid, **more):
     bump()
 
 
+ahead = noctq_ahead.Ahead(noctq_comfy.api)
+
+
 def idle():
-    return active is None and not line and not vision_active and not maintenance.draining and not noctq_stop.closing.is_set()
+    return active is None and not line and not vision_active and not ahead.running and not maintenance.draining and not noctq_stop.closing.is_set()
 
 
 def told(jid, found):
@@ -692,8 +696,10 @@ def taken():
     return bool(vision_active or active and active != redrawing)
 
 
-async def clear_way(seconds=20):
-    """True when the card is free for the user. A check waits in line. A repeat that started by itself ends."""
+async def clear_way(seconds=20, key=None):
+    """True when the card is free for the user. A check waits in line. A repeat that started by itself ends.
+
+    key: the words of this request may be on their way already. Then it waits for them."""
     global redraw_wish, redraw_next, yielding
     redraw_wish = redraw_next = None
     until = time.monotonic() + seconds
@@ -702,7 +708,7 @@ async def clear_way(seconds=20):
         if generation and not generation.requested.is_set():
             generation.request()
         await asyncio.sleep(.1)
-    return await looker.pause(seconds) and not active and not vision_active
+    return await looker.pause(seconds) and await ahead.pause(seconds, key) and not active and not vision_active
 
 
 # ---------- the line of waiting jobs ----------
@@ -710,9 +716,9 @@ def in_line(jid, prompt, opts):
     return {'id': jid, 'text': (opts.get('typed') or prompt)[:80], 'count': (opts.get('line') or {}).get('count', 1)}
 
 
-async def free_now():
+async def free_now(key=None):
     """True when a new job may start at once. Otherwise it goes to the end of the line."""
-    return not line and not taken() and await clear_way()
+    return not line and not taken() and await clear_way(key=key)
 
 
 def join_line(jid, prompt, opts):
@@ -1339,6 +1345,7 @@ async def gpu_status(req):
 
 async def release_gpu(req):
     """Unload models that were only kept for the next image. A running job is never touched."""
+    await ahead.pause()
     await asyncio.to_thread(LEASE.cool)
     return reply({'lease': await asyncio.to_thread(LEASE.describe)})
 
@@ -1483,18 +1490,42 @@ async def write_preview(req):
         return error(409, BUSY)
     try:
         b = await body(req)
-        prompt, _, _, opts = check_request({**b, 'expand': 'now', 'count': 1})
+        prompt, _, fixed, opts = check_request({**b, 'expand': 'now', 'count': 1})
         if 'expand' not in opts:
             raise ValueError('這個做法不需要文字，沒有可以補寫的內容。')
         opts['more'] = b.get('more') is True
+        key = with_seed(prompt, opts, fixed)
         sources = await draft_pictures(b)
     except json.JSONDecodeError:
         return error(400, '資料格式不正確。')
     except ValueError as exc:
         return error(400, str(exc))
-    if not await clear_way():
+    if not await clear_way(key=key):
         return error(409, BUSY)
     return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。')
+
+
+def with_seed(prompt, opts, fixed):
+    """The key of a request whose words may be written already. It gets the seed that they were written with."""
+    key = noctq_ahead.key_of(prompt, opts) if opts.get('expand') and not opts.get('style_only') else None
+    if not fixed and (seed := ahead.seed(key)) is not None:
+        opts['seed'] = seed
+    return key
+
+
+async def write_ahead(req):
+    """Write the details of a draft that was not sent yet. It takes the body of a job, and only the time of an idle workbench."""
+    try:
+        prompt, _, fixed, opts = check_request(await body(req))
+    except (ValueError, AttributeError, TypeError) as exc:
+        return error(400, str(exc) or '資料格式不正確。')
+    key = with_seed(prompt, opts, fixed)
+    # A larger model would push the image model out, and an edit has a picture to look at first.
+    ready = bool(key and not opts.get('helper') and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
+    if ready:
+        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()))
+        looker.start()
+    return reply({'ready': ready})
 
 
 def insert(token, prompt, reference, opts, waits=False):
@@ -1762,7 +1793,7 @@ async def add(req):
         prompt, count, fixed, opts = check_request(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
-        waits = not await free_now()
+        waits = not await free_now(with_seed(prompt, opts, fixed))
         if not waits:
             active = token
             bump()
@@ -1898,6 +1929,7 @@ def create_app():
             launch(resume(interrupted))
         yield
         await looker.pause(8)
+        await ahead.pause(8)
         # Let go of a running job instead of waiting for it. The next start collects the image.
         noctq_stop.closing.set()
         if tasks:
@@ -1910,7 +1942,7 @@ def create_app():
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
-        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview),
+        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
