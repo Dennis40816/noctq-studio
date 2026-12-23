@@ -272,6 +272,8 @@ const flows = {
     await p.click('#artMenu summary'); await p.until(`/只重畫選區/.test(${text('#artNote')})`); await tidy('a look for the selection'); await p.click('#artMenu summary');
     await make('Change the middle to a blue ball');
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact,data.jobs[0].options.style.name]`), [true, true, '水墨畫']);
+    assert.equal(await p.run('art.key'), '');
+    await p.click('#canvasEdit'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
   },
   async pair() {
     const small = [path.join(folder, 'small.png')];

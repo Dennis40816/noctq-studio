@@ -266,6 +266,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .style-adopted summary{cursor:pointer}
 .tools{display:flex;align-items:center;gap:2px;min-width:0}
 .opt{display:inline-flex;align-items:center;min-width:0}
+#regionPanel .opt{gap:6px}
 #ratioMark{flex:none;width:14px;height:8px;border:1.6px solid var(--dim);border-radius:2.5px;margin:0 -3px 0 11px}
 #countMenu>summary{display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 11px;cursor:pointer;list-style:none}
 #countMenu>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}

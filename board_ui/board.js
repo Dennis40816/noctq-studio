@@ -7,7 +7,7 @@ const slots=[null,null], rows=new Map();
 let regionFile=null,composerRevision=0,restoreRequest=0,restoreController=null;
 function touchComposer(){composerRevision++;if(restoreController)restoreController.abort();}
 let regionView=null;
-function clearRegion(){if(regionFile)touchComposer();regionFile=null;el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='只重畫選起來的地方，其他像素不變。';}
+function clearRegion(){if(regionFile)touchComposer();regionFile=null;el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='只重畫選起來的地方。';}
 el('regionClear').onclick=()=>{clearRegion();controls(true);};
 el('regionFile').onchange=()=>{
  const input=el('regionFile'),f=input.files?.[0];
@@ -738,6 +738,7 @@ function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true
 function asPrevious(j){
  const hadDraft=!!prompt.value.trim();
  epoch++;intent='edit';previous={id:j.id,url:j.result.url};
+ if(j.options?.region_mask&&!art.key)art=artFrom(j.options.style); // the next part to mend is drawn in the same style
  setSlot(0,null,'沿用歷史成品',j.result.url);controls();
  err();count();save();scrollCompose();toast(hadDraft?'成品已設為底圖，已保留目前草稿。':'成品已設為底圖。');
 }
