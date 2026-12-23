@@ -136,6 +136,7 @@ OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 REFUSED = re.compile("^(?:[^：]{1,7}：)?(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
+OWN = re.compile("(?:[^：]{1,7}：)?(?:(?:很|非常)?(?:抱歉|對不起|对不起))?(?:我|I(?:'m| am| can))")  # It begins with the one who speaks.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -304,7 +305,8 @@ def described(picture, chosen, again=False):
 
 
 def refused(phrase):
-    return REFUSED.search(phrase) and not PRINTED.search(phrase)
+    """Whether the model speaks of itself instead of the picture: 我無法辨識背包上的logo. A phrase that only tells of letters does not: 衣服上印著我不能停."""
+    return bool((found := REFUSED.search(phrase)) and (not PRINTED.search(phrase) or OWN.match(phrase[:found.end()])))
 
 
 def told(answer, said=(), seen=None):
@@ -349,6 +351,18 @@ def judged(picture, said, chosen):
         yield some, likely, [] if first else quiet
 
 
+def joined(phrase, said, other):
+    """One phrase out of an answer in parts. 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the old one stays with it.
+
+    The new part stands where most of the old words are gone. When none are gone it stands where the answer has it."""
+    kept = sorted({q for q in said if q in phrase and not any(q != r and q in r for r in said if r in phrase)}, key=phrase.find)
+    ends = [0, *(phrase.find(q) + len(q) for q in kept)]
+    gone = [start - end for end, start in zip(ends, [*map(phrase.find, kept), len(phrase)])]
+    told = sum(q in kept for q in said[:said.index(other)])
+    at = max(range(len(gone)), key=lambda i: (max(gone[i], 0), i == told))
+    return ''.join([*kept[:at], other, *kept[at:]])
+
+
 def instead(picture, doubts, chosen):
     """{number: the phrases for what the picture shows}. None of them when it cannot be seen, and None when there was no answer."""
     listen()
@@ -361,8 +375,7 @@ def instead(picture, doubts, chosen):
             return [p]
         said = [q for q in said if not (MISSING.match(q) or DENIED.match(q) or ABSENCE.search(q))]
         if (other := next((q for q in said if q not in p), None)) and any(q in p for q in said) and not any(p in q for q in said):
-            first = not any(p.startswith(q) for q in said)  # What is new stands where the old words are gone.
-            return [''.join(sorted((q for q in said if q in p or q is other), key=lambda q: p.find(q) if q in p else -1 if first else len(p)))]  # 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the other one stays with it.
+            return [joined(p, said, other)]
         return said
     return {n: shows(n, p) if n in seen else None for n, p in doubts}
 
@@ -431,8 +444,8 @@ def left_out(picture, said, points, chosen):
 def corrected(picture, words, chosen, points=()):
     """(the phrases, [[before, now], ...], the phrases without an answer). It ends after two rounds, and no person looks at it in between.
 
-    In the first round a doubted phrase becomes what can be seen there, or it goes, and what was left out comes in. In the second one only the new phrases are checked, and a doubted one goes.
-    When it is doubted much more than the phrase that it stands for, that one comes back.
+    In the first round a doubted phrase becomes what can be seen there, or it goes. In the second one only the new phrases are checked, and a doubted one goes.
+    When it is doubted much more than the phrase that it stands for, that one comes back. Then what is left out comes in, checked as well.
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
     said, new, missed, wish, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], {}
@@ -447,23 +460,23 @@ def corrected(picture, words, chosen, points=()):
                     continue
                 other = []
             new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
-    now = [p for p in dict.fromkeys(new.get(p, p) for p in said) if p]
+    tried = {q for q in new.values() if q}
+    good, after = confirmed(picture, [*tried], chosen)
+    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish)]:
+        del new[p]
+    now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
         side = SIDE.search(p)
         if any(HAND.search(q) and not (side and (other := SIDE.search(q)) and other[1] != side[1]) for q in now if q != p):
             new[p] = ''
             now.remove(p)
-    added = [p for p in left_out(picture, now, points, chosen) if p not in new] if points else []  # What just went does not come back.
-    fresh = [p for p in dict.fromkeys([*new.values(), *added]) if p and p not in said]
-    good, after = confirmed(picture, fresh, chosen)
-    back = {q: p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish) and not MORE_HANDS.search(p)}
-    for p in back.values():
-        del new[p]
-    now = [p for p in dict.fromkeys(back.get(p, p) for p in [*now, *added]) if p not in fresh or p in good]
-    if points and len('，'.join(now)) < ENOUGH:  # Too much went. Only then more is asked for once again, and it is checked as well.
-        more = [p for p in left_out(picture, now, points, chosen) if p not in new and p not in fresh]
-        good, _ = confirmed(picture, more, chosen)
-        now += [p for p in more if p in good]
+    for _ in range(2 if points else 0):  # What is left out is asked for when everything else is settled. Once more only when it is still too short.
+        added = [p for p in dict.fromkeys(left_out(picture, now, points, chosen)) if p not in new and p not in tried]  # What just went does not come back.
+        good, _ = confirmed(picture, added, chosen)
+        now += [p for p in added if p in good]
+        tried.update(added)
+        if len('，'.join(now)) >= ENOUGH:
+            break
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
 

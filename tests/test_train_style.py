@@ -502,6 +502,9 @@ class TrainStyle(unittest.TestCase):
                     self.assertRaises(tool.Unclear, tool.described, b'', chosen)
         with mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=('人物：一位少年，坐著\n頭髮：黑色短髮\n表情：抱歉，我無法描述他的表情\n背景：公園', True))):
             self.assertEqual(tool.described(b'', chosen), '一位少年，坐著，黑色短髮，公園。', 'only the line that was refused is left out')
+        for phrase, wanted in (('我無法辨識背包上的logo', True), ('抱歉我無法辨識招牌上的文字', True), ("I can't read the logo", True), ('背包：我不能確認上面的字樣', True), ('招牌上的字無法辨識', False), ('招牌上的文字無法辨識', False),
+                               ("衣服上印有 I can't stop 字樣", False), ('衣服上寫著我不能停', False), ('眼睛無法看到', False), ('我字印在衣服上', False)):
+            self.assertIs(tool.refused(phrase), wanted, phrase)
         self.assertEqual(tool.told('補充：衣領有縫線，我無法確認顏色，地上有落葉', ['一位少年']), ['一位少年', '衣領有縫線', '地上有落葉'], 'nor does it come in with the details')
 
     def test_a_blank_answer_does_not_end_the_work_of_a_night(self):
@@ -835,6 +838,25 @@ class TrainStyle(unittest.TestCase):
         self.corrector(JUDGE=self.doubting(various=.3, 一雙=.3, 木桌=.9, 兩隻=.9), INSTEAD='2｜木桌' + chr(10) + '4｜兩隻手')
         self.assertEqual(tool.corrected(b'', '一位少年，various 書籍，雙手抱書，畫面下方有一雙抱著書的手', self.LOOK)[0], ['一位少年', '雙手抱書'], 'an English word and a hand that is told twice do not come back')
 
+    def test_what_is_left_out_is_asked_for_last(self):
+        long, asked = [f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(30)], []
+
+        def absent(request):
+            asked.append(request)
+            return '視線方向'
+        kinds = self.corrector(JUDGE=self.doubting(右下方=.3, 左下方=.4, 左手抱書=.3, 右手抱書=.9, 看著鏡頭=.1), ABSENT=absent, SUPPLY='視線方向｜雙眼看著鏡頭',
+                               INSTEAD=lambda request: chr(10).join(f'{n}｜' + ('視線看向左下方' if '視線' in p else '右手抱書') for n, p in re.findall(r'([0-9]+)[.] (.*)', request)))
+        now, changes, _ = tool.corrected(b'', '，'.join(['視線看向右下方', '左手抱書', *long]), self.LOOK, ['視線方向', '髮色'])
+        self.assertEqual((now[0], now[-1], len(now)), ('左手抱書', '雙眼看著鏡頭', 32))
+        self.assertEqual(changes, [['視線看向右下方', ''], ['', '雙眼看著鏡頭']])
+        self.assertNotRegex(asked[0], '視線看向|右手抱書', 'the question has the words that stay')
+        self.assertIn('左手抱書', asked[0])
+        self.assertEqual(kinds, ['JUDGE', 'INSTEAD', 'JUDGE', 'ABSENT', 'SUPPLY', 'JUDGE'])
+
+    def test_a_hand_that_comes_back_is_not_told_twice(self):
+        self.corrector(JUDGE=self.doubting(左手抱書=.3, 桌上=.9), INSTEAD='2｜書本放在桌上')
+        self.assertEqual(tool.corrected(b'', '一位少年，左手抱書，畫面左側有一隻抱著書的手', self.LOOK)[:2], (['一位少年', '左手抱書'], [['畫面左側有一隻抱著書的手', '']]))
+
     def test_a_right_description_stays_as_it_is(self):
         asked = self.corrector(JUDGE=self.doubting())
         self.assertEqual(tool.corrected(b'', '一位少年，黑色短髮。', self.LOOK), (['一位少年', '黑色短髮'], [], []))
@@ -873,6 +895,11 @@ class TrainStyle(unittest.TestCase):
         for answer, now in (('看著畫面左下方，藍色眼睛', '藍色眼睛看著畫面左下方'), ('看著畫面右上方，棕色眼睛', '棕色眼睛看著畫面右上方')):
             self.corrector(JUDGE=self.doubting(左下方=.7), INSTEAD='2｜' + answer)
             self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', now)], 'in the order of the old phrase')
+        for old, answer, now in (('少年的棕色眼睛看著畫面左下方', '棕色眼睛，看著畫面右上方', '棕色眼睛看著畫面右上方'), ('白色上衣搭配藍色長褲與紅色球鞋', '白色上衣，搭配黑色長褲，紅色球鞋', '白色上衣搭配黑色長褲紅色球鞋'),
+                                 ('黑色短髮額前有劉海', '黑色短髮，凌亂，額前有劉海', '黑色短髮凌亂額前有劉海'), ('黑色短髮額前有劉海', '凌亂，黑色短髮，額前有劉海', '凌亂黑色短髮額前有劉海'), ('棕色眼睛看著左邊', '眼睛，棕色眼睛，看著鏡頭', '棕色眼睛看著鏡頭')):
+            with self.subTest(old=old, answer=answer):
+                self.corrector(JUDGE=self.doubting(**{old: .7}), INSTEAD='2｜' + answer)
+                self.assertEqual(tool.compared(b'', f'一位少年，{old}', self.LOOK)[0], [(old, now)], 'it stands where most of the old words are gone')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色眼睛，看著畫面左下方')
         self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], ['一位少年', '棕色眼睛看著畫面左下方'], 'all of it is the same again')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色短髮，髮尾外翹')
