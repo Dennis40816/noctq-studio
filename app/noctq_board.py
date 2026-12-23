@@ -738,7 +738,7 @@ def begin(token, prompt, reference, opts, count=1, fixed=False):
     global batch, last_batch
     last_batch = None
     if count > 1:
-        batch = {'id': token, 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
+        batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
     launch(process(token, opts, reference, prompt))
 
@@ -830,14 +830,14 @@ def next_in_batch(jid, reason, warned=False):
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
             insert(token, batch['prompt'], reference, opts)
-            batch.update(current=token, left=batch['left'] - 1, seed=opts['seed'])
+            batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
             active = token
             launch(process(token, opts, reference, batch['prompt']))
             return
         except (ValueError, sqlite3.Error) as exc:
             discard(made)
             reason = plain_error(exc)
-    last_batch = {'id': batch['id'], 'total': batch['total'], 'done': batch['done'], 'warned': batch['warned'], 'reason': reason, 'ended': stamp()}
+    last_batch = {'id': batch['id'], 'ids': batch['ids'], 'total': batch['total'], 'done': batch['done'], 'warned': batch['warned'], 'reason': reason, 'ended': stamp()}
     batch = None
 
 
@@ -848,7 +848,7 @@ def staged_in_use():
 
 
 def batch_view():
-    return {k: batch[k] for k in ('id', 'total', 'done', 'warned', 'left', 'current')} if batch else None
+    return {k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')} if batch else None
 
 
 def launch(work):

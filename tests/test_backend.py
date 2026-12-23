@@ -13,7 +13,7 @@ import time
 import unittest
 import urllib.error
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -60,6 +60,12 @@ class FollowedRequests(unittest.TestCase):
         text = lambda *points: '```json\n' + json.dumps({'points': list(points)}, ensure_ascii=False) + '\n```'
         self.assertEqual(followed.parse(text(point, {**point, 'verdict': 'perhaps'})), [{'want': '兩隻 貓', 'seen': '一隻貓', 'verdict': 'no'}])
         self.assertEqual(len(followed.parse(text(*[point] * (followed.MAX_POINTS + 1)))), followed.MAX_POINTS)
+        # One broken point, or an answer that was cut short, leaves the others.
+        good = {**point, 'want': '兩隻貓'}
+        kept = [{'want': '兩隻貓', 'seen': '一隻貓', 'verdict': 'no'}]
+        whole = text(good, good)
+        for broken in (text(3, {'want': 'x'}, good), whole[:whole.rindex('"verdict"')], text(good, good).replace('"want": ', '"want" ', 1)):
+            self.assertEqual(followed.parse(broken), kept, broken)
         for bad in ('', 'I cannot help.', text(), text({'want': 'x', 'verdict': 'no'}), text({**point, 'seen': ''}), '{"points": 3}'):
             self.assertIsNone(followed.parse(bad), bad)
         self.assertEqual([followed.level([{'verdict': v} for v in vs]) for vs in (('yes',), ('yes', 'unsure'), ('unsure', 'no'))], ['ok', 'unsure', 'warn'])
@@ -71,7 +77,7 @@ class FollowedRequests(unittest.TestCase):
                                 ([say(['籃球員', '籃球'], player, throw), 'nothing useful'], [player, throw]),
                                 ([say(['籃球員', '籃球'], player, ball)], [player, ball]),
                                 ([say(['貓'], {**player, 'want': '三隻貓'})], [{**player, 'want': '三隻貓'}]),
-                                ([say('x', player)], [player]), (['nothing useful'], [])):
+                                ([say('x', player)], [player])):
             asked, left = [], list(answers)
 
             def ask(system, text, pictures):
@@ -80,6 +86,21 @@ class FollowedRequests(unittest.TestCase):
             self.assertEqual(followed.compared(ask, 'rules', 'Request: 籃球員投籃', ['a.png']), wanted)
             self.assertEqual(left, [])
             self.assertTrue(len(asked) == 1 or asked[1].endswith('has to show: 籃球'), asked)
+
+    def test_an_answer_that_cannot_be_read_is_asked_for_again(self):
+        point = {'want': '貓', 'seen': '一隻貓', 'verdict': 'yes'}
+        for second, wanted in ((json.dumps({'points': [point]}, ensure_ascii=False), [point]), ('nothing again', [])):
+            left, seeds = ['nothing useful', second], []
+
+            def ask(system, text, pictures, seed=helper.SEED):
+                seeds.append(seed)
+                return left.pop(0)
+            self.assertEqual(followed.compared(ask, 'rules', 'Request: 貓', ['a.png']), wanted)
+            self.assertEqual(seeds, [helper.SEED, helper.SEED + 1], 'the same seed would bring the same answer')
+
+    def test_words_that_were_read_are_no_whole_check(self):
+        with mock.patch.multiple(followed, image_slot=lambda *a: nullcontext(), upload=lambda *a: 'a.png', clear_staged=lambda uid: None, compared=lambda *a: [], ask_during_job=mock.Mock(return_value='營業中')):
+            self.assertEqual(followed.look('rules', 'Request: 招牌寫著「營業中」', [b''], 'builtin'), [])
 
     def test_large_counts_and_sides_are_left_to_the_user(self):
         for want, seen, verdict, wanted in (('七顆蘋果', '六顆蘋果', 'no', 'unsure'), ('七顆蘋果', '桌上有六顆蘋果排成一列', 'no', 'unsure'), ('七顆蘋果', '七顆蘋果', 'yes', 'unsure'), ('12 個杯子', '十個杯子', 'no', 'unsure'),
