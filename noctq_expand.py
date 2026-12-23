@@ -126,7 +126,7 @@ NOTES = {
 STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word. Never repeat or reword any part of it: write nothing about the '
           'technique, the brush, or how a face, hair, skin or cloth is drawn in this style. Spend every sentence on what the style does not know: who is '
           'there, with visible signs of the age that the text says, such as white hair and wrinkles for an old person; for a woman or a girl also a soft '
-          'round face, thin curved eyebrows, long lashes and rosy lips, and hair that falls smoothly around the face; the hair colour and the haircut; the '
+          'round face, thin curved eyebrows and long lashes, and hair that falls smoothly around the face; the hair colour and the haircut; the '
           'clothes with their colours; what each hand does; the place with its things; the weather; where the light comes from. Choose the framing, the '
           'light and the colours that suit the style. Do not call the picture a photograph and do not name a camera or a lens, unless the style is a photograph.')
 RESTYLED = ('\nThe whole picture is also redrawn in another art style. That is added to your answer, so do not mention it. Write only the requested '
