@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 from noctq_config import CONFIG
-from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT
+from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT, second_seed
 from noctq_sizes import OWN, REFINE, TEXT, own_render, text_size
 
 _SCHEMA = "noctq-comfy-replay/1"
@@ -108,13 +108,14 @@ def _led(graph, fixed, model):
     names = ("model","positive","negative","latent_image","add_noise","noise_seed","steps","cfg","start_at_step","end_at_step","return_with_leftover_noise",*shared)
     first, rest = (_node(graph, i, "KSamplerAdvanced", names) for i in ("39","6"))
     turn = _int(first["end_at_step"], 1, 99, "steps")
-    same = {n: rest[n] for n in ("noise_seed","steps","cfg")}
-    if (any(first[k] != v for k,v in dict(shared, **same, model=model, positive=["38",0], negative=["38",0], latent_image=fixed["latent_image"],
+    same = {n: rest[n] for n in ("steps","cfg")}
+    if (rest["noise_seed"] not in (first["noise_seed"], second_seed(_int(first["noise_seed"], 0, 2**32 - 1, "seed")))  # Older pictures have one seed twice.
+            or any(first[k] != v for k,v in dict(shared, **same, model=model, positive=["38",0], negative=["38",0], latent_image=fixed["latent_image"],
                                           add_noise="enable", start_at_step=0, return_with_leftover_noise="enable").items())
             or any(rest[k] != v for k,v in dict(shared, latent_image=["39",0], add_noise="disable", start_at_step=turn, end_at_step=rest["steps"],
                                                 return_with_leftover_noise="disable").items())):
         raise ValueError("Unexpected sampler settings or links.")
-    return {**{k: rest[k] for k in ("model","positive","negative",*shared,"steps","cfg")}, "latent_image": first["latent_image"], "denoise": 1.0, "seed": rest["noise_seed"]}
+    return {**{k: rest[k] for k in ("model","positive","negative",*shared,"steps","cfg")}, "latent_image": first["latent_image"], "denoise": 1.0, "seed": first["noise_seed"]}
 
 
 def validate_graph(graph, size, *, allow_region_4k=False):

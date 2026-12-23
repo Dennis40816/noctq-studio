@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -223,6 +223,16 @@ test('the workflow viewer knows an edit that encodes its words once', () => {
   assert.equal(Object.keys(ui.boardGraph(edit(false), job)).length, 14);
   assert.equal(Object.keys(ui.boardGraph(edit(true), job)).length, 18);
   assert.throws(() => ui.boardGraph(edit(false, 3), job), /無法匯出/, 'guidance needs both texts');
+  // Words alone draw the first steps in the style of pictures. An older picture has one seed twice.
+  const led = (more = {}) => {
+    const g = edit(true), {seed, denoise, latent_image, ...ways} = g[6].inputs;
+    g[38] = n('TextEncodeMingImageEdit', {clip: ['2', 0], prompt: 'x'});
+    g[39] = n('KSamplerAdvanced', {...ways, model: ['1', 0], positive: ['38', 0], negative: ['38', 0], latent_image, noise_seed: seed, start_at_step: 0, end_at_step: 3});
+    g[6] = n('KSamplerAdvanced', {...ways, latent_image: ['39', 0], noise_seed: seed + 2 ** 31, start_at_step: 3, end_at_step: ways.steps, ...more}); return g;
+  };
+  for (const more of [{}, {noise_seed: job.result.seed}]) assert.equal(Object.keys(ui.boardGraph(led(more), job)).length, 20);
+  assert.deepEqual([ui.sampledBy(led()).seed, ui.sampledBy(led()).denoise], [job.result.seed, 1]);
+  for (const more of [{noise_seed: job.result.seed + 1}, {start_at_step: 4}, {latent_image: ['37', 0]}]) assert.throws(() => ui.boardGraph(led(more), job), /無法匯出/);
   const lost = edit(true); delete lost[36];
   assert.throws(() => ui.boardGraph(lost, job), /無法匯出/);
 });

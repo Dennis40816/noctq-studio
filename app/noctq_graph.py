@@ -131,10 +131,17 @@ def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None
     return graph
 
 
+def second_seed(seed):
+    """Far from the seeds of the next pictures of a batch, which count up by one."""
+    return (seed + 2**31) % 2**32
+
+
 def _led(graph, words, steps):
     """The composition forms in the first steps. While the references take no part in them, they say how to draw and not what.
 
     Two samplers, because the cache of the references cannot change its words halfway. Together they run the same steps as one.
+    er_sde adds noise in every step, from a generator that begins again in each sampler. With one seed for both, the second would
+    add the noise of the first once more, and the picture would hold up to 40 % more noise than the model is told.
     """
     last = graph['6']['inputs']
     ways = {k: last[k] for k in ('steps', 'cfg', 'sampler_name', 'scheduler')}
@@ -142,7 +149,7 @@ def _led(graph, words, steps):
     graph['39'] = node('KSamplerAdvanced', model=['30' if '30' in graph else '1', 0], positive=['38', 0], negative=['38', 0], latent_image=last['latent_image'],
                        add_noise='enable', noise_seed=last['seed'], start_at_step=0, end_at_step=steps, return_with_leftover_noise='enable', **ways)
     graph['6'] = node('KSamplerAdvanced', model=last['model'], positive=last['positive'], negative=last['negative'], latent_image=['39', 0],
-                      add_noise='disable', noise_seed=last['seed'], start_at_step=steps, end_at_step=last['steps'], return_with_leftover_noise='disable', **ways)
+                      add_noise='disable', noise_seed=second_seed(last['seed']), start_at_step=steps, end_at_step=last['steps'], return_with_leftover_noise='disable', **ways)
 
 
 def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None,

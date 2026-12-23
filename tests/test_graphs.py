@@ -235,9 +235,13 @@ class OneEncoder(WithTurbo):
                 self.assertEqual((first['start_at_step'], first['end_at_step'], rest['start_at_step'], rest['end_at_step']), (0, turn, turn, steps))
                 self.assertEqual((first['latent_image'], rest['latent_image'], rest['positive']), (['37', 0], ['39', 0], ['36', 0]))
                 self.assertNotEqual(first['model'], rest['model'], 'the cache of the references cannot serve other words')
+                self.assertEqual((first['noise_seed'], rest['noise_seed']), (1, 2**31 + 1), 'the second sampler adds noise of its own')
+                older = made()
+                older['6']['inputs']['noise_seed'] = 1
+                self.assertEqual(validate_graph(older, (1920, 1080))[1]['seed'], 1, 'a picture from before that')
                 mode, settings, assets, _, latent, _ = validate_graph(graph, (1920, 1080))
                 self.assertEqual((mode, settings['steps'], settings['seed'], len(assets), latent), ('reference', steps, 1, 2, [1920, 1088]))
-                for ident, field, value in (('39', 'end_at_step', turn + 1), ('39', 'model', rest['model']), ('6', 'latent_image', ['37', 0]), ('6', 'add_noise', 'enable'),
+                for ident, field, value in (('39', 'end_at_step', turn + 1), ('39', 'model', rest['model']), ('6', 'noise_seed', 2), ('6', 'latent_image', ['37', 0]), ('6', 'add_noise', 'enable'),
                                             ('38', 'prompt', ''), ('37', 'width', 1888)):
                     bad = made()
                     bad[ident]['inputs'][field] = value

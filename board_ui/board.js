@@ -1313,6 +1313,11 @@ function pngPrompt(buffer){
  if(!done||!text)bad();
  try{return JSON.parse(text)}catch{bad()}
 }
+// What one sampler for all steps would say. A picture whose first steps come from the words alone has two.
+function sampledBy(graph){
+ const k=graph['6'].inputs,lead=graph['39']?.inputs;
+ return lead?{...k,seed:lead.noise_seed,denoise:1}:k;
+}
 function boardGraph(raw,job){
  const invalid=()=>{throw Error('此工作流的節點或參數與支援的工作台設定不符，無法匯出。')};
  if(!raw||Array.isArray(raw)||typeof raw!=='object')invalid();
@@ -1322,7 +1327,9 @@ function boardGraph(raw,job){
  const wordings={1:'UNETLoader',2:'CLIPLoader',3:'VAELoader',6:'KSampler',7:type('7')==='VAEDecodeTiled'?'VAEDecodeTiled':'VAEDecode',
   ...(ref?{4:'LoadImage',5:encode,8:'SaveImage'}:{4:encode,5:refine?'LoadImage':'EmptyLatentImage',9:'SaveImage'}),
   ...(refine?{26:'ImageScale',27:'VAEEncode'}:{}),...(ref&&once?{31:'ImageScale',33:'VAEEncode',35:'ReferenceLatent',37:'EmptyLatentImage'}:{}),
-  ...(ref&&once&&raw[10]?{32:'ImageScale',34:'VAEEncode',36:'ReferenceLatent'}:{})};
+  ...(ref&&once&&raw[10]?{32:'ImageScale',34:'VAEEncode',36:'ReferenceLatent'}:{}),
+  // Words alone draw the first steps of a new picture in the style of pictures.
+  ...(ref&&once&&raw[39]?{6:'KSamplerAdvanced',38:'TextEncodeMingImageEdit',39:'KSamplerAdvanced'}:{})};
  // These steps depend on the job. A picture that leaves the sampler at another size has a step 8.
  const extra=ref?{10:'LoadImage'}:refine?{}:{8:type('8')==='ImageScale'?'ImageScale':'ImageCrop',24:'SeamlessTilingVAE'};
  for(const [id,kind] of Object.entries({...extra,25:'SplitImageWithAlpha'}))if(raw[id])wordings[id]=kind;
@@ -1351,7 +1358,9 @@ function boardGraph(raw,job){
   if(!Array.isArray(link)||link[0]!==from||link[1]!==0)invalid();
   from=id;
  }
- const k=graph['6'].inputs,e=graph[words].inputs;
+ const k=sampledBy(graph),e=graph[words].inputs,lead=graph['39']?.inputs,rest=graph['6'].inputs;
+ if(lead&&(lead.model[0]!==(graph['30']?'30':'1')||lead.positive[0]!=='38'||rest.latent_image[0]!=='39'||lead.end_at_step!==rest.start_at_step||
+  lead.steps!==rest.steps||lead.cfg!==rest.cfg||lead.sampler_name!==rest.sampler_name||![k.seed,(k.seed+2**31)%2**32].includes(rest.noise_seed)))invalid();
  if(typeof e.prompt!=='string'||!e.prompt.trim()||!Number.isInteger(k.seed)||k.seed<0||k.seed>4294967295||
   !Number.isInteger(k.steps)||k.steps<1||k.steps>100||!Number.isFinite(k.cfg)||k.cfg<0||k.cfg>20||
   k.sampler_name!==(graph['29']?'er_sde':'euler')||!!graph['29']!==!!graph['30']||
@@ -1391,7 +1400,7 @@ function initWorkflowInspector(){
    if(made&&(!res.ok||res.headers.get('Content-Type')?.split(';')[0]!=='image/png'||Number(res.headers.get('Content-Length'))>PNG_MOST))throw Error('成品已移除或 PNG 檔不符合限制。');
    const raw=made?pngPrompt(await res.arrayBuffer()):await res.json();
    if(controller!==request||!dialog.open||!current(j))return;
-   const graph=boardGraph(raw,j),k=graph['6'].inputs,ref=graph['4'].class_type==='LoadImage';
+   const graph=boardGraph(raw,j),k=sampledBy(graph),ref=graph['4'].class_type==='LoadImage';
    const loraOf=id=>graph[id]?graph[id].inputs.lora_name+' · 強度 '+graph[id].inputs.strength_model:'沒有使用';
    const values=[
     ['模型',graph['1'].inputs.unet_name],['CLIP',graph['2'].inputs.clip_name+' · '+graph['2'].inputs.type],
@@ -1972,7 +1981,7 @@ el('form').onsubmit=async e=>{
   if(j.reference_url)reuse={id:j.id,...used};
   sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region});
   const waits=j.status==='waiting';
-  if(total>1&&!waits)candidates=data.batch={id:j.id,total,done:0,left:total-1,current:j.id};
+  if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
   if(total>1)quantity.value='1';
   const newerDraft=revision!==composerRevision||restoreAtSubmit!==restoreRequest;
   if(!newerDraft){
@@ -4072,11 +4081,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // Nothing else can run during a batch, so its jobs are the ones created right after the first.
  function follow(){
   const view=data.batch||data.last_batch;if(!view||view.total<2||view.id===dismissed)return;
-  const started=data.batch?view.total-view.left:view.done+(view.reason?1:0);
   if(batch?.id!==view.id){batch={id:view.id,ids:[]};order=[];selected.clear();}
-  batch.total=view.total;if(batch.ids.length>=started)return;
-  const all=[...jobs(),...(data.trash??[])],first=all.find(j=>j.id===view.id);if(!first)return;
-  batch.ids=all.filter(j=>j.created>=first.created).sort((a,b)=>a.created.localeCompare(b.created)).slice(0,started).map(j=>j.id);
+  batch.total=view.total;const here=new Set([...jobs(),...(data.trash??[])].map(j=>j.id)),ids=view.ids.filter(id=>here.has(id));
+  if(ids.length<=batch.ids.length)return;
+  batch.ids=ids;
   order=[...order.filter(id=>batch.ids.includes(id)),...batch.ids.filter(id=>!order.includes(id))];lastKey='';
  }
  function stateKey(){

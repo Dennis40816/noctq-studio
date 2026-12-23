@@ -446,12 +446,15 @@ const flows = {
     await send('three little boats');
     await p.until(shown('#candidateNote'), 'the batch is announced');
     await tidy('batch running');
-    await p.until(finished(3), 'three pictures');
+    // Something else may join the line meanwhile. It is no candidate.
+    assert.equal(await p.run(`fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({prompt:'a green teapot',preset:'draft'})}).then(r=>r.status)`), 202);
+    await p.until(finished(4), 'three pictures and the other one');
     await p.until(shown('.batch-strip'));
     await tidy('batch done');
     await p.click('text=檢視本批');
     await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===3`);
     await tidy('batch sheet');
+    assert.equal(await p.run(`[...document.querySelectorAll('.batch-card img')].filter(i=>i.src.includes(data.jobs.find(j=>/teapot/.test(j.prompt)).id)).length`), 0, 'the other picture is not on the sheet');
     await p.click('.batch-card[aria-current] .star');
     await p.until(`/不含收藏/.test(document.querySelector('.batch-actions').textContent)`);
     await p.click('.batch-actions [data-batch-focus=all]');
