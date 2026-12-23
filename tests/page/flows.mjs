@@ -1472,7 +1472,7 @@ const flows = {
     assert.match(await read('#livePercent'), /^(39|40)%$/, 'the share of the time, with the pictures at the end');
     assert.match(await read('#liveEnd'), /^預計 (明天 )?\d\d:\d[05] 完成，含最後試畫約 5 分鐘$/);
     assert.deepEqual(await p.run(`[...document.querySelector('#livePhases').children].map(x=>x.className+(x.getAttribute('aria-current')??''))`), ['past', 'step', '']);
-    assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /不能生圖/);
+    assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /先讓你畫/);
     assert.equal(await p.run(`document.querySelector('#liveRing svg').getBoundingClientRect().width`), 112, 'the ring goes around its number');
     await tidy('a run'); await look('train');
     // The steps come unevenly. The time left does not jump, and the ring never goes back.
