@@ -447,6 +447,53 @@ class BoardFlow(unittest.TestCase):
         self.assertIn('畫面裡的東西重畫後的樣子：' + seen['text'], sent)
         self.assertNotIn('同時照這個要求修改內容', sent)
 
+    def test_what_was_written_ahead_is_drawn_at_once(self):
+        def asked():
+            return len(self.main.control()['asked'])
+        words, count = {'prompt': '一隻狐狸坐在石頭上', 'expand': True}, asked()
+        self.assertEqual(self.main.call('/api/write-ahead', words), (200, {'ready': True}))
+        self.assertEqual(self.main.call('/api/write-ahead', words), (200, {'ready': True}))
+        self.assertEqual(asked(), count + 1, 'the same words are written once')
+        first = self.main.wait(self.main.submit(**words))
+        self.assertEqual((first['status'], first['options']['expanded'], asked()), ('done', True, count + 1), first)
+        # The same words with the same seed give the same text, although this one was not written ahead.
+        again = self.main.wait(self.main.submit(**words, seed=first['options']['seed']))
+        self.assertEqual((again['prompt'], asked()), (first['prompt'], count + 2))
+        self.assertEqual(self.main.control()['last_writer']['30']['inputs']['sampling_mode.seed'], first['options']['seed'])
+        # Read first, then drawn: the same writing serves both.
+        self.assertTrue(self.main.call('/api/write-ahead', {**words, 'prompt': '一座燈塔'})[1]['ready'])
+        self.assertTrue(self.main.call('/api/write-preview', {'prompt': '一座燈塔'})[1]['text'].startswith('一座燈塔'))
+        self.assertEqual(asked(), count + 3)
+
+    def test_nothing_waits_for_words_that_nobody_wants(self):
+        self.main.control(steps_delay=.2)  # Writing takes two seconds.
+        answers = {}
+        draft = threading.Thread(target=lambda: answers.update(old=self.main.call('/api/write-ahead', {'prompt': '一輛紅色的卡車', 'expand': True})))
+        draft.start()
+        time.sleep(.6)
+        started = time.monotonic()
+        jid = self.main.submit(prompt='一隻白鷺', expand=False, turbo=True)
+        self.main.wait(jid, states=('running', 'done'))
+        draft.join(10)
+        self.assertEqual((answers['old'], time.monotonic() - started < 2), ((200, {'ready': False}), True), 'other words end it')
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(jid)['prompt'], '一隻白鷺')
+        # A picture with the same words waits for them instead of beginning again.
+        self.main.control(steps_delay=.1)
+        count = len(self.main.control()['asked'])
+        draft = threading.Thread(target=lambda: answers.update(same=self.main.call('/api/write-ahead', {'prompt': '一座木橋', 'expand': True})))
+        draft.start()
+        time.sleep(.3)
+        jid = self.main.submit(prompt='一座木橋', expand=True)
+        draft.join(10)
+        self.main.control(steps_delay=.01)
+        job = self.main.wait(jid)
+        self.assertEqual((job['status'], job['options']['expanded'], len(self.main.control()['asked'])), ('done', True, count + 1), job)
+        # Only a new picture and the built-in model.
+        for more in ({'expand': False}, {'upload': png(picture())}, {'backdrop': 'none', 'prompt': '', 'upload': png(picture())}):
+            self.assertEqual(self.main.call('/api/write-ahead', {'prompt': '一座木橋', 'expand': True, **more})[1], {'ready': False}, more)
+        self.assertEqual(self.main.call('/api/write-ahead', {'prompt': ''})[0], 400)
+
     def test_a_stop_during_the_writing_ends_the_job(self):
         self.main.control(steps_delay=.3)
         jid = self.main.submit(prompt='一碗拉麵', expand=True)

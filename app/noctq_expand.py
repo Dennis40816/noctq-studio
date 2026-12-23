@@ -331,18 +331,23 @@ def _full(text, detail, further):
     return text
 
 
+def frame(aspect):
+    """How the picture stands, which is all that the writer has to know about its size."""
+    width, height = (int(v) for v in re.split('[:x]', aspect))
+    return 'square' if width == height else 'wide' if width > height else 'tall'
+
+
 def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
-    width, height = (int(v) for v in re.split('[:x]', aspect))
-    frame = 'square' if width == height else 'wide' if width > height else 'tall'
+    shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
     if more or not is_short(text):
-        return _full(_more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more, style=style), detail,
-                     lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
+        return _full(_more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style), detail,
+                     lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
     system, reminder = _sized(SYSTEM, detail)
-    answer = _unstyled(_write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6), text, style)
+    answer = _unstyled(_write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6), text, style)
     return _full(_behind(text, answer), detail,
-                 lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
+                 lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
