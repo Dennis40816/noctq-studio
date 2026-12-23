@@ -38,7 +38,7 @@ import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, ask, smaller
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, is_large, smaller
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
@@ -165,7 +165,7 @@ def check(folder):
 # ---------- describe, and find the subject ----------
 def helper_of(chosen):
     """The model that looks at the pictures. A training from another workbench may name one that is not here."""
-    here = {OTHER_CLIP: CONFIG.helper_clip, OLLAMA: CONFIG.vision_model}
+    here = {OTHER_CLIP: CONFIG.helper_clip, **CONFIG.large}
     return chosen['描述模型'] if here.get(chosen['描述模型']) else BUILT_IN
 
 
@@ -174,7 +174,7 @@ def answered(system, picture, chosen, before='', **how):
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
     helper = helper_of(chosen)
-    if helper == OLLAMA:  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
+    if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
         answer, _ = asyncio.run(ask(system, before + request, helper=helper, png=picture, **how))
@@ -205,7 +205,7 @@ def described(picture, chosen, again=False):
     how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述方向'].strip()
     wished = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else ''
     looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
-    large = helper_of(chosen) == OLLAMA
+    large = is_large(helper_of(chosen))
     seen, strict = hands(picture, chosen) if large else None, lambda look: look.replace(SIDES, EDGE + SIDES) if large else look
     for last, look in ((look is looks[-1], look) for look in looks):
         listen()
@@ -241,7 +241,7 @@ def told(answer, said=(), seen=None):
 def compared(picture, words, chosen):
     """[(phrase, what the picture shows)] for the phrases that seem wrong. Nothing stands for what cannot be seen."""
     said, wrong, listed = phrases(words), [], lambda some: ''.join(f'{n}. {p}\n' for n, p in some)
-    size = OLLAMA_AT_ONCE if helper_of(chosen) == OLLAMA else AT_ONCE
+    size = OLLAMA_AT_ONCE if is_large(helper_of(chosen)) else AT_ONCE
     for start in range(0, len(said), size):
         listen()
         some = [*enumerate(said[start:start + size], 1)]

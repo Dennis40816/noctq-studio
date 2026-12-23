@@ -31,6 +31,7 @@ DEFAULTS = {
     'ollama_models': '',
     'ollama_autostart': True,
     'vision_model': '',
+    'vision_models': {},
     'helper_clip': '',
     'turbo_lora': '',
     'pose_model': '',
@@ -90,7 +91,7 @@ class Config:
             if key.startswith('_'):
                 continue
             if isinstance(DEFAULTS[key], dict):
-                if not isinstance(value, dict) or set(value) - set(DEFAULTS[key]):
+                if not isinstance(value, dict) or DEFAULTS[key] and set(value) - set(DEFAULTS[key]):
                     raise ConfigError(f'{key} has an unknown or invalid entry.')
                 merged[key].update(value)
             elif type(value) is not type(DEFAULTS[key]):
@@ -126,6 +127,12 @@ class Config:
         self.vision_model = merged['vision_model'].strip()
         if self.vision_model and not _TAG.fullmatch(self.vision_model):
             raise ConfigError('vision_model must be an Ollama model tag.')
+        more = merged['vision_models']
+        if any(not _TAG.fullmatch(tag) or not isinstance(name, str) for tag, name in more.items()):
+            raise ConfigError('vision_models must hold Ollama model tags, each with the name to show or an empty text.')
+        # What the page and the server call each of them. The first keeps its short name, so whatever was chosen before still counts.
+        self.large = {**({'ollama': self.vision_model} if self.vision_model else {}), **{'ollama:' + tag: tag for tag in more if tag != self.vision_model}}
+        self.large_names = {helper: more.get(tag, '').strip() for helper, tag in self.large.items()}
         for role, name in merged['models'].items():
             if not isinstance(name, str) or not _WEIGHT.fullmatch(name):
                 raise ConfigError(f'models.{role} must be a .safetensors filename without a folder.')
@@ -163,7 +170,8 @@ class Config:
     def public(self):
         """Only values the local page needs. No paths."""
         return {'title': self.title, 'label': self.label, 'environment': self.environment, 'build': self.build,
-                'comfy-url': self.comfy_url, 'vision-model': self.vision_model, 'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora,
+                'comfy-url': self.comfy_url, 'large-models': json.dumps([[helper, tag, self.large_names[helper]] for helper, tag in self.large.items()], ensure_ascii=False),
+                'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora,
                 'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 

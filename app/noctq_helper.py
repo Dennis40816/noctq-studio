@@ -32,11 +32,16 @@ def chosen(name):
         if not CONFIG.helper_clip:
             raise ValueError('還沒有設定第二個文字模型。請在 noctq.local.json 填入 helper_clip，或改用內建模型。')
         return OTHER_CLIP
+    if name in noctq_ollama.MODELS:
+        return name
     if name != OLLAMA:
         raise ValueError('不支援的助手。')
-    if not noctq_ollama.MODEL:
-        raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用內建模型。')
-    return OLLAMA
+    raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用內建模型。')
+
+
+def is_large(helper):
+    """One of the models in Ollama. There can be several. None is the built-in one."""
+    return isinstance(helper, str) and helper.partition(':')[0] == OLLAMA
 
 
 def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):
@@ -101,11 +106,11 @@ async def _stoppable(work):
 
 def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, tokens, look):
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
-    if helper != OLLAMA:
+    if not is_large(helper):
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
     release_memory(api)
     shown = [smaller(CONFIG.comfy_input / name, look) for name in pictures]
-    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
+    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=noctq_ollama.MODELS[helper], pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
 
 
 def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
@@ -124,16 +129,17 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
     keep: seconds that the model in Ollama stays for the next question, for a run of many. Such a run also waits longer for the card.
     LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
     odds: see noctq_ollama.chat(). The models in ComfyUI answer with the words."""
-    if helper == OLLAMA:
+    if is_large(helper):
+        model = noctq_ollama.MODELS[helper]
         stage('gpu')
         async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT) as held:
             if not held.warm:
                 await asyncio.to_thread(admit_gpu, api)
             stage('analyze')
-            answer, complete = await noctq_ollama.chat(system, text, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=timeout,
+            answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=context, timeout=max(timeout, noctq_ollama.PATIENCE),
                                                        temperature=temperature, seed=seed, keep=bool(keep), odds=odds)
             if keep:
-                held.keep(keep, noctq_ollama.unload)
+                held.keep(keep, lambda: noctq_ollama.unload(model))
     else:
         stage('analyze')
         if schema:

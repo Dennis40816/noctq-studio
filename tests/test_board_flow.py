@@ -1,5 +1,6 @@
 """The whole path from the HTTP request to the finished PNG, with a synthetic ComfyUI."""
 import base64
+import html
 import io
 import json
 import socket
@@ -974,6 +975,20 @@ class Helpers(unittest.TestCase):
         seen = self.main.control('ollama_url')
         self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
         self.assertGreaterEqual(seen['unloads'], 2)
+
+    def test_a_second_large_model_can_be_chosen(self):
+        page = html.unescape(self.main.call('/', raw=True)[1].decode())
+        self.assertIn('[["ollama", "helper:test", ""], ["ollama:second:35b", "second:35b", "Second"]]', page)
+        self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
+        for helper, model in (('ollama:second:35b', 'second:35b'), ('ollama', 'helper:test')):
+            self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': helper})[0], 200)
+            seen = self.main.control('ollama_url')
+            self.assertEqual((seen['asked']['model'], seen['loaded']), (model, False), 'the one that answered gives the card back')
+        self.answers('一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。')
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b'))
+        self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'ollama:second:35b', True), job)
+        self.assertEqual(self.main.control('ollama_url')['asked']['model'], 'second:35b')
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'ollama:gone'})[0], 400)
 
     def test_the_second_text_encoder_writes_but_does_not_draw(self):
         job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='clip'))

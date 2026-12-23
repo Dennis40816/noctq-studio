@@ -15,7 +15,9 @@ from noctq_config import CONFIG
 
 HOST = CONFIG.ollama_url
 MODEL = CONFIG.vision_model
+MODELS = CONFIG.large  # Every model that the person can choose, by the name of the helper.
 OWN = CONFIG.ollama_port != 11434  # That is where Ollama's own app listens, which other programs use too.
+PATIENCE = 340  # Seconds for one answer. The first one loads a model that is larger than the card, which alone took two minutes.
 KEPT = 120  # Seconds until Ollama gives a kept model back by itself, when the program that kept it is gone.
 log = logging.getLogger('noctq-board.ollama')
 
@@ -81,13 +83,13 @@ def unload(model=MODEL):
 def clear():
     """Unload what a program of ours left behind when it was ended in the middle. True when there was something.
 
-    The caller holds the card, so no program that waits in line uses these models. In an Ollama that others share, only our own model goes."""
+    The caller holds the card, so no program that waits in line uses these models. In an Ollama that others share, only our own models go."""
     def call(path, body=None, seconds=4):
         request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
             return json.load(reply)
     try:
-        left = [m['name'] for m in call('/api/ps', seconds=.5)['models'] if OWN or m['name'] == MODEL]  # A closed port says nothing for two seconds.
+        left = [m['name'] for m in call('/api/ps', seconds=.5)['models'] if OWN or m['name'] in (MODEL, *MODELS.values())]  # A closed port says nothing for two seconds.
         for name in left:
             log.warning('%s was still loaded without a job. It is unloaded now.', name)
             call('/api/generate', {'model': name, 'keep_alive': 0})
@@ -108,12 +110,12 @@ def weighed(tokens, no, yes):
     return said
 
 
-async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=140, keep=False, odds=None):
+async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
     With keep the model stays for the next question, and the caller has to call unload().
     odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words."""
-    request = {'model': MODEL, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
+    request = {'model': model, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
@@ -126,12 +128,12 @@ async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=81
         await ensure(session)
         body = None
         try:
-            async with session.post(HOST + '/api/show', json={'model': MODEL}) as reply:
+            async with session.post(HOST + '/api/show', json={'model': model}) as reply:
                 if reply.status == 404:
-                    raise RuntimeError(f'Ollama 裡沒有模型 {MODEL}。請先下載，或到設定把助手改回內建模型。')
+                    raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')
                 able = (await reply.json()).get('capabilities', []) if reply.status == 200 else []
             if pictures and 'vision' not in able:
-                raise RuntimeError(f'{MODEL} 不能看圖。請換一個能看圖的模型，或改回內建模型。')
+                raise RuntimeError(f'{model} 不能看圖。請換一個能看圖的模型，或改回內建模型。')
             async with session.post(HOST + '/api/chat', json=request) as reply:
                 if reply.status != 200:
                     raise RuntimeError('Ollama 沒有完成這次回覆，請再試一次。')
@@ -140,7 +142,7 @@ async def chat(system, text, *, pictures=(), schema=None, tokens=600, context=81
             raise RuntimeError('和 Ollama 的連線中斷，請再試一次。') from exc
         finally:
             if not (keep and body):
-                await _unload(session)
+                await _unload(session, model)
     answer = (body.get('message') or {}).get('content') if isinstance(body, dict) else None
     if odds and body.get('logprobs'):
         answer = weighed(body['logprobs'], *odds)

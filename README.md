@@ -142,6 +142,14 @@
 
 `--force` 會保留其他設定，並先備份舊檔。模型不在 Ollama 的預設資料夾時，再加上 `--set ollama_models=資料夾`。這裡要填實際的資料夾，填捷徑（symlink）時 Ollama 會找不到模型。
 
+想多放幾個模型輪流選，每個再加一行，等號後面是選單上顯示的名字：
+
+```powershell
+.\Setup-NoctQ.ps1 --set vision_models.模型名稱=顯示的名字 --write --force
+```
+
+工作台設定和訓練頁的選單都會列出來。沒有選別的時候，仍然使用 `vision_model` 那一個。
+
 ## 設定
 
 所有和電腦有關的設定都在 `noctq.local.json`，Git 會忽略這個檔案。每個鍵的說明在 [noctq.example.json](noctq.example.json)。

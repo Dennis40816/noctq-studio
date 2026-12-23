@@ -40,7 +40,7 @@ ONWARD = '+'  # Instead of file names: go on with the training that was cut off.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
 SMALL = 512
-CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA), '描述長度': ('usual', 'rich')}
+CHOICES = {'描述模型': (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large), '描述長度': ('usual', 'rich')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
