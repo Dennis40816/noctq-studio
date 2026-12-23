@@ -2784,7 +2784,7 @@ controls(true);count();poll();
   el('trainForget').textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';
  }
  const HINTS={
-  open:'加入同一種畫風的圖。人物、角度和場景越不同越好，也可以直接貼上或拖進來。',
+  open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
   describe:'每張圖要有一段描述，只寫畫面裡有什麼。可以自己寫，也可以讓模型先寫。',
   train:'先看過每一段描述，寫錯的改掉。訓練時工作台不能生圖，關掉網頁也會繼續。',
   try:'每一份都用同樣的句子畫一次，才能比較。',
@@ -2827,22 +2827,50 @@ controls(true);count();poll();
   e.preventDefault();const name=el('trainName').value.trim();
   try{await ask(address(name,'/create'),{});el('trainName').value='';await list(name);}catch(e){say(reason(e,'請再試一次。'),true);}
  };
- async function add(files){
-  if(!now||adding||!files.length)return;
-  const good=files.filter(valid),name=now.name,before=now.pictures.length;let last=null,failed=files.length-good.length;
+// A folder may hold anything, and two folders may hold the same name, so every file keeps the place it came from.
+ const place=f=>f.place||f.webkitRelativePath||f.name,stem=f=>place(f).replace(/\.[^./]+$/,'');
+ const isText=f=>/\.txt$/i.test(f.name),isPicture=f=>/\.(png|jpe?g|webp)$/i.test(f.name),isSystem=f=>/^(\.|desktop\.ini$|thumbs\.db$)/i.test(f.name);
+ async function within(entry){
+  if(entry.isFile){const file=await new Promise((ok,bad)=>entry.file(ok,bad));file.place=entry.fullPath;return [file];}
+  const reader=entry.createReader(),files=[];
+  for(let some;(some=await new Promise((ok,bad)=>reader.readEntries(ok,bad))).length;)for(const e of some)files.push(...await within(e));
+  return files;
+ }
+ // A text file with the name of a picture is its description.
+ async function add(files,folder=false){
+  if(!now||adding)return;
+  const texts=new Map(files.filter(isText).map(f=>[stem(f),f])),others=files.filter(f=>!isText(f)&&!isSystem(f)),pictures=folder?others.filter(isPicture):others;
+  if(!pictures.length){if(folder)say('這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',true);return;}
+  pictures.sort((a,b)=>place(a).localeCompare(place(b),undefined,{numeric:true}));
+  const good=pictures.filter(valid),failed=pictures.filter(f=>!valid(f)).map(f=>f.name),name=now.name;let had=now.pictures.map(p=>p.file),same=0;
   for(const [i,file] of good.entries()){
    adding='正在加入第 '+(i+1)+' / '+good.length+' 張';showFoot();
-   const next=await act('picture',{file:file.name,data:await bytes(file)},name);if(next)last=next;else failed++;
+   const next=await act('picture',{file:file.name,data:await bytes(file)},name),added=next?.pictures.find(p=>!had.includes(p.file));
+   if(next)had=next.pictures.map(p=>p.file);
+   if(!next)failed.push(file.name);
+   else if(!added)same++;
+   else if(texts.has(stem(file))){const words=(await texts.get(stem(file)).text()).trim();if(words)await act('words',{file:added.file,words},name);}
    if(now?.name!==name)break;
   }
   adding='';if(now?.name!==name)return;
   showFoot();
-  const same=last?good.length-(failed-(files.length-good.length))-(last.pictures.length-before):0;
-  if(failed)say(failed+' 張沒有加入。請選每張 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP。',true);else if(same>0)say(same+' 張已經有了，沒有再加一次。');
+  const news=[],skipped=others.length-pictures.length;
+  if(failed.length)news.push(failed.length+' 張沒有加入：'+failed.slice(0,3).join('、')+(failed.length>3?' 等':'')+'。請選每張 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP。');
+  if(same)news.push(same+' 張已經有了，沒有再加一次。');
+  if(skipped)news.push('跳過 '+skipped+' 個不是 PNG、JPG 或 WebP 的檔案。');
+  if(news.length)say(news.join(''),!!failed.length);
  }
  el('trainAdd').onclick=()=>el('trainFile').click();
- el('trainFile').onchange=()=>{const files=[...el('trainFile').files];el('trainFile').value='';void add(files);};
- for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{const files=[...e[data]?.files??[]];if(files.length){e.preventDefault();e.stopPropagation();void(now?add(files):bring(files[0]));}});
+ el('trainPick').onclick=()=>el('trainFolder').click();
+ for(const id of ['trainFile','trainFolder'])el(id).onchange=()=>{const files=[...el(id).files];el(id).value='';void add(files,id==='trainFolder');};
+ for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{
+  const files=[...e[data]?.files??[]];if(!files.length)return;
+  e.preventDefault();e.stopPropagation();
+  const entries=[...e[data].items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  if(!entries.some(x=>x.isDirectory))return void(now?add(files):bring(files[0]));
+  if(!now)return say('先替畫風取名，再放資料夾。',true);
+  Promise.all(entries.map(within)).then(found=>add(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
+ });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
  for(const input of fields)input.onchange=()=>void act('settings',{[input.dataset.key]:input.dataset.key==='試畫'?input.value.split('\n').map(x=>x.trim()).filter(Boolean):input.type==='text'?input.value:Number(input.value)});
  go.onclick=()=>{if(now.next==='open')return el('trainFile').click();const step=now.next==='pick'?'train':now.next,name=now.name;void act('run',{step}).then(()=>{if(now?.name===name)void look(name);});};

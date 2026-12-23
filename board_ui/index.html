@@ -304,9 +304,9 @@
   </section>
   <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
    <label class="train-look">一句話形容這個畫風<input type="text" id="trainLook" autocomplete="off"></label>
-   <div class="row between"><h3 id="trainPicturesTitle">圖片</h3><small id="trainCount" class="quiet"></small></div>
+   <div class="row between"><h3 id="trainPicturesTitle">圖片</h3><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button></div>
    <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
-   <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片">
+   <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
    <details id="trainMore"><summary>設定</summary>
     <div id="trainFields">
      <label>步數<input type="number" id="trainSteps" min="0" step="50" data-key="步數"><small class="quiet">0 是自動。學得不夠就加多，學過頭就減少。</small></label>

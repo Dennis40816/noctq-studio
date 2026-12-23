@@ -30,6 +30,12 @@ class PageTest(unittest.TestCase):
                     env.fill_trash(230)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
+                whole = Path(folder) / 'whole folder'
+                (whole / 'more').mkdir(parents=True)
+                picture((600, 1100)).save(whole / 'tall.png')
+                picture((1500, 520)).save(whole / 'more' / 'tall.png')
+                (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
+                (whole / 'notes.pdf').write_bytes(b'x')
                 done = subprocess.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder],
                                       capture_output=True, text=True, encoding='utf-8', timeout=100)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

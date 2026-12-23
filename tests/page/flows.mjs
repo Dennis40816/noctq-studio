@@ -963,6 +963,17 @@ const flows = {
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
     await p.file('#trainFile', [path.join(folder, 'base.png')]);
     await p.until(`/1 張已經有了/.test(${text('#trainNote')})`, 'the same picture is not added twice');
+    // A whole folder: every shape of picture, with the words beside it. What is no picture stays out.
+    const whole = path.join(folder, 'whole folder'), cards = `document.querySelectorAll('.train-card').length`;
+    await p.file('#trainFolder', [whole]);
+    await p.until(`${cards}===4&&/跳過 1 個/.test(${text('#trainNote')})`, 'the folder below it is read too');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.querySelector('img').alt+'|'+c.querySelector('textarea').value)`),
+      ['base.png|', 'small.png|', 'tall-2.png|直的圖，旁邊有描述', 'tall.png|'], 'two folders may hold the same name');
+    await p.until(`[...document.querySelectorAll('.train-card img')].every(i=>i.naturalWidth>0)`); await tidy('pictures of every shape'); await look('folder');
+    for (const n of [3, 2]) { await p.click(`.train-card:nth-child(${n + 1}) .icon`); await p.until(`${cards}===${n}`); }
+    const at = await p.run(`(()=>{const r=document.querySelector('#trainGrid').getBoundingClientRect();return [r.x+40,r.y+40]})()`);
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files: [path.join(whole, 'more')], dragOperationsMask: 1}});
+    await p.until(`${cards}===3`, 'a folder can be dropped'); await p.click('.train-card:nth-child(3) .icon'); await p.until(`${cards}===2`);
     await change(words(0), '我寫的描述');
     await p.until(`/ 1 張$/.test(${go})`);
     await p.click('#trainGo');
