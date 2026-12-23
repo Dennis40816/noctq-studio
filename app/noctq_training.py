@@ -39,6 +39,7 @@ RECIPES = '訓練設定'  # One file for every training: the models, the setting
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
+CORRECTED = ('qwen4',)  # The families of models whose correction was measured. With another one the doubts are only shown.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
 ONE_BY_ONE = ('describe', 'cut', 'check')  # The steps that can also be done for a single picture.
 ALL = '*'  # Instead of file names: every picture, also those that have it already.
@@ -161,10 +162,10 @@ def doubts(words, entry):
     return set(said) <= known, [w for w in wrong if w[0] in said]
 
 
-def keep_check(path, words, wrong):
-    """No words at all stand for a description that a model wrote and that nobody compared with the picture yet."""
+def keep_check(path, words, wrong, written=None):
+    """No words at all stand for a description that a model wrote and that nobody compared with the picture yet. written: that description, so that words which a person changed since are told apart."""
     folder = path.parent
-    put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong}}, ensure_ascii=False, indent=1))
+    put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {})}}, ensure_ascii=False, indent=1))
 
 
 def keep_fix(path, before, after):
@@ -197,6 +198,12 @@ def only_written(folder):
     """The pictures whose words still wait for the check that follows by itself, because a run was cut off."""
     known = checks(folder)
     return [p for p in pictures(folder) if words_of(p) and p.name in known and not known[p.name]['words'] and not known[p.name]['wrong']]
+
+
+def corrects(chosen):
+    """Whether the model that checks may also correct without a person."""
+    tag = str(CONFIG.large.get(current(chosen['檢查模型']), '')).lower()
+    return any(family in tag for family in CORRECTED)
 
 
 def drop_doubts(folder):

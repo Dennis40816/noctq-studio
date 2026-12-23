@@ -4,6 +4,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -672,6 +673,134 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.words_of(path), '一位少年，黑色短髮。')
         row = training.detail('我的')['pictures'][0]
         self.assertEqual((row['checked'], row['doubts']), (True, []), 'what is left was checked')
+
+    def corrector(self, **answers):
+        """A model that answers by the kind of question. The kinds of the questions come back in a list."""
+        kinds, asked = {getattr(tool, kind): kind for kind in ('JUDGE', 'INSTEAD', 'LIST', 'ABSENT', 'SUPPLY')} | {tool.MORE + tool.EDGE: 'MORE'}, []
+
+        async def answer(system, request, png=None, **how):
+            kind = kinds.get(system, 'WRITE')
+            asked.append(kind)
+            self.assertEqual(png is None, kind == 'LIST', 'only the list is made without a picture')
+            said = answers.get(kind, '無')
+            return said(request) if callable(said) else said, True
+        self.enterContext(mock.patch.object(tool, 'ask', answer))
+        self.enterContext(mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})))
+        self.enterContext(mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})))
+        return asked
+
+    @staticmethod
+    def doubting(**likely):
+        """Answers the check: these words are wrong with this likelihood, and everything else is right."""
+        return lambda request: ''.join(f'{n}｜{next((v for word, v in likely.items() if word in p), 0):.2f}\n' for n, p in re.findall(r'(\d+)[.] (.*)', request))
+
+    LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': ''}
+
+    def test_what_is_doubted_is_put_right_in_two_rounds(self):
+        asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.4, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
+                               INSTEAD=lambda request: '\n'.join(f'{n}｜{now}' for n, p in re.findall(r'(\d+)[.] (.*)', request) for word, now in {
+                                   '紅色': '藍色外套', '地板': '看不到', '左手': '右手拿著刀', '傾斜': '頭部微微傾斜', '黑色': '黑色短髮'}.items() if word in p))
+        now, changes, missed = tool.corrected(b'', '一位少年，紅色外套，地板為棕色，左手拿書，眉毛微蹙，頭部微微傾斜，黑色短髮。', self.LOOK)
+        self.assertEqual(now, ['一位少年', '藍色外套', '眉毛微蹙', '黑色短髮'], 'a new phrase that is doubted goes, a vague one needs more doubt, and what is said twice stays unless the doubt is large')
+        self.assertEqual(changes, [['紅色外套', '藍色外套'], ['地板為棕色', ''], ['左手拿書', ''], ['頭部微微傾斜', '']])
+        self.assertEqual((asked, missed), (['JUDGE', 'INSTEAD', 'JUDGE'], []), 'no third round')
+
+    def test_a_right_description_stays_as_it_is(self):
+        asked = self.corrector(JUDGE=self.doubting())
+        self.assertEqual(tool.corrected(b'', '一位少年，黑色短髮。', self.LOOK), (['一位少年', '黑色短髮'], [], []))
+        self.assertEqual(asked, ['JUDGE'])
+
+    def test_english_and_hands_that_are_told_twice_go(self):
+        self.corrector(JUDGE=self.doubting(), INSTEAD='2｜various 書籍')
+        words = '一位老婦人，various 書籍，雙手抱著貓，畫面右下方有一雙抱著虎斑貓的手，上衣印著 NIKE'
+        self.assertEqual(tool.corrected(b'', words, self.LOOK)[0], ['一位老婦人', '雙手抱著貓', '上衣印著 NIKE'])
+        self.assertEqual(tool.corrected(b'', '畫面中央有一雙老人的手', self.LOOK)[0], ['畫面中央有一雙老人的手'], 'a picture of nothing but hands')
+
+    def test_a_new_phrase_without_an_answer_is_not_kept(self):
+        self.corrector(JUDGE=lambda request: '1｜0.90' if '紅色' in request else '', INSTEAD='1｜藍色外套')
+        self.assertEqual(tool.corrected(b'', '紅色外套，一位少年', self.LOOK), (['一位少年'], [['紅色外套', '']], ['一位少年']))
+
+    def test_what_a_long_description_leaves_out_comes_in_and_is_checked(self):
+        long = [f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(30)]
+        asked = self.corrector(JUDGE=self.doubting(夕陽=.7), ABSENT='背景，光線方向，沒有這一項', SUPPLY='背景｜背景是紅色跑道\n光線方向｜夕陽從右側照過來\n髮色｜無')
+        now, changes, _ = tool.corrected(b'', '，'.join(long), self.LOOK, ['髮色', '背景', '光線方向'])
+        self.assertEqual((now[-1], len(now), changes), ('背景是紅色跑道', 31, [['', '背景是紅色跑道']]))
+        self.assertEqual(asked, ['JUDGE', 'ABSENT', 'SUPPLY', 'JUDGE'])
+
+    def test_a_description_that_became_too_short_is_filled_once_more(self):
+        rounds = iter(range(10, 99))
+        more = lambda request: '補充：' + '，'.join(f'畫面的角落裡看得到小東西{next(rounds)}號' for _ in range(10))
+        asked = self.corrector(JUDGE=self.doubting(), MORE=more)
+        now, *_ = tool.corrected(b'', '一位少年，黑色短髮', self.LOOK, ['髮色'])
+        self.assertEqual(asked, ['JUDGE', 'ABSENT', 'MORE', 'JUDGE', 'ABSENT', 'MORE', 'JUDGE'], 'and then it is enough')
+        self.assertEqual(len(now), 22)
+
+    def test_the_list_is_made_once_for_every_wish(self):
+        asked = self.corrector(LIST=lambda request: ('衣服材質，' if '材質' in request else '') + '髮色，髮型、眼睛，視線方向，表情，姿勢，衣服，背景，背景，光線。')
+        chosen = {**self.LOOK, '描述長度': 'rich'}
+        self.assertEqual(tool.checklist(self.folder, chosen), ['髮色', '髮型', '眼睛', '視線方向', '表情', '姿勢', '衣服', '背景', '光線'])
+        tool.checklist(self.folder, chosen)
+        self.assertEqual(asked, ['LIST'], 'once for all pictures')
+        chosen['描述方向'] = '要寫衣服的材質'
+        self.assertEqual((tool.checklist(self.folder, chosen)[0], len(asked)), ('衣服材質', 2), 'the wish is part of the list')
+
+    def test_an_answer_that_is_no_list_does_no_harm(self):
+        self.corrector(LIST='好的，沒問題')
+        points = tool.checklist(self.folder, {**self.LOOK, '描述長度': 'rich'})
+        self.assertTrue({'人物', '頭髮', '背景', '光線'} <= {*points}, points)
+
+    def test_the_words_from_before_the_correction_are_kept(self):
+        path = self.add(words='一位少年，紅色外套。')
+        self.corrector(JUDGE=self.doubting(紅色=.9), INSTEAD='2｜藍色外套')
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        with mock.patch.object(training, 'keep_fix') as kept:
+            tool.correct(path)
+            kept.assert_called_once_with(path, '一位少年，紅色外套。', '一位少年，藍色外套。')
+            self.assertEqual((training.words_of(path), training.unchecked(self.folder)), ('一位少年，藍色外套。', []), 'it counts as checked')
+            self.corrector(JUDGE=self.doubting())
+            tool.correct(path)
+            self.assertEqual((kept.call_count, training.words_of(path)), (1, '一位少年，藍色外套。'), 'nothing to put right')
+
+    def test_a_description_is_never_emptied(self):
+        path = self.add(words='紅色外套。')
+        self.corrector(JUDGE=self.doubting(紅色=.9), INSTEAD='1｜看不到')
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        tool.correct(path)
+        self.assertEqual((training.words_of(path), training.checks(self.folder)['a.png']['wrong']), ('紅色外套。', [['紅色外套', '']]), 'the person sees it instead')
+
+    def test_words_that_are_typed_during_the_correction_stay(self):
+        path = self.add(words='一位少年，紅色外套。')
+
+        def typed(request):
+            path.with_suffix('.txt').write_text('我寫的', 'utf-8')
+            return '2｜藍色外套'
+        self.corrector(JUDGE=self.doubting(紅色=.9), INSTEAD=typed)
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        with mock.patch.object(training, 'keep_fix') as kept:
+            tool.correct(path)
+        self.assertEqual((training.words_of(path), kept.called, training.unchecked(self.folder)), ('我寫的', False, [path]))
+
+    def test_only_words_of_the_model_are_corrected_and_only_by_one_that_was_measured(self):
+        path = self.add(words='一位少年')
+        for on, tag, written, wanted in ((True, 'own-qwen4:32k', '一位少年', 'correct'), (False, 'own-qwen4:32k', '一位少年', 'compare'), (True, 'qwen3.6:35b', '一位少年', 'compare'), (True, 'own-qwen4:32k', '別的字', 'compare')):
+            training.keep_check(path, '', [], written)
+            with (self.subTest(on=on, tag=tag, written=written), mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': tag})), mock.patch.object(tool, 'correct') as correct,
+                  mock.patch.object(tool, 'compare') as compare, mock.patch.object(tool, 'settings', lambda folder, on=on: {**training.DEFAULTS, '檢查模型': 'ollama', '自動修正': on})):
+                tool.follow_up(path)
+                self.assertEqual((correct.called, compare.called), (wanted == 'correct', wanted == 'compare'))
+
+    def test_a_run_writes_corrects_and_leaves_the_words_of_the_person_alone(self):
+        path, own = self.add(), self.add('b.png', words='我寫的紅色外套')
+        asked = self.corrector(WRITE='人物：一位少年\n衣服：紅色外套', JUDGE=self.doubting(紅色=.9), INSTEAD=lambda request: f"{request.split('.')[0]}｜藍色外套")
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama', '自動修正': True})
+        with mock.patch.object(tool, 'hands', lambda *a: None):
+            tool.run('我的', 'describe')
+            self.assertEqual((training.words_of(path), training.words_of(own)), ('一位少年，藍色外套。', '我寫的紅色外套'))
+            self.assertTrue({p['file']: p['checked'] for p in training.detail('我的')['pictures']}['a.png'])
+            asked.clear()
+            tool.run('我的', 'check')
+        self.assertEqual((asked, training.words_of(own)), (['JUDGE', 'INSTEAD'], '我寫的紅色外套'), 'a check that the person asks for only shows')
+        self.assertEqual(training.checks(self.folder)['b.png']['wrong'], [['我寫的紅色外套', '藍色外套']])
 
     def test_settings_are_never_read_half_written(self):
         self.add()
