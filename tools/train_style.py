@@ -127,6 +127,7 @@ THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
                    '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
 FOREIGN = re.compile('(?<![A-Za-z])[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
+DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
         'Merge them into one line in Traditional Chinese as used in Taiwan: short points of two to eight characters with ， between them, such as 髮色，髮型，視線方向，衣服材質. '
@@ -299,7 +300,7 @@ def instead(picture, doubts, chosen):
     listen()
     answer = answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts))
     seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
-    return {n: '' if MISSING.search(seen.get(n, '看不到')) else seen[n] for n, _ in doubts}
+    return {n: '' if MISSING.search(seen.get(n, '看不到')) else '，'.join(p for p in re.split('[，,]', seen[n]) if not DENIED.match(p)) for n, _ in doubts}
 
 
 def compared(picture, words, chosen):

@@ -718,6 +718,10 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.corrected(b'', words, self.LOOK)[0], ['一位老婦人', '雙手抱著貓', '上衣印著 NIKE'])
         self.assertEqual(tool.corrected(b'', '畫面中央有一雙老人的手', self.LOOK)[0], ['畫面中央有一雙老人的手'], 'a picture of nothing but hands')
 
+    def test_what_is_not_there_is_not_told(self):
+        self.corrector(JUDGE=self.doubting(纖薄=.9, 眼鏡=.9), INSTEAD='2｜肩膀線條柔和，不算纖薄' + chr(10) + '3｜沒有戴眼鏡')
+        self.assertEqual(tool.corrected(b'', '一位少年，肩膀纖薄，戴著眼鏡', self.LOOK)[0], ['一位少年', '肩膀線條柔和'])
+
     def test_a_new_phrase_without_an_answer_is_not_kept(self):
         self.corrector(JUDGE=lambda request: '1｜0.90' if '紅色' in request else '', INSTEAD='1｜藍色外套')
         self.assertEqual(tool.corrected(b'', '紅色外套，一位少年', self.LOOK), (['一位少年'], [['紅色外套', '']], ['一位少年']))
