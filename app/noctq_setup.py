@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / 'models.json'
 HUB = 'https://huggingface.co'
 TESTED_COMFY = (0, 49, 0)
@@ -47,7 +47,7 @@ def _settings_module():
     file would stop the very tool that repairs it. Loading a copy against an
     empty file avoids that, and leaves sys.modules alone for the test suite.
     """
-    spec = importlib.util.spec_from_file_location('_noctq_setup_config', ROOT / 'noctq_config.py')
+    spec = importlib.util.spec_from_file_location('_noctq_setup_config', ROOT / 'app/noctq_config.py')
     module = importlib.util.module_from_spec(spec)
     before = os.environ.get('NOCTQ_CONFIG')
     with tempfile.TemporaryDirectory() as folder:

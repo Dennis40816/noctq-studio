@@ -8,7 +8,7 @@ $private=Join-Path $PSScriptRoot 'python_embeded\python.exe'
 $python=@((Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json).python,$private) |
   Where-Object {$_ -and (Test-Path -LiteralPath $_)} | Select-Object -First 1
 if(-not $python){$python=(Get-Command python -ErrorAction Stop).Source}
-$raw=& $python -s -B (Join-Path $PSScriptRoot 'noctq_config.py')
+$raw=& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_config.py')
 if($LASTEXITCODE -ne 0){throw 'noctq.local.json is invalid. The reason is printed above.'}
 $config=$raw | ConvertFrom-Json
 $board="http://127.0.0.1:$($config.board_port)"
@@ -17,7 +17,8 @@ $ports=[ordered]@{comfy=$config.comfy_port;board=$config.board_port}
 function Test-Ours($Process){
   $line=[string]$Process.CommandLine
   if($config.sandbox){return $Process.ExecutablePath -eq $private -and $line -match 'test_boot\.py (comfy|board)'}
-  foreach($script in (Join-Path $PSScriptRoot 'noctq_board.py'),$config.comfy_main){
+  # Up to version 1 the program was directly in this folder. An update still has to stop the services that began there.
+  foreach($script in (Join-Path $PSScriptRoot 'app\noctq_board.py'),(Join-Path $PSScriptRoot 'noctq_board.py'),$config.comfy_main){
     if($line.IndexOf($script,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
   }
   return $false

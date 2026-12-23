@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Service-Tools.ps1')
 $python=Join-Path $PSScriptRoot 'python_embeded\python.exe'
 if(-not (Test-Path -LiteralPath $python)){throw 'python_embeded is missing. See docs/DEVELOPMENT.md'}
-$raw=& $python -s -B (Join-Path $PSScriptRoot 'noctq_config.py')
+$raw=& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_config.py')
 if($LASTEXITCODE -ne 0){throw 'noctq.local.json is invalid. The reason is printed above.'}
 $config=$raw | ConvertFrom-Json
 if(-not $config.sandbox){throw 'This folder is not marked as a sandbox. Use Start-NoctQ.ps1 instead.'}
@@ -34,8 +34,8 @@ foreach ($item in @(@('comfy',$config.comfy_port),@('board',$config.board_port))
   if($starting -and (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)){Write-Output "Already running $name $port";continue}
   if($starting){Write-Output "Startup pending $name PID $($starting.ProcessId -join ', ')";continue}
   # The supervisor starts ComfyUI again after a native crash.
-  $keeper=if($name -eq 'comfy'){"-s -B -u noctq_supervise.py `"$python`" "}else{''}
+  $keeper=if($name -eq 'comfy'){"-s -B -u app/noctq_supervise.py `"$python`" "}else{''}
   foreach($kind in 'out','err'){Backup-Log "$PSScriptRoot\logs\$name.$kind.log"}
-  $p=Start-Process -FilePath $python -ArgumentList "$keeper-s -B -u test_boot.py $name" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput "$PSScriptRoot\logs\$name.out.log" -RedirectStandardError "$PSScriptRoot\logs\$name.err.log" -PassThru
+  $p=Start-Process -FilePath $python -ArgumentList "$keeper-s -B -u app/test_boot.py $name" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput "$PSScriptRoot\logs\$name.out.log" -RedirectStandardError "$PSScriptRoot\logs\$name.err.log" -PassThru
   Write-Output "$name $port PID $($p.Id)"
 }

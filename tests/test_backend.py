@@ -19,7 +19,7 @@ from unittest import mock
 from PIL import Image, ImageDraw, ImageFilter, PngImagePlugin
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT)]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import noctq_comfy as comfy
 import noctq_expand as expand
 import noctq_followed as followed

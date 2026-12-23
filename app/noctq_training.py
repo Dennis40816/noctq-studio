@@ -24,7 +24,7 @@ from noctq_config import CONFIG
 from noctq_lease import process_key
 from noctq_reference import flatten
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 HOME, LORAS = CONFIG.data_dir / 'style-training', CONFIG.comfy_output / 'loras'
 TOOL = ROOT / 'tools' / 'train_style.py'
 KINDS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}

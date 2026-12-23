@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'app'))
 import noctq_setup as setup  # noqa: E402
 
 PORTS = range(18250, 18260)
@@ -118,7 +118,7 @@ class Settings(Case):
         extra = Path(plain[plain.index('--extra-model-paths-config') + 1])
         self.assertTrue(extra.is_file())
         for folder in (p.name for p in extra.parent.iterdir() if (p / '__init__.py').is_file()):
-            self.assertIn(f"'--whitelist-custom-nodes', '{folder}'", (ROOT / 'test_boot.py').read_text('utf-8'))
+            self.assertIn(f"'--whitelist-custom-nodes', '{folder}'", (ROOT / 'app/test_boot.py').read_text('utf-8'))
         command = self.config(comfy_output='pictures', comfy_input='D:/in', comfy_args=['--lowvram']).comfy_command()
         self.assertEqual(command[-5:], ['--output-directory', str(self.dir / 'pictures'), '--input-directory', str(Path('D:/in').absolute()), '--lowvram'])
 

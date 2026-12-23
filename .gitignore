@@ -7,7 +7,7 @@
 !/docs/
 !/models.json
 !/.github/
-!/noctq_*.py
+!/app/
 !/board_ui/
 !/comfy_nodes/
 !/tests/
@@ -18,8 +18,6 @@
 !/Start-NoctQ.ps1
 !/Service-Tools.ps1
 !/Train-Style.cmd
-!/test_boot.py
-!/verify_test.py
 !/noctq.example.json
 **/__pycache__/
 *.sqlite3*

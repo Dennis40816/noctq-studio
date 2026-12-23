@@ -16,7 +16,7 @@ from unittest import mock
 
 from PIL import Image, ImageDraw
 
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'tools')]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_training as training
 import train_style as tool
 from lab import Environment, _open, picture, png

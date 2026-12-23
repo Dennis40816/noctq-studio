@@ -93,7 +93,7 @@ test('a style prompt splits back into the scene and the style', () => {
 });
 
 test('the shown edit size matches the encoder', () => {
-  const sizes = fs.readFileSync(path.join(__dirname, '../noctq_sizes.py'), 'utf8');
+  const sizes = fs.readFileSync(path.join(__dirname, '../app/noctq_sizes.py'), 'utf8');
   assert.match(sizes, /round\(math\.sqrt\(side \* side \* ratio\) \/ 32\) \* 32/);
   assert.deepEqual(plain(ui.encodedSize(1600, 900, 1024)), [1376, 768]);
   assert.deepEqual(plain(ui.encodedSize(1000, 1000, 896)), [896, 896]);

@@ -1,4 +1,4 @@
-﻿# Finds a Python interpreter and hands every argument to noctq_setup.py.
+﻿# Finds a Python interpreter and hands every argument to app\noctq_setup.py.
 # Keep the UTF-8 BOM: Windows PowerShell 5.1 needs it to read the Chinese text.
 $ErrorActionPreference = 'Stop'
 
@@ -37,7 +37,7 @@ try {
   [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
   # Progress is written to stderr. In 5.1 that must not become a terminating error.
   $ErrorActionPreference = 'Continue'
-  & $chosen[0] @prefix (Join-Path $PSScriptRoot 'noctq_setup.py') @options
+  & $chosen[0] @prefix (Join-Path $PSScriptRoot 'app\noctq_setup.py') @options
   $code = $LASTEXITCODE
 } finally {
   [Console]::OutputEncoding = $console

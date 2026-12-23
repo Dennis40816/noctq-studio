@@ -9,11 +9,12 @@ import os
 import runpy
 import sys
 
-root = Path(__file__).resolve().parent
+app = Path(__file__).resolve().parent
+root = app.parent
 if not Path(sys.executable).resolve().is_relative_to(root):
     raise RuntimeError('Use the private test interpreter inside this folder')
 os.chdir(root)
-sys.path[:] = [str(root)] + [s for s in sys.path if Path(s).resolve().is_relative_to(root)]
+sys.path[:] = [str(app)] + [s for s in sys.path if Path(s).resolve().is_relative_to(root)]
 for key in list(os.environ):
     if key.startswith('NOCTQ_') or key.lower().endswith('_proxy'):
         os.environ.pop(key)
@@ -63,6 +64,6 @@ if __name__ == '__main__':
                     *CONFIG.comfy_command(), '--base-directory', str(CONFIG.comfy_dir)]
         runpy.run_path(sys.argv[0], run_name='__main__')
     elif sys.argv[1:] == ['board']:
-        runpy.run_path(str(root / 'noctq_board.py'), run_name='__main__')
+        runpy.run_path(str(app / 'noctq_board.py'), run_name='__main__')
     else:
         raise SystemExit('Specify board or comfy')

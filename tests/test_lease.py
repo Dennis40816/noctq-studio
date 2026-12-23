@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'app'))
 from noctq_lease import Lease, LeaseBusy, process_key
 
 OTHER = '''
@@ -39,7 +39,7 @@ class LeaseTest(unittest.TestCase):
         self.temporary.cleanup()
 
     def other(self, name='main', wait=0, ready=True):
-        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT), str(self.folder), name, str(wait)],
+        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait)],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.children.append(child)
         if ready:

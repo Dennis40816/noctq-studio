@@ -2,6 +2,22 @@
 
 這個專案採用快速迭代：小步提交，直接推到 `main`，由 CI 在推送後把關。
 
+## 資料夾
+
+| 資料夾或檔案 | 內容 |
+| --- | --- |
+| `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
+| `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
+| `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境 |
+| `tests/` | 自動測試與模擬的 ComfyUI |
+| `docs/` | 說明文件 |
+| `Start-`、`Restart-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、安裝檢查 |
+| `Start-Test.ps1` | 啟動測試環境，見[建立測試環境](#建立測試環境) |
+| `models.json` | 模型清單：來源、大小、SHA-256 |
+
+這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`style-training`（訓練圖）、`logs`、`cache`。更新程式不會動到它們。
+
 ## 一次修改的流程
 
 1. 只改一件事。
@@ -97,6 +113,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 `sandbox` 能防止程式誤用日常環境的資料，但不是安全邊界。需要強制隔離時，請用另一個 Windows 帳號或虛擬機。
 
 ## 主要機制
+
+下面的 `noctq_` 檔案都在 `app/`。
 
 | 機制 | 檔案 | 重點 |
 | --- | --- | --- |

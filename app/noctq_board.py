@@ -25,8 +25,9 @@ from contextlib import contextmanager
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-ROOT = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+APP = pathlib.Path(__file__).resolve().parent
+ROOT = APP.parent
+sys.path.insert(0, str(APP))
 from noctq_config import CONFIG
 from noctq_maintenance import BUILD, Maintenance, announce_ready
 

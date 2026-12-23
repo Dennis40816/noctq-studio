@@ -8,13 +8,13 @@ $chosen=(Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Js
 $python=@($chosen,(Join-Path $PSScriptRoot 'python_embeded\python.exe')) |
   Where-Object {$_ -and (Test-Path -LiteralPath $_)} | Select-Object -First 1
 if(-not $python){$python=(Get-Command python -ErrorAction Stop).Source}
-$raw=& $python -s -B (Join-Path $PSScriptRoot 'noctq_config.py')
+$raw=& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_config.py')
 if($LASTEXITCODE -ne 0){throw 'noctq.local.json is invalid. The reason is printed above.'}
 $config=$raw | ConvertFrom-Json
 if($config.sandbox){throw 'This folder is a sandbox. Use Start-Test.ps1 instead.'}
 $logs=Join-Path $PSScriptRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
-$board=Join-Path $PSScriptRoot 'noctq_board.py'
+$board=Join-Path $PSScriptRoot 'app\noctq_board.py'
 
 function Get-Listener([int]$Port){
   $c=Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -31,7 +31,7 @@ function Start-Service2([string]$Name,[int]$Port,[string]$Script,[string[]]$Extr
   if(-not (Wait-PortFree $Port)){throw "Port $Port is still in use. Nothing was started."}
   foreach($kind in 'out','err'){Backup-Log (Join-Path $logs "$Name.$kind.log")}
   # The supervisor starts ComfyUI again after a native crash.
-  $keeper=if($Name -eq 'comfy'){@('-s','-B','-u',"`"$(Join-Path $PSScriptRoot 'noctq_supervise.py')`"","`"$python`"")}else{@()}
+  $keeper=if($Name -eq 'comfy'){@('-s','-B','-u',"`"$(Join-Path $PSScriptRoot 'app\noctq_supervise.py')`"","`"$python`"")}else{@()}
   $line=($keeper + @('-s','-B','-u',"`"$Script`"") + ($Extra | ForEach-Object {"`"$_`""})) -join ' '
   $p=Start-Process -FilePath $python -ArgumentList $line -WorkingDirectory $Folder -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $logs "$Name.out.log") -RedirectStandardError (Join-Path $logs "$Name.err.log")

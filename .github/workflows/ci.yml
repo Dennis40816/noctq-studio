@@ -41,7 +41,7 @@ jobs:
 
       - name: Python syntax
         if: ${{ !cancelled() }}
-        run: python -m compileall -q -l . tests tools
+        run: python -m compileall -q -l app tests tools
 
       - name: PowerShell syntax
         if: ${{ !cancelled() }}

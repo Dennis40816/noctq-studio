@@ -132,10 +132,10 @@ class Environment:
         env = {**os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
-        keeper = [*python, str(ROOT / 'noctq_supervise.py')] if supervised else []
+        keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []
         self.comfy = Service(comfy_port, [*keeper, *python, str(ROOT / 'tests/fake_comfy.py'), str(comfy_port), str(self.folder / 'comfy')], env)
         self.ollama = Service(ollama_port, [*python, str(ROOT / 'tests/fake_ollama.py'), str(ollama_port), 'helper:test'], env) if ollama else None
-        self.board = Service(self.board_port, [*python, str(ROOT / 'noctq_board.py')], env)
+        self.board = Service(self.board_port, [*python, str(ROOT / 'app/noctq_board.py')], env)
 
     def start(self):
         self.comfy.start()

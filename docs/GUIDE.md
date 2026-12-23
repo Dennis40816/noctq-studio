@@ -54,7 +54,7 @@
 | 你改了什麼 | 要做的事 |
 | --- | --- |
 | `board_ui` 裡的網頁檔案 | 在網頁按 `Ctrl+F5` |
-| `noctq_*.py` 或 `noctq.local.json` | 執行 `.\Restart-NoctQ.ps1`，再按 `Ctrl+F5` |
+| `app` 裡的程式或 `noctq.local.json` | 執行 `.\Restart-NoctQ.ps1`，再按 `Ctrl+F5` |
 | 在 ComfyUI 的資料夾放了新模型 | 執行 `.\Restart-NoctQ.ps1` |
 | 訓練出來或匯入的 LoRA | 不用重啟 |
 
