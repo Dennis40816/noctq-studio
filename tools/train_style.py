@@ -121,6 +121,7 @@ AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a 
 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
+SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how much noise the steps of a training have.
 
 
 class Stopped(Exception):
@@ -446,7 +447,7 @@ def recipe(name, number, folder, chosen, find):
     return {
         '畫風': name, '版本': number, '開始時間': time.strftime('%Y-%m-%d %H:%M:%S'),
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
-                 '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND},
+                 '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
         '寫描述': {k: chosen[k] for k in ('描述模型', '描述長度', '描述方向')},
         '考題': chosen['考題'],
@@ -455,6 +456,11 @@ def recipe(name, number, folder, chosen, find):
         '環境': {'ComfyUI': __version__, 'PyTorch': torch.__version__, '顯示卡': torch.cuda.get_device_name() if torch.cuda.is_available() else 'CPU'},
         '試畫的 ComfyUI 工作流': scene_graph(scene, chosen['look'], f"{name}-v{number}-{chosen['steps']}.safetensors"),
     }
+
+
+def shifted(share, shift):
+    """More steps with much noise when shift is above 1. A share stays between 0 and 1, and at 1 nothing changes."""
+    return share if shift == 1 else shift * share / (1 + (shift - 1) * share)
 
 
 def learn(name, folder, chosen):
@@ -503,7 +509,7 @@ def learn(name, folder, chosen):
             latent, words, counts = rows[order.pop()]
             clean = model.process_latent_in(latent.to(device).float())
             noise = torch.randn(clean.shape, device=device, generator=dice)
-            sigma = torch.sigmoid(torch.randn((), device=device, generator=dice))  # Most steps in the middle, where the way of drawing forms.
+            sigma = shifted(torch.sigmoid(torch.randn((), device=device, generator=dice)), SHIFT)  # Most steps in the middle, where the way of drawing forms.
             mixed = ((1 - sigma) * clean + sigma * noise).to(dtype)
             # Without autocast: it turned every norm into float32, which cost a third of the time and made the gradient no better.
             guess = model.diffusion_model(mixed, sigma[None].float(), words.to(device, dtype), transformer_options={})
