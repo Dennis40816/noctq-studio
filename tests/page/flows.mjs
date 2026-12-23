@@ -116,6 +116,13 @@ const flows = {
   },
   async line() {
     const line = `JSON.stringify((data.line??[]).map(x=>x.text))`, box = `document.querySelector('#prompt').value`;
+    // One and the same time: with an empty box, with words in it, and while the longer text is still to be written.
+    const pace = `${text('#sizenote')}.match(/約 .+秒/)?.[0]`, empty = await p.run(pace);
+    assert.match(empty ?? '', /秒/);
+    await p.type('#prompt', 'a harbour');
+    assert.equal(await p.run(pace), empty);
+    await p.type('#prompt', '');
+    assert.equal(await p.run(`(o=>kindOf({options:{...o,expand:true}})===kindOf({options:{...o,expanded:true}})&&kindOf({options:o})!==kindOf({options:{...o,expand:true}}))({preset:'quality',detail:'full'})`), true);
     assert.match(await p.run(`document.querySelector('#prompt').placeholder`), /描述/);
     await control({steps_delay: .5});
     await send('first harbour');

@@ -460,6 +460,8 @@ function canWrite(){
 }
 const wantsDetails=()=>canWrite()&&!reviewed();
 const writesDetails=()=>el('writeDetails').checked&&wantsDetails();
+// For the time that is shown before a word is typed: a new picture always gets words.
+const willWrite=()=>writesDetails()||el('writeDetails').checked&&usesText()&&!ownWeight();
 el('writeDetails').onchange=()=>{touchComposer();count();save();window.noctqSizeChanged?.();};
 function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
@@ -1512,10 +1514,12 @@ function recordVision(seconds){
  if(!visionKind||!Number.isFinite(seconds)||seconds<1||seconds>540)return;
  try{localStorage.setItem(etaKey(visionKind),JSON.stringify([...recentVision(visionKind),Math.round(seconds)].slice(-5)));}catch{}
 }
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',!!j.options?.expanded,j.options?.expanded&&j.options.helper||'',j.options?.expanded&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+// expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
+const wrote=j=>!!(j.options?.expanded||j.options?.expand);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,j.options?.preset,j.options?.size||null,j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
- if(writesDetails()&&slowHelper())return null;
- const writing=writesDetails()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
+ if(willWrite()&&slowHelper())return null;
+ const writing=willWrite()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
@@ -1527,7 +1531,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:writesDetails(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspect.value,expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -1538,8 +1542,8 @@ let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number.
 function measuredFor(job){
  const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
- if(!row||o.refine||o.extend||o.expanded&&o.helper==='clip')return null;
- return (Array.isArray(row)?row.at(-1)[1]:row)+(o.expanded?WRITING[o.detail]??WRITING.usual:0);
+ if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
+ return (Array.isArray(row)?row.at(-1)[1]:row)+(wrote(job)?WRITING[o.detail]??WRITING.usual:0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){
@@ -1773,7 +1777,7 @@ async function poll(hold=0){
   if(data.active&&!next.active)settledAt=Date.now();
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
-  data=withOlder(next);lastBoardRead=Date.now();studio?.sync(data);workflowInspector.sync();
+  data=withOlder(next);lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(ended){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
@@ -3528,7 +3532,7 @@ const openPack=(()=>{
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
   const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  const own=typicalSeconds(plannedJob()),known=measuredSeconds(),pace=own?'約 '+formatDuration(own):known?'約 '+formatDuration(known):'';
+  const own=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),pace=own?'約 '+formatDuration(own):known?'約 '+formatDuration(known):'';
   const line=[said,pace].filter(Boolean).join(' · ');
   if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
  }
