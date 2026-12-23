@@ -123,12 +123,15 @@ NOTES = {
             'no horizon, no camera height, no frame.',
 }
 # The look itself is added to the answer afterwards, so the writer only has to stay out of its way.
-STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word. Never repeat or reword any part of it: write nothing about the '
-          'technique, the brush, or how a face, hair, skin or cloth is drawn in this style. Spend every sentence on what the style does not know: who is '
-          'there, with visible signs of the age that the text says, such as white hair and wrinkles for an old person; for a woman or a girl also a soft '
-          'round face, thin curved eyebrows and long lashes, and hair that falls smoothly around the face; the hair colour, the haircut and the eye colour; the '
-          'clothes with their colours, but only those that the framing shows, so no shoes or trousers in a close-up; the mood on the face, how wide the eyes are open and where they look; what each hand does; the place with its things; the weather; where the light comes from. Choose the framing, the '
-          'light and the colours that suit the style. Do not call the picture a photograph and do not name a camera or a lens, unless the style is a photograph.')
+STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word, so never repeat or reword it. It already says how a face, eyebrows, '
+          'eyes, a nose, a mouth, strands of hair, skin, highlights and shadows are drawn. For every person, write what the style does not know, one short '
+          'sentence for each point, in this order:\n1. Who it is, with visible signs of the age that the text says, such as white hair and wrinkles for an '
+          'old person.\n2. The haircut and its colour, and what is on the head, or that nothing is on the head. For a woman or a girl the hair falls '
+          'smoothly around the face.\n3. The clothes with their colours. Only those that the framing shows, so no shoes or trousers in a close-up.\n'
+          '4. The mood, the eye colour, how wide the eyes are open and where they look.\n5. What each hand does.\n6. The place with its things.\n7. The '
+          'weather and where the light comes from.\nWithout a person, write about the main thing, the place and the light in the same way. Leave the '
+          'numbers out. When the style names a framing and the text does not, use that framing. Do not call the picture a photograph and do not name a '
+          'camera or a lens, unless the style is a photograph.')
 RESTYLED = ('\nThe whole picture is also redrawn in another art style. That is added to your answer, so do not mention it. Write only the requested '
             'change and its place. Never say that light, texture, material, colours or the look of anything stays the same.')
 
@@ -264,13 +267,14 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=(), detail=None, again=False):
+def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None):
     """The text of the user, word for word, with new details behind it. Every further round adds to the last one."""
     system, reminder = _sized(MORE_SYSTEM, detail)
     first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
     for turn in range(3):
         part = f'\nThis time write only about {PARTS[(first + turn) % len(PARTS)]}.' if again or turn else ''
-        added = _fresh(_write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False), text)
+        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
+        added = _fresh(_unstyled(added, text, style, least=12), text)
         if added:
             break
     else:
@@ -280,6 +284,21 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False):
     if len(joined) > LONGEST:
         raise Unchanged(f'補寫後會超過 {LONGEST:,} 字')
     return joined
+
+
+def _unstyled(answer, text, style, least=40):
+    """Without the phrases that the style says already. A small model repeats them although it is told not to, and then has no room for the clothes."""
+    own, known = set(_pairs(text)), set(_pairs(style['text'])) if style else set()
+    kept = []
+    for part in re.findall(r'(?:[^，,；;。！？.!?]|\.(?=\d))+[，,；;。！？.!?]*["」』”]*\s*', answer):
+        pairs = _pairs(part)
+        if len(pairs) > 2 and not written(part) and sum(p in known and p not in own for p in pairs) / len(pairs) >= .6:
+            if kept and part.rstrip()[-1] in END and kept[-1].rstrip()[-1] not in END:
+                kept[-1] = kept[-1].rstrip().rstrip('，,；;') + part.rstrip()[-1]
+            continue
+        kept.append(part)
+    left = ''.join(kept).strip()
+    return left if len(left) >= least else answer
 
 
 def _behind(text, answer):
@@ -304,22 +323,23 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text):
-        return _full(_more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more), detail,
-                     lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True))
+        return _full(_more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more, style=style), detail,
+                     lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
     system, reminder = _sized(SYSTEM, detail)
-    return _full(_behind(text, _write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6)), detail,
-                 lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True))
+    answer = _unstyled(_write(text, system, f'{text}\nFrame: {frame}{note}{reminder}', seed, helper, temperature=.6), text, style)
+    return _full(_behind(text, answer), detail,
+                 lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
     note = MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else '')
     if more or not is_short(text, len(pictures) > 1):
-        return _full(_more(text, note, seed, helper, pictures, detail, again=more), detail,
-                     lambda done: _more(done, note, seed, helper, pictures, again=True))
+        return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
+                     lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
     system, reminder = _sized(EDIT_SYSTEM, detail)
     return _full(_write(text, system, 'Edit request: ' + text + (RESTYLED if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
-                 lambda done: _more(done, note, seed, helper, pictures, again=True))
+                 lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
 
 
 POINT_SYSTEM = """\

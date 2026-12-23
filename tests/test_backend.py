@@ -197,6 +197,16 @@ class ShortPrompts(unittest.TestCase):
         self.assertEqual(expand._fresh('陶藝師身穿深藍色圍裙，雙手扶著白色陶碗。' + new + new, text), new)
         self.assertEqual(expand._fresh('A red fox stands on a log. Low light touches the wet bark.', 'A red fox stands on a mossy log'), 'Low light touches the wet bark.')
 
+    def test_the_written_text_does_not_repeat_the_style(self):
+        style = {'name': '厚塗', 'text': '精緻的 2.5D 角色插畫。頭髮是整塊大剪影，由尖角髮束層層交疊。眼白大片乾淨。頭部佔畫面高度的一半以上。'}
+        answer = '精緻的2.5D角色插畫，她留著深棕色短髮，由尖角髮束層層交疊。她穿淺灰米色上衣，眼白大片乾淨，目光望向右方。雙手輕握拿鐵杯，窗外天色微陰。'
+        slim = '她留著深棕色短髮。她穿淺灰米色上衣，目光望向右方。雙手輕握拿鐵杯，窗外天色微陰。'
+        self.assertEqual(expand._unstyled(answer, '女生喝拿鐵', style), slim)
+        self.assertEqual(expand._unstyled(answer, '女生喝拿鐵', None), answer)
+        # What the person asked for stays, and so does an answer with nothing else in it.
+        self.assertIn('由尖角髮束層層交疊', expand._unstyled(answer, '女生的頭髮由尖角髮束層層交疊', style))
+        self.assertEqual(expand._unstyled(style['text'], '女生喝拿鐵', style), style['text'])
+
 
 class Runner(unittest.TestCase):
     def test_every_test_runs_once(self):
