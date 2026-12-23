@@ -313,6 +313,29 @@ class NewKinds(unittest.TestCase):
             extension.plan((1080, 15000), '16:9', 'quality')
 
 
+class OwnSize(unittest.TestCase):
+    CASES = (((820, 1200), 'quality', (1184, 1728)), ((820, 1200), 'ultra', (1696, 2496)), ((1000, 1000), 'draft', (1152, 1152)), ((2560, 1440), 'quality', (1920, 1088)), ((3000, 1000), 'quality', (2496, 832)))
+
+    def test_a_typed_size_is_drawn_large_and_comes_out_exact(self):
+        for size, preset, render in self.CASES:
+            self.assertEqual(sizes.text_size(preset, f'{size[0]}x{size[1]}'), (render, size))
+        for preset in sizes.TEXT:
+            for size in ((256, 768), (768, 256), (4096, 1366), (1023, 777), (640, 640), (1920, 1080), (1080, 2400), (4096, 4096)):
+                render, output = sizes.text_size(preset, f'{size[0]}x{size[1]}')
+                self.assertEqual(([v % 32 for v in render], output), ([0, 0], size))
+                self.assertAlmostEqual(render[0] / render[1] / (size[0] / size[1]), 1, delta=.02, msg=f'{size} {render}')
+                self.assertAlmostEqual(render[0] * render[1] / sizes.TEXT[preset]['1:1'][0] ** 2, 1, delta=.12, msg=f'{size} {render}')
+                graph = text_graph('x', render=render, output=output, seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling(preset))
+                self.assertEqual(validate_graph(graph, output)[4], list(render), (size, preset))
+
+    def test_a_size_that_cannot_be_drawn_says_what_can(self):
+        for wrong in ('255x500', '4097x3000', '3100x1000', '0x0', '999999x5'):
+            with self.assertRaisesRegex(ValueError, '256 到 4096'):
+                sizes.known_shape(wrong)
+        for other in ('820', '820x', 'x', '8 x 9', '5:4', None, 3, ['1:1']):
+            self.assertFalse(sizes.known_shape(other), other)
+
+
 class EditSize(unittest.TestCase):
     def test_an_edit_keeps_the_size_of_its_base(self):
         def output(size, preset='quality'):

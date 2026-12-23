@@ -1,5 +1,6 @@
 """One table for every size and sampling choice. The page reads it through /api/options."""
 import math
+import re
 
 from noctq_config import CONFIG
 from noctq_graph import NEGATIVE, SHAPING, TURBO
@@ -13,6 +14,9 @@ TEXT = {
 }
 # Only these two differ from the render: a lanczos enlargement and an 8 row crop.
 OUTPUT = {('draft', '16:9'): (1920, 1080), ('quality', '16:9'): (1920, 1080)}
+# A size that the person typed, such as 820x1200, stands in the place of a shape. The page can open every picture of these sides again,
+# and in a longer shape the model repeats what it draws.
+OWN = {'least': 256, 'most': 4096, 'shape': 3}
 # reuse skips steps that would hardly change the picture. At .1 no difference is visible at full size, at .2 small objects get simpler.
 # A draft edit does not use it: with 16 steps it saves about two seconds.
 TEXT_SAMPLING = {
@@ -42,8 +46,33 @@ MAX_PIXELS = 100_000_000
 SHORT = 60
 
 
+def own_size(aspect):
+    """(width, height) of a typed size, or None for anything else."""
+    found = re.fullmatch(r'(\d{1,6})x(\d{1,6})', aspect) if isinstance(aspect, str) else None
+    if not found:
+        return None
+    size = int(found[1]), int(found[2])
+    if not OWN['least'] <= min(size) <= max(size) <= min(OWN['most'], OWN['shape'] * min(size)):
+        raise ValueError(f"自訂尺寸的寬和高要在 {OWN['least']} 到 {OWN['most']} 之間，長邊不超過短邊的 {OWN['shape']} 倍。")
+    return size
+
+
+def own_render(preset, size):
+    """What the model draws for a typed size: about as many pixels as its square, in nearly the same shape. The page knows the same rule."""
+    side, ratio = TEXT[preset]['1:1'][0], size[0] / size[1]
+    middle = side * math.sqrt(ratio) / 32
+    near = [(32 * w, 32 * int(w / ratio + .5)) for w in range(math.ceil(middle * .95), int(middle * 1.05) + 1)]
+    return min(near, key=lambda s: (max(.01, round(abs(s[0] / s[1] / ratio - 1), 6)), abs(s[0] * s[1] - side * side)))  # A hundredth is cut off at the edges.
+
+
+def known_shape(aspect):
+    return aspect in ASPECTS or own_size(aspect) is not None
+
+
 def text_size(preset, aspect):
     """Return (render size, output size)."""
+    if own := own_size(aspect):
+        return own_render(preset, own), own
     render = TEXT[preset][aspect]
     return render, OUTPUT.get((preset, aspect), render)
 
@@ -102,7 +131,7 @@ def refine_size(size):
 
 
 def options():
-    return {'negative_prompt': NEGATIVE, 'turbo_steps': TURBO['steps'] if CONFIG.turbo_lora else 0, 'limits': {'megapixels': MAX_PIXELS // 1_000_000, 'upload_mib': 20, 'prompt': 4000, 'count': 100, 'region_side': STAGE_EDGE, 'short': SHORT, 'refine': REFINE['pixels']},
+    return {'negative_prompt': NEGATIVE, 'turbo_steps': TURBO['steps'] if CONFIG.turbo_lora else 0, 'own_size': OWN, 'limits': {'megapixels': MAX_PIXELS // 1_000_000, 'upload_mib': 20, 'prompt': 4000, 'count': 100, 'region_side': STAGE_EDGE, 'short': SHORT, 'refine': REFINE['pixels']},
             'presets': {key: {'label': label, 'note': note,
                               'text': {a: list(text_size(key, a)[1]) for a in ASPECTS},
                               'render': {a: list(TEXT[key][a]) for a in ASPECTS},

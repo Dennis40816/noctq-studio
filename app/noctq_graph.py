@@ -111,7 +111,7 @@ def posed(graph, *, figure, base, mask):
 
 
 def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None, negative=NEGATIVE, reuse=None, tile=False, alpha=False, turbo=False):
-    """output may equal render, crop it by a few rows, or be a different size of the same shape."""
+    """output may equal render, crop it by a few rows, or be a different size of nearly the same shape. Then the longer side loses a little."""
     (width, height), (final_w, final_h) = render, output
     graph = _loaders()
     graph['4'] = _words(prompt, negative, cfg)
@@ -125,7 +125,7 @@ def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None
         graph['8'] = node('ImageCrop', image=picture, width=final_w, height=final_h, x=0, y=(height - final_h) // 2)
         picture = ['8', 0]
     else:
-        graph['8'] = node('ImageScale', image=picture, upscale_method='lanczos', width=final_w, height=final_h, crop='disabled')
+        graph['8'] = node('ImageScale', image=picture, upscale_method='lanczos', width=final_w, height=final_h, crop='disabled' if width * final_h == height * final_w else 'center')
         picture = ['8', 0]
     graph['9'] = node('SaveImage', images=picture, filename_prefix=prefix)
     return graph

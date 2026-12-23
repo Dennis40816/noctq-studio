@@ -333,7 +333,7 @@ def _full(text, detail, further):
 
 def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
-    width, height = (int(v) for v in aspect.split(':'))
+    width, height = (int(v) for v in re.split('[:x]', aspect))
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
     if more or not is_short(text):
