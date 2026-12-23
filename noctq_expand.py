@@ -286,6 +286,13 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style
     return joined
 
 
+def _opening(look):
+    """What the writer gets of a style. One with several lines begins with what it is. The lines after it only tell the image model how a face, hair
+    and skin are drawn, and a small model hands them to every person of the scene, also in another language."""
+    first, _, rest = look.strip().partition('\n')
+    return first.strip() if rest.strip() else look
+
+
 def _unstyled(answer, text, style, least=40):
     """Without the phrases that the style says already. A small model repeats them although it is told not to, and then has no room for the clothes."""
     own, known = set(_pairs(text)), set(_pairs(style['text'])) if style else set()
@@ -321,7 +328,7 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
     width, height = (int(v) for v in aspect.split(':'))
     frame = 'square' if width == height else 'wide' if width > height else 'tall'
-    note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(style['text']) if style else '')
+    note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
     if more or not is_short(text):
         return _full(_more(text, f'Frame: {frame}{note}', seed, helper, detail=detail, again=more, style=style), detail,
                      lambda done: _more(done, f'Frame: {frame}{note}', seed, helper, again=True, style=style))
@@ -333,7 +340,7 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
-    note = MORE_EDIT.strip() + ('\n' + STYLED.format(style['text']) if style else '')
+    note = MORE_EDIT.strip() + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
     if more or not is_short(text, len(pictures) > 1):
         return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
                      lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))

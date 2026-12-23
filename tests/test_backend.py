@@ -207,6 +207,10 @@ class ShortPrompts(unittest.TestCase):
         self.assertIn('由尖角髮束層層交疊', expand._unstyled(answer, '女生的頭髮由尖角髮束層層交疊', style))
         self.assertEqual(expand._unstyled(style['text'], '女生喝拿鐵', style), style['text'])
 
+    def test_the_writer_reads_only_the_first_line_of_a_long_style(self):
+        self.assertEqual(expand._opening('Soft 2.5D illustration.\nHair: sharp points.\nSkin: matte.'), 'Soft 2.5D illustration.')
+        self.assertEqual(expand._opening('水彩，紙紋明顯，邊緣柔軟。'), '水彩，紙紋明顯，邊緣柔軟。')
+
 
 class Runner(unittest.TestCase):
     def test_every_test_runs_once(self):
