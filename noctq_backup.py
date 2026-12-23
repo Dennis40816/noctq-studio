@@ -31,7 +31,9 @@ HEADER = 100_000_000  # The longest header that the safetensors format allows.
 
 
 def style_of(value):
-    """{'name', 'text', 'soft', 'lora', 'loras': [{'file', 'strength', 'text'}]}. lora is the one in use, or None. ValueError when it is no style."""
+    """{'name', 'text', 'soft', 'lora', 'loras': [{'file', 'strength', 'text', 'soft'}]}. ValueError when it is no style.
+
+    lora is the one in use, or None. A LoRA with a text of its own is drawn with that and its own soft, instead of those of the style."""
     if not isinstance(value, dict) or not isinstance(rows := value.get('loras', []), list):
         raise ValueError('畫風格式錯誤。')
     own = {'name': value.get('name'), 'text': value.get('text')}
@@ -39,8 +41,8 @@ def style_of(value):
     for row in rows:
         if not isinstance(row, dict) or not fair(row.get('file')) or not isinstance(row.get('text', ''), str):
             raise ValueError('畫風的 LoRA 格式錯誤。')
-        one = styles.checked({**own, 'lora': row['file'], 'strength': row.get('strength', 1)})
-        loras.append({'file': one['lora'], 'strength': one['strength'], 'text': row.get('text', '').strip()})
+        one = styles.checked({**own, 'soft': row.get('soft', False), 'lora': row['file'], 'strength': row.get('strength', 1)})
+        loras.append({'file': one['lora'], 'strength': one['strength'], 'text': row.get('text', '').strip(), 'soft': one.get('soft', False)})
     used = value.get('lora')
     return {'name': look['name'], 'text': look['text'], 'soft': look.get('soft', False), 'lora': used if used in [x['file'] for x in loras] else None, 'loras': loras}
 
@@ -126,6 +128,8 @@ def unpack(source, stem):
         told = next((i for i, _, at in parts if at == ABOUT), None)
         if not taught and not told:
             raise ValueError('這個檔案裡沒有畫風，也沒有訓練用的圖片。')
+        if sum(i.file_size for i, _, _ in parts) > shutil.disk_usage(HOME).free:
+            raise ValueError('磁碟空間不夠，放不下這個檔案。')
         try:
             look = style_of(json.loads(z.read(told))) if told else None
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -139,8 +143,6 @@ def unpack(source, stem):
 
         held = {inner[1]: i for i, inner, at in parts if at == RESULTS}
         results = [(i, file) for file, i in held.items() if taught and own.fullmatch(file)]
-        if sum(i.file_size for i, _, _ in parts) > shutil.disk_usage(HOME).free:
-            raise ValueError('磁碟空間不夠，放不下這個檔案。')
         shots = {inner[1]: z.read(i) for i, inner, at in sorted(parts, key=lambda part: part[1]) if at == SHOTS}
         for data in shots.values():
             picture_kind(data)

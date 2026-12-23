@@ -164,6 +164,7 @@
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增或修改：用文字或參考圖做自己的畫風。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增或修改</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
      <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artLooks" class="looks"></div><h3 id="artOwnTitle">自訂</h3><div id="artOwn" class="looks own"></div></div>
      <div id="artFields" hidden></div>
+     <div id="artLoraRow" hidden><div class="with-tip"><span id="artLoraTitle">LoRA</span><button type="button" class="tip" aria-label="說明：同一個畫風可以有好幾份訓練結果，在這裡挑。&#10;滑鼠移到一份上面，會看到它畫出來的樣子。&#10;步數多的學得比較像，但太多時每個人會長得一樣。"></button></div><div id="artLoras" class="switch" role="radiogroup" aria-labelledby="artLoraTitle"></div></div>
      <datalist id="artNames"></datalist>
     </div>
    </details>
@@ -262,23 +263,23 @@
 <dialog id="styleDialog" aria-labelledby="styleTitle">
  <div class="answer-head"><h2 id="styleTitle">自訂畫風</h2><button type="button" class="image-preview-close" id="styleClose" aria-label="關閉自訂畫風" title="關閉（Esc）">×</button></div>
  <div class="style-editor">
-  <div class="recipe"><div class="with-tip"><label for="styleChoice">從哪個畫風開始</label><button type="button" class="tip" aria-label="說明：先選一個現成的當起點，再改成自己的。"></button></div><select id="styleChoice"></select></div>
+  <div class="recipe"><div class="row between"><div class="with-tip"><label for="styleChoice">從哪個畫風開始</label><button type="button" class="tip" aria-label="說明：先選一個現成的當起點，再改成自己的。&#10;匯出：把一個畫風存成一個檔案，當備份或給別人。&#10;匯入：讀回那個檔案，或單獨的 LoRA。"></button></div><div class="row"><button type="button" id="styleImport" class="text-action">匯入</button><button type="button" id="styleExport" class="text-action" aria-haspopup="dialog" hidden>匯出</button></div></div><select id="styleChoice"></select><input type="file" id="styleImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></div>
   <details class="recipe" id="recipeEdit"><summary>名稱與內容</summary>
    <label for="recipeName">名稱</label><input id="recipeName" type="text" maxlength="72" autocomplete="off" placeholder="例如 雨夜街景">
-   <div class="with-tip"><label for="recipeSource">畫風的內容</label><button type="button" class="tip" aria-label="說明：寫這種畫風的樣子，例如筆觸、上色和光線。&#10;寫成 [髮色] 的地方，使用時再填。&#10;只存在這個瀏覽器。"></button></div><textarea id="recipeSource" rows="7" maxlength="4000" placeholder="例如 水彩插畫，[角色] 在 [場景]，柔和的 [光線]。"></textarea>
+   <div class="recipe" role="group" aria-labelledby="loraTitle"><div class="with-tip"><span id="loraTitle">LoRA</span><button type="button" class="tip" aria-label="說明：訓練出來的檔案，選了就照它學到的畫法畫。&#10;可以放好幾個，畫圖前在「畫風」選單裡換。"></button></div>
+    <div id="loraRows" role="radiogroup" aria-labelledby="loraTitle" hidden></div>
+    <small class="quiet" id="loraFrom" hidden></small>
+    <div id="strengthRow" class="with-tip" hidden><label class="prompt-option" for="recipeStrength">套用強度 <input type="range" id="recipeStrength" min="0.2" max="1.6" step="0.1" value="1"> <output id="strengthValue" for="recipeStrength">1.0</output></label><button type="button" class="tip" aria-label="說明：越高越像訓練用的圖。&#10;太強時每個人會長得一樣，太弱就不像。先用 1。"></button></div>
+    <select id="recipeLora" aria-label="加入 LoRA"></select><input type="file" id="loraFile" accept=".safetensors" hidden aria-label="選擇 LoRA 檔案">
+    <div id="loraPath" class="recipe" hidden><div class="with-tip"><label for="recipePath">檔案的路徑</label><button type="button" class="tip" aria-label="說明：填 .safetensors 檔的位置，再按「讀入」。&#10;會存一份到本機，之後來源不在也能畫。"></button></div>
+     <div class="fill-row"><input id="recipePath" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\LoRA\水彩.safetensors"><button type="button" class="button" id="recipeFetch">讀入</button></div></div></div>
+   <div class="with-tip"><label for="recipeSource">畫風的內容</label><button type="button" class="tip" aria-label="說明：寫這種畫風的樣子，例如筆觸、上色和光線。&#10;不要寫髮色和衣服，會蓋過提示詞。寫成 [髮色] 就能使用時再填。&#10;有 LoRA 時寫短短一句就夠。"></button><small id="sourceFor" class="quiet"></small></div><textarea id="recipeSource" rows="7" maxlength="4000" placeholder="例如 水彩插畫，[角色] 在 [場景]，柔和的 [光線]。"></textarea>
    <div role="group" aria-labelledby="shotTitle"><div class="with-tip"><span id="shotTitle">參考圖</span><button type="button" class="tip" aria-label="說明：畫新圖時附上，模型會照它的畫法畫。"></button></div>
     <div class="shots"><span id="recipeShots"></span><button type="button" class="button" id="shotAdd">＋ 加參考圖</button><input type="file" id="shotFile" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
     <small class="quiet" id="shotHelp"></small></div>
    <div role="group" aria-labelledby="coverTitle"><div class="with-tip"><span id="coverTitle">預覽圖</span><button type="button" class="tip" aria-label="說明：顯示在畫風選單裡。不選就自動挑一張。"></button></div>
     <div class="shots"><button type="button" class="cover" id="coverPick" title="換一張預覽圖" aria-label="換一張預覽圖"></button><button type="button" class="text-action" id="coverNow" hidden>用畫面上的成品</button><input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp" hidden></div></div>
-   <details id="recipeMore" class="more"><summary>進階：畫風檔（LoRA）、柔和上色</summary>
    <div class="with-tip"><label class="prompt-option" for="recipeSoft"><input type="checkbox" id="recipeSoft"> 柔和上色</label><button type="button" class="tip" aria-label="說明：皮膚和布料的漸層比較柔。&#10;只用在沒有附圖的新圖。"></button></div>
-   <div class="recipe"><div class="with-tip"><label for="recipeLora">畫風檔（LoRA）</label><button type="button" class="tip" aria-label="說明：訓練好的畫風檔。選了就會照它學到的畫法畫。"></button></div><select id="recipeLora"></select>
-    <div id="loraPath" class="recipe" hidden><div class="with-tip"><label for="recipePath">檔案的路徑</label><button type="button" class="tip" aria-label="說明：填 .safetensors 檔的位置，再按「讀入」。&#10;會存一份到本機，之後來源不在也能畫。"></button></div>
-     <div class="fill-row"><input id="recipePath" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\LoRA\水彩.safetensors"><button type="button" class="button" id="recipeFetch">讀入</button></div></div>
-    <small class="quiet" id="loraFrom" hidden></small>
-    <div id="strengthRow" class="with-tip" hidden><label class="prompt-option" for="recipeStrength">套用強度 <input type="range" id="recipeStrength" min="0.2" max="1.6" step="0.1" value="1"> <output id="strengthValue" for="recipeStrength">1.0</output></label><button type="button" class="tip" aria-label="說明：越高越像訓練用的圖。&#10;太強時每個人會長得一樣，太弱就不像。先用 1。"></button></div></div>
-   </details>
    <div class="row"><button type="button" class="button" id="recipeSave">儲存範本</button><button type="button" class="inline-icon icon" hidden id="recipeDelete" aria-label="刪除這個範本"></button></div>
   </details>
   <section class="recipe" aria-labelledby="valuesHeading"><div class="with-tip"><strong id="valuesHeading">填入畫面細節</strong><button type="button" class="tip" aria-label="說明：畫風裡寫成 [髮色] 的地方，在這裡填成你要的內容。&#10;也可以寫一句話，按「補空欄」讓模型填。"></button></div>
@@ -295,7 +296,7 @@
 <dialog id="trainDialog" aria-labelledby="trainTitle">
  <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
  <div class="style-editor">
-  <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><input type="text" id="trainName" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入備份或畫風檔</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇備份或畫風檔"></form>
+  <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><datalist id="trainNames"></datalist><input type="text" id="trainName" list="trainNames" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入畫風</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></form>
   <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
    <div class="row between"><h3 id="trainResultsTitle">挑一份</h3><button type="button" id="trainUse" class="button"></button></div>
    <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖可以放大。"></button></div>
@@ -321,14 +322,21 @@
      <div class="field"><div class="with-tip"><label for="trainMark">代號</label><button type="button" class="tip" aria-label="說明：一個平常不會用到的字，代表這個畫風。"></button></div><input type="text" id="trainMark" autocomplete="off" data-key="代號"></div>
      </div></details>
     </div></details>
-   <details id="trainKeep"><summary>備份與刪除</summary>
-    <dl><dt><a id="trainBackup" class="button" download>下載備份</a></dt><dd id="trainBackupNote"></dd>
-     <dt id="trainStyleRow"><a id="trainStyle" class="text-action" download>只下載畫風檔</a></dt><dd>不含圖片和描述，但可能畫出和原圖很像的東西。用私人圖片訓練的不要分享。</dd>
+   <details id="trainKeep"><summary>匯出與刪除</summary>
+    <dl><dt><button type="button" id="trainExport" class="button" aria-haspopup="dialog">匯出這個畫風</button></dt><dd>存成一個檔案，可以包含 LoRA、圖片和描述。放到別的磁碟或雲端當備份，也可以匯入另一個工作台。</dd>
      <dt><button type="button" id="trainForget" class="text-action">刪除這個訓練</button></dt><dd>圖片、描述和試畫會永久刪除。訓練好的畫風照常能用。</dd></dl></details>
   </section>
  </div>
  <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><p id="trainNote" role="status" class="quiet"></p><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainGo" class="primary" hidden></button></div>
 </dialog>
+<dialog id="packDialog" aria-labelledby="packTitle"><form id="packForm">
+ <div class="answer-head"><h2 id="packTitle"></h2><button type="button" class="image-preview-close" id="packClose" aria-label="關閉匯出" title="關閉（Esc）">×</button></div>
+ <p id="packAlways" class="quiet">畫風的內容、預覽圖和參考圖都會放進去。</p>
+ <div id="packLoraBox" class="recipe" role="group" aria-labelledby="packLoraTitle"><strong id="packLoraTitle">LoRA</strong><div id="packLoras"></div></div>
+ <label id="packTrainingRow" class="pack-row"><input type="checkbox" id="packTraining"><span>訓練用的圖片和描述</span><small id="packPictures" class="quiet"></small></label>
+ <p class="quiet">自己備份就全部勾。要給別人時，不要勾訓練用的圖片。用私人圖片練的 LoRA 也不要給，它可能畫出很像原圖的東西。</p>
+ <div class="actions"><p id="packNote" role="status" class="quiet"></p><button type="submit" id="packGo" class="primary">匯出</button></div>
+</form></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog"><h2 id="settingsTitle">工作台設定</h2><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div><label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label><details id="settingsMore" class="more"><summary>進階</summary><div class="with-tip" id="helperRow" hidden><label class="prompt-option" for="helper">寫描述與看圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、寫描述和看圖核對都用它。"></button></div><div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300">5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div><details><summary>開發用：檢查回放封裝</summary><p>僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details></details><div class="actions"><button class="button" autofocus>完成</button></div></form></dialog><dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">
 <div class="draw-head"><h2 id="drawTitle">畫選要修改的區域</h2><button id="drawClose" type="button" class="button">取消</button></div>

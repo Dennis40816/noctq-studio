@@ -70,6 +70,10 @@ summary::-webkit-details-marker{display:none}
 [hidden]+.tip{display:none}
 .with-tip{display:flex;align-items:center;gap:4px;min-width:0}
 #tipBubble{position:fixed;inset:auto;margin:0;border:0;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:10px 14px;border-radius:12px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);font:400 14px/1.6 var(--face);white-space:pre-line;overflow-wrap:anywhere}
+#tipBubble.seen{pointer-events:none}
+#tipBubble>div{display:flex;gap:8px;margin:2px 0 8px}
+#tipBubble>div:last-child{margin-bottom:2px}
+#tipBubble img{flex:1;min-width:0;max-width:220px;height:180px;object-fit:cover;object-position:top;border-radius:8px}
 
 /* Fields */
 input:is([type=text],[type=search],[type=number],:not([type])),textarea,select:not(.plain-select){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:8px 12px;min-height:38px;min-width:0;width:100%}
@@ -307,6 +311,11 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .look>span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 #artFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #artFields[hidden]{display:none}
+/* It stays in view below the looks. The numbers are the padding of the sheet. */
+#artLoraRow{position:sticky;bottom:-18px;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 -18px -18px;padding:12px 18px 18px;background:var(--raised2);box-shadow:0 -1px 0 var(--hair)}
+#artLoraRow[hidden]{display:none}
+.arts:has(#artLoraRow:not([hidden])){scroll-padding-bottom:72px}
+#artLoras{flex-wrap:wrap;max-width:100%}
 #artFields label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
 .chip{height:30px;margin-left:6px;padding:0 12px;border:0;border-radius:999px;background:#b3a6ff24;color:var(--hue);font-size:13px;white-space:nowrap}
 .chip:hover{background:#b3a6ff38}
@@ -502,6 +511,14 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .recipe{display:grid;gap:8px;min-width:0}
 #recipeEdit[open]::details-content{gap:8px}
 #recipeSource{field-sizing:content;resize:none}
+#recipeLora{width:auto;justify-self:start;max-width:100%}
+.lora-row,.pack-row{display:flex;align-items:center;gap:10px;min-height:36px}
+.lora-row label{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto;cursor:pointer}
+.pack-row{cursor:pointer}
+:is(.lora-row,.pack-row) span{min-width:0;overflow-wrap:anywhere}
+:is(.lora-row,.pack-row) input{flex:none}
+.pack-row small{margin-left:auto;text-align:right}
+#packNote{margin:0 auto 0 0;align-self:center;font-size:14px}
 #recipeAssist{display:grid;gap:8px}
 [aria-labelledby=shotTitle]{display:grid;gap:8px}
 .shots{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -574,7 +591,6 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainNew .text-action{justify-self:start}
 #trainKeep dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;align-items:center;margin:0}
 #trainKeep dd{margin:0;font-size:13px;color:var(--dim)}
-#trainKeep a.button{display:inline-flex;align-items:center;text-decoration:none}
 #trainStyleRow[hidden]+dd{display:none}
 @media(max-width:700px){#trainKeep dl{grid-template-columns:minmax(0,1fr);gap:4px}#trainKeep dd{margin-bottom:10px}}
 .train-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

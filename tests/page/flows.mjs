@@ -8,6 +8,13 @@ const [flow, board, comfy, folder] = process.argv.slice(2);
 const control = values => fetch(`http://127.0.0.1:${comfy}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
 const text = id => `document.querySelector('${id}').textContent`;
+// What the export window sends to the disk: the click on the link is caught, and the file is fetched instead.
+const exported = async (look = async () => {}) => {
+  await p.until(`document.querySelector('#packDialog').open&&!document.querySelector('#packGo').disabled`, 'the export window'); await tidy('the export window'); await look();
+  await p.run(`(()=>{delete window.packed;HTMLAnchorElement.prototype.click=function(){window.packed=this.href;};})()`);
+  await p.click('#packGo'); await p.until(`!!window.packed&&!document.querySelector('#packDialog').open`, 'the file is ready');
+  return Buffer.from(await p.run(`(delete HTMLAnchorElement.prototype.click,fetch(packed)).then(r=>r.arrayBuffer()).then(b=>btoa(Array.from(new Uint8Array(b),x=>String.fromCharCode(x)).join('')))`), 'base64');
+};
 // The page takes no new work for a moment after it sent some, also when that was done at once.
 const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${count}&&!data.active&&!isBusy()`;
 let p;
@@ -16,7 +23,7 @@ let p;
 async function tidy(where) {
   await sleep(60);
   const bad = await p.run(`(()=>{
-    const out=[],w=innerWidth,h=innerHeight,modal=document.querySelector('dialog[open]');
+    const out=[],w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],modal=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open[0];
     if(document.documentElement.scrollWidth>w)out.push('page is '+document.documentElement.scrollWidth+' wide');
     for(const e of (modal??document).querySelectorAll('button,a,summary,select,input:not([type=file]),textarea')){
       if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
@@ -27,6 +34,7 @@ async function tidy(where) {
       if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2)out.push(name+' text is cut');
       const hit=document.elementFromPoint(x,y);
       if(hit?.closest('#toast')&&e.closest('#jobs,.batch-grid,.tip'))continue; // a message may pass over the pictures and the notes
+      if(hit?.closest('#tipBubble'))continue; // it is there while the mouse points at something
       if(hit?.closest('#trainCutRow')&&e.closest('#trainGrid'))continue; // the slider stays on top while its pictures scroll by
       const panel=hit?.closest('.side,.history,.sheet,#styleAnswer');
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
@@ -939,7 +947,6 @@ const flows = {
     // A look of words alone gets its first result as the preview.
     await p.pick('#styleChoice', 'new');
     await p.type('#recipeName', '只有文字'); await p.type('#recipeSource', 'thin pencil lines');
-    await p.run(`document.querySelector('#recipeMore').open=true`);
     await p.click('#recipeSoft');
     await p.click('text=另存範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
     await p.click('text=用這個畫風');
@@ -953,9 +960,9 @@ const flows = {
     await p.until(`art.key==='m:只有文字'&&artNow().soft===true`);
     await edit(); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), true);
     await p.pick('#styleChoice', 'preset'); assert.equal(await p.run(`document.querySelector('#recipeSoft').checked`), false);
-    // A trained style: its file fills in nothing over words of the person, goes to the job with its strength, and comes back with the settings.
+    // A trained style: a file without words changes none of the person's, goes to the job with its strength, and comes back with the settings.
     await p.pick('#styleChoice', 'new');
-    await p.until(`document.querySelectorAll('#recipeLora option').length===5`, 'the trained styles');
+    await p.until(`document.querySelectorAll('#recipeLora option').length===6`, 'the trained styles');
     assert.equal(await p.run(`document.querySelector('#strengthRow').hidden`), true);
     await p.type('#recipeName', '練過的'); await p.type('#recipeSource', 'NQ thick paint'); await p.pick('#recipeLora', 'mine-600.safetensors');
     await p.run(`(()=>{const s=document.querySelector('#recipeStrength');s.value='0.8';s.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -966,9 +973,10 @@ const flows = {
     assert.deepEqual(await p.run(`[${last}.options.style.lora,${last}.options.style.strength]`), ['mine-600.safetensors', .8]);
     await p.run(`setArt(NO_ART);restore(${last})`);
     await p.until(`art.key==='m:練過的'&&artNow().strength===.8`);
-    await edit(); assert.equal(await p.run(`document.querySelector('#recipeLora').value`), 'mine-600.safetensors');
+    const picked = `document.querySelector('#loraRows :checked')?.value`, words = `document.querySelector('#recipeSource').value`;
+    await edit(); assert.equal(await p.run(picked), 'mine-600.safetensors');
     // A file from anywhere: the path is asked for, a copy stays here, and the look remembers where it came from.
-    const picked = `document.querySelector('#recipeLora').value`, from = text('#loraFrom'), head = JSON.stringify({ __metadata__: { noctq_name: '外面的', noctq_look: 'NQO wash' } });
+    const from = text('#loraFrom'), head = JSON.stringify({ __metadata__: { noctq_name: '外面的', noctq_look: 'NQO wash' } });
     const size = Buffer.alloc(8), away = path.join(folder, '雲端.safetensors'); size.writeUInt32LE(Buffer.byteLength(head));
     await p.run(`document.querySelector('#recipeEdit').open=true`); await p.pick('#recipeLora', '+'); await p.until(shown('#recipePath')); await tidy('the path of a style file');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-path.png'));
@@ -976,14 +984,40 @@ const flows = {
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*style-file[^,]*$/, 'and the browser logs nothing else');
     fs.writeFileSync(away, Buffer.concat([size, Buffer.from(head)]));
     await p.click('#recipeFetch'); await p.until(`${picked}==='雲端.safetensors'`, 'the copy is chosen'); fs.unlinkSync(away);
-    assert.ok((await p.run(from)).includes(away)); assert.equal(await p.run(`document.querySelector('#recipeSource').value`), 'NQ thick paint', 'the words of the person stay');
+    assert.ok((await p.run(from)).includes(away)); assert.equal(await p.run(words), 'NQO wash', 'the file is used with the words it was trained with');
+    await p.click('#loraRows .lora-row:nth-child(1) label'); assert.deepEqual(await p.run(`[${picked},${words}]`), ['mine-600.safetensors', 'NQ thick paint'], 'the words of the person stay with the others');
+    await p.click('#loraRows .lora-row:nth-child(2) label'); assert.deepEqual(await p.run(`[${picked},${words},${text('#sourceFor')}]`), ['雲端.safetensors', 'NQO wash', '用「雲端」時']);
     await tidy('a style file from a path'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-source.png'));
     await p.click('text=更新範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
     await p.click('text=用這個畫風'); await make('a red boat');
-    assert.deepEqual(await p.run(`[${last}.options.style.lora,'source' in ${last}.options.style]`), ['雲端.safetensors', false], 'the path stays in the browser');
+    assert.deepEqual(await p.run(`[${last}.options.style.lora,${last}.options.style.text,'source' in ${last}.options.style]`), ['雲端.safetensors', 'NQO wash', false], 'the path stays in the browser');
+    // The menu changes the file of the look. The settings of a picture bring its own file back for one time, and the look keeps what was chosen.
+    const now = `[artNow().lora??'',artNow().text,artNow().strength??1]`, chosen = `styleTemplates.load(localStorage).find(x=>x.name==='練過的').lora??''`;
+    await open(); assert.deepEqual(await p.run(`[...document.querySelectorAll('#artLoras input')].map(o=>o.value)`), ['mine-600.safetensors', '雲端.safetensors', '']);
+    const take = n => p.click(`#artLoras label:nth-child(${n})`);
+    await take(1); assert.deepEqual(await p.run(now), ['mine-600.safetensors', 'NQ thick paint', .8]); await tidy('a look with several files');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-pick.png'));
+    await p.key('Escape', 27); await p.run(`setArt(NO_ART);restore(${last})`);
+    await p.until(`art.key==='m:練過的'&&artNow().lora==='雲端.safetensors'`); assert.deepEqual(await p.run(`[...${now},${chosen}]`), ['雲端.safetensors', 'NQO wash', 1, 'mine-600.safetensors']);
+    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`); await p.until(`artNow()?.lora==='雲端.safetensors'`, 'that choice outlives the page');
+    await open(); await take(3); assert.deepEqual(await p.run(`[...${now},${chosen}]`), ['', 'NQ thick paint', 1, '']);
+    await take(2); await p.run(`document.querySelector('#artMenu').open=false`);
     await edit(); await p.until(`/不見了/.test(${from})`, 'the stand-in does not list the copy, so the look says where to get it again');
     await p.pick('#recipeLora', '+'); assert.equal(await p.run(`document.querySelector('#recipePath').value`), away);
     await p.pick('#recipeLora', 'other.safetensors'); assert.equal(await p.run(`document.querySelector('#loraFrom').hidden`), true, 'another file has another source');
+    await p.click('#loraRows [aria-label="拿掉 other"]'); assert.equal(await p.run(`document.querySelectorAll('#loraRows .lora-row').length`), 3, 'a file can be taken off the look');
+    // The whole look as one file: only what is here can go along. It comes back after the look is deleted.
+    const has = `styleTemplates.load(localStorage).find(x=>x.name==='練過的')`;
+    await p.file('#coverFile', [files[0]]); await p.until(`/儲存後生效/.test(${text('#recipeNote')})`); await p.click('#loraRows .lora-row:nth-child(2) label'); await p.click('text=更新範本'); await p.until(`/已儲存/.test(${text('#recipeNote')})`);
+    await control({loras: ['mine-600.safetensors', '雲端.safetensors']});
+    await p.click('#styleExport'); await p.until(`document.querySelectorAll('#packLoras .pack-row').length===2`);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#packLoras input')].map(x=>[x.checked,x.disabled])`), [[false, true], [true, false]], 'a file that another folder holds stays here');
+    assert.equal(await p.run(`document.querySelector('#packTrainingRow').hidden`), true, 'nothing was trained here');
+    const whole = path.join(folder, '練過的.zip'); fs.writeFileSync(whole, await exported(async () => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-export.png')); }));
+    await p.click('#recipeDelete'); await p.click('#recipeDelete'); await p.until(`!${has}&&/已刪除/.test(${text('#recipeNote')})`);
+    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`, 'the look is back');
+    assert.deepEqual(await p.run(`[${has}.text,${has}.lora,${has}.loras.length,${has}.loras[0].text,lookPictures.of('c:m:練過的').length,document.querySelector('#recipeName').value]`), ['NQ thick paint', '雲端.safetensors', 1, 'NQO wash', 1, '練過的']);
+    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`); assert.equal(await p.run(`styleTemplates.load(localStorage).filter(x=>x.name.startsWith('練過的')).length`), 1, 'the same look twice is one look');
   },
   // From a few pictures to a style in the list. The training itself needs the real card, so its files are put here.
   async training() {
@@ -1057,6 +1091,7 @@ const flows = {
     await tidy('the settings of a training'); await look('settings');
     fs.mkdirSync(loras, {recursive: true});
     for (const steps of [350, 700]) fs.writeFileSync(path.join(loras, `厚塗人物-v1-${steps}.safetensors`), '');
+    await control({loras: ['厚塗人物-v1-350.safetensors', '厚塗人物-v1-700.safetensors']});
     await p.click('#trainClose'); await open();
     await p.until(`${go}==='試畫比較'`, 'the results are found'); await look('waiting');
     await p.click('#trainGo');
@@ -1080,21 +1115,34 @@ const flows = {
     await p.key('Escape', 27);
     await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
     // A copy of all of it, then the pictures are deleted, and the copy brings them back.
-    const link = async id => Buffer.from(await p.run(`fetch(document.querySelector('${id}').href).then(r=>r.arrayBuffer()).then(b=>btoa(Array.from(new Uint8Array(b),x=>String.fromCharCode(x)).join('')))`), 'base64');
     await p.run(`document.querySelector('#trainKeep').open=true`); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete on a phone'); await look('keep-phone');
     await p.size(1400, 900); await p.run(`document.querySelector('#trainKeep').scrollIntoView()`); await tidy('keep and delete'); await look('keep');
     const copy = path.join(folder, '備份.zip'), alone = path.join(folder, '別人的.safetensors'), head = JSON.stringify({__metadata__: {noctq_name: '水墨', noctq_look: 'NQI，水墨插畫'}});
-    fs.writeFileSync(copy, await link('#trainBackup'));
+    await p.click('#trainExport'); await p.until(`document.querySelectorAll('#packLoras .pack-row').length===2`);
+    assert.deepEqual(await p.run(`[[...document.querySelectorAll('#packLoras input')].map(x=>x.checked),document.querySelector('#packTraining').checked]`), [[true, false], true], 'the look with its file, and the pictures it learned from');
+    fs.writeFileSync(copy, await exported(() => look('export')));
     await p.click('#trainForget'); assert.match(await p.run(text('#trainForget')), /^再按一次/); assert.equal(await p.run(`document.querySelectorAll('.train-card').length`), 2, 'one click deletes nothing');
     await p.click('#trainForget'); await p.until(shown('#trainImport'), 'nothing is left'); await tidy('bring a backup back'); await look('import');
     await p.file('#trainImportFile', [copy]);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^重新訓練/.test(${go})&&${words(0)}.value==='我寫的描述'`, 'the pictures, the words and the scenes are back');
     assert.equal(await p.run(`document.querySelector('#trainChoice').value`), '厚塗人物');
+    // Another result of the same training is offered with the look, and taking it adds it there.
+    await p.click('text=700 步'); await p.click('#trainUse'); await p.until(`artNow()?.lora==='厚塗人物-v1-700.safetensors'`);
+    assert.deepEqual(await p.run(`[ownLooks.filter(x=>x.name.startsWith('厚塗人物')).length,ownLooks.find(x=>x.name==='厚塗人物').loras.map(x=>x.file).join()]`), [1, '厚塗人物-v1-350.safetensors,厚塗人物-v1-700.safetensors']);
+    await p.click('#artMenu summary'); await p.until(shown('#artLoras')); assert.deepEqual(await p.run(`[...document.querySelectorAll('#artLoras label')].map(o=>o.textContent)`), ['第 1 版 · 350 步', '第 1 版 · 700 步', '不使用']);
+    // Pointing at a file shows what it draws, before it is chosen.
+    const spot = await p.run(`(()=>{const r=document.querySelector('#artLoras label').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot[0], y: spot[1]});
+    await p.until(`document.querySelectorAll('#tipBubble img').length===2&&[...document.querySelectorAll('#tipBubble img')].every(i=>i.naturalWidth>0)`, 'the first two scenes of that result');
+    assert.equal(await p.run(`artNow().lora`), '厚塗人物-v1-700.safetensors', 'nothing is chosen by that'); await look('hover');
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 5, y: 5}); await p.until(`!document.querySelector('#tipBubble')`, 'it leaves with the mouse');
+    await tidy('the results of a training in the menu'); await look('choose'); await p.key('Escape', 27);
     // A result alone is a look at once.
+    await open(); await p.until(shown('#trainUse'));
     const size = Buffer.alloc(8); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(alone, Buffer.concat([size, Buffer.from(head)]));
     await p.run(`(()=>{const c=document.querySelector('#trainChoice');c.value='';c.dispatchEvent(new Event('change'));})()`);
-    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是畫風檔/.test(${text('#trainNote')})`, 'another file is refused in words');
-    assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*training-import[^,]*$/, 'and the browser logs nothing else');
+    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是 LoRA/.test(${text('#trainNote')})`, 'another file is refused in words');
+    assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*style-import[^,]*$/, 'and the browser logs nothing else');
     await p.file('#trainImportFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
   },

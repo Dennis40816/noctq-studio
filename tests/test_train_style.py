@@ -412,7 +412,7 @@ class TrainingPage(unittest.TestCase):
         first, second = self.lora('夜雨-v1-300', 'NQY，夜雨', b'1'), self.lora('夜雨-v2-600', 'NQY，夜雨第二版', b'2')
         files, shot = ['夜雨-v1-300.safetensors', '夜雨-v2-600.safetensors'], png(picture((64, 48)))
         style = {'name': '夜雨：我的', 'text': 'NQY，夜雨', 'soft': True, 'lora': files[1],
-                 'loras': [{'file': files[0], 'strength': 1, 'text': ''}, {'file': files[1], 'strength': .8, 'text': 'NQY，夜雨第二版'}]}
+                 'loras': [{'file': files[0], 'strength': 1, 'text': '', 'soft': False}, {'file': files[1], 'strength': .8, 'text': 'NQY，夜雨第二版', 'soft': True}]}
         packed = self.export(**style, cover=shot, pictures=[shot, shot])
         with zipfile.ZipFile(io.BytesIO(packed)) as z:
             self.assertEqual(sorted(z.namelist()), sorted('夜雨：我的/' + x for x in (
@@ -453,7 +453,7 @@ class TrainingPage(unittest.TestCase):
         before = self.wait('水彩')
         self.assertEqual(before['next'], 'pick', before['run'])
         # The style may have another name than its training.
-        style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': ''}]}
+        style = {'name': '水彩的', 'text': 'NQW，水彩插畫', 'soft': True, 'lora': '水彩-v1-650.safetensors', 'loras': [{'file': '水彩-v1-650.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
         packed, bare, old = self.export(**style, training='水彩'), self.export(training='水彩'), io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(packed)) as z, zipfile.ZipFile(old, 'w') as before_styles:
             self.assertEqual({n.split('/')[1] for n in z.namelist()}, {'船.png', '船.txt', training.SETTINGS, training.TRIALS, training.CUTOUTS, '畫風檔', '畫風.json'})
