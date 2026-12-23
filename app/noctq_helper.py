@@ -24,8 +24,14 @@ WRITER = '30'
 SEED = 7  # The same question about the same picture gets the same answer.
 
 
+def current(name):
+    """A large model has a longer name as long as it is not the main one. Whatever was kept with that name still means the same model."""
+    return OLLAMA if CONFIG.vision_model and name == f'{OLLAMA}:{CONFIG.vision_model}' else name
+
+
 def chosen(name):
     """Check the helper that the page asked for."""
+    name = current(name)
     if name in (None, BUILT_IN):
         return BUILT_IN
     if name == OTHER_CLIP:
@@ -108,9 +114,12 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
     if not is_large(helper):
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
+    model = noctq_ollama.MODELS.get(current(helper))
+    if not model:  # The settings changed while the job waited in line.
+        raise RuntimeError('這個助手已經不在設定裡。請改選別的助手。')
     release_memory(api)
     shown = [smaller(CONFIG.comfy_input / name, look) for name in pictures]
-    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=noctq_ollama.MODELS[helper], pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
+    return asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens)))[0]
 
 
 def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):

@@ -465,6 +465,31 @@ class BoardFlow(unittest.TestCase):
         self.assertTrue(self.main.call('/api/write-preview', {'prompt': '一座燈塔'})[1]['text'].startswith('一座燈塔'))
         self.assertEqual(asked(), count + 3)
 
+    def test_the_same_words_twice_are_two_pictures(self):
+        words = {'prompt': '一隻貓坐在窗邊', 'expand': True}
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
+        self.main.control(steps_delay=.2)
+        busy = self.main.submit(prompt='一隻白鷺', expand=False)
+        self.main.wait(busy, states=('running',))
+        waiting = [self.main.submit(**words) for _ in range(2)]
+        self.main.control(steps_delay=.01)
+        jobs = [self.main.wait(jid) for jid in waiting]
+        self.assertEqual([(j['status'], j['options']['expanded']) for j in jobs], [('done', True)] * 2, jobs)
+        self.assertNotEqual(jobs[0]['options']['seed'], jobs[1]['options']['seed'])
+
+    def test_another_seed_does_not_wait_for_words_that_it_cannot_use(self):
+        self.main.control(steps_delay=.3)  # Writing takes three seconds.
+        answers, words = {}, {'prompt': '一座風車', 'expand': True}
+        draft = threading.Thread(target=lambda: answers.update(old=self.main.call('/api/write-ahead', words)))
+        draft.start()
+        time.sleep(.6)
+        jid = self.main.submit(**words, seed=5)
+        draft.join(10)
+        self.assertEqual(answers['old'], (200, {'ready': False}), 'they are given up')
+        self.main.control(steps_delay=.01)
+        job = self.main.wait(jid)
+        self.assertEqual((job['status'], job['options']['seed'], job['options']['expanded']), ('done', 5, True), job)
+
     def test_nothing_waits_for_words_that_nobody_wants(self):
         self.main.control(steps_delay=.2)  # Writing takes two seconds.
         answers = {}
@@ -1047,6 +1072,9 @@ class Helpers(unittest.TestCase):
         self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'ollama:second:35b', True), job)
         self.assertEqual(self.main.control('ollama_url')['asked']['model'], 'second:35b')
         self.assertEqual(self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'ollama:gone'})[0], 400)
+        # The main one is still found under the name that it had among the others.
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama:helper:test'))
+        self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'ollama', True), job)
 
     def test_the_second_text_encoder_writes_but_does_not_draw(self):
         job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='clip'))

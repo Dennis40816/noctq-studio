@@ -45,6 +45,13 @@ function Start-Service2([string]$Name,[int]$Port,[string]$Script,[string[]]$Extr
   throw "$Name did not open port $Port within 2 minutes. Read logs\$Name.err.log"
 }
 if(-not (Test-Path -LiteralPath $config.comfy_main)){throw "ComfyUI was not found: $($config.comfy_main)"}
-Start-Service2 'comfy' $config.comfy_port $config.comfy_main $config.comfy_args (Split-Path $config.comfy_main)
-Start-Service2 'board' $config.board_port $board @() $PSScriptRoot
+# After a second double click both would find the ports free. The later one waits, and then finds everything running.
+$turn=New-Object Threading.Mutex $false,"Local\NoctQ-start-$($config.board_port)"
+try{
+  if(-not $turn.WaitOne(0)){Write-Output 'NoctQ is starting already. Waiting for it.';[void]$turn.WaitOne()}
+}catch [Threading.AbandonedMutexException]{} # The other window was closed halfway. It is our turn now.
+try{
+  Start-Service2 'comfy' $config.comfy_port $config.comfy_main $config.comfy_args (Split-Path $config.comfy_main)
+  Start-Service2 'board' $config.board_port $board @() $PSScriptRoot
+}finally{$turn.ReleaseMutex();$turn.Dispose()}
 if(-not $NoBrowser){Start-Process "http://127.0.0.1:$($config.board_port)/"}
