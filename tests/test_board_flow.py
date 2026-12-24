@@ -1787,6 +1787,16 @@ class Basalt(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])
 
+    def test_what_it_only_thought_is_no_answer(self):
+        code = ("import asyncio, noctq_basalt as b\n"
+                f"text, weights, whole = asyncio.run(b.chat('s', 't', model={self.NAME!r}, tokens=50, odds=True))\n"
+                "print(text, ''.join(w['token'] for w in weights).strip() == text, whole)")
+        for answer, text in (('1｜對\n</think>\n\n1｜錯', '1｜錯'), ('1｜對', '1｜對')):
+            self.fast(answer=answer)
+            self.assertEqual(self.main.run(code), f'{text} True True')
+        self.fast(answer='1｜對\n</think>')
+        self.assertTrue(self.main.run(code).startswith('1｜對 '))
+
     def test_it_starts_again_with_other_settings(self):
         file = self.main.folder / 'data/basalt/config.json'
         kept, before = file.read_text('utf-8'), json.loads((file.parent / 'running.json').read_text('utf-8'))
