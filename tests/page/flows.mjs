@@ -168,9 +168,9 @@ const flows = {
     if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue-phone.png')); }
     await p.size(1366, 768);
     // Another part of the page can add its own work.
-    await p.run(`window.talk=[1];queue.join(()=>talk.map(n=>({id:'talk'+n,title:'a question',sub:'對話',word:'取消',act:async()=>{talk=[];}})))`);
+    await p.run(`window.otherRows=[1];queue.join(()=>otherRows.map(n=>({id:'talk'+n,title:'a question',sub:'對話',word:'取消',act:async()=>{otherRows=[];}})))`);
     await p.until(`${rows}.includes('a question')`, 'work of another kind'); await p.run(`${leave('a question')}.click()`);
-    await p.until(`!${rows}.includes('a question')&&!talk.length`, 'it leaves in its own way');
+    await p.until(`!${rows}.includes('a question')&&!otherRows.length`, 'it leaves in its own way');
     await p.run(`${leave('b.png')}.click()`);
     await p.until(`${rows}===JSON.stringify(['first harbour','a.png','c.png','second harbour','fourth harbour'])`, 'one picture of it leaves');
     assert.equal(await p.run(`JSON.stringify(gone)`), '[1]');
