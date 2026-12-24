@@ -227,7 +227,7 @@ option{background:var(--raised2);color:var(--text)}
 #canvasAsked{font-size:17px}
 .sent-note{padding:0;border:0;background:none;color:var(--dim);font-size:14px;text-align:left;cursor:pointer;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .sent-note:hover{color:var(--text)}
-#sentNote{position:absolute;left:max(16px,50cqw - 436px);bottom:16px;z-index:5;max-width:min(52ch,54cqw);padding:12px 16px;border-radius:12px;background:var(--raised2);box-shadow:var(--lift);-webkit-line-clamp:5}
+#sentNote{position:absolute;left:max(16px,50cqw - 436px);bottom:16px;z-index:5;max-width:min(52ch,54cqw);border:solid var(--raised2);border-width:12px 16px;border-radius:12px;background:var(--raised2);box-shadow:var(--lift);-webkit-line-clamp:5} /* A border, for half a line more would show in a padding. */
 #stopDock{align-self:center}
 #stopDock:empty{display:none}
 #stopDock #emergencyStop{margin:0;height:36px;padding:0 14px 0 8px;background:var(--hover)}
@@ -583,7 +583,14 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job .actions .inline-icon{width:32px}
 .job .actions .inline-icon svg{width:17px;height:17px}
 .is-managing .job .actions{display:none}
-@media(hover:none){.job .actions{opacity:1}.job .select-hit{opacity:1}}
+/* A finger cannot put them aside to see the picture, so they stand below it. */
+@media(hover:none){
+ .job .select-hit{opacity:1}
+ .job .actions{position:static;aspect-ratio:auto;justify-content:stretch;padding:6px 0 0;border-radius:0;opacity:1;background:none}
+ .job .actions>.button{flex:1 1 0;min-width:0;min-height:40px;height:40px;padding:0;background:var(--raised2)}
+ .job .actions>.button:not(.inline-icon){flex:1.3 1 0}
+ .job-family{margin-top:calc(75% - 36px)}
+}
 #moreNote{text-align:center;padding:20px 24px 0;font-size:14px}
 #more{align-self:center;margin:18px 24px 0}
 
@@ -759,7 +766,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
  #trialStage[data-way=pair]>#trialName{grid-area:3/1}
  #trialStage[data-way=pair]>#trialFrame{grid-area:4/1}
 }
-@media(max-width:820px){
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
  #trialDialog{padding:8px}
  #trialZoom{display:none} /* two fingers, or two taps, do the same */
  #trialWords{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
@@ -767,6 +774,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
  #trialSteps{grid-area:1/1/auto/-1;justify-self:center}
  #trialWays{justify-self:end}
 }
+@media(max-width:350px){#trialWays{grid-column:1/-1;justify-self:center}}
 /* Only .style-editor scrolls. The head and the button below it stay in place. */
 #styleDialog{width:min(760px,94vw)}
 #styleDialog[open]{grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
@@ -875,7 +883,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .toggle:checked::after{translate:16px 0;background:var(--night)}
 .toggle:disabled{opacity:.4;cursor:default}
 #picDrop{align-self:start;margin-top:auto}
-@media(max-width:820px){
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
  #picDialog{overflow:auto}
  #picZoom{display:none} /* two taps on the picture do the same */
  #picTitle{overflow-wrap:anywhere}
@@ -911,8 +919,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 @supports(animation-timeline:scroll(self)){.train-card textarea:not(:focus){animation:goes-on linear;animation-timeline:scroll(self)}} /* It fades out only where there is more to read. */
 @keyframes goes-on{from{mask-image:linear-gradient(#000 62%,#0002)}99%{mask-image:linear-gradient(#000 62%,#0002)}to{mask-image:none}}
 .train-card :is(.train-doubts,.train-fixes[open]){max-height:112px;overflow:auto;scrollbar-width:thin}
-.train-card .train-full{position:absolute;top:66px;right:14px;width:32px;height:32px;border-radius:10px;background:var(--raised2);color:var(--dim)}
-.train-card .train-full:hover{color:var(--text)}
+.train-card .train-full{position:absolute;bottom:calc(100% + 14px);right:6px;color:var(--text)}
 .train-card .train-desk{position:relative}
 .train-full svg{width:16px;height:16px}
 .train-desk>.row{min-height:32px}
@@ -1017,7 +1024,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-doing{position:absolute;top:6px;left:6px;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:99px;background:var(--raised);font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
 .train-doing.waits .spin{display:none}.train-doing.waits{padding-left:12px}
 .train-card.doing .train-shot{box-shadow:0 0 0 2px var(--hue)}
-@media(max-width:820px){
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
  :is(#trainDraftsNote,.train-step small,.train-desk>.row small,.train-turn small){font-size:14px}
  .train-doing{top:50px;max-width:calc(100% - 12px)}
  .train-head{flex-wrap:wrap;gap:8px}
@@ -1039,7 +1046,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  .train-card .icon{width:40px;height:40px}
  .train-card>.icon{top:4px;right:4px}
  .train-menu{top:4px;right:48px}
- .train-card .train-full{width:40px;height:40px;top:60px;right:10px}
+ .train-card .train-desk{position:static}
+ .train-card .train-full{inset:4px auto auto 4px} /* the third in the row at the top: below it stands how far the words are */
  #trainParts [value=pics]{display:block}
  #trainPictures>.train-work{grid-area:auto}
  #trainDialog[data-part=pics] #trainPictures>.train-side,#trainDialog:not([data-part=pics]) #trainPictures>.train-work{display:none}
@@ -1120,7 +1128,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 :is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
-@media(max-width:820px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
+@media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
 #toast .text-action{color:inherit;text-decoration:underline}
 #toast .icon{color:inherit}
@@ -1133,7 +1141,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .runtime{max-width:52vw}
  #runtimeETA{display:none}
 }
-@media(max-width:820px){
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
 #presetTip{display:none}
  :root{--bar:52px}
  .topbar{grid-template-columns:auto minmax(0,1fr) auto;padding:0 10px;gap:8px}
@@ -1141,7 +1149,10 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #barDock,.top-nav .named span,.runtime #stopLabel{display:none}
  #canvasAsked{font-size:15px;-webkit-line-clamp:1}
  .sent-note{font-size:13px;-webkit-line-clamp:2}
- #sentNote{-webkit-line-clamp:3;max-width:none;right:16px}
+ #sentNote{left:8px;right:8px;bottom:8px;max-width:none;border-width:8px 12px;-webkit-line-clamp:3}
+ #stepCorner{right:8px;bottom:8px}
+ #stepCorner figcaption{padding:4px 10px 6px}
+ #sentNote:has(+#stepCorner:not([hidden])){right:calc(34cqw + 16px)} /* side by side */
  #environmentLabel{display:none}
  #desktop{grid-template:minmax(0,1fr) auto / minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"stage" "reel" "composer"}
  #desktop[data-view=home]{grid-template-rows:minmax(0,1fr) auto minmax(max-content,.4fr);grid-template-areas:"stage" "composer" "reel"}
@@ -1186,6 +1197,12 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #notice{width:calc(100% - 20px)}
  #noticeText{flex:1}
  #saidRow{height:40px}
+ /* Two lines of it instead of one that has to be pushed aside. */
+ .advice{height:100%;flex-wrap:wrap;align-content:safe center;gap:0 12px;line-height:20px;white-space:normal;overflow:hidden auto}
+ .advice>*{flex:0 1 auto;min-width:0}
+ #canvasChecks{display:block}
+ #canvasChecks>*{display:inline;margin-right:8px}
+ #canvasChecks>small{display:none} /* the panel about the picture has the share too */
  /* What was asked for and what was found share a line, unless something is wrong with the picture. */
  #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden]))){grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-top:4px}
  #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden])))>#saidRow{height:32px;max-width:60vw}
@@ -1213,8 +1230,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
- .job .actions{gap:3px;padding:6px}
- .job .actions>.button:not(.inline-icon){flex:none;padding:0 7px}
+ .job .actions{gap:4px}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
  .history .side-head{flex-wrap:nowrap}
@@ -1248,7 +1264,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #modelFresh{padding-left:0}
 }
 /* A short phone gives what it can to the picture. */
-@media(max-width:820px) and (max-height:780px){
+@media(max-width:820px) and (max-height:780px),(max-width:960px) and (max-height:500px){
  .tile{width:44px;height:44px;border-radius:10px}
  #reel{padding-block:6px}
  #reel:has(.tile){min-height:56px} /* or it is the first to give way */
@@ -1256,16 +1272,38 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #prompt{min-height:56px;padding-top:4px;line-height:1.45}
  .foot{margin-top:2px}
 }
-@media(max-width:820px) and (max-height:680px){
+@media(max-width:820px) and (max-height:680px),(max-width:960px) and (max-height:500px){
  #stage{grid-template-rows:minmax(110px,1fr)}
  #canvasToolbar:has(#canvasCompare:not([hidden]))>.view-choice{display:none} /* 對照 shows both */
  #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden]))){display:none} /* the panel about the picture has it too */
 }
 /* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */
-@media(max-width:820px) and (max-height:520px){
+@media(max-width:559px) and (max-height:520px){
  #desktop:not([data-view=home]):has(#prompt:focus){grid-template-rows:minmax(0,1fr) auto auto}
  #desktop:not([data-view=home]):has(#prompt:focus)>#stage{grid-template-rows:minmax(0,1fr)}
  #desktop:not([data-view=home]):has(#prompt:focus) :is(#reel,#said,#canvasToolbar,#wayOn){display:none!important}
+ .train-foot{max-height:34dvh;overflow:auto;scrollbar-width:thin}
+}
+/* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ :root{--bar:44px}
+ #desktop:not([data-view=home]){grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(310px,47%);grid-template-areas:"stage composer" "reel composer";overflow:hidden}
+ #desktop:not([data-view=home])>#stage{overflow:hidden auto;scrollbar-width:none}
+ #desktop:not([data-view=home])>.composer{align-self:stretch;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-left:0}
+ .box{gap:4px;padding:6px 8px}
+ #jobs{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
+ .ref>button:first-child{width:46px;height:46px}
+ #prompt{min-height:44px}
+ #wayOn{min-height:36px}
+ #wayOn button:not(.tip){min-height:36px}
+ .train-head{flex-wrap:nowrap}
+ .train-head h2{position:absolute;clip-path:inset(50%)}
+ #trainTabs{order:0;flex:0 1 auto}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden]))){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 14px;gap:8px 26px;grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(190px,27%)}
+ #trainNeeds ul{max-height:none}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-head{grid-column:1/-1}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-foot{align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
 }
 /* Four buttons leave little room for the progress between them and the name. */
 @media(max-width:480px){.topbar{gap:4px;padding:0 6px 0 10px}.top-nav{gap:0}.top-nav .ghost{min-width:38px;padding:0 9px}.runtime{padding:0 10px;gap:4px}.runtime .dot,.runtime-copy>span:empty{display:none}.runtime-copy{gap:6px}

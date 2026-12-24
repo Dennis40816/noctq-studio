@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {launch, sleep} from './driver.mjs';
 import {serve} from './serve.mjs';
+import {PHONES, OVERLAPS} from './phones.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 // With NOCTQ_PAGE_AWAY a flow opens the page as a phone does: through the address of the private network, see serve.mjs. The computer itself uses HERE.
@@ -65,6 +66,17 @@ async function tidy(where) {
     }
     return out})()`);
   assert.deepEqual(bad, [], where);
+}
+// The same page on phones, upright and turned, and with a finger: nothing lies on top of anything else. Afterwards it is as large as before.
+async function phones(where) {
+  const [w, h] = await p.run('[innerWidth,innerHeight]'), bad = [];
+  for (const [width, height] of PHONES) {
+    await p.phone(width, height); await sleep(120);
+    bad.push(...(await p.run(OVERLAPS)).map(x => `${width}x${height}: ${x}`));
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `phones-${where.replaceAll(' ', '-')}-${width}x${height}.png`));
+  }
+  await p.touch(false); await p.size(w, h); await sleep(60);
+  assert.deepEqual(bad, [], where + ' on phones');
 }
 // Three weights: 400 explains, 450 is read or pressed, 600 names something. Every letter on the screen has one of them, and none comes from the font without them.
 async function weights(where) {
@@ -135,7 +147,7 @@ const flows = {
     assert.match(await p.run(text('#infoDeep')), /種子\d+/); assert.equal(await p.run(`document.querySelector('#infoSent').open`), false, 'the words of the user come first'); await p.click('#infoPromptLabel');
     assert.equal(await p.run(`${text('#infoDeep')}.includes('排除詞'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
     assert.equal(await p.run(text('#infoTyped')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible');
-    await tidy('info');
+    await tidy('info'); await phones('info');
     await p.click('#infoRewrite');
     assert.equal(await p.run(`document.querySelector('#prompt').value===data.jobs[0].prompt`), true, 'the full description can be edited');
     await p.type('#prompt', ' ');
@@ -379,6 +391,7 @@ const flows = {
       assert.deepEqual(await p.run(`(()=>{const r=document.querySelector('#canvasSurface').getBoundingClientRect(),on=[];for(let x=.05;x<1;x+=.1)for(let y=.05;y<1;y+=.1){const e=document.elementFromPoint(r.x+r.width*x,r.y+r.height*y);if(!e.closest('#canvasFrame,#toast'))on.push(e.id||e.className);}return [r.height>100,...new Set(on)]})()`), [true], 'nothing lies on the picture at ' + width);
       await tidy('nothing changed at ' + width);
     }
+    await phones('nothing changed');
     await p.size(1366, 768);
     // A picture without words and without a comparison: the line is there for this alone, and says all of it.
     await p.run(`(()=>{const j=data.jobs[0];Object.assign(j,{prompt:'',options:{...j.options,typed:'',follow:null}});j.result.checks=j.result.followed=null;studio.show(data.jobs[1]);studio.show(j);})()`);
@@ -712,7 +725,7 @@ const flows = {
     await tidy('batch done');
     await p.click('text=檢視本批');
     await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===3`);
-    await tidy('batch sheet');
+    await tidy('batch sheet'); await phones('batch sheet');
     assert.equal(await p.run(`[...document.querySelectorAll('.batch-card img')].filter(i=>i.src.includes(data.jobs.find(j=>/teapot/.test(j.prompt)).id)).length`), 0, 'the other picture is not on the sheet');
     await p.click('.batch-card[aria-current] .star');
     await p.until(`/不含收藏/.test(document.querySelector('.batch-actions').textContent)`);
@@ -747,7 +760,7 @@ const flows = {
     await p.click('#historyToggle');
     await p.until(`document.querySelectorAll('#jobs .job').length===2`, 'two families');
     assert.equal(await p.run(text('#jobs .job-family')), '3 個版本');
-    await tidy('library in families');
+    await tidy('library in families'); await phones('library');
     // On a phone the buttons are always there, on a card half as wide. The number of versions lies on none of them.
     await p.touch(true);
     for (const width of [360, 390]) {
@@ -794,7 +807,7 @@ const flows = {
     await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`, 'one version beside its base');
     await p.click('#compareDialog .image-preview-close');
     await p.click('.batch-card:nth-child(2) .batch-pick input');
-    await tidy('versions');
+    await tidy('versions'); await phones('versions');
     for (const n of [0, 2]) await p.run(`document.querySelectorAll('.batch-card input')[${n}].click()`);
     await p.click(act('compare'));
     await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`);
@@ -869,7 +882,7 @@ const flows = {
     await p.until(`data.jobs.length===2`);
     await p.click('#trash');
     await p.until(`document.querySelectorAll('#jobs .job').length===1`);
-    await tidy('trash');
+    await tidy('trash'); await phones('trash');
     await p.click('#purgeAll');
     await p.until(`document.querySelector('#purgeDialog').open`);
     await tidy('purge');
@@ -1236,11 +1249,11 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#size').value`), '', 'one of the two at a time');
     assert.equal(await p.run(text('#submit')), '開始去背');
     await tidy('cut out');
-    await control({steps_delay: .06});
+    await control({steps_delay: .2});
     await p.click('#submit');
     await p.until(shown('#sentNote'), 'the words the model gets are shown while it draws');
     assert.match(await p.run(text('#sentNote')), /transparent background/);
-    await tidy('sent words');
+    await tidy('sent words'); await p.until(shown('#stepCorner'), 'the picture so far'); await phones('sent words'); await control({steps_delay: .02});
     await started(7, 'the picture without its background');
     assert.deepEqual([await option('backdrop'), await option('cutout_only')], ['none', true]);
     assert.equal(await p.run(shown('#sentNote')), false);
@@ -1485,7 +1498,7 @@ const flows = {
     await p.run(`document.querySelector('#styleDialog details').open=true`);
     await p.type('#recipeName', '季節卡片'); await p.type('#recipeSource', '一張[季節]主題的卡片，用[畫風]畫成。');
     await p.run(`[...document.querySelectorAll('#styleDialog button')].find(b=>/另存/.test(b.textContent)).click()`);
-    await tidy('own style');
+    await tidy('own style'); await phones('own style');
     await p.run(`(()=>{for(const [k,v] of [['季節','冬天'],['畫風','水彩']]){const i=document.querySelector('#styleDialog [data-key="'+k+'"]');i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))}})()`);
     assert.equal(await p.run(`document.querySelector('#styleDialog [data-key="畫風"]').list.options.length>=15`), true, 'the field offers the names of the styles');
     await p.click('text=用這個畫風');
@@ -2468,7 +2481,7 @@ const flows = {
     assert.deepEqual(await p.run(`[...document.querySelector('#livePhases').children].map(x=>x.className+(x.getAttribute('aria-current')??''))`), ['past', 'step', '']);
     assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /先讓你畫/);
     assert.equal(await p.run(`document.querySelector('#liveRing svg').getBoundingClientRect().width`), 112, 'the ring goes around its number');
-    await tidy('a run'); await look('train');
+    await tidy('a run'); await look('train'); await phones('a run');
     // An hour for which it let others draw is no part of the training. The workbench leaves it out, and the ring follows that.
     await go({step: 'train', phase: 'train', done: 100, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 330, text: '先讓出顯示卡，用完會自己接著練', curve}); await said('#livePercent', '/^(9|10)%$/');
     await go({step: 'train', phase: 'train', done: 300, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 1000, text: '正在訓練', curve}); await said('#livePercent', '/^2[45]%$/');
@@ -2941,7 +2954,7 @@ const flows = {
       await tidy(`phone edited at ${width}x${height}`);
     }
     await p.size(390, 844);
-    await p.click('#canvasCompare'); await p.until(`document.querySelector('#compareDialog').open`); await sleep(200); await tidy('phone compare');
+    await p.click('#canvasCompare'); await p.until(`document.querySelector('#compareDialog').open`); await sleep(200); await tidy('phone compare'); await phones('compare');
   },
 };
 
