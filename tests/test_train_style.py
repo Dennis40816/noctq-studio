@@ -3460,6 +3460,8 @@ class TrainingPage(unittest.TestCase):
         self.send(name + '/create', env=env)
         self.send(name + '/settings', {'描述長度': 'usual', '去背': False, '描述模型': helper, '檢查模型': helper}, env=env)
         self.send(name + '/picture', {'file': 'a.png', 'data': png(picture())}, env=env)
+        if not env:
+            self.addCleanup(self.send, name + '/forget')  # Another test compares the whole list.
 
     def test_the_list_tells_of_a_restart_that_waits(self):
         self.assertNotIn('restart', self.main.call('/api/training')[1])
