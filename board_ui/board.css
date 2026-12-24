@@ -410,8 +410,10 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tile-drop{position:absolute;right:3px;bottom:3px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:#16181ee6;color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s}
 .tile-drop svg{width:16px;height:16px}
 .tile-drop:hover{background:#4a2024}
-.tile-slot:hover .tile-drop,.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
-@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto}}
+/* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
+@media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
+.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto;right:-6px;bottom:-6px}} /* on the corner, so that a second tap on the picture does not throw it away */
 .tile[aria-current=true]{box-shadow:0 0 0 2px var(--night),0 0 0 4px var(--moon)}
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
