@@ -433,7 +433,7 @@ def port_free(port):
 
 
 def check_ports(cfg):
-    ports = {'工作臺': cfg.board_port, 'ComfyUI': cfg.comfy_port, 'Ollama': cfg.ollama_port}
+    ports = {'工作臺': cfg.board_port, 'ComfyUI': cfg.comfy_port, 'Ollama': cfg.ollama_port, **({'Basalt': cfg.basalt_port} if cfg.basalt_models else {})}
     used = [f'{name} {port}' for name, port in ports.items() if not port_free(port)]
     if used:
         return result('ports', WARN, '本機埠', '使用中：' + '、'.join(used),
@@ -459,10 +459,24 @@ def has_vision(cfg, name):
         return False
 
 
+def check_basalt(cfg):
+    """Another engine for large models. Nothing here blocks anything either."""
+    title = 'Basalt 助手'
+    if not cfg.basalt_models:
+        return result('basalt', OK, title, '沒有設定，也不需要。')
+    if not cfg.basalt_exe or not cfg.basalt_exe.is_file():
+        return result('basalt', WARN, title, '設定了模型，但找不到 basalt.exe。別的模型不受影響。', '下載 Basalt，再用 --set basalt_exe=路徑 指定。')
+    gone = [str(path) for path in cfg.basalt_models.values() if not path.is_file()]
+    if gone:
+        return result('basalt', WARN, title, '找不到模型檔：' + '、'.join(gone), '改正 basalt_models 裡的路徑。')
+    return result('basalt', OK, title, '可以使用：' + '、'.join(cfg.basalt_models))
+
+
 def check_ollama(cfg):
     """The built-in model does the same work, so nothing here blocks anything."""
     title = 'Ollama 助手'
-    wanted = '、'.join(cfg.large.values())
+    models = [tag for tag in cfg.large.values() if tag not in cfg.basalt_models]
+    wanted = '、'.join(models)
     if not wanted and (not cfg.ollama_exe or not cfg.ollama_exe.is_file()):
         return result('ollama', OK, title, '沒有安裝，也不需要。寫描述與看圖由內建模型負責。')
     if not cfg.ollama_exe or not cfg.ollama_exe.is_file():
@@ -473,7 +487,7 @@ def check_ollama(cfg):
     except (OSError, ValueError, KeyError, TypeError):
         return result('ollama', WARN, title, f'已安裝，但 {cfg.ollama_url} 沒有回應，無法確認模型。內建模型不受影響。',
                       '啟動 Ollama 後再檢查一次。')
-    for name in cfg.large.values():
+    for name in models:
         if name not in names and name + ':latest' not in names:
             return result('ollama', WARN, title, f'找不到模型 {name}', f'執行：ollama pull {name}')
         if not has_vision(cfg, name):
@@ -626,7 +640,7 @@ def main(argv=None):
             checks.append(result('download', FAIL, '下載模型', str(exc)))
     checks += [check_python(cfg), check_gpu(cfg), check_comfy(cfg)]
     checks += [check_model(cfg, role, catalog, args.verify_hash) for role in FOLDERS if getattr(cfg, role)]
-    checks += [check_disk(cfg, catalog), check_ports(cfg), check_ollama(cfg)]
+    checks += [check_disk(cfg, catalog), check_ports(cfg), check_ollama(cfg), check_basalt(cfg)]
     return report(checks, args.json)
 
 

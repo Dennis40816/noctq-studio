@@ -148,6 +148,20 @@
 .\Setup-NoctQ.ps1 --set vision_models.模型名稱=顯示的名字 --write --force
 ```
 
+**做法三：Basalt 裡的模型，回答最快。**
+
+[Basalt](https://github.com/jesdga95/basalt) 是另一個執行大模型的程式。它有專用的模型檔，副檔名是 `.basalt`。35B 的模型壓縮後可以整個放進 16 GB 的顯示卡，所以回答比 Ollama 快很多。模型檔很大，請先留下約 30 GB 的空間。
+
+1. 下載 Basalt 的 Windows 版，解壓縮到一個固定的資料夾。
+2. 下載能看圖的 `.basalt` 模型檔。
+3. 把兩個路徑寫進設定，等號後面是選單上顯示的名字：
+
+```powershell
+.\Setup-NoctQ.ps1 --set basalt_exe=D:/Basalt/bin/basalt.exe --set basalt_models.D:/Basalt/models/模型檔.basalt=顯示的名字 --write --force
+```
+
+重新啟動工作台，選單就會多出這個模型。你不用自己開 Basalt，第一次提問時工作台會啟動它，載入約 30 到 40 秒。要生圖或訓練時，工作台會先把它卸下。
+
 工作台設定和訓練頁的選單都會列出來。沒有選別的時候，仍然使用 `vision_model` 那一個。
 
 新的訓練想預設用另一個模型寫描述和檢查時，再填 `training_model`。已經建立的訓練不會跟著變：
@@ -169,6 +183,7 @@
 | 工作台 | `127.0.0.1:18189` | 網頁介面與歷史紀錄 |
 | ComfyUI | `127.0.0.1:18188` | 執行模型，以 `--offline` 啟動，停用雲端付費節點 |
 | Ollama | `127.0.0.1:18190` | 選用，可以代替內建模型讀圖與補寫。[OpenCode 等程式](docs/GUIDE.md#讓-opencode-等程式一起排隊)也可以透過工作台使用它 |
+| Basalt | `127.0.0.1:18191` | 選用，用途和 Ollama 相同，回答比較快。第一次提問時才啟動，不留下對話紀錄 |
 
 - 設定檔只接受 `127.0.0.1`，不能指到其他電腦。
 - 只有安裝套件和下載模型時需要網路。

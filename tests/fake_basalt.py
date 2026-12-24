@@ -23,8 +23,8 @@ def tokens(text):
         for part in parts:
             said = part.decode(errors='replace')
             other = {'對': '錯', '錯': '對'}.get(char)
-            yield {'token': said, 'bytes': [*part], 'logprob': math.log(.75) if other else 0.0,
-                   'top_logprobs': [{'token': said, 'logprob': math.log(.75) if other else 0.0}, *([{'token': other, 'logprob': math.log(.25)}] if other else [])]}
+            yield {'token': said, 'bytes': [*part], 'logprob': math.log(.9) if other else 0.0,
+                   'top_logprobs': [{'token': said, 'logprob': math.log(.9) if other else 0.0}, *([{'token': other, 'logprob': math.log(.1)}] if other else [])]}
 
 
 async def health(request):

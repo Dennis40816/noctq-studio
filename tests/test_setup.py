@@ -304,6 +304,29 @@ class Checks(Case):
                 self.config(vision_models=wrong)
 
 
+    def test_the_models_of_basalt_are_files_with_a_name(self):
+        data = setup.apply_overrides({}, ['basalt_models.models/Fast-35B-Q3.0.basalt=快', 'vision_model=a/Big-35B:Q4'])
+        cfg = self.config(**data)
+        name = 'Fast-35B-Q3.0'
+        self.assertEqual((cfg.large, cfg.large_names), ({'ollama': 'a/Big-35B:Q4', 'basalt:' + name: name}, {'ollama': '', 'basalt:' + name: '快'}))
+        self.assertEqual((cfg.basalt_models, cfg.launch()['basalt'], self.config().launch()['basalt']), ({name: self.dir / 'models/Fast-35B-Q3.0.basalt'}, True, False))
+        self.assertEqual((cfg.training_helper, self.config(**data, training_model=name).training_helper, self.config(**data, training_model='a/Big-35B:Q4').training_helper), ('', 'basalt:' + name, 'ollama'))
+        self.assertEqual(self.config(**data, training_model=name).large, cfg.large, 'it is no model of Ollama')
+        for wrong in ({'models/fine.gguf': ''}, {'models/bad name.basalt': ''}, {'a/same.basalt': '', 'b/same.basalt': ''}, {'models/fine.basalt': 3}):
+            with self.assertRaisesRegex(ValueError, 'basalt_models'):
+                self.config(basalt_models=wrong)
+        with self.assertRaisesRegex(ValueError, 'basalt_url'):
+            self.config(**data, basalt_url='http://127.0.0.1:18259')
+        self.config(basalt_url='http://127.0.0.1:18259')  # Nobody uses it, so it does not matter.
+        self.assertEqual(setup.check_basalt(self.config())['status'], 'OK')
+        self.assertIn('basalt.exe', setup.check_basalt(cfg)['detail'])
+        cfg = self.config(**data, basalt_exe=str(self.put('basalt.exe', 'x')))
+        self.assertIn('Fast-35B-Q3.0.basalt', setup.check_basalt(cfg)['detail'])
+        self.put('models/Fast-35B-Q3.0.basalt', 'x')
+        self.assertEqual((setup.check_basalt(cfg)['status'], setup.check_ollama(cfg)['status']), ('OK', 'WARN'), 'and it is not looked for in Ollama')
+        self.assertNotIn(name, setup.check_ollama(cfg)['detail'])
+
+
 class Download(Case):
     def handler(self, content, *, ranges=True, cut=0, seen=None, code=None):
         state = {'cut': cut}

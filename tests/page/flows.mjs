@@ -1278,9 +1278,9 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     const writer = `document.querySelector('#trainWriter')`, chosen = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述模型'])`;
-    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）'], 'a long name is shown short, unless two would be the same');
+    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）', '去審查 Qwen4-35B'], 'a long name is shown short, unless two would be the same');
     await tidy('who writes the descriptions'); await look('writer');
-    for (const name of ['ollama:mine-qwen4:32k', 'ollama', 'builtin']) {
+    for (const name of ['ollama:mine-qwen4:32k', 'basalt:Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);
       assert.equal(await p.run(chosen), name);
     }

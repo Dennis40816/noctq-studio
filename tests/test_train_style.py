@@ -1575,7 +1575,7 @@ class TrainingPage(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(cls.temporary.cleanup)
-        cls.main = Environment(cls.temporary.name, 'main', ollama=True).start()
+        cls.main = Environment(cls.temporary.name, 'main', ollama=True, basalt=True).start()
         cls.addClassCleanup(cls.main.stop)
         cls.home = cls.main.folder / 'data' / 'style-training'
 
@@ -1613,6 +1613,24 @@ class TrainingPage(unittest.TestCase):
         first, shown, last = seen['asked']['messages']
         self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (tool.ONE_PICTURE, '', 1, False))
         self.assertIn(tool.JUDGE, last['content'])
+        self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
+
+    def test_the_faster_engine_does_the_same(self):
+        fast = 'basalt:Fast-35B-Uncensored'
+        self.send('快的/create')
+        self.send('快的/settings', {'描述長度': 'usual', '去背': False, '描述模型': fast, '檢查模型': fast})
+        for n in range(3):
+            self.send('快的/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
+        self.send('快的/run', {'step': 'describe'})
+        view = self.wait('快的')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)] * 3)
+        seen = self.main.control('basalt_url')
+        self.assertEqual((seen['chats'], seen['loads'], seen['unloads'], seen['loaded']), (9, 1, 1, None), 'loaded once for three pictures, and gone at the end')
+        self.assertEqual((seen['asked']['logprobs'], seen['asked']['seed']), (True, 7))
+        first, second = seen['asked']['messages']
+        self.assertEqual((first['content'], [part['type'] for part in second['content']]), (tool.ONE_PICTURE, ['image_url', 'text']), 'the picture comes before the rules, so it is read once')
+        self.assertIn(tool.JUDGE, second['content'][1]['text'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_a_run_hears_the_person_while_the_model_thinks(self):
