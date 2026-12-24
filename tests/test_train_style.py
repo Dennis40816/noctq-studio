@@ -580,6 +580,14 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
                          ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色頭髮'])
         self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
+        self.assertEqual(tool.told('人物：一位少年\n開頭：NQ25D\n最後一句：柔和的插畫光', wish='開頭：NQ25D\n最後一句：柔和的插畫光'), ['一位少年', 'NQ25D', '柔和的插畫光'], 'the label says where, not what')
+
+    def test_what_is_not_there_leaves_nothing_behind(self):
+        self.assertEqual(tool.told('人物：一位女性\n配件：除了圍裙之外，人物身上沒有其他明顯的項鍊、耳環或帽子等配件\n頭髮：黑色'), ['一位女性', '黑色頭髮'])
+        self.assertEqual(tool.told('衣服：白色襯衫，領口沒有扣上、袖子捲到手肘'), ['白色襯衫', '領口沒有扣上', '袖子捲到手肘'])
+        for line in ('除了衣領有白色滾邊外，全身都是黑色', '除了一盞檯燈外，房間一片昏暗', '除了左側的一棵樹以外，都是草地'):
+            with self.subTest(line=line):
+                self.assertEqual(tool.told('衣服：' + line), line.split('，'), 'this tells what is there')
 
     def test_only_a_quotation_a_code_and_a_name_are_put_there_by_the_program(self):
         """Every description began with 下一刻, a word out of a sentence that told what to write."""
@@ -1777,6 +1785,50 @@ class TrainStyle(unittest.TestCase):
             with self.subTest(wish=wish):
                 self.assertEqual(tool.longest(wish), most)
 
+    def test_a_limit_is_read_in_the_words_of_every_day(self):
+        for wish in ('200字內就好', '200字就好', '盡量200字以內', '200字以內！', '這張200字就好', '一張 200 字', '不要寫超過200字', '縮到200字', '200字以内', '150~200字之間', '不超過 200 字喔', '衣服要寫材質，頂多200字'):
+            with self.subTest(wish=wish):
+                self.assertEqual(tool.longest(wish), 200)
+        for wish in ('這張至少200字', '加到 600 字', '不要少於200字', '寫滿200字', '200字不夠', '人物和衣服都要寫，各100字', '每個 50 字以內'):
+            with self.subTest(wish=wish):
+                self.assertIsNone(tool.longest(wish))
+        self.assertEqual(tool.fixed('開頭：NQ25D，小夜，每張最多200字'), (['NQ25D', '小夜'], []), 'a limit behind a name does not turn it into a list of what to write')
+        for topic in ('風景', '標題', '主體', '年代', '故事', '食物', '總評'):
+            with self.subTest(topic=topic):
+                self.assertEqual(tool.fixed(f'開頭：NQ25D，{topic}，200 字以內'), (['NQ25D'], []), 'and this is what to write of')
+
+    def test_a_shorter_part_is_no_shorter_description(self):
+        for said in ('寫短一點', '簡潔一點', '不要太長', '不要這麼長', '字太多了', '太多了，刪掉一半', '不用這麼詳細', '描述太長', '只寫少年坐在長椅上'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+        for said in ('背景簡單一點', '頭髮再短一點', '頭髮寫錯了，太長', '頭髮不要太長', '人物寫短一點', '每一句短一點', '黑色短髮', ''):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+
+    def test_what_tells_of_the_picture_asks_for_no_shorter_description(self):
+        for said in ('房間很簡潔，沒有雜物', '背景是簡潔的白牆', '簡潔的白牆', '睫毛不要太長', '尾巴不要那麼長', '招牌上的字太多，不用寫出來', '刪掉一些背景的雜物', '桌上的書刪掉一些', '刪掉一半的書', '不怕囉嗦，越詳細越好'):
+            with self.subTest(said=said):
+                self.assertEqual((bool(tool.SHORTER.search(said)), tool.shorter(said)), (False, False))
+        for said in ('簡潔', '寫簡潔一點', '描述要簡潔', '文字簡潔', '整體簡潔一點', '每張都不要太長', '衣服要寫材質，不要太長', '描述不要這麼長', '字太多了', '刪掉一些', '描述刪掉一半', '刪掉一些字', '不要囉嗦', '寫得太囉嗦', '字數太多'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+
+    def test_a_reason_is_no_part_that_is_to_be_shorter(self):
+        for said in ('看手機的人比較多所以描述短一點', '新手也看得懂，描述短一點', '人物很多但寫短一點', '除了人物以外都寫短一點', '以人物為主精簡描述', '表情照舊描述短一點'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+        for said in ('人物詳細但背景短一點', '衣服很重要所以背景寫短一點', '人物的描述短一點'):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+
+    def test_a_wish_for_more_is_no_wish_for_less(self):
+        for said in ('至少寫 300 字', '每張至少寫三百字，衣服寫細一點', '只寫了 100 字，再多寫一點'):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+        for said in ('少寫一點', '少寫背景以外的東西', '只寫人物', '只要寫人物'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+
     def test_the_person_sets_how_many_phrases_come_in_at_once(self):
         numbers = iter(range(100, 999))
         more = lambda request: '補充：' + '，'.join(f'角落裡的東西{next(numbers)}' for _ in range(40))
@@ -1802,6 +1854,30 @@ class TrainStyle(unittest.TestCase):
             now = tool.corrected(b'', '一位少年，黑色短髮', {**self.LOOK, '描述方向': '60 字以內'}, ['髮色'])[0]
         self.assertTrue(50 < len('，'.join(now)) <= 60, now)
         self.assertEqual(now[:2], ['一位少年', '黑色短髮'], 'what was there stays')
+        asked = self.corrector(JUDGE=self.doubting(), ABSENT='鞋子', SUPPLY='鞋子｜腳上是白色布鞋')
+        full = '，'.join(['一位少年坐在長椅上', *(f'角落裡的東西{n}號' for n in range(10, 16))])
+        self.assertEqual(('，'.join(tool.corrected(b'', full, {**self.LOOK, '描述方向': '60 字以內'}, ['鞋子'])[0]), asked), (full, ['JUDGE']), 'nobody asks when no phrase has room')
+
+    def test_the_points_of_the_person_come_in_before_the_details(self):
+        answer = lambda system, text, **options: '補充：多出來的細節' if system.startswith(tool.MORE) else '人物：一位少年站著\n頭髮：黑色短髮\n背景：操場'
+        asked = []
+
+        async def ask(system, text, png=None, **options):
+            asked.append(system)
+            return answer(system, text), True
+        look = {**self.LOOK, '描述長度': 'rich', '描述方向': '200 字以內', '自動修正': True}
+        for changes, hint, more in (({}, '', False), ({'自動修正': False}, '', True), ({}, '外套是紅色', True), ({'描述方向': ''}, '', True)):
+            with self.subTest(changes=changes, hint=hint), mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'hands', return_value={}):
+                asked.clear()
+                tool.described(b'', {**look, **changes}, hint=hint)
+                self.assertEqual(any(system.startswith(tool.MORE) for system in asked), more)
+
+    def test_several_points_in_one_line_are_told_apart(self):
+        for answer, wanted in (('畫面左側的手放在後腦勺｜畫面右側的手放在耳側｜配件無｜近處物件無', ['畫面左側的手放在後腦勺', '畫面右側的手放在耳側']),
+                               ('鞋子｜腳上是白色布鞋\n配件｜無', ['腳上是白色布鞋']), ('| 鞋子 | 腳上是白色布鞋 |', ['腳上是白色布鞋']), ('抱歉，我無法確認。', [])):
+            with self.subTest(answer=answer):
+                self.corrector(ABSENT='鞋子，配件', SUPPLY=answer)
+                self.assertEqual(tool.left_out(b'', ['一位少年'], ['鞋子', '配件'], self.LOOK), wanted)
 
     LONG = '，'.join(f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(10, 34))
 
@@ -1826,6 +1902,66 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(tool.phrases(tool.revised(b'', self.LONG, hint, look)), wanted)
                 self.assertEqual(asked, ['REVISE'] * times)
 
+    def test_one_phrase_never_takes_the_place_of_a_description(self):
+        look, phrase = {**self.LOOK, '描述長度': 'rich'}, '衣服是白色棉質襯衫。'
+        for hint in ('衣服要寫材質，200字以內', '背景簡單一點', '頭髮再短一點', '笑容少一點', '裙子縮短', '寫短一點', '要寫鞋子的顏色，400 字以內'):
+            with self.subTest(hint=hint):
+                asked = self.rewriting(phrase, phrase)
+                with self.assertRaises(tool.Unclear):
+                    tool.revised(b'', self.LONG, hint, look)
+                self.assertEqual(asked, ['REVISE'] * 2)
+        parts = tool.phrases(self.LONG)
+        for hint, some in (('200字以內', parts[:4]), ('背景簡單一點', parts[:12]), ('簡潔一點', parts[:4])):
+            with self.subTest(hint=hint, some=len(some)):
+                self.rewriting('，'.join(some) + '。')
+                self.assertEqual(tool.phrases(tool.revised(b'', self.LONG, hint, look)), some, 'a description that is only shorter is taken')
+
+    def test_what_the_person_wants_shorter_is_not_filled_again(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        short = '，'.join(parts[:14]) + '。'
+        for wish, hint in (('', '簡潔一點'), ('', '不要這麼長'), ('', '字太多了'), ('', '人物寫短一點'), ('簡潔一點', ''), ('不要太長', '')):
+            with self.subTest(wish=wish, hint=hint):
+                self.assertEqual((tool.filled(b'', short, self.LONG, {**look, '描述方向': wish}, hint), self.rewriting()), (short, []))
+        self.rewriting()
+        self.assertGreaterEqual(len(tool.filled(b'', short, self.LONG, {**look, '描述方向': '背景簡單一點'})), tool.ENOUGH, 'a wish about one part takes nothing from the rest')
+
+    def test_what_a_hint_took_away_does_not_come_back_later(self):
+        """The second time that details came in, only what the last change took away was kept out."""
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        before = '，'.join(['頭上戴著紅色毛帽', *parts]) + '。'
+        self.rewriting(more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        after = tool.phrases(tool.filled(b'', '，'.join(parts[:12]) + '。', '，'.join(parts[:20]) + '。', look, '把毛帽刪掉', never=tool.phrases(before)))
+        self.assertEqual(after, [*parts[:12], '領口有一圈細縫線'])
+        training.change(self.folder, {'描述長度': 'rich'})
+        path, less, calls = self.add(words=before), '，'.join(parts[:12]) + '。', []
+        training.keep_hint(path, '把毛帽刪掉')
+
+        def heeded(picture, words, hint, chosen):  # The model looks once more, and gives fewer words back.
+            calls.append(words)
+            return less, []
+        self.rewriting('，'.join(parts) + '。', more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        with mock.patch.object(tool, 'heeded', heeded):
+            tool.write_out(path)
+        now = path.with_suffix('.txt').read_text('utf-8')
+        self.assertEqual(len(calls), 1)
+        self.assertIn('領口有一圈細縫線', now)
+        self.assertNotIn('毛帽', now)
+        path.with_suffix('.txt').write_text(before, 'utf-8')
+        training.keep_hint(path, '把毛帽刪掉')
+        self.rewriting('，'.join(parts[:14]) + '。', more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        firsts = []
+        with mock.patch.object(tool, 'heeded', lambda picture, words, *_: (words, [])), mock.patch.object(tool, 'wished', lambda picture, words, first, *_: firsts.append(first) or words):
+            tool.write_out(path)
+        self.assertIn('領口有一圈細縫線', path.with_suffix('.txt').read_text('utf-8'))
+        self.assertIn('領口有一圈細縫線', firsts[0], 'a detail that came in is not what the hint changed')
+
+    def test_a_short_description_gets_no_longer_by_a_change(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        before = '，'.join(parts[:6]) + '。'
+        self.rewriting()
+        after = tool.filled(b'', '，'.join(parts[:3]) + '。', before, look, '刪掉重複的')
+        self.assertTrue(len(before) - 25 < len(after) <= len(before), (len(before), len(after)))
+
     def test_a_description_that_a_change_made_short_is_filled_again(self):
         parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
         short = '，'.join(parts[:14]) + '。'
@@ -1847,6 +1983,10 @@ class TrainStyle(unittest.TestCase):
         self.rewriting(more='補充：' + '，'.join([parts[20], '肩上背著書包', '沒有戴帽子', '領口有一圈細縫線']))
         after = tool.phrases(tool.filled(b'', words, self.LONG, look))
         self.assertEqual(after, [*parts[:14], '領口有一圈細縫線', '陽光從左邊照進來'], 'and what the person wants last stays last')
+        before, now = '，'.join(['NQ25D', '面帶笑容並戴著珍珠耳環', *parts[:14]]) + '。', '，'.join(['面帶笑容', *parts[:13]]) + '。'
+        self.rewriting(more='補充：戴著珍珠耳環，邊緣可 seeing 藍色袖子，領口有一圈細縫線')
+        look = {**look, '描述方向': '開頭：NQ25D'}
+        self.assertEqual(tool.phrases(tool.filled(b'', now, before, look, '開頭的代號拿掉')), ['面帶笑容', *parts[:13], '領口有一圈細縫線'], 'not a half of it, no English word, and not the opening')
 
     def test_the_list_is_made_once_for_every_wish(self):
         asked = self.corrector(LIST=lambda request: ('衣服材質，' if '材質' in request else '') + '髮色，髮型、眼睛，視線方向，表情，姿勢，衣服，背景，背景，光線。')
