@@ -246,10 +246,8 @@ const flows = {
     await p.until(shown('#thumb1'), 'the picture is the base');
     assert.equal(await p.run(shown('#canvasEdit')), false);
     await make('make it blue');
-    assert.equal(await p.run(`previous.id!==data.jobs[0].id&&${shown('#canvasEdit')}`), true, 'the result offers the way on');
+    assert.equal(await p.run(`previous.id===data.jobs[0].id&&!${shown('#canvasEdit')}&&!${shown('#baseUse')}`), true, 'the box changes the newest picture now, without a click');
     await tidy('go on');
-    await p.click('#canvasEdit');
-    assert.equal(await p.run(`previous.id===data.jobs[0].id`), true, 'the box changes the newest picture now');
     await make('make it green');
     await p.click('#newPicture');
     assert.equal(await p.run(shown('#thumb1')), false, 'the next words draw a new picture');
@@ -339,8 +337,8 @@ const flows = {
     await p.run(`new Promise(done=>{const a=document.querySelector('#compareAfter');a.onload=done;a.src=document.querySelector('#compareBefore').src})`);
     await p.until(shown('.v154-compare-controls'), 'pictures of one size get the slider');
     await p.key('Escape', 27);
-    // The same picture is still attached, so the next instruction needs no upload.
-    assert.equal(await p.run(shown('#thumb1')), true);
+    // The result is attached now, so the next instruction needs no upload.
+    assert.equal(await p.run(`${shown('#thumb1')}&&previous.id===data.jobs[0].id`), true);
     await p.click('text=只借風格');
     await p.until(`document.querySelector('#intentStyle').checked`);
     await tidy('style only');
@@ -365,6 +363,130 @@ const flows = {
     // A picture without words and without a comparison: the line is there for this alone, and says all of it.
     await p.run(`(()=>{const j=data.jobs[0];Object.assign(j,{prompt:'',options:{...j.options,typed:'',follow:null}});j.result.checks=j.result.followed=null;studio.show(data.jobs[1]);studio.show(j);})()`);
     await p.until(shown('#weakEdit')); assert.equal(await p.run(text('#weakEdit')), '前後畫面差異很小，請用「對照」確認改動。');
+  },
+  // While a picture is edited, the base picture is the finished one on the canvas. Nothing else in the box changes.
+  async base() {
+    // Which picture is changed, which one is shown, and whether the small one beside the box is the same.
+    const now = `[data.jobs.findIndex(j=>j.id===previous?.id),data.jobs.findIndex(j=>j.id===studio.current()),!!previous&&document.querySelector('#thumb1').getAttribute('src')===previous.url]`;
+    const is = async (n, why) => assert.deepEqual(await p.run(now), [n, n, true], why), tile = n => p.click(`#reel .tile-slot:nth-child(${n + 1}) .tile`);
+    for (const words of ['a red fox', 'a green teapot', 'a stone bridge']) await make(words);
+    // A new picture has no base, whatever is looked at.
+    await tile(1);
+    assert.deepEqual(await p.run(`[slots[0],previous,${shown('#baseBox')},${shown('#canvasEdit')}]`), [null, null, false, true], 'looking around starts no edit');
+    await p.click('#canvasEdit'); await p.until(shown('#baseBox'));
+    assert.equal(await p.run(`previous.id===data.jobs[1].id`), true);
+    await tidy('an edit');
+    // Everything else in the box stays: the words, the second picture and its use, the style and the number.
+    await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2'));
+    await p.type('#prompt', 'typed already'); await p.pick('.v154-roles select', 'material'); await p.run(`setArt({key:'s:ink',values:{}})`); await p.pick('#candidateCount', '3'); await p.run('quantity.oninput()');
+    const rest = `[prompt.value,slots[1].label,document.querySelector('.v154-roles select').value,art.key,quantity.value]`, before = await p.run(rest);
+    assert.deepEqual(before, ['typed already', 'small.png', 'material', 's:ink', '3']);
+    await tile(0); await is(0, 'a small picture beside the canvas');
+    await p.click('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===3`);
+    await p.click('#jobs .job:nth-child(3) .preview'); await is(2, 'a picture from the library');
+    assert.deepEqual(await p.run(rest), before, 'the rest of the box stays'); assert.equal(await p.run(`document.querySelector('#baseUse').hidden&&!pinned()`), true);
+    // Also while an analysis of the last base picture is there to be read: it says whose it is.
+    await p.run(`styleText='soft light';reportSlot=0;document.querySelector('#styleHeading').textContent='底圖 · 風格分析';studio.refreshReport()`);
+    await tile(1); await is(1); assert.deepEqual(await p.run(`[styleText,${text('#styleHeading')},${shown('#viewReport')}]`), ['soft light', '之前的底圖 · 風格分析', true]);
+    // One that was only looked at and then thrown away is no base. The one before it is, and it is on the canvas.
+    const [last, seen] = await p.run('[data.jobs[1].id,data.jobs[0].id]'); await tile(0); await is(0); await p.run(`void archiveNow(['${seen}'],true)`);
+    await p.until(`data.jobs.length===2&&previous.id==='${last}'&&studio.current()===null`, 'the one before it is the base again'); assert.deepEqual(await p.run(rest), before);
+    await p.click('#undoArchive'); await p.until('data.jobs.length===3'); await tile(1); await is(1);
+    await p.click('#rm2'); await p.run(`setArt(NO_ART)`); await p.pick('#candidateCount', '1'); await p.run('quantity.oninput()');
+    // A new version is the next base. What was sent keeps the picture it was sent with, also in the line.
+    await make('add snow'); await is(0, 'the picture that was just drawn');
+    assert.equal(await p.run(`data.jobs[0].options.previous===data.jobs[2].id`), true, 'it was made from the picture before');
+    await p.click('#canvasVersions'); await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===2`);
+    await p.click('.batch-card:not([aria-current]) .batch-open'); await is(2, 'an earlier version');
+    const [snow, bridge, teapot, fox] = await p.run('data.jobs.map(j=>j.id)'), from = words => p.run(`data.jobs.find(j=>(j.options.typed??j.prompt)==='${words}').options.previous`);
+    await control({steps_delay: .15});
+    await tile(1); await send('one'); await p.until(`data.jobs[0].id===data.active&&prompt.value===''`);
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${fox}'))`); assert.equal(await p.run('previous.id'), fox, 'another picture while one is drawn');
+    await send('two'); await p.until(`lineNow().length===1&&prompt.value===''`);
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${teapot}'))`); await control({steps_delay: .01});
+    await p.until(finished(6), 'both are drawn');
+    assert.deepEqual([await from('one'), await from('two')], [bridge, fox], 'what was sent stays as it was');
+    assert.deepEqual(await p.run('[previous.id,studio.current()]'), [teapot, teapot], 'a picture that is not on the canvas changes nothing');
+    // A series starts from one picture. Its last one is the next base, not each one that passes.
+    await control({steps_delay: .04}); await p.pick('#candidateCount', '3'); await p.run('quantity.oninput()');
+    await p.run(`(()=>{window.bases=new Set();const real=setBase;setBase=(...a)=>{bases.add(a[0].id);real(...a);};})()`);
+    await send('three'); await p.until(`${finished(9)}&&!candidates&&previous.id===data.jobs[0].id`, 'the series is done'); await control({steps_delay: .01});
+    assert.deepEqual(await p.run(`[bases.size,data.jobs.slice(0,3).every(j=>j.options.previous==='${teapot}')]`), [1, true]);
+    // Only the look is borrowed: that picture stays, as before.
+    await p.click('text=只借風格'); await tile(4);
+    assert.deepEqual(await p.run(`[previous.id===data.jobs[0].id,${shown('#baseBox')},${shown('#canvasEdit')}]`), [true, false, true], 'the picture for the look stays');
+    await p.click('text=改原圖'); assert.equal(await p.run(shown('#baseUse')), true, 'back to an edit, the page says that the two are not the same');
+    await p.click('#newPicture'); await tile(2);
+    assert.deepEqual(await p.run(`[slots[0],previous,${shown('#baseBox')}]`), [null, null, false], 'no base any more');
+  },
+  // The base picture that stays: by hand, because it is a file of one's own, or because work on it would be lost.
+  async keep() {
+    const on = `data.jobs.findIndex(j=>j.id===previous?.id)`, note = text('#baseNote'), tile = n => p.click(`#reel .tile-slot:nth-child(${n + 1}) .tile`), sizes = [[390, 844], [360, 740], [1366, 768]];
+    const differs = async (n, says, why) => assert.deepEqual(await p.run(`[${on},${note},${shown('#baseUse')},document.querySelector('#drop1').classList.contains('other')]`), [n, says, true, true], why);
+    const same = async (n, why) => assert.deepEqual(await p.run(`[${on},${note},${shown('#baseUse')},document.querySelector('#drop1').classList.contains('other')]`), [n, '', false, false], why);
+    const pin = () => p.run(`[document.querySelector('#basePin').getAttribute('aria-pressed'),${text('#basePinText')}]`), kept = ['true', '底圖已固定'], free = ['false', '固定底圖'];
+    const paint = async leave => {
+      await p.click('#regionPanel summary'); await p.click('#drawOpen');
+      await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawApply').disabled`); await sleep(300);
+      const box = await p.run(`(()=>{const r=document.querySelector('#drawCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`);
+      await p.drag([box[0] + box[2] * .4, box[1] + box[3] * .4], [box[0] + box[2] * .6, box[1] + box[3] * .6]); await p.until(`/可修改/.test(${text('#maskStats')})`, 'something is painted'); await p.click(leave); await p.until(`!document.querySelector('#drawDialog').open`);
+      await p.run(`document.querySelector('#regionPanel').open=false`);
+    };
+    for (const words of ['a red fox', 'a green teapot']) await make(words);
+    await p.click('#canvasEdit'); assert.deepEqual(await pin(), free);
+    await p.click('#basePin'); await tile(1);
+    assert.deepEqual(await pin(), kept); await differs(0, '和畫面的圖不同', 'it is kept, and the page says so');
+    const row = `document.querySelector('#refGrid').getBoundingClientRect().height`, high = await p.run(row);
+    for (const [width, height] of sizes) { await p.size(width, height); await tidy('a base picture that is kept, ' + width); }
+    // A reload keeps the choice.
+    await p.go(`http://127.0.0.1:${board}/`); await p.until(shown('#thumb1')); assert.deepEqual([await pin(), await p.run(on)], [kept, 0]);
+    await tile(1); await differs(0, '和畫面的圖不同');
+    await p.click('#basePin'); assert.deepEqual(await pin(), free); await same(1, 'let go, it is the picture on the canvas at once');
+    assert.equal(await p.run(row), high, 'the row is as high as before'); await tile(0); await same(0, 'and goes along again');
+    // Take the one on the canvas once, without letting go.
+    await p.click('#basePin'); await tile(1); await p.click('#baseUse'); await same(1); assert.deepEqual(await pin(), kept); await p.click('#basePin');
+    // A file of one's own was chosen on purpose.
+    const drop = `(()=>{const t=new DataTransfer();t.items.add(new File([Uint8Array.from(atob('${fs.readFileSync(path.join(folder, 'small.png')).toString('base64')}'),c=>c.charCodeAt(0))],'dropped.png',{type:'image/png'}));document.querySelector('#desktop').dispatchEvent(new DragEvent('drop',{dataTransfer:t,bubbles:true,cancelable:true}))})()`;
+    for (const [bring, name] of [[() => p.file('#file1', [path.join(folder, 'base.png')]), 'base.png'], [() => p.run(drop), 'dropped.png']]) {
+      await bring(); await p.until(`slots[0]?.label==='${name}'`); assert.deepEqual(await pin(), kept, name + ' stays by itself');
+      await tile(0); await differs(-1, '和畫面的圖不同'); assert.equal(await p.run('slots[0].label'), name);
+    }
+    await p.type('#prompt', 'make it blue'); await p.click('#baseUse'); await same(0); assert.deepEqual([await pin(), await p.run('prompt.value')], [free, 'make it blue']);
+    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'the file comes back'); assert.deepEqual(await pin(), kept);
+    await p.click('#basePin'); assert.equal(await p.run(`pinned()||slots[0].label!=='dropped.png'`), false, 'it is still the picture on the canvas');
+    await tile(1); await same(1, 'let go, it makes way like any other'); await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`); assert.deepEqual(await pin(), kept, 'and comes back as it was');
+    await tile(1); await make('make it blue'); await differs(-1, '和畫面的圖不同', 'a new version does not take its place either'); await p.click('#baseUse'); await same(0);
+    // An area belongs to one picture. It shows on the canvas, stays while other pictures are looked at, and only goes when the person says so.
+    const clear = async () => { await p.click('#regionPanel summary'); await p.click('#regionClear'); await p.run(`document.querySelector('#regionPanel').open=false`); };
+    await make('make it round'); await paint('#drawApply'); await p.until(shown('#canvasVeil'), 'the area lies on the picture'); assert.equal(await p.run('studio.current()===previous.id'), true);
+    await p.run('hideToast()'); for (const [width, height] of [[390, 844], [1366, 768]]) { await p.size(width, height); await tidy('an area on the picture, ' + width);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#canvasToolbar :is(button,summary,a,select)')].filter(e=>e.checkVisibility()).filter(e=>{const r=e.getBoundingClientRect();return r.left<0||r.right>innerWidth}).map(e=>e.id||e.textContent)`), [], 'every tool of the picture is on the screen at ' + width);
+    }
+    await clear(); await tile(1); await paint('#drawApply');
+    await p.type('#prompt', 'only here'); await tile(0); await differs(1, '有選區，先不換'); assert.deepEqual(await p.run(`[!!regionFile,${shown('#canvasVeil')}]`), [true, false]); assert.deepEqual(await pin(), free);
+    await p.run('hideToast()'); for (const [width, height] of sizes) {
+      await p.size(width, height); await sleep(60);
+      if (width > 360) await tidy('an area on another picture, ' + width); // With words and an area, the box leaves a screen of 360 × 740 no room for the picture and its tools.
+      assert.deepEqual(await p.run(`['basePin','baseUse'].map(id=>{const b=document.querySelector('#'+id),r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&b.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&b.contains(document.elementFromPoint(r.right-4,r.y+r.height/2))})`), [true, true], 'both can be pressed at ' + width);
+    }
+    await p.click('#baseUse'); await same(0); assert.deepEqual(await p.run('[!!regionFile,prompt.value]'), [false, 'only here']); assert.match(await p.run(text('#toastText')), /舊選區已移除/);
+    await p.click('#undoArchive'); await p.until('!!regionFile', 'the area comes back'); assert.equal(await p.run(on), 1);
+    await clear();
+    // Painted, but not taken over yet.
+    await paint('#drawClose'); assert.equal(await p.run('regionFile'), null); await tile(0); await differs(1, '有選區，先不換');
+    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there'); await p.click('#drawClose'); await p.run(`document.querySelector('#regionPanel').open=false`);
+    await p.click('#baseUse'); await same(0);
+    // So does a wider format, until it is sent. Then the new picture is the base, and is not made wider again.
+    await p.pick('#size', '1:1'); await tile(1); await differs(0, '要延伸，先不換'); assert.equal(await p.run('size.value'), '1:1');
+    await tidy('a wider format on another picture'); await make('with more sky');
+    assert.deepEqual(await p.run(`[data.jobs[0].options.extend,data.jobs[0].options.previous===data.jobs[1].id,size.value]`), ['1:1', true, '']); await same(0, 'sent, so nothing is lost');
+    // When it fails after the person went on to another picture, the words come back. The format was meant for the other one.
+    await control({mode: 'cut', steps_delay: .05}); await p.pick('#size', '16:9'); await send('with a wide sky'); await p.until(`data.active&&prompt.value===''`);
+    await tile(2); await same(2); await p.until(`!data.active&&data.jobs[0].status==='failed'&&prompt.value==='with a wide sky'`, 'the words are back'); assert.deepEqual(await p.run(`[${on},size.value]`), [2, '']);
+    // Not looked at another one: all of it comes back, and holds the picture again.
+    await p.pick('#size', '1:1'); await send(''); await p.until(`data.active&&prompt.value===''`); await p.until(`!data.active&&data.jobs[0].status==='failed'&&prompt.value==='with a wide sky'`);
+    assert.equal(await p.run('size.value'), '1:1'); const base = await p.run('previous.id'); await tile(0);
+    assert.deepEqual(await p.run(`[previous.id,${note}]`), [base, '要延伸，先不換']);
   },
   async region() {
     await p.file('#file1', [path.join(folder, 'base.png')]);
@@ -394,7 +516,7 @@ const flows = {
     await make('Change the middle to a blue ball');
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact,data.jobs[0].options.style.name]`), [true, true, '水墨畫']);
     assert.equal(await p.run('art.key'), '');
-    await p.click('#canvasEdit'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
+    await p.click('#baseUse'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
   },
   async pose() {
     await p.file('#file1', [path.join(folder, 'base.png')]);
@@ -563,10 +685,8 @@ const flows = {
     await make('a red fox');
     await make('a green teapot');
     await p.run(`studio.show(data.jobs[1])`);
-    for (const words of ['give it a blue scarf', 'make it night']) {
-      await p.click('#canvasEdit');
-      await make(words);
-    }
+    await p.click('#canvasEdit');
+    for (const words of ['give it a blue scarf', 'make it night']) await make(words);
     assert.equal(await p.run(text('#canvasVersions')), '3 個版本');
     await p.click('#canvasStar');
     await p.until(`data.jobs[0].starred&&document.querySelector('#canvasStar').getAttribute('aria-pressed')==='true'`, 'it is a favourite');
