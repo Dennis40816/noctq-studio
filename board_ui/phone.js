@@ -59,7 +59,7 @@ const phone=(()=>{
   on:['已打開','已經打開。手機先打開 Tailscale，再用相機掃這個圖。']};
  const STAYS=['ready','on','failed','silent']; // The others change by what the person does elsewhere, so they are looked at again and again.
  const box=el('phoneBox'),dialog=el('settingsDialog'),power=el('phoneOn'),away=location.hostname!==HERE,put=(id,text)=>{const e=el(id);if(e.textContent!==text)e.textContent=text;e.hidden=!text;};
- let now={on:false,state:null,said:'',link:'',url:'',left:false},clock=0,busy=false;
+ let now={on:false,state:null,said:'',link:'',url:'',left:false},clock=0,busy=false,wanted=null;
  async function ask(body){
   const r=await fetch('/api/phone',{cache:'no-store',signal:AbortSignal.timeout(120000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
   const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'請再試一次。');
@@ -82,23 +82,26 @@ const phone=(()=>{
  }
  function draw(){
   const [,,label,usual]=SAID[now.state]??[],link=now.link||usual||'',works=now.on&&fine()&&!!now.url;how();
-  power.checked=now.on;power.disabled=busy;el('phoneRow').hidden=!now.on&&!['ready','failed'].includes(now.state);
+  power.checked=now.on;power.disabled=false;el('phoneRow').hidden=!now.on&&!['ready','failed'].includes(now.state);
   put('phoneState',sentence());el('phoneState').classList.toggle('warn',now.on&&!fine());put('phoneSaid',now.said);
   el('phoneGo').hidden=!label||!link;if(link)el('phoneGo').href=link;el('phoneGo').textContent=now.state==='consent'&&!now.said?'Tailscale 的 DNS 頁 ↗':label??'';
-  el('phoneAgain').hidden=!['failed','silent','consent'].includes(now.state);el('phoneAgain').disabled=busy;
+  el('phoneAgain').hidden=!['failed','silent','consent'].includes(now.state);el('phoneAgain').disabled=false;
   el('phoneCard').hidden=!works;if(works){el('phoneUrl').textContent=now.url;drawCode(now.url);}
   el('phoneHere').hidden=!works||!away;
  }
- // One at a time. While somebody looks at it, what changes elsewhere is seen by itself.
+ // One at a time. While somebody looks at it, what changes elsewhere is seen by itself. A press during such a look comes right after it.
  async function act(body={}){
-  if(busy)return;clearTimeout(clock);busy=true;power.disabled=el('phoneAgain').disabled=true;
+  const pressed='on' in body||!!body.again;if(pressed)power.disabled=el('phoneAgain').disabled=true;
   if('on' in body)put('phoneState',body.on?'正在打開…':'正在關掉…');
+  if(busy){if(pressed)wanted=body;return;}
+  clearTimeout(clock);busy=true;
   try{now=await ask(body);}
   catch(e){
    if(away&&body.on===false)now={...now,on:false,state:'ready',url:'',said:'',link:''}; // The answer may not come back the way that was just closed.
-   else{busy=false;draw();put('phoneState',reason(e,'請再試一次。'));el('phoneAgain').hidden=false;return;}
+   else if(!wanted){busy=false;draw();put('phoneState',reason(e,'請再試一次。'));el('phoneAgain').hidden=false;return;}
   }
-  busy=false;draw();again();
+  busy=false;if(wanted){const next=wanted;wanted=null;return act(next);}
+  draw();again();
  }
  function again(){
   clearTimeout(clock);if(STAYS.includes(now.state)||!dialog.open||!box.checkVisibility())return;
@@ -112,5 +115,5 @@ const phone=(()=>{
  // What the workbench knows already, for the word beside the name of the group. This does not run Tailscale.
  const open=()=>ask().then(found=>{if(!now.state&&!busy){now=found;how();}},()=>{});
  setTimeout(open,8000);
- return {open,look(){draw();void act();}};
+ return {open,look(){if(!power.disabled)draw();void act();}}; // While a press is under way, what it says stays.
 })();

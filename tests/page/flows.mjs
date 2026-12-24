@@ -885,6 +885,8 @@ const flows = {
     await p.click('#phoneOn'); await p.until(`/^已經關掉，手機連不進來了。Tailscale 裡還留著一條設定/.test(${state})`, 'off'); await tidy('something is left'); await look('left'); await now({}); await p.until(`/^還沒有打開。/.test(${state})`, 'cleared'); assert.equal(fs.readFileSync(path.join(home, 'serves.json'), 'utf8'), '{}');
     say({fail: 'error: Access denied: serve config denied'}); await p.click('#phoneOn'); await p.until(`/^沒有打開。/.test(${state})&&/Access denied/.test(${text('#phoneSaid')})`, 'refused'); await both('failed', 'refused');
     say({}); await p.click('#phoneAgain'); await p.until(shown('#phoneCard'), 'once more'); await p.click('#phoneOn'); await p.until(`/^還沒有打開。/.test(${state})`);
+    // A press while the page is just looking is not lost.
+    say({hang: 1}); await p.run('phone.look()'); await sleep(200); say({}); await p.click('#phoneOn'); assert.equal(await p.run(state), '正在打開…'); await p.until(shown('#phoneCard'), 'pressed during a look'); await p.click('#phoneOn'); await p.until(`/^還沒有打開。/.test(${state})`);
     // The program is gone, or was never there. And the workbench does not answer.
     fs.renameSync(path.join(folder, 'main', 'tailscale.cmd'), path.join(folder, 'main', 'gone.cmd')); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.until(`/^這台電腦還沒有 Tailscale。/.test(${state})`, 'not installed'); assert.deepEqual(await p.run(`[${power},${link}]`), [false, 'https://tailscale.com/download/windows']); await both('missing', 'not installed');
     fs.renameSync(path.join(folder, 'main', 'gone.cmd'), path.join(folder, 'main', 'tailscale.cmd')); await p.until(power, 'installed a moment ago');
