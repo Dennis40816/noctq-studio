@@ -15,11 +15,12 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_training as training
@@ -67,6 +68,42 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual({seen.getpixel(p) for p in ((0, 0), (seen.width - 1, 0), (0, seen.height - 1), (seen.width - 1, seen.height - 1))}, {(200, 100, 50)})
         self.assertGreater(seen.width, 360)
         self.assertEqual(tool.opened(self.add()).size, (800, 600))
+
+    def test_a_turned_picture_is_told_from_its_header(self):
+        turned = Image.Exif()
+        turned[0x0112] = 6
+        plain, other = ((self.folder / n).read_bytes() for n in (self.add('one.png', (40, 20)).name, self.add('two.png', (60, 90)).name))
+        notes = turned.tobytes()
+        chunk = (len(notes)).to_bytes(4, 'big') + b'eXIf' + notes + zlib.crc32(b'eXIf' + notes).to_bytes(4, 'big')
+        end = plain.rindex(b'IEND') - 4
+        xmp = PngImagePlugin.PngInfo()
+        xmp.add_itxt('XML:com.adobe.xmp', '<x tiff:Orientation="8"/>')
+        files = {'plain.png': (plain, (40, 20)), 'behind.png': (plain[:end] + chunk + plain[end:], (20, 40))}
+        for name, options in (('before.png', {'exif': turned}), ('xmp.png', {'pnginfo': xmp}), ('a.jpg', {'exif': turned}), ('a.webp', {'exif': turned})):
+            out = io.BytesIO()
+            Image.new('RGB', (40, 20)).save(out, {'.png': 'PNG', '.jpg': 'JPEG', '.webp': 'WEBP'}[Path(name).suffix], **options)
+            files[name] = out.getvalue(), (20, 40)
+        for name, (data, size) in files.items():
+            with self.subTest(name):
+                (self.folder / name).write_bytes(data)
+                self.assertEqual((training.shape(self.folder / name), training.opened(self.folder / name).size), (size, size))
+        (self.folder / 'plain.png').write_bytes(other)
+        self.assertEqual(training.shape(self.folder / 'plain.png'), (60, 90), 'another picture under the same name')
+
+    def test_a_picture_is_read_once_however_often_the_page_asks(self):
+        path = self.add(words='一位少年')
+        self.add('b.png')
+        first = training.detail('我的'), training.view(path)
+        with mock.patch.object(training.Image, 'open', side_effect=AssertionError('read again')):
+            again = training.detail('我的'), training.view(path)
+        self.assertEqual(first, again)
+        training.keep_mask(path, Image.new('L', (800, 600), 255))
+        whole = training.view(path, cut=True)
+        mask = Image.new('L', (800, 600), 0)
+        mask.paste(255, (0, 0, 400, 600))
+        time.sleep(.02)
+        training.keep_mask(path, mask)
+        self.assertNotEqual(whole, training.view(path, cut=True), 'a new cutout is shown')
 
     def test_a_picture_keeps_its_shape_and_a_small_one_grows_at_most_twice(self):
         for size, wanted in (((4000, 3000), (896, 672)), ((3000, 4000), (672, 896)), ((350, 256), (704, 512)), ((768, 768), (768, 768))):
@@ -342,6 +379,7 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(tool.fixed(wish), words)
         self.assertEqual(tool.placed(['小夜', '黑色短髮', 'NQ25D、小夜', '白色上衣'], '開頭：NQ25D，小夜。結尾：插畫光'), ['NQ25D', '小夜', '黑色短髮', '白色上衣', '插畫光'])
         self.assertEqual(tool.forbidden('主角稱呼為小夜，不寫少年、少女或老人。不要提到背景'), ['少年', '少女', '老人', '背景'])
+        self.assertEqual([tool.forbidden(w) for w in ('特別寫眼鏡', '分別寫左手和右手', '別寫眼鏡')], [[], [], ['眼鏡']])
         for heading in ('NQ25D，小夜，畫面描述', 'NQ25D，小夜，畫面描述如下：', 'NQ25D，小夜\n畫面：'):
             self.assertEqual(tool.told(heading + '\n人物：小夜坐在長椅上\n背景：操場', wish='開頭：NQ25D，小夜'), ['NQ25D', '小夜', '小夜坐在長椅上', '操場'], heading)
         stray = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面'  # A real answer: a line of its own for a colon, and a label for all of it.
@@ -425,11 +463,11 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertIn('沒有寫成功：a.png', training.state()['text'], 'the person hears that nothing changed')
         self.assertEqual((training.words_of(path), len(asked)), ('一位少年，看著畫面右側，坐著，藍色上衣。', 2))
-        self.assertEqual((training.hint(path), training.last('我的')['odd']), ('再看一次手', ['a.png']), 'a hint that did nothing is not taken away')
+        self.assertEqual((training.hint(path), training.last('我的')['missed']), ('再看一次手', {'a.png': ['再看一次手', 'same', '']}), 'a hint that did nothing is not taken away')
         self.assertIn('提示還留著', training.state()['text'])
 
         asked.clear()  # It changed something else. Told what is still to be done, it does it.
-        answers[:] = ['一位少年，看著畫面右側，站著，藍色上衣。', '1｜手還沒有寫', '一位少年，看著畫面右側，坐著，雙手插在口袋裡，藍色上衣。', '1｜對\n2｜對', '1｜對\n2｜對\n3｜對\n4｜對\n5｜對']
+        answers[:] = ['一位少年，看著畫面右側，站著，藍色上衣。', '1｜手還沒有寫', '一位少年，看著畫面右側，坐著，雙手插在口袋裡，藍色上衣。', '1｜有', '1｜對\n2｜對\n3｜對\n4｜對\n5｜對']
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'describe', 'a.png')
         self.assertIn('手還沒有寫', asked[2][1])
@@ -446,12 +484,86 @@ class TrainStyle(unittest.TestCase):
 
         empty = self.add('b.png')  # Without words yet the hint goes with the wish for all.
         asked.clear()
-        answers[:] = ['新的描述在這裡', '1｜對']
+        answers[:] = ['新的描述在這裡', '1｜有', '1｜對']
         training.keep_hint(empty, '先寫衣服')
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'describe', 'b.png')
         self.assertIn('先寫衣服', asked[0][1])
-        self.assertEqual(training.words_of(empty), '新的描述在這裡')
+        self.assertEqual((training.words_of(empty), training.hint(empty), training.detail('我的')['pictures'][1]['said']), ('新的描述在這裡', '', '先寫衣服'))
+
+    def hinted(self, words, hint, revised, obeyed=(), written=(), meanwhile=None, files=('a.png',)):
+        """What becomes of a hint, with these answers of the model. (the words, the hint that is left, why it was not followed)"""
+        path = self.add(words=words)
+        training.keep_hint(path, hint)
+        self.asked, left = [], {tool.REVISE: [*revised], tool.OBEY: [*obeyed], None: [*written]}
+
+        async def answer(system, text, **options):
+            kind = next((k for k in (tool.REVISE, tool.OBEY, tool.JUDGE) if k == system), None)
+            self.asked.append((kind, text))
+            if meanwhile:
+                meanwhile(kind, text)
+            if kind == tool.JUDGE:
+                return chr(10).join(f'{n}｜對' for n in range(1, 40)), True
+            return (left[kind].pop(0) if left[kind] else '1｜有'), True
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', *files)
+        return training.words_of(path), training.hint(path), (training.last('我的')['missed'].get('a.png') or [''] * 2)[1]
+
+    def test_what_a_hint_says_is_left_to_the_model(self):
+        rest = '，看著鏡頭，黑色長髮，藍色上衣，灰色長褲，站在窗邊，午後的光線。'
+        training.change(self.folder, {'描述方向': '每一張都用這個格式開頭：NQ25D，小夜'})
+        for hint, answer in (('把開頭的 NQ25D 刪掉', '小夜，一位少女' + rest), ('開頭的代號和名字拿掉', '一位少女' + rest)):
+            self.assertEqual(self.hinted('NQ25D，小夜，一位少女' + rest, hint, [answer]), (answer, '', ''), 'no words of the hint get into the description, and nothing comes back')
+        self.assertEqual(self.hinted('NQ25D，小夜，一位少女' + rest, '小夜看的是右邊', ['一位少女' + rest.replace('鏡頭', '畫面右側')])[0], 'NQ25D，小夜，一位少女' + rest.replace('鏡頭', '畫面右側'))
+        for hint, answer, words in (('名字改成小花', '小花，一位少女', 'NQ25D，小花，一位少女'), ('不要寫小夜', '一位少女', 'NQ25D，一位少女'), ('小夜看的是右邊，不是鏡頭', '一位少女，站著', 'NQ25D，小夜，一位少女，站著')):
+            with self.subTest(hint):
+                self.assertEqual(self.hinted('NQ25D，小夜，一位少女' + rest, hint, [answer + rest]), (words + rest, '', ''))
+        training.change(self.folder, {'描述方向': ''})
+        lines = '人物：一位少女' + chr(10) + '背景：窗邊'
+        self.assertEqual(self.hinted('', '開頭加上「小夜」', ['小夜，一位少女，窗邊。'], ['1｜沒有小夜'], [lines]), ('小夜，一位少女，窗邊。', '', ''), 'a picture without words yet')
+        for hint, answer in (('特別寫眼鏡', '一位少女，戴著黑框眼鏡' + rest), ('頭髮不要寫黑色，是棕色', '一位少女，黑色鞋子' + rest.replace('黑色長髮', '棕色長髮')),
+                             ('開頭加上「小夜」，把上衣改成紅色', '小夜，一位少女' + rest.replace('藍色', '紅色'))):
+            with self.subTest(hint):
+                self.assertEqual(self.hinted('一位少女，黑色鞋子' + rest, hint, [answer]), (answer, '', ''))
+                self.assertEqual([k for k, _ in self.asked], [tool.REVISE, tool.OBEY, tool.JUDGE])
+
+    def test_a_hint_that_was_not_followed_stays_and_says_why(self):
+        words = '一位少女，看著鏡頭，黑色長髮，藍色上衣，灰色長褲，站在窗邊'
+        self.assertEqual(self.hinted(words, '她看的是右邊', [words + '。'] * 2), (words, '她看的是右邊', 'same'), 'a full stop is no change')
+        self.assertIn('提示還留著', training.state()['text'])
+        some = words.replace('站在窗邊', '站在窗戶旁')
+        self.assertEqual(self.hinted(words, '她看的是右邊', [some, some, some], ['1｜還是寫看著鏡頭']), (some, '她看的是右邊', 'part'))
+        self.assertIn('還是寫看著鏡頭', training.last('我的')['missed']['a.png'][2])
+        # Only the phrase that changes came back, twice. It must not take the place of all the others.
+        self.assertEqual(self.hinted(words, '她是短髮，不是長髮', ['黑色短髮。'] * 2), (words, '她是短髮，不是長髮', 'same'))
+        for hint in ('頭髮寫錯了，太長', '手的部分重寫'):
+            self.assertEqual(self.hinted(words, hint, ['黑色短髮。'] * 2), (words, hint, 'same'))
+        self.assertEqual(self.hinted(words, '太長了，寫短一點', ['一位黑髮少女看著鏡頭。'])[0], '一位黑髮少女看著鏡頭。')
+        # The person corrects a word while the model works.
+        path = self.folder / 'a.png'
+        self.assertEqual(self.hinted(words, '她看的是右邊', [words.replace('鏡頭', '畫面右側')], meanwhile=lambda kind, text: path.with_suffix('.txt').write_text('我改的', 'utf-8')), ('我改的', '她看的是右邊', 'late'))
+        # Without words yet the hint is looked after in the same way.
+        self.assertEqual(self.hinted('', '左邊有一隻貓', ['一位少女，左邊有一隻貓，窗邊。'], ['1｜沒有寫到貓'], ['人物：一位少女' + chr(10) + '背景：窗邊']), ('一位少女，左邊有一隻貓，窗邊。', '', ''))
+        # It fails, and in the same run it works with other words.
+        def again(kind, text):
+            if kind == tool.REVISE and '她看的是右邊' in text and len(self.asked) == 2:
+                training.keep_hint(path, '視線往右')
+                training.ask_for('describe', 'a.png')
+        right = words.replace('鏡頭', '畫面右側')
+        self.assertEqual(self.hinted(words, '她看的是右邊', [words, words, right], meanwhile=again), (right, '', ''))
+        self.assertEqual(training.state()['odd'], [], 'the end does not name it any more')
+
+    def test_what_a_hint_changed_is_not_written_anew_in_the_same_run(self):
+        words, right = '一位少女，看著鏡頭，坐著', '一位少女，看著畫面右側，坐著。'
+        other = self.add('b.png', words=words)
+
+        def meanwhile(kind, text):  # The person has everything written anew, and gives a hint for a picture whose turn has not come.
+            if len(self.asked) == 1:
+                training.keep_hint(other, '她看的是右邊')
+                training.ask_for('describe', 'b.png')
+        self.hinted(words, '', [right], written=['人物：一位少年', '人物：一位老人'], meanwhile=meanwhile, files=(training.ALL,))
+        self.assertEqual((training.words_of(other), training.hint(other)), (right, ''))
+        self.assertEqual(sum(k is None for k, _ in self.asked), 1, 'only the other one is written anew')
 
     def test_another_model_checks_when_everything_is_written(self):
         for name in 'abc':
@@ -782,7 +894,6 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(asked[0][1:], (None, None), 'the first words of a picture are the same every time')
         self.assertEqual(len({seed for _, seed, _ in asked}), 3, 'after that every round is another one')
 
-    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
     def test_a_stop_does_not_wait_for_the_model(self):
         self.add()
         gone = []
@@ -815,6 +926,7 @@ class TrainStyle(unittest.TestCase):
             self.assertRegex(training.last('我的')['text'], '已停止')
             self.assertFalse(training.last('我的')['going'])
 
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
     def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
         import torch
         from safetensors.torch import load_file
@@ -1569,6 +1681,35 @@ class TrainingPage(unittest.TestCase):
         self.assertIn(tool.JUDGE, last['content'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
+    def test_a_run_hears_the_person_while_the_model_thinks(self):
+        self.send('慢慢寫/create')
+        self.send('慢慢寫/settings', {'去背': False, '描述模型': 'clip', '檢查模型': 'clip', '描述長度': 'usual'})
+        for name in 'abc':
+            self.send('慢慢寫/picture', {'file': f'{name}.png', 'data': png(picture((640, 480 + ord(name))))})
+            if name != 'a':
+                self.send('慢慢寫/words', {'file': f'{name}.png', 'words': '一位少年'})
+        folder = self.home / '慢慢寫'
+        training.put(folder / training.HINTS, json.dumps({'b.png': '沒有照做的舊提示'}))
+        self.main.control(steps_delay=2)  # Twenty seconds for each answer.
+        self.addCleanup(self.main.control, steps_delay=.01)
+        self.send('慢慢寫/run', {'step': 'describe', 'file': 'a.png'})
+        self.send('慢慢寫/run', {'step': 'describe', 'file': 'b.png', 'hint': ''})
+        self.assertEqual(training.noted(folder / training.HINTS), {}, 'the person took the old hint away')
+        for hint in ('他看的是右邊', '', '他看的是左邊'):
+            view = self.send('慢慢寫/run', {'step': 'describe', 'file': 'c.png', 'hint': hint})
+        self.assertEqual((view['run']['waits'], view['pictures'][2]['hint']), (['b.png', 'c.png'], '他看的是左邊'), 'it waits once, with what was said last')
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not self.main.control()['asked']:
+            time.sleep(.1)
+        began = time.monotonic()
+        self.assertTrue(self.send('慢慢寫/stop')['run']['stopping'])
+        view = self.wait('慢慢寫')
+        self.assertLess(time.monotonic() - began, 10, 'it does not wait for the answer')
+        self.assertEqual((view['run']['failed'], view['pictures'][0]['words'], view['pictures'][2]['hint']), (False, '', '他看的是左邊'))
+        self.assertRegex(view['run']['text'], '已停止')
+        self.main.control(steps_delay=.01)
+        self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
+
     def test_one_press_goes_from_the_words_to_the_training(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
         self.send('一次做完/create')
@@ -1839,7 +1980,8 @@ class TrainingPage(unittest.TestCase):
         self.main.call('/api/training')
         before = sorted(str(p) for p in self.main.folder.rglob('*') if 'log' not in p.name)
         good = packed(**{'夜景/a.png': image.getvalue(), '夜景/a.txt': '一座橋'})
-        for name, data in (('a.zip', good[:60]), ('a.zip', packed(**{'a/b.txt': 'words'})), ('a.zip', packed(**{'a/b.png': b'no picture'})),
+        half = image.getvalue()[:len(image.getvalue()) * 2 // 3]  # A download that was cut off would end every step of the training.
+        for name, data in (('a.zip', good[:60]), ('a.zip', packed(**{'a/b.txt': 'words'})), ('a.zip', packed(**{'a/b.png': b'no picture'})), ('a.zip', packed(**{'a/b.png': half})),
                            ('a.safetensors', b'hello'), ('a.safetensors', b''), ('a.zip', packed(**{'a/畫風.json': 'x'})), ('a.zip', packed(**{'a/畫風.json': '{"name": "a"}'})),
                            ('a.zip', packed(**{'a/畫風.json': '{"name": "a", "text": "b"}', 'a/畫風圖/預覽.jpg': b'x'})), ('a.zip', packed(**{'a/../../../b.png': image.getvalue()}))):
             self.bring(name, data, code=400)

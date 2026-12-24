@@ -135,9 +135,12 @@ LEAD = re.compile(r'^(?:[：:\s「『"\[【]|一律|固定|必須|都|要|請|�
 PLAIN = re.compile('[：:「『"]|固定|觸發詞|一律')  # Only then the words are meant as they stand. 最後寫光線 names a subject.
 NEXT = re.compile('然後|接著|依序|依次|之後|其餘|其他|總結|概述|簡述|介紹|說明|描述|^再|^才|^不|寫出|什麼|哪[裡裏]|如何|怎[麼樣]')
 SUBJECT = re.compile('(?:(?:人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名稱|名字|名|特徵|外觀|方向)[的和與及跟、或]?)+')
-BANNED = re.compile('(?:不要?|別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
+BANNED = re.compile('(?:不要?|(?<![特分個各差區性類])別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
 HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
-SHORTER = re.compile('短|少|簡|濃縮|刪|去掉|拿掉|只留|只寫|只要|重寫|重新')
+SHORTER = re.compile('[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
+LESS = re.compile('刪|去掉|拿掉|移除|不要')
+INTO = re.compile(LESS.pattern + '|改成|改為|換成')
+UNFIX = re.compile('代號|名字|名稱|稱呼|觸發詞|格式|開頭|第一句|最前|最後|結尾')
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
 JUDGE = ('You compare a description with its picture. The description comes in numbered phrases, and some of them are wrong. Look at the picture for each phrase. '
@@ -344,9 +347,9 @@ def known(seen):
     return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
 
 
-def described(picture, chosen, again=False):
+def described(picture, chosen, again=False, hint=''):
     """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose. Unclear when it is no description."""
-    how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, chosen['描述方向'].strip()
+    how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))
     wished = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else ''
     looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
     large = is_large(helper_of(chosen))
@@ -362,7 +365,7 @@ def described(picture, chosen, again=False):
     if len(said) < 3 and any(map(refused, phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):
         if again:
             raise Unclear(words)
-        return described(picture, chosen, True)
+        return described(picture, chosen, True, hint)
     if not said:
         return words  # Some models write one paragraph without the labels. It does as well.
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
@@ -370,19 +373,23 @@ def described(picture, chosen, again=False):
             break
         listen()
         said = told(extra(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
-    return '，'.join(placed(said, wish)) + '。'
+    return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
 
 
-def revised(picture, words, hint, chosen):
-    """The same description with what a person wants changed. The other phrases stay, so nothing that was right gets lost. Unclear when it is no description."""
+def revised(picture, words, hint, chosen, said=None):
+    """The same description with what a person wants changed. The other phrases stay, so nothing that was right gets lost. Unclear when it is no description, or the same one.
+
+    said: the words of the person alone, when the hint holds more."""
+    said = hint if said is None else said
+    least = 0 if SHORTER.search(said) else .3 if LESS.search(said) else .6
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
         listen()
         answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', CHANGED_SO, tokens=1500, **how)
         lines = [line.strip() for line in answer.splitlines() if line.strip()]
         new = '，'.join(told(answer)) + '。' if len(lines) > 2 and all(map(PART.fullmatch, lines)) else '，'.join(line.strip('，。 ') for line in lines) + '。' if len(lines) > 1 else ''.join(lines)
         new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
-        whole = len(new) > .6 * len(words) or SHORTER.search(hint)  # Now and then only the phrase that changes comes back.
-        if re.search('[\u4e00-\u9fff]{2}', new) and new != words and whole and not any(map(refused, phrases(new))):
+        whole = len(new) > least * len(words)  # Now and then only the phrase that changes comes back.
+        if re.search('[\u4e00-\u9fff]{2}', new) and phrases(new) != phrases(words) and whole and not any(map(refused, phrases(new))):
             return new
     raise Unclear(new)
 
@@ -440,6 +447,17 @@ def placed(said, wish):
     return [*front, *(p for p in said if p not in own and (not own or re.sub('|'.join(map(re.escape, sorted(own, key=len, reverse=True))), '', p).strip(' 、'))), *back]
 
 
+def kept(words, hint, wish):
+    """The words after a hint, with the fixed ones that the change may have cost. Not those that the hint takes away: 名字改成小花, 不要寫小夜."""
+    if not (own := sum(fixed(wish), [])):
+        return words
+    said, gone = phrases(words), [p for p in own if re.search(rf'(?:不是|不叫|不要寫?|刪掉?|去掉|拿掉|移除)\s*「?{re.escape(p)}|{re.escape(p)}\s*」?(?:{INTO.pattern})', hint)]
+    if INTO.search(hint) and UNFIX.search(hint):
+        name, code = re.search('名字|名稱|稱呼', hint), re.search('代號|觸發詞', hint)  # 小夜 is a name, and NQ25D is a code.
+        gone += [p for p in own if p in hint] or [p for p in own if bool(name) == bool(code) or p.isascii() == bool(code)]
+    return '，'.join(p for p in placed(said, wish) if p in said or p not in gone) + '。'
+
+
 def lacking(picture, words, chosen):
     """[(rule of the person, what is still to be done)] for the words of one picture."""
     wish = chosen['描述方向']
@@ -447,11 +465,17 @@ def lacking(picture, words, chosen):
     lacks = [(rule, f'「{p}」裡的「{w}」要照這個要求換掉') for rule in rules_of(wish) for w in forbidden(rule) for p in some if w in p and p not in own]  # The model says that they are not there.
     if not (rules := [rule for rule in rules_of(wish) if not any(p in own for p in phrases(rule) + [LEAD.sub('', re.split('[：:]', p)[-1]) for p in phrases(rule)])]):
         return lacks
+    return lacks + unmet(picture, words, rules, chosen)
+
+
+def unmet(picture, words, rules, chosen):
+    """[(rule, what is still to be done)] in the eyes of the model."""
+    some = phrases(words)
     listen()
     # A rule may be about the first or the last phrase, and in a long description the model does not find them.
     answer = extra(OBEY, picture, chosen, f'要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=60 + 50 * len(rules), temperature=.01)
     said = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
-    return lacks + [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not followed(said[n])]
+    return [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not followed(said[n])]
 
 
 def obeyed(picture, words, chosen):
@@ -464,12 +488,28 @@ def obeyed(picture, words, chosen):
         return words, []
     say('沒有照要求寫：' + '；'.join(f'{rule} → {what}' for rule, what in lacks))
     try:
-        new = revised(picture, words, '；'.join(f'{rule}（{what}）' for rule, what in lacks), chosen)
+        new = revised(picture, words, still(lacks), chosen, '；'.join(rule for rule, _ in lacks))
     except Unclear:
         return words, []
     new = '，'.join(placed(phrases(new), chosen['描述方向'])) + '。'
     fresh = [p for p in phrases(new) if p not in phrases(words)]
     return new, compared(picture, '，'.join(fresh), chosen)[0] if fresh else []
+
+
+def still(lacks):
+    return '；'.join(f'{rule}（{what}）' for rule, what in lacks)
+
+
+def heeded(picture, words, hint, chosen):
+    """(the words, what of the hint they still do not say). A hint is about one picture, once. So its words are left to the model: 開頭的代號拿掉 gives no opening."""
+    for more in (True, False):
+        if not (lacks := unmet(picture, words, rules_of(hint), chosen)) or not more:
+            return words, lacks
+        say('沒有照提示改：' + still(lacks))
+        try:
+            words = revised(picture, words, still(lacks), chosen, hint)
+        except Unclear:
+            return words, lacks
 
 
 def refused(phrase):
@@ -738,33 +778,51 @@ def differences(before, after):
     return [list(c) for c in changes]
 
 
-def used(path, hint):
-    """There was an answer to this hint. Another one may have come meanwhile, for the next time. After a stop it stays."""
-    if hint and training.hint(path) == hint:
+def used(path, hint, why='', what=''):
+    """The hint was followed, or why it was not: then it stays, and the page says so. Another one may have come meanwhile, for the next time. After a stop it stays too."""
+    if not hint:
+        return
+    missed = training.state().get('missed') or {}
+    training.note(missed={**{k: v for k, v in missed.items() if k != path.name}, **({path.name: [hint, why, what]} if why else {})})
+    if not why and training.hint(path) == hint:
         training.keep_hint(path, '')
+
+
+def unwritten(path, on=True):
+    """The end of the run names the pictures that did not get the words they were to get."""
+    odd = [name for name in training.state().get('odd') or [] if name != path.name]
+    training.note(odd=[*odd, *([path.name] if on else [])])
 
 
 def write_out(path):
     """Whether new words were kept that can be checked."""
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
+    lacks = []
     try:
         if hint and before:
-            # Then it looks whether the hint was followed, and has one more try.
-            words, wish = obeyed(picture, revised(picture, before, hint, chosen), {**chosen, '描述方向': hint})[0], chosen['描述方向']
-            if any(own := fixed(wish)) and not any(p in hint for p in sum(own, [])):  # The fixed words of every description may have got lost.
-                words = '，'.join(placed(phrases(words), wish)) + '。'
+            words = revised(picture, before, hint, chosen)
         else:
-            words = described(picture, {**chosen, '描述方向': '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))}, bool(before))
+            words = described(picture, chosen, bool(before), hint)
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
                 words = obeyed(picture, words, chosen)[0]
+        if hint:
+            words, lacks = heeded(picture, words, hint, chosen)
+            words = kept(words, hint, chosen['描述方向'])
+            if phrases(words) == phrases(before):
+                raise Unclear(words)
     except Unclear as exc:
         words, clear = str(exc), False
-        training.note(odd=[*training.state().get('odd', []), path.name])
-        if before:  # The old words are better than none.
+        unwritten(path)
+        if before:  # The old words are better than none, and the hint stays for the next try.
             say(path.name, '沒有重寫成功：' + words)
-            return None  # The hint stays too, for the next try.
-    used(path, hint)
-    if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
+            used(path, hint, 'same')
+            return None
+    if words_of(path) != before:  # Words that somebody typed or chose meanwhile stay.
+        used(path, hint, 'late')
+        return None
+    if words:
+        used(path, hint, *(('part', still(lacks)) if lacks else () if clear else ('same',)))
+        unwritten(path, not clear)
         training.keep_old(path, before)
         path.with_suffix('.txt').write_text(words, 'utf-8')
         # What was put right in the words before is not in these. After a hint the person sees what it changed.
@@ -805,7 +863,8 @@ def prepare(folder, step, files=(), joined=0):
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
         wishes = training.asked()[joined:]
-        waiting = [*first, *wishes]
+        first = [pair for pair in first if pair not in wishes]  # Once is enough: written anew after that, it would lose what the hint of the person changed.
+        waiting = [*wishes, *first]
         chosen = settings(folder)
         apart = helper_of(chosen) != helper_of(checker(chosen))
         if not files:
@@ -816,10 +875,10 @@ def prepare(folder, step, files=(), joined=0):
             return joined
         ahead = [*(kind for kind, _ in waiting), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
-        if first:
-            first = first[1:]
-        elif wishes:
+        if wishes:
             joined += 1
+        elif first:
+            first = first[1:]
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
@@ -1298,7 +1357,7 @@ def run(name, step, *files):
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
-    training.note(whole=files in ((), (ALL,)), odd=[])
+    training.note(whole=files in ((), (ALL,)), odd=[], missed={})
     token = noctq_stop.current.set(Wish())
     try:
         if step in ONE_BY_ONE:

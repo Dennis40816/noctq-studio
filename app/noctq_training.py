@@ -214,6 +214,11 @@ def fixes(words, entry):
     return [(was, now) for was, now in entry['changes'] if (now in said if now else was not in said)]
 
 
+def told_by(words, entry):
+    """The hint that these words follow, or ''."""
+    return entry.get('hint', '') if entry and (words == entry['to'] or fixes(words, entry)) else ''
+
+
 def hint(path):
     return noted(path.parent / HINTS).get(path.name, '')
 
@@ -528,7 +533,7 @@ def last(name):
     if now.get('name') != name:
         return None
     going = running() is not None
-    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'odd')}
+    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'missed')}
     if not going and not now.get('ended'):
         again = '再按一次會接著做。'
         if now.get('step') == 'train' and now.get('phase') != 'try':
@@ -601,7 +606,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'said': better.get(path.name, {}).get('hint', ''), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -772,8 +777,11 @@ def mount_training(app, board):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
                 if step == 'describe' and files and not whole:
                     hint = b['hint'].strip() if isinstance(b.get('hint'), str) else ''
-                    if hint or not now:  # Asked for twice, the picture still waits with its hint.
+                    waits = now and (step, files[0]) in asked()[now.get('joined', 0):]
+                    if hint or not waits and not (now and now.get('file') == files[0]):  # Asked for twice, the picture still waits with its hint.
                         await asyncio.to_thread(keep_hint, HOME / name / files[0], hint)
+                    if waits:  # Once is enough. A second time would write it anew, without the hint.
+                        return await answer(name)
                 elif step == 'describe' and whole:
                     await asyncio.to_thread((HOME / name / HINTS).unlink, missing_ok=True)
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
