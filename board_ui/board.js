@@ -431,7 +431,7 @@ function renderIntent(){
  el('intentChooser').hidden=!refs&&!style;
  el('intentEdit').checked=!style;el('intentStyle').checked=style;
  el('intentHint').hidden=!style;
- el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':'先在下方分析參考圖，然後採用分析結果。';
+ el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':slots[0]?'先按上面的「分析圖片」，選「底圖風格」。讀完再按「採用英文風格」。':'先加入一張圖，用它的畫風。';
  el('adoptedStyle').hidden=!(style&&adoptedStyle);
  if(document.activeElement!==el('adoptedText'))el('adoptedText').value=adoptedStyle;
  el('adoptedCount').textContent=adoptedStyle.length.toLocaleString()+' 字';
