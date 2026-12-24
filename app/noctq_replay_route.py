@@ -3,6 +3,7 @@ import asyncio
 import logging
 import sqlite3
 from aiohttp import web
+from noctq_phone import phone
 from noctq_roi_replay import build, preflight
 
 log=logging.getLogger('noctq-board')
@@ -10,7 +11,7 @@ log=logging.getLogger('noctq-board')
 def mount_replay(app, board, staged_root):
     lock=asyncio.Semaphore(1)
     async def replay(req):
-        if (req.remote!='127.0.0.1' or req.headers.get('Origin')!='http://'+board.ADDR
+        if (req.remote!='127.0.0.1' or req.headers.get('Origin')!=phone.origin(req)
             or req.headers.get('Sec-Fetch-Site')!='same-origin' or req.headers.get('X-NoctQ-Replay')!='1'):
             return board.error(403,'僅允許本機工作台同源請求。')
         if set(req.query)-{'check'} or req.query.get('check') not in (None,'1'):

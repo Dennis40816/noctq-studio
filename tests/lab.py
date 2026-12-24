@@ -115,10 +115,20 @@ class Service:
             self.process = None
 
 
+def stand_in(folder, **said):
+    """A program that answers like tailscale.exe. It keeps everything in the folder 'tailscale' beside it."""
+    home = Path(folder) / 'tailscale'
+    home.mkdir()
+    (home / 'says.json').write_text(json.dumps(said), encoding='utf-8')
+    exe = Path(folder) / 'tailscale.cmd'
+    exe.write_text(f'@"{sys.executable}" -B -X utf8 "{ROOT / "tests/fake_tailscale.py"}" "{home}" %*\n', encoding='utf-8')
+    return exe
+
+
 class Environment:
     """One workbench plus its own ComfyUI stand-in. Two of them may share a lease folder."""
 
-    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, basalt=False, **settings):
+    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, basalt=False, tailscale=None, **settings):
         self.folder = Path(folder) / name
         self.folder.mkdir(parents=True)
         self.board_port, comfy_port, ollama_port, basalt_port = free_port(), free_port(), free_port(), free_port()
@@ -127,12 +137,15 @@ class Environment:
                          'vision_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'other_ollama_url': '',  # Never the Ollama app of this computer.
+                         'tailscale_exe': 'no-tailscale.exe',  # Nor its Tailscale.
                          'data_dir': 'data', 'gpu_lease_dir': str(lease or self.folder / 'lease'), 'gpu_admission_mib': 0,
                          **settings}
         if basalt:  # The workbench starts it by itself, as it does with the real one.
             engine = self.folder / 'basalt.cmd'
             engine.write_text(f'@"{sys.executable}" -B -X utf8 "{ROOT / "tests/fake_basalt.py"}" %*\n', encoding='utf-8')
             self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'})
+        if tailscale is not None:  # What it says at first, see fake_tailscale.py.
+            self.settings.update(tailscale_exe=str(stand_in(self.folder, **tailscale)))
         path = self.folder / 'settings.json'
         path.write_text(json.dumps(self.settings), encoding='utf-8')
         env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}  # Whether this computer waits for a restart is no matter of a test.

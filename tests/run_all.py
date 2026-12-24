@@ -39,8 +39,8 @@ def main():
     # Without the settings of this computer, a test gives the same answer here and in CI.
     with tempfile.TemporaryDirectory() as folder:
         plain = Path(folder) / 'settings.json'
-        # Never the ComfyUI or the Ollama that is in use, and never the queue for the graphics card that is in use.
-        plain.write_text(json.dumps({'comfy_url': 'http://127.0.0.1:18298', 'ollama_url': 'http://127.0.0.1:18299', 'other_ollama_url': '', 'gpu_lease_dir': str(Path(folder) / 'lease')}), encoding='utf-8')
+        # Never the ComfyUI, the Ollama or the Tailscale that is in use, and never the queue for the graphics card that is in use.
+        plain.write_text(json.dumps({'comfy_url': 'http://127.0.0.1:18298', 'ollama_url': 'http://127.0.0.1:18299', 'other_ollama_url': '', 'tailscale_exe': str(Path(folder) / 'no-tailscale.exe'), 'gpu_lease_dir': str(Path(folder) / 'lease')}), encoding='utf-8')
         os.environ['NOCTQ_CONFIG'] = str(plain)
         run_tests(sys.argv[1:])
 

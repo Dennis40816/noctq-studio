@@ -686,6 +686,18 @@ dialog label:has(>select) select{width:auto}
 #backupBox input:is([type=time],[type=password]){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:7px 12px}
 .backup-deeds{display:flex;flex-wrap:wrap;gap:8px}
 #backupBox .pack-row small{flex:none;color:var(--dim)}
+.phone-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;font-weight:600}
+.phone-switch label{flex:1;cursor:pointer}
+#phoneBox p{overflow-wrap:anywhere}
+#phoneState.warn{color:var(--warn)}
+#phoneSaid{padding:10px 14px;border-radius:10px;background:var(--hover);white-space:pre-line}
+#phoneBox .backup-deeds:not(:has(>:not([hidden]))){display:none}
+#phoneCard{display:flex;flex-wrap:wrap;align-items:center;gap:var(--far)}
+#phoneCard>div{flex:1 1 240px;display:grid;justify-items:start;gap:var(--near);min-width:0}
+#phoneCode{width:196px;height:196px;border-radius:12px;background:#fff;fill:#000;stroke:none;shape-rendering:crispEdges}
+#phoneCode.missing{display:none}
+#phoneUrl{font-weight:600;user-select:all}
+#phoneBox ol{display:grid;gap:var(--close);margin:0;padding-left:1.5em;font-size:14px}
 #backupBox .pack-row.under{padding-left:26px}
 dialog details summary{cursor:pointer;color:var(--dim)}
 dialog details[open]::details-content{display:grid;gap:10px;padding-top:10px}
