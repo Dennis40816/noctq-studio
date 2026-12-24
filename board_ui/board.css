@@ -382,6 +382,16 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .ref-remove{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);font-size:15px;line-height:1;opacity:0;transition:opacity .15s}
 .ref:hover .ref-remove,.ref-remove:focus-visible{opacity:1}
 @media(hover:none){.ref-remove{opacity:1}}
+.ref.other>button:first-child{box-shadow:0 0 0 2px var(--warn)}
+#baseBox{display:grid;justify-items:start;gap:2px;min-width:164px} /* room for both buttons, so that nothing beside them moves */
+#baseBox[hidden]{display:none}
+#basePin{height:36px;padding:0 8px;gap:6px;font-size:14px}
+#basePin svg{width:18px;height:18px}
+#basePin[aria-pressed=true]{background:#b3a6ff38;color:var(--moon)}
+#basePin[aria-pressed=true] path{fill:currentColor}
+#baseBox>div{display:flex;align-items:center;gap:8px}
+#baseNote{padding-left:8px;font-size:14px;line-height:20px;color:var(--warn);white-space:nowrap}
+#baseUse{min-height:36px;font-size:14px}
 .attach-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:4px}
 .v154-roles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 10px;font-size:14px;color:var(--dim)}
 .v154-roles label{display:flex;align-items:center;gap:4px}
@@ -400,8 +410,10 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tile-drop{position:absolute;right:3px;bottom:3px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:#16181ee6;color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s}
 .tile-drop svg{width:16px;height:16px}
 .tile-drop:hover{background:#4a2024}
-.tile-slot:hover .tile-drop,.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
-@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto}}
+/* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
+@media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
+.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto;right:-6px;bottom:-6px}} /* on the corner, so that a second tap on the picture does not throw it away */
 .tile[aria-current=true]{box-shadow:0 0 0 2px var(--night),0 0 0 4px var(--moon)}
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
@@ -832,7 +844,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .pic-panel section+section{padding-top:16px;border-top:1px solid var(--hair)}
 .pic-head{display:flex;align-items:center;gap:10px;min-height:32px}
 .pic-panel h3{color:var(--text);font-size:15px}
-#picMark{font-size:13px;color:var(--dim)}#picMark.good{color:var(--good)}#picMark.warn{color:var(--warn)}
+#picMark{font-size:14px;color:var(--dim)}#picMark.good{color:var(--good)}#picMark.warn{color:var(--warn)}
 #picTurn{margin-left:auto}
 #picSaid{margin:0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}#picSaid.warn{color:var(--warn)}
 .pic-panel textarea{width:100%;min-height:clamp(170px,38dvh,520px);padding:12px 14px;font-size:15px;line-height:1.75;resize:vertical}
@@ -993,6 +1005,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-doing.waits .spin{display:none}.train-doing.waits{padding-left:12px}
 .train-card.doing .train-shot{box-shadow:0 0 0 2px var(--hue)}
 @media(max-width:820px){
+ :is(#trainDraftsNote,.train-step small,.train-desk>.row small,.train-turn small){font-size:14px}
+ .train-doing{top:50px;max-width:calc(100% - 12px)}
  .train-head{flex-wrap:wrap;gap:8px}
  .train-head h2{font-size:17px}
  .train-head select{flex:1;min-width:0}
@@ -1003,9 +1017,16 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  .train-side{border:0;padding:3px}
  #trainParts{margin:0 0 6px}
  #trainPicturesTitle,#trainPicturesTitle+.tip{display:none}
- #trainCutRow{gap:4px 12px}
- .train-tally{order:-2}
- .train-tools{order:-1}
+ #trainShots{display:block} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
+ #trainCutRow{display:contents}
+ #trainCutRow>*{margin-bottom:8px}
+ #trainSlide:not([hidden]){position:sticky;top:-3px;z-index:3;padding:8px 0;background:var(--raised)}
+ .train-tools{margin-left:0}
+ .train-tools .button{min-height:40px}
+ .train-card .icon{width:40px;height:40px}
+ .train-card>.icon{top:4px;right:4px}
+ .train-menu{top:4px;right:48px}
+ .train-card .train-full{width:40px;height:40px;top:60px;right:10px}
  #trainParts [value=pics]{display:block}
  #trainPictures>.train-work{grid-area:auto}
  #trainDialog[data-part=pics] #trainPictures>.train-side,#trainDialog:not([data-part=pics]) #trainPictures>.train-work{display:none}
@@ -1116,7 +1137,11 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tile{width:52px;height:52px;border-radius:12px}
  .by-mouse{display:none}
  .by-touch{display:inline}
- #stage{padding:0 10px}
+ /* The picture keeps a height at which it can be judged. Where even that finds no room, the page scrolls and nothing lies on top of anything else. */
+ #desktop{overflow:hidden auto;scrollbar-width:none}
+ #desktop:not([data-view=home]){grid-template-rows:minmax(min-content,1fr) auto auto}
+ #stage{padding:0 10px;grid-template:minmax(130px,1fr) / minmax(0,1fr) auto}
+ #desktop[data-view=home] #stage{grid-template-rows:minmax(0,1fr)}
  .composer{padding:0 10px 8px}
  .box{border-radius:20px;padding:8px}
  .tools{flex-wrap:wrap;justify-content:space-between}
@@ -1148,13 +1173,28 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #notice{width:calc(100% - 20px)}
  #noticeText{flex:1}
  #saidRow{height:40px}
- #wayOn{gap:12px;padding-inline:10px;overflow:auto hidden;scrollbar-width:none}
+ /* What was asked for and what was found share a line, unless something is wrong with the picture. */
+ #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden]))){grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-top:4px}
+ #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden])))>#saidRow{height:32px;max-width:60vw}
+ #wayOn{gap:12px;min-height:40px;padding-block:0;padding-inline:10px;overflow:auto hidden;scrollbar-width:none}
+ #wayOn button:not(.tip){min-height:40px}
  #canvasEdit{margin-left:0}
  #wayOn>*{flex:none}
  #lineNext{display:none}
  #maskAdvice{grid-column:1}
- #canvasToolbar{gap:4px 8px;flex-wrap:wrap;justify-content:center}
- .canvas-tools{margin:0}
+ #canvasToolbar:not([hidden]){display:contents}
+ #canvasSurface{grid-area:1/1/2/3}
+ #said{grid-column:1}
+ .canvas-tools{grid-column:1/3;justify-self:center;gap:0;margin:0;padding-top:4px}
+ .canvas-tools .ghost.named{padding-inline:7px}
+ .view-choice{grid-area:2/2;align-self:center;margin-top:4px} /* beside the words, so it takes no line of its own */
+ .attach-tools{flex-wrap:nowrap;gap:2px;min-width:0;max-width:100%;margin-left:0;overflow:auto hidden;scrollbar-width:none}
+ .attach-tools>*{flex:none}
+ .attach-tools .switch>button{padding-inline:9px}
+ .attach-tools .pop>summary{padding-inline:8px}
+ #basePin,#baseUse{height:40px} /* with the note above them they are as high as the picture beside them */
+ .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}
+ .canvas-tools:has(#canvasActions:not([hidden])) #canvasMask{display:none} /* no room beside the tools of a finished picture. 局部 opens the same window */
  #canvasSize,#canvasZoom{display:none}
  .foot{margin-top:6px}
  .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
@@ -1194,12 +1234,39 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .choice>.tip{grid-area:1/3}
  #modelFresh{padding-left:0}
 }
+/* A short phone gives what it can to the picture. */
+@media(max-width:820px) and (max-height:780px){
+ .tile{width:44px;height:44px;border-radius:10px}
+ #reel{padding-block:6px}
+ #reel:has(.tile){min-height:56px} /* or it is the first to give way */
+ .ref>button:first-child{width:56px;height:56px}
+ #prompt{min-height:56px;padding-top:4px;line-height:1.45}
+ .foot{margin-top:2px}
+}
+@media(max-width:820px) and (max-height:680px){
+ #stage{grid-template-rows:minmax(110px,1fr)}
+ #canvasToolbar:has(#canvasCompare:not([hidden]))>.view-choice{display:none} /* 對照 shows both */
+ #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden]))){display:none} /* the panel about the picture has it too */
+}
+/* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */
+@media(max-width:820px) and (max-height:520px){
+ #desktop:not([data-view=home]):has(#prompt:focus){grid-template-rows:minmax(0,1fr) auto auto}
+ #desktop:not([data-view=home]):has(#prompt:focus)>#stage{grid-template-rows:minmax(0,1fr)}
+ #desktop:not([data-view=home]):has(#prompt:focus) :is(#reel,#said,#canvasToolbar,#wayOn){display:none!important}
+}
 /* Four buttons leave little room for the progress between them and the name. */
 @media(max-width:480px){.topbar{gap:4px;padding:0 6px 0 10px}.top-nav{gap:0}.top-nav .ghost{min-width:38px;padding:0 9px}.runtime{padding:0 10px;gap:4px}.runtime .dot,.runtime-copy>span:empty{display:none}.runtime-copy{gap:6px}
  #talk:has(#talkModel:not([hidden])) #talkTitle{position:absolute;clip-path:inset(50%)} /* leaves room for the name of the model */
  #talkModel{margin-right:auto}
 }
 /* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
+@media(pointer:coarse){
+ .ref-remove{top:-14px;right:-14px;width:40px;height:40px;border:8px solid transparent;background-clip:padding-box} /* a finger hits the clear edge too */
+ .train-turn button{min-width:40px;min-height:40px}
+ .train-step label{min-height:40px}
+ .train-step summary{padding:10px 0}
+ :is(#trainDraftsRow,.train-desk,.pic-head) .tip{position:relative;width:40px;height:40px;margin:-6px}
+}
 @media(pointer:coarse){:is(input,select,textarea):not(#prompt,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
 @media(max-height:640px){.hello{margin-bottom:14px}.hello p{display:none}}
 

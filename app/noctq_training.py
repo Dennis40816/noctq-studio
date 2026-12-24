@@ -47,6 +47,8 @@ CHECKS = '檢查.json'  # What the check of the words found. Only the run writes
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
 LEFT = '略過.json'  # {'words': the pictures without a usable description, 'cut': those that could not be cut out}, for the training that comes next or was made last. Only the run writes it.
 HALF = '沒寫完.json'  # {file: its description}, when that one reached the most that one answer holds.
+DRAFTS = '初稿'  # One file for every picture whose description is made of several, until that one is there. Only the run writes it.
+MERGED = '合成.json'  # {file: its description, how many it was made of, and whether they really became one}.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
@@ -72,11 +74,16 @@ def measured(helper):
     return any(family in tag for family in CORRECTED)
 
 
+def at_first(*helpers):
+    """How many descriptions a new training makes one of. Nobody tried it with the small models."""
+    return 1 if {BUILT_IN, OTHER_CLIP} & {*helpers} else 3
+
+
 CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '英文', '原本')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [], '描述思考': {}, '檢查思考': {},
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '寫幾份': at_first(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [], '描述思考': {}, '檢查思考': {},
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -251,6 +258,37 @@ def keep_fix(path, before, after, changes=(), hint=''):
     put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes], 'hint': hint}}, ensure_ascii=False, indent=1))
 
 
+def drafts(path):
+    """What is there already for a description that is made of several: {'for': what they were written for, 'seen': the hands, 'words': [...]}, or {}."""
+    return noted(path.parent / DRAFTS / f'{path.name}.json')
+
+
+def keep_drafts(path, entry):
+    (path.parent / DRAFTS).mkdir(exist_ok=True)
+    put(path.parent / DRAFTS / f'{path.name}.json', json.dumps(entry, ensure_ascii=False, indent=1))
+
+
+def drop_drafts(path):
+    """They are used, or somebody wrote other words. Where another program reads the file it stays, and nothing takes it for new: it is about other words."""
+    try:
+        (path.parent / DRAFTS / f'{path.name}.json').unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def keep_merged(path, words, count, whole):
+    """whole: the last question put them together. Otherwise the first of them was corrected."""
+    put(path.parent / MERGED, json.dumps({**noted(path.parent / MERGED), path.name: {'words': words, 'of': count, 'whole': whole}}, ensure_ascii=False, indent=1))
+
+
+def merged_from(words, entry, waiting):
+    """What the page says about a description that is made of several, or None. waiting: the drafts that are still there."""
+    if words and entry and entry['words'] == words:
+        return {'of': entry['of'], 'whole': entry['whole'], 'waits': False}
+    some = waiting.get('words') or []
+    return {'of': len(some), 'whole': False, 'waits': True} if len(some) > 1 and some[0] == words else None
+
+
 def fixes(words, entry):
     """[(what the model wrote first, what it made of it)] as far as the description still has it. Nothing stands for a phrase that was taken out, or that is new."""
     said = phrases(words)
@@ -297,8 +335,10 @@ def only_written(folder):
 
 def left_over(folder):
     """How to go on with the descriptions that a run left behind before it checked them. '' when there are none."""
-    waits = len(only_written(folder))
-    go = '按「開始訓練」會接著檢查，然後訓練。' if settings(folder)['寫完就訓練'] and all(map(words_of, pictures(folder))) else '按「檢查有沒有寫錯」會接著做。'
+    waits, chosen = len(only_written(folder)), settings(folder)
+    if waits and noctq_harness.several(chosen) and any(drafts(p) for p in only_written(folder)):
+        return f'有 {waits} 張的初稿寫好了，還沒有合成。' + ('按「開始訓練」會接著合成，然後訓練。' if chosen['寫完就訓練'] and all(map(words_of, pictures(folder))) else '按「檢查有沒有寫錯」會接著合成。')
+    go = '按「開始訓練」會接著檢查，然後訓練。' if chosen['寫完就訓練'] and all(map(words_of, pictures(folder))) else '按「檢查有沒有寫錯」會接著做。'
     return f'有 {waits} 張寫好了，還沒有檢查。{go}' if waits else ''
 
 
@@ -423,7 +463,7 @@ def fresh():
     own = noted(HOME / FRESH)
     models = [name if (name := current(own.get(key))) in LOOKERS and (name != OTHER_CLIP or CONFIG.helper_clip) and (name != OLLAMA or CONFIG.vision_model) else current(DEFAULTS[key]) for key in MODELS]
     thoughts = {key: own[key] if isinstance(own.get(key), dict) else {} for key in THOUGHTS}
-    return {**dict(zip(MODELS, models)), **thoughts, **({'自動修正': measured(models[1])} if own else {})}
+    return {**dict(zip(MODELS, models)), **thoughts, **({'自動修正': measured(models[1]), '寫幾份': at_first(*models)} if own else {})}
 
 
 def settings(folder):
@@ -435,7 +475,7 @@ def settings(folder):
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
     if path.exists():
-        own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', '自動修正': False, **own}  # A training from before these settings stays what it was.
+        own = {'去背': False, '描述模型': BUILT_IN, '描述長度': 'usual', '自動修正': False, '寫幾份': 1, **own}  # A training from before these settings stays what it was.
     values = {**DEFAULTS, **own}
     if '檢查模型' not in own:
         values['檢查模型'] = values['描述模型']  # Until somebody chooses another one, the model that writes also checks.
@@ -721,7 +761,8 @@ def last(name):
         waits = in_line(now)
         view |= {'waits': [file for _, _, file in waits], 'places': [[n, file] for n, _, file in waits], 'key': now['key']}
         if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
-            view |= {'file': now['file'], 'spent': time.time() - now['since'], 'usual': now.get('usual')}
+            spent, usual = time.time() - now['since'], now.get('usual')
+            view |= {'file': now['file'], 'spent': spent, 'usual': usual, 'left': now['left'] and now['left'] - min(spent, usual or 0)}  # With several descriptions a picture takes minutes.
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
@@ -774,7 +815,7 @@ def start(name, step, *files, **more):
 def progress(folder, now):
     """A number that is another one as soon as a run got anything done. So a fault that comes back every time is told from one that comes now and then."""
     known, made = checks(folder), (*(folder / CUTOUTS).glob('*.png'), *(folder / TRIALS).glob('*.jpg'))
-    return sum(bool(words_of(p)) + bool((known.get(p.name) or {}).get('words')) for p in pictures(folder)) + len(made) - len(now.get('old') or ()) + noted(folder / RESTING).get('step', 0)
+    return sum(bool(words_of(p)) + bool((known.get(p.name) or {}).get('words')) + len(drafts(p).get('words') or ()) / 1000 for p in pictures(folder)) + len(made) - len(now.get('old') or ()) + noted(folder / RESTING).get('step', 0)
 
 
 def take_up(here=False):
@@ -877,13 +918,14 @@ def detail(name):
     run = last(name)
     folder, files = HOME / name, saved(name)
     chosen, known, asked, better, half = settings(folder), checks(folder), told(folder), noted(folder / FIXES), noted(folder / HALF)
+    made, waiting = noted(folder / MERGED), {p.stem for p in (folder / DRAFTS).glob('*.json')}
     rows = []
     for path in pictures(folder):
         size = seen(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'merged': merged_from(words, made.get(path.name), drafts(path) if path.name in waiting and not checked and noctq_harness.several(chosen) else {}), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -1045,6 +1087,7 @@ def clear(folder, files, back=False):
             put(kept, json.dumps({'words': [w for w in old if w != words]}, ensure_ascii=False, indent=1))
         elif not back:
             keep_hint(path, '')
+            drop_drafts(path)
             if words or before:
                 kept.parent.mkdir(exist_ok=True)
                 put(kept, json.dumps({'words': [], 'undo': {'before': before, 'now': words}}, ensure_ascii=False, indent=1))

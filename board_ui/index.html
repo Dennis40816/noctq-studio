@@ -116,7 +116,7 @@
    <div class="prompt-pair-grid"><div><h3>中文（僅供核對）</h3><p tabindex="0" role="region" aria-label="中文提示詞" id="promptZh"></p></div><div><h3>English</h3><p tabindex="0" role="region" aria-label="英文提示詞" id="promptEn"></p><button type="button" class="button" id="usePromptEn">用英文版</button></div></div>
   </section>
   <div id="wayOn">
-   <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
+   <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" id="nextTip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
    <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
    <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button><button class="text-action" type="button" id="lineLast">取消最後一件</button></div>
   </div>
@@ -126,8 +126,9 @@
   <div class="attach" id="refGrid" hidden>
    <div class="ref" id="drop1"><button type="button" id="pick1" title="加入底圖" aria-label="加入底圖"><img id="thumb1" alt="底圖" hidden><span>底圖</span></button><button type="button" id="rm1" class="ref-remove" aria-label="移除底圖" hidden>×</button><span class="visually-hidden" id="name1"></span><input id="file1" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+   <div id="baseBox" hidden><span id="baseNote" role="status"></span><div><button type="button" id="basePin" class="ghost named" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-.8 6.2 3.3 3.3v1.5h-11v-1.5l3.3-3.3zM12 15v5.5"/></svg><span id="basePinText">固定底圖</span></button><button type="button" id="baseUse" class="text-action" hidden>改用這張</button></div></div>
    <div class="attach-tools">
-    <fieldset id="intentChooser" class="switch" hidden><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改原圖</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>只借風格</span></label></fieldset><button type="button" class="tip" aria-label="說明：改原圖：保留原圖，只改你寫的地方。&#10;只借風格：用這張圖的畫法，畫全新的內容。"></button>
+    <fieldset id="intentChooser" class="switch" hidden><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改原圖</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>只借風格</span></label></fieldset><button type="button" class="tip" aria-label="說明：改原圖：保留原圖，只改你寫的地方。&#10;只借風格：用這張圖的畫法，畫全新的內容。&#10;底圖會跟著你正在看的成品換。&#10;固定底圖：看別張圖時，底圖不換。自己加入的圖會先固定。"></button>
     <details id="regionPanel" class="pop" hidden><summary class="ghost named">局部</summary>
      <div class="sheet">
       <div class="with-tip"><strong>只改一部分</strong><button type="button" class="tip" aria-label="說明：塗出要改的地方，其他地方不動。&#10;適合換髮色、換衣服、修手或修臉。選了畫風也會照用。"></button></div>
@@ -292,7 +293,7 @@
    <div id="picStrip" role="group" aria-label="所有圖片"></div>
   </div>
   <div class="pic-panel" id="picPanel">
-   <section aria-labelledby="picWords"><div class="pic-head"><h3 id="picWords">描述</h3><span id="picMark"></span><span id="picTurn"></span></div>
+   <section aria-labelledby="picWords"><div class="pic-head"><h3 id="picWords">描述</h3><span id="picMark"></span><button type="button" id="picWhy" class="tip" aria-label="說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。" hidden></button><span id="picTurn"></span></div>
     <div id="picDesk"></div>
     <div id="picDeeds" class="pic-deeds"><input type="text" id="picHint" aria-label="給模型的提示" autocomplete="off"><button type="button" id="picWrite" class="primary">重寫描述</button><button type="button" id="picCheck" class="button">檢查有沒有寫錯</button><button type="button" id="picClear" class="text-action">清空描述</button></div>
     <p id="picSaid" role="status" hidden></p>
@@ -377,16 +378,17 @@
      <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
      <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
      <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：一般約 120 字。詳細約 400 字以上，會把衣服、配件、雙手和背景都寫清楚，畫面簡單時會短一點。&#10;字越多，每張花的時間越長，也越要檢查。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
+     <div class="field" id="trainDraftsRow"><div class="with-tip"><label for="trainDrafts">寫幾份再合成一份</label><button type="button" class="tip" aria-label="說明：同一張圖各寫一份，互相不看。再對照圖片，留下最可能對的細節，合成一份。&#10;每一份都留著，按描述下面的 ‹ 可以翻回去。&#10;1 是只寫一份。份數越多，花的時間越長。"></button></div><input type="number" id="trainDrafts" min="1" step="1" data-key="寫幾份"><small id="trainDraftsNote" class="train-small" hidden></small></div>
      <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
      <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
      <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>
      <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
     </div>
-     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
+     <div class="row" id="trainFixRow"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
      <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
      <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
      <details id="trainExtra" class="fold"><summary><span>補漏寫</span></summary>
-      <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
+      <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正或合成時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
       <div class="field" id="trainPhrasesRow"><div class="with-tip"><label for="trainPhrases">一次最多補幾句</label><button type="button" class="tip" aria-label="說明：描述不到 400 字時，模型會再補細節。這是一次最多收幾句，預設 12。還是不夠時會再補一次。&#10;數字越大，描述越長，也越容易混進寫錯的句子。&#10;要求裡寫了字數上限時，例如「200 字以內」，不會補超過它。"></button></div><input type="number" id="trainPhrases" min="1" step="1" data-key="補寫句數"></div>
      </details>
      <details id="trainHarness" class="fold"><summary><span>模型收到的指示</span><small id="trainOff"></small></summary>

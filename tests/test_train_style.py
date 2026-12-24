@@ -4025,7 +4025,7 @@ class TrainingPage(unittest.TestCase):
 
     def style(self, name, helper, env=None):
         self.send(name + '/create', env=env)
-        self.send(name + '/settings', {'描述長度': 'usual', '去背': False, '描述模型': helper, '檢查模型': helper}, env=env)
+        self.send(name + '/settings', {'描述長度': 'usual', '去背': False, '描述模型': helper, '檢查模型': helper, '寫幾份': 1}, env=env)
         self.send(name + '/picture', {'file': 'a.png', 'data': png(picture())}, env=env)
         if not env:
             self.addCleanup(self.send, name + '/forget')  # Another test compares the whole list.
@@ -4154,8 +4154,8 @@ class TrainingPage(unittest.TestCase):
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
         fresh = self.send('大模型/create')['settings']
-        self.assertEqual([fresh[k] for k in ('描述模型', '檢查模型', '描述長度', '寫完就訓練')], ['ollama', 'ollama', 'rich', False], 'a new training begins with the best pair')
-        self.send('大模型/settings', {'描述長度': 'usual'})
+        self.assertEqual([fresh[k] for k in ('描述模型', '檢查模型', '描述長度', '寫幾份', '寫完就訓練')], ['ollama', 'ollama', 'rich', 3, False], 'a new training begins with the best pair')
+        self.send('大模型/settings', {'描述長度': 'usual', '寫幾份': 1})
         for n in range(3):
             self.send('大模型/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
         self.send('大模型/settings', {'描述模型': 'ollama:second:35b', '檢查模型': 'ollama:second:35b'})
@@ -4176,10 +4176,28 @@ class TrainingPage(unittest.TestCase):
         seen = self.main.control('ollama_url')
         self.assertEqual((seen['unloads'], seen['loaded']), (1, False), 'it left for the picture')
 
+    def test_several_drafts_become_one_and_the_model_is_loaded_once(self):
+        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, loads=0, chats=0, loaded=False)
+        self.send('三份/create')
+        self.addCleanup(self.send, '三份/forget')
+        self.send('三份/settings', {'描述長度': 'usual', '去背': False})
+        for n in range(2):
+            self.send('三份/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
+        self.send('三份/run', {'step': 'describe'})
+        view = self.wait('三份')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual([(p['words'], p['checked'], p['doubts'], p['fixes'], p['merged']) for p in view['pictures']], [('一位少年，站著。', True, [], [], {'of': 3, 'whole': True, 'waits': False})] * 2)
+        self.assertEqual(view['run']['text'], tool.READY['merge'])
+        seen = self.main.control('ollama_url')
+        self.assertEqual((seen['chats'], seen['loads'], seen['unloads']), (14, 1, 0), 'for each picture: the hands, three drafts, the check, what excludes one another, and the one of them')
+        self.stays()
+        self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
+        self.main.control('ollama_url', chats=0, loads=0, unloads=0)  # The other tests count from zero.
+
     def test_the_faster_engine_does_the_same(self):
         fast = 'basalt:Fast-35B-Uncensored'
         self.send('快的/create')
-        self.send('快的/settings', {'描述長度': 'usual', '去背': False, '描述模型': fast, '檢查模型': fast})
+        self.send('快的/settings', {'描述長度': 'usual', '去背': False, '描述模型': fast, '檢查模型': fast, '寫幾份': 1})
         for n in range(3):
             self.send('快的/picture', {'file': f'{n}.png', 'data': png(picture((640, 480 + 16 * n)))})
         self.send('快的/run', {'step': 'describe'})
