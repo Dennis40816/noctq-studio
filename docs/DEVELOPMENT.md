@@ -37,6 +37,8 @@ python tests/run_all.py
 ```powershell
 node --check board_ui/board.js
 node --check board_ui/talk.js
+node --check board_ui/models.js
+node --check board_ui/backup.js
 ```
 
 ```powershell
@@ -121,6 +123,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 機制 | 檔案 | 重點 |
 | --- | --- | --- |
 | 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
+| 模型的清單 | `noctq_needs.py`、`board_ui/models.js` | `every()` 列出設定檔裡的每個模型，和訓練前的檢查用同一套判斷。只讀檔頭和大小，不載入模型。`GET /api/models` 另外附上每個訓練選了哪些。用在哪裡、有沒有占著顯示卡，由網頁照現在的選擇和 `/api/gpu-status` 算出來 |
 | 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取 |
 | 短句補寫 | `noctq_expand.py` | 給文字模型的指示、過濾與拒絕語的判斷都在這裡 |
 | 助手 | `noctq_helper.py` | 內建文字模型與大模型用同一個介面，`noctq_ollama.py` 只負責連線。Basalt 的模型由它轉給 `noctq_basalt.py`，別的程式不用知道是哪一個引擎 |

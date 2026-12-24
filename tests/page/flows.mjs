@@ -770,6 +770,50 @@ const flows = {
       }
       await p.key('Escape', 27); await p.until(`!${open}`, 'and now the window');
     }
+    await p.size(1366, 768); await p.run(`document.querySelector('[aria-controls=drawBox]').click()`);
+  },
+  // Every model of the settings file: what is missing, what each one is for, which one has the card, and which one to take.
+  async models() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `models-${name}.png`)); } };
+    const state = text('#modelState'), how = text('[aria-controls=modelBox] small'), warned = `document.querySelector('#settingsOpen').classList.contains('warned')`, row = name => `[...document.querySelectorAll('#modelList li')].find(x=>x.querySelector('strong').textContent==='${name}')`, rows = `[...document.querySelectorAll('#modelList li')].map(x=>x.querySelector('.mark').textContent+x.querySelector('strong').textContent).join()`;
+    const main = path.join(folder, 'main'), put = (file, data) => { fs.mkdirSync(path.dirname(path.join(main, file)), {recursive: true}); fs.writeFileSync(path.join(main, file), data); };
+    const head = Buffer.from(JSON.stringify({w: {dtype: 'U8', shape: [64], data_offsets: [0, 64]}})), size = Buffer.alloc(8), whole = (size.writeBigUInt64LE(BigInt(head.length)), Buffer.concat([size, head, Buffer.alloc(64)]));
+    const ask = (name, what, body) => p.run(`fetch('/api/training/'+encodeURIComponent('${name}')${what ? `+'/${what}'` : ''}${body ? `,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}` : ''}).then(r=>r.json())`);
+    // Without a training only the one that a new training would take is told. The first answer is late, and nothing is claimed until then.
+    await p.run(`(()=>{const real=window.fetch;window.answer={};window.fetch=async(u,...r)=>{const a=window.answer[u];return a===undefined?real(u,...r):typeof a==='number'?(await new Promise(f=>setTimeout(f,a)),real(u,...r)):a===null?Promise.reject(new TypeError('gone')):Response.json({...await real(u,...r).then(x=>x.json()),...a})}})()`);
+    await p.run(`answer['/api/models']=700`); await p.click('#settingsOpen'); await group('modelBox'); assert.deepEqual(await p.run(`[${state},${how},${shown('#modelFiles')},${warned}]`), ['正在確認模型有沒有到齊…', '正在確認…', false, false]); await tidy('nothing is known yet');
+    await p.until(`${how}==='還缺 5 項'`, 'the files are missing'); await p.run(`delete answer['/api/models']`);
+    assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#settingsOpen').title]`), ['還缺 5 項：生圖模型、VAE、官方 8B（內建）…。補好會自己變綠。', true, '設定\n模型：還缺 5 項'], 'seen from outside');
+    assert.equal(await p.run(rows), '✗生圖模型,✗VAE,✗官方 8B（內建）,✗去審查 8B,✗Fast,✓helper:test,✓Second', 'what is missing comes first'); assert.match(await p.run(text('#modelFresh')), /^還沒有訓練。新的訓練會用「helper:test」/); assert.equal(await p.run(shown('#modelWriter')), false);
+    assert.match(await p.run(`${row('生圖模型')}.innerText`), /用在：畫圖、去背、訓練[^]*NoctQ_V4_int8_convrot\.safetensors[^]*找不到這個檔案。請放進 .*diffusion_models.*下載頁[^]*7\.3 GB/); assert.match(await p.run(`${row('Second')}.innerText`), /現在沒有用到[^]*second:35b[^]*23\.9 GB/);
+    await tidy('models are missing'); await look('missing'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list'); await look('missing-list');
+    // Put there, they are seen without a click. A half one is told as well.
+    for (const [place, name] of [['diffusion_models', 'NoctQ_V4_int8_convrot'], ['vae', 'qwen_image_2.1_vae_bf16'], ['text_encoders', 'qwen3vl_8b_int8_convrot']]) put(`comfy/models/${place}/${name}.safetensors`, whole);
+    put('comfy/models/text_encoders/other_uncensored.safetensors', whole.subarray(0, 40)); put('models/Fast-35B-Uncensored.basalt', 'x');
+    await p.until(`${how}==='還缺 1 項'`, 'the files have come', 20000); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /檔案不完整。還在複製就等它做完/);
+    put('comfy/models/text_encoders/other_uncensored.safetensors', whole); await p.run(`models.open()`); await p.until(`${how}==='都準備好了'`, 'all of them are there'); assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#modelState').dataset.verdict]`), ['需要的模型都準備好了。', false, 'yes']); await look('all');
+    // The workbench does not answer: that is told, the list stays, and it comes back by itself.
+    await p.run(`answer['/api/models']=null;models.open()`); await p.until(`/^讀不到模型的狀態，會自己再試/.test(${state})&&${how}==='讀不到模型的狀態'`, 'no answer'); assert.equal((await p.run(rows)).split(',').length, 7, 'what was known stays'); await tidy('no answer'); await look('no-answer');
+    await p.run(`delete answer['/api/models'];models.open()`); await p.until(`${how}==='都準備好了'`, 'it answers again');
+    // Who has the card, from the two things that tell it: the lease, and what the engines have loaded.
+    const lease = {state: 'warm', environment: 'main', mine: true, task: 'image', label: '生圖', model: 'NoctQ V4', seconds: 5, waiting: []}, use = name => `${row(name)}.querySelector('.on-card')?.textContent`;
+    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease, loaded: ['second:35b']})}`); await p.until(`${use('生圖模型')}==='留在顯示卡'&&${use('Second')}==='留在顯示卡'&&!${use('VAE')}`, 'both are kept'); assert.match(await p.run(text('#modelCard')), /^模型仍留在顯存.*\n模型：NoctQ V4$/);
+    assert.equal(await p.run(shown('#modelRelease')), true); await tidy('models on the card'); await look('card'); await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease: {...lease, state: 'busy', use: '寫文字', model: 'Fast'}, loaded: []})}`); await p.until(`${use('Fast')}==='使用中'&&!${use('生圖模型')}&&!${shown('#modelRelease')}`, 'another one works');
+    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease})}`); await p.until(shown('#modelRelease')); await p.run(`delete answer['/api/gpu-status']`); await p.click('#modelRelease'); await p.until(`/釋出/.test(${text('#toastText')})&&!${shown('#modelRelease')}`, 'the card is given back');
+    // What is chosen here is what the other windows have, and the list says what each one is for.
+    await p.pick('#helper', 'clip'); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /用在：補寫、讀圖、看圖核對/); assert.match(await p.run(`${row('官方 8B（內建）')}.innerText`), /用在：畫圖、訓練\n/); assert.equal(await p.run(`withHelper({}).helper`), 'clip'); await p.pick('#helper', 'builtin');
+    for (const name of ['水彩', '厚塗人物']) { await ask(name, 'create', {}); await sleep(50); }
+    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===2`, 'the trainings are listed'); assert.deepEqual(await p.run(`[...document.querySelectorAll('#modelTraining select')].map(s=>s.value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one first');
+    await p.pick('#modelStyle', '水彩'); await p.pick('#modelWriter', 'basalt:Fast-35B-Uncensored'); await p.until(`document.querySelector('#modelChecker').value==='basalt:Fast-35B-Uncensored'`, 'one model does both until another one is chosen');
+    await p.pick('#modelChecker', 'clip'); await p.until(`${row('去審查 8B')}.innerText.includes('檢查描述（水彩）')`); const chosen = async name => { const {settings} = await ask(name); return [settings['描述模型'], settings['檢查模型']]; };
+    assert.deepEqual([await chosen('水彩'), await chosen('厚塗人物')], [['basalt:Fast-35B-Uncensored', 'clip'], ['ollama', 'ollama']], 'each training has its own'); assert.match(await p.run(`${row('Fast')}.innerText`), /用在：寫描述（水彩）/);
+    await p.pick('#modelStyle', '厚塗人物'); assert.equal(await p.run(`document.querySelector('#modelWriter').value`), 'ollama');
+    await p.run(`answer['/api/training/'+encodeURIComponent('厚塗人物')+'/settings']=null`); await p.pick('#modelWriter', 'builtin'); await p.until(`/^沒有存下。連不上工作台/.test(${text('#modelNote')})&&document.querySelector('#modelWriter').value==='ollama'`, 'what was not kept is not shown'); await tidy('not kept');
+    await p.pick('#modelStyle', '水彩'); assert.equal(await p.run(shown('#modelNote')), false);
+    for (const width of [360, 390]) { await p.size(width, 844); await p.run(`document.querySelector('#modelBox').scrollTop=0`); await tidy('models on a phone'); if (width === 390) await look('phone'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list on a phone'); }
+    await look('phone-list'); await p.size(1366, 768); await p.run(`document.querySelector('#settingsDialog').close()`);
+    // The training window has the same, and the trained names stay with it.
+    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainWriter').value==='basalt:Fast-35B-Uncensored'&&document.querySelector('#trainChecker').value==='clip'`, 'the window of the training agrees');
   },
   // The i beside a function says what it is for: under the mouse, with the keyboard and on a tap.
   async tips() {
@@ -1729,7 +1773,7 @@ const flows = {
     const there = path.join(folder, '備份 #1'), note = text('#backupNote'), box = name => `[...document.querySelectorAll('#backupBox .pack-row')].find(x=>x.querySelector('span').textContent==='${name}').querySelector('input')`;
     const ask = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status)`);
     const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();document.querySelector('#settingsDialog').scrollTop=0;document.querySelector('[aria-controls=backupBox]').click();window.places=()=>['#settingsDialog','[aria-controls=settingsMore]','#backupTitle'].map(s=>document.querySelector(s).getBoundingClientRect()).map(r=>[r.top,r.height]).join();window.wasAt=places()`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`places()===wasAt`), true, 'nothing beside or above the backups moves when they arrive'); };
-    const how = text('[aria-controls=backupBox] small'), folded = `['More','Private','Back'].map(x=>document.querySelector('#backup'+x+'Now').textContent)`, warned = `['#settingsOpen','[aria-controls=backupBox]','#backupPrivate'].map(s=>document.querySelector(s).classList.contains('warned'))`;
+    const how = text('[aria-controls=backupBox] small'), folded = `['More','Private','Back'].map(x=>document.querySelector('#backup'+x+'Now').textContent)`, warned = `[/備份：/.test(document.querySelector('#settingsOpen').title),...['[aria-controls=backupBox]','#backupPrivate'].map(s=>document.querySelector(s).classList.contains('warned'))]`; // The models are missing here too, and the button says that as well.
     for (const [name, file] of [['水彩', 'base.png'], ['家人照片', 'small.png']]) { // The same picture in both would make both of them private.
       const drawn = fs.readFileSync(path.join(folder, file)).toString('base64');
       assert.equal(await ask(`training/${encodeURIComponent(name)}/create`, {}), 200); assert.equal(await ask(`training/${encodeURIComponent(name)}/picture`, {file: 'a.png', data: drawn}), 200); }
@@ -1752,7 +1796,7 @@ const flows = {
     // Windows does not give the password back, as after a new installation. The page says so, once beside the picture and in the settings, and the same password goes on.
     const kept = path.join(folder, 'main', 'data', 'backup', 'password.bin'), was = fs.readFileSync(kept); fs.writeFileSync(kept, 'of another account');
     await p.key('Escape', 27); await p.run('backups.watch()'); assert.match(await p.run(text('#noticeText')), /備份密碼讀不出來了.*再輸入一次/);
-    assert.deepEqual([await p.run(warned), await p.run(`document.querySelector('#settingsOpen').title`)], [[true, true, true], '設定\n備份：密碼讀不出來了'], 'seen from outside, layer by layer'); await p.click('#noticeAction'); assert.equal(await p.run(shown('#backupBox')), true, 'the button leads to the backups');
+    assert.deepEqual(await p.run(warned), [true, true, true], 'seen from outside, layer by layer'); assert.match(await p.run(`document.querySelector('#settingsOpen').title`), /^設定\n.*備份：密碼讀不出來了$/s); assert.equal(await p.run(`document.querySelector('#settingsOpen').classList.contains('warned')`), true); await p.click('#noticeAction'); assert.equal(await p.run(shown('#backupBox')), true, 'the button leads to the backups');
     await p.until(`/^這台電腦存的密碼讀不出來了/.test(${text('#backupSecret')})`); assert.match(await p.run(note), /這台電腦存的密碼讀不出來了，所以沒有備份歷史紀錄和參考圖.*再輸入一次，就會一起備份。/);
     assert.equal(await p.run(`document.querySelector('#backupSecret').className`), 'error'); await tidy('a password that is lost'); await look('lost');
     await p.type('#backupPassword', made); await p.click('#backupKeep'); await p.until(`/^密碼已經存在這台電腦/.test(${text('#backupSecret')})&&${idle}`); assert.notDeepEqual(fs.readFileSync(kept), was); await p.until(`!(${warned}).includes(true)`, 'and it is quiet again');
@@ -2244,7 +2288,7 @@ const flows = {
     const [dim, hue, plain] = [await named('dim'), await named('hue'), await named('text')];
     // The same three sizes in every group, for the name of the group, the title of a part or of what folds away, and what explains.
     const sizes = names => p.run(`[...new Set([...document.querySelectorAll('${names}')].map(e=>{const s=getComputedStyle(e);return s.fontSize+' '+s.color}))]`);
-    for (const [names, size, shade] of [['.layer-name', 20, 'text'], ['.layer-title,.fold>summary>span', 15, 'dim'], ['.layer .quiet,.fold>summary>small', 14, 'dim']]) assert.deepEqual(await sizes(names), [size + 'px ' + await named(shade)], names);
+    for (const [names, size, shade] of [['.layer-name', 20, 'text'], ['.layer-title,.fold>summary>span', 15, 'dim'], ['.layer .quiet:not([data-verdict=no]),.fold>summary>small', 14, 'dim']]) assert.deepEqual(await sizes(names), [size + 'px ' + await named(shade)], names);
     await p.click('#artMenu summary'); await p.click('#styleOpen'); await weights('own style');
     assert.ok(await contrast(await color('#recipeMissing'), 'var(--raised)') >= 9.9, 'an explanation can be read'); assert.equal(await color('.foot'), dim);
     assert.ok(await contrast(await p.run(`getComputedStyle(document.querySelector('#recipeName'),'::placeholder').color`), 'var(--raised)') >= 7.2, 'and so can the hint in an empty field');

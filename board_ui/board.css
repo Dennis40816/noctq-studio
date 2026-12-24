@@ -159,9 +159,9 @@ option{background:var(--raised2);color:var(--text)}
 :is(.news,#settingsOpen.warned,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
 :is(#settingsOpen.warned,#machine.warned>summary)::after{background:var(--warn)}
 #outsideLine{color:var(--warn)}
-:is(#comfyHome,#trainNeeds a){color:var(--hue);text-decoration:none}
-:is(#comfyHome,#trainNeeds a):hover{text-decoration:underline}
-#trainNeeds a{white-space:nowrap} /* the arrow stays with its word */
+:is(#comfyHome,#trainNeeds a,#modelList a){color:var(--hue);text-decoration:none}
+:is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration:underline}
+:is(#trainNeeds,#modelList) a{white-space:nowrap} /* the arrow stays with its word */
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
 /* Room for three lines: a longer time or another holder does not push the meters down. */
@@ -421,11 +421,11 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #infoCopy svg{width:18px;height:18px}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 /* What was found in a list, point by point: in a picture, or before a training begins. */
-:is(#infoPoints,#trainNeeds ul){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
-:is(#infoPoints,#trainNeeds) li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
-:is(#infoPoints,#trainNeeds) .mark{color:var(--dim)}
-:is(#infoPoints,#trainNeeds) [data-verdict=no] .mark{color:var(--warn);font-weight:600}
-:is(#infoPoints,#trainNeeds) small{display:block;color:var(--dim);font-size:14px}
+:is(#infoPoints,#trainNeeds ul,#modelList){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
+:is(#infoPoints,#trainNeeds,#modelList) li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
+:is(#infoPoints,#trainNeeds,#modelList) .mark{color:var(--dim)}
+:is(#infoPoints,#trainNeeds,#modelList) [data-verdict=no] .mark{color:var(--warn);font-weight:600}
+:is(#infoPoints,#trainNeeds,#modelList) small{display:block;color:var(--dim);font-size:14px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
 .facts dt{color:var(--dim)}
 .facts dd{min-width:0;overflow-wrap:anywhere}
@@ -642,6 +642,18 @@ dialog label:has(>select) select{width:auto}
 .warned>small,.fold.warned>summary>small{color:var(--warn)}
 .layers>.actions{grid-column:2;margin:0}
 .layer-back{display:none}
+/* What there is of the models. The lines are as far apart as those of a part. */
+.layer-head{display:grid;gap:var(--close)}
+#modelState,#modelCard{min-height:1lh;overflow-wrap:anywhere;white-space:pre-line}
+#modelCard{flex:1 1 200px}
+#modelList{gap:0}
+#modelList li{grid-template-columns:1.4em minmax(0,1fr) auto;gap:0 8px;padding:var(--near) 0;border-top:1px solid var(--hair)}
+#modelList li:first-child{border:0;padding-top:0}
+#modelList .model-size{font-variant-numeric:tabular-nums}
+#modelList .model-todo{color:var(--warn)}
+#modelList [data-verdict=yes] .model-todo{color:var(--dim)}
+.on-card{margin-left:10px;padding:1px 8px;border-radius:6px;background:var(--press);font-size:13px;white-space:nowrap}
+.on-card.busy{color:var(--hue)}
 #backupBox :is(h3,p){margin:0;overflow-wrap:anywhere;white-space:pre-line}
 #backupBox .backup-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;min-width:0}
 #backupBox .backup-row>:is(select,input[type=text],input[type=password]){flex:1 1 220px;width:auto;min-width:0;max-width:100%}
@@ -881,8 +893,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainNeeds{font-size:14px}
 #trainNeeds summary{width:fit-content}
 #trainNeeds ul{max-height:34dvh;overflow:auto;scrollbar-width:thin}
-#trainNeeds[data-verdict=yes] summary,#trainNeeds [data-verdict=yes] .mark{color:var(--good)}
-#trainNeeds[data-verdict=no] summary{color:var(--warn)}
+#trainNeeds[data-verdict=yes] summary,:is(#trainNeeds,#modelList) [data-verdict=yes] .mark,#modelState[data-verdict=yes]{color:var(--good)}
+:is(#trainNeeds[data-verdict=no] summary,#modelState[data-verdict=no]){color:var(--warn)}
 .spin{flex:none;width:20px;height:20px;border:3px solid var(--press);border-top-color:var(--hue);border-radius:50%}
 .train-doing{position:absolute;top:6px;left:6px;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:99px;background:var(--raised);font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
 .train-doing.waits .spin{display:none}.train-doing.waits{padding-left:12px}

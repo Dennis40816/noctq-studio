@@ -10,7 +10,7 @@ const backups=(()=>{
  const LOCKED=['歷史紀錄','參考圖','圖片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false;
- const weight=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.ceil(n/1e3)+' KB',count=n=>n.toLocaleString();
+ const count=n=>n.toLocaleString();
  const say=(id,text,failed=false)=>{const e=el(id);e.textContent=text;e.hidden=!text;e.className=failed?'error':'quiet';};
  const fail=(id,e,what)=>{const said=what+reason(e,'請再試一次。');say(id,said,true);if(!dialog.open)toastError(said);};
  function row(name,{on=false,note='',under=false,off=false}={}){

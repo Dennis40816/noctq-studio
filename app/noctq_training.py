@@ -841,6 +841,18 @@ def needed(name):
     return noctq_needs.look(chosen['描述模型'] if writes else None, chosen['檢查模型'] if checks_too else None)
 
 
+def chosen_models():
+    """What the page of the models shows: each of them, which ones every training has chosen, the newest first, and which one a new training begins with."""
+    trainings = []
+    for folder in sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)) if HOME.is_dir() else (), key=lambda p: -p.stat().st_mtime):
+        try:
+            own = settings(folder) if (folder / SETTINGS).exists() else DEFAULTS
+        except (ValueError, OSError):
+            continue  # The window of the training says what is wrong with its settings.
+        trainings.append({'name': folder.name, 'writer': own['描述模型'], 'checker': own['檢查模型']})
+    return {'models': noctq_needs.every(), 'trainings': trainings, 'fresh': current(BEST)}
+
+
 def add(folder, file, data):
     """Keep the picture as it came. The same picture is not added twice."""
     try:
@@ -1040,6 +1052,9 @@ def mount_training(app, board):
         except (ValueError, OSError) as exc:
             return board.error(400, str(exc))
 
+    async def models(_req):
+        return board.reply(await asyncio.to_thread(chosen_models))
+
     async def picture(req):
         name, file = known(req), req.match_info['file']
         if not name or not fair(file):
@@ -1154,5 +1169,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/training', show_list), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+    app.add_routes([web.get('/api/models', models), web.get('/api/training', show_list), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

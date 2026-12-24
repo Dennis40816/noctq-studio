@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
+<script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 </head>
 <body>
@@ -421,7 +422,7 @@
  <nav class="layer-list" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">工作台設定</h2>
   <button type="button" class="layer-go" aria-controls="drawBox"><span>畫圖時</span><small>核對、補寫、中英對照</small></button>
-  <button type="button" class="layer-go" aria-controls="modelBox"><span>模型</span><small>用哪一個、顯示卡</small></button>
+  <button type="button" class="layer-go" aria-controls="modelBox"><span>模型</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="backupBox"><span>備份</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="settingsMore"><span>其他</span><small>動畫、開發用</small></button>
  </nav>
@@ -437,12 +438,24 @@
   </div>
  </section>
  <section id="modelBox" class="layer" aria-labelledby="modelBoxTitle" hidden>
-  <h3 id="modelBoxTitle" class="layer-name">模型</h3>
+  <div class="layer-head"><h3 id="modelBoxTitle" class="layer-name">模型</h3><p id="modelState" class="quiet" role="status"></p></div>
   <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden><h4 id="helperTitle" class="layer-title">用哪一個</h4>
    <div class="with-tip"><label class="prompt-option" for="helper">補寫和讀圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
   </div>
+  <div class="layer-part" id="modelTraining" role="group" aria-labelledby="modelTrainingTitle" hidden><h4 id="modelTrainingTitle" class="layer-title">訓練</h4>
+   <div class="with-tip"><label class="prompt-option" for="modelStyle">畫風<select id="modelStyle"></select></label><button type="button" class="tip" aria-label="說明：每個畫風各自記住用哪一個模型。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
+   <div class="with-tip"><label class="prompt-option" for="modelWriter">寫描述的模型<select id="modelWriter"></select></label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。"></button></div>
+   <div class="with-tip"><label class="prompt-option" for="modelChecker">檢查描述的模型<select id="modelChecker"></select></label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的選同一個比較快，不用輪流載入。"></button></div>
+   <p id="modelNote" class="error" role="status" hidden></p>
+   <p id="modelFresh" class="quiet"></p>
+  </div>
   <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
+   <div class="row between"><p id="modelCard" class="quiet"></p><button type="button" class="button" id="modelRelease" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
    <div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div>
+  </div>
+  <div class="layer-part" id="modelFiles" role="group" aria-labelledby="modelFilesTitle" hidden><h4 id="modelFilesTitle" class="layer-title">模型檔案</h4>
+   <ul id="modelList"></ul>
+   <p class="quiet">這份清單來自設定檔 <code>noctq.local.json</code>。要加模型，或換掉畫圖用的模型，在那裡改。</p>
   </div>
  </section>
  <section id="backupBox" class="layer" aria-labelledby="backupTitle" hidden>
