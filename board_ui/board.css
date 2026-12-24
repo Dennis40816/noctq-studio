@@ -1005,9 +1005,16 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  .train-side{border:0;padding:3px}
  #trainParts{margin:0 0 6px}
  #trainPicturesTitle,#trainPicturesTitle+.tip{display:none}
- #trainCutRow{gap:4px 12px}
- .train-tally{order:-2}
- .train-tools{order:-1}
+ #trainShots{display:block} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
+ #trainCutRow{display:contents}
+ #trainCutRow>*{margin-bottom:8px}
+ #trainSlide:not([hidden]){position:sticky;top:-3px;z-index:3;padding:8px 0;background:var(--raised)}
+ .train-tools{margin-left:0}
+ .train-tools .button{min-height:40px}
+ .train-card .icon{width:40px;height:40px}
+ .train-card>.icon{top:4px;right:4px}
+ .train-menu{top:4px;right:48px}
+ .train-card .train-full{width:40px;height:40px;top:60px;right:10px}
  #trainParts [value=pics]{display:block}
  #trainPictures>.train-work{grid-area:auto}
  #trainDialog[data-part=pics] #trainPictures>.train-side,#trainDialog:not([data-part=pics]) #trainPictures>.train-work{display:none}
