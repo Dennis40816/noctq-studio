@@ -1738,6 +1738,17 @@ class Basalt(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])
 
+    def test_it_starts_again_with_other_settings(self):
+        file = self.main.folder / 'data/basalt/config.json'
+        kept, before = file.read_text('utf-8'), json.loads((file.parent / 'running.json').read_text('utf-8'))
+        self.fast(chats=7)
+        self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+        self.assertEqual(self.fast()['chats'], 8, 'the same one goes on')
+        file.write_text(kept.replace('32768', '4096'), 'utf-8')
+        self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+        self.assertEqual((self.fast()['chats'], file.read_text('utf-8')), (1, kept))
+        self.assertNotEqual(json.loads((file.parent / 'running.json').read_text('utf-8')), before)
+
     def test_it_writes_for_a_picture_and_leaves_the_card(self):
         for body, pictures in (({'prompt': '一碗拉麵'}, 0), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, 1)):
             job = self.main.wait(self.main.submit(expand=True, helper=self.HELPER, **body))

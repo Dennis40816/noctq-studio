@@ -27,6 +27,9 @@ CONTEXT = 32768
 LEFT = 330  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone.
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
+UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
+REFUSED = {401: f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。', 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
+           503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
 log = logging.getLogger('noctq-board.basalt')
 
 
@@ -57,13 +60,16 @@ async def health(session, seconds=2):
 
 
 async def ensure(session):
+    wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if await health(session):
-        return
+        if not ours() or file.read_text('utf-8') == wanted:
+            return
+        await asyncio.to_thread(end)  # It began with other settings.
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
         raise RuntimeError(NO_ENGINE)
     key()  # The engine reads it when it starts.
-    (HOME / 'config.json').write_text(json.dumps(settings(), ensure_ascii=False, indent=1), 'utf-8')
-    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(HOME / 'config.json'), '--api-key-file', str(HOME / 'key')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    file.write_text(wanted, 'utf-8')
+    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(file), '--api-key-file', str(HOME / 'key')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
     for _ in range(80):
@@ -174,13 +180,13 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         try:
             async with session.post(HOST + '/v1/chat/completions', json=request, headers=key()) as reply:
                 if reply.status != 200:
-                    raise RuntimeError('Basalt 裡沒有這個模型。請到設定改選別的模型。' if reply.status == 404 else 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。' if reply.status == 503 else 'Basalt 沒有完成這次回覆，請再試一次。')
+                    raise RuntimeError(REFUSED.get(reply.status, UNFINISHED))
                 async for line in reply.content:
                     if not line.startswith(b'data:') or line[5:].strip() == b'[DONE]':
                         continue
                     part = json.loads(line[5:])
                     if part.get('error'):
-                        raise RuntimeError('Basalt 沒有完成這次回覆，請再試一次。')
+                        raise RuntimeError(UNFINISHED)
                     for choice in part.get('choices') or ():
                         said.append((choice.get('delta') or {}).get('content') or '')
                         weights += (choice.get('logprobs') or {}).get('content') or ()
