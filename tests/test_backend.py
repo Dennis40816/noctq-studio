@@ -1,4 +1,5 @@
 """Parts of the workbench that need no server: retries, memory release, picture handling, start scripts."""
+import asyncio
 import base64
 import io
 import json
@@ -19,6 +20,8 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
 from PIL import Image, ImageDraw, ImageFilter, PngImagePlugin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +39,7 @@ import noctq_region_lock as region_lock
 import noctq_stop
 import noctq_vision as vision
 import run_all
+from noctq_config import Config
 from lab import Service, free_port, picture
 
 
@@ -670,6 +674,128 @@ class LeftBehind(unittest.TestCase):
                 server.kill()
         with mock.patch.object(noctq_ollama, 'HOST', f'http://127.0.0.1:{port}'):
             self.assertFalse(noctq_ollama.clear(), 'no Ollama is no problem')
+
+
+class Outside(unittest.TestCase):
+    """What the page hears about a program that uses the card without standing in the line."""
+    def setUp(self):
+        import noctq_live_status
+        self.live = noctq_live_status
+        self.enterContext(mock.patch.object(self.live, 'CONFIG', mock.Mock(gpu_admission_mib=6000)))
+
+    def test_a_model_of_another_ollama_is_named_and_the_rest_only_when_nobody_has_the_card(self):
+        ps = lambda **sizes: {'models': [{'name': name, 'size_vram': mib * 2**20} for name, mib in sizes.items()]}
+        full, empty = {'used_mib': 9000}, {'used_mib': 1500}
+        for case, args, wanted in (
+                ('too small', (ps(a=1023), empty, [], True), None),
+                ('the largest one and the sum', (ps(a=600, b=700), empty, ['ours:1'], False), {'model': 'b', 'mib': 1300}),
+                ('a name with an owner', ({'models': [{'name': 'hf.co/owner/Big:Q4', 'size_vram': 2**33}]}, None, None, False), {'model': 'Big:Q4', 'mib': 8192}),
+                ('in main memory only', (ps(a=0), empty, [], True), None),
+                ('nobody has the card', (None, full, None, True), {'model': None, 'mib': 9000}),
+                ('a small model there and a game', (ps(a=300), full, [], True), {'model': None, 'mib': 9000}),
+                ('a job of ours', (None, full, [], False), None),
+                ('our own model', (None, full, ['ours:1'], True), None),
+                ('as much as always', (None, {'used_mib': 6000}, [], True), None),
+                ('no reading', (None, None, None, True), None),
+                *((f'no Ollama: {odd}', (odd, empty, [], True), None) for odd in ({}, [], 'x', {'models': None}, {'models': [3, {}, {'size_vram': '9'}]}, TimeoutError()))):
+            with self.subTest(case):
+                self.assertEqual(self.live._outside(*args), wanted)
+        self.live.CONFIG.gpu_admission_mib = 0
+        self.assertIsNone(self.live._outside(None, full, [], True), 'the check is turned off')
+
+    def test_another_ollama_that_says_nothing_costs_a_third_of_a_second(self):
+        with socket.create_server(('127.0.0.1', 0)) as silent, mock.patch.multiple(self.live, QUEUE_URL='', OLLAMA_URL='', OTHER_URL=f'http://127.0.0.1:{silent.getsockname()[1]}/api/ps', _cache=None,
+                                                                                 LEASE=mock.Mock(describe=lambda: {'state': 'free'}), _gpu=mock.AsyncMock(return_value={'used_mib': 7000})):
+            started = time.monotonic()
+            found = asyncio.run(self.live._sample())
+            self.assertLess(time.monotonic() - started, 1.2)
+            self.assertEqual((found['outside'], found['gpu']), ({'model': None, 'mib': 7000}, {'used_mib': 7000}))
+            with mock.patch.object(self.live, 'OTHER_URL', ''):
+                self.assertEqual(set(asyncio.run(self.live._sample())), set(found), 'nothing else changes without the setting')
+
+    def test_a_wrong_address_counts_as_none(self):
+        base = {'board_port': 18257, 'comfy_url': 'http://127.0.0.1:18258', 'ollama_url': 'http://127.0.0.1:18259'}
+        plain = Config({**base, 'other_ollama_url': ''})
+        self.assertEqual((plain.other_ollama_url, plain.allowed_ports), ('', {18257, 18258, 18259}))
+        for wrong in ('nonsense', '127.0.0.1:18260', 'http://example.com:18260', 'http://127.0.0.1:x', None, 18260, [], *base.values(), 'http://127.0.0.1:18257'):
+            with self.subTest(wrong):
+                cfg = Config({**base, 'other_ollama_url': wrong})
+                self.assertEqual((cfg.other_ollama_url, cfg.allowed_ports, cfg.launch(), cfg.public()), ('', plain.allowed_ports, plain.launch(), plain.public()))
+        self.assertEqual(Config({**base, 'other_ollama_url': 'http://127.0.0.1:18260/'}).other_ollama_url, 'http://127.0.0.1:18260')
+        self.assertIn(18260, Config({**base, 'other_ollama_url': 'http://127.0.0.1:18260'}).allowed_ports)
+        self.assertEqual(Config({**base, 'ollama_url': Config(base).other_ollama_url}).other_ollama_url, '', 'the same one is no other one')
+
+    def test_another_ollama_that_still_answers_is_not_called_empty(self):
+        port = free_port()
+        server = Service(port, [sys.executable, str(ROOT / 'tests/fake_ollama.py'), str(port), 'theirs:70b'], None).start()
+        try:
+            request = urllib.request.Request(f'http://127.0.0.1:{port}/control', data=b'{"loaded": true}')
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5), mock.patch.object(ollama, '_unload', mock.AsyncMock()) as asked:
+                self.assertFalse(asyncio.run(ollama.leave(f'http://127.0.0.1:{port}')))
+            self.assertEqual(asked.await_args.args[1:], ('theirs:70b', f'http://127.0.0.1:{port}'))
+            self.assertTrue(asyncio.run(ollama.leave(f'http://127.0.0.1:{port}')))
+        finally:
+            server.kill()
+        self.assertTrue(asyncio.run(ollama.leave(f'http://127.0.0.1:{port}')), 'it was closed')
+
+
+class Streamed(unittest.TestCase):
+    """The answer for the conversation on the page, between Ollama and the browser."""
+    def test_a_broken_answer_is_an_error_without_its_words(self):
+        word, end = 'Zwetschgenkuchen', b'\n'
+        line = lambda **part: json.dumps(part).encode() + end
+        begun = line(message={'content': word})
+
+        async def asked(body, status=200):
+            async def chat(request):
+                return web.Response(status=status, body=body)
+            app, parts = web.Application(), []
+            app.router.add_post('/api/chat', chat)
+
+            async def take(part):
+                parts.append(part)
+            async with TestServer(app) as server, ClientSession() as session:
+                with mock.patch.object(ollama, 'HOST', str(server.make_url('/')).rstrip('/')):
+                    try:
+                        await ollama.write(session, 'big:35b', [{'role': 'user', 'content': word}], context=9, stay=9, take=take)
+                    except RuntimeError as exc:
+                        self.assertNotIn(word, repr([exc, exc.__cause__, exc.__context__, vars(exc)]))
+                        return len(parts), str(exc)
+            return len(parts), None
+        memory, other = '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。', 'Ollama 沒有完成這次回答。'
+        for name, body, status, wanted in (('whole', begun + end + begun + line(done=True), 200, (3, None)), ('cut off', begun, 200, (1, other)), ('nothing', b'', 200, (0, other)),
+                                           ('no JSON', begun + word.encode() + end, 200, (1, other)), ('no object', b'"' + word.encode() + b'"' + end, 200, (0, other)),
+                                           ('a very long line', line(message={'content': word * 40000}) + line(done=True), 200, (2, None)), ('no Ollama', word.encode() * 20000, 404, (0, other)),
+                                           ('an error', line(error=word), 200, (0, other)), ('no memory', line(error=f'{word}: out of Memory'), 500, (0, memory)), ('no memory behind a word', begun + line(error='out of memory'), 200, (1, memory))):
+            with self.subTest(name):
+                self.assertEqual(asyncio.run(asked(body, status)), wanted)
+
+    def test_a_page_that_waits_hears_a_sign_of_life_until_the_first_word(self):
+        import noctq_talk
+        sent, closed = [], []
+
+        async def scenario():
+            page = mock.Mock()
+            page.transport.is_closing = lambda: bool(closed)
+            out = noctq_talk.Reply(page)
+            out.stream = mock.Mock(write=mock.AsyncMock(side_effect=lambda line: sent.append(json.loads(line))))
+            work = asyncio.ensure_future(asyncio.sleep(9))
+            watch = asyncio.ensure_future(out.watch(work))
+            out.tell('load')
+            await asyncio.sleep(.5)
+            self.assertGreater(len(sent), 2)
+            self.assertEqual([p for p in sent if p != {'state': 'load'}], [])
+            before = len(sent)
+            await out.send({'text': '好'})
+            await asyncio.sleep(.3)
+            self.assertEqual(sent[before:], [{'text': '好'}])
+            self.assertFalse(work.done())
+            closed.append(True)
+            await asyncio.wait({work}, timeout=2)
+            self.assertTrue(work.cancelled(), 'the page is gone')
+            await watch
+        with mock.patch.multiple(noctq_talk, SIGN=.1, LOOK=.02):
+            asyncio.run(scenario())
 
 
 class Weighed(unittest.TestCase):

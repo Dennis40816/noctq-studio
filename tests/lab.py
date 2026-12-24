@@ -125,6 +125,7 @@ class Environment:
                          'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'ollama_autostart': False,
                          'vision_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
+                         'other_ollama_url': '',  # Never the Ollama app of this computer.
                          'data_dir': 'data', 'gpu_lease_dir': str(lease or self.folder / 'lease'), 'gpu_admission_mib': 0,
                          **settings}
         if basalt:  # The workbench starts it by itself, as it does with the real one.

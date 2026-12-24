@@ -287,6 +287,7 @@ class Looker:
         told(jid, found) hears every stored answer. rested() is called when no picture is left to check."""
         self._idle, self._case, self._store, self._changed, self._told, self._rested = idle, case, store, changed, told, rested
         self._line, self._keep = {}, {}
+        self._asked = set()  # The ones that a person asked for. They stay in here while a check stands aside.
         self._task = self._handle = self._now = self._failed = None
         self._paused = False
 
@@ -294,18 +295,25 @@ class Looker:
     def busy(self):
         return self._task is not None
 
+    @property
+    def asked(self):
+        """Somebody waits for one of them."""
+        return bool(self._asked)
+
     def view(self):
         if not self._line and not self._failed:
             return None
         return {'now': self._now, 'waiting': [j for j in self._line if j != self._now], 'failed': self._failed}
 
-    def add(self, jid, helper=BUILT_IN, keep=None, first=False):
-        """keep: seconds that the models stay afterwards, or None for the usual time."""
+    def add(self, jid, helper=BUILT_IN, keep=None, asked=False):
+        """keep: seconds that the models stay afterwards, or None for the usual time. asked: a person wants it now, so it goes first."""
         if self._failed and self._failed['id'] == jid:
             self._failed = None
         if jid != self._now:
             self._line.pop(jid, None)
-            self._line = {jid: helper, **self._line} if first else {**self._line, jid: helper}
+            self._line = {jid: helper, **self._line} if asked else {**self._line, jid: helper}
+        if asked:
+            self._asked.add(jid)
         self._keep[jid] = keep
         self._changed()
 
@@ -372,4 +380,5 @@ class Looker:
             self._failed = {'id': jid, 'text': str(exc)[:200]}
         self._line.pop(jid, None)
         self._keep.pop(jid, None)
+        self._asked.discard(jid)
         self._now = None

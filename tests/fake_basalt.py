@@ -1,6 +1,7 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "delay", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "delay", "pace", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
+pace: seconds between two letters. Without it an answer comes line by line.
 """
 import asyncio
 import json
@@ -16,7 +17,7 @@ known = [entry['alias'] for entry in config['models']]
 assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entry) == {'model', 'alias'} for entry in config['models'])
 assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
-state = {'answer': '人物：一位少年，站著', 'delay': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
+state = {'answer': '人物：一位少年，站著', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
 
 
 def tokens(text):
@@ -67,17 +68,19 @@ async def chat(request):
         reply = web.StreamResponse(headers={'Content-Type': 'text/event-stream'})
         await reply.prepare(request)
 
-        async def send(delta, ended=None, weights=()):
+        async def send(delta, ended=None, weights=(), **more):
             part = {'index': 0, 'delta': delta, 'finish_reason': ended, **({'logprobs': {'content': [*weights]}} if weights and body.get('logprobs') else {})}
-            await reply.write(f'data: {json.dumps({"choices": [part]})}\n\n'.encode())
+            await reply.write(f'data: {json.dumps({"choices": [part], **more})}\n\n'.encode())
         await send({'role': 'assistant'})
         until = asyncio.get_running_loop().time() + state['delay']
         while asyncio.get_running_loop().time() < until:  # It says that it is alive, and so it notices when nobody listens.
             await send({})
             await asyncio.sleep(.1)
-        for line in answer.splitlines(keepends=True):
+        for line in answer if state['pace'] else answer.splitlines(keepends=True):
             await send({'content': line}, weights=tokens(line))
-        await send({}, ended='length' if len(answer) > body.get('max_tokens', 9999) else 'stop')
+            await asyncio.sleep(state['pace'])
+        await send({}, ended='length' if len(answer) > body.get('max_tokens', 9999) else 'stop', timings={'prompt_ms': 100.0},
+                   usage={'prompt_tokens': 3000, 'completion_tokens': len(answer), 'total_tokens': 3000 + len(answer)})
         await reply.write(b'data: [DONE]\n\n')
         return reply
     finally:

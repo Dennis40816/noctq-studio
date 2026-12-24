@@ -32,6 +32,7 @@ SLOW, READY = 15, 40  # Seconds for one word from our own engine, and until it i
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
+BROKEN = '和 Basalt 的連線中斷，請再試一次。'
 TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。'
 THOUGHT = '</think>'
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
@@ -186,6 +187,63 @@ def whole(tokens):
         yield {**token, 'token': text}
 
 
+async def lines(content):
+    """The lines of an answer, as soon as they come. The errors of its own readline() would quote them."""
+    rest = b''
+    async for piece in content.iter_any():
+        *done, rest = (rest + piece).split(b'\n')
+        for line in filter(bytes.strip, done):
+            yield line
+
+
+async def write(session, model, asked, *, take):
+    """One more answer in a conversation. See noctq_ollama.write(): asked and what take() gets look as they do there.
+    anew: what came before was only a thought, and the answer begins here.
+
+    The caller has called ensure(). Without max_tokens an answer may be as long as the context. How long the loading took is not said,
+    so it is the time until the first word, without the reading."""
+    request = {'model': model, 'stream': True, 'enable_thinking': False, 'messages': [{'role': m['role'], 'content': [
+        *({'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + data}} for data in m['images']),
+        *([{'type': 'text', 'text': m['content']}] if m['content'] else [])] if m.get('images') else m['content']} for m in asked]}
+    data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
+    begun, first, last = time.monotonic(), None, {}
+    end, thought = '', None  # The last letters that came. None: no thought has ended. True: one has, and the answer comes. False: it is there.
+    try:
+        async with session.post(HOST + '/v1/chat/completions', data=data, headers={'Content-Type': 'application/json', **key()}) as reply:
+            if reply.status != 200:
+                raise RuntimeError(REFUSED.get(reply.status, UNFINISHED))
+            async for line in lines(reply.content):
+                if not line.startswith(b'data:'):
+                    continue  # It says that it is alive.
+                if line[5:].strip() == b'[DONE]':
+                    break
+                part = json.loads(line[5:])
+                if part.get('error'):
+                    raise RuntimeError(UNFINISHED)
+                for choice in part.get('choices') or ():
+                    if text := (choice.get('delta') or {}).get('content'):
+                        first = first or time.monotonic() - begun
+                        if thought is None:
+                            _, mark, after = (end + text).partition(THOUGHT)
+                            end = (end + text)[-len(THOUGHT):]
+                            if mark:
+                                thought, text = True, after
+                        if not thought:
+                            await take({'message': {'content': text}})
+                        elif text := text.lstrip():
+                            thought = False
+                            await take({'message': {'content': text}, 'anew': True})
+                    if choice.get('finish_reason'):
+                        last = {**part, 'ended': choice['finish_reason']}
+    except (ClientError, ValueError) as exc:  # Its text can quote the answer.
+        raise RuntimeError(BROKEN) from exc
+    if not last:
+        raise RuntimeError(BROKEN)
+    count, read = last.get('usage') or {}, (last.get('timings') or {}).get('prompt_ms') or 0
+    await take({'done': True, 'done_reason': last['ended'], 'load_duration': max(0, (first or 0) - read / 1000) * 1e9,
+                'prompt_eval_count': count.get('prompt_tokens'), 'eval_count': count.get('completion_tokens')})
+
+
 def messages(system, text, pictures, first):
     """first: a line that opens every question about the same pictures. Then they come before the rules of the question, and are read only once."""
     shown = [{'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')}} for data in pictures]
@@ -222,9 +280,9 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                         weights += (choice.get('logprobs') or {}).get('content') or ()
                         ended = choice.get('finish_reason') or ended
             if not ended:
-                raise RuntimeError('和 Basalt 的連線中斷，請再試一次。')
+                raise RuntimeError(BROKEN)
         except (ClientError, ValueError) as exc:  # An answer that breaks off in the middle of a line.
-            raise RuntimeError('和 Basalt 的連線中斷，請再試一次。') from exc
+            raise RuntimeError(BROKEN) from exc
         finally:
             if not (keep and ended):
                 await unload(session, model)

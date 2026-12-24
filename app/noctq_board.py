@@ -38,6 +38,7 @@ import noctq_comfy
 import noctq_extend as extension
 import noctq_followed as followed
 import noctq_names
+import noctq_ollama
 import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
@@ -47,6 +48,7 @@ import noctq_styles as styles
 from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
+import noctq_talk
 from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
@@ -630,7 +632,7 @@ ahead = noctq_ahead.Ahead(noctq_comfy.api)
 
 
 def idle():
-    return active is None and not line and not vision_active and not ahead.running and not maintenance.draining and not noctq_stop.closing.is_set()
+    return active is None and not line and not vision_active and not ahead.running and not noctq_talk.going() and not maintenance.draining and not noctq_stop.closing.is_set()
 
 
 def told(jid, found):
@@ -653,6 +655,14 @@ def redraw_missed():
 
 
 looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
+
+
+async def look_now():
+    """A check that a person asked for starts as soon as no question is open. One that starts by itself waits until the model of the last answer has left."""
+    if looker.asked and not noctq_talk.waiting:
+        if LEASE.kept() == 'talk':
+            await asyncio.to_thread(LEASE.cool)
+        looker.start()
 
 
 def reserve(automatic=False):
@@ -1009,9 +1019,12 @@ async def decode(text, what):
     return data
 
 
+ASSETS = ('board.css', 'board.js', 'talk.js')
+
+
 def asset_tag():
     """Browsers reload CSS and JS only when a file really changed."""
-    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ('board.css', 'board.js'))).hexdigest()[:12]
+    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ASSETS if (WEB / n).is_file())).hexdigest()[:12]
 
 
 def render_page():
@@ -1022,7 +1035,7 @@ def render_page():
 
 async def page(req):
     name = req.match_info.get('name', 'index.html')
-    if name not in ('index.html', 'board.css', 'board.js', 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
+    if name not in ('index.html', *ASSETS, 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=render_page(), content_type='text/html')
@@ -1083,17 +1096,34 @@ async def stop_work(req):
     return reply({'requested': True}, 202)
 
 
+def answering():
+    """A question of the conversation has the card. A helper that waits behind it is not late."""
+    now = LEASE.describe()
+    return now['state'] == 'busy' and now['task'] == 'talk' and now['mine']
+
+
 async def wait_assistant(work, seconds):
+    """seconds: without the time that an answer of the conversation takes in front of it."""
     global assistant_task
-    assistant_task = asyncio.create_task(work)
+    task = assistant_task = asyncio.create_task(work)
     try:
-        return await asyncio.wait_for(assistant_task, seconds)
+        while not task.done():
+            if seconds <= 0:
+                raise asyncio.TimeoutError
+            begun = time.monotonic()
+            await asyncio.wait({task}, timeout=min(1, seconds))
+            if not task.done() and not await asyncio.to_thread(answering):
+                seconds -= time.monotonic() - begun
+        return await task
     except asyncio.CancelledError:
         if not vision_state or not vision_state.get('stopping'):
             raise
         raise noctq_stop.Stopped('已停止本次本機分析請求，原稿已保留。') from None
     finally:
         assistant_task = None
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 def output_changed():
@@ -1353,10 +1383,27 @@ async def gpu_status(req):
 
 
 async def release_gpu(req):
-    """Unload models that were only kept for the next image. A running job is never touched."""
+    """Unload models that were only kept for the next image. A running job is never touched.
+
+    outside: ask the Ollama of another program to give the card back instead. talk: only the model of the conversation, whose panel was closed."""
+    try:
+        b = await body(req)
+    except (ValueError, TypeError):
+        b = {}
+    if b.get('talk') is True:
+        gone = await noctq_talk.let_go()
+        looker.start()
+        return reply({'released': gone})
+    if b.get('outside') is True:
+        import noctq_live_status
+        gone = bool(CONFIG.other_ollama_url) and await noctq_ollama.leave(CONFIG.other_ollama_url)
+        noctq_live_status.forget()
+        return reply({'released': gone})
     await ahead.pause()
     await asyncio.to_thread(LEASE.cool)
-    return reply({'lease': await asyncio.to_thread(LEASE.describe)})
+    now = await asyncio.to_thread(LEASE.describe)
+    await look_now()
+    return reply({'lease': now})
 
 
 async def assist(work, seconds, first_stage, late, helper=None):
@@ -1666,8 +1713,8 @@ async def compare(req):
         return error(404, '找不到這張成品。')
     if not followed.wanted(row['prompt'], stored_options(jid) or {}):
         return error(400, '這張圖沒有可以核對的文字要求。')
-    looker.add(jid, helper, first=True)
-    looker.start()
+    looker.add(jid, helper, asked=True)
+    await look_now()
     return reply({'looking': looker.view()}, 202)
 
 
@@ -1975,6 +2022,7 @@ def create_app():
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
+    noctq_talk.mount_talk(app, sys.modules[__name__])
     return app
 
 

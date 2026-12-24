@@ -7,11 +7,12 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import time
 import urllib.request
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTimeout
 
 import noctq_basalt
 from noctq_basalt import Away
@@ -58,17 +59,20 @@ async def ensure(session):
     raise Away('Ollama 啟動逾時。可到設定把助手改回內建模型。')
 
 
-async def _unload(session, model=MODEL):
+async def _loaded(session, host):
+    async with session.get(host + '/api/ps', timeout=ClientTimeout(total=4)) as reply:
+        return (await reply.json()).get('models') or []
+
+
+async def _unload(session, model=MODEL, host=None):
     """Ask for the memory back and wait until the model is gone, so ComfyUI finds room."""
-    short = ClientTimeout(total=4)
+    host = host or HOST
     try:
-        async with session.post(HOST + '/api/generate', json={'model': model, 'keep_alive': 0}, timeout=short) as reply:
+        async with session.post(host + '/api/generate', json={'model': model, 'keep_alive': 0}, timeout=ClientTimeout(total=4)) as reply:
             await reply.read()
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
-            async with session.get(HOST + '/api/ps', timeout=short) as reply:
-                loaded = (await reply.json()).get('models', [])
-            if not any(model in (item.get('name'), item.get('model')) for item in loaded):
+            if not any(model in (item.get('name'), item.get('model')) for item in await _loaded(session, host)):
                 return
             await asyncio.sleep(.25)
         log.warning('%s is still loaded after the unload request', model)
@@ -82,6 +86,18 @@ def unload(model=MODEL):
         async with ClientSession() as session:
             await (noctq_basalt.unload if model in noctq_basalt.MODELS else _unload)(session, model)
     asyncio.run(work())
+
+
+async def leave(host):
+    """Ask an Ollama that is not ours to give the card back. True when nothing is loaded there any more. It finishes a running answer first."""
+    async with ClientSession() as session:
+        try:
+            await asyncio.gather(*(_unload(session, item['name'], host) for item in await _loaded(session, host)))
+            return not await _loaded(session, host)
+        except ClientConnectorError:
+            return True  # It was closed in the meantime.
+        except (ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+            return False
 
 
 def clear():
@@ -115,6 +131,47 @@ def weighed(tokens, no, yes):
     return said
 
 
+async def about(session, model):
+    """(what the model can do, the context length that its model file names or None)"""
+    if model in noctq_basalt.MODELS:
+        return ['completion', 'vision'], CONFIG.basalt_options.get('max-context', noctq_basalt.CONTEXT)
+    async with session.post(HOST + '/api/show', json={'model': model}) as reply:
+        if reply.status == 404:
+            raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')
+        told = await reply.json() if reply.status == 200 else {}
+    size = re.search(r'^num_ctx\s+(\d+)', told.get('parameters') or '', re.M)
+    return told.get('capabilities') or [], int(size[1]) if size else None
+
+
+def why(text):
+    """What went wrong, in words for the page. The text of Ollama can quote the question, so it goes no further than this."""
+    return '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。' if 'memory' in str(text).lower() else 'Ollama 沒有完成這次回答。'
+
+
+async def write(session, model, messages, *, context, stay, take):
+    """Ask, and give every line of the answer to take() as soon as it comes. The caller holds the graphics card.
+
+    stay: seconds until Ollama gives the model back by itself."""
+    if model in noctq_basalt.MODELS:
+        return await noctq_basalt.write(session, model, messages, take=take)
+    request = {'model': model, 'messages': messages, 'stream': True, 'think': False, 'keep_alive': stay, 'options': {'num_ctx': context}}
+    data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
+    async with session.post(HOST + '/api/chat', data=data, headers={'Content-Type': 'application/json'}) as reply:
+        if reply.status != 200:
+            raise RuntimeError(why(await reply.text(errors='replace')))
+        async for line in noctq_basalt.lines(reply.content):
+            try:
+                part = json.loads(line)
+            except ValueError:
+                part = None
+            if not isinstance(part, dict) or part.get('error'):
+                raise RuntimeError(why(part))
+            await take(part)
+            if part.get('done'):
+                return
+    raise RuntimeError(why(None))
+
+
 async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
@@ -138,10 +195,7 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
         await ensure(session)
         body = None
         try:
-            async with session.post(HOST + '/api/show', json={'model': model}) as reply:
-                if reply.status == 404:
-                    raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')
-                able = (await reply.json()).get('capabilities', []) if reply.status == 200 else []
+            able, _ = await about(session, model)
             if pictures and 'vision' not in able:
                 raise RuntimeError(f'{model} 不能看圖。請換一個能看圖的模型，或改回內建模型。')
             async with session.post(HOST + '/api/chat', json=request) as reply:
