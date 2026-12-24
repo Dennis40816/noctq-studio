@@ -12,6 +12,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -28,6 +29,7 @@ MODELS = CONFIG.basalt_models  # {name: file}
 HOME = CONFIG.data_dir / 'basalt'
 TEMP = HOME / 'temp'  # The engine puts the pictures of a question here while it reads them.
 CONTEXT = 32768
+AT_ONCE = 4  # Questions that the engine answers at the same time. "max-running" in basalt_options says another number.
 LEFT = max(330, CONFIG.keep_model_seconds + 30)  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone. So it has to be longer than anybody keeps one.
 SLOW, READY = 15, 40  # Seconds for one word from our own engine, and until it is ready. A slow one is not gone.
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
@@ -39,6 +41,7 @@ THOUGHT = '</think>'
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
            503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
 log = logging.getLogger('noctq-board.basalt')
+_starting = threading.Lock()  # Two questions at the same time must not start two engines.
 
 
 class Away(RuntimeError):
@@ -53,9 +56,27 @@ def key():
 def settings():
     """lazy: the engine starts without a model, and loads the one that is asked for. What stands in "engine" is left out for a model that does not know it, in "models" it would stop the start."""
     return {'version': 2, 'models': [{'model': str(path), 'alias': name} for name, path in MODELS.items()],
-            'engine': {'gpu': '0', 'max-context': CONTEXT, 'max-running': 1, 'vision': 'dynamic', 'vision-cache-mib': 0, 'ram-reserve-mib': 4096, 'idle-unload': LEFT,
+            'engine': {'gpu': '0', 'max-context': CONTEXT, 'max-running': AT_ONCE, 'vision': 'dynamic', 'vision-cache-mib': 0, 'ram-reserve-mib': 4096, 'idle-unload': LEFT,
                        'fit-max-tokens': True, **CONFIG.basalt_options},
             'server': {'host': '127.0.0.1', 'port': CONFIG.basalt_port, 'lazy': True, 'totals-file': 'none'}}
+
+
+def at_once():
+    """How many questions may be on their way at the same time."""
+    number = settings()['engine']['max-running']
+    return number if type(number) is int and number > 1 else 1
+
+
+def granted():
+    """How many of them the engine really answers at the same time. It takes fewer when the card has no room, and some models can only do one. None as long as no model is loaded."""
+    if not ours():
+        return None
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(HOST + '/v1/status', headers=key()), timeout=2) as reply:
+            state = json.load(reply)
+        return max(1, int((state.get('concurrency') or {}).get('serving') or at_once())) if state.get('loaded') else None  # An older version does not say it.
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
 
 
 async def health(session, seconds=2):
@@ -69,6 +90,15 @@ async def health(session, seconds=2):
 
 
 async def ensure(session):
+    while not _starting.acquire(blocking=False):  # Every question may have a loop of its own, so it cannot be a lock of asyncio.
+        await asyncio.sleep(.05)
+    try:
+        await _ensure(session)
+    finally:
+        _starting.release()
+
+
+async def _ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if not ours():
         if await health(session):
@@ -287,8 +317,11 @@ def messages(system, text, pictures, first):
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': [*shown, {'type': 'text', 'text': text}] if shown else text}]
 
 
-async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None):
-    """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat()."""
+async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None):
+    """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat().
+
+    seat: a number for a row of questions about the same pictures, when others are asked at the same time. The engine keeps what it has read for every seat, so none of them pushes out the pictures of another.
+    Every question still brings all of its own words and pictures. spoiled: called instead of an unload, because others may still wait for their answers."""
     # Written word by word, so that the engine notices at once when nobody listens any more.
     request = {'model': model, 'stream': True, **how_much(think), 'max_tokens': tokens, 'temperature': temperature, 'messages': messages(system, text, pictures, first)}
     if think:
@@ -299,16 +332,20 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         request['response_format'] = {'type': 'json_schema', 'json_schema': {'name': 'answer', 'schema': schema, 'strict': True}}
     if odds:
         request.update(logprobs=True, top_logprobs=12)
+    # Without the second one the engine may take another place that is free, and read the pictures again there.
+    place = {} if seat is None else {'x-session-id': f'noctq-{seat}', 'x-session-conversations': '1'}
     said, weights, ended = [], [], None
     async with ClientSession(timeout=ClientTimeout(total=timeout), read_bufsize=2 ** 20) as session:
         try:
             await ensure(session)
         except asyncio.CancelledError:  # The last question may have left the model for this one.
-            if (await health(session) or {}).get('loaded'):
+            if spoiled:
+                spoiled()
+            elif (await health(session) or {}).get('loaded'):
                 await unload(session, model)
             raise
         try:
-            async with session.post(HOST + '/v1/chat/completions', json=request, headers=key()) as reply:
+            async with session.post(HOST + '/v1/chat/completions', json=request, headers={**key(), **place}) as reply:
                 if reply.status != 200:
                     raise RuntimeError(REFUSED.get(reply.status, UNFINISHED))
                 async for line in reply.content:
@@ -321,12 +358,17 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                         said.append((choice.get('delta') or {}).get('content') or '')
                         weights += (choice.get('logprobs') or {}).get('content') or ()
                         ended = choice.get('finish_reason') or ended
+                    if part.get('usage'):  # Only numbers. They tell whether the pictures were read once or again.
+                        log.debug('seat %s: %s of %s tokens were read before, %s ms for the others', seat, (part['usage'].get('prompt_tokens_details') or {}).get('cached_tokens'),
+                                  part['usage'].get('prompt_tokens'), (part.get('timings') or {}).get('prompt_ms'))
             if not ended:
                 raise RuntimeError(BROKEN)
         except (ClientError, ValueError) as exc:  # An answer that breaks off in the middle of a line.
             raise RuntimeError(BROKEN) from exc
         finally:
-            if not (keep and ended):
+            if spoiled and not ended:
+                spoiled()
+            elif not spoiled and not (keep and ended):
                 await unload(session, model)
     before, mark, after = ''.join(said).rpartition(THOUGHT)
     if think and ended == 'length' and not (before + after).strip():
