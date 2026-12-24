@@ -20,9 +20,10 @@ import time
 import uuid
 from pathlib import Path
 
-from aiohttp import web
+from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
+import noctq_effort
 import noctq_harness
 import noctq_names
 import noctq_needs
@@ -30,7 +31,7 @@ import noctq_ollama
 import noctq_restart
 from noctq_config import CONFIG
 from noctq_gpu import LEASE
-from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
+from noctq_helper import BUILT_IN, HELPER_WAIT, OLLAMA, OTHER_CLIP, current
 from noctq_lease import LeaseBusy, process_key
 from noctq_reference import flatten
 
@@ -47,6 +48,7 @@ FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right b
 LEFT = '略過.json'  # {'words': the pictures without a usable description, 'cut': those that could not be cut out}, for the training that comes next or was made last. Only the run writes it.
 HALF = '沒寫完.json'  # {file: its description}, when that one reached the most that one answer holds.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
+FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
@@ -60,7 +62,8 @@ LATELY = 12 * 3600  # Seconds. A run that broke off longer ago is not taken up w
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
 LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
-BEST = CONFIG.training_helper or OLLAMA if CONFIG.training_helper or CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training.
+BEST = CONFIG.training_helper or OLLAMA if CONFIG.training_helper or CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training, until the person chooses another one for it.
+MODELS, THOUGHTS = ('描述模型', '檢查模型'), ('描述思考', '檢查思考')  # Who writes and who checks, and how much each of them thinks: {name of the model: level}, see noctq_effort. So every model keeps its own.
 
 
 def measured(helper):
@@ -73,7 +76,7 @@ CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('u
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [],
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [], '描述思考': {}, '檢查思考': {},
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -415,12 +418,20 @@ def got(path):
     return path.read_text('utf-8-sig')
 
 
+def fresh():
+    """What a new training begins with. The choice of the person counts, as long as the settings file has that model."""
+    own = noted(HOME / FRESH)
+    models = [name if (name := current(own.get(key))) in LOOKERS and (name != OTHER_CLIP or CONFIG.helper_clip) and (name != OLLAMA or CONFIG.vision_model) else current(DEFAULTS[key]) for key in MODELS]
+    thoughts = {key: own[key] if isinstance(own.get(key), dict) else {} for key in THOUGHTS}
+    return {**dict(zip(MODELS, models)), **thoughts, **({'自動修正': measured(models[1])} if own else {})}
+
+
 def settings(folder):
     """The settings of a style. Zero means: work it out from the number of pictures. ValueError when the file is broken."""
     path = folder / SETTINGS
     try:
         with _settings:
-            own = json.loads(got(path)) if path.exists() else {}
+            own = json.loads(got(path)) if path.exists() else fresh()
     except ValueError as exc:
         raise ValueError(f'{SETTINGS} 的格式有誤：{exc}') from None
     if path.exists():
@@ -438,6 +449,28 @@ def settings(folder):
             'look': f"{values['代號']}，{values['畫風說明']}"}
 
 
+def both(was, new):
+    """One model does both until somebody chooses another one for the check."""
+    return {**new, '檢查模型': new['描述模型']} if '描述模型' in new and '檢查模型' not in new and was['檢查模型'] == was['描述模型'] else new
+
+
+def levels_in(value):
+    return isinstance(value, dict) and all(tag in CONFIG.large.values() and isinstance(level, str) for tag, level in value.items())
+
+
+def change_fresh(new):
+    """Choose what a new training begins with. Those that exist stay as they are. ValueError when it cannot be used."""
+    with _settings:
+        was = fresh()
+        values = {key: was[key] for key in (*MODELS, *THOUGHTS)}
+        for key, value in both(was, new).items():
+            if key not in values or not (levels_in(value) if key in THOUGHTS else value in CHOICES[key]):
+                raise ValueError(f'「{key}」的內容不能用。')
+            values[key] = {**values[key], **value} if key in THOUGHTS else value
+        HOME.mkdir(parents=True, exist_ok=True)
+        put(HOME / FRESH, json.dumps(values, ensure_ascii=False, indent=2))
+
+
 def change(folder, new):
     """Write settings of the person. ValueError when one of them cannot be used."""
     with _settings:
@@ -446,14 +479,15 @@ def change(folder, new):
 
 def _change(folder, new):
     was, path = settings(folder), folder / SETTINGS
-    if '描述模型' in new and '檢查模型' not in new and was['檢查模型'] == was['描述模型']:
-        new = {**new, '檢查模型': new['描述模型']}  # One model does both until somebody chooses another one for the check.
-    values = json.loads(got(path))
+    new, values = both(was, new), json.loads(got(path))
     for key, value in new.items():
         if key not in DEFAULTS:
             raise ValueError('沒有這項設定：' + str(key))
         if key in ('考題', '不去背'):  # A picture that was removed may come back, so its name may stay.
             good = isinstance(value, list) and all(fair(v) and ((folder / v).is_file() or v in values.get(key, [])) for v in value)
+        elif key in THOUGHTS:
+            good = levels_in(value)
+            value = {**values.get(key, {}), **value} if good else value
         elif key == '略過的指示':
             good = isinstance(value, list) and {*map(str, value)} <= {*noctq_harness.OPTIONAL}
         elif key == '試畫':
@@ -709,6 +743,24 @@ def ended():
     return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止')}
 
 
+def how_far():
+    """How far the run is, for somebody who looks after the workbench and must not see what is trained.
+
+    Only numbers, and step and phase out of a fixed list. No name, no file, no words and no message: what is not picked here never leaves."""
+    now, going = state(), running() is not None
+    if not now.get('name'):
+        return {'going': False}
+    number = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    curve = [[number(step), number(loss)] for step, loss in now.get('curve') or []]
+    began = number(now.get('began'))
+    return {
+        'going': going, 'ended': bool(now.get('ended')), 'failed': bool(now.get('failed')), 'stopped': str(now.get('text')).startswith('已停止'),
+        'step': now.get('step') if now.get('step') in (*ONE_BY_ONE, 'train', 'try') else None, 'phase': now.get('phase') if now.get('phase') in ('ready', 'train', 'try') else None,
+        **{key: number(now.get(key)) for key in ('done', 'total', 'left', 'after')}, 'began': began,
+        'elapsed': (number(now.get('gone')) or time.time()) - began - (number(now.get('away')) or 0) if going and began else None,
+        'loss': curve[-1] if curve else None, 'curve': curve}
+
+
 def start(name, step, *files, **more):
     folder = HOME / name
     command = [sys.executable, '-X', 'utf8', str(TOOL), step, name, *files]
@@ -817,7 +869,7 @@ def lately(folder, run, columns):
     if not run or not run['going'] or run.get('step') not in ('train', 'try') or run['phase'] != 'try' and run['version'] != max(versions(folder.name), default=0):
         return []
     found = [(p, c['steps'], n) for c in columns for n, p in enumerate(c['pictures']) if p]
-    return sorted(found, key=lambda one: (folder / TRIALS / one[0]).stat().st_mtime_ns, reverse=True)[:8]
+    return sorted(found, key=lambda one: (folder / TRIALS / one[0]).stat().st_mtime_ns, reverse=True)
 
 
 def detail(name):
@@ -855,15 +907,26 @@ def needed(name):
 
 
 def chosen_models():
-    """What the page of the models shows: each of them, which ones every training has chosen, the newest first, and which one a new training begins with."""
+    """What the page of the models shows: each of them, what every training has chosen, the newest first, and what a new training begins with."""
+    def choice(own):
+        return {'writer': own['描述模型'], 'checker': own['檢查模型'], 'writer_thinks': own['描述思考'], 'checker_thinks': own['檢查思考']}
     trainings = []
     for folder in sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)) if HOME.is_dir() else (), key=lambda p: -p.stat().st_mtime):
         try:
-            own = settings(folder) if (folder / SETTINGS).exists() else DEFAULTS
+            own = settings(folder) if (folder / SETTINGS).exists() else fresh()
         except (ValueError, OSError):
             continue  # The window of the training says what is wrong with its settings.
-        trainings.append({'name': folder.name, 'writer': own['描述模型'], 'checker': own['檢查模型']})
-    return {'models': noctq_needs.every(), 'trainings': trainings, 'fresh': current(BEST)}
+        trainings.append({'name': folder.name, **choice(own)})
+    return {'models': noctq_needs.every(), 'trainings': trainings, 'fresh': choice(fresh())}
+
+
+async def ask_levels(model):
+    """Ask an engine which levels of thinking one of its models has. The engine starts for it when it is closed. No model is loaded."""
+    async with ClientSession() as session:
+        if model not in CONFIG.basalt_models:
+            return await noctq_ollama.learn(session, model)
+        async with LEASE.hold_async('vision', wait=HELPER_WAIT, uses=noctq_names.asked(model)):  # Else two could start it at once, or this one could end it while somebody uses it.
+            await noctq_ollama.learn(session, model)
 
 
 def add(folder, file, data):
@@ -1047,6 +1110,9 @@ def mount_training(app, board):
         restart = await asyncio.to_thread(noctq_restart.note)  # The window asks for this list when it opens.
         return board.reply({**await asyncio.to_thread(listed), **({'restart': restart} if restart else {})})
 
+    async def show_how_far(_req):
+        return board.reply(await asyncio.to_thread(how_far))
+
     async def show(req):
         name = known(req)
         if not name:
@@ -1067,6 +1133,24 @@ def mount_training(app, board):
 
     async def models(_req):
         return board.reply(await asyncio.to_thread(chosen_models))
+
+    async def choose(req):
+        """The models of a new training, or with "ask" the levels of one model."""
+        try:
+            b = await board.body(req)
+            if 'ask' in b:
+                if b['ask'] not in CONFIG.large.values():
+                    raise ValueError('設定裡沒有這個模型。')
+                await ask_levels(b['ask'])
+            else:
+                await asyncio.to_thread(change_fresh, b)
+        except (ValueError, TypeError) as exc:
+            return board.error(400, str(exc) or '內容不完整。')
+        except (RuntimeError, ClientError, asyncio.TimeoutError) as exc:
+            return board.error(503, str(exc) or '沒有回應，請再試一次。')
+        except OSError as exc:
+            return board.error(500, f'檔案寫不進去：{exc.strerror or exc}')
+        return await models(req)
 
     async def picture(req):
         name, file = known(req), req.match_info['file']
@@ -1182,5 +1266,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/models', models), web.get('/api/training', show_list), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

@@ -74,9 +74,8 @@
   <button type="button" id="sentNote" class="sent-note" title="看完整文字" hidden></button>
   <figure id="stepCorner" hidden><img class="step-picture" alt="目前畫到這一步的樣子" hidden><figcaption>目前畫到這裡</figcaption></figure>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
-  <div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden>前後畫面差異很小，請用「對照」確認改動。</span></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><ul id="saidPoints" class="points" role="status"></ul><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
  <div id="canvasToolbar" hidden>
   <span id="canvasSize"></span>
   <button type="button" id="backToDraft" class="ghost named" hidden>返回草稿</button>
@@ -232,7 +231,7 @@
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
    <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
-   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><button type="submit" id="talkSend" class="button">送出</button></div>
+   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="submit" id="talkSend" class="button">送出</button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
 </aside>
@@ -305,6 +304,20 @@
   </div>
  </div>
 </dialog>
+<dialog id="trialDialog" aria-labelledby="trialTitle">
+ <div class="image-preview-head"><div class="trial-told"><h2 id="trialTitle" aria-live="polite"></h2><p id="trialWords" class="quiet"></p></div>
+ <div class="image-preview-actions"><select id="trialZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
+ <form method="dialog"><button class="image-preview-close" aria-label="關閉，回到訓練" title="關閉（Esc）">×</button></form></div></div>
+ <div id="trialStage" data-way="one"><span class="trial-name">你的圖</span><span id="trialName" class="trial-name"></span>
+  <div id="trialOwnFrame" class="image-preview-frame" role="region" aria-label="你的圖，滾輪縮放，拖曳平移"><img id="trialOwn" alt="你的圖" hidden></div>
+  <div id="trialFrame" class="image-preview-frame" role="region" aria-label="試畫的圖，滾輪縮放，拖曳平移"><p id="trialState" role="status"></p><img id="trialPhoto" alt="" hidden></div>
+  <div id="trialCut" role="slider" tabindex="0" aria-label="左右拉動，左邊是你的圖" aria-valuemin="0" aria-valuemax="100"></div></div>
+ <div class="trial-foot">
+  <div class="trial-scene" role="group" aria-label="第幾題"><button type="button" class="icon" id="trialBack" aria-label="上一題" title="上一題（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><span id="trialAt"></span><button type="button" class="icon" id="trialNext" aria-label="下一題" title="下一題（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+  <div id="trialSteps" class="switch" role="group" aria-label="第幾步，也可以按 ↑ ↓"></div>
+  <div id="trialWays" class="switch" role="group" aria-label="怎麼和你的圖比較"><button type="button" value="one">只看試畫</button><button type="button" value="pair">並排</button><button type="button" value="cut">拉動比較</button></div>
+ </div>
+</dialog>
 <dialog id="compareDialog" aria-labelledby="compareTitle">
  <div class="image-preview-head"><div><h2 id="compareTitle">左右對照</h2><p id="compareStatus" class="quiet" role="status">載入圖片中…</p></div><form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉左右對照" autofocus>×</button></form></div>
  <div class="row compare-tools"><label for="compareZoom">同步縮放</label><select id="compareZoom"><option value="fit">符合視窗</option><option value="100">100%</option><option value="200">200%</option></select></div>
@@ -344,66 +357,84 @@
  <div class="recipe-footer"><span role="status" id="recipeNote" class="quiet"></span><select aria-label="套用方式" id="recipeMode"><option value="field">當成畫風</option><option value="append">把文字加在提示詞後</option><option value="replace">用文字取代提示詞</option></select><button type="button" class="tip" aria-label="說明：當成畫風：之後每張都照這個畫法，提示詞照平常寫。&#10;加在提示詞後、取代提示詞：只把文字放進輸入框，可以再改。"></button>
  <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
 </dialog>
-<dialog id="trainDialog" aria-labelledby="trainTitle">
- <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><details id="trainKeep" class="pop down" hidden><summary class="icon" title="匯出或刪除" aria-label="匯出或刪除這個訓練">⋯</summary><div class="sheet deeds"><button type="button" id="trainExport" class="deed" aria-haspopup="dialog"><span>匯出這個畫風</span><small>存成一個檔案當備份，可以包含 LoRA、圖片和描述。</small></button><button type="button" id="trainForget" class="deed"><span></span><small>圖片、描述和試畫會永久刪除。練好的 LoRA 和畫風會留著。</small></button></div></details><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
- <div class="style-editor">
+<dialog id="trainDialog" aria-labelledby="trainTitle" data-tab="prep" data-part="words">
+ <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><details id="trainKeep" class="pop down" hidden><summary class="icon" title="匯出或刪除" aria-label="匯出或刪除這個訓練">⋯</summary><div class="sheet deeds"><button type="button" id="trainExport" class="deed" aria-haspopup="dialog"><span>匯出這個畫風</span><small>存成一個檔案當備份，可以包含 LoRA、圖片和描述。</small></button><button type="button" id="trainForget" class="deed"><span></span><small>圖片、描述和試畫會永久刪除。練好的 LoRA 和畫風會留著。</small></button></div></details><div id="trainTabs" class="switch" role="group" aria-label="訓練的階段" hidden><button type="button" value="prep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16M7 14l3.5-3.5 3 3 2-2 3.5 3.5"/></svg>準備<small></small></button><button type="button" value="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5v15h16M7.5 8.5l4 4.5 3-2 5 5"/></svg>進度<small></small></button><button type="button" value="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z"/></svg>挑一份<small></small></button></div><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
+ <div class="train-body">
   <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><datalist id="trainNames"></datalist><input type="text" id="trainName" list="trainNames" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入畫風</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></form>
-  <section id="trainLive" class="recipe" aria-labelledby="liveTitle" hidden>
-   <div class="live-main">
-    <div id="liveRing" class="ring" role="progressbar" aria-labelledby="liveTitle" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52" pathLength="100"/></svg><b id="livePercent"></b></div>
-    <div class="live-words"><h3 id="liveTitle"></h3><p id="liveLeft"></p><p id="liveEnd" class="quiet"></p><ol id="livePhases" class="phases"><li data-phase="ready">準備</li><li data-phase="train">訓練</li><li data-phase="try">試畫</li></ol></div>
-   </div>
-   <div id="liveCurveBox" hidden><div class="row between"><div class="with-tip"><span>誤差</span><button type="button" class="tip" aria-label="說明：模型畫的和你的圖差多少，越低越接近。&#10;上下跳動是正常的，看整體有沒有往下。&#10;學得好不好，還是要看試畫。&#10;指著曲線、按住左右滑，或按左右鍵，會寫出那一步的誤差。&#10;底下的短線是有存檔的步數。"></button></div><small id="liveCurveNow" class="quiet"></small></div>
-    <div class="curve-row"><div class="curve-ends" aria-hidden="true"><span id="liveHigh"></span><span id="liveLow"></span></div>
-     <div id="liveCurve" class="curve" role="slider" tabindex="0" aria-label="誤差曲線"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="under"/><path class="saved"/><path class="line"/></svg><i id="liveDot"></i><span id="liveSpot" hidden></span></div></div></div>
-   <div id="liveTrials" hidden></div>
-  </section>
-  <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
-   <div class="row between"><h3 id="trainResultsTitle">挑一份</h3><button type="button" id="trainUse" class="button"></button></div>
-   <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖可以放大。"></button></div>
-   <div id="trainScenes"></div>
-   <details><summary>怎麼判斷好不好</summary>
-    <ul class="judge"><li><b>畫法像：</b>和你的圖比皮膚、陰影、頭髮和臉型。切換步數時看同一個位置。</li><li><b>人不一樣：</b>每一題的臉、髮型和姿勢都不同。全都長同一張臉就是學過頭，選步數少的。</li><li><b>聽得懂：</b>描述寫的東西都畫出來了。少了很多也是學過頭。</li><li><b>和「沒有訓練」差不多：</b>學得不夠。選步數多的，或把步數加多再訓練。</li><li><b>整張偏糊：</b>原圖太小。換大圖比加步數有用。</li></ul></details>
-  </section>
-  <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
-   <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
-   <div class="row between"><div class="with-tip"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button></div><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button><button type="button" id="trainEmpty" class="text-action" hidden>全部移除</button></div>
-   <div id="trainWriting">
-    <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
-    <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
-    <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：一般約 120 字。詳細約 400 字以上，會把衣服、配件、雙手和背景都寫清楚，畫面簡單時會短一點。&#10;字越多，每張花的時間越長，也越要檢查。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
-    <div class="field" id="trainPhrasesRow"><div class="with-tip"><label for="trainPhrases">一次最多補幾句</label><button type="button" class="tip" aria-label="說明：描述不到 400 字時，模型會再補細節。這是一次最多收幾句，預設 12。還是不夠時會再補一次。&#10;數字越大，描述越長，也越容易混進寫錯的句子。&#10;要求裡寫了字數上限時，例如「200 字以內」，不會補超過它。"></button></div><input type="number" id="trainPhrases" min="1" step="1" data-key="補寫句數"></div>
-    <div class="field" id="trainWriterRow" hidden><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。"></button></div><select id="trainWriter" data-key="描述模型"></select></div>
-    <div class="field" id="trainCheckerRow" hidden><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select></div>
-    <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
-    <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
-    <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
-    <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
-    <details id="trainHarness"><summary>模型收到的指示 <small id="trainOff" class="quiet"></small></summary>
+  <section id="trainPictures" class="train-pane" aria-labelledby="trainPicturesTitle" hidden>
+   <div id="trainParts" class="switch" role="group" aria-label="圖片和設定"><button type="button" value="pics">圖片</button><button type="button" value="words">描述怎麼寫</button><button type="button" value="learn">怎麼訓練</button></div>
+   <div class="train-work style-editor"><div id="trainShots">
+    <div id="trainCutRow">
+     <div class="row train-tally"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button><small id="trainCount" class="quiet"></small></div>
+     <div class="row train-cut"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div>
+     <div class="row train-tools"><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainPick" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg>選資料夾</button><details id="trainAll" class="pop down"><summary class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16"/></svg>整批處理</summary><div class="sheet deeds"><button type="button" id="trainAgain" class="deed"></button><button type="button" id="trainCheck" class="deed"></button><button type="button" id="trainDrop" class="deed" hidden></button><button type="button" id="trainClear" class="deed"></button><button type="button" id="trainEmpty" class="deed" hidden>全部移除</button></div></details></div>
+     <label id="trainSlide" hidden>去背後 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 原圖</label>
+    </div>
+    <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
+   </div></div>
+   <div class="train-side">
+    <div id="trainWriting">
+     <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
+     <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
+     <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：一般約 120 字。詳細約 400 字以上，會把衣服、配件、雙手和背景都寫清楚，畫面簡單時會短一點。&#10;字越多，每張花的時間越長，也越要檢查。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
+     <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
+     <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
+     <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>
+     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
+    </div>
+     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
+     <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
+     <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
+     <details id="trainExtra" class="fold"><summary><span>補漏寫</span></summary>
+      <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
+      <div class="field" id="trainPhrasesRow"><div class="with-tip"><label for="trainPhrases">一次最多補幾句</label><button type="button" class="tip" aria-label="說明：描述不到 400 字時，模型會再補細節。這是一次最多收幾句，預設 12。還是不夠時會再補一次。&#10;數字越大，描述越長，也越容易混進寫錯的句子。&#10;要求裡寫了字數上限時，例如「200 字以內」，不會補超過它。"></button></div><input type="number" id="trainPhrases" min="1" step="1" data-key="補寫句數"></div>
+     </details>
+     <details id="trainHarness" class="fold"><summary><span>模型收到的指示</span><small id="trainOff"></small></summary>
      <div class="field"><div class="with-tip"><label for="trainSpeak">指示的語言</label><button type="button" class="tip" aria-label="說明：中文：指示和描述都用中文。&#10;英文：指示和描述都用英文，你的要求是英文時選這個。&#10;原本的：指示是英文，夾著中文例子，描述用中文。&#10;改了之後，要重寫才會照新的寫。"></button></div><select id="trainSpeak" data-key="指示語言"><option value="中文">全部中文</option><option value="英文">全部英文（描述也用英文）</option><option value="原本">原本的（英文夾中文例子）</option></select></div>
      <div class="row"><label><input type="checkbox" id="trainPlain"> 純 prompt</label><button type="button" class="tip" aria-label="說明：只送圖片和你的要求。內建指示、自動檢查和自動刪改都關掉，模型怎麼回答就怎麼存。&#10;關掉之後，下面的勾選會和原來一樣。&#10;改了之後，要重寫才會照新的寫。"></button></div>
      <div id="trainSent" class="train-step" hidden><small class="quiet">除了圖片，模型只收到這些字：</small><pre></pre></div>
      <div id="trainAsked"></div>
     </details>
-   </div>
-   <div id="trainShots"><div id="trainCutRow"><div class="row"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div><div class="row"><button type="button" id="trainAgain" class="text-action"></button><button type="button" id="trainClear" class="text-action"></button><button type="button" id="trainCheck" class="text-action"></button><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainDrop" class="text-action" hidden></button></div><label id="trainSlide" hidden>原圖 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 去背後</label></div>
-   <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div></div>
-   <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
-   <details id="trainMore"><summary>設定</summary>
-    <div id="trainFields">
+    </div>
+    <div id="trainMore"><div id="trainFields">
      <div class="field"><div class="with-tip"><label for="trainSteps">步數</label><button type="button" class="tip" aria-label="說明：0 是自動，會看圖片的張數。&#10;學得不夠就加多，學過頭就減少。"></button></div><input type="number" id="trainSteps" min="0" step="50" data-key="步數"></div>
      <div class="field"><div class="with-tip"><label for="trainEdge">圖片大小</label><button type="button" class="tip" aria-label="說明：每張圖都保持自己的形狀，長方形還是長方形。&#10;自動會照每張原圖的大小。總像素比 768 × 768 少的會放大，比 1920 × 1080 多的會縮小。&#10;越大細節越多，也越慢。原圖沒有那麼大時，選大的沒有用。&#10;自訂可以填寬和高，例如 820 × 1200，每張圖會用差不多的總像素。"></button></div><select id="trainEdge" data-key="圖片邊長"><option value="0">自動，照原圖大小</option><option value="512">512，最快</option><option value="768">768</option><option value="1024">1024，細節多，約兩倍時間</option><option value="own">自訂</option></select><span class="opt own-size" id="trainOwn" hidden><input type="number" id="trainWide" inputmode="numeric" min="1" step="1" required aria-label="訓練圖的寬，像素"><span aria-hidden="true">×</span><input type="number" id="trainHigh" inputmode="numeric" min="1" step="1" required aria-label="訓練圖的高，像素"></span><small id="trainEdgeNote" class="quiet"></small></div>
      <div class="field wide"><div class="with-tip"><label for="trainAsks">試畫的句子，一行一題</label><button type="button" class="tip" aria-label="說明：訓練每存一份，就用這些句子各畫一張，讓你比較。&#10;寫和圖片不同的人物與場景，才看得出有沒有學過頭。"></button></div><textarea id="trainAsks" rows="4" data-key="試畫"></textarea></div>
-     <details class="more wide"><summary>進階，通常不用改</summary><div class="train-deep">
+     <details class="fold wide"><summary><span>進階</span><small>通常不用改</small></summary><div class="train-deep">
      <div class="field"><div class="with-tip"><label for="trainEvery">每幾步存一份</label><button type="button" class="tip" aria-label="說明：0 是自動，全程大約存 4 份。"></button></div><input type="number" id="trainEvery" min="0" step="50" data-key="每幾步存一份"></div>
      <div class="field"><div class="with-tip"><label for="trainRank">容量</label><button type="button" class="tip" aria-label="說明：能記住多少畫法，預設 16。&#10;畫法很複雜、圖又多時才加到 32。"></button></div><input type="number" id="trainRank" min="1" step="1" data-key="容量"></div>
      <div class="field"><div class="with-tip"><label for="trainRate">學習速度</label><button type="button" class="tip" aria-label="說明：每一步改多少，預設 0.0001。&#10;訓練發散時減半。"></button></div><input type="number" id="trainRate" min="0" step="any" data-key="學習速度"></div>
      <div class="field"><div class="with-tip"><label for="trainMark">代號</label><button type="button" class="tip" aria-label="說明：一個平常不會用到的字，代表這個畫風。"></button></div><input type="text" id="trainMark" autocomplete="off" data-key="代號"></div>
      </div></details>
-    </div></details>
+    </div></div>
+   </div>
+   <input type="file" id="trainFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="選擇訓練用的圖片"><input type="file" id="trainFolder" webkitdirectory multiple hidden aria-label="選擇放訓練圖片的資料夾">
   </section>
+  <section id="trainLive" class="train-pane" aria-labelledby="liveTitle" hidden>
+   <div class="train-work style-editor"><div class="row between"><h3>試畫</h3><small class="quiet">最新的在最上面</small></div><div id="liveTrials" hidden></div><p id="liveNone" class="quiet">每存一份，就會在這裡畫一排，從最新的排起。</p></div>
+   <div class="train-side">
+    <div class="live-main">
+    <div id="liveRing" class="ring" role="progressbar" aria-labelledby="liveTitle" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52" pathLength="100"/></svg><b id="livePercent"></b></div>
+    <div class="live-words"><h3 id="liveTitle"></h3><p id="liveLeft"></p><p id="liveEnd" class="quiet"></p><ol id="livePhases" class="phases"><li data-phase="ready">準備</li><li data-phase="train">訓練</li><li data-phase="try">試畫</li></ol></div>
+   </div>
+    <div id="liveCurveBox" hidden><div class="row between"><div class="with-tip"><span>誤差</span><button type="button" class="tip" aria-label="說明：模型畫的和你的圖差多少，越低越接近。&#10;上下跳動是正常的，看整體有沒有往下。&#10;學得好不好，還是要看試畫。&#10;指著曲線、按住左右滑，或按左右鍵，會寫出那一步的誤差。&#10;底下的短線是有存檔的步數。"></button></div><small id="liveCurveNow" class="quiet"></small></div>
+    <div class="curve-row"><div class="curve-ends" aria-hidden="true"><span id="liveHigh"></span><span id="liveLow"></span></div>
+     <div id="liveCurve" class="curve" role="slider" tabindex="0" aria-label="誤差曲線"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="under"/><path class="saved"/><path class="line"/></svg><i id="liveDot"></i><span id="liveSpot" hidden></span></div></div></div>
+   </div>
+  </section>
+  <p id="trainIdle" class="train-none quiet">按「開始訓練」之後，進度、誤差和試畫會出現在這裡。</p>
+  <section id="trainResults" class="train-pane" aria-labelledby="trainResultsTitle" hidden>
+   <div class="train-work style-editor"><div id="trainScenes"></div></div>
+   <div class="train-side">
+    <div class="with-tip"><h3 id="trainResultsTitle">練到第幾步</h3><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖，就用整個畫面看，也可以在那裡切換。"></button></div>
+    <div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div>
+    <details class="fold" open><summary><span>怎麼判斷好不好</span></summary>
+    <ul class="judge"><li><b>畫法像：</b>和你的圖比皮膚、陰影、頭髮和臉型。切換步數時看同一個位置。</li><li><b>人不一樣：</b>每一題的臉、髮型和姿勢都不同。全都長同一張臉就是學過頭，選步數少的。</li><li><b>聽得懂：</b>描述寫的東西都畫出來了。少了很多也是學過頭。</li><li><b>和「沒有訓練」差不多：</b>學得不夠。選步數多的，或把步數加多再訓練。</li><li><b>整張偏糊：</b>原圖太小。換大圖比加步數有用。</li></ul></details>
+   </div>
+  </section>
+  <p id="trainNothing" class="train-none quiet">練出第一份之後，可以在這裡比較，挑一份來用。</p>
  </div>
- <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button></div>
+ <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button><button type="button" id="trainUse" class="primary"></button></div>
 </dialog>
 <dialog id="queueDialog" aria-labelledby="queueTitle">
  <div class="queue-head"><h2 id="queueTitle">排隊清單</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉排隊清單" title="關閉（Esc）" autofocus>×</button></form></div>
@@ -440,15 +471,17 @@
  </section>
  <section id="modelBox" class="layer" aria-labelledby="modelBoxTitle" hidden>
   <div class="layer-head"><h3 id="modelBoxTitle" class="layer-name">模型</h3><p id="modelState" class="quiet" role="status"></p></div>
-  <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden><h4 id="helperTitle" class="layer-title">用哪一個</h4>
-   <div class="with-tip"><label class="prompt-option" for="helper">補寫和讀圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
-  </div>
-  <div class="layer-part" id="modelTraining" role="group" aria-labelledby="modelTrainingTitle" hidden><h4 id="modelTrainingTitle" class="layer-title">訓練</h4>
-   <div class="with-tip"><label class="prompt-option" for="modelStyle">畫風<select id="modelStyle"></select></label><button type="button" class="tip" aria-label="說明：每個畫風各自記住用哪一個模型。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
-   <div class="with-tip"><label class="prompt-option" for="modelWriter">寫描述的模型<select id="modelWriter"></select></label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。"></button></div>
-   <div class="with-tip"><label class="prompt-option" for="modelChecker">檢查描述的模型<select id="modelChecker"></select></label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的選同一個比較快，不用輪流載入。"></button></div>
+  <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden>
+   <div class="with-tip"><h4 id="helperTitle" class="layer-title">用哪一個</h4><button type="button" class="tip" aria-label="說明：思考強度是模型回答之前先想多久。&#10;想得越多，通常越仔細，也越慢。&#10;每個模型能選的不一樣，也各自記住你選的。"></button></div>
+   <div class="choice"><label for="helper">補寫和讀圖</label><select id="helper"><option value="builtin">內建模型</option></select><span class="effort"><select id="helperThink" aria-label="補寫和讀圖的思考強度" hidden></select></span><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
+   <div class="choice" id="modelTalkRow" hidden><label for="modelTalk">對話</label><select id="modelTalk"></select><span class="effort"><select id="modelTalkThink" aria-label="對話的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：右邊「對話」用的模型。&#10;在對話裡選的也會顯示在這裡。"></button></div>
+   <div id="modelTraining" role="group" aria-labelledby="modelTrainingTitle">
+    <div class="choice"><label for="modelStyle" id="modelTrainingTitle">訓練</label><select id="modelStyle" aria-describedby="modelFresh"></select><button type="button" class="tip" aria-label="說明：每個訓練各自記住用哪一個模型。&#10;選「新的訓練」，改的是之後新建的訓練。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
+    <div class="choice inner"><label for="modelWriter">寫描述</label><select id="modelWriter"></select><span class="effort"><select id="modelWriterThink" aria-label="寫描述的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div>
+    <div class="choice inner"><label for="modelChecker">檢查描述</label><select id="modelChecker"></select><span class="effort"><select id="modelCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的選同一個比較快，不用輪流載入。"></button></div>
+    <p id="modelFresh" class="quiet"></p>
+   </div>
    <p id="modelNote" class="error" role="status" hidden></p>
-   <p id="modelFresh" class="quiet"></p>
   </div>
   <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
    <div class="row between"><p id="modelCard" class="quiet"></p><button type="button" class="button" id="modelRelease" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
