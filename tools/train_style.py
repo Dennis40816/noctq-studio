@@ -580,7 +580,7 @@ def given(text, names, signed):
 
 def standing(wish):
     """[(rule, the words that open every description by it, those that close it, what else it says)]. 先寫人物，再寫動作 has no such words, and 下一刻的動作 behind a code is no word either."""
-    names, where, signed, loose, rules = [n for rule in rules_of(wish) for n in names_in(rule)], None, False, False, []
+    names, where, signed, loose, rules = [n for rule in rules_of(wish) for n in names_in(rule)], None, False, {}, []
     for rule in rules_of(wish):
         found, others = {FRONT: [], BACK: []}, []
         for part in re.split('[，,、](?![^「『“]*[」』”])', ASIDE.sub('', rule)):
@@ -591,7 +591,7 @@ def standing(wish):
                 text, frame, sign = part[lead.end():], last_end == len(part), part[first_end:lead.end()]
                 firm = re.search('固定|一律|觸發詞', sign) and not re.search('[用放加]', sign)
                 signed = bool(firm or re.search('[：:]', sign) and not re.search('[寫用放加是為有]', lead[0]))
-                loose = not firm and not re.search('[頭头尾]|第一|最前', part[first:last_end])  # 格式：純文字 is about all of it.
+                loose[where] = not firm and not re.search('[頭头尾]|第一|最前', part[first:last_end])  # 格式：純文字 is about all of it.
                 if frame:  # 都以小夜開頭, or 把 NQ25D 放在最前面.
                     text = re.sub('(?:[都要請]*[放在]+|當作?|作為?|做為?|為)$', '', part[first_end if len(marks) > 1 else 0:last].strip())
                     text, signed = LEAD.sub('', re.split('[以把]', text)[-1], count=1), '以' in text
@@ -608,8 +608,7 @@ def standing(wish):
                 where = where if frame else None
             if frame:  # The words may come next: 每張都這樣開頭, and then NQ25D.
                 signed = False
-        if loose:
-            found = {kind: some if any(sure for _, sure in some) else [] for kind, some in found.items()}
+        found = {kind: [] if loose.get(kind) and not any(sure for _, sure in some) else some for kind, some in found.items()}
         rules.append((rule, [w for w, _ in found[FRONT]], [w for w, _ in found[BACK]], [p for p in others if not re.match('然後|接著|再|才', p)]))
         where = where if where and not found[where] else None  # The words may stand in the line below: 格式：, and then NQ25D，小夜.
     return rules
