@@ -17,6 +17,7 @@ The ComfyUI service may run with an attention that cannot be trained. So the tra
 library of ComfyUI and plain attention, and it waits for the graphics card like every other job.
 """
 import asyncio
+import contextvars
 import difflib
 import functools
 import gc
@@ -41,9 +42,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import noctq_body
 import noctq_comfy as comfy_service
 import noctq_effort
 import noctq_names
+import noctq_pose
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_training as training
@@ -51,10 +54,12 @@ from noctq_config import CONFIG
 from noctq_gpu import LEASE, LIMIT_MIB, GpuAdmissionError, admit_gpu, image_slot, keep_warm, release_memory, require_idle, roomy, used_vram_mib
 import noctq_english
 import noctq_harness
-from noctq_harness import ABSENT, ANYWHERE, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, LOST, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
+from noctq_harness import ABSENT, ANYWHERE, BODY, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIMBS, LIST, LOOKS, LOST, MIXED, MORE, OBEY, ONE_PICTURE, OTHERS, POINT, REVISE, SAME, SIDES, SUPPLY, THERE, WHOSE, WISH
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, room, smaller, stoppable
+from noctq_traditional import traditional
+from noctq_basalt import granted
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, at_once, current, is_large, room, smaller, stoppable
 from noctq_lease import LeaseBusy, notify
 from noctq_ollama import Away
 from noctq_owned_png import output_uid
@@ -83,7 +88,7 @@ CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
 ENOUGH = 400  # Characters of a detailed description.
 ENOUGH_ENGLISH = 1000  # The same in English, about 170 words.
-LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
+LABEL = '(?:[別别]人的手|手[腳脚]|人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
 PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
 OWN_PART = re.compile(r'[\s*#>•·–—\-\d.、)）]*【?\s*([^\s：:，。、【】*]{2,8}?)\s*】?[\s*]*[：:][\s*]*(.+?)[\s*]*')  # What a person wants gets a line and a label of its own.
 KEPT = re.compile('(?:描述)?(?:都|皆|均|已經|已)?(?:有|符合|做到|遵守)(?:要求|規則)?|對|是|不適用|無|沒有違反|沒有提到|未提及背景')
@@ -137,10 +142,12 @@ VERDICT = re.compile('[對对錯错]')
 LINE = re.compile(r'\s*(\d+)\s*[.、]*\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 DOUBTS = {'qwen4': .55}  # The same for the models of a family that is less sure of everything. It is a part of their tag.
+UNSEEN = re.compile('(?:(?:因|由於|因為|被).*|(?:眼睛|雙眼|嘴巴|嘴唇|臉頰|眉毛|瞳孔|五官|表情|神情|和|與|及|、|均|皆|都|也|完全|全部)*)(?:不可見|看不[見到清].*|[無没沒]法看[見到清].*|遮[擋住蓋].*|擋住)')  # 因面向牆壁而無法看見 told of no eyes at all.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
+REPEATS, MOST_ALIKE, FEW_ALIKE = 12, 8, 3  # With more than three the model has mixed up things that belong together.
 WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手|(?i:\\b(?:look|gaz|star|light|sun|lit\\b|hold|grip|grasp|hand|finger|touch|press|rais))')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
@@ -218,8 +225,38 @@ class Unclear(Exception):
     """The answer is no description, such as a refusal. Its text is the message."""
 
 
+in_work = contextvars.ContextVar('noctq_picture_in_work', default=None)  # The Work of this thread, or None outside of prepare(). It travels into asyncio.to_thread.
+
+
+def beside():
+    """The Work of this thread when other pictures are in work at the same time, or None."""
+    work = in_work.get()
+    return work if work and work.desk else None
+
+
 def say(*words):
-    print(time.strftime('%H:%M:%S'), *words, flush=True)
+    line = ' '.join(map(str, words))
+    if (work := beside()) and work.file not in line:
+        line = f'{work.file}：{line}'
+    print(f'{time.strftime("%H:%M:%S")} {line}\n', end='', flush=True)  # In one piece, or the lines of two pictures get into each other.
+
+
+def show(work=None, **new):
+    """What the page says, text or waiting: about this one picture when others are in work beside it, or about the whole run."""
+    if work := work or beside():
+        work.desk.show(work, **new)
+    else:
+        training.note(**new)
+
+
+def showing(work=None):
+    return work.text if work or (work := beside()) else training.state().get('text')
+
+
+def unsteady():
+    """The time of a picture that waited for the card, or that was begun before, tells nothing about the next one."""
+    if work := in_work.get():
+        work.steady = False
 
 
 def tell(done, total, text, left=None, **more):
@@ -230,7 +267,7 @@ def tell(done, total, text, left=None, **more):
 
 
 def wanted():
-    return (training.HOME / 'stop').exists()
+    return (training.HOME / 'stop').exists() or bool((work := beside()) and work.desk.over.is_set())
 
 
 def listen():
@@ -267,26 +304,22 @@ def pause(seconds):
         time.sleep(min(.5, seconds))
 
 
-waits = itertools.count(1)
-waited = 0  # Another number after every wait for the card. The time of a picture that waited tells nothing about the next one.
-
-
 @contextmanager
 def explained(before):
     """While others use the card, the page says so. As soon as it is free, the page says again what is being done."""
-    told, back = 0, None
+    told, back, work = 0, None, beside()  # A timer does not know whose it is.
 
     def over():  # The run may have told something newer by now.
-        training.note(waiting=False, **({'text': before} if str(training.state().get('text')).startswith(WAITS) else {}))
+        show(work, waiting=False, **({'text': before} if str(showing(work)).startswith(WAITS) else {}))
 
     def tell_why(why):
-        global waited
         nonlocal told, back
         if back:
             back.cancel()
         if time.monotonic() - told > 1:  # The line for the card looks three times a second.
-            training.note(text=WAITS + why, waiting=True)
-            told, waited = time.monotonic(), next(waits)
+            show(work, text=WAITS + why, waiting=True)
+            unsteady()
+            told = time.monotonic()
         back = threading.Timer(1.5, over)
         back.daemon = True
         back.start()
@@ -306,8 +339,7 @@ def patient(work, *of):
 
     Nobody may be there to press the button once more, so it waits for hours, says why, and hears a stop. It goes around one question, one picture or one training, and never around itself.
     waiting in the state of the run tells others that it does not use the card meanwhile."""
-    global waited
-    before, until = training.state().get('text'), None
+    before, until = showing(), None
     while True:
         try:
             with explained(before):
@@ -316,11 +348,12 @@ def patient(work, *of):
             until = time.monotonic() + PATIENCE if until is None or isinstance(exc, LeaseBusy) else until
             if time.monotonic() >= until:
                 raise GpuAdmissionError(str(exc)) from exc  # Another try would wait as long, so this ends the run.
-            why, waited = str(exc).replace('這次沒有送出，請稍後再試。', ''), next(waits)
-            training.note(text=WAITS + why, waiting=True)
+            why = str(exc).replace('這次沒有送出，請稍後再試。', '')
+            unsteady()
+            show(text=WAITS + why, waiting=True)
             say(f'等 {LOOK_AGAIN} 秒再試：{why}')
         pause(LOOK_AGAIN)
-        training.note(text=before, waiting=False)
+        show(text=before, waiting=False)
 
 
 # ---------- the pictures ----------
@@ -408,15 +441,20 @@ def doubt_of(chosen):
     return next((limit for family, limit in DOUBTS.items() if family in tag), DOUBT)
 
 
+SIMPLIFIED = re.compile('[簡简][體体]')
 THINK = re.compile('</?think>')  # Qwen4 lets this mark slip in, and what follows it is a line of its own.
 ANSWERS = '請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'
 CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體中文寫出改好的整段描述。', '請只用繁體中文，不要用簡體字，照這個人要改的去改，寫出改好的整段描述。'  # What stands last counts most.
 
 
+PLAIN = JUDGE, POINT, THERE, WHOSE  # Their answers are numbers and set words.
+
+
 def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
-    It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
+    It slips into simplified characters now and then, and those are not in the Big5 code page. The program turns them into traditional ones, unless the person wants them.
+    When something is left that it does not know, the model is asked once more."""
     helper, english, kind = helper_of(chosen), noctq_harness.in_english(chosen), system
     system, before = noctq_harness.asked(system, chosen), noctq_harness.speak(before, chosen)
     if english:
@@ -425,9 +463,11 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
     for request in requests:
         answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
-        if kind in (JUDGE, POINT) or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
+        if not english and kind not in PLAIN and not SIMPLIFIED.search(own_words(chosen)):
+            answer = traditional(answer)
+        if kind in PLAIN or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
             break
-    return noctq_english.taken(answer, kind == OBEY) if english and kind not in (JUDGE, POINT) else answer
+    return noctq_english.taken(answer, kind == OBEY) if english and kind not in PLAIN else answer
 
 
 def unbroken(answer):
@@ -440,7 +480,10 @@ def unbroken(answer):
 
 
 def question(system, request, raw=False, **how):
-    """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
+    """One question. Beside others it is asked from the seat of its picture. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
+    if work := beside():
+        how['seat'] = work.seat
+
     def asked():
         answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
         return (answer, whole) if raw else answer if whole or how.get('schema') else unbroken(answer)
@@ -469,27 +512,202 @@ def extra(system, picture, chosen, *more, **how):
         return ''
 
 
-def hands(picture, chosen):
-    """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
+def hands(picture, chosen, bones=None):
+    """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything.
+
+    With '別人' it also holds how many of somebody else reach in from outside, and with '不明' those that nobody can tell whose they are. Neither of them is in the first two numbers.
+    With '誰' it holds [side, which person] for every hand when there are several persons, and with '身體' where the limbs of a single person point. bones: what training.bones() has.
+    What is not there has no key."""
     boxes, half = [], ()
     english = noctq_harness.in_english(chosen)
     names = noctq_english.BOXES if english else {}
     schema = json.loads(functools.reduce(lambda text, name: text.replace(f'"{names[name]}"', f'"{name}"'), names, json.dumps(BOXES, ensure_ascii=False)))
     for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=schema)):  # A brace is missing now and then, and either half may come first.
         boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
-    found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in names.get(name, name) and len(edges := re.findall(r'[\d.]+', box)) == 4]
-    return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
+    if not boxes:
+        return None
+    found = [(names.get(name, name), edges) for name, box in boxes if len(edges := [float(x) for x in re.findall(r'[\d.]+', box)]) == 4]
+    heads, there = (sorted((edges for name, edges in found if word in name), key=middle) for word in ('頭', '手'))
+    there = [box for box in there if real(picture, heads, box, chosen)]
+    seen = {'左': 0, '右': 0}
+    for box, whose in (told := [*zip(there, owners(picture, heads, there, chosen))]):
+        side = '左' if middle(box)[0] < 500 else '右'
+        if whose in ('別人', '不明'):
+            seen.setdefault(whose, {'左': 0, '右': 0})[side] += 1
+        elif whose is not None:
+            seen[side] += 1
+            if len(heads) > 1:
+                seen['人數'] = len(heads)
+                seen.setdefault('誰', []).append([side, whose])
+    if bones and len(heads) == 1 and (lines := pointing(bones, heads[0], told, english)):
+        seen['身體'] = lines
+    return seen
+
+
+def real(picture, heads, box, chosen):
+    """Whether there is a hand in this box. A hand is about as long as a face, so only a place that is much smaller than the nearest head is looked at by itself."""
+    if not heads:
+        return True
+    image = Image.open(io.BytesIO(picture))
+    size = lambda b: max((b[2] - b[0]) * image.width, (b[3] - b[1]) * image.height) / 1000
+    if size(box) >= TINY * size(min(heads, key=lambda head: math.dist(middle(head), middle(box)))):
+        return True
+    (x, y), half = (v * side / 1000 for v, side in zip(middle(box), image.size)), max(size(box) * 1.6, 40)
+    part = io.BytesIO()
+    half = min(half, image.width / 2, image.height / 2)
+    x, y = (min(max(v, half), side - half) for v, side in zip((x, y), image.size))  # No black edge beside the picture.
+    image.convert('RGB').crop([round(v) for v in (x - half, y - half, x + half, y + half)]).resize((448, 448), Image.Resampling.LANCZOS).save(part, 'PNG')
+    listen()
+    return not re.search(r'看不|\bno\b', answered(THERE, part.getvalue(), chosen, tokens=8, temperature=.01).lower())
+
+
+TINY = .17  # Of a head. An elbow behind the back was .12, and the part of a hand that shows above a pocket or a bandage .21.
+
+
+def pointing(bones, head, hands, english=False):
+    """Where the limbs of a single person point, in lines, or none of them when the joints are those of somebody else or hardly a limb can be seen. hands: [(box, whose)].
+
+    SDPose guesses a hand behind the back too, and it takes the hand of somebody else for one of this person. So a hand is told of only where the model saw one of the person."""
+    joints, size = bones['joints'], bones['size']
+    if not joints or not noctq_body.same_person(joints, head, size):
+        return []
+    whose = {}
+    for box, one in hands:
+        if (own := noctq_body.at_hand(joints, box, size)) and whose.get(own) != '本人':
+            whose[own] = one
+    without = {('手', own) for own in '左右' if whose.get(own) != '本人'} | {('前臂', own) for own, one in whose.items() if one in ('別人', '不明')}
+    limbs = [s for s in noctq_body.segments(joints, size) if s['seen'] and s['part'] in ('前臂', '大腿', '小腿') and (s['part'], s['own']) not in without]
+    return noctq_body.facts(joints, size, english, without) if len(limbs) > 1 else []
+
+
+def posture(seen, chosen):
+    """The same as something to read, for the questions that ask how the person stands."""
+    return noctq_harness.speak(BODY, chosen) + '\n'.join(seen['身體']) + '\n' if seen and seen.get('身體') else ''
+
+
+
+
+def middle(box):
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+OWNERS = {'本人': '本人（圖中這個人自己的手）', '別人': '別人（手臂從畫面邊緣伸進來，沒有接到圖中任何人的身體）', '不明': '分不清'}
+OWNERS_ENGLISH = {'本人': 'own (a hand of the person in the picture)', '別人': 'other (its arm reaches in from the edge of the picture and belongs to nobody who is in it)', '不明': 'unclear'}
+
+
+def titles(count, english=False):
+    """What several persons are called, from left to right."""
+    if count == 2:
+        return ['the person on the left', 'the person on the right'] if english else ['左邊的人', '右邊的人']
+    return [f'person {n + 1} from the left' if english else f'左起第{"一二三四五六七八九十"[min(n, 9)]}個人' for n in range(count)]
+
+
+def owners(picture, heads, there, chosen):
+    """Whose every one of these hands is: '本人' or the number of a person, '別人' when it reaches in from outside, or '不明'. Two answers have to say the same, or two of three."""
+    ours = ['本人'] * len(there)
+    if not there or not heads or noctq_harness.skipped(WHOSE, chosen):  # Hands alone in a picture are what it is about.
+        return ours
+    english = noctq_harness.in_english(chosen)
+    persons, words = titles(len(heads), english) if len(heads) > 1 else [], OWNERS_ENGLISH if english else OWNERS
+    answers = {re.sub('[（( ].*', '', words[one]) if one != '不明' else words[one]: one for one in ([] if persons else ['本人']) + ['別人', '不明']} | {name: n for n, name in enumerate(persons)}
+
+    def place(box):
+        return 'bbox_2d ' + json.dumps([round(v) for v in box])
+    if english:
+        said = (f'There are {len(heads)} persons in the picture. ' + ' '.join(f'The head of {name} is at {place(box)}.' for name, box in zip(persons, heads)) if persons else 'There is one main person in the picture.') + '\nHands:\n'
+    else:
+        said = (f'圖中有 {len(heads)} 個人。' + ''.join(f'{name}：頭在 {place(box)}。' for name, box in zip(persons, heads)) if persons else '圖中主要的人物只有一位。') + '\n手的位置：\n'
+    said += ''.join(f'{n}. {place(box)}\n' for n, box in enumerate(there, 1))
+    said += ('The only answers are: {}.\n' if english else '答案只能是其中一個：{}\n').format((', ' if english else '、').join([*(persons or [words['本人']]), words['別人'], words['不明']]))
+
+    def ask_whose(**how):
+        listen()
+        found = {}
+        for m in re.finditer(r'(?m)^\s*(\d+)\s*[.、)）]*\s*[｜|:：]*(.*)$', extra(WHOSE, picture, chosen, said, tokens=30 + 20 * len(there), **how)):
+            told = m[2].lower().replace('别', '別')
+            told = [(told.index(word), one) for word, one in answers.items() if word in told]
+            if told:
+                found.setdefault(int(m[1]), min(told, key=lambda t: t[0])[1])
+        return [found.get(n) for n in range(1, len(there) + 1)]
+    first = ask_whose(temperature=.01)
+    if not any(one is not None for one in first):  # No answer to this question.
+        return ours
+    second = ask_whose(temperature=.7, seed=random.randrange(1 << 32))
+    if first == second and None not in first:
+        return first
+    third = ask_whose(temperature=.7, seed=random.randrange(1 << 32))
+    return [next((one for one in three if one is not None and three.count(one) > 1), '不明') for three in zip(first, second, third)]
+
+
+def ours(seen):
+    """How many hands there are on either side that a description may tell of as those of the person."""
+    return {side: seen[side] + seen.get('不明', {}).get(side, 0) for side in '左右'} if seen else {}
+
+
+def lines_for(look, seen):
+    """The question with the lines for the hands that are there: none for a side without one, and one more for those of somebody else."""
+    for side, n in ours(seen).items():
+        look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
+    more = (LIMBS if seen and seen.get('身體') else '') + (OTHERS if seen and seen.get('別人') else '')
+    if more:
+        look = re.sub('(姿勢：.*\n(?:畫面[左右]側的手：.*\n)*)', lambda m: m[1] + more, look)
+    return look
 
 
 def known(seen, english=False):
     """The same in words, for the questions that follow."""
     if not seen:
         return ''
+    single, lent, dim, whose = sum(ours(seen).values()) == 1, seen.get('別人'), seen.get('不明'), seen.get('誰', ())
+    people = seen.get('人數', max((n for _, n in whose), default=0) + 1)
+
+    def there(some):
+        if english:
+            return ', '.join(f'{n} on the {"left" if side == "左" else "right"} side of the picture' for side in '左右' if (n := some[side])) or 'none'
+        return '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side in '左右' if (n := some[side])) or '沒有'
+
+    def person(n):
+        return titles(people, english)[n]
     if english:
-        there = ', '.join(f'{n} on the {"left" if side == "左" else "right"} side of the picture' for side, n in seen.items() if n)
-        return f'Hands that are surely in sight: {there or "none"}. {"Only this one. Do not write of both hands." if sum(seen.values()) == 1 else "There is no other hand."}\n'
-    there = '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side, n in seen.items() if n)
-    return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
+        said = f'Hands that are surely in sight: {there(seen)}. '
+        if people > 1:
+            said += ''.join(f'One on the {"left" if side == "左" else "right"} side belongs to {person(n)}. ' for side, n in whose)
+        if dim:
+            said += f'Nobody can tell whose these are: {there(dim)}. Write what they do, and not whose they are. '
+        if lent:
+            said += (f'Hands of somebody else that reach in from outside the picture: {there(lent)}. These hands, their arms and their sleeves do not belong to the person in the picture. '
+                     "Never write of them as hands, clothes or movements of that person. When you write of them, say that it is somebody else's hand. ")
+        return said + ('Only this one. Do not write of both hands.' if single and not lent else 'There is no other hand.') + '\n'
+    said = f'已經確認看得到的手：{there(seen)}。'
+    if people > 1:
+        said += ''.join(f'畫面{side}側有一隻是{person(n)}的。' for side, n in whose)
+    if dim:
+        said += f'分不清是誰的手：{there(dim)}。寫它在做什麼就好，不要說是誰的。'
+    if lent:
+        said += f'從畫面外伸進來的別人的手：{there(lent)}。這些手、手臂和袖子不是圖中人物的，不要寫成人物的手、衣服或動作。要寫的時候，寫明是「別人的手」。'
+    return said + ('只有這一隻，不要寫成雙手。' if single and not lent else '沒有別的手。') + '\n'
+
+
+NOT_OURS = re.compile(r"[別别]人|他人|另一[個位]人|畫面外|somebody else|someone else|another person|other person|stranger", re.IGNORECASE)
+
+
+def mixed(picture, said, seen, chosen):
+    """Those of these phrases that give the hand, the sleeve or the movement of somebody else to the person. Asked only when there is such a hand."""
+    if not said or not (seen and seen.get('別人')):
+        return set()
+    listen()
+    answer = extra(MIXED, picture, chosen, known(seen, noctq_harness.in_english(chosen)) + listed(enumerate(said, 1)), tokens=120, temperature=.01)
+    found = {said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', answer)) if 0 < n <= len(said)}
+    found = {p for p in found if not NOT_OURS.search(p) and p not in own_words(chosen)}
+    return found if 2 * len(found) <= len(said) else set()  # A model that names nearly all of them did not look.
+
+
+def unmixed(picture, words, seen, chosen):
+    """The description without those phrases."""
+    if gone := mixed(picture, phrases(words), seen, chosen):
+        say('別人的手被寫成人物的，拿掉：' + '；'.join(p for p in phrases(words) if p in gone))
+        return '，'.join(p for p in phrases(words) if p not in gone) + '。'
+    return words
 
 
 def flat(words):
@@ -540,11 +758,11 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
     seen, strict = (hands(picture, chosen) if large else None) if seen is ... else seen, lambda look: look.replace(SIDES, EDGE + SIDES) if large else look
     for last, look in ((look is looks[-1], look) for look in looks):
         listen()
-        for side, n in (seen or {}).items():
-            look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
-        answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
-                           wished + aside + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
+        answer += answered(strict(lines_for(look, seen)) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
+                           wished + aside + (posture(seen, chosen) if '姿勢：' in look else '') + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen, wish=wish)
+    if gone := mixed(picture, said, seen, chosen):
+        said = [p for p in said if p not in gone]
     words = ' '.join(answer.split())
     lines += answer.splitlines()
     if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) or re.search('英文|english', wish, re.IGNORECASE) else HAN).search(words):
@@ -903,12 +1121,57 @@ def refused(phrase):
     return bool(REFUSED.search(phrase) and (not PRINTED.search(phrase) or BLIND.search(phrase)))
 
 
+def handed(label, line):
+    """The line about a hand with the hand that it is about. 畫面左側的手：向左下方伸展 would leave a phrase about nothing."""
+    m, first = re.search('((?:[別别]人|[畫画]面([左右])[側侧])的)手', label), next(iter(phrases(line)), '')
+    if not m or not first or NOTHING.search(first) or MISSING.fullmatch(first) or refused(first):
+        return line
+    if first.isascii():
+        return line if HAND_IN_ENGLISH.search(first) else (f'the hand on the {"left" if m[2] == "左" else "right"} side of the picture ' if m[2] else "somebody else's hand ") + line
+    if not m[2]:  # Every phrase of it: 手臂穿著黑色長袖 behind the first one would be the arm of the person again.
+        line = '，'.join(re.sub('^(?=手|袖|前臂|指|拇指|食指)', m[1], p) if '別人' not in p else p for p in phrases(line))
+        first = next(iter(phrases(line)))
+        return line if '別人' in first else re.sub('(?=手)', m[1], line, count=1) if '手' in first else m[1] + '手' + line
+    if PART_OF_A_HAND.match(line):
+        return m[1] + line
+    return line if OF_A_HAND.search(re.sub('(?:握|捏|攥)[^手臂]{0,8}拳頭?', '', first)) else m[1] + '手' + line  # 握成拳頭 does not say which hand.
+
+
+def titled(label, line):
+    """The line with what it is about, where only the label told it: 光線：來自上方."""
+    first = next(iter(phrases(line)), '')
+    if not first or first.isascii() or NOTHING.search(first) or MISSING.fullmatch(first) or refused(first):
+        return line
+    if re.search('光[線线]', label) and not re.search('光|影|照|天|日|夜|燈|室', first):
+        return '光線' + line
+    return re.sub('^是(?!否)', '', line) if re.search('背景|近[處处]|[遠远][處处]', label) else line
+
+
+def lent(phrase, seen):
+    """The phrase with the words that a hand is somebody else's, where the person has none that it could be: 畫面左側的手握著杯子 with only the hand of the viewer on that side."""
+    others, own = (seen or {}).get('別人'), ours(seen)
+    if not others or not any(others.values()) or re.search("別人|他人|旁人|觀看者|else's", phrase):
+        return phrase
+    for side, there in others.items():
+        if there and not own[side]:
+            phrase = re.sub(f'畫面{side}側的手(?![臂肘腕])', f'畫面{side}側別人的手', phrase)
+            phrase = re.sub(rf'\b(?:the|a|one) hand on the {"left" if side == "左" else "right"} side', f'somebody else\'s hand on the {"left" if side == "左" else "right"} side', phrase, flags=re.IGNORECASE)
+    if not any(own.values()) and not re.search('口袋|褲袋|衣袋|背後|身後|背在|交疊|抱胸', phrase):  # Those are where the person hides the own ones.
+        phrase = re.sub('(?<=[一二兩三四幾][隻雙])手(?![臂肘腕])', '別人的手', phrase, count=1)
+    return phrase
+
+
+OF_A_HAND = re.compile('(?<![把扶])手(?![把機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
+PART_OF_A_HAND = re.compile('手[臂掌指腕背肘]|[五四三兩]指|拇指|大拇指|食指|指尖|掌心|前臂')
+HAND_IN_ENGLISH = re.compile(r'\b(?:hands?|palms?|fingers?|fists?|arms?|wrists?|thumbs?)\b', re.IGNORECASE)
+
+
 def told(answer, said=(), seen=None, wish=''):
     """The phrases of an answer behind those that are there already, each of them once.
 
     wish: what the person wants in every description. The model does it in lines of its own: words before the first label or behind the last one,
     or a label that nobody asked for. That label stays, because 白色 alone does not tell that it is about 鞋子."""
-    said, single, lines = [*said], seen and sum(seen.values()) == 1, []
+    said, single, lines = [*said], seen and sum(ours(seen).values()) == 1, []
     given = [noctq_english.labelled(line) for line in answer.splitlines() if line.strip()]  # Asked in Chinese for English words, it writes some of the labels in English too.
     asked = [i for i, line in enumerate(given) if PART.fullmatch(line)]
     for i, line in enumerate(given if asked else ()):
@@ -919,7 +1182,8 @@ def told(answer, said=(), seen=None, wish=''):
                 line = colour[0].rstrip('的系') + label[1] + line[colour.end():]
             elif label and (colour := ENGLISH_COLOUR.match(line)) and re.match('[，,、。；;]|$', line[colour.end():]):
                 line = f"{colour[0].strip()} {'eyes' if label[1] == '眼睛' else 'hair'}{line[colour.end():]}"
-            lines.append(line)
+            label = given[i][:given[i].find(m[1])] if m[1] else ''
+            lines.append(handed(label, titled(label, line)))
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
@@ -932,8 +1196,8 @@ def told(answer, said=(), seen=None, wish=''):
             line = '，'.join(p for p in phrases(line) if p not in gone)
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
-        for phrase in phrases(line):
-            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
+        for phrase in [lent(p, seen) for p in phrases(line)]:
+            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or UNSEEN.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase) and not NOT_OURS.search(phrase):
                 continue
             if sum(p.endswith(' '.join(phrase.split()[-3:]) if phrase.isascii() else phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)
@@ -1029,7 +1293,20 @@ def confirmed(picture, new, chosen):
     return {p for p in found if not unsure(p, found[p], own_words(chosen), noctq_harness.in_english(chosen))}, found
 
 
+listing = threading.Lock()
+
+
 def checklist(folder, chosen):
+    """See listed_once(). Of several pictures that need the list at the same time, one asks for it and the others wait."""
+    while not listing.acquire(timeout=.3):
+        listen()
+    try:
+        return listed_once(folder, chosen)
+    finally:
+        listing.release()
+
+
+def listed_once(folder, chosen):
     """What every description tells of. The model makes it from the usual points and from what the person wants, once for all pictures, and the person may change it."""
     if not (line := training.points(folder, chosen)):
         wish = chosen['描述方向'].strip()
@@ -1163,14 +1440,23 @@ def opposed(a, b):
     return [(x, y) for pair in OPPOSITE for x, y in (pair, pair[::-1]) if x in a and y in b and x not in b and y not in a]
 
 
+IN_THE_AIR = re.compile('懸空|懸浮|離地|騰空|[未沒][有]?[碰觸著]到?[地及]')
+ON_THE_GROUND = re.compile('(?:貼|撐|按|壓|觸|踩|碰)[^未沒]{0,8}(?:地|墊)|支撐|[著着]地')
+LIMB = re.compile('[畫画]面([左右])[側侧方上下]*的?(?:一[隻只條])?(手|腿|腳|膝)')
+
+
 def exclude(a, b):
-    """2 when the eyes look another way in these two phrases, or the light comes from another side. 1 when they are the same but for a colour, a side, a number or the opposite of a word. 0 when both may be true."""
+    """2 when the eyes look another way in these two phrases, the light comes from another side, or the same hand is in the air and on the ground. 1 when they are the same but for a colour, a side, a number or the opposite of a word. 0 when both may be true."""
     def apart(x, y, *lines):
         return any(x & line and y & line and not x & y & line for line in lines)
     if GAZES.search(a) and GAZES.search(b) and apart(aims(a), aims(b), {'左', '右', '前'}, {'上', '下'}):
         return 2
     if LIGHTS.search(a) and LIGHTS.search(b) and apart(comes(a), comes(b), {'左', '右'}, {'上', '下'}, {'前', '後'}):
         return 2
+    if (one := LIMB.search(a)) and (other := LIMB.search(b)) and one.groups() == other.groups():
+        for x, y in ((a, b), (b, a)):
+            if IN_THE_AIR.search(x) and ON_THE_GROUND.search(y) and not IN_THE_AIR.search(y):
+                return 2
     if (other_way := opposed(a, b)) or any(x and y and not x & y for x, y in zip(kinds(a), kinds(b))):
         for x, y in other_way:
             a, b = a.replace(x, ''), b.replace(y, '')
@@ -1287,10 +1573,9 @@ def composed(picture, facts, chosen, seen, note):
     wish, english, limit = chosen['描述方向'].strip(), noctq_harness.in_english(chosen), longest(chosen['描述方向'])
     hint = chosen.get('這張的提示', '').strip()
     look, had = noctq_harness.final(chosen, bool(limit or shorter(wish))), '，'.join(facts)
-    for side, n in (seen or {}).items():
-        look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
+    look = lines_for(look, seen)
     least = 0 if shorter(wish) else min(LEAST * min(len(had), enough(chosen) * (1 if chosen['描述長度'] == 'rich' else .3)), .3 * (limit or math.inf))
-    request = (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + (FIRST.format(hint) if hint else '') + known(seen, english) + '事實：\n' + listed(enumerate(facts, 1))
+    request = (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + (FIRST.format(hint) if hint else '') + posture(seen, chosen) + known(seen, english) + '事實：\n' + listed(enumerate(facts, 1))
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):
         listen()
         answer = answered(look + (WISH + ANYWHERE if wish or hint else ''), picture, chosen, request, tokens=300 + 2 * len(had), **how)
@@ -1389,6 +1674,118 @@ def within(said, votes, chosen):
     return said
 
 
+def adds(p, q):
+    """Whether a phrase has a colour, a side, a number, a bearing or a direction that the other one does not have."""
+    return any(x - y for x, y in zip(kinds(p), kinds(q))) or bool({*POSES.findall(p)} - {*POSES.findall(q)}) or bool(aims(p) - aims(q)) or bool(opposed(p, q))
+
+
+def plain_ground(phrase):
+    """'wall' or 'light' for a phrase that only tells once more of a plain ground or of even light: 人物後方是大面積的米白色牆面. None for any other."""
+    left = re.sub(r'\W', '', HUE.sub('', phrase))
+    for kind, about, little in (('wall', '牆|壁|背景|後方|背後|身後|空間|平面|區域', PLAIN_WALL), ('light', '光|照亮', PLAIN_LIGHT)):
+        if re.search(about, phrase) and not little.sub('', left):
+            return kind
+
+
+SAYS_LITTLE = '畫面|圖片|人物|主體|整個|整體|整面|全部|呈現|顯得|看起來|非常|十分|[的了著在有是位個與和及並而呈為得一之於且至到都皆]'
+PLAIN_WALL = re.compile('牆壁|牆面|牆|壁|背景|後方|背後|身後|周圍|四周|空間|空白|平面|表面|區域|邊緣|大面積|大片|大部分|大部|佔據|占據|佔滿|填滿|充滿|環繞|延伸|平整|平坦|平滑|單一|單色|單調|純色|純淨|純|均勻|乾淨|整齊|簡潔|素雅|色調|色彩|顏色|'
+                        '沒有任何|沒有|無任何|任何|無|雜物|景物|物品|裝飾|紋理|花紋|其他|其餘|明顯|上方|兩側|遠處|依然|只有|僅|寬闊|空曠|米|奶油|象牙|色|' + SAYS_LITTLE)
+PLAIN_LIGHT = re.compile('光線|光照|光源|光影|光|照明|環境|柔和|均勻|明亮|充足|清晰|平穩|溫和|照亮|照射|籠罩|全身|空間|分佈|分布|散射|漫射|感|' + SAYS_LITTLE)
+
+
+def once_bare(said, stays):
+    """The phrases with one plain wall and one even light. In a description of 60 phrases seven told of the same wall, and the model that looks for repetitions saw only some of them."""
+    for kind in ('wall', 'light'):
+        alike = [p for p in dict.fromkeys(said) if p not in stays and plain_ground(p) == kind]
+        hues = [kinds(p)[0] for p in alike]
+        if len(alike) > 1:
+            fullest = lambda some: max(some, key=lambda p: (hues.count(kinds(p)[0]) if kinds(p)[0] else 0, '牆' in p, len({*marks(p)})))
+            keep = {best := fullest(alike)}
+            if '牆' not in best and (walls := [p for p in alike if '牆' in p]):  # 米白色的背景 does not tell that it is a wall.
+                keep.add(fullest(walls))
+            said = [p for p in said if p in keep or p not in alike]
+    return said
+
+
+# What such a phrase is about stands in the one before it.
+LEANS = re.compile('佔據|占據|佔滿|占滿|構成|環繞|籠罩|照亮|突顯|位於|位在|是(?!否)|為(?!了)|屬於|延伸|連接|並|且|以及|而|也|還|像是|似乎|(?:and|is|are|which|that|covering|extending|occupying|filling|located|reaching)\\b', re.IGNORECASE)
+
+
+OWNER = re.compile('[別别]人|[畫画]面[左右][側侧]')
+
+
+def attached(words, sources, stays):
+    """The description with every phrase that leans on another one behind that one, or behind one like it. 大片米白色的牆面 goes because another phrase tells it,
+    and 佔據了畫面上方 would then be about the shirt. Without anything like it such a phrase goes too."""
+    said, heads, owners = phrases(words), {}, {}
+    for sentence in (s for text in sources for s in re.split('[。\n]', text)):
+        m = PART.fullmatch(sentence)
+        head, whose = None, OWNER.search(sentence[:sentence.find(m[1])]) if m and m[1] else None
+        for p in phrases(m[1] if m else sentence):
+            whose = OWNER.search(p) or whose
+            if whose and PART_OF_A_HAND.match(p):
+                owners.setdefault(p, whose[0])
+            if not LEANS.match(p):
+                head = p
+            elif head:
+                heads.setdefault(p, []).append(head)
+
+    def akin(head, q):  # 木地板 is not what 地板上有影子 tells.
+        return len({*marks(head)} & {*marks(q)}) / max(1, len({*marks(head)}))
+    out, loose = [], []
+    for p in said:
+        head = next((q for q in reversed(out) if not LEANS.match(q)), None)
+        (loose if p in heads and p not in stays and head and not any(akin(h, head) > .5 for h in heads[p]) else out).append(p)
+    whose = None
+    for n, p in enumerate(out):  # 手肘向內彎曲 behind the other hand is about the wrong one.
+        if PART_OF_A_HAND.match(p) and p in owners and p not in stays and whose != owners[p]:
+            out[n], whose = f'{owners[p]}的{p}', owners[p]
+        elif not PART_OF_A_HAND.match(p):
+            whose = m[0] if (m := OWNER.search(p)) and OF_A_HAND.search(p) else None
+    gone = []
+    for p in loose:
+        near, at = max(((max(akin(h, q) for h in heads[p]), n) for n, q in enumerate(out) if not LEANS.match(q)), key=lambda pair: (pair[0], -pair[1]), default=(0, 0))
+        if near <= .5:
+            gone.append(p)
+            continue
+        while at + 1 < len(out) and LEANS.match(out[at + 1]):
+            at += 1
+        out.insert(at + 1, p)
+    if gone:
+        say('看不出在說什麼的短句，拿掉：' + '；'.join(gone))
+    return '，'.join(out) + '。' if out != said else words
+
+
+def unrepeated(picture, words, chosen, lead=0):
+    """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says.
+
+    lead: so many phrases at the beginning tell who it is and what the person does. The model once took 一位女性, 正在做單手倒立 and 一隻手支撐全身重量 for the same."""
+    said, own = phrases(words), own_words(chosen)
+    if len(said) < REPEATS or noctq_harness.skipped(SAME, chosen):
+        return words
+    listen()
+    gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+
+    def inside(p, q):  # 是柔軟布料 behind 綠色的長袖上衣是柔軟布料. 手指彎曲 may be about the other hand.
+        return p != q and (f' {p} ' in f' {q} ' if p.isascii() else p in q) and not (OF_A_HAND.search(p) and re.search('[左右][側侧]', q) and not re.search('[左右][側侧]', p))
+    if len(once := [p for n, p in enumerate(said) if n < lead or p in stays or p in own or not any(inside(p, q) for q in said)]) < len(said):
+        said, words = once, '，'.join(once) + '。'
+    if len(once := once_bare(said, stays | {*own})) < len(said):
+        say('重複的背景和光線，拿掉：' + '；'.join(p for p in said if p not in once))
+        said, words = once, '，'.join(once) + '。'
+    first = {*[p for p in said if p not in stays][:lead]}
+    for line in extra(SAME, picture, chosen, listed(enumerate(said, 1)), tokens=400, temperature=.01).splitlines():
+        group = [*dict.fromkeys(said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', line)) if 0 < n <= len(said))]
+        group = [p for p in group if p not in gone]
+        if 1 < len(group) <= MOST_ALIKE:
+            best = max(group, key=lambda p: (p in stays or p in own, len({*marks(p)})))
+            alike = lambda p: len({*marks(p)} & {*marks(best)}) * 2 >= len({*marks(p)})
+            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best) and (alike(p) or len(group) <= FEW_ALIKE and p not in first)}
+    if gone:
+        say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone))
+    return '，'.join(p for p in said if p not in gone) + '。' if gone else words
+
+
 def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     """(one description out of these, its lines). Unclear when the model wrote none.
 
@@ -1411,6 +1808,8 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     if after != words:
         after = filled(picture, after, words, chosen, check=True)
     after, note['lacks'], note['odd'] = minded(picture, after, chosen)
+    after = unrepeated(picture, unmixed(picture, '，'.join(lent(p, seen) for p in phrases(after)) + '。', seen, chosen), chosen, max(2, len(told(next(filter(str.strip, lines), ''), seen=seen))))
+    after = attached(after, [*drafts, *lines], {*sum(fixed(wish), [])})
     done('wish')
     return '，'.join(within(addressed(phrases(after), drafts, chosen), votes, chosen)) + '。', lines
 
@@ -1431,20 +1830,19 @@ def drafted(path, picture, chosen, before, hint=''):
 
     hint: what the person said about this picture. Every draft gets it. Words of a person that stood there before are shown to the last one alone, so that the others still say what they see.
     A draft that did not work is done without, as long as there is another one. Unclear when none of them is a description."""
-    global waited
     count, large, why = noctq_harness.several(chosen), is_large(helper_of(chosen)), None
     mark = training.mark(json.dumps([path.stat().st_size, before, *([hint] if hint else []), helper_of(chosen), effort(chosen).get('think'), *(chosen[k] for k in ('描述方向', '描述長度', '指示語言', '補寫句數', '略過的指示'))], ensure_ascii=False))
     kept = training.drafts(path)
     if kept.get('for') == mark and kept['words']:
-        waited = next(waits)  # This one takes less time than the others.
+        unsteady()  # This one takes less time than the others.
     else:
-        kept = {'for': mark, 'seen': hands(picture, chosen) if large else None, 'words': []}
+        kept = {'for': mark, 'seen': hands(picture, chosen, training.bones(path)) if large else None, 'words': []}
     mine = theirs(path, before) if before else ''
     for n in range(len(kept['words']), count):
         if words_of(path) != before or not path.is_file():
             return (kept['words'] or [''])[0]
         text, lines = DOING['describe'].format(path.name) + f'，第 {n + 1} / {count} 份', []
-        training.note(text=text)
+        show(text=text)
         say(text)
         listen()
         try:  # The first one is what a single description would be. The others are only there for what it got wrong or did not see.
@@ -1593,6 +1991,7 @@ def differences(before, after):
     return [list(c) for c in changes]
 
 
+@training.guarded
 def used(path, hint, why='', what=''):
     """The hint was followed, or why it was not: then it stays, and the page says so. Another one may have come meanwhile, for the next time. After a stop it stays too."""
     if not hint:
@@ -1603,6 +2002,7 @@ def used(path, hint, why='', what=''):
         training.keep_hint(path, '')
 
 
+@training.guarded
 def unwritten(path, on=True):
     """The end of the run names the pictures that did not get the words they were to get."""
     odd = [name for name in training.state().get('odd') or [] if name != path.name]
@@ -1649,7 +2049,7 @@ def write_out(path):
         elif several:
             words = drafted(path, picture, chosen, before, said)
         else:
-            words = described(picture, chosen, bool(before), said, lines)
+            words = described(picture, chosen, bool(before), said, lines, **({'seen': hands(picture, chosen, training.bones(path))} if is_large(helper_of(chosen)) else {}))
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
                 words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, said)
         if not several and (hint or said and not chosen['自動修正']):
@@ -1696,6 +2096,7 @@ def write_out(path):
         return True
 
 
+@training.guarded
 def gave_up(kind, file, why=''):
     """Remember what did not work, not the second time either. Without a reason: it did work after all."""
     before = training.state().get('gave_up') or []
@@ -1707,12 +2108,149 @@ def gave_up(kind, file, why=''):
 DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'check': '正在檢查 {} 的描述', 'correct': '正在修正 {} 的描述', 'merge': '正在合成 {} 的描述'}
 
 
+def measure(folder, files=()):
+    """Where the limbs are in these pictures, before the first question, so that ComfyUI and the language model take the card only once each. files: () for those without words, (ALL,) for every one.
+
+    It takes under a second for each. The others in the folder come along for a moment, because a person often asks for them next. Whatever goes wrong here costs only these lines."""
+    chosen = settings(folder)
+    if not CONFIG.pose_model or not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
+        return
+    left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
+    now = [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]
+    if not now:
+        return
+
+    def work():
+        with image_slot(comfy_service.api, uses=noctq_names.bones()):
+            until = None
+            for n, path in enumerate([*now, *(p for p in left if p not in now)], 1):
+                until = until or n > len(now) and time.monotonic() + ALONG
+                if until and time.monotonic() > until:
+                    break
+                listen()
+                if n <= len(now):
+                    training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
+                if path.is_file() and training.bones(path) is None:
+                    seen = shown(path)
+                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen))
+    try:
+        patient(work)
+    except (Stopped, GpuAdmissionError, LeaseBusy):
+        raise
+    except Exception as exc:
+        say(f'這次沒有量手腳的方向，直接看圖寫：{exc or type(exc).__name__}')
+
+
+ALONG = 15  # Seconds for the pictures that nobody asked for yet.
+
+
+class Work:
+    """One picture in work, with everything that is only about this one. Its questions come one after the other."""
+    def __init__(self, what, file, act, model, apart, wish=None):
+        self.what, self.file, self.act, self.model, self.apart, self.wish = what, file, act, model, apart, wish  # apart: another model checks it later. wish: [kind, file, mark of its words] when the person asked for it during the run.
+        self.text, self.since, self.usual, self.took = DOING[act].format(file), time.time(), None, 0
+        self.waiting, self.steady, self.kept, self.ended, self.error = False, True, False, False, None  # kept: new words are there. steady: see unsteady().
+        self.desk = self.seat = self.thread = None  # Only when others may be in work beside it.
+
+    def tell(self, text):
+        show(self, text=text)
+        say(text)
+        listen()
+
+
+class Desk:
+    """The pictures that are in work at the same time. Every one of them has a thread, a Work and a seat at the engine of its own, and every question brings all of its words and its picture along.
+    So nothing of one picture can get into another. Only prepare() starts them, and looks what became of them."""
+    def __init__(self):
+        self.works, self.whole, self.seats, self.behind = [], {}, 1, None  # whole: what the page shows about all of them, such as done and total. behind: seconds of work that nobody has begun, or None.
+        self.over, self.turn = threading.Event(), threading.Condition()
+
+    def start(self, work, does):
+        def go():
+            in_work.set(work)
+            noctq_stop.current.set(Wish())
+            try:
+                does(work)
+            except BaseException as exc:
+                work.error = exc
+            finally:
+                with self.turn:
+                    work.took, work.ended = time.time() - work.since, True
+                    self.turn.notify_all()
+        listen()
+        work.desk, work.seat = self, next(n for n in itertools.count(1) if n not in [w.seat for w in self.works])
+        work.thread = threading.Thread(target=contextvars.copy_context().run, args=(go,), daemon=True, name=f'NoctQ picture {work.seat}')
+        with self.turn:
+            self.works.append(work)
+            self.note()
+        work.thread.start()
+
+    def ended(self):
+        return [work for work in self.works if work.ended]
+
+    def wait(self, seconds):
+        """Until one of them has come to its end, but no longer than this. It hears a stop."""
+        until = time.monotonic() + seconds
+        while not self.ended() and (left := until - time.monotonic()) > 0:
+            listen()
+            with self.turn:
+                self.turn.wait_for(self.ended, min(.3, left))
+
+    def leave(self, work):
+        with self.turn:
+            self.works.remove(work)
+            self.note()
+
+    def close(self):
+        """End all that are still in work, and wait until they have given back what they hold."""
+        self.over.set()
+        for work in self.works:
+            while work.thread.is_alive():
+                work.thread.join(.3)
+        if self.works:
+            self.works = []
+            training.note(doing=[], waiting=False)
+
+    def has(self, file):
+        """Whether this picture is in work, or another one whose words are in the same file."""
+        return Path(file).stem.lower() in [Path(work.file).stem.lower() for work in self.works]
+
+    def show(self, work, **new):
+        with self.turn:
+            for name, value in new.items():
+                setattr(work, name, value)
+            self.note()
+
+    def tell(self, behind, **whole):
+        with self.turn:
+            if behind != self.behind or whole.items() - self.whole.items():
+                self.behind = behind
+                self.whole |= whole
+                self.note()
+
+    def left(self):
+        """Seconds until all of it is done. The last one alone is not done any sooner because there are other seats."""
+        rest = [max(0, (work.usual or 0) - (time.time() - work.since)) for work in self.works]
+        return None if self.behind is None else max((self.behind + sum(rest)) / self.seats, *rest, 0)
+
+    def note(self):
+        works, waits = self.works, bool(self.works) and all(work.waiting for work in self.works)
+        about = {'text': works[0].text if len(works) == 1 or waits else f'正在同時處理 {len(works)} 張圖', 'since': works[0].since, 'usual': works[0].usual} if works else {}
+        training.note(**self.whole, **about, left=self.left(), counted=time.time(), waiting=waits, file=works[0].file if works else None, doing=[{name: getattr(work, name) for name in ('file', 'text', 'since', 'usual', 'wish')} for work in works])
+
+
+def seats(model):
+    """How many pictures may be in work at the same time with this model. The first one is alone until the model is loaded. Then the engine says for how many it found room: with more, they would push each other out of its memory."""
+    return min(most, granted() or 1) if (most := at_once(model)) > 1 else 1
+
+
 def prepare(folder, step, files=(), joined=0, calm=False):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first.
 
     What the model wrote is checked once at once. With another model for the check everything is written first, so that each of them is loaded once.
     A picture that does not work comes once more when the others are done. After many in a row it waits longer, because the service may come back. Only when not a single one worked the run ends.
     One that nobody can read is left out at once.
+    With Basalt several pictures are in work at the same time, see Desk. They begin in the same order. All of them need the same model, so there are never two large ones.
     joined: how many of the pictures that were asked for meanwhile are done. The new number comes back.
     calm: others were done before, so nothing here ends the run because no picture worked."""
     whole = files == (ALL,)
@@ -1724,16 +2262,24 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     for path in pictures(folder):
         if (not files or path.name in files) and training.seen(path) == (1, 1):
             gave_up(step, path.name, UNREAD)
+    if step == 'describe':
+        measure(folder, (ALL,) if whole else files)
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
     had = {**(training.state().get('were') or {})}  # {file: a mark of its words when the person asked for it, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
+    desk, quiet, trouble = Desk(), 0, 0  # Until when no other picture begins, and when the last one went wrong. Alone it just waits.
+    if left := training.state().get('doing'):  # The run was cut off in the middle of these. Those that the person asked for are not in the line any more.
+        for kind, file, mark in filter(None, (row['wish'] for row in left)):
+            first, had[file] = [*first, *([(kind, file)] if (kind, file) not in first else [])], mark
+        training.note(doing=[])
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
-        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))))))
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))),
+                                                            *([f'{n} at once'] if (n := at_once(helper_of(checker(chosen) if kind == 'check' else chosen))) > 1 else []))))
 
     def pace():
         """Seconds for one of each kind. The first may have loaded a model, so it counts only as long as it is alone. Before it is done, an earlier run tells."""
@@ -1743,96 +2289,164 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         """Seconds for all of these."""
         known = pace()
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
-    while True:
-        everything, gone = training.asked(), training.dropped()
-        while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
-            joined += 1
-        wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
-        first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
-        waiting = [*wishes, *first]
-        chosen = settings(folder)
-        apart = helper_of(chosen) != helper_of(checker(chosen)) and not noctq_harness.plain(chosen)
-        if noctq_harness.plain(chosen) and step == 'describe':
-            written = []  # Only the person asks for a check.
-        if not files:
-            rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
-            waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
-        if late and not waiting and not written:
-            waiting = first = late
-            late = []
-        if not waiting and not written:
-            training.note(file=None)
-            return joined
-        ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
-        what, file = waiting[0] if waiting else ('check', written[0])
-        if wishes:
-            if what == 'describe':
-                had[file] = everything[joined][2]
-            joined += 1
-        elif first:
-            first = first[1:]
-        if what != 'cut':
-            written = [f for f in written if f != file]
-        path = folder / file
-        if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
-            used(path, training.hint(path), 'late')
+
+    def is_new(file):
+        nonlocal old
+        with training.changing:
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)
-            if path in training.only_written(folder):  # The run wrote these itself, and it was cut off right after that.
-                written.append(file)
-        elif path.is_file():  # It may have been removed since.
-            left, since, still = soon(ahead), time.time(), waited
-            does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct, 'merge': merge}
-            act = follow_up(path) if what == 'check' else what
-            now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what), 'joined': joined}
-            tell(done, done + len(ahead), DOING[act].format(file), **now)
-            kept = False
-            if what == 'describe':
-                had[file] = training.mark(words_of(path))
-            try:
-                new = does[act](path)
-                if whole and file in old:
-                    old = [f for f in old if f != file]
-                    training.note(old=old)
-                if new and what == 'describe':
-                    kept = True
-                    if apart:
-                        written.append(file)
-                    elif path.is_file():  # It may have been removed meanwhile.
-                        act = follow_up(path)
-                        tell(done, done + len(ahead), DOING[act].format(file), **now)
-                        does[act](path)
-                row, worked = 0, True
-                for kind in (what, *(['check'] if what == 'describe' else [])):
-                    gave_up(kind, file)
-                if waited == still:
-                    took.setdefault(what, []).append(time.time() - since)
-                    if len(took[what]) > 1:
-                        spans[way(what)] = round(pace()[what], 1)
-                        training.note(spans=spans)
-            except (Stopped, GpuAdmissionError, LeaseBusy):
-                raise
-            except Exception as exc:  # One picture must not cost the night.
-                if path.is_file() and training.broken(path):  # The first look sees only its header.
-                    gave_up(what, file, UNREAD)
-                elif path.is_file():
-                    pair, why, more = ('check' if kept else what, file), str(exc) or type(exc).__name__, bool(waiting[1:] or late or written)
-                    row, again = row + 1, pair in failed
-                    if again and not worked and not more:
-                        raise
-                    failed.add(pair)
-                    text = f'{file} 這次沒有做成，' + (f'先略過。{why}' if again else f'等別張做完再試一次。{why}')
-                    training.note(text=text)
-                    say(text)
-                    if again:
-                        gave_up(*pair, why)
-                    else:
-                        late.append(pair)
-                    if more or late:
-                        pause(min(LONGEST, BREATH * 2 ** (row - 1)))
+
+    def go(work):
+        """All that is done with one picture. Beside others this runs in a thread of its own, so it changes nothing here but the work itself."""
+        does, path = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct, 'merge': merge}, folder / work.file
+        new = does[work.act](path)
+        is_new(work.file)
+        if new and work.what == 'describe':
+            work.kept = True
+            if not work.apart and path.is_file():  # It may have been removed meanwhile.
+                act = follow_up(path)
+                work.tell(DOING[act].format(work.file))
+                does[act](path)
+
+    def end(work):
+        """The run ends with what went wrong here. Its message names the picture that the text of the run tells of."""
+        if work.desk:
+            desk.close()
+            training.note(text=work.text)
+        raise work.error
+
+    def settle(work, more):
+        """What the run learns from a picture that has come to its end. more: whether there is anything else to do."""
+        nonlocal row, worked, quiet, trouble
+        what, file, exc = work.what, work.file, work.error
+        path = folder / file
+        if work.kept and work.apart:
+            written.append(file)
+        if not exc:
+            row, worked = 0, True
+            for kind in (what, *(['check'] if what == 'describe' else [])):
+                gave_up(kind, file)
+            if work.steady:
+                took.setdefault(what, []).append(work.took)
+                if len(took[what]) > 1:
+                    spans[way(what)] = round(pace()[what], 1)
+                    training.note(spans=spans)
+        elif not isinstance(exc, Exception) or isinstance(exc, (Stopped, GpuAdmissionError, LeaseBusy)):
+            end(work)
+        elif path.is_file() and training.broken(path):  # The first look sees only its header.
+            gave_up(what, file, UNREAD)
+        elif path.is_file():  # One picture must not cost the night.
+            pair, why, again = ('check' if work.kept else what, file), str(exc) or type(exc).__name__, ('check' if work.kept else what, file) in failed
+            row = row + 1 if not work.desk or work.since > trouble else max(1, row)  # Those that were in work together when something went wrong count once.
+            trouble = time.time()
+            if again and not worked and not more:
+                end(work)
+            failed.add(pair)
+            text = f'{file} 這次沒有做成，' + (f'先略過。{why}' if again else f'等別張做完再試一次。{why}')
+            if not desk.works:
+                training.note(text=text)
+            say(text)
+            if again:
+                gave_up(*pair, why)
+            else:
+                late.append(pair)
+            if more or late:
+                rest = min(LONGEST, BREATH * 2 ** (row - 1))
+                if work.desk:
+                    quiet = time.monotonic() + rest
+                else:
+                    pause(rest)
+        finish(what, file)
+
+    def finish(what, file):
+        nonlocal done
         tried.add((what, file))
         done += (what, file) not in late
+    try:
+        while True:
+            everything, gone = training.asked(), training.dropped()
+            while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
+                joined += 1
+            wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
+            first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
+            waiting = [*wishes, *first]
+            chosen = settings(folder)
+            apart = helper_of(chosen) != helper_of(checker(chosen)) and not noctq_harness.plain(chosen)
+            if noctq_harness.plain(chosen) and step == 'describe':
+                written = []  # Only the person asks for a check.
+            if not files:
+                rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
+                waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried and p.name not in [work.file for work in desk.works]]
+            if ended := desk.ended():
+                desk.leave(ended[0])
+                settle(ended[0], bool(waiting or late or written or desk.works))
+                continue
+            if late and not waiting and not written and not desk.works:
+                waiting = first = late
+                late = []
+            if not waiting and not written and not desk.works:
+                training.note(file=None)
+                return joined
+            busy = [work.what for work in desk.works]
+            ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * [*busy, *(kind for kind, _ in waiting)].count('describe'))]
+            total = done + len(busy) + len(ahead)
+            for work in desk.works:  # The first one did not know it yet.
+                work.usual = work.usual or pace().get(work.what)
+            if not waiting and not written:
+                desk.tell(soon(ahead), done=done, total=total)
+                desk.wait(.5)
+                continue
+            what, file = waiting[0] if waiting else ('check', written[0])
+            model = helper_of(checker(chosen) if what == 'check' else chosen) if what != 'cut' else BUILT_IN
+            if (full := len(desk.works) >= at_once(model)) or time.monotonic() < quiet or desk.works and (desk.works[0].model != model or desk.has(file) or len(desk.works) >= seats(model)):
+                desk.tell(soon(ahead), done=done, total=total)
+                desk.wait(5 if full else .5)
+                continue
+            wish = None
+            if wishes:
+                if what == 'describe':
+                    had[file] = everything[joined][2]
+                wish = [what, file, everything[joined][2]]
+                joined += 1
+            elif first:
+                first = first[1:]
+            if what != 'cut':
+                written = [f for f in written if f != file]
+            path = folder / file
+            if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
+                used(path, training.hint(path), 'late')
+                is_new(file)
+                if path in training.only_written(folder):  # The run wrote these itself, and it was cut off right after that.
+                    written.append(file)
+            elif path.is_file():  # It may have been removed since.
+                work = Work(what, file, follow_up(path) if what == 'check' else what, model, apart, wish)
+                work.usual = pace().get(what)
+                if what == 'describe':
+                    had[file] = training.mark(words_of(path))
+                if at_once(model) > 1:
+                    left = soon(ahead)
+                    ahead.remove(what)
+                    desk.seats = seats(model)
+                    desk.tell(left and soon(ahead), done=done, total=total, joined=joined)
+                    say(f'{done}/{total}', work.text)
+                    desk.start(work, go)
+                    continue
+                work.tell = functools.partial(tell, done, total, left=soon(ahead), file=file, since=work.since, usual=work.usual, joined=joined)
+                token = in_work.set(work)
+                try:
+                    work.tell(work.text)
+                    go(work)
+                except Exception as exc:
+                    work.error = exc
+                finally:
+                    in_work.reset(token)
+                work.took = time.time() - work.since
+                settle(work, bool(waiting[1:] or late or written))
+                continue
+            finish(what, file)
+    finally:  # After a stop as well: what is written stays, and nobody works on.
+        desk.close()
 
 
 # ---------- train ----------

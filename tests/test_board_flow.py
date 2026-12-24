@@ -1825,6 +1825,39 @@ class Basalt(unittest.TestCase):
         self.fast(answer='1｜對\n</think>')
         self.assertTrue(self.main.run(code).startswith('1｜對 '))
 
+    def test_several_questions_at_the_same_time_keep_their_places(self):
+        lines = ("import asyncio, noctq_basalt as b, noctq_helper as h, noctq_ollama as o\n"
+                 f"helper, model = {self.HELPER!r}, {self.NAME!r}\n"
+                 "left = []\n"
+                 "o.unload = lambda m: left.append(m)\n"
+                 "ask = lambda n, **k: h.ask('s', f't{n}', helper=helper, keep=60, seat=n, timeout=20)\n"
+                 "async def go():\n"
+                 "    print(b.at_once(), h.at_once(helper), h.at_once('ollama'), h.at_once('builtin'), b.granted())\n"
+                 "    await ask(1)\n"
+                 "    print(b.granted(), len(await asyncio.gather(*map(ask, (1, 2, 3, 4)))))\n")
+        self.fast(delay=.5, most=0, seats=[])
+        self.assertEqual(self.main.run(lines + "asyncio.run(go())\nprint(left)").splitlines(), ['4 4 1 1 None', '4 4', '[]'])
+        seen = self.fast(delay=0)
+        self.assertEqual((seen['most'], seen['chats'], seen['loads'], seen['unloads']), (4, 5, 1, 0), 'together, and nobody unloads the model of the others')
+        self.assertEqual(sorted(map(tuple, seen['seats'][1:])), [(f'noctq-{n}', '1') for n in (1, 2, 3, 4)], 'each has a place of its own, so what it has read stays there')
+        # The card may have room for fewer than the settings ask for.
+        self.fast(slots=2)
+        self.assertEqual(self.main.run("import noctq_basalt as b; print(b.granted())"), '2')
+        # One that goes wrong does not end the others, and one alone asks as before.
+        self.fast(slots=None, seats=[], loaded=None, unloads=0)
+        code = lines + ("async def wrong():\n"
+                        "    await ask(1)\n"
+                        "    two = [asyncio.create_task(ask(n)) for n in (1, 2)]\n"
+                        "    await asyncio.sleep(.5)\n"
+                        "    two[0].cancel()\n"
+                        "    print([type(end).__name__ for end in await asyncio.gather(*two, return_exceptions=True)], left == [model])\n"
+                        "asyncio.run(wrong())")
+        self.fast(delay=1)
+        self.assertEqual(self.main.run(code), "['CancelledError', 'tuple'] True", 'the model goes when the other one has its answer')
+        self.fast(delay=0, seats=[], loaded=None)
+        self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+        self.assertEqual({tuple(seat) for seat in self.fast()['seats']}, {(None, None)})
+
     def test_it_starts_again_with_other_settings(self):
         file = self.main.folder / 'data/basalt/config.json'
         kept, before = file.read_text('utf-8'), json.loads((file.parent / 'running.json').read_text('utf-8'))

@@ -14,6 +14,7 @@ import uuid
 
 from PIL import Image, ImageDraw
 
+import noctq_body
 import noctq_names
 import noctq_stop
 from noctq_comfy import api, clear_staged, finished, upload
@@ -68,6 +69,17 @@ def _joints(names, boxes):
         joints = [flat[i:i + 3] for i in range(0, 54, 3)]
         people.append(joints if len(flat) >= 54 and all(joints[i][2] > SEEN for i in (1, 2, 5)) else None)
     return people
+
+
+def measured(picture):
+    """The joints of body, hands and feet in the bytes of a picture, as noctq_body has them, or None when nobody is there. The caller has the card."""
+    uid = uuid.uuid4().hex
+    try:
+        record, *_ = finished({'1': node('CheckpointLoaderSimple', ckpt_name=CONFIG.pose_model), '11': node('LoadImage', image=upload(picture, uid)),
+                               '21': node('SDPoseKeypointExtractor', model=['1', 0], vae=['1', 2], image=['11', 0], batch_size=1), '41': node('PreviewAny', source=['21', 0])})
+    finally:
+        clear_staged(uid)
+    return noctq_body.joints_of(record['outputs']['41']['text'][0])
 
 
 def _size(person):

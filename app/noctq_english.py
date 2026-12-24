@@ -10,6 +10,12 @@ ENGLISH = {
         'You look closely at one picture and answer questions about it in English.',
     'Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ':
         'Left and right are always the sides of the picture as we see it, for hands and arms too: the hand on the left side holds the cup by its handle, never his left hand or her right hand. ',
+    '手腳：in two to six short phrases where the arms and legs that can be seen point and how elbows and knees are bent, such as 畫面左側的手臂向上舉過頭 or 畫面右側的膝蓋彎成直角\n':
+        'Limbs: in two to six short phrases where the arms and legs that can be seen point and how elbows and knees are bent, such as the arm on the left side raised above the head or the knee on the right side bent at a right angle\n',
+    '別人的手：from which side of the picture it comes in, and what it does, such as 別人的手從畫面左側伸進來. Its sleeve belongs to it and not to the person\n':
+        "Somebody else's hand: from which side of the picture it comes in, and what it does, such as somebody else's hand reaching in from the left. Its sleeve belongs to it and not to the person\n",
+    'Answer with one line: the numbers of those phrases with ， between them. When there is none answer only 無.':
+        'Answer with one line: the numbers of those phrases with commas between them. When there is none answer only none.',
     'What fits none of the lines goes into one more line at the end, 補充：.':
         'What fits none of the lines goes into one more line at the end, More:.',
     'You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. ':
@@ -90,6 +96,10 @@ ENGLISH = {
         'You look closely at one picture for the training of an image model. For each point of the request write one line: the point, ｜, and one short English phrase of three to ten words. ',
     'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ':
         'The phrase names its subject and says what is seen, such as brown eyes looking to the lower left. Write none when it is not in the picture. Never guess. Never write slightly, natural, soft or clear. ',
+    'Which of them only say once more what another one says already, such as 雙眼直視前方 and 目光平視正前方? ':
+        'Which of them only say once more what another one says already, such as eyes looking straight ahead and gazing at the viewer? ',
+    'Phrases about the same thing with another detail do not count: 白色長袖襯衫 and 襯衫領口敞開 tell two things. ':
+        'Phrases about the same thing with another detail do not count: a white long-sleeved shirt and an open shirt collar tell two things. ',
     'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? ':
         'another direction, side, colour, number, shape or object, such as eyes looking to the lower left and gazing at the viewer? ',
     'with ｜ between them, such as 3｜17. When there is none answer only 無.': 'with ｜ between them, such as 3｜17. When there is none answer only none.',
@@ -120,13 +130,19 @@ AMOUNT = 'Answer with one line: More:, and then {} to {} short phrases with comm
 POINT = ('Find the head of every person in the picture, and every human hand of which the palm or the fingers can be seen. A hand in a pocket, or behind hair, clothes or things, '
          'with no palm and no fingers in sight, does not count. Label the feet and paws of animals "animal paw".\nAnswer with a JSON array only, with coordinates from 0 to 1000:\n'
          '[{"label":"head","bbox_2d":[x1,y1,x2,y2]},{"label":"hand","bbox_2d":[x1,y1,x2,y2]}]')
+THERE = 'This is a small part of a picture. Can the palm or the fingers of a human hand be seen in it? Folds of clothes, arms and elbows do not count. Answer with one word: yes or no.'
+WHOSE = ('The request tells where some hands are, numbered from left to right, with coordinates from 0 to 1000. Follow each of them back along the wrist and the forearm. Whose body does it belong to?\n'
+         'Answer with one line for each hand: its number, ｜, and the answer. Take one of the answers at the end of the request. '
+         'A hand that reaches in from the edge of the picture and belongs to nobody who is in it is somebody else\'s.')
+BODY = ('A program measured the pose of this person. Left and right are the sides of the picture. Write the pose and the limbs in natural short phrases that go by these lines. '
+        'Not every line has to be told, and neither the program nor the measuring is mentioned. Where they do not fit the picture, go by the picture:\n')
 BOXES = {'head': '頭', 'hand': '手', 'animal paw': '動物的腳'}
 ANSWERS = 'Look closely at the picture and answer everything in English.', 'Answer in English only, without a single Chinese character. Look closely at the picture and answer everything.'
 CHANGED_SO = 'Look closely at the picture, change what this person wants changed, and write the whole description in English.', 'In English only, without a single Chinese character: change what this person wants changed, and write the whole description.'
 ENGLISH |= {f'畫面{here}側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie': f'Hand on the {there}: only when a hand can be seen there: what it does, touches or holds, and how the fingers lie'
             for here, there in (('左', 'left'), ('右', 'right'))}  # The whole line, or a shorter entry changes a part of it first.
-LABELS = {'person': '人物', 'people': '人物', 'framing': '景別', 'hair': '頭髮', 'eyes': '眼睛', 'expression': '表情', 'pose': '姿勢', 'hand on the left': '畫面左側的手', 'hand on the right': '畫面右側的手',
-          'left hand': '畫面左側的手', 'right hand': '畫面右側的手', 'clothes': '衣服', 'clothing': '衣服', 'details': '細節', 'accessories': '配件', 'background': '背景', 'near': '近處', 'far': '遠處',
+LABELS = {'limbs': '手腳', 'person': '人物', 'people': '人物', 'framing': '景別', 'hair': '頭髮', 'eyes': '眼睛', 'expression': '表情', 'pose': '姿勢', 'hand on the left': '畫面左側的手', 'hand on the right': '畫面右側的手',
+          "somebody else's hand": '別人的手', 'somebody else’s hand': '別人的手', 'left hand': '畫面左側的手', 'right hand': '畫面右側的手', 'clothes': '衣服', 'clothing': '衣服', 'details': '細節', 'accessories': '配件', 'background': '背景', 'near': '近處', 'far': '遠處',
           'light': '光線', 'lighting': '光線', 'more': '補充'}
 POINTS = 'person, framing, hair colour, hair style, eye colour, eye direction, expression, body pose, head direction, hands, clothing colour, clothing material, clothing details, accessories, place, background objects, background colours, time of day, light direction'
 _LABEL = re.compile(r'^([\s*#>•·–—\-\d.、)）]*)(' + '|'.join(sorted(map(re.escape, LABELS), key=len, reverse=True)) + r')[\s*]*[:：][\s*]*', re.IGNORECASE)

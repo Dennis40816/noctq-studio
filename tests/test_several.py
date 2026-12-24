@@ -14,7 +14,7 @@ import noctq_harness as harness
 import noctq_training as training
 import train_style as tool
 
-KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT CLASH FINAL LOST MORE'.split()  # Everything else writes a draft.
+KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT WHOSE MIXED CLASH FINAL LOST SAME MORE'.split()  # Everything else writes a draft.
 
 
 def lines(request):
@@ -63,7 +63,7 @@ class Several(unittest.TestCase):
 
     def model(self, **answers):
         """answers: by the kind of question, an answer, a list of them, or what makes one from the request. LIST and ABSENT find nothing unless they are given."""
-        answers = {'JUDGE': doubting(), 'CLASH': '無', 'LOST': '無', 'ABSENT': '無', 'LIST': '無', 'POINT': '', 'MORE': '無', 'OBEY': '1｜有', **answers}
+        answers = {'JUDGE': doubting(), 'CLASH': '無', 'LOST': '無', 'ABSENT': '無', 'LIST': '無', 'POINT': '', 'WHOSE': '1｜本人\n2｜本人', 'MIXED': '無', 'SAME': '無', 'MORE': '無', 'OBEY': '1｜有', **answers}
         self.asked, self.requests = [], []
 
         async def ask(system, request, **how):

@@ -163,7 +163,7 @@
 .\Setup-NoctQ.ps1 --set basalt_exe=D:/Basalt/bin/basalt.exe --set basalt_models.D:/Basalt/models/模型檔.basalt=顯示的名字 --write --force
 ```
 
-`basalt_options` 可以加上 Basalt 自己的設定。Qwen4-35B 建議加 `--set basalt_options.kv=int8`，對話用的記憶體會少一半。螢幕也接在同一張顯示卡時，加 `--set basalt_options.vram-reserve-mib=1000`，畫面比較不會卡。工作台預設一次最多讀 32768 個 token（`max-context`），並替電腦留下 4096 MiB 的記憶體（`ram-reserve-mib`），兩個都可以改。
+`basalt_options` 可以加上 Basalt 自己的設定。Qwen4-35B 建議加 `--set basalt_options.kv=int8`，對話用的記憶體會少一半。螢幕也接在同一張顯示卡時，加 `--set basalt_options.vram-reserve-mib=1000`，畫面比較不會卡。工作台預設一次最多讀 32768 個 token（`max-context`），並替電腦留下 4096 MiB 的記憶體（`ram-reserve-mib`），兩個都可以改。寫訓練圖的描述時，預設同時處理 4 張圖（`max-running`），填 1 就是一次一張，見[訓練說明](docs/TRAIN-STYLE.md#basalt-會同時處理-4-張圖)。
 
 重新啟動工作台，選單就會多出這個模型。你不用自己開 Basalt，第一次提問時工作台會啟動它，載入約 30 到 40 秒。要生圖或訓練時，工作台會先把它卸下。
 

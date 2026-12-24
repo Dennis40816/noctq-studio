@@ -3522,7 +3522,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
   return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
    if(seen.older.length&&!p.older.length&&!p.words)wordings=[saved],at=0,which(); // Emptied, and what stood there before too.
-   seen=p;const run=now.run,going=!!run?.going,mine=going&&run.file===file;if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
+   seen=p;const run=now.run,going=!!run?.going,mine=isInWork(file);if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step);
    // Writing the same into a hundred cards every two seconds makes the page stutter. Words that are not kept yet are looked after below.
    const said=(hints.get(file)??p.told).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
@@ -3593,7 +3593,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('picTitle').textContent=photo.alt=p.file;el('picAt').textContent='第 '+(at+1)+' / '+order.length+' 張 · '+p.size.join(' × ');
   el('picBack').disabled=!at;el('picNext').disabled=at===order.length-1;
   el('picSides').hidden=!cut;el('picWhole').setAttribute('aria-pressed',!on);el('picCut').setAttribute('aria-pressed',on);
-  const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
+  const run=now.run,going=!!run?.going,mine=isInWork(p.file),waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
   mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':origin(p)||(p.checked?'檢查過了':'還沒檢查');mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';el('picWhy').hidden=!p.words||!!wrong||!corrected(p);
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picLeave').hidden=!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
   if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.told)hint.value=p.told;
@@ -3618,7 +3618,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
     const b=document.createElement('button');b.type='button';b.className='pic-thumb';b.onclick=()=>turnPic(file);b.append(Object.assign(document.createElement('img'),{src:pictureAt(file),alt:''}));return b;}));
   }
   order.forEach((file,i)=>{
-   const b=strip.children[i],p=now.pictures.find(p=>p.file===file),n=p?.doubts.length,state=now.run?.going&&now.run.file===file?'doing':!p?.words?'empty':n?'doubt':'';
+   const b=strip.children[i],p=now.pictures.find(p=>p.file===file),n=p?.doubts.length,state=isInWork(file)?'doing':!p?.words?'empty':n?'doubt':'';
    b.dataset.state=state;b.dataset.count=n;b.title=file;b.setAttribute('aria-label',file+{doing:'，正在處理',empty:'，還沒有描述',doubt:'，'+n+' 句可能寫錯','':''}[state]);
    if(file===shown.file)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
   });
@@ -3904,9 +3904,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   }));
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
- let clock=0,held=null,since=0,most=0,taken=0;
- const working=()=>(Date.now()-taken)/1000; // Seconds that the model has had this picture.
- const portion=()=>now.run.file&&now.run.usual?Math.min(.95,working()/now.run.usual):0; // The share of this picture that is probably done.
+ let clock=0,held=null,since=0,most=0;
+ const inWork=()=>{const run=now?.run;return !run?.going||!run.file?[]:run.doing?.length?run.doing:[run];}; // The pictures in work, the oldest first. A fast engine has several at the same time.
+ const isInWork=file=>inWork().some(work=>work.file===file);
+ const working=work=>(Date.now()-work.begun)/1000; // Seconds that the model has had this picture.
+ const portion=()=>inWork().reduce((sum,work)=>sum+(work.usual?Math.min(.95,working(work)/work.usual):0),0); // The share of these pictures that is probably done.
  const ending=left=>{
   const step=left>1200?300000:60000,at=new Date(Math.ceil((Date.now()+left*1000)/step)*step),days=Math.round((new Date(at).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);
   return (days===1?'明天 ':days>1?days+' 天後 ':'')+String(at.getHours()).padStart(2,'0')+':'+String(at.getMinutes()).padStart(2,'0');
@@ -3914,15 +3916,19 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  function tick(){
   const run=now?.run;if(!run?.going)return;
   const at=Date.now();if(held)held=steadyLeft(held,held.id,NaN,at);
-  if(run.file){
-   const spent=working(),own=formatDuration(spent),long=spent>Math.max(90,3*(run.usual||60*(several()?now.settings['寫幾份']:1))),chip=grid.querySelector('.doing .train-doing>span');
-   const part=/第 \d+ \/ \d+ 份/.exec(run.text)?.[0]??'',deed=/寫描述|合成|檢查|修正|去背/.exec(run.text)?.[0];if(chip)chip.textContent=(part||deed==='合成'?(part||deed)+' · ':'')+own;
-   if(shown?.file===run.file)el('picBusy').lastChild.textContent='正在'+(deed??'處理')+(part?'，'+part:'')+' · '+own;
-   el('trainClock').textContent='這張 '+own+' · '+(long?'這張比較久，還在等模型':held?held.left<1.5?'快好了':'全部還要約 '+longLeft(held.left)+'，預計 '+ending(held.left)+' 完成':'第一張要先載入模型，做完才知道還要多久');
+  const works=inWork(),slow=work=>working(work)>Math.max(90,3*(work.usual||60*(several()?now.settings['寫幾份']:1)));
+  for(const work of works){
+   const own=formatDuration(working(work)),chip=cardOf(work.file)?.item.querySelector('.train-doing>span');
+   const part=/第 \d+ \/ \d+ 份/.exec(work.text)?.[0]??'',deed=/寫描述|合成|檢查|修正|去背/.exec(work.text)?.[0];if(chip)chip.textContent=(part||deed==='合成'?(part||deed)+' · ':'')+own;
+   if(shown?.file===work.file)el('picBusy').lastChild.textContent='正在'+(deed??'處理')+(part?'，'+part:'')+' · '+own;
+  }
+  if(works.length){
+   const one=works.length<2;
+   el('trainClock').textContent=(one?'這張 ':'最久的一張 ')+formatDuration(working(works[0]))+' · '+(works.some(slow)?(one?'這張':'有一張')+'比較久，還在等模型':held?held.left<1.5?'快好了':'全部還要約 '+longLeft(held.left)+'，預計 '+ending(held.left)+' 完成':'第一張要先載入模型，做完才知道還要多久');
    if(run.total&&!trains())bar.value=run.done+portion();
   }
   if(!trains())return;
-  if(!held){el('liveLeft').textContent=run.file?'這張 '+formatDuration(working()):'';return;}
+  if(!held){el('liveLeft').textContent=works.length?(works.length<2?'這張 ':'最久的一張 ')+formatDuration(working(works[0])):'';return;}
   const spent=(at-since)/1000,share=Math.min(.99,spent/(spent+held.left||1));most=Math.max(most,share);
   const percent=Math.floor(most*100);el('livePercent').textContent=tabs.children[1].lastChild.textContent=percent+'%';bar.value=most;
   if(!run.file)el('trainClock').textContent=percent+'% · '+(held.left<1.5?'快好了':'還要約 '+longLeft(held.left))+(run.curve?.length?' · 誤差 '+run.curve.at(-1)[1].toFixed(3):'');
@@ -3959,7 +3965,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const run=now.run,on=!!run?.going&&['train','try'].includes(run.step);el('trainLive').hidden=!on;
   if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return;}
   if(held?.id!==run.began)most=0; // Another run.
-  if(run.file)taken=Date.now()-run.spent*1000;
+  for(const work of inWork())work.begun=Date.now()-work.spent*1000;
   since=Date.now()-run.elapsed*1000; // Without the time for which it let others draw.
   held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
   clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);

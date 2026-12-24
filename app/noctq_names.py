@@ -61,5 +61,9 @@ def drawing(style=None):
     return {'model': file_name(CONFIG.unet) + (f" + 畫風「{style.get('name') or file_name(lora)}」" if lora else '')}
 
 
+def bones():
+    return {'model': 'SDPose', 'use': '量手腳的方向'}
+
+
 def training(style):
     return {'model': file_name(CONFIG.unet), 'use': f'學畫風「{style}」'}
