@@ -63,7 +63,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'waiting', 'trained', 'live', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'waiting', 'trained', 'backup', 'live', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
