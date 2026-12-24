@@ -8,14 +8,14 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('the browser can read every script of the page', () => {
   const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
-  assert.ok(scripts.includes('board.js') && scripts.includes('backup.js'));
+  assert.ok(scripts.includes('board.js') && scripts.includes('models.js') && scripts.includes('backup.js'));
   for (const name of scripts) new vm.Script(fs.readFileSync(path.join(folder, name), 'utf8'), {filename: name}); // It is read, and not run.
 });
 
@@ -130,6 +130,17 @@ test('a waiting stage is split into a short title and its reason', () => {
     {title: '等待顯卡', detail: '顯卡由「main」環境使用中（生圖，已 12 秒）'});
   assert.deepEqual(plain(ui.splitStage('取樣中')), {title: '取樣中', detail: ''});
   assert.deepEqual(plain(ui.splitStage(undefined)), {title: '', detail: ''});
+});
+
+test('a model is on the card when somebody names it', () => {
+  const image = {name: 'NoctQ_V4_int8_convrot.safetensors', called: 'NoctQ V4'}, large = {name: 'hf.co/me/Qwen4:Q4', called: 'Qwen4'}, lease = more => ({lease: {state: 'busy', mine: true, ...more}});
+  assert.equal(ui.cardUse(image, null), '', 'nobody says anything');
+  assert.equal(ui.cardUse(image, {queue: {models: ['NoctQ_V4_int8_convrot.safetensors']}}), 'busy', 'ComfyUI draws with it');
+  assert.equal(ui.cardUse(image, lease({model: 'NoctQ V4 + 畫風「水彩」'})), 'busy', 'with a trained style');
+  assert.equal(ui.cardUse(image, lease({model: 'NoctQ V4', state: 'warm'})), 'kept');
+  assert.deepEqual([{model: 'NoctQ V4', mine: false}, {model: 'NoctQ V42'}, {model: null}, {model: 'NoctQ V4', state: 'free'}].map(more => ui.cardUse(image, lease(more))), ['', '', '', ''], 'not ours, another one, not named, and over');
+  assert.deepEqual([['Qwen4:Q4'], ['qwen4:q4:latest'], ['Qwen4:Q8'], []].map(loaded => ui.cardUse(large, {loaded})), ['kept', 'kept', '', '']);
+  assert.equal(ui.cardUse(large, {loaded: ['Qwen4:Q4'], ...lease({model: 'Qwen4', use: '看圖'})}), 'busy', 'it answers');
 });
 
 test('the lease line names the holder, the time and who waits', () => {
@@ -322,7 +333,8 @@ test('every id the script asks for exists in the page', () => {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, ids.length, 'duplicate id');
   const made = new Set(['restoreCancelNotice']);
-  const missing = [...source.matchAll(/\bel\('([^']+)'\)/g)].map(m => m[1]).filter(id => !ids.includes(id) && !made.has(id));
+  const scripts = source + ['models.js', 'backup.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n');
+  const missing = [...scripts.matchAll(/\bel\('([^']+)'\)/g)].map(m => m[1]).filter(id => !ids.includes(id) && !made.has(id));
   assert.deepEqual([...new Set(missing.filter(id => !/^(job-|file$|drop$|thumb$|name$|pick$|rm$)/.test(id)))], []);
 });
 
