@@ -130,6 +130,7 @@ BLIND = re.compile("我[^，。：]{0,4}(?:[無无]法|不能|沒辦法|没办�
                    "|(?:can(?:not|'t|’t)|unable to) (?:read|see|make out|tell|identify|recogni[sz]e|describe|help)")  # The model cannot see something. 我不能停 may be a print.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
+QUOTED = re.compile('「([｜|：:，]|補充：)」')  # The Chinese questions name the marks like this, and the models copy that: 2.、「｜」藍色外套.
 SUPPLIED = re.compile(r'[^｜|]*[｜|]\s*(.+?)\s*')
 AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a longer list more mistakes go by, but not with the model in Ollama, and reading the picture takes it most of the time.
 
@@ -311,7 +312,7 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen)}
     for request in requests:
-        answer = THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how))
+        answer = QUOTED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
             break
     return answer

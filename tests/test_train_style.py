@@ -2785,6 +2785,23 @@ class Harness(unittest.TestCase):
             self.assertEqual([step['key'] for step in steps if step['optional']], list(noctq_harness.OPTIONAL))
             self.assertTrue(all(step['text'] and not set(re.findall('[A-Za-z]{2,}', step['text'])) - self.FORMAT for step in steps if step['key'] != '檢查'))
 
+    def test_marks_that_are_copied_with_their_quotes_are_understood(self):
+        said = {}
+        with mock.patch.object(tool, 'question', lambda system, *of, **how: next(answer for name, answer in said.items() if system == noctq_harness.asked(name, self.CHINESE))), \
+                mock.patch.object(tool, 'listen'):
+            for line in ('2.、「｜」藍色外套', '2「｜」藍色外套', '2、「｜」藍色外套。', '2. 紅色外套「｜」藍色外套', '2｜藍色外套'):
+                said[tool.INSTEAD] = line
+                self.assertEqual(tool.instead(None, [(2, '紅色外套')], self.CHINESE), {2: ['藍色外套']}, line)
+            said[tool.INSTEAD] = '2.、「｜」「OPEN」招牌掛在門上'
+            self.assertEqual(tool.instead(None, [(2, '門上沒有東西')], self.CHINESE), {2: ['「OPEN」招牌掛在門上']}, 'a sign keeps its quotes')
+            for line, lacks in (('1.、「｜」有', []), ('1.、「｜」沒有寫材質', [('衣服要寫材質', '沒有寫材質')])):
+                said[tool.OBEY] = line
+                self.assertEqual(tool.unmet(None, '一位少年，藍色外套', ['衣服要寫材質'], self.CHINESE), lacks, line)
+            said[tool.SUPPLY] = '髮色、「｜」黑色短髮'
+            self.assertEqual(tool.SUPPLIED.fullmatch(tool.extra(tool.SUPPLY, None, self.CHINESE))[1], '黑色短髮')
+            said[tool.MORE] = '「補充：」袖口有縫線「，」領口打開'
+            self.assertEqual(tool.told(tool.extra(tool.MORE, None, self.CHINESE)), ['袖口有縫線', '領口打開'])
+
     def test_the_check_keeps_the_words_that_it_was_measured_with(self):
         self.assertEqual(noctq_harness.asked(tool.JUDGE, self.CHINESE), tool.JUDGE)
         shown = next(step['text'] for step in noctq_harness.shown(self.CHINESE) if step['key'] == '檢查')
