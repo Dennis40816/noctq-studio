@@ -397,8 +397,9 @@ def change(folder, new):
 
 
 def _change(folder, new):
-    settings(folder)
-    path = folder / SETTINGS
+    was, path = settings(folder), folder / SETTINGS
+    if '描述模型' in new and '檢查模型' not in new and was['檢查模型'] == was['描述模型']:
+        new = {**new, '檢查模型': new['描述模型']}  # One model does both until somebody chooses another one for the check.
     values = json.loads(got(path))
     for key, value in new.items():
         if key not in DEFAULTS:

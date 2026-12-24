@@ -685,6 +685,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainWriting{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}
 #trainWriting .field:has(textarea){flex:1 1 max(340px,50% - 8px);align-self:flex-start}
 #trainWriting>.row{min-height:42px;font-size:14px}
+#trainPairNote{flex:0 0 100%}
 #trainWriting>.row label{display:flex;align-items:center;gap:8px}
 #trainHarness{flex:1 1 100%;font-size:14px}
 #trainHarness>summary{cursor:pointer;min-height:36px;align-content:center}

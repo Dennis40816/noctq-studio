@@ -1312,7 +1312,11 @@ const flows = {
     for (const name of ['ollama:mine-qwen4:32k', 'basalt:Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);
       assert.equal(await p.run(chosen), name);
+      await p.until(`document.querySelector('#trainChecker').value===${JSON.stringify(name)}`, 'the check follows as long as nobody chose another model for it');
     }
+    const both = `document.querySelector('#trainPairNote')`; await p.pick('#trainWriter', 'ollama'); await p.until(`document.querySelector('#trainChecker').value==='ollama'`);
+    await p.pick('#trainChecker', 'ollama:mine-qwen4:32k'); await p.until(`${both}.checkVisibility()`, 'it says that two large models take longer'); await tidy('two large models'); await look('two-models');
+    await p.pick('#trainWriter', 'builtin'); await p.until(`${both}.hidden&&document.querySelector('#trainChecker').value==='ollama:mine-qwen4:32k'`, 'one that somebody chose stays'); await p.pick('#trainChecker', 'builtin');
     // The check marks a phrase, and a click takes over what the picture shows.
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
     await change(words(1), '第二張的描述'); await control({verdicts: '1｜錯', instead: '1｜模型看到的'});

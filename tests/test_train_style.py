@@ -145,6 +145,17 @@ class TrainStyle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '格式有誤'):
             training.settings(self.folder)
 
+    def test_the_check_follows_the_model_that_writes_until_somebody_chooses_another(self):
+        (self.folder / training.SETTINGS).unlink()
+        with mock.patch.dict(training.DEFAULTS, {'描述模型': 'ollama', '檢查模型': 'ollama'}):
+            training.settings(self.folder)
+            self.assertIn('檢查模型', training.noted(self.folder / training.SETTINGS), 'a new training has all of its settings in the file')
+            for new, wanted in (({'描述模型': 'clip'}, ['clip', 'clip']), ({'描述模型': 'builtin', '檢查模型': 'clip'}, ['builtin', 'clip']), ({'描述模型': 'ollama'}, ['ollama', 'clip']),
+                                ({'檢查模型': 'ollama'}, ['ollama', 'ollama']), ({'步數': 700}, ['ollama', 'ollama']), ({'描述模型': 'clip', '檢查模型': 'ollama'}, ['clip', 'ollama'])):
+                with self.subTest(new=new):
+                    training.change(self.folder, new)
+                    self.assertEqual([training.settings(self.folder)[k] for k in ('描述模型', '檢查模型')], wanted)
+
     def test_the_next_step_is_the_one_that_is_missing(self):
         self.assertEqual(training.next_step('我的'), 'open')
         path = self.add(words=' ')
