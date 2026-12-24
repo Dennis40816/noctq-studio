@@ -184,6 +184,17 @@ def settle(file):
             raise
 
 
+def finish(half, goal):
+    """Give a finished file or folder its name. On Windows this never replaces one that is there."""
+    for last in [False] * 40 + [True]:
+        try:
+            return os.rename(half, goal)
+        except PermissionError:  # A virus scanner looks at it.
+            if last:
+                raise
+            time.sleep(.05)
+
+
 def carry(source, half, tick=lambda count: None):
     """Copy a file and read the copy again. Returns its SHA-256. The size says nothing: Google Drive tells an older one for a moment."""
     sha = hashlib.sha256()
@@ -538,14 +549,7 @@ class Shelf:
             sha = carry(copy, self.half, self.tick)
             (self.path / at).parent.mkdir(exist_ok=True)
             sure()
-            for last in [False] * 40 + [True]:
-                try:
-                    os.rename(self.half, self.path / at)  # On Windows this never replaces a file.
-                    break
-                except PermissionError:  # A virus scanner looks at it.
-                    if last:
-                        raise
-                    time.sleep(.05)
+            finish(self.half, self.path / at)
         finally:
             self.half.unlink(missing_ok=True)
         size = copy.stat().st_size
@@ -840,7 +844,7 @@ class Return:
             self.fetch(source, half, sha)
             if made:
                 os.utime(half, (made, made))
-            os.rename(half, goal)
+            finish(half, goal)
         finally:
             half.unlink(missing_ok=True)
         self.added[kind] += 1
@@ -891,7 +895,7 @@ class Return:
             for inner, data in {**held, ABOUT: raw}.items():
                 (fresh / inner).parent.mkdir(parents=True, exist_ok=True)
                 (fresh / inner).write_bytes(data)
-            os.rename(fresh, STYLES / now)
+            finish(fresh, STYLES / now)
         finally:
             shutil.rmtree(fresh, ignore_errors=True)
         self.renamed(LOOKS, name, now)
@@ -942,6 +946,12 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
             back.told = time.monotonic()
             say({'done': n, 'total': total, 'text': text})
 
+    def missed(what, exc):
+        """One that cannot be brought back does not keep the others away. Only a disk that is full ends it."""
+        if isinstance(exc, OSError) and full(exc):
+            raise exc
+        broken.append(f'{what}：{reason(exc)}')
+
     wrong = Trouble('密碼不對，沒有還原任何東西。換過密碼的話，舊的備份要用那時候的密碼。')
 
     def look(entry):
@@ -978,7 +988,10 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                 n += 1
                 data, copy = z.read(info), back.work / 'picture'
                 copy.write_bytes(data)
-                back.file(kind, name, copy, hashlib.sha256(data).hexdigest(), time.mktime((*info.date_time, 0, 0, -1)), False)
+                try:
+                    back.file(kind, name, copy, hashlib.sha256(data).hexdigest(), time.mktime((*info.date_time, 0, 0, -1)), False)
+                except (Unreadable, OSError) as exc:
+                    missed(kind, exc)  # Without its name, like everything that is locked.
         inside.unlink()
 
     try:
@@ -1000,7 +1013,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                 kind, file, copy, made = single(entry, n)
                 ready.append((KINDS.index(kind), kind, file, copy, fingerprint(copy), made, True))
             except (Unreadable, OSError) as exc:
-                broken.append(f"{entry['at']}：{reason(exc)}")
+                missed(entry['at'], exc)
         ready += [(KINDS.index(e['kind']), e['kind'], e['name'], places[e['at']], e['sha256'], e.get('made'), False) for e in files if not e.get('private') and e['kind'] in KINDS]
         ready.sort(key=lambda x: (x[0] != KINDS.index(WEIGHTS), x[0]))  # A style that comes later may have to name its LoRA anew.
         total = len(ready) + sum(e['files'] for e in packs)
@@ -1021,14 +1034,14 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                 if name and not fair(name):
                     raise Unreadable('名稱不能用')
                 {LOOKS: back.style, TRAININGS: back.training, HISTORY: back.history, SETTINGS: functools.partial(back.settings, date=job['date'])}[kind](source, name, private)
-            except (Unreadable, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as exc:
-                broken.append(f"{kind}{f'「{name}」' if name and not (private and kind == HISTORY) else ''}：{reason(exc)}")
+            except (Unreadable, OSError, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as exc:
+                missed(f"{kind}{f'「{name}」' if name and not (private and kind == HISTORY) else ''}", exc)
         n = len(ready)
         for entry in packs:
             try:
                 unpacked(entry, index and {name for _, name, _ in index.get(entry['at'], {'files': ()})['files']}, n, total)
-            except (Unreadable, ValueError, zipfile.BadZipFile) as exc:
-                broken.append(f"{entry['kind']} {entry['files']:,} 個：{reason(exc)}")
+            except (Unreadable, OSError, ValueError, zipfile.BadZipFile) as exc:
+                missed(f"{entry['kind']} {entry['files']:,} 個", exc)
             n += entry['files']
     except Stopped:
         halted = True

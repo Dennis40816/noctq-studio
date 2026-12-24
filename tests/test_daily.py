@@ -1095,6 +1095,52 @@ class Restore(Bench):
         self.assertIn('有 2 個沒有還原', out['text'])
         self.assertEqual((tree(self.loras), len(tree(self.out)), len(tree(self.styles))), ({}, 1, 4))
 
+    def test_one_file_that_cannot_be_written_does_not_end_the_restore(self):
+        self.filled()
+        self.job(2, '2')
+        self.back_up()
+        want = tree(self.home), tree(self.styles / '水彩'), tree(self.inbox)
+        self.move_to('two')
+        real, refused = os.rename, []
+
+        def rename(a, b):
+            if Path(b).name in ('水彩-v1-600.safetensors', f'NoctQ_Wide_{1:032x}_00001_.png'):  # Another program holds it.
+                refused.append(b)
+                raise PermissionError(13, 'Permission denied')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename), mock.patch.object(daily.time, 'sleep'):
+            out = self.restore()
+        self.assertTrue(out['failed'])
+        self.assertRegex(out['text'], r'有 2 個沒有還原：LoRA「水彩-v1-600.safetensors」：Permission denied；圖片：Permission denied')
+        self.assertEqual((tree(self.home), tree(self.styles / '水彩'), tree(self.inbox)), want)
+        self.assertEqual(([*tree(self.out)], self.jobs()), ([f'NoctQ_Wide_{2:032x}_00001_.png'], {'一隻狐狸': 'done', '2': 'done'}))
+        self.assertFalse(self.restore()['failed'], 'the next try brings what is left')
+        self.assertEqual((len(tree(self.out)), len(tree(self.loras))), (2, 1))
+
+    def test_a_file_that_is_held_for_a_moment_is_waited_for(self):
+        self.filled()
+        self.back_up()
+        self.move_to('two')
+        real, refused = os.rename, set()
+
+        def rename(a, b):
+            if b not in refused:  # A virus scanner looks at everything that is new.
+                refused.add(b)
+                raise PermissionError(13, 'Permission denied')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename), mock.patch.object(daily.time, 'sleep'):
+            self.assertFalse(self.restore()['failed'])
+        self.assertGreater(len(refused), 3)
+
+    def test_a_full_disk_ends_the_restore_and_is_told(self):
+        self.filled()
+        self.back_up()
+        self.move_to('two')
+        with mock.patch.object(daily.Return, 'style', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            out = self.restore()
+        self.assertIn('這台電腦的磁碟空間不夠，後面的沒有還原。', out['text'])
+        self.assertEqual((len(tree(self.loras)), tree(self.home)), (1, {}))
+
     def test_a_folder_deeper_than_windows_likes(self):
         self.there = self.there.joinpath(*['很長的資料夾名稱' * 6] * 6)
         self.assertGreater(len(str(self.there)), 300)
