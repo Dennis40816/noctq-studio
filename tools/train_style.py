@@ -551,11 +551,20 @@ def prepare(folder, step, files=(), joined=0):
     if files == (ALL,):
         files = [p.name for p in pictures(folder)]
     done, tried, first, took = 0, set(), [(step, f) for f in files], {}
+    spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder)] if step == 'describe' and not files else []
 
+    def way(kind):
+        """The kind with everything that changes how long it takes."""
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'])))
+
+    def pace():
+        """Seconds for one of each kind. The first may have loaded a model, so it counts only as long as it is alone. Before it is done, an earlier run tells."""
+        return {kind: spans[way(kind)] for kind in DOING if way(kind) in spans} | {kind: sum(some) / len(some) for kind, times in took.items() for some in (times[1:] or times,)}
+
     def soon(kinds):
-        """Seconds for these. The first of a kind may have loaded a model, so it counts only as long as it is alone."""
-        known = {kind: sum(some) / len(some) for kind, times in took.items() for some in (times[1:] or times,)}
+        """Seconds for all of these."""
+        known = pace()
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
         wishes = training.asked()[joined:]
@@ -566,6 +575,7 @@ def prepare(folder, step, files=(), joined=0):
             rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
             waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
         if not waiting and not written:
+            training.note(file=None)
             return joined
         ahead = [*(kind for kind, _ in waiting), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
@@ -580,15 +590,19 @@ def prepare(folder, step, files=(), joined=0):
             left, since = soon(ahead), time.time()
             does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
             act = follow_up(path) if what == 'check' else what
-            tell(done, done + len(ahead), DOING[act].format(file), left)
+            now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what)}
+            tell(done, done + len(ahead), DOING[act].format(file), **now)
             if does[act](path):
                 if apart:
                     written.append(file)
                 elif path.is_file():  # It may have been removed meanwhile.
                     act = follow_up(path)
-                    tell(done, done + len(ahead), DOING[act].format(file), left)
+                    tell(done, done + len(ahead), DOING[act].format(file), **now)
                     does[act](path)
             took.setdefault(what, []).append(time.time() - since)
+            if len(took[what]) > 1:
+                spans[way(what)] = round(pace()[what], 1)
+                training.note(spans=spans)
         tried.add((what, file))
         done += 1
 

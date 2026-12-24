@@ -3153,7 +3153,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
   const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
-  const item=node('div',{className:'train-card'},shot,away,menu,words,node('div',{className:'row'},line,about,weak),wrong,better);
+  const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span')),item=node('div',{className:'train-card'},shot,away,menu,doing,words,node('div',{className:'row'},line,about,weak),wrong,better);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3194,7 +3194,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    else openCompare({reference_url:whole,result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
   };
   return {item,fill(p){
-   seen=p;const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
+   seen=p;const mine=!!now.run?.going&&now.run.file===file;item.classList.toggle('doing',mine);doing.hidden=!mine;
+   const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
     wordings=[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
@@ -3311,13 +3312,13 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
  function showFoot(){
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
-  stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;go.hidden=going||!!adding;el('trainOnward').hidden=true;
+  stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file;go.hidden=going||!!adding;el('trainOnward').hidden=true;
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   if(going){
-   if(run.total){bar.max=run.total;bar.value=run.done;}else bar.removeAttribute('value');
+   if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
    if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
-   return say(run.text+(run.total?'，'+run.done+' / '+run.total:'')+(held?.left>=1.5?'，還要約 '+longLeft(held.left):'')+(run.step==='describe'&&run.whole&&!run.stopping&&straight()?'。寫完會接著訓練。':''));
+   return say(run.text+(run.total?'，做完 '+run.done+' / '+run.total:'')+(run.step==='describe'&&run.whole&&!run.stopping&&straight()?'。寫完會接著訓練。':''));
   }
   go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
@@ -3331,14 +3332,23 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace('{fix}',now.settings['自動修正']?'自動修正':'檢查一次'),own&&run.failed);
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
- let clock=0,held=null,since=0,most=0;
+ let clock=0,held=null,since=0,most=0,taken=0;
+ const working=()=>(Date.now()-taken)/1000; // Seconds that the model has had this picture.
+ const portion=()=>now.run.file&&now.run.usual?Math.min(.95,working()/now.run.usual):0; // The share of this picture that is probably done.
  const ending=left=>{
   const step=left>1200?300000:60000,at=new Date(Math.ceil((Date.now()+left*1000)/step)*step),days=Math.round((new Date(at).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);
   return (days===1?'明天 ':days>1?days+' 天後 ':'')+String(at.getHours()).padStart(2,'0')+':'+String(at.getMinutes()).padStart(2,'0');
  };
  function tick(){
-  const run=now?.run;if(!run?.going||!held)return;
-  const at=Date.now();held=steadyLeft(held,held.id,NaN,at);
+  const run=now?.run;if(!run?.going)return;
+  const at=Date.now();if(held)held=steadyLeft(held,held.id,NaN,at);
+  if(run.file){
+   const spent=working(),own=formatDuration(spent),long=spent>Math.max(90,3*(run.usual||60)),chip=grid.querySelector('.doing .train-doing>span');if(chip)chip.textContent=own;
+   el('trainClock').textContent='這張 '+own+' · '+(long?'這張比較久，還在等模型':held?held.left<1.5?'快好了':'全部還要約 '+longLeft(held.left)+'，預計 '+ending(held.left)+' 完成':'第一張要先載入模型，做完才知道還要多久');
+   if(run.total)bar.value=run.done+portion();
+  }
+  if(el('trainLive').hidden)return;
+  if(!held){el('liveLeft').textContent=run.file?'這張 '+formatDuration(working()):'';return;}
   const spent=(at-since)/1000,share=Math.min(.99,spent/(spent+held.left||1));most=Math.max(most,share);
   const percent=Math.floor(most*100);el('livePercent').textContent=percent+'%';el('liveRing').setAttribute('aria-valuenow',percent);el('liveRing').style.setProperty('--part',(most*100).toFixed(2));
   el('liveLeft').textContent=held.left<1.5?'快好了':'還要約 '+longLeft(held.left);
@@ -3348,9 +3358,11 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
   if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return false;}
   if(held?.id!==run.began){most=0;since=Date.now()-run.elapsed*1000;} // Another run.
+  if(run.file)taken=Date.now()-run.spent*1000;
   held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
+  clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);
   if(!on)return false;
-  const ready=run.phase==='ready';el('liveTitle').textContent=run.text+(run.phase==='train'?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
+  const ready=run.phase==='ready'||!!run.file;el('liveTitle').textContent=run.text+(run.phase==='train'?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
   const phases=[...el('livePhases').children],place=phases.findIndex(x=>x.dataset.phase===run.phase);el('livePhases').hidden=run.step!=='train';
   phases.forEach((x,i)=>{x.className=i<place?'past':'';if(i===place)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});
   const points=run.curve??[];el('liveCurveBox').hidden=points.length<2;
@@ -3364,7 +3376,6 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const strip=el('liveTrials'),known=new Map([...strip.children].map(x=>[x.dataset.file,x]));strip.hidden=!drawn.length;
   strip.replaceChildren(...drawn.map(({p,said})=>known.get(p)??Object.assign(document.createElement('img'),{src:pictureAt(p,true),alt:said,title:said})));
   [...strip.children].forEach((x,i)=>{x.dataset.file=drawn[i].p;});
-  clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);tick();
   return before;
  }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
@@ -3392,7 +3403,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();tick();
   if(began&&!grid.contains(document.activeElement))el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){

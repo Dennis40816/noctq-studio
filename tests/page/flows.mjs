@@ -1446,7 +1446,7 @@ const flows = {
     await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
       const real=window.fetch;window.fetch=async(u,...r)=>{
       const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
-      const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:Date.now()/1000-run.began},...(results?{results}:{})});};})()`);
+      const x=await a.json(),{results,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began,...(run.since?{spent:Date.now()/1000-run.since}:{})},...(results?{results}:{})});};})()`);
     const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
     const go = run => p.run(`window.run=${JSON.stringify(run)}`);
     // It writes first and trains after that. Every page says so, also one that did not begin it, and only while that is true.
@@ -1454,6 +1454,16 @@ const flows = {
     const writing = {step: 'describe', whole: true, phase: null, done: 1, total: 4, left: 60, after: 0, began: began - 600, text: '正在替 small.png 寫描述', curve: []};
     await go(writing); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/寫完會接著訓練。$/'); await tidy('it writes and will train'); await look('writing');
+    // One picture takes a while. The page shows which one it is, and something on it moves every second.
+    const clock = text('#trainClock'), doing = `[...document.querySelectorAll('.train-card.doing')].map(c=>c.querySelector('.train-pair img').alt).join()`;
+    assert.deepEqual([await p.run(shown('#trainSpin')), await p.run(shown('#trainClock')), await p.run(doing)], [true, false, '']);
+    await go({...writing, began: began - 500, left: null, file: 'small.png', since: Date.now() / 1000 - 5, usual: null}); await p.until(`/^這張 \\d+ 秒 · 第一張要先載入模型，做完才知道還要多久$/.test(${clock})`, 'nobody knows yet how long it takes');
+    assert.equal(await p.run(doing), 'small.png'); const second = await p.run(clock); await p.until(`${clock}!==${JSON.stringify(second)}`, 'the seconds go on');
+    await go({...writing, left: 400, file: 'base.png', since: Date.now() / 1000 - 30, usual: 60}); await p.until(`/^這張 \\d+ 秒 · 全部還要約 \\d+ 分 \\d\\d 秒，預計 .*\\d\\d:\\d\\d 完成$/.test(${clock})`, 'how long it takes and when it ends');
+    assert.equal(await p.run(doing), 'base.png'); assert.match(await p.run(text('.doing .train-doing')), /^\d+ 秒$/);
+    const part = await p.run(`document.querySelector('#trainBar').value`); assert.ok(part > 1.4 && part < 2, 'the bar moves within one picture: ' + part);
+    await tidy('one picture is being described'); await look('describing');
+    await go({...writing, left: 400, file: 'base.png', since: Date.now() / 1000 - 400, usual: 60}); await p.until(`/這張比較久，還在等模型$/.test(${clock})`, 'it says so when one takes much longer');
     await go({...writing, whole: false}); await p.until(`!/接著訓練/.test(${text('#trainNote')})`, 'one picture alone does not lead to it');
     await go(writing); await said('#trainNote', '/寫完會接著訓練。$/');
     await go({...writing, stopping: true}); await p.until(`!/接著訓練/.test(${text('#trainNote')})`, 'and a stop is a stop');

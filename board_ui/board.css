@@ -658,7 +658,12 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #liveTrials img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:var(--press)}
 .train-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .train-foot progress{flex:1 0 100%}
-.train-foot p{flex:1 1 240px;font-size:14px}
+.train-say{flex:1 1 240px;display:grid;gap:2px}
+.train-foot p{font-size:14px}
+#trainClock{font-variant-numeric:tabular-nums}
+.spin{flex:none;width:20px;height:20px;border:3px solid var(--press);border-top-color:var(--hue);border-radius:50%}
+.train-doing{position:absolute;top:6px;left:6px;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:99px;background:var(--raised);font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
+.train-card.doing .train-shot{box-shadow:0 0 0 2px var(--hue)}
 #drawDialog{width:min(94vw,1200px)}
 .draw-head,.draw-tools,.maskRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .draw-head{justify-content:space-between}
@@ -806,6 +811,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  html:not(.motion-off) .runtime[data-state=busy] .dot{animation:pulse 1.6s ease-in-out infinite}
  html:not(.motion-off) #glowImage{transition:opacity .5s}
  html:not(.motion-off) .curve i{animation:pulse 1.6s ease-in-out infinite}
+ html:not(.motion-off) .spin{animation:turn 1.1s linear infinite}
  html:not(.motion-off) .ring.ready svg{animation:turn 2.4s linear infinite}
  html:not(.motion-off) #liveTrials img{animation:appear .6s ease-out}
 }
