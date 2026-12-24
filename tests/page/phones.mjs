@@ -4,7 +4,7 @@ export const PHONES = [[390, 844], [360, 640], [844, 390], [740, 330]]; // uprig
 
 export const OVERLAPS = `(()=>{
   const LAYER='.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,.topbar,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
-    MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.batch-star,.batch-deeds,.batch-open,.train-card .icon,#talkDown,#runtimeOpen,#runtime button,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
+    MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.batch-star,.batch-deeds,.batch-open,.train-card .icon,#reelAll,#talkDown,#runtimeOpen,#runtime button,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
   const out=new Set(),w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
   const name=e=>{const q=e.closest('[id]');return e.tagName.toLowerCase()+(q&&q!==e?' in #'+q.id:e.id?'#'+e.id:'')+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,14)+'"';},layer=e=>e.closest(LAYER),meant=e=>!!e.closest(MEANT);
   const unseen=e=>{for(let q=e;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q);if(s.clipPath==='inset(50%)'||s.pointerEvents==='none')return true;}return !e.checkVisibility({visibilityProperty:true,opacityProperty:true});};
@@ -32,3 +32,18 @@ export const OVERLAPS = `(()=>{
     const [x,y]=both(a.b,c.b);if(x>5&&y>5)out.add(name(a.e)+' shares its place with '+name(c.e));
   }
   return [...out];})()`;
+
+// What a finger can hardly hit. It counts how far a control answers around its middle, so a small sign with room around it is fine.
+export const SMALL = `(()=>{
+  const MEANT='.tile,.tile-drop,#pick1,#pick2,.select-hit,.select-job,.batch-star,#infoCopy,#liveRing,#saidWords,p a,li a,.hint a,#baseNote a,#modelList a', // in a corner of a picture, or in the middle of a sentence
+    open=[...document.querySelectorAll('dialog[open]')],w=innerWidth,h=innerHeight,root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,out=[];
+  for(const e of root.querySelectorAll('button,a[href],summary,select,input:not([type=file],[type=hidden])')){
+    if(e.disabled||e.closest(MEANT)||!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
+    const own=e.closest('label')??e,r=own.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,mine=(a,b)=>{const hit=a>=0&&b>=0&&a<w&&b<h&&document.elementFromPoint(a,b);return !!hit&&own.contains(hit);};
+    if(r.width<2||getComputedStyle(own).clipPath==='inset(50%)'||!mine(x,y))continue;
+    const far=(dx,dy)=>{let n=0;while(n<24&&mine(x+dx*(n+1),y+dy*(n+1)))n++;return n;};
+    const wide=far(-1,0)+far(1,0)+1,high=far(0,-1)+far(0,1)+1;
+    let cut=false;for(let q=own.parentElement;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q),c=q.getBoundingClientRect();if(s.overflowY!=='visible'&&(r.top-4<c.top||r.bottom+4>c.bottom)||s.overflowX!=='visible'&&(r.left<c.left||r.right>c.right))cut=true;}
+    if(!cut&&(high<36||wide<28))out.push((e.id?'#'+e.id:e.className||e.tagName.toLowerCase())+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,12)+'" answers on '+wide+' x '+high);
+  }
+  return out;})()`;

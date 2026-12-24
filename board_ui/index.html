@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <title>{{title}}</title>
+<meta name="theme-color" content="#0b0c10">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/static/app.webmanifest">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
@@ -205,7 +207,7 @@
  <p class="foot"><span id="sizenote"></span><span id="draftNote"></span></p>
 </section>
 
-<nav id="reel" aria-label="最近的成品" hidden></nav>
+<nav id="reel" aria-label="最近的成品" hidden><button type="button" id="reelAll" class="ghost"></button></nav>
 
 <aside id="info" class="side" aria-labelledby="infoTitle" hidden>
  <div class="side-head"><h2 id="infoTitle">這張圖</h2><button id="infoClose" class="icon" type="button" aria-label="收合資訊">×</button></div>
@@ -282,6 +284,7 @@
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden></div>
  <div id="previewChecks" class="checks" hidden></div>
+ <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewInfo" class="ghost"></button><button type="button" id="previewEdit" class="button">續改</button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
 </dialog>
 <dialog id="picDialog" aria-labelledby="picTitle">
  <div class="image-preview-head"><div><h2 id="picTitle"></h2><p id="picAt" class="quiet"></p></div>

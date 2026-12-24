@@ -6,6 +6,7 @@ const PAGE=document.documentElement.dataset;
 if(PAGE.label){el('environmentLabel').textContent=[PAGE.label,location.port].filter(Boolean).join(' · ');el('environmentLabel').hidden=false;}
 const storage='noctq-draft-v2';
 const slots=[null,null], rows=new Map();
+const finger=matchMedia('(pointer:coarse)'); // A field that gets the focus opens the keyboard there.
 let regionFile=null,composerRevision=0,restoreRequest=0,restoreController=null;
 function touchComposer(){composerRevision++;if(restoreController)restoreController.abort();}
 let regionView=null;
@@ -50,6 +51,9 @@ quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.report
 let studio=null,talk=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
+const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upright, or turned on its side. board.css asks the same.
+// Closed, the list has room for the numbers alone on a phone. Open, board.css adds the name.
+const ratioOption=k=>{const short=matchMedia(PHONE).matches&&CSS.supports('appearance','base-select'),name=ASPECT_NAMES[k],o=new Option(short?k:k+' '+name,k);if(short){o.dataset.name=name;o.setAttribute('aria-label',k+' '+name);}return o;};
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
 const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
@@ -236,7 +240,7 @@ function renderChoices(){
  preset.replaceChildren(...list.map(([k,p])=>new Option(p.label,k)));preset.value=key;
  setTip('presetTip',...list.map(([,p])=>p.label+(p.note?'：'+p.note+'。':'')));
  const sizes=presets[key].text;
- aspect.replaceChildren(...Object.keys(sizes).map(k=>new Option(k+' '+ASPECT_NAMES[k],k)));
+ aspect.replaceChildren(...Object.keys(sizes).map(ratioOption));
  if(ownLimits)aspect.add(new Option('自訂尺寸','own'));
  aspect.value=isOwn(wantedAspect)&&ownLimits?'own':Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';renderOwn();
  aspect.disabled=aspect.options.length<2;
@@ -369,7 +373,7 @@ function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';i
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 function hideToast(){
- const host=document.querySelector('#picDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ const host=document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says.
 function toast(t,undo=false,label='復原'){
@@ -1372,8 +1376,8 @@ function updateRow(t,j,versions=1){
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');family.hidden=versions<2;family.textContent=versions+' 個版本';family.onclick=()=>window.noctqBatchView.openVersions(j.id,family);
  t.node.classList.toggle('starred',!!j.starred);
- trigger.onclick=()=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}if(showTrash&&j.result)openImagePreview(j,trigger);else{studio.show(j);if(!j.result)studio.info(true);}};
- trigger.setAttribute('aria-label',(showTrash?'預覽成品':j.result?'在畫布上看':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
+ trigger.onclick=()=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}if((showTrash||narrow.matches)&&j.result)openImagePreview(j,trigger,()=>visibleJobs.filter(x=>x.result),false);else{studio.show(j);if(!j.result)studio.info(true);}};
+ trigger.setAttribute('aria-label',(showTrash||narrow.matches&&j.result?'預覽成品':j.result?'在畫布上看':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
   if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star');showStar(star,j);a.append(star,btn('續改',()=>asPrevious(j)),downloadPng(j.result));}
@@ -1698,6 +1702,7 @@ function draw(){
  const known=new Set([...data.jobs,...(data.trash??[])].map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
 renderReel();window.noctqBatchView?.sync();
+ if(imagePreview.open)previewPlace(); // one more or one less
 }
 // BEGIN PURE
 // The same rule as the search on the server: every word, in any order. A plain word is not looked up in the file name.
@@ -2235,6 +2240,7 @@ el('form').onsubmit=async e=>{
  if(!quantity.validity.valid){countMenu.open=true;quantity.reportValidity();return;}
  const total=quantity.valueAsNumber;
  const revision=composerRevision,restoreAtSubmit=restoreRequest;
+ if(finger.matches)prompt.blur(); // The keyboard goes, and the picture is seen.
  sending=true;dropAhead();setButton();err();hideNotice();
  const raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;
  try{
@@ -2461,21 +2467,50 @@ function initCompare(){
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
 const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('previewZoom'));
-let previewTrigger=null,backdropDown=false;
-function openImagePreview(job,trigger){
+let previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewLeads=true;
+// list: the pictures one can go on to from here, in their order. leads: the canvas goes along. The library stays as it is instead.
+function openImagePreview(job,trigger,list=()=>[],leads=true){
  if(imagePreview.open)return;
- const result=job.result,compare=el('imageCompare');
+ previewTrigger=trigger;previewList=list;previewLeads=leads;backdropDown=false;fillPreview(job,()=>imagePreview.showModal());
+}
+function previewPlace(){
+ const all=previewList(),at=all.findIndex(j=>j.id===previewJob?.id);
+ el('imagePreviewSize').textContent=previewJob.result.size.join(' × ')+(at>=0&&all.length>1?' · '+(at+1)+' / '+all.length:'');
+}
+function fillPreview(job,open=()=>{}){
+ const result=job.result,compare=el('imageCompare');previewJob=job;previewPlace();
  compare.hidden=!job.reference_url||!!job.archived_at;
- compare.onclick=compare.hidden?null:()=>{imagePreview.close();openCompare(job,trigger);};
- previewTrigger=trigger;backdropDown=false;
- el('imagePreviewSize').textContent=result.size.join(' × ');
+ compare.onclick=compare.hidden?null:()=>{const trigger=previewTrigger;imagePreview.close();openCompare(job,trigger);};
+ el('previewDeeds').hidden=!job.id||!!job.archived_at;
+ if(!el('previewDeeds').hidden){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';el('previewDrop').disabled=!eligible(job);}
  el('imagePreviewMenu').open=false;showChecks(el('previewChecks'),job);
  el('imagePreviewOriginal').href=result.url;
- previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
+ const quick=job.id&&result.thumb_url?'url("'+result.thumb_url+'?w=640")':'';previewPhoto.parentElement.style.backgroundImage=quick; // The small one stands there until the large one has come, which takes a while on a phone.
+ previewState.textContent=quick?'':'正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
- showClear(previewPhoto,result);previewZoom.reset();imagePreview.showModal();previewPhoto.src=result.url;
+ showClear(previewPhoto,result);previewZoom.reset();open();previewPhoto.src=result.url;
 }
-previewPhoto.onload=()=>{if(imagePreview.open&&previewPhoto.naturalWidth){previewState.hidden=true;previewPhoto.hidden=false;previewZoom.refresh();}};
+function turnPreview(by){
+ const all=previewList(),at=all.findIndex(j=>j.id===previewJob?.id),next=at<0?null:all[at+by];if(!next)return;
+ fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
+}
+wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true});
+imagePreview.addEventListener('keydown',e=>{
+ const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
+ e.preventDefault();e.stopPropagation();turnPreview(by);
+},true);
+el('previewStar').onclick=async()=>{const {id}=previewJob;await toggleStar(previewJob);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);}};
+el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();asPrevious(job);};
+el('previewDrop').onclick=e=>{
+ if(e.detail>1||archiving)return;
+ const {id}=previewJob,all=previewList(),at=all.findIndex(j=>j.id===id),next=all[at+1]??all[at-1];
+ if(next){fillPreview(next);if(previewLeads)studio.show(next);}else imagePreview.close();
+ void archiveNow([id],true);
+};
+el('previewInfo').onclick=()=>{const job=previewJob;imagePreview.close();studio.show(job);studio.info(true);};
+setIcon(el('previewInfo'),'這張圖的提示詞與設定','M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18m0-10v6m0-9.5v.5');
+setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
+previewPhoto.onload=()=>{if(imagePreview.open&&previewPhoto.naturalWidth){previewPhoto.parentElement.style.backgroundImage='';previewState.hidden=true;previewPhoto.hidden=false;previewZoom.refresh();}};
 previewPhoto.onerror=()=>{if(imagePreview.open){previewPhoto.hidden=true;previewState.hidden=false;previewState.textContent='無法載入原圖，檔案可能已移動。';}};
 imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePreview;});
 imagePreview.addEventListener('click',e=>{if(backdropDown&&e.target===imagePreview)imagePreview.close();backdropDown=false;});
@@ -2485,7 +2520,7 @@ imagePreview.addEventListener('close',()=>{
  const trigger=previewTrigger;previewTrigger=null;
  el('imageCompare').onclick=null;
  if(el('compareDialog').open)return;
- (trigger?.isConnected?trigger:el('search')).focus({preventScroll:true});
+ (trigger?.isConnected?trigger:el(finger.matches?'historyToggle':'search')).focus({preventScroll:true});
 });
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
 document.addEventListener('keydown',e=>{
@@ -2678,7 +2713,6 @@ function renderPromptHelp(busy=false){
 }
 // A window in layers: the list of its groups, one group, and in it what folds away. A wide window shows the list beside the group.
 // A narrow one shows either of them, with a way back. tell() puts what a group has to say beside its name, so nobody has to go there to find out.
-const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upright, or turned on its side. board.css asks the same.
 const narrow=matchMedia(PHONE);
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
@@ -2865,6 +2899,16 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false}={}){ // alik
  }
  return {reset,refresh};
 }
+// What one finger does on a picture that is not enlarged: a wipe turns to the next one, and a touch opens it. A second finger enlarges, so it ends both.
+function wireWipe(box,free,turn,{image=null,down=false,touch=null}={}){
+ let from=null;
+ const moved=e=>[e.clientX-from.x,e.clientY-from.y],back=()=>{if(image)image.style.translate='';};
+ box.addEventListener('pointerdown',e=>{from=e.isPrimary&&e.pointerType!=='mouse'&&free(e)?{x:e.clientX,y:e.clientY}:null;back();});
+ box.addEventListener('pointermove',e=>{if(!from||!image||!e.isPrimary)return;const [x,y]=moved(e);image.style.translate=Math.abs(x)>=Math.abs(y)?x+'px':down?'0 '+Math.max(0,y)+'px':'';});
+ box.addEventListener('pointerup',e=>{const at=from&&e.isPrimary&&free(e)?moved(e):null;from=null;back();if(at&&Math.max(...at.map(Math.abs))>=48)turn(...at);});
+ box.addEventListener('pointercancel',()=>{from=null;back();});
+ if(touch)box.addEventListener('click',e=>{if(e.pointerType==='touch'&&free(e))touch();});
+}
 // The canvas is a view. Only a deliberate "續改" can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
 // cannot verify the requested edit. Do not penalize small but localized changes.
@@ -2898,6 +2942,12 @@ function createStudio(){
  const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'));
  const report=el('styleAnswer'),reader=el('reader'),toggle=el('viewReport'),reveal=el('canvasInfo');
  let job=null,resultView=false,checkedPair=null,landed=null;
+ const pictures=()=>data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at); // in the order of the strip
+ function turnTo(by){
+  const all=pictures(),at=all.findIndex(j=>j.id===job?.id),next=at<0?null:all[at+by];if(!next)return;
+  follow(next);tiles.get(next.id)?.scrollIntoView({block:'nearest',inline:'center'});
+ }
+ wireWipe(frame,()=>!photo.hidden&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnTo(x<0?1:-1);},{image:photo,touch:()=>el('canvasLarge').click()});
  // The canvas shows the base picture: the draft, or the finished picture that was taken for it.
  const atBase=()=>!job||resultView&&!!slots[0]&&intent==='edit'&&previous?.id===job.id;
  const expand='M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5';
@@ -2913,11 +2963,12 @@ function createStudio(){
   open=open&&!!job;info.hidden=!open;reveal.setAttribute('aria-expanded',String(open));
   if(open){fillInfo(job);history.hidden=true;el('historyToggle').setAttribute('aria-expanded','false');report.hidden=true;}
  }
- el('historyToggle').onclick=()=>{openHistory(history.hidden);if(!history.hidden)el('search').focus({preventScroll:true})};
+ el('historyToggle').onclick=()=>{openHistory(history.hidden);if(!history.hidden)el(finger.matches?'historyClose':'search').focus({preventScroll:true})}; // The keyboard of a phone would cover half of it.
+ setIcon(el('reelAll'),'圖庫','M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z');el('reelAll').onclick=()=>{openHistory(true);el('historyClose').focus({preventScroll:true});};
  el('historyClose').onclick=()=>{openHistory(false);el('historyToggle').focus()};
  reveal.onclick=()=>{openInfo(info.hidden);if(!info.hidden)el('infoClose').focus({preventScroll:true})};
- el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:prompt).focus()};
- el('home').onclick=e=>{e.preventDefault();openHistory(false);openInfo(false);if(!occupied())source();prompt.focus({preventScroll:true})};
+ el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:finger.matches?el('home'):prompt).focus()};
+ el('home').onclick=e=>{e.preventDefault();openHistory(false);openInfo(false);if(!occupied())source();if(!finger.matches)prompt.focus({preventScroll:true})};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
  });
@@ -3018,13 +3069,15 @@ function createStudio(){
   if(src&&photo.getAttribute('src')===src&&!photo.hidden)return;
   el('canvasSize').textContent='';photo.hidden=true;
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
+  const quick=src&&narrow.matches&&resultView&&!job.result.alpha&&job.result.thumb_url&&el('canvasZoom').value==='fit'; // The small picture is there at once, also far from the computer.
+  el('canvasSurface').style.backgroundImage=quick?'url("'+job.result.thumb_url+'?w=640")':'';
   if(!src){
    photo.removeAttribute('src');if(data.active)showRuntime();message(!job||job.id===data.active?'':job.status==='failed'?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(job.error&&!wasStopped(job)?'\n'+job.error:''):'排隊中，輪到後會自動開始。');return;
   }
-  photo.alt=resultView?'目前成品':'目前底圖';message('載入圖片中…');photo.src=src;if(!el('canvasWaiting').hidden)showRuntime();
+  photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.src=src;if(!el('canvasWaiting').hidden)showRuntime();
  }
  photo.onload=()=>{
-  photo.hidden=false;message('');zoom.refresh();
+  photo.hidden=false;message('');zoom.refresh();el('canvasSurface').style.backgroundImage='';
   el('canvasSize').textContent=photo.naturalWidth+' × '+photo.naturalHeight;renderDeeds();
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
   if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
@@ -3090,7 +3143,7 @@ function createStudio(){
  el('backToDraft').onclick=source;
  el('canvasCompare').onclick=()=>openCompare(job,el('canvasCompare'));
  el('canvasVersions').onclick=()=>window.noctqBatchView.openVersions(job.id,el('canvasVersions'));el('canvasStar').onclick=()=>void toggleStar(job);
- el('canvasLarge').onclick=()=>openImagePreview(resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'));
+ el('canvasLarge').onclick=()=>openImagePreview(resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'),pictures);
  el('canvasEdit').onclick=()=>asPrevious(job);el('baseUse').onclick=()=>asPrevious(job,true);
  el('basePin').onclick=()=>{pin=!pinned();if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
@@ -3107,6 +3160,23 @@ function createStudio(){
  return {show,source,sync,refreshReport,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
+// On a phone the box is small while nobody writes, and the picture has the room. It waits a moment, or what a finger touches next would move away from it.
+{
+ const box=el('form');let later=0;
+ const settle=()=>{clearTimeout(later);later=setTimeout(()=>box.classList.toggle('rest',document.activeElement!==prompt),400);};
+ prompt.addEventListener('focus',()=>{clearTimeout(later);box.classList.remove('rest');});prompt.addEventListener('blur',settle);settle();
+}
+// The way back of a phone closes what lies over the page, one after the other. A dialog has this from the browser.
+function backCloses(node,isOpen,close){
+ let watch=null;
+ const look=()=>{
+  if(isOpen()&&!watch&&finger.matches&&window.CloseWatcher){const mine=watch=new CloseWatcher();mine.onclose=()=>{if(watch!==mine)return;watch=null;if(isOpen())close();};}
+  else if(!isOpen()&&watch){const old=watch;watch=null;old.destroy();}
+ };
+ new MutationObserver(look).observe(node,{attributes:true,attributeFilter:['hidden','open']});
+}
+for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose']])backCloses(el(panel),()=>!el(panel).hidden,()=>el(button).click());
+for(const p of pops)backCloses(p,()=>p.open,()=>{p.open=false;});
 const saved=load();art=savedArt(saved.art);pin=saved.pin??null;
 const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
 controls(true);count();poll();
@@ -3191,12 +3261,20 @@ controls(true);count();poll();
  el('maskUndo').onclick=()=>travel(back,forward);
  el('maskRedo').onclick=()=>travel(forward,back);
  el('maskOpacity').oninput=()=>view.style.opacity=el('maskOpacity').value/100;
- el('maskZoom').onchange=()=>{
-  const factor=Number(el('maskZoom').value);
-  base.style.maxWidth='none';base.style.maxHeight='none';
-  const wrap=el('maskViewport');
-  base.style.width=Math.round(Math.min(wrap.clientWidth/view.width,innerHeight*.5/view.height,1)*view.width*factor)+'px';
- };
+ const wrap=el('maskViewport');let wide=1; // wide: how many times larger than the whole picture in its window
+ function enlarge(factor){
+  wide=factor;base.style.maxWidth='none';base.style.maxHeight='none';
+  base.style.width=Math.round(Math.min(wrap.clientWidth/view.width,(narrow.matches?wrap.clientHeight:innerHeight*.5)/view.height,1)*view.width*factor)+'px';
+ }
+ el('maskZoom').onchange=()=>enlarge(Number(el('maskZoom').value));
+ // Two fingers move and enlarge it, as on every other picture. What the first one drew until the second came is taken back.
+ const touches=new Map(),between=()=>{const [a,b]=[...touches.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,apart:Math.hypot(a.x-b.x,a.y-b.y)};};
+ let pinched=null;
+ function pinch(){
+  const now=between(),r=view.getBoundingClientRect(),at=[(pinched.x-r.left)/r.width,(pinched.y-r.top)/r.height];
+  if(pinched.apart)enlarge(Math.max(1,Math.min(8,wide*now.apart/pinched.apart)));
+  const n=view.getBoundingClientRect();wrap.scrollLeft+=n.left+at[0]*n.width-now.x;wrap.scrollTop+=n.top+at[1]*n.height-now.y;pinched=now;
+ }
  dialog.addEventListener('keydown',e=>{
   if(!ready||encoding||drawing||e.repeat||e.isComposing)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
@@ -3290,12 +3368,20 @@ controls(true);count();poll();
   return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zipped),chunk('IEND',new Uint8Array())],{type:'image/png'});
  }
  el('drawPaint').onclick=()=>setMode('paint');el('drawErase').onclick=()=>setMode('erase');
- el('drawSize').oninput=()=>{el('drawSizeValue').textContent=el('drawSize').value};
+ let sized=false;el('drawSize').oninput=e=>{sized||=!!e;el('drawSizeValue').textContent=el('drawSize').value};
  el('drawClear').onclick=()=>{if(!ready||encoding)return;remember();pc.clearRect(0,0,paint.width,paint.height);redraw();showBounds();say('已清除畫布選區，尚未套用。');};
  el('drawClose').onclick=()=>dialog.close();
- view.onpointerdown=e=>{if(!ready||encoding||e.button!==0)return;e.preventDefault();cursor.hidden=true;if(mode==='color'){pickColor(position(e));return}remember();drawing=true;view.setPointerCapture(e.pointerId);last=position(e);mark(last,last);};
- view.onpointermove=e=>{if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
- const stop=()=>{if(drawing)showBounds();drawing=false;last=null};view.onpointerup=stop;view.onpointercancel=stop;view.onlostpointercapture=stop;
+ view.onpointerdown=e=>{if(!ready||encoding||e.button!==0)return;e.preventDefault();cursor.hidden=true;
+  if(e.pointerType==='touch'){
+   if(e.isPrimary)touches.clear();if(touches.size<2)touches.set(e.pointerId,{x:e.clientX,y:e.clientY});view.setPointerCapture(e.pointerId);
+   if(touches.size===2){if(drawing){stop();travel(back,forward);forward.pop();historyButtons();}pinched=between();return;}
+   if(mode==='color')return; // It picks when the finger leaves, for a second one may still come.
+  }
+  if(mode==='color'){pickColor(position(e));return}remember();drawing=true;view.setPointerCapture(e.pointerId);last=position(e);mark(last,last);};
+ view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){pinch();return;}}if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
+ const stop=()=>{if(drawing)showBounds();drawing=false;last=null};
+ const lift=e=>{stop();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
+ view.onpointerup=lift;view.onpointercancel=lift;view.onlostpointercapture=lift;
  view.onkeydown=e=>{if(!ready||encoding)return;const step=e.ctrlKey?1:10,delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
   if(delta){e.preventDefault();keypoint.x=Math.max(0,Math.min(view.width-1,keypoint.x+delta[0]));keypoint.y=Math.max(0,Math.min(view.height-1,keypoint.y+delta[1]));keyCursor();}
   else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{remember();mark(keypoint,keypoint);showBounds()}}
@@ -3330,7 +3416,9 @@ controls(true);count();poll();
    }
    if(token!==serial||!dialog.open||source!==slots[0])return;keypoint={x:w/2,y:h/2};
    const again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
-   redraw();ready=true;el('maskOpacity').oninput();el('maskZoom').value='1';el('maskZoom').onchange();el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':'畫選要修改的範圍；可用橡皮擦修正。');view.focus();
+   redraw();ready=true;el('maskOpacity').oninput();el('maskZoom').value='1';el('maskZoom').onchange();
+   if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
+   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':'畫選要修改的範圍；可用橡皮擦修正。');view.focus();
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法讀取底圖。');}
  };
  window.noctqUnapplied=()=>dialog.open||!!kept&&kept.source===slots[0];
@@ -3424,6 +3512,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有完成，請再試一次。');return out;
  }
  const say=(text,failed=false)=>{note.textContent=text;note.className=failed?'error':'quiet';};
+ note.onclick=()=>note.classList.toggle('whole'); // a phone shows two lines of it
  // One after the other: words that were just typed arrive before the training that needs them. Every answer is the whole state.
  function act(what,body={},name=now.name){
   turn++;told=null;
@@ -3716,14 +3805,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  trialCut.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();trialCut.setPointerCapture(e.pointerId);trialCut.focus({preventScroll:true});};
  trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId))return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
  trialCut.addEventListener('touchmove',noScroll,{passive:false});
- // A finger that wipes over a picture that is not enlarged turns to the next one.
- let wipe=null;
- el('trialStage').addEventListener('pointerdown',e=>{wipe=e.isPrimary&&e.pointerType!=='mouse'&&e.target!==trialCut&&el('trialZoom').value==='fit'?{x:e.clientX,y:e.clientY}:null;});
- el('trialStage').addEventListener('pointerup',e=>{
-  const from=wipe;wipe=null;if(!from||!e.isPrimary||el('trialZoom').value!=='fit')return;
-  const x=e.clientX-from.x,y=e.clientY-from.y;if(Math.max(Math.abs(x),Math.abs(y))<48)return;
-  if(Math.abs(x)>Math.abs(y))stepScene(x<0?1:-1);else stepResult(y<0?1:-1);
- });
+ wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(x<0?1:-1);else stepResult(y<0?1:-1);});
  trial.addEventListener('close',()=>{
   if(trial.open)return; // Opened again before this was heard.
   const from=viewed?.from;viewed=null;
@@ -4699,6 +4781,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   diff.onclick=()=>{difference(!overlay.classList.contains('diff-mode'));sync()};
   box.append(label,hold,diff,notice);tools.after(box);
   let active=false,held=false,pointer=null;
+  const side=()=>before.closest('figure').offsetTop===after.closest('figure').offsetTop?'左邊':'上面'; // a phone puts one below the other
   const caption=byId('compareRight'),left=byId('compareLeft');
   function paint(){
    const mix=active&&!overlay.classList.contains('diff-mode'),own=caption.dataset.name??'',text=!active?own:!mix?'差異圖':held||slider.value==='100'?left.textContent:slider.value==='0'?own:left.textContent+'｜'+own;
@@ -4708,8 +4791,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   function sync(){
    const ready=compare.open&&!before.hidden&&!after.hidden&&before.complete&&after.complete&&before.naturalWidth>0&&after.naturalWidth>0;
    active=ready&&Math.abs(before.naturalWidth*after.naturalHeight/(before.naturalHeight*after.naturalWidth)-1)<.01;
-   box.hidden=!active;diff.disabled=!active;difference(active&&overlay.classList.contains('diff-mode'));overlay.hidden=!active;
-   const text=!active?'':overlay.classList.contains('diff-mode')?'黑色代表畫面相同，僅供視覺比對':'往右拖會蓋上左邊的圖，按住可以暫看';
+   box.hidden=!active;hold.textContent='按住看'+side()+'的圖';diff.disabled=!active;difference(active&&overlay.classList.contains('diff-mode'));overlay.hidden=!active;
+   const text=!active?'':overlay.classList.contains('diff-mode')?'黑色代表畫面相同，僅供視覺比對':'往右拖會蓋上'+side()+'的圖，按住可以暫看';
    if(notice.textContent!==text)notice.textContent=text;
    if(!active){release();return;}
    const src=before.currentSrc||before.src;if(image.src!==src)image.src=src;

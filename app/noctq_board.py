@@ -1024,6 +1024,8 @@ async def decode(text, what):
 
 
 ASSETS = ('board.css', 'board.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
+# Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
+KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
 
 def asset_tag():
@@ -1044,12 +1046,11 @@ def render_page():
 
 async def page(req):
     name = req.match_info.get('name', 'index.html')
-    if name not in ('index.html', *ASSETS, 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
+    if name not in ('index.html', *ASSETS, *KINDS) and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
-    # Named here, because Windows can map .svg to something else in the registry.
-    return web.FileResponse(WEB / name, headers={'Content-Type': 'image/svg+xml'} if name == 'icon.svg' else None)
+    return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
 
 
 async def health(req):
