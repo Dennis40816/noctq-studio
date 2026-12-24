@@ -37,6 +37,7 @@ import noctq_ahead
 import noctq_comfy
 import noctq_extend as extension
 import noctq_followed as followed
+import noctq_looks
 import noctq_names
 import noctq_owned_png as owned_png
 import noctq_pose as posing
@@ -980,8 +981,8 @@ async def guard(req, handler):
             maintenance.writes -= 1
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
-    # Pictures are private, so the browser never writes them to its own disk cache.
-    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else 'no-store'
+    # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
+    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else res.headers.get('Cache-Control', 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
     res.headers['Content-Security-Policy'] = ("default-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
                                               "base-uri 'none'; form-action 'self'")
@@ -1016,7 +1017,7 @@ def asset_tag():
 
 def render_page():
     source = (WEB / 'index.html').read_text(encoding='utf-8')
-    values = dict(CONFIG.public(), assets=asset_tag())
+    values = dict(CONFIG.public(), assets=asset_tag(), looks=json.dumps(noctq_looks.listed()))
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
 
@@ -1025,7 +1026,7 @@ async def page(req):
     if name not in ('index.html', 'board.css', 'board.js', 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
-        return web.Response(text=render_page(), content_type='text/html')
+        return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
     # Named here, because Windows can map .svg to something else in the registry.
     return web.FileResponse(WEB / name, headers={'Content-Type': 'image/svg+xml'} if name == 'icon.svg' else None)
 
@@ -1975,6 +1976,7 @@ def create_app():
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
+    noctq_looks.mount_looks(app, sys.modules[__name__])
     return app
 
 

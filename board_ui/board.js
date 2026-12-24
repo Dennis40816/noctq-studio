@@ -599,7 +599,6 @@ el('backdropChip').onclick=()=>{setBackdrop('');prompt.focus({preventScroll:true
 // BEGIN NOCTQ STYLE TEMPLATES
 const styleTemplates=(()=>{
   'use strict';
-  const KEY='noctq.styleTemplates.v1';
   const pattern=()=>/\[([\p{Script=Han}A-Za-z_][\p{Script=Han}A-Za-z0-9_ ]{0,63})\]/gu;
   function textCheck(text){if(typeof text!=='string') throw new TypeError('範本內容必須是文字。');}
   function fields(text){
@@ -618,16 +617,11 @@ const styleTemplates=(()=>{
     if(output.length>limits.prompt) throw new Error('套用後的文字不可超過 4000 字。');
     return output;
   }
-  function validate(templates){
-    if(!Array.isArray(templates)) throw new TypeError('範本資料格式錯誤。');
-    const names=new Set();
-    return Array.from(templates,item=>{
-      if(!item||typeof item!=='object'||Array.isArray(item)||typeof item.name!=='string'||!item.name.trim()||typeof item.text!=='string'||!item.text.trim()) throw new Error('範本名稱與內容都必須填寫。');
-      const name=item.name.trim();
-      if(names.has(name)) throw new Error('範本名稱不可重複：'+name);
-      const loras=files(item);
-      names.add(name);return {name,text:item.text,...(item.soft===true?{soft:true}:{}),...(loras.length?{loras,...(loras.some(x=>x.file===item.lora)?{lora:item.lora}:{})}:{})};
-    });
+  // A look as this page works with it, from its folder, from a file, or from what this browser kept before.
+  function clean(item){
+    if(typeof item?.name!=='string'||!item.name.trim()||typeof item.text!=='string'||!item.text.trim()) throw new Error('範本名稱與內容都必須填寫。');
+    const loras=files(item);
+    return {name:item.name.trim(),text:item.text,...(item.soft===true?{soft:true}:{}),...(loras.length?{loras,...(loras.some(x=>x.file===item.lora)?{lora:item.lora}:{})}:{})};
   }
   // The LoRA files of a look: {file,strength}, maybe the place it came from, and maybe words of its own together with their soft colouring.
   // A look from before there could be several holds the one itself.
@@ -651,55 +645,41 @@ const styleTemplates=(()=>{
     const lora=typeof item?.lora==='string'&&item.lora,strength=Number(item?.strength??1);
     return {...(item?.soft===true?{soft:true}:{}),...(lora?{lora,strength:Number.isFinite(strength)?strength:1}:{})};
   }
-  function load(storage){
-    const raw=storage.getItem(KEY);
-    if(raw===null) return [];
-    let parsed;
-    try{parsed=JSON.parse(raw);}catch(_){throw new Error('無法讀取範本，儲存資料格式錯誤。');}
-    return validate(parsed);
-  }
-  function save(storage,templates){
-    const clean=validate(templates);
-    storage.setItem(KEY,JSON.stringify(clean));
-    return clean;
-  }
-  return Object.freeze({fields,render,load,save,ways,drawn});
+  return Object.freeze({fields,render,clean,ways,drawn});
 })();
 // END NOCTQ STYLE TEMPLATES
 
 // ---------- art style ----------
 const lookWays=styleTemplates.ways,sameWays=(a,b)=>JSON.stringify(lookWays(a))===JSON.stringify(lookWays(b));
-// The pictures that go with a look of one's own: {file,url} each. They are too large for the local storage.
+// The pictures of a look for one time stay in this browser. They are too large for the local storage.
 const lookPictures=(()=>{
- const kept=new Map(),others='BroadcastChannel' in window?new BroadcastChannel('noctq.looks'):null;
  let opened=null;
  const open=()=>opened??=new Promise((ok,bad)=>{
   const r=indexedDB.open('noctq.looks',1);
   r.onupgradeneeded=()=>r.result.createObjectStore('pictures');r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);
  }).catch(e=>{opened=null;throw e;});
  const work=async(mode,job)=>{
-  const t=(await open()).transaction('pictures',mode),requests=job(t.objectStore('pictures'));
-  return new Promise((ok,bad)=>{t.oncomplete=()=>ok(requests.map(r=>r.result));t.onabort=t.onerror=()=>bad(t.error);});
+  const t=(await open()).transaction('pictures',mode),request=job(t.objectStore('pictures'));
+  return new Promise((ok,bad)=>{t.oncomplete=()=>ok(request.result);t.onabort=t.onerror=()=>bad(t.error);});
  };
- function hold(key,files){
-  for(const x of kept.get(key)??[])URL.revokeObjectURL(x.url);
-  if(files.length)kept.set(key,files.map(file=>({file,url:URL.createObjectURL(file)})));else kept.delete(key);
- }
- async function load(){
-  const [keys,all]=await work('readonly',s=>[s.getAllKeys(),s.getAll()]);
-  for(const key of [...kept.keys()])if(!keys.includes(key))hold(key,[]);
-  keys.forEach((key,i)=>hold(key,all[i]));
- }
- if(others)others.onmessage=()=>void load().then(renderArt,()=>{});
- return {of:key=>kept.get(key)??[],load,async put(key,files){
-  await work('readwrite',s=>[files.length?s.put(files,key):s.delete(key)]);
-  hold(key,files);others?.postMessage(key);
- }};
+ return {read:async key=>await work('readonly',s=>s.get(key))??[],put:(key,files)=>work('readwrite',s=>files.length?s.put(files,key):s.delete(key))};
 })();
+// A picture is a file of this browser, or the address of one that is in the folder of a look.
+const pictureURL=x=>typeof x==='string'?x:x?URL.createObjectURL(x):'';
+async function pictureFile(x){
+ if(typeof x!=='string')return x;
+ const r=await fetch(x);if(!r.ok)throw Error('讀不到畫風的圖片。請打開「畫風」選單，再試一次。');
+ return r.blob();
+}
 const LOOK_PICTURES=2; // the image model gets them as pic1 and pic2
 // What stands for a look in the list: the preview that the person chose, else the first of its style pictures.
-const coverKey=key=>'c:'+key;
-const lookCover=key=>(lookPictures.of(coverKey(key))[0]??lookPictures.of(key)[0])?.url??(key==='m:'+GAME_LOOK.name?'/static/style-game-3d.jpg':undefined);
+let onceFile,onceURL='';
+function onceCover(){
+ const file=art.once?.pictures?.[0];
+ if(file!==onceFile){URL.revokeObjectURL(onceURL);onceFile=file;onceURL=pictureURL(file);}
+ return onceURL||undefined;
+}
+const lookCover=key=>{const x=artEntry(key);return key==='once'?onceCover():x?.cover??x?.pictures?.[0]??(x===GAME_LOOK?'/static/style-game-3d.jpg':undefined);};
 // A small JPEG of a loaded image or a bitmap, enough for a card.
 function smallPicture(source){
  const w=source.naturalWidth??source.width,h=source.naturalHeight??source.height,k=Math.min(1,360/Math.min(w,h)),cv=document.createElement('canvas');
@@ -707,31 +687,102 @@ function smallPicture(source){
  return new Promise((ok,bad)=>cv.toBlob(b=>b?ok(b):bad(Error('無法讀取這張圖。')),'image/jpeg',.86));
 }
 // A look of one's own that has no picture yet takes its first result as the preview.
-async function firstCover(style,img){
- const key='m:'+style?.name;if(!style||!artEntry(key)||lookCover(key))return;
- try{await lookPictures.put(coverKey(key),[await smallPicture(img)]);renderArt();}catch{}
+async function firstCover(name,img){
+ if(!ownNamed(name)||lookCover('m:'+name))return;
+ try{
+  const cover=await bytes(await smallPicture(img));
+  await inTurn(async()=>{if(ownNamed(name)&&!lookCover('m:'+name))await keepLook('/save',{name,version:ownNamed(name).version,cover});});
+ }catch{/* The next picture that is made with it is another chance. */}
 }
 let keptOnce;
 // A look for one time lives in the draft. Its pictures wait beside it, so they are still there after a reload.
+// It takes copies of those that belong to a look of one's own, because that one may change.
 function keepOnce(){
  const now=art.once?.pictures;if(art.once?.waits||now===keptOnce)return;
- keptOnce=now;lookPictures.put('once',now??[]).then(renderArt,()=>{});
+ keptOnce=now;
+ Promise.all((now??[]).map(pictureFile)).then(async files=>{
+  if(keptOnce!==now)return;
+  if(now)keptOnce=art.once.pictures=files;
+  await lookPictures.put('once',files);renderArt();
+ }).catch(()=>{});
 }
-const artPictures=(chosen=art)=>chosen.key==='once'?chosen.once?.pictures??[]:lookPictures.of(chosen.key).map(x=>x.file);
-// One list: the looks that come with the workbench, and the templates that this browser keeps.
+const artPictures=()=>(art.key==='once'?art.once:artEntry())?.pictures??[];
+// One list: the looks that come with the workbench, and those that the person made.
 const GAME_LOOK={name:'日系 3D 遊戲動畫',text:"A still frame from a stylized 3D animated game cinematic, clearly a fully modeled and path-traced 3D character, not a drawing. An original character: [角色身分]. Face: Japanese anime proportions built as a smooth 3D model: very large [眼睛顏色] eyes set wide with big irises and bright catchlights, very tiny pointed nose with almost no nostrils, small mouth with barely any lip definition, small pointed chin, youthful soft doll-like face, clean poreless skin, no freckles. Hair: [髮型與髮色], built from large solid tapered clumps like a sculpted game model, matte, very few fine strands. Skin: warm, smooth, subsurface scattering, visible light and shadow modeling. [表情]. [服裝與動作]. Soft overcast daylight, rim light, shallow depth of field, blurred [背景]. 16:9, medium close-up. Japanese game CG style, not Western cartoon style. No ink outlines, no drawn eyeliner strokes, no cel shading, no 2D illustration look, no photorealism, no text, no logos."};
 const artMenu=el('artMenu'),artFields=el('artFields'),NO_ART=Object.freeze({key:'',values:{}});
 let looks=[],ownLooks=[],art=NO_ART;
-const looksReady=lookPictures.load().catch(()=>{}).then(()=>{
- if(art.once?.waits){
-  const files=lookPictures.of('once').map(x=>x.file);
-  keptOnce=files;art={...art,once:{...art.once,waits:undefined,pictures:files}};
- }
+// The looks of one's own are folders on this computer. They come with the page, and it asks for them again when the menu opens.
+const otherTabs='BroadcastChannel' in window?new BroadcastChannel('noctq.looks'):null;
+const ownNamed=name=>ownLooks.find(x=>x.name===name),asOwn=x=>({...styleTemplates.clean(x),cover:x.cover??undefined,pictures:x.pictures,version:x.version});
+// One that has not changed stays the same object, so an open window can tell what it began with.
+function takeLooks({styles}){ownLooks=styles.map(x=>ownLooks.find(y=>y.name===x.name&&y.version===x.version)??asOwn(x));}
+async function askLooks(path='',body){
+ const r=await fetch('/api/styles'+path,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
+ const out=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(out.error||'請再試一次。'),{changed:r.status===409});
+ return out;
+}
+let looksWritten=0,looksLine=Promise.resolve();
+async function readOwnLooks(){
+ const written=looksWritten,list=await askLooks();
+ if(written===looksWritten)takeLooks(list);
  renderArt();
+}
+if(otherTabs)otherTabs.onmessage=()=>void readOwnLooks().catch(()=>{});
+const cameWith=JSON.parse(PAGE.looks);takeLooks(cameWith);
+if(cameWith.broken.length)queueMicrotask(()=>toastError('畫風資料夾「'+cameWith.broken.join('」、「')+'」裡的 畫風.json 讀不出來，所以選單裡沒有這個畫風。資料夾還在。'));
+// One write after the other, so each of them knows the version that the one before it left.
+const inTurn=work=>looksLine=looksLine.catch(()=>{}).then(work);
+function lookWritten(){looksWritten++;otherTabs?.postMessage('');renderArt();}
+// A look that this page wrote stays the same object too: a window that is open does not take the change for one of somebody else.
+async function keepLook(path,body){
+ const now=asOwn(await askLooks(path,body)),was=ownNamed(now.name);
+ if(was){for(const key in was)delete was[key];Object.assign(was,now);}else ownLooks.push(now);
+ lookWritten();return was??now;
+}
+// The folder that gets it may have another name, when a different one with this name is there. taken: names that it must not get.
+const addLook=look=>inTurn(()=>keepLook('/add',look));
+// was: the look that it replaces, as this page read it. Without one the name must be new.
+const saveLook=(look,was)=>inTurn(()=>keepLook('/save',{...look,version:was?.version}));
+const deleteLook=look=>inTurn(async()=>{await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();});
+// A change that fits every version of the look, such as another file in use. When somebody else wrote it meanwhile, theirs gets the change.
+const changeLook=(name,change)=>inTurn(async()=>{
+ for(let again=false;;again=true){
+  const look=ownNamed(name);if(!look)throw Error('找不到畫風「'+name+'」，可能已經刪除。');
+  try{return await keepLook('/save',{...styleTemplates.clean(change(look)),version:look.version});}
+  catch(e){if(again||!e.changed)throw e;await readOwnLooks();}
+ }
 });
-function readOwnLooks(){try{ownLooks=styleTemplates.load(localStorage);}catch{ownLooks=[];}}
-readOwnLooks();
-function saveLooks(own){styleTemplates.save(localStorage,own);readOwnLooks();}
+// Before the looks had folders, this browser kept them. They go there once, one after the other, and stay here as they were. Nothing reads them after that.
+// What has arrived is noted word for word, with its name there: a move that broke off goes on, and a look that is deleted later does not come back.
+const moveLooks=(()=>{
+ const MOVED='noctq.styleTemplates.moved',PINS='noctq-style-pins-v154',id=JSON.stringify,left=[],bare=new Set();let why='';
+ const read=key=>{try{return JSON.parse(localStorage.getItem(key));}catch{return null;}},list=key=>{const v=read(key);return Array.isArray(v)?v:[];};
+ const all=list('noctq.styleTemplates.v1'),moved=()=>Object(read(MOVED)),waiting=()=>{const names=moved();return all.filter(x=>!(id(x) in names));},mine=waiting(); // Before the draft is read, which another tab may be changing right now.
+ // Another browser may have brought a different one with this name. The draft and the pins of this one mean its own.
+ const follow=(old,name)=>{if(name&&name!==old.name&&art.key==='m:'+old.name)setArt({...art,key:'m:'+name});};
+ return async()=>{
+  if(!mine.length)return;
+  await navigator.locks.request('noctq.looks',async()=>{ // Two tabs may open at once.
+   for(const old of waiting())try{
+    const look=styleTemplates.clean(old),sent=file=>bytes(file).catch(()=>{bare.add(look.name);});
+    const [covers,pictures]=await Promise.all(['c:m:','m:'].map(key=>lookPictures.read(key+look.name)));
+    const cover=covers[0]&&await sent(covers[0]),shown=(await Promise.all(pictures.map(sent))).filter(Boolean);
+    const {name}=await addLook({...look,cover,pictures:shown,taken:all.filter(x=>x!==old).map(x=>x?.name)});
+    follow(old,name);
+    localStorage.setItem(PINS,id(list(PINS).map(x=>x===look.name?name:x)));localStorage.setItem(MOVED,id({...moved(),[id(old)]:name}));
+   }catch(e){left.push(old?.name);why=reason(e,'');}
+  });
+  await readOwnLooks().catch(()=>{});
+  for(const old of mine)follow(old,moved()[id(old)]);
+  controls(true);
+  if(left.length)toastError('自訂畫風「'+left.join('」、「')+'」還沒有搬到這台電腦的資料夾。它們還在這個瀏覽器裡，重新整理頁面會再搬一次。'+why);
+  else if(bare.size)toastError('自訂畫風「'+[...bare].join('」、「')+'」有圖片讀不出來，沒有搬到資料夾。請打開它，再加一次圖片。');
+ };
+})();
+const looksReady=lookPictures.read('once').catch(()=>[]).then(files=>{
+ if(art.once?.waits){keptOnce=files;art={...art,once:{...art.once,waits:undefined,pictures:files}};}
+ renderArt();return moveLooks();
+}).catch(()=>{});
 // The LoRA files that the workbench can draw with: {file,name,text,bytes}. A training names its files <its name>-v<number>-<steps>.
 let trainedFiles=[],trainedRead=false;
 const trials=new Map();
@@ -777,12 +828,11 @@ function withLora(look,file,{words='',source='',strength=1}={}){
  return {...look,...(first?{text:words,soft:true}:{}),loras:had?rows.map(x=>x===had&&source?{...x,source}:x):[...rows,row],lora:file};
 }
 // A result becomes a look of one's own: in the look that has others of the same training, in the one with this name, or as a new one.
-function addTrained(title,words,file){
- const own=styleTemplates.load(localStorage),name=[GAME_LOOK,...looks].some(x=>x.name===title)?title+'（訓練）':title;
- let i=own.findIndex(x=>x.loras?.some(l=>madeBy(l.file)?.name===title));if(i<0)i=own.findIndex(x=>x.name===name);
- const look=withLora(own[i]??{name,text:''},file,{words});
- if(i<0)own.push(look);else own[i]=look;
- saveLooks(own);return look.name;
+async function addTrained(title,words,file){
+ await readOwnLooks();
+ const name=[GAME_LOOK,...looks].some(x=>x.name===title)?title+'（訓練）':title;
+ const had=ownLooks.find(x=>x.loras?.some(l=>madeBy(l.file)?.name===title))??ownNamed(name),join=look=>withLora(look,file,{words});
+ return (await (had?changeLook(had.name,join):addLook(join({name,text:''})))).name;
 }
 // A borrowed style is a style already.
 const artAllowed=()=>intent!=='style';
@@ -806,11 +856,12 @@ const artLength=()=>artNow()?.text?.length??0;
 function setArt(next){touchComposer();art=next;controls(true);save();planAhead();}
 // Which file of the look the next pictures are drawn with. The look keeps the choice.
 function chooseLora(file){
- const own=styleTemplates.load(localStorage),i=own.findIndex(x=>'m:'+x.name===art.key);if(i<0)return;
- own[i]=file?withLora(own[i],file,{words:wordsOf(file)}):{...own[i],lora:''};
- saveLooks(own);setArt({key:art.key,values:art.values});
+ const {key,values}=art,name=key.slice(2),i=ownLooks.findIndex(x=>'m:'+x.name===key);if(i<0)return;
+ const change=look=>file?withLora(look,file,{words:wordsOf(file)}):{...look,lora:''};
+ ownLooks[i]=change(ownLooks[i]);setArt({key,values}); // It counts at once. The folder follows.
+ changeLook(name,change).catch(e=>toastError('這個選擇沒有存下來。'+reason(e,'請再選一次。')));
 }
-el('artLora').onchange=e=>{try{chooseLora(e.target.value);}catch(e){toastError(e instanceof DOMException?'瀏覽器沒有空間存這個選擇。':e.message);renderArt();}};
+el('artLora').onchange=e=>chooseLora(e.target.value);
 // Escape closes the list first, and the menu around it stays.
 el('artLora').onkeydown=e=>{if(e.key==='Escape'&&e.target.localName==='option')e.stopPropagation();};
 // art.lora: a file other than the one in use, for this draft only, as when the settings of a picture come back.
@@ -819,7 +870,7 @@ function artFrom(style,pictures=null){
  if(!style?.name||!style.text)return NO_ART;
  const drawnBy=x=>[x.lora??'','',...(x.loras??[]).map(l=>l.file)].find(file=>{const as=styleTemplates.drawn(x,file);return as.text===style.text&&sameWays(as,style);});
  for(const [key,x] of [...looks.map(x=>['s:'+x.id,x]),...ownLooks.map(x=>['m:'+x.name,x])]){
-  const file=x.name===style.name&&(!pictures||lookPictures.of(key).length===pictures.length)?drawnBy(x):undefined;
+  const file=x.name===style.name&&(!pictures||(x.pictures?.length??0)===pictures.length)?drawnBy(x):undefined;
   if(file!==undefined)return {key,values:{},...(file!==(x.lora??'')?{lora:file}:{})};
  }
  return {key:'once',values:{},once:{name:style.name,text:style.text,...lookWays(style),...(pictures?.length?{pictures}:{})}};
@@ -879,7 +930,7 @@ function styleField(key,value=''){
 let menuTurn=0;
 artMenu.addEventListener('toggle',async()=>{
  const turn=++menuTurn;if(!artMenu.open)return;
- readOwnLooks();renderArt();
+ renderArt();void readOwnLooks().catch(()=>{});
  while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
 });
 // A picture that has this shape already cannot grow to it.
@@ -1947,7 +1998,7 @@ function welcome(){
  if(last?.reason&&last.ended!==seen)batchEnded(last);
  else if(startDraft.images>0&&!slots[0]){showNotice('上次草稿的圖片不會保存，請重新加入。提示詞與設定都還在。');save();}
 }
-function bytes(f){return new Promise((ok,bad)=>{const r=new FileReader();r.onerror=bad;r.onload=()=>ok(String(r.result).split(',')[1]);r.readAsDataURL(f);});}
+async function bytes(f){const file=await pictureFile(f);return new Promise((ok,bad)=>{const r=new FileReader();r.onerror=bad;r.onload=()=>ok(String(r.result).split(',')[1]);r.readAsDataURL(file);});}
 // Never retry a POST or infer success from idle time.
 async function postCandidate(body){
   const r=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
@@ -2348,7 +2399,7 @@ function replacePrompt(text,message,mark=written){
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
 async function draftBody(text,drawn=true){
- if(art.once?.waits)await looksReady;
+ await looksReady;
  const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
  if(usesText()&&isOwn(aspectNow())&&!ownNow())throw Error(ownRange());
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
@@ -2439,8 +2490,7 @@ backupFolder.onchange=async()=>{
 async function backUp(name,file){
  const look=ownLooks.find(x=>x.name===name),row=look?.loras?.find(x=>x.file===file);if(!row)return;
  try{
-  const cover=lookPictures.of(coverKey('m:'+name))[0];
-  const out=await askBackup('/style',{name,text:look.text,soft:!!look.soft,lora:file,loras:[row],cover:cover?await bytes(cover.file):null});
+  const out=await askBackup('/style',{name,text:look.text,soft:!!look.soft,lora:file,loras:[row]});
   if(out.folder&&out.waiting)toast('備份資料夾現在連不上。這份先記著，連上後會自動補存。');
  }catch(e){toastError('這份沒有備份。'+reason(e,'可以到「編輯」按「匯出」自己存一份。'));}
 }
@@ -2737,7 +2787,7 @@ function createStudio(){
   photo.hidden=false;message('');zoom.refresh();
   el('canvasSize').textContent=photo.naturalWidth+' × '+photo.naturalHeight;renderDeeds();
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
-  if(resultView&&!job.archived_at)void firstCover(job.options?.style,photo);
+  if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
  };
  photo.onerror=()=>{if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')};
  let tiled=false;
@@ -3054,20 +3104,12 @@ async function sendStyle(file){
  return out;
 }
 const knowLora=({file,name,text})=>{trainedFiles=[...trainedFiles.filter(x=>x.file!==file),{file,name,text}];};
-// A style from a file joins the looks of this browser. The same look only gets the files it lacks, and another one of the same name stands beside it.
+// A style from a file joins the looks of one's own. The same look only gets the files it lacks, and another one of the same name stands beside it.
 async function takeLook(out){
- const own=styleTemplates.load(localStorage),at=own.findIndex(x=>x.name===out.name&&x.text===out.text&&!!x.soft===out.soft);
- if(at>=0){
-  let look=own[at];
-  for(const x of out.loras)if(!look.loras?.some(y=>y.file===x.file))look={...look,loras:[...(look.loras??[]),x]};
-  own[at]={...look,lora:own[at].loras?look.lora:out.lora};saveLooks(own);return look.name;
- }
- let name=out.name;for(let n=2;[GAME_LOOK,...looks,...own].some(x=>x.name===name);n++)name=out.name+'-'+n;
- own.push({name,text:out.text,soft:out.soft,loras:out.loras,lora:out.lora});saveLooks(own);
- const type=x=>x.startsWith('iVBOR')?'image/png':x.startsWith('UklGR')?'image/webp':'image/jpeg',blob=x=>new Blob([Uint8Array.from(atob(x),c=>c.charCodeAt(0))],{type:type(x)});
- if(out.pictures.length)await lookPictures.put('m:'+name,out.pictures.map(blob));
- if(out.cover)await lookPictures.put(coverKey('m:'+name),[blob(out.cover)]);
- return name;
+ await readOwnLooks();
+ const had=ownLooks.find(x=>x.name===out.name&&x.text===out.text&&!!x.soft===out.soft);
+ if(had)return (await changeLook(had.name,look=>({...look,loras:[...(look.loras??[]),...out.loras.filter(x=>!look.loras?.some(y=>y.file===x.file))],lora:look.loras?look.lora:out.lora}))).name;
+ return (await addLook({...out,taken:[GAME_LOOK,...looks].map(x=>x.name)})).name;
 }
 // What goes into the file: always the words and the pictures of the look, then the LoRA files and the training that are ticked.
 const openPack=(()=>{
@@ -3083,11 +3125,10 @@ const openPack=(()=>{
  el('packClose').onclick=()=>dialog.close();
  el('packForm').onsubmit=async e=>{
   e.preventDefault();if(go.disabled)return;
-  const mine=turn,key='m:'+look?.name,loras=ticked().map(x=>x.row);go.disabled=true;note.className='quiet';note.textContent='準備中…';
+  const mine=turn,loras=ticked().map(x=>x.row);go.disabled=true;note.className='quiet';note.textContent='準備中…';
   try{
-   const pictures=await Promise.all(look?lookPictures.of(key).map(x=>bytes(x.file)):[]),cover=look&&lookPictures.of(coverKey(key))[0];
    const r=await fetch('/api/style-pack',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({
-    ...(look?{name:look.name,text:look.text,soft:!!look.soft,lora:look.lora??null,loras,pictures,cover:cover?await bytes(cover.file):null}:{}),training:whole.checked&&training?training.name:null})});
+    ...(look?{name:look.name,text:look.text,soft:!!look.soft,lora:look.lora??null,loras}:{}),training:whole.checked&&training?training.name:null})});
    const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有匯出，請再試一次。');
    if(mine!==turn||!dialog.open)return;
    const link=document.createElement('a');link.href=out.url;link.download='';link.click();
@@ -3624,8 +3665,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  stop.onclick=()=>{const name=now.name;stop.disabled=true;stop.textContent='正在停止…';void act('stop').then(()=>{if(now?.name===name)void look(name);});};
  const wear=(name,said)=>{setArt({key:'m:'+name,values:{}});dialog.close();artMenu.open=false;toast(said);prompt.focus({preventScroll:true});};
  async function use(title,text,file,drawn=''){
-  let name;try{name=addTrained(title,text,file);}catch(e){return say(e instanceof DOMException?'瀏覽器沒有空間存這個畫風。':e.message,true);}
-  if(drawn&&!lookCover('m:'+name))try{const img=new Image();img.src=drawn;await img.decode();await lookPictures.put(coverKey('m:'+name),[await smallPicture(img)]);}catch{/* The first picture that is made with it becomes the preview. */}
+  let name;try{name=await addTrained(title,text,file);}catch(e){return say(reason(e,'請再試一次。'),true);}
+  if(drawn&&!lookCover('m:'+name))try{const img=new Image();img.src=drawn;await img.decode();await firstCover(name,img);}catch{/* The first picture that is made with it becomes the preview. */}
   wear(name,'已選畫風「'+name+'」。寫一句話就能畫。');void backUp(name,file);
  }
  el('trainUse').onclick=()=>{const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean);void use(now.name,now.look,row.file,drawn&&pictureAt(drawn,true));};
@@ -3637,7 +3678,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    const out=await sendStyle(file);if(!dialog.open)return;
    if(out.kind==='training'){await list(out.name);toast('已匯入「'+out.name+'」。');return;}
    if(out.kind==='lora'&&!out.text)return say('已存到本機。這個檔案沒有附畫風的說法，請在「畫風」選單選自己的畫風，按「編輯」，再用「加入 LoRA」把「'+loraName(out.file)+'」放進一個畫風。');
-   const name=out.kind==='style'?await takeLook(out):addTrained(out.name,out.text,out.file);
+   const name=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
    if(out.training){await list(out.training);toast('已匯入畫風「'+name+'」和訓練用的圖片。');}else wear(name,'已匯入並選用畫風「'+name+'」。');
   }catch(e){say(reason(e,'請再試一次。'),true);}
   finally{el('trainImport').disabled=false;}
@@ -3720,19 +3761,24 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
- let entries=[],selected='preset',before='',storageOK=true,deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
+ let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
  const inputs=()=>[...fields.querySelectorAll('input')];
  const values=()=>Object.fromEntries(inputs().map(i=>[i.dataset.key,i.value]));
  const notify=(text,error=false)=>{note.textContent=text;note.className=error?'error':'quiet';};
- const failure=e=>notify(e instanceof DOMException?'瀏覽器儲存空間不足或不可用。':e.message,true);
+ // Nothing in the window changes while a look is on its way to its folder.
+ async function storing(work){
+  const at=document.activeElement;dialog.inert=true;
+  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed)void readOwnLooks().catch(()=>{});}
+  finally{dialog.inert=false;at?.focus({preventScroll:true});}
+ }
  const shotBox=el('recipeShots'),shotAdd=el('shotAdd'),shotFile=el('shotFile');
  // The dialog has addresses of its own for the pictures, so it can let go of them when it closes.
  function setShots(files,changed=true){
   for(const x of shots)URL.revokeObjectURL(x.url);
-  shots=files.map(file=>({file,url:URL.createObjectURL(file)}));shotsChanged=changed;
+  shots=files.map(file=>({file,url:pictureURL(file)}));shotsChanged=changed;
   shotBox.replaceChildren(...shots.map((x,i)=>{
    const item=document.createElement('span'),img=document.createElement('img'),away=document.createElement('button');
    item.className='shot';img.src=x.url;img.alt='參考圖 '+(i+1);away.type='button';away.className='icon';away.textContent='×';away.title='移除這張參考圖';away.setAttribute('aria-label','移除參考圖 '+(i+1));
@@ -3744,7 +3790,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // The preview: its own picture, or the first style picture while there is none.
  const coverPick=el('coverPick'),coverFile=el('coverFile');let coverURL='';
  function showCover(){
-  URL.revokeObjectURL(coverURL);coverURL=cover?URL.createObjectURL(cover):'';
+  URL.revokeObjectURL(coverURL);coverURL=pictureURL(cover);
   const src=coverURL||shots[0]?.url,img=document.createElement('img');img.alt='';img.src=src??'';
   coverPick.replaceChildren(src?img:'＋');el('coverNow').hidden=!studio?.picture();
  }
@@ -3820,7 +3866,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const user=entries[Number(selected)];
   remove.hidden=!user;
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
-  saveButton.disabled=!storageOK||!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
+  saveButton.disabled=!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
   const field=mode.value==='field';apply.textContent=field?'用這個畫風':'放進提示詞';
   el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'';
   let result='';
@@ -3853,7 +3899,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   choice.replaceChildren(new Option('＋ 新增畫風','new'));
   entries.forEach((v,i)=>choice.add(new Option(v.name,String(i))));
   for(const [key,v] of [['preset',GAME_LOOK],...looks.map(x=>['s:'+x.id,x])])choice.add(new Option('內建 · '+v.name,key));
-  selected=choice.value=key;
+  selected=choice.value=key;choice.dispatchEvent(new Event('filled'));
  }
  function choose(key){
   selected=choice.value=key;
@@ -3861,20 +3907,15 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   dialog.querySelector('[for=styleChoice]').textContent=entry&&!shipped(key)?'要編輯的畫風':'從哪個畫風開始';
   el('recipeEdit').open=key==='new'||!shipped(key)&&(!!entry?.loras||!styleTemplates.fields(entry?.text??'').length);
   name.value=shipped(key)?'':entry?.name||'';fetching=null;lora.value='';open(entry);el('styleExport').hidden=!entry||!!shipped(key);
-  cover=entry&&!shipped(key)?lookPictures.of(coverKey('m:'+entry.name))[0]?.file??null:null;coverChanged=false;
-  setShots(entry&&!shipped(key)?lookPictures.of('m:'+entry.name).map(x=>x.file):[],false);
+  cover=entry?.cover??null;coverChanged=false;
+  setShots(entry?.pictures??[],false);
   name.placeholder=shipped(key)?'輸入名稱，另存自己的版本':'例如 雨夜街景';
-  if(storageOK)notify('');
+  notify('');
   rebuild(false);
   const old=memory.get(memoryKey());
   if(old){for(const input of inputs())if(old[input.dataset.key])input.value=old[input.dataset.key];refresh();updateFill();}
   deleteArmed='';
   dialog.querySelector('.style-editor').scrollTop=0;
- }
- function persist(next){
-  if(!storageOK||JSON.stringify(styleTemplates.load(localStorage))!==JSON.stringify(entries))throw Error('另一個分頁已變更範本，請重開這個視窗。');
-  entries=styleTemplates.save(localStorage,next);readOwnLooks();
-  if(art.key&&!artEntry())setArt(NO_ART);else renderArt();
  }
  // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
  let editing=false;
@@ -3883,8 +3924,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const change=editing;editing=false;examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
   for(const o of mode.options)o.hidden=o.disabled=o.value==='field'?!artAllowed():o.value==='append'&&!before.trim();
   mode.value=artAllowed()?'field':before.trim()?'append':'replace';
-  storageOK=true;entries=[];notify('');
-  try{entries=styleTemplates.load(localStorage);}catch(e){storageOK=false;failure(e);}
+  entries=[...ownLooks];notify('');
   const mine=change?entries.findIndex(x=>'m:'+x.name===art.key):-1,key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name?'preset':'new';
   fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
   if(mine>=0){el('recipeEdit').open=true;if(art.lora!==undefined)useLora(art.lora);}
@@ -3896,8 +3936,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  async function arrived(out){
   if(out.kind==='training')return notify('已匯入「'+out.name+'」，在「訓練」裡。');
   if(out.kind==='lora'&&!out.text){addLora(out.file);return notify('已加入「'+loraName(out.file)+'」，儲存後生效。');}
-  const title=out.kind==='style'?await takeLook(out):addTrained(out.name,out.text,out.file);
-  entries=styleTemplates.load(localStorage);fillChoices(String(entries.findIndex(x=>x.name===title)));choose(selected);renderArt();
+  const title=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
+  entries=[...ownLooks];fillChoices(String(entries.findIndex(x=>x.name===title)));choose(selected);renderArt();
   notify('已匯入「'+title+'」'+(out.training?'和訓練用的圖片':'')+'。');
  }
  el('styleImport').onclick=()=>el('styleImportFile').click();
@@ -3907,26 +3947,25 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   try{const out=await sendStyle(file);if(dialog.open)await arrived(out);}catch(e){notify(reason(e,'請再試一次。'),true);}
  };
  el('styleExport').onclick=()=>{const entry=entries[Number(selected)];if(entry)void openPack(entry);};
- saveButton.onclick=async()=>{
-  const item=look(),files=shots.map(x=>x.file);
-  const i=Number(selected),next=entries.slice();
-  const update=entries[i]?.name===item.name;
-  if(update)next[i]=item;else next.push(item);
-  try{
-   persist(next);fillChoices(String(update?i:entries.length-1));refresh();el('styleExport').hidden=false;
-   if(art.key==='m:'+item.name&&art.lora!==undefined)setArt({key:art.key,values:art.values});
-  }catch(e){failure(e);return;}
-  try{
-   if(!update||shotsChanged)await lookPictures.put('m:'+item.name,files);
-   if(!update||coverChanged)await lookPictures.put(coverKey('m:'+item.name),cover?[cover]:[]);
-   shotsChanged=coverChanged=false;renderArt();if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
-  }catch(e){notify('文字已儲存，圖片沒有存進瀏覽器：'+(e?.message||'空間不足或不可用')+'。',true);}
- };
+ saveButton.onclick=()=>void storing(async()=>{
+  const item=styleTemplates.clean(look()),i=Number(selected),was=entries[i]?.name===item.name?entries[i]:null;
+  if(!was&&entries.some(x=>x.name===item.name))throw Error('範本名稱不可重複：'+item.name);
+  if(!was||shotsChanged)item.pictures=await Promise.all(shots.map(x=>bytes(x.file)));
+  if(cover&&(!was||coverChanged))item.cover=await bytes(cover);
+  const kept=await saveLook(item,was);
+  if(was)entries[i]=kept;else entries.push(kept);
+  shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();el('styleExport').hidden=false;
+  if(art.key==='m:'+item.name&&art.lora!==undefined)setArt({key:art.key,values:art.values});
+  if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
+ });
  el('recipeClear').onclick=()=>{memory.delete(memoryKey());for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
  remove.onclick=()=>{
-  const i=Number(selected);if(!entries[i])return;
-  if(deleteArmed!==entries[i].name){deleteArmed=entries[i].name;notify('再按一次就會刪除「'+deleteArmed+'」。',true);return;}
-  try{for(const key of ['m:'+entries[i].name,coverKey('m:'+entries[i].name)])void lookPictures.put(key,[]).catch(()=>{});persist(entries.filter((_,n)=>n!==i));fillChoices('preset');choose('preset');notify('已刪除。');}catch(e){failure(e);}
+  const entry=entries[Number(selected)];if(!entry)return;
+  if(deleteArmed!==entry.name){deleteArmed=entry.name;notify('再按一次就會刪除「'+deleteArmed+'」。',true);return;}
+  void storing(async()=>{
+   await deleteLook(entry);if(art.key&&!artEntry())setArt(NO_ART);
+   entries=entries.filter(x=>x!==entry);fillChoices('preset');choose('preset');notify('已刪除。');
+  });
  };
  el('styleClose').onclick=()=>dialog.close();
  dialog.onclose=()=>{memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
@@ -4110,7 +4149,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  el('styleOpen').addEventListener('click',()=>{queueMicrotask(()=>{drafts=new Map();pins=readPins();lastChoice=choice.value;updateFav();});});
  choice.addEventListener('change',()=>{const old=lastChoice,next=choice.value;if(old)drafts.set(old,{name:name.value,source:source.value,values:[...fields.querySelectorAll('input')].map(x=>[x.dataset.key,x.value])});lastChoice=next;queueMicrotask(()=>{const d=drafts.get(next);if(d){name.value=d.name;source.value=d.source;source.dispatchEvent(new Event('input',{bubbles:true}));for(const [k,v] of d.values){const input=[...fields.querySelectorAll('input')].find(x=>x.dataset.key===k);if(input)input.value=v;}fields.dispatchEvent(new Event('input',{bubbles:true}));}updateFav();});},true);
  pin.addEventListener('click',()=>{const n=currentName();if(!n)return;pins=pins.includes(n)?pins.filter(x=>x!==n):[...pins,n].slice(-50);try{localStorage.setItem('noctq-style-pins-v154',JSON.stringify(pins));}catch{missing.textContent='無法儲存常用清單。';return;}updateFav();});
- for(const id of ['recipeSave','recipeDelete'])el(id).addEventListener('click',()=>{const before=[...choice.options].map(o=>o.value+'\u0000'+o.textContent).join('\u0001');queueMicrotask(()=>{const after=[...choice.options].map(o=>o.value+'\u0000'+o.textContent).join('\u0001');if(after!==before)drafts.clear();lastChoice=choice.value;updateFav();});},true);
+ let listed='';
+ choice.addEventListener('filled',()=>{const now=[...choice.options].map(o=>o.value+'\u0000'+o.textContent).join('\u0001');if(now!==listed)drafts.clear();listed=now;lastChoice=choice.value;pins=readPins();updateFav();});
  fields.addEventListener('input',updateMissing);source.addEventListener('input',()=>queueMicrotask(updateMissing));dialog.addEventListener('close',()=>{drafts.clear();lastChoice='';});
 })();
 

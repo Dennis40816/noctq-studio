@@ -24,7 +24,7 @@ from PIL import Image
 import noctq_styles as styles
 from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, trials
 
-ABOUT, SHOTS, COVER, RESULTS = '畫風.json', '畫風圖', '預覽', '畫風檔'
+ABOUT, SHOTS, COVER, REFERENCE, RESULTS = '畫風.json', '畫風圖', '預覽', '參考圖', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
 PART = 1 << 20
 HEADER = 100_000_000  # The longest header that the safetensors format allows.
@@ -208,7 +208,7 @@ def unpack(source, stem):
 
 def plain(name):
     """A name that a file or folder can have. A dot in it stays, as in 2.5D."""
-    return FORBIDDEN.sub('', name).strip('. ')[:80] or 'style'
+    return FORBIDDEN.sub('', name)[:80].strip('. ') or 'style'
 
 
 def stem_of(file):
@@ -279,10 +279,12 @@ def check(b, shots):
 
 
 async def wanted_from(board, req, checked=check):
+    from noctq_looks import shots as kept  # It builds on this file.
     b = await board.body(req)
     shots = [(COVER, b['cover'])] if b.get('cover') else []
-    shots += [(f'參考圖-{n}', data) for n, data in enumerate(b.get('pictures') or [], 1)]
-    return await asyncio.to_thread(checked, b, [(file, await board.decode(data, '圖片')) for file, data in shots])
+    shots += [(f'{REFERENCE}-{n}', data) for n, data in enumerate(b.get('pictures') or [], 1)]
+    shots = [(file, await board.decode(data, '圖片')) for file, data in shots]  # Only a page that was open since before the styles had folders sends them.
+    return await asyncio.to_thread(lambda: checked(b, shots or kept(b.get('name'))))
 
 
 def mount_backup(app, board):

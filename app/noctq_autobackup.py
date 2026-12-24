@@ -20,7 +20,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from noctq_backup import check, first_free, pack, plain, wanted_from
+from noctq_backup import COVER, check, first_free, pack, plain, wanted_from
 from noctq_config import CONFIG
 from noctq_training import HOME, RECIPES
 
@@ -164,7 +164,7 @@ def mount_autobackup(app, board):
         if not state()['folder']:
             return board.reply(view())
         try:
-            wanted = await wanted_from(board, req, lambda b, shots: check({**b, 'training': None}, shots))
+            wanted = await wanted_from(board, req, lambda b, shots: check({**b, 'training': None}, [shot for shot in shots if shot[0] == COVER]))
             await asyncio.to_thread(prepare, wanted)
             await asyncio.to_thread(deliver)
         except (ValueError, TypeError) as exc:
