@@ -1697,6 +1697,7 @@ const flows = {
     // A training that was cut off goes on from there. When something changed since, the page says why it cannot.
     await p.run(`(()=>{window.list=null;window.rest={step:420,steps:1000,same:true,minutes:31};const real=window.fetch;window.sent=[];window.fetch=async(u,...r)=>{
       const at=decodeURIComponent(u);if(at.endsWith('/厚塗人物/run')){sent.push(JSON.parse(r[0].body));return real('/api/training/'+encodeURIComponent('厚塗人物'));}
+      if(window.lacks&&at.endsWith('/needs'))return Response.json({needs:window.lacks});
       const a=await real(u,...r);if(!at.endsWith('/api/training/厚塗人物')||!a.ok)return a;return Response.json({...await a.json(),next:'train',rest:window.rest,...window.other});};})()`);
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainOnward'), 'it can go on');
     assert.deepEqual([await read('#trainOnward'), (await read('#trainGo')).slice(0, 4), await p.run(`document.querySelector('#trainGo').className`)], ['從第 420 步接著練 · 約 31 分鐘', '重新訓練', 'text-action']);
@@ -1705,6 +1706,9 @@ const flows = {
     // Another training is going on. Nobody looks then, so nothing is promised here.
     const missing = shown('#trainNeeds'); await p.until(missing); await p.run(`window.other={elsewhere:'別的'};trainingLook()`); await p.until(`!${missing}&&document.querySelector('#trainOnward').disabled`, 'the list waits too');
     await p.run(`window.other={};trainingLook()`); await p.until(`${missing}&&!document.querySelector('#trainOnward').disabled`, 'it is back');
+    // Only the run can find out about an Ollama that it starts itself. That is neither green nor missing.
+    await p.run(`window.lacks=[['ComfyUI','','yes',''],['寫描述的模型','Qwen4','unsure','Ollama 還沒啟動。']].map(([what,name,verdict,todo])=>({what,name,verdict,todo,link:''}));trainingLook()`);
+    await said('#trainNeeds summary', '/^？ 有 1 項要開始之後才能確認$/'); assert.deepEqual(await p.run(`[document.querySelector('#trainNeeds').dataset.verdict,...[...document.querySelectorAll('#trainNeeds li')].map(li=>li.textContent)]`), ['unsure', '？寫描述的模型：Qwen4Ollama 還沒啟動。', '✓ComfyUI']);
     await p.click('#trainOnward'); await p.until(`sent.length===1`); assert.deepEqual(await p.run(`sent[0]`), {step: 'train', onward: true});
     await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);
