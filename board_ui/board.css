@@ -823,8 +823,10 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-foot progress{flex:1 0 100%}
 .train-say{flex:1 1 240px;display:grid;gap:2px}
 .train-foot p{font-size:14px}
+#trainGo,#trainOnward{align-self:flex-end} /* They stay where they are when the text beside them grows. */
 #trainClock{font-variant-numeric:tabular-nums}
 #trainNeeds{font-size:14px}
+#trainNeeds summary{width:fit-content}
 #trainNeeds ul{max-height:34dvh;overflow:auto;scrollbar-width:thin}
 #trainNeeds[data-verdict=yes] summary,#trainNeeds [data-verdict=yes] .mark{color:var(--good)}
 #trainNeeds[data-verdict=no] summary{color:var(--warn)}

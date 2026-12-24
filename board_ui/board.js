@@ -3574,8 +3574,8 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   const box=el('trainNeeds'),next=JSON.stringify(needs);box.hidden=go.hidden||!needs;if(box.hidden||box.dataset.now===next)return;box.dataset.now=next;
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const some=v=>needs.filter(x=>x.verdict===v),bad=some('no'),later=some('unsure'),worst=bad.length?'no':later.length?'unsure':'yes';
-  box.dataset.verdict=worst;box.open=!!bad.length; // Until the list changes it stays as the person left it.
-  box.firstChild.textContent=VERDICTS[worst][0]+' '+(bad.length?'還缺 '+bad.length+' 項，補好之後這裡會自己變綠':later.length?'有 '+later.length+' 項要開始之後才能確認':'需要的模型都準備好了');
+  box.dataset.verdict=worst; // Only the person opens it. By itself it would take the room of the pictures, on a phone nearly all of it.
+  box.firstChild.textContent=VERDICTS[worst][0]+' '+(bad.length?'還缺 '+bad.length+' 項：'+bad.map(x=>x.what).join('、')+'。補好會自己變綠':later.length?'有 '+later.length+' 項要開始之後才能確認':'需要的模型都準備好了');
   box.lastChild.replaceChildren(...[...bad,...later,...some('yes')].map(x=>{
    const said=node('small',{textContent:x.todo});if(x.link)said.append(' ',node('a',{href:x.link,target:'_blank',rel:'noopener noreferrer',textContent:'下載頁 ↗'}));
    const li=node('li',{},node('span',{className:'mark',role:'img',ariaLabel:VERDICTS[x.verdict][1],textContent:VERDICTS[x.verdict][0]}),node('span',{},x.what+(x.name?'：'+x.name:''),...(x.todo?[said]:[])));
@@ -3662,7 +3662,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
+  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=el('trainNeeds').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);

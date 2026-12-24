@@ -1491,6 +1491,25 @@ const flows = {
     await p.type('.train-card textarea', '我寫的描述'); const at = await p.run(`(()=>{const e=document.querySelector('#trainCut');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
     await p.press(...at, 400); await p.until(`!document.querySelector('#trainCut').checked`, 'the click counts', 3000);
     await change(words(1), '第二張的描述'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
+    // Beside the button stands which models the training still needs. It only tells: the button works all the time, and it stays where it is.
+    const needs = text('#trainNeeds summary'), list = `document.querySelector('#trainNeeds')`, rows = `[...${list}.querySelectorAll('li')].map(li=>li.dataset.verdict+' '+li.lastChild.firstChild.textContent)`;
+    const model = (place, name) => {
+      const head = JSON.stringify({w: {dtype: 'U8', shape: [4], data_offsets: [0, 4]}}), size = Buffer.alloc(8), at = path.join(folder, 'main', 'comfy', 'models', place); size.writeUInt32LE(head.length);
+      fs.mkdirSync(at, {recursive: true}); fs.writeFileSync(path.join(at, name), Buffer.concat([size, Buffer.from(head + 'xxxx')]));
+    };
+    await p.until(`${needs}==='✗ 還缺 4 項：ComfyUI、生圖模型、文字模型、VAE。補好會自己變綠'&&${list}.checkVisibility()`, 'none of them is there'); assert.equal(await p.run(`${list}.open`), false, 'the pictures keep their room'); await look('needs-closed');
+    await p.run(`(()=>{window.off=0;window.spots=new Set();window.eye=setInterval(()=>{const b=document.querySelector('#trainGo'),r=b.getBoundingClientRect();off+=b.disabled||!b.checkVisibility();spots.add([innerWidth,r.right,r.bottom].map(Math.round).join());},20);
+      window.usual=window.setTimeout;window.setTimeout=(f,ms,...more)=>usual(f,ms===8000?300:ms,...more);})()`); // It looks every eight seconds, which is long for a test.
+    await p.click('#trainNeeds summary'); await p.until(`${list}.querySelector('li small').checkVisibility()`); await tidy('what the training needs'); await look('needs');
+    await p.size(390, 844); await tidy('what the training needs, on a phone'); await look('needs-phone'); await p.click('#trainNeeds summary'); await sleep(80); await p.click('#trainNeeds summary'); await sleep(80); await p.size(1366, 768);
+    fs.writeFileSync(path.join(folder, 'main', 'comfy', 'main.py'), ''); model('diffusion_models', 'NoctQ_V4_int8_convrot.safetensors'); model('text_encoders', 'qwen3vl_8b_int8_convrot.safetensors');
+    await p.until(`${needs}==='✗ 還缺 1 項：VAE。補好會自己變綠'`, 'the others are found by themselves');
+    assert.deepEqual(await p.run(rows), ['no VAE：qwen_image_2.1_vae_bf16.safetensors', 'yes ComfyUI', 'yes 生圖模型：NoctQ_V4_int8_convrot.safetensors', 'yes 文字模型：qwen3vl_8b_int8_convrot.safetensors'], 'what is missing comes first');
+    assert.match(await p.run(`${list}.querySelector('small').textContent`), /^找不到這個檔案。請放進 .+[\\/]vae 下載頁 ↗$/); assert.equal(await p.run(`${list}.querySelector('a').href`), 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1');
+    assert.equal(await p.run(`${list}.open`), true, 'it stays as the person left it'); await look('needs-one');
+    model('vae', 'qwen_image_2.1_vae_bf16.safetensors'); await p.until(`${needs}==='✓ 需要的模型都準備好了'&&${list}.dataset.verdict==='yes'`, 'it turns green by itself'); await tidy('all of it is there'); await look('needs-green');
+    await p.size(390, 844); await tidy('all of it is there, on a phone'); await look('needs-green-phone'); await p.size(1366, 768); await p.click('#trainNeeds summary');
+    assert.deepEqual(await p.run(`(clearInterval(eye),window.setTimeout=usual,[off,[...spots].filter(s=>s.startsWith('1366')).length,[...spots].filter(s=>s.startsWith('390')).length])`), [0, 1, 1], 'the button is always there, in one place');
     await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
     await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
     await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.run(`document.querySelector('#trainMore').open=true`);
@@ -1503,8 +1522,8 @@ const flows = {
     await p.click('#trainClose'); await open();
     await p.until(`${go}==='試畫比較'`, 'the results are found'); await look('waiting');
     await p.click('#trainGo');
-    await p.until(shown('#trainStop'), 'the run can be stopped'); await tidy('while it draws'); await look('drawing');
-    await p.until(`/^重新訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'every scene is drawn', 60000);
+    await p.until(shown('#trainStop'), 'the run can be stopped'); assert.equal(await p.run(shown('#trainNeeds')), false, 'it has begun, so nobody asks any more'); await tidy('while it draws'); await look('drawing');
+    await p.until(`/^重新訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'every scene is drawn', 60000); await p.until(shown('#trainNeeds'), 'and for the next training');
     await p.until(`document.querySelectorAll('#trainScenes img').length===4&&[...document.querySelectorAll('#trainScenes img')].every(i=>i.naturalWidth>0)`, 'the picture that was kept back stands beside its scene');
     assert.equal(await p.run(text('#trainUse')), '用 700 步這份');
     await tidy('the results'); await look('results');
