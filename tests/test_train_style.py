@@ -330,6 +330,9 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.told(answer), ['一位少年'])
         self.assertEqual(tool.told(answer, wish='寫出視線'), ['一位少年', '視線看著畫面左側', '鞋子白色'])
         self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色'])
+        stray = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面'  # A real answer: a line of its own for a colon, and a label for all of it.
+        self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
+                         ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色'])
         self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
 
     def test_words_that_every_description_begins_or_ends_with_are_kept(self):
