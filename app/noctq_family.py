@@ -28,7 +28,7 @@ def family_of(c, jid, opts):
     return opts.get('base_key') or next(iter(made_from), jid)
 
 
-def gather(c):
+def name_families(c):
     """Rows of an older release, or of a backup, have no family yet. Returns how many got one."""
     new = {}
     for jid, options in c.execute('SELECT id, options FROM jobs WHERE family IS NULL').fetchall():

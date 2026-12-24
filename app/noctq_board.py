@@ -138,7 +138,7 @@ def boot():
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
-        family.gather(c)
+        family.name_families(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")

@@ -4904,7 +4904,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
 (() => {
  'use strict';
  const idOk=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
- let loading=false,dismissed=null,batch=null,order=[],selected=new Set(),versionRoot=null,mode='batch',lastKey='',opener=null;
+ let loading=false,toolsKey='',dismissed=null,batch=null,order=[],selected=new Set(),versionRoot=null,mode='batch',lastKey='',opener=null;
  const host=el('stage');
  const bar=document.createElement('section');bar.className='batch-strip';bar.hidden=true;bar.setAttribute('aria-label','批次候選');
  const barText=document.createElement('span');barText.setAttribute('role','status');
@@ -4963,7 +4963,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const j=find(id);if(!j)return;
   mode='versions';const root=versionRoot=familyOf(j);selected.clear();opener=trigger;loading=true;openSheet();
   const near=()=>grid.querySelector('[aria-current]')?.scrollIntoView({block:'center'});near();
-  void wholeFamily(root).catch(e=>toastError(reason(e,'請稍後再試。'))).then(()=>{if(versionRoot!==root)return;loading=false;lastKey='';render();near();});
+  void wholeFamily(root).catch(e=>toastError(reason(e,'請稍後再試。'))).then(()=>{if(versionRoot!==root)return;loading=false;const had=lastKey;render();if(lastKey!==had)near();});
  }
  // Nothing else can run during a batch, so its jobs are the ones created right after the first.
  function follow(){
@@ -5043,8 +5043,10 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const root=versionRoot,bin=button('整組移到垃圾桶',()=>void trashFamily(root,bin),'trash');tools.append(bin);
  }
  function renderTools(){
-  tools.replaceChildren();const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
+  const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
   const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);
+  // A check that comes in later is no reason to replace a button that is just being pressed.
+  const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();
   const group=mode!=='batch',kept=able.length-plain.length;
   compareNote.textContent=picks.length?'已選 '+picks.length+' 張':able.length<2?'':!group?'勾選後可以對照、下載或移到垃圾桶。':kept?plain.length?'整組移到垃圾桶時，收藏的 '+kept+' 張會留下。':'這組都是收藏，移到垃圾桶之前會先問你。':'勾選圖片，就只處理那幾張。';
   if(able.length>1){
@@ -5060,15 +5062,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(a)tools.append(button('下載',()=>void saveAll(pictures),'download'));
   tools.append(button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
+ function say(){
+  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，舊的在前'+(loading&&here<all?'。正在載入更早的…':'');
+  if(note.textContent!==words)note.textContent=words;
+ }
  function render(){
   if(!dialog.open)return;
-  const key=stateKey();if(key===lastKey)return;lastKey=key;
+  say();const key=stateKey();if(key===lastKey)return;lastKey=key;
   const active=document.activeElement,focus=dialog.contains(active)?active?.dataset?.batchFocus:null;
   const ids=currentIds(),keep=new Map(),now=studio?.current();
   if(!ids.length){dialog.close();return}
   selected=new Set(ids.filter(id=>selected.has(id)&&pickable(id)));
   title.textContent=mode==='batch'?'批次候選':'這組圖';
-  note.textContent=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':(data.families?.[versionRoot]??ids.length)+' 張，舊的在前'+(loading&&ids.length<(data.families?.[versionRoot]??1)?'。正在載入更早的…':'');
   // A few versions get large pictures, many get small ones. All stand in the shape of the first, and none is cut.
   const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
   grid.style.setProperty('--card',(ids.length<=4?300:ids.length<=10?230:186)+'px');grid.style.setProperty('--thumb',String(Math.max(.75,Math.min(1.8,shape))));
@@ -5093,7 +5098,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   render();
  }
  open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;openSheet()};
- dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
+ dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey=toolsKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
  window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions});
 })();
 

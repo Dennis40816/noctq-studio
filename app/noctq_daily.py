@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its ow
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
-from noctq_family import gather
+from noctq_family import name_families
 from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
@@ -914,7 +914,7 @@ class Return:
             with c:
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
-                    gather(c)  # An older backup does not say which pictures belong together.
+                    name_families(c)  # An older backup does not say which pictures belong together.
 
     def settings(self, path, _name, _private, date):
         """Settings belong to one computer. So they are laid beside the ones that are in use."""

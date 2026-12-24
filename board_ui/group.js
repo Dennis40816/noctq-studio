@@ -74,7 +74,7 @@
  function close(back=false){
   if(!from)return;
   const {trigger}=from,inside=fan.contains(document.activeElement);from=null;clearTimeout(leaving);
-  fan.hidePopover();fan.hidden=true;grid.querySelector('.aim')?.classList.remove('aim');trigger.removeAttribute('aria-expanded');
+  fan.hidePopover();fan.hidden=true;fan.removeAttribute('open');grid.querySelector('.aim')?.classList.remove('aim');trigger.removeAttribute('aria-expanded');
   if((back||inside)&&trigger.isConnected)trigger.focus({preventScroll:true});
  }
  function pick(id){
@@ -120,7 +120,7 @@
    const was=start,mine=from?.slide&&from.trigger===trigger;drop();if(!mine)return;
    from.slide=false;swallow=performance.now()+500;const at=grid.querySelector('.aim');
    if(e.type==='pointerup'&&at)return pick(at.dataset.id);
-   if(e.type==='pointerup'&&was&&e.clientY>was.y+24&&!reelStands())close();else say(); // It stays for a tap.
+   if(e.type==='pointerup'&&was&&e.clientY>was.y+24&&!reelStands())close();else{fan.toggleAttribute('open',true);say();} // It stays for a tap.
   };
   trigger.addEventListener('pointerup',lift);trigger.addEventListener('pointercancel',lift);
   // While it is spread out, the finger chooses and scrolls nothing. Before that, the page and the lists scroll as ever.
@@ -165,7 +165,8 @@
  document.addEventListener('keydown',e=>{if(from&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}},true);
  document.addEventListener('scroll',e=>{if(from&&!from.slide&&!fan.contains(e.target))close();},true);
  addEventListener('resize',()=>close());
- backCloses(fan,()=>!fan.hidden,()=>close());
+ // Only a finger that was lifted counts as an action for the browser. Asked earlier, the way back would close the library as well.
+ backCloses(fan,()=>!fan.hidden&&!from?.slide,()=>close());
  window.noctqGroup=Object.freeze({open,close,press,wire,sync});
  draw(); // What stood there already gets its finger.
 })();
