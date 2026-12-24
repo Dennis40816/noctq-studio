@@ -1927,7 +1927,7 @@ const flows = {
     await p.click('.train-card .train-turn button:last-child'); await p.until(`document.querySelector('.train-card textarea').value===${JSON.stringify(one)}&&/合成$/.test(${said('base.png')})`, 'and the one again');
     await p.click('.train-pair'); await p.until(`${text('#picMark')}==='由 3 份合成'`, 'the large view says it too'); await tidy('one out of three, large'); await look('done-large');
     await p.size(390, 844); await tidy('one out of three, large on a phone'); await look('done-large-phone'); await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open`);
-    await tidy('one out of three, on a phone'); await p.run(`document.querySelector('.train-card').scrollIntoView({block:'start'})`); await look('done-phone');
+    await tidy('one out of three, on a phone'); await p.run(`document.querySelector('.train-card .train-desk .row').scrollIntoView({block:'center'})`); await look('done-phone');
     await p.run(`document.querySelector('#trainDraftsRow').scrollIntoView({block:'center'})`); await tidy('the settings on a phone'); await look('settings-phone'); await p.size(1366, 768);
     // With all of them done there is nothing to look through first.
     fs.rmSync(path.join(home, '初稿'), {recursive: true}); put('small.txt', one); put('photo.txt', one); const whole = {words: one, of: 3, whole: true}, right = {words: flat(one), wrong: []};
