@@ -201,7 +201,13 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         stage('gpu')
         async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT, uses=noctq_names.helper(helper, bool(png)), model=model) as held:
             if not held.warm:
-                if not await asyncio.to_thread(noctq_ollama.there, model):  # Otherwise the last run of the training page left it for this one.
+                try:
+                    there = await asyncio.to_thread(noctq_ollama.there, model)  # Then the last run of the training page left it for this one.
+                except asyncio.CancelledError:  # And nobody else looks after it any more.
+                    if await asyncio.to_thread(noctq_ollama.there, model):
+                        await asyncio.to_thread(noctq_ollama.unload, model)
+                    raise
+                if not there:
                     await asyncio.to_thread(admit_gpu, api)
             elif held.model not in (None, model):
                 await asyncio.to_thread(noctq_ollama.unload, held.model)

@@ -2495,6 +2495,21 @@ class TrainStyle(unittest.TestCase):
             tool.hand_over('我的', big)
         tool.LEASE.cool.assert_called_once_with()  # Nobody is there, so the run gives the card back by itself.
 
+    def test_the_model_leaves_also_when_the_log_takes_no_more_words(self):
+        self.add()
+        end = tool.READY
+
+        async def answer(*a, **k):
+            return '一位少年', True
+
+        def full(*words):
+            if words[0] in end.values():
+                raise OSError(28, 'No space left on device')
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'say', full), mock.patch.object(tool.LEASE, 'kept', return_value='big:35b'), mock.patch.object(tool, 'hand_over') as over:
+            self.assertRaises(OSError, tool.run, '我的', 'describe', 'a.png')
+        over.assert_called_once_with('我的', 'big:35b')
+        self.assertTrue(training.state()['ended'])
+
     def test_a_model_is_not_taken_over_at_the_cost_of_others(self):
         """Somebody was quicker than the workbench at the end of a run. The run has unloaded its model for them, so there is nothing to wait for."""
         lease, big, gone = noctq_lease.Lease(self.root / 'lease', 'test'), 'big:35b', []

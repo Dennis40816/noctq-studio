@@ -1996,10 +1996,12 @@ def run(name, step, *files):
         noctq_stop.current.reset(token)
         if not stays:
             LEASE.cool()
-    training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
-    say(text)
-    if stays:  # After the end of the run, so nobody waits for it.
-        hand_over(name, stays)
+    try:
+        training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
+        say(text)
+    finally:
+        if stays:  # After the end of the run, so nobody waits for it.
+            hand_over(name, stays)
 
 
 def menu():

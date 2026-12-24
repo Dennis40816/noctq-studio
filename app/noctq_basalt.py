@@ -276,7 +276,12 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         request.update(logprobs=True, top_logprobs=12)
     said, weights, ended = [], [], None
     async with ClientSession(timeout=ClientTimeout(total=timeout), read_bufsize=2 ** 20) as session:
-        await ensure(session)
+        try:
+            await ensure(session)
+        except asyncio.CancelledError:  # The last question may have left the model for this one.
+            if (await health(session) or {}).get('loaded'):
+                await unload(session, model)
+            raise
         try:
             async with session.post(HOST + '/v1/chat/completions', json=request, headers=key()) as reply:
                 if reply.status != 200:

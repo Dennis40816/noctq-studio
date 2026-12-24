@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, ImageFilter, PngImagePlugin
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import noctq_ahead
+import noctq_basalt
 import noctq_comfy as comfy
 import noctq_expand as expand
 import noctq_followed as followed
@@ -663,6 +664,33 @@ class LeftForTheNext(unittest.TestCase):
                 self.assertEqual(asyncio.run(helper.ask('', '', helper='ollama')), ('words', True))
                 ollama.there.assert_called_once_with('big:35b')
                 self.assertEqual(helper.admit_gpu.called, not there)
+
+    def test_a_stop_before_the_first_word_does_not_leave_the_model_behind(self):
+        """It was there before the question, and nobody else looks after it any more."""
+        async def stopped(work):
+            task = asyncio.ensure_future(work)
+            await asyncio.sleep(.1)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(task.cancelled())
+
+        def slow(model):
+            time.sleep(.3)
+            return True
+
+        async def away(session):
+            await asyncio.sleep(9)
+        with self.subTest('while it is looked for'), tempfile.TemporaryDirectory() as folder, mock.patch.object(helper, 'LEASE', Lease(folder, 'test')) as lease, \
+                mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=slow, unload=mock.DEFAULT, chat=mock.DEFAULT) as engine:
+            asyncio.run(stopped(helper.ask('', '', helper='ollama', keep=60)))
+            engine['unload'].assert_called_once_with('big:35b')
+            self.assertFalse(engine['chat'].called)
+            self.assertEqual(lease.describe()['state'], 'free')
+        for engine, name, look, says in ((ollama, '_unload', 'healthy', (True, False)), (noctq_basalt, 'unload', 'health', ({'loaded': True}, {'loaded': False}, None))):
+            for said in says:  # One that still starts has nothing loaded, and a stop does not wait for it.
+                with self.subTest(engine=engine.__name__, said=said), mock.patch.multiple(engine, ensure=away, **{look: mock.AsyncMock(return_value=said), name: mock.AsyncMock()}):
+                    asyncio.run(stopped(engine.chat('', '', model='big', keep=True)))
+                    self.assertEqual(getattr(engine, name).await_count, said == says[0])
 
     def test_words_for_a_picture_wait_a_moment_for_the_descriptions(self):
         for state, kept, seconds, ours in (('free', None, 0, True), ('warm', 'image', 0, True), ('warm', 'vision', 5, False), ('warm', 'vision', 25, True), ('warm', 'chat', 99, False), ('warm', None, 99, False), ('busy', None, 99, False)):

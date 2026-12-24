@@ -208,7 +208,12 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
     if pictures:
         request['messages'][1]['images'] = [base64.b64encode(data).decode('ascii') for data in pictures]
     async with ClientSession(timeout=ClientTimeout(total=timeout)) as session:
-        await ensure(session)
+        try:
+            await ensure(session)
+        except asyncio.CancelledError:  # The last question may have left the model for this one.
+            if await healthy(session):
+                await _unload(session, model)
+            raise
         body = None
         try:
             able, _ = await about(session, model)
