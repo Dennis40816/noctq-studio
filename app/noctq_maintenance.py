@@ -17,10 +17,19 @@ class Maintenance:
         self.draining = False
         self.key = None
 
-    def unavailable(self, board):
+    def working(self, board):
+        """Something that a restart would cut off. A training is a process of its own, see training()."""
         return bool(self.writes or self.draining or board.active is not None
                     or board.vision_active or board.assistant_task is not None
-                    or board.generation is not None or running())
+                    or board.generation is not None)
+
+    def unavailable(self, board):
+        return self.working(board) or bool(running())
+
+    def training(self):
+        """What a training does now, or ''. Only during 'train' it needs neither ComfyUI nor a large model, so then both can be restarted beside it."""
+        now = running()
+        return (now.get('phase') or 'prepare') if now else ''
 
     async def install(self, app, board):
         if os.name != 'nt':

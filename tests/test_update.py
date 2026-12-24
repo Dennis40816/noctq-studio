@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,24 @@ class Update(unittest.TestCase):
     def program(self):
         return {p.stem: p.read_text('utf-8').strip() for p in (self.live / 'app').glob('*.py')}
 
+    def board(self, said):
+        """A workbench that answers this. said: {path: answer}, and it may change later."""
+        class Board(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                answer = said.get(urllib.parse.unquote(self.path))
+                self.send_response(404 if answer is None else 200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.end_headers()
+                self.wfile.write(json.dumps(answer, ensure_ascii=False).encode())
+
+            log_message = lambda *_: None
+        server = http.server.HTTPServer(('127.0.0.1', 0), Board)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.mine['noctq.local.json'] = json.dumps({'board_port': server.server_port})
+        (self.live / 'noctq.local.json').write_text(self.mine['noctq.local.json'], 'utf-8')
+
     def test_there_and_back(self):
         old, new = self.program(), {'a': 'two', 'new': 'new'}
         self.commit('第二版', **new)
@@ -86,24 +105,40 @@ class Update(unittest.TestCase):
         self.assertEqual([p.read_text('utf-8') for p in self.live.glob('cache/changed-*/app/a.py')], ['mine too'])
 
     def test_a_job_is_asked_for_before_any_file_changes(self):
-        class Busy(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(b'{"busy": true}')
-
-            log_message = lambda *_: None
-        server = http.server.HTTPServer(('127.0.0.1', 0), Busy)
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.mine['noctq.local.json'] = json.dumps({'board_port': server.server_port})
-        (self.live / 'noctq.local.json').write_text(self.mine['noctq.local.json'], 'utf-8')
+        self.board({'/health': {'busy': True}})
         old = self.program()
         self.commit('第二版', a='two')
         self.assertIn('Nothing was changed', self.update(code=1))
         self.assertEqual(self.program(), old)
+
+    def test_only_a_style_that_learns_goes_on_during_an_update(self):
+        busy, said = {'busy': True, 'active': False, 'analyzing': False}, {}
+
+        def older(phase, **more):  # It does not say yet what a restart would cut off.
+            return {'/health': {**busy, **more}, '/api/training': {'running': '水彩 a'}, '/api/training/水彩 a': {'run': {'step': 'train', 'phase': phase}}}
+        self.board(said)
+        old = self.program()
+        self.commit('第二版', a='two')
+        for answers in ({'/health': {**busy, 'working': True, 'training': 'train'}}, {'/health': {**busy, 'working': False, 'training': 'try'}},
+                        older('try'), older(None), older('train', active=True), {'/health': busy, '/api/training': {'running': None}}):
+            with self.subTest(answers):
+                said.clear()
+                said.update(answers)
+                self.assertIn('Nothing was changed', self.update(code=1))
+                self.assertEqual(self.program(), old)
+        for n, answers in enumerate(({'/health': {**busy, 'working': False, 'training': 'train'}}, older('train'))):
+            with self.subTest(answers):
+                said.clear()
+                said.update(answers)
+                self.commit(f'之後 {n}', a=str(n))
+                self.assertIn(f'restarted 之後 {n}', self.update())
+                self.assertEqual(self.program()['a'], str(n))
+
+    def test_both_scripts_ask_in_the_same_way(self):
+        """The update asks before it has the new files, so it cannot use a function from another one."""
+        asked = [(ROOT / name).read_text('utf-8').partition('function Test-Busy')[2].partition('\n}')[0] for name in ('Update-NoctQ.ps1', 'Restart-NoctQ.ps1')]
+        self.assertTrue(asked[0])
+        self.assertEqual(*asked)
 
 
 if __name__ == '__main__':

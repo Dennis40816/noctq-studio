@@ -8,6 +8,8 @@ import math
 import msvcrt
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -34,7 +36,7 @@ import noctq_lease
 import noctq_ollama
 import noctq_training as training
 import train_style as tool
-from lab import Environment, _open, picture, png
+from lab import Environment, _open, free_port, picture, png
 
 REAL_LONGER = tool.longer
 
@@ -2666,6 +2668,53 @@ class TrainStyle(unittest.TestCase):
         self.assertTrue(training.take_up())
         end = until(lambda now: now.get('ended'))
         self.assertEqual(([s['first'] for s in seen()], end['failed'], end['text']), ([1, 26], False, tool.TRIED))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
+    def test_the_workbench_is_restarted_beside_a_training(self):
+        self.add(words='一位少年')
+        until, _ = self.processes('hang')
+        source, place = Path(__file__).resolve().parents[1], self.root / '程式 a'
+        for name in ('app', 'board_ui', 'comfy_nodes', 'tools'):
+            shutil.copytree(source / name, place / name, ignore=shutil.ignore_patterns('__pycache__'))
+        for script in source.glob('*.ps1'):
+            shutil.copy(script, place)
+        (place / 'comfy').mkdir()
+        (place / 'comfy/main.py').write_text(f"import runpy, sys\nsys.argv = ['', sys.argv[sys.argv.index('--port') + 1], {str(place / 'comfy')!r}]\n"
+                                             f"runpy.run_path({str(source / 'tests/fake_comfy.py')!r}, run_name='__main__')\n", 'utf-8')
+        board, comfy, ollama, basalt = (free_port() for _ in range(4))
+        (place / 'noctq.local.json').write_text(json.dumps({
+            'python': sys.executable, 'board_port': board, 'comfy_url': f'http://127.0.0.1:{comfy}', 'comfy_dir': 'comfy', 'data_dir': str(self.root), 'gpu_lease_dir': str(self.root / 'lease'),
+            'gpu_admission_mib': 0, 'ollama_url': f'http://127.0.0.1:{ollama}', 'ollama_autostart': False, 'other_ollama_url': '', 'basalt_url': f'http://127.0.0.1:{basalt}', 'vision_model': ''}), 'utf-8')
+        env, said = {**os.environ, 'NOCTQ_CONFIG': str(place / 'noctq.local.json')}, self.root / 'said.txt'
+
+        def script(name, *words):
+            with said.open('wb') as out:  # Not a pipe, because the services would keep it open.
+                code = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(place / name), *words], env=env, stdout=out, stderr=out, timeout=120).returncode
+            return code, said.read_text('utf-8', 'replace')
+
+        def asked(path):
+            with _open(f'http://127.0.0.1:{board}{path}', timeout=20) as reply:
+                return json.load(reply)
+        run = training.start('我的', 'train')
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        until(lambda now: now.get('done') == 29)
+        self.addCleanup(script, 'Restart-NoctQ.ps1', '-Stop', '-Force')
+        code, told = script('Start-NoctQ.ps1', '-NoBrowser')
+        self.assertEqual(code, 0, told)
+        before = asked('/health')
+        self.assertEqual([before[k] for k in ('busy', 'working', 'training')], [True, False, 'train'])
+        code, told = script('Restart-NoctQ.ps1')
+        self.assertEqual(code, 0, told)
+        after = asked('/health')
+        self.assertNotEqual(after['pid'], before['pid'], 'another workbench')
+        self.assertIsNone(run.poll(), 'and the same training')
+        self.assertEqual((training.running()['pid'], asked('/api/training')['running'], after['training']), (run.pid, '我的', 'train'))
+        code, told = script('Restart-NoctQ.ps1', '-Stop')
+        self.assertEqual((code, 'Nothing was stopped' in told), (1, True), told)
+        training.note(phase='try')  # Now it draws with ComfyUI.
+        code, told = script('Restart-NoctQ.ps1')
+        self.assertEqual((code, 'Nothing was stopped' in told, asked('/health')['pid']), (1, True, after['pid']), told)
 
     def test_a_night_that_was_cut_off_does_not_train_with_the_old_words(self):
         for n in range(6):
