@@ -29,14 +29,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its ow
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
+from noctq_private import STYLES, Marks, family, folders, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
 from noctq_training import HOME, LORAS, SUFFIXES, fair, got, pictures, put, running
 
 ROOT = Path(__file__).resolve().parents[1]
-STYLES, DB = CONFIG.data_dir / 'styles', CONFIG.data_dir / 'board-history.sqlite3'
+DB = CONFIG.data_dir / 'board-history.sqlite3'
 PLACE = CONFIG.data_dir / 'backup'  # What this computer knows about its backups. Nothing in here is needed to bring one back.
-BOOK, WORK, PASSWORD = 'stored.json', 'work', 'password.bin'
+CHOICES, BOOK, WORK, PASSWORD = 'settings.json', 'stored.json', 'work', 'password.bin'
 # The folders in a backup, in the order in which they are filled: small and precious things first.
 SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, PICTURES = KINDS = ('設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '歷史紀錄', '參考圖', '圖片')
 SEALED, LISTS, README = '私人', '備份清單', '讀我.txt'
@@ -52,7 +53,8 @@ ABOUT_FILES = f'''NoctQ 工作台的備份
 畫風、訓練、設定、重新安裝清單、歷史紀錄：有變動時才多一個 .zip，檔名後面是備份的日期和時間。
 LoRA、圖片、參考圖：內容不會變，所以每個檔案只放一次。
 備份清單：每次備份有哪些檔案，以及它們的 SHA-256。
-私人：加密的 .zip。用 7-Zip 或 Windows 內建的 tar.exe 加上你的密碼就能打開。忘記密碼就救不回來。
+私人：加密的 .zip，用的是一般的 AES-256。用 7-Zip 打開，或在這個資料夾的終端機執行 tar.exe -xf 檔名.zip，再輸入密碼。
+裡面還有一個 .zip，用同一個方法解開，不用密碼。忘記密碼就救不回來。
 
 還原：打開工作台的「設定」，在「備份」選這個資料夾，再按「還原」。
 也可以自己解開 .zip。重新安裝清單寫了要下載哪些模型。
@@ -69,6 +71,18 @@ class Unreadable(Exception):
 
 class Stopped(Exception):
     pass
+
+
+class Changed(Stopped):
+    """The person chose something else meanwhile. What is left begins anew with that."""
+
+
+class Turned(Exception):
+    """This piece became private after it was looked at."""
+
+
+class Held(Exception):
+    """This piece is private, and there is no password for it."""
 
 
 @dataclass
@@ -176,40 +190,12 @@ def carry(source, half, tick=lambda count: None):
 
 
 # ---------- what there is to keep ----------
-def whose(file):
-    """The training that made this LoRA, by its name, or None."""
-    made = re.fullmatch(r'(.+)-v\d+-\d+\.safetensors', file)
-    return made and made[1]
-
-
-def folders(home):
-    return sorted(p.name for p in home.iterdir() if p.is_dir() and fair(p.name)) if home.is_dir() else []
-
-
 def lying(folder, begins=''):
     """[(path, stat)] of the pictures in this folder. Windows tells both at once, so ten thousand of them take no time."""
     if not folder.is_dir():
         return []
     with os.scandir(folder) as files:
         return sorted(((Path(file.path), file.stat()) for file in files if file.name.startswith(begins) and file.name.endswith('.png') and file.is_file()), key=lambda x: x[0].name)
-
-
-def looks():
-    """{name: the LoRA files that it lists} of the styles of the person."""
-    found = {}
-    for name in folders(STYLES):
-        rows = known(STYLES / name / ABOUT).get('loras')
-        found[name] = [row['file'] for row in (rows if isinstance(rows, list) else ()) if isinstance(row, dict) and fair(row.get('file'))]
-    return found
-
-
-def hidden(private, styles):
-    """The private names: those that the person marked, and the styles that use a private training."""
-    return {*private, *(name for name, files in styles.items() if any(whose(file) in private for file in files))}
-
-
-def is_hidden(file, names, styles):
-    return whose(file) in names or any(file in files for name, files in styles.items() if name in names)
 
 
 def parts_of(name):
@@ -290,10 +276,9 @@ def to_install():
         'Python 套件': sorted({f'{d.name}=={d.version}' for d in distributions() if d.name}, key=str.lower)}
 
 
-def gather(kinds, private=(), used=()):
-    """([Piece], [what could not be read]). used: LoRA files that no style lists."""
-    styles, found, missed = looks(), [], []
-    names = hidden(private, styles)
+def gather(kinds, marks):
+    """([Piece], [what could not be read]). marks: what is private."""
+    found, missed = [], []
 
     def add(kind, name, private, parts):
         try:
@@ -312,20 +297,42 @@ def gather(kinds, private=(), used=()):
                 z.writestr(MODELS + '.json', text)
         found.append(Piece(MODELS, '', False, digest(text), len(text), make=write))
     if LOOKS in kinds:
-        for name in styles:
-            add(LOOKS, name, name in names, lambda: parts_of(name))
+        for name in folders(STYLES):
+            add(LOOKS, name, marks.holds(name), lambda: parts_of(name))
     if TRAININGS in kinds:
         for name in folders(HOME):
-            add(TRAININGS, name, name in names, lambda: training_parts(name) if pictures(HOME / name) else [])
+            add(TRAININGS, name, marks.holds(name), lambda: training_parts(name) if pictures(HOME / name) else [])
     if WEIGHTS in kinds:
-        for file in sorted({file for files in (used, *styles.values()) for file in files}):
+        for file in sorted(marks.files):
             if (path := LORAS / file).is_file():
-                found.append(Piece(WEIGHTS, file, is_hidden(file, names, styles), version(about := path.stat()), about.st_size, path))
+                found.append(Piece(WEIGHTS, file, marks.lora(file), version(about := path.stat()), about.st_size, path))
     if HISTORY in kinds and DB.is_file():
         found.append(Piece(HISTORY, '', False, digest([version(p.stat()) for p in (DB, DB.with_name(DB.name + '-wal')) if p.is_file()]), DB.stat().st_size, make=snapshot))
     for kind, files in ((REFERENCES, lambda: lying(INBOX)), (PICTURES, lambda: lying(OUT, 'NoctQ_'))):
         found += [Piece(kind, path.name, False, version(about), about.st_size, path) for path, about in files()] if kind in kinds else []
     return found, missed
+
+
+class Choices:
+    """What the person wants. It is looked up again before every file, because a backup takes long and they may change their mind meanwhile."""
+
+    def __init__(self, folder):
+        self.folder, self.read, self.now = folder, None, {}
+
+    def look(self, kind=None):
+        path = PLACE / CHOICES
+        try:
+            if (read := version(path.stat())) != self.read:
+                self.now, self.read = json.loads(got(path)), read
+        except (OSError, ValueError) as exc:
+            raise Trouble('讀不到備份的設定，所以先不備份。') from exc  # Without it nobody knows what is private.
+        if self.now.get('folder', CONFIG.backup_dir) != self.folder or any(kind in ITEMS[item] for item in self.now.get('skip', ())):
+            raise Changed
+        return self.now
+
+    def private(self, piece):
+        now = self.look(piece.kind)
+        return piece.kind in (LOOKS, TRAININGS) and Marks(now).holds(piece.name) or piece.kind == WEIGHTS and Marks(now).lora(piece.name)
 
 
 # ---------- the folder with the backups ----------
@@ -378,7 +385,7 @@ class Shelf:
     def __init__(self, job, say, stop):
         self.name, self.path, self.stop, self.say = job['folder'], far(job['folder']), stop, say
         self.half = self.path / f".{job.get('id') or 'NoctQ'}.part"  # Always the same name, so a backup that was cut off leaves no more than this one.
-        self.lock, self.password = job.get('lock'), job.get('password')
+        self.lock, self.password, self.choices = job.get('lock'), job.get('password'), Choices(job['folder'])
         self.date, self.work = moment(), PLACE / WORK
         self.told, self.saved = 0, time.monotonic()
         self.progress = {'done': 0, 'total': 0, 'files': 0, 'bytes': 0, 'text': ''}
@@ -406,7 +413,15 @@ class Shelf:
         entry = self.entries.get(piece.key)
         return entry if entry and entry['at'].lower() in self.there and entry.get('lock') == (self.lock if piece.private else None) else None
 
-    def put(self, copy, at):
+    def sure(self, piece):
+        """Stop here when this file may not go out as it is any more."""
+        private = self.choices.private(piece)
+        if private and not piece.private:
+            raise Turned
+        if piece.private and not self.password:
+            raise Held
+
+    def put(self, copy, at, sure=lambda: None):
         """Copy a file into the folder, unless the same lies there under its name. Returns what the list says about it."""
         if at.lower() in self.there:
             mine, (base, suffix) = fingerprint(copy), os.path.splitext(at)
@@ -417,9 +432,11 @@ class Shelf:
             at = first_free(base, free) + suffix
             if at.lower() in self.there:
                 return {'at': at, 'size': copy.stat().st_size, 'sha256': mine}
+        sure()
         try:
             sha = carry(copy, self.half, self.tick)
             (self.path / at).parent.mkdir(exist_ok=True)
+            sure()
             for last in [False] * 40 + [True]:
                 try:
                     os.rename(self.half, self.path / at)  # On Windows this never replaces a file.
@@ -436,6 +453,14 @@ class Shelf:
         return {'at': at, 'size': size, 'sha256': sha}
 
     def store(self, piece):
+        try:
+            return self.store_as_it_is(piece)
+        except Turned:
+            piece.private = True
+            return self.store_as_it_is(piece)
+
+    def store_as_it_is(self, piece):
+        self.sure(piece)
         entry = {'kind': piece.kind, 'name': piece.name, 'stamp': piece.stamp}
         copy, file = piece.path, piece.name
         if copy:
@@ -457,11 +482,11 @@ class Shelf:
             try:
                 with zipfile.ZipFile(self.work / secret.INNER, 'w', strict_timestamps=False) as z:
                     z.write(copy, at)
-                secret.lock(self.work, 'locked.zip', self.password)
+                secret.lock(self.work / secret.INNER, self.work / 'locked.zip', self.password)
             except OSError as exc:
                 raise Unreadable from exc
             copy, at, entry['lock'] = self.work / 'locked.zip', f'{SEALED}/{uuid.uuid4().hex}.zip', self.lock
-        return {**entry, **self.put(copy, at)}
+        return {**entry, **self.put(copy, at, functools.partial(self.sure, piece))}
 
     def save(self):
         put(PLACE / BOOK, json.dumps({'folder': self.name, 'entries': self.entries}, ensure_ascii=False))
@@ -469,6 +494,8 @@ class Shelf:
 
     def close(self, pieces, left):
         """The list of this backup, when it is not the same as the last one. A private file has no name in it."""
+        for p in pieces:
+            p.private = p.private or p.kind in (LOOKS, TRAININGS, WEIGHTS) and self.choices.private(p)
         files = [{k: v for k, v in e.items() if k not in ('stamp', 'lock')} if not p.private else {'private': True, **{k: e[k] for k in ('at', 'size', 'sha256')}}
                  for p in pieces if (e := self.kept(p))]
         found = [name for name in self.there if name.startswith(LISTS + '/')]
@@ -485,14 +512,18 @@ class Shelf:
 
 
 def backup(job, say=lambda told: None, stop=None):
-    """job: {'folder', 'kinds', 'private', 'used', 'password', 'lock', 'id'}. Returns what the page shows about it.
+    """job: {'folder', 'kinds', 'password', 'lock', 'id'}. What is private stands in the settings. Returns what the page shows about it.
 
     lock: another one for every password, so that a new password locks everything once more."""
     shelf = Shelf(job, say, stop or threading.Event())
-    pieces, missed = gather(job['kinds'], job.get('private', ()), job.get('used', ()))
+    try:
+        now = shelf.choices.look()
+    except Stopped:
+        return {'stopped': True, 'changed': True}
+    pieces, missed = gather(job['kinds'], Marks(now))
     waits, pieces = [p for p in pieces if p.private and not shelf.password], [p for p in pieces if not p.private or shelf.password]
     todo = [p for p in pieces if (shelf.kept(p) or {}).get('stamp') != p.stamp]
-    problem, halted, busy, left = '', False, None, len(todo) + len(missed)
+    problem, halted, changed, busy, left = '', False, False, None, len(todo) + len(missed)
 
     def why(exc):
         return f'備份的地方空間不夠，還有 {left} 個沒有存。做好的部分都留著。' if isinstance(exc, OSError) and full(exc) else str(getattr(exc, 'strerror', '') or exc)
@@ -508,25 +539,29 @@ def backup(job, say=lambda told: None, stop=None):
             try:
                 shelf.entries[piece.key] = shelf.store(piece)
                 left -= 1
+            except Held:
+                waits.append(piece)
             except (Unreadable, FileNotFoundError, sqlite3.Error, ValueError):
                 if not shelf.path.is_dir():
                     raise OSError('備份的資料夾不見了') from None
                 missed.append(f'{piece.kind}「{piece.name}」')
             if time.monotonic() - shelf.saved > SAVE:
                 shelf.save()
-    except Stopped:
-        halted = True
+    except Stopped as exc:
+        halted, changed = True, isinstance(exc, Changed)
     except (OSError, Trouble) as exc:
         problem = why(exc)
     try:
         shelf.save()
         shelf.close(pieces, left)
-    except OSError as exc:
+    except Stopped:  # The list of a backup with other choices is written by the next one.
+        halted = changed = True
+    except (OSError, Trouble) as exc:
         problem = problem or why(exc)
     finally:
         shutil.rmtree(shelf.work, ignore_errors=True)
     return {'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
-            'missed': missed, 'problem': problem, 'stopped': halted}
+            'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now))}
 
 
 # ---------- the way back ----------
@@ -551,14 +586,19 @@ def inside(folder, date):
     return {'date': date, 'missing': told['missing'], 'kinds': [kinds[kind] for kind in KINDS if kind in kinds], 'private': private}
 
 
-def exposed(folder, names, styles):
-    """What lies in the folder without a password, from before its name was private. Nothing there is ever deleted."""
-    found, begins = [], tuple(plain(name) for name in names)
+def exposed(folder, marks):
+    """What lies in the folder without a password although it is private now. Nothing there is ever deleted by the workbench, so the person has to know."""
+    names, found = {family(plain(name)) for name in marks.listed()}, []
+
+    def own(base):
+        return base.casefold() not in marks.open and family(base) in names
     for kind in ('', LOOKS, TRAININGS, WEIGHTS) if names else ():
         with contextlib.suppress(OSError), os.scandir(far(folder) / kind) as files:
-            for name in (file.name for file in files):
-                own = is_hidden(name, names, styles) if kind == WEIGHTS else name.startswith(begins) and re.fullmatch(rf'( {DATE.pattern}|-v\d+-\d+(-\d+)?)\.zip', name[max(len(b) for b in begins if name.startswith(b)):])
-                found += [f'{kind}/{name}'.lstrip('/')] if own else []
+            for name in (file.name for file in files if file.is_file()):
+                base, suffix = os.path.splitext(name)
+                dated = re.fullmatch(rf'(.+) {DATE.pattern}', base)
+                if (marks.lora(name) if kind == WEIGHTS else suffix == '.zip' and (own(dated[1]) if kind and dated else own(base) or bool(marks.why(base + '.safetensors')))):
+                    found.append(f'{kind}/{name}'.lstrip('/'))
     return sorted(found)
 
 
@@ -579,9 +619,9 @@ def sums(parts):
 class Return:
     """One restore. Nothing that exists is changed."""
 
-    def __init__(self, say, stop):
-        self.say, self.stop, self.told, self.work = say, stop, 0, PLACE / WORK
-        self.added, self.same, self.lines, self.private, self.called = dict.fromkeys(KINDS, 0), 0, [], [], {}
+    def __init__(self, say, stop, keep):
+        self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK
+        self.added, self.same, self.lines, self.called = dict.fromkeys(KINDS, 0), 0, [], {}
         self.mine = {key: e for key, e in known(PLACE / BOOK).get('entries', {}).items() if not e.get('lock')}
 
     def tick(self, count=0):
@@ -601,11 +641,14 @@ class Return:
         entry = self.mine.get(f'{kind}/{path.name}', {})
         return entry['sha256'] if entry.get('stamp') == version(path.stat()) else fingerprint(path)
 
-    def file(self, kind, name, source, sha, made=None):
+    def file(self, kind, name, source, sha, made, private):
         """Bring back a file that never changes, under its own name or beside another one that has it."""
         home, (stem, suffix) = FILES[kind], os.path.splitext(name)
         home.mkdir(parents=True, exist_ok=True)
         goal = home / (first_free(stem, lambda n: not (path := home / (n + suffix)).exists() or self.sha_here(kind, path) == sha) + suffix)
+        if private:  # Before the file is there.
+            owner = whose(goal.name) or goal.stem
+            self.keep([owner], {goal.name: [owner]})
         if goal.name != name:
             self.called[name] = goal.name
             self.lines.append(f'{kind}「{name}」已經有不同的同名檔案，所以存成「{goal.name}」。')
@@ -632,13 +675,14 @@ class Return:
             held = sorted((i.file_size, i.CRC) for i in z.infolist())
         HOME.mkdir(parents=True, exist_ok=True)
         now = first_free(name, lambda n: not (HOME / n).exists() or sums(training_parts(n)) == held)
+        if private:
+            self.keep([now], {})
         if (HOME / now).exists():
             self.same += 1
         else:
             with path.open('rb') as file:
                 now = unpack(file, name)['name']
             self.renamed(TRAININGS, name, now)
-        self.private += [now] if private else []
 
     def style(self, path, name, private):
         with zipfile.ZipFile(path) as z:
@@ -651,18 +695,17 @@ class Return:
         about['lora'] = self.called.get(about.get('lora'), about.get('lora'))
 
         def there(n):
-            parts = {inner: p for p, inner in parts_of(n)}
-            own = known(parts.pop(ABOUT, STYLES / n / ABOUT))
-            return {**own, 'name': ''} == {**about, 'name': ''} and {inner: p.read_bytes() for inner, p in parts.items()} == held
+            return {**(said(n) or {}), 'name': ''} == {**about, 'name': ''} and {inner: p.read_bytes() for p, inner in parts_of(n) if inner != ABOUT} == held
         now = first_free(name, lambda n: not (STYLES / n).exists() or there(n))
-        self.private += [now] if private else []
+        if private:
+            self.keep([now], {})
         if (STYLES / now).exists():
             self.same += 1
             return
-        if now != name:
-            about['name'] = now
+        if now != name:  # The name in the file may have letters that a folder cannot have.
+            about['name'] = f"{about.get('name') or name}{now[len(name):]}"
         if about != json.loads(raw):
-            raw = json.dumps(about, ensure_ascii=False, indent=2).encode()
+            raw = json.dumps(about, ensure_ascii=False, indent=2).encode('utf-8', 'surrogatepass')
         fresh = STYLES / f'.import-{uuid.uuid4().hex}'
         try:
             for inner, data in {**held, ABOUT: raw}.items():
@@ -701,9 +744,11 @@ class Return:
         self.lines.append(f'設定沒有套用，放在 {goal}。要用的話，請自己改名成 {own.name}。')
 
 
-def restore(job, say=lambda told: None, stop=None):
-    """job: {'folder', 'date', 'wanted', 'password'}. Returns {'text', 'private': names that stay private}."""
-    path, back = far(job['folder']), Return(say, stop or threading.Event())
+def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: None):
+    """job: {'folder', 'date', 'wanted', 'password'}. Returns {'text', 'failed'}.
+
+    keep(names, owners) writes down that these are private. It comes back when that is on the disk, and only then is anything of them put into its place."""
+    path, back = far(job['folder']), Return(say, stop or threading.Event(), keep)
     files = [e for e in list_of(job['folder'], job['date'])['files'] if picked(e, job['wanted']) and all(map(fair, e['at'].split('/'))) and e.get('kind') != MODELS]
     shutil.rmtree(back.work, ignore_errors=True)
     back.work.mkdir(parents=True)
@@ -747,7 +792,7 @@ def restore(job, say=lambda told: None, stop=None):
             try:
                 if kind in FILES:
                     if fair(name):
-                        back.file(kind, name, source, sha, made)
+                        back.file(kind, name, source, sha, made, private)
                     continue
                 if not private:
                     copy = back.work / 'copy.zip'
@@ -772,25 +817,32 @@ def restore(job, say=lambda told: None, stop=None):
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
     text += [*back.lines, *(['畫風要重新整理網頁才看得到。'] if back.added[LOOKS] else [])]
     text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
-    return {'text': '\n'.join(filter(None, text)), 'private': back.private, 'failed': bool(broken)}
+    return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
 
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     job, stop = json.loads(sys.stdin.readline()), threading.Event()
 
+    kept = threading.Semaphore(0)
+
     def wait():
-        while os.read(0, 4096):
-            pass
+        while os.read(0, 1):  # One for every keep() that is on the disk.
+            kept.release()
         stop.set()  # The page asked for it, or the workbench is gone.
 
     def say(told):
         with contextlib.suppress(OSError):
             print(json.dumps(told), flush=True)
+    def keep(names, owners):
+        say({'keep': [names, owners]})
+        while not kept.acquire(timeout=.1):
+            if stop.is_set():
+                raise Stopped
     threading.Thread(target=wait, daemon=True).start()
     try:
-        password = job.get('password') or secret.revealed(PLACE / PASSWORD)
-        out = (restore if job['do'] == 'restore' else backup)({**job, 'password': password}, say, stop)
+        job['password'] = job.get('password') or secret.revealed(PLACE / PASSWORD)
+        out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
     except Trouble as exc:
         out = {'problem': str(exc)}
     except Exception as exc:

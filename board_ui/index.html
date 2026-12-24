@@ -394,6 +394,7 @@
  <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
  <p id="backupWhere" class="quiet" hidden></p>
  <p id="backupNote" class="quiet" role="status" hidden></p>
+ <p id="backupExposed" class="error" role="status" hidden></p>
  <p id="backupStyles" class="quiet" role="status" hidden></p>
  <div class="backup-deeds"><button type="button" class="button" id="backupNow">現在備份</button><button type="button" class="button" id="backupStop" hidden>停止</button></div>
  <details class="more" id="backupMore"><summary>要備份什麼、什麼時候</summary>
@@ -404,6 +405,7 @@
  </details>
  <details class="more" id="backupPrivate"><summary>私人的畫風</summary>
   <p class="quiet">勾起來的畫風和訓練，會先用密碼加密再放過去，檔名也看不出是哪一個。沒勾的不加密，雲端硬碟的公司讀得到。</p>
+  <p class="quiet">和它共用 LoRA 的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
   <div id="backupNames"></div>
   <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
   <div class="backup-deeds"><button type="button" class="button" id="backupMake">產生密碼</button><button type="button" class="button" id="backupKeep">存下密碼</button></div>

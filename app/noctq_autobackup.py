@@ -30,18 +30,19 @@ import noctq_places as places
 import noctq_secret as secret
 from noctq_backup import RESULTS, check, first_free, pack, plain, wanted_from
 from noctq_config import CONFIG
-from noctq_training import HOME, RECIPES, put, state as last_run
+from noctq_private import Marks
+from noctq_training import HOME, RECIPES, got, state as last_run
 
 PLACE = daily.PLACE  # What waits, and which folder it goes to.
-STATE = PLACE / 'settings.json'
+STATE = PLACE / daily.CHOICES
 PRIVATE = ('圖片', '考題', '試畫的 ComfyUI 工作流')  # Parts of a recipe that hold words or file names of the person.
 AGAIN = 3600  # Seconds until a backup that failed is tried once more.
 OFTEN, DAYS = 3, 3  # So many failures in a row, or days without a backup, are worth a word on the page.
 DEFAULTS = {
     'last': None, 'problem': '',  # Of the styles that were taken into use.
     'daily': False,  # Off until the person chooses a folder on the page: pictures and history go there too, and an older version promised that they do not.
-    'at': '04:00', 'skip': [], 'private': [],  # The items that stay here, and the names that only go there with a password.
-    'used': [],  # The LoRA files of private styles that were taken into use. The daily backup locks them.
+    'at': '04:00', 'skip': [],  # The items that stay here.
+    'private': [], 'open': [], 'owners': {}, 'made': {},  # Which names only go there with a password, and what ties others to them. See noctq_private.py.
     'wanted': None,  # Items that were asked for and are not there yet, also after a restart.
     'since': 0, 'tried': 0, 'again': None, 'done': None, 'failed': None, 'lock': None, 'id': None}
 log = logging.getLogger('noctq-board.backup')
@@ -49,7 +50,16 @@ _one, _writing = threading.Lock(), threading.RLock()
 
 
 def kept():
-    return daily.known(STATE)
+    """What stands in the file. OSError when nobody can tell: without it, private things would look like all others."""
+    try:
+        found = json.loads(got(STATE))
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        found = None
+    if not isinstance(found, dict):
+        raise OSError(f'讀不到備份的設定。請刪除 {STATE}，再重新選位置，並勾好私人的畫風。')
+    return found
 
 
 def state():
@@ -60,7 +70,37 @@ def state():
 def remember(**changes):
     with _writing:
         PLACE.mkdir(parents=True, exist_ok=True)
-        put(STATE, json.dumps({**kept(), **changes}, ensure_ascii=False, indent=2))
+        text, half = json.dumps({**kept(), **changes}, ensure_ascii=False, indent=2), STATE.with_suffix('.tmp')
+        with half.open('w', encoding='utf-8') as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())  # Or a power cut leaves an empty file, and with it goes what is private.
+        for last in [False] * 40 + [True]:
+            try:
+                return os.replace(half, STATE)
+            except PermissionError:  # A backup reads it right now.
+                if last:
+                    raise
+                time.sleep(.025)
+
+
+def marks():
+    """What is private now. The ties that were found are kept."""
+    with _writing:
+        now = state()
+        found = Marks(now)
+        news = {key: value for key, value in found.found().items() if value != now[key]}
+        if news:
+            remember(**news)
+        return found
+
+
+def keep_private(names, owners):
+    """These are private from now on, whatever was said about them before. It is on the disk when this comes back."""
+    with _writing:
+        now, known = state(), {name.casefold() for name in names}
+        remember(private=sorted({*now['private'], *names}), open=[name for name in now['open'] if name.casefold() not in known],
+                 owners={**now['owners'], **{file: sorted({*now['owners'].get(file, ()), *owner}) for file, owner in owners.items()}})
 
 
 def waiting():
@@ -71,25 +111,25 @@ def view():
     now, moment = state(), time.time()
     return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
             'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'cannot': secret.available(),
-            'warning': '' if due(now, moment, trained()) else warning(now, moment)}
+            'warning': None if due(now, moment, trained()) else warning(now, moment)}
 
 
 def whole():
     """What only the settings show: the places to choose from, what there is to keep, and what is private."""
-    now, styles = state(), daily.looks()
-    names, items = daily.hidden(now['private'], styles), {item: {'id': item, 'on': item not in now['skip'], 'files': 0, 'bytes': 0} for item in daily.ITEMS}
-    pieces, _ = daily.gather([kind for kind in daily.KINDS if kind != daily.MODELS], now['private'], now['used'])
-    own = {}
+    now, found = state(), marks()
+    items = {item: {'id': item, 'on': item not in now['skip'], 'files': 0, 'bytes': 0} for item in daily.ITEMS}
+    pieces, _ = daily.gather([kind for kind in daily.KINDS if kind != daily.MODELS], found)
+    own = {name: [] for name in found.listed()}
     for piece in pieces:
         item = items[next(item for item, kinds in daily.ITEMS.items() if piece.kind in kinds)]
         item['files'] += 1
         item['bytes'] += piece.bytes
-        if piece.kind in (daily.LOOKS, daily.TRAININGS):
-            own.setdefault(piece.name, []).append(piece.kind)
+        for name in [piece.name] if piece.kind in (daily.LOOKS, daily.TRAININGS) else found.why(piece.name) if piece.kind == daily.WEIGHTS else ():
+            own.setdefault(name, []).extend([piece.kind] if piece.kind not in own.get(name, ()) else [])
     return {'places': places.places(CONFIG.data_dir, CONFIG.comfy_output), 'items': [*items.values()],
-            'names': [{'name': name, 'what': own.get(name, []), 'private': name in names, 'follows': name in names and name not in now['private']} for name in sorted({*own, *now['private']})],
+            'names': [{'name': name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
             'waits': 0 if secret.revealed(PLACE / daily.PASSWORD) else sum(piece.private for piece in pieces),
-            'exposed': daily.exposed(now['folder'], names, styles) if now['folder'] else []}
+            'exposed': daily.exposed(now['folder'], found) if now['folder'] else []}
 
 
 # ---------- when ----------
@@ -113,45 +153,52 @@ def due(now, moment, ended=0):
     """The items to back up now, or None. What was missed while the workbench was closed is made up for."""
     if not now['folder'] or moment < (now['again'] or 0):
         return None
-    if now['wanted']:
-        return now['wanted']
+    if wanted := [item for item in now['wanted'] or () if item not in now['skip']]:
+        return wanted
     late = now['again'] or max(last_time(moment, now['at']), ended) > now['tried']
     return [item for item in daily.ITEMS if item not in now['skip']] or None if now['daily'] and late else None
 
 
 def warning(now, moment):
-    """One sentence when the backups do not work, or ''."""
+    """{'id', 'text'}: a word for the page when something is wrong with the backups, or None. It is said once for every id."""
+    done, failed = now['done'] or {}, now['failed'] or {}
+    if now['folder'] and done.get('exposed'):
+        return {'id': 'exposed ' + ' '.join(done['exposed']), 'text': f"備份的資料夾裡有 {len(done['exposed'])} 個私人的檔案沒有加密。"}
     if not now['folder'] or not now['daily']:
-        return ''
-    days, failed = int((moment - max((now['done'] or {}).get('moment', 0), now['since'])) / 86400), now['failed'] or {}
+        return None
+    days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
     if failed.get('count', 0) < OFTEN and days < DAYS:
-        return ''
-    return (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')
+        return None
+    return {'id': 'failed ' + str(done.get('time', now['folder'])), 'text': (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')}
 
 
 def settle(out, items):
     """Keep how a backup ended."""
     now, moment = state(), time.time()
+    if out.get('changed'):  # It goes on at once with what the person wants now. In another folder it waits for its time.
+        return remember(wanted=now['wanted'] or items if now['folder'] == out['folder'] else None)
     if out.get('problem'):
         return remember(tried=moment, again=moment + AGAIN, failed={'text': out['problem'], 'count': (now['failed'] or {}).get('count', 0) + 1, 'time': time.strftime('%Y-%m-%d %H:%M')})
     news = {'wanted': None, 'failed': None, 'again': moment + AGAIN if out.get('busy') and now['daily'] else None}  # The training that is running comes along later.
     if out.get('stopped'):
         return remember(tried=moment, **news)
     if items != ['loras']:
-        news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')}}}
+        news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy', 'exposed')}}}
     remember(**news)
 
 
 # ---------- the styles that are taken into use ----------
 def secret_in(copy):
-    """The LoRA files of a waiting copy that must not go out as it is, or None."""
-    now, styles = state(), daily.looks()
-    names = daily.hidden(now['private'], styles)
+    """({private names}, {its LoRA files: private names}) of a waiting copy that must not go out as it is, or None."""
+    found = marks()
     with zipfile.ZipFile(copy) as z:
         inside = z.namelist()
-    files = [name.rpartition('/')[2] for name in inside if name.split('/')[1:2] == [RESULTS]]
-    private = inside[0].partition('/')[0] in map(plain, names) or any(daily.is_hidden(file, names, styles) for file in files)
-    return files if private else None
+    top, files = inside[0].partition('/')[0], [name.rpartition('/')[2] for name in inside if name.split('/')[1:2] == [RESULTS]]
+    names = {name for name in found.listed() if plain(name) == top}
+    if not names and not found.holds(top) and not any(map(found.lora, files)):
+        return None
+    names |= {top} if top.casefold() not in found.open and not names else set()
+    return names, {file: names | {*found.why(file)} for file in files}
 
 
 def recipe(lora):
@@ -203,18 +250,26 @@ def prepare(wanted):
         half.unlink(missing_ok=True)
 
 
+def hold_back(copy):
+    """Whether this copy is private. Then it does not go out like this: its LoRA is remembered, and the daily backup locks it with the password."""
+    if not (private := secret_in(copy)):
+        return False
+    with _writing:
+        keep_private(*private)
+        remember(wanted=state()['wanted'] or ['loras'])
+    copy.unlink()
+    return True
+
+
 def deliver():
     """Move over what waits. It stops at the first problem and keeps the rest."""
     with _one:
-        folder = state()['folder']
-        if not folder or not (copies := waiting()):
+        if not (copies := waiting()) or not (folder := state()['folder']):
             return
         folder = Path(folder)
         for copy in copies:
             try:
-                if (files := secret_in(copy)) is not None:  # The daily backup locks them with the password.
-                    remember(used=sorted({*state()['used'], *files}), wanted=state()['wanted'] or ['loras'])
-                    copy.unlink()
+                if hold_back(copy):
                     continue
                 folder.mkdir(parents=True, exist_ok=True)
                 name = name_in(folder, copy.stem, copy)
@@ -224,7 +279,10 @@ def deliver():
                         shutil.copyfile(copy, half)
                         if fingerprint(half) != fingerprint(copy):  # Its size says nothing: Google Drive tells an older one for a moment.
                             raise OSError('複製過去的檔案不完整')
-                        os.rename(half, goal)  # On Windows this never replaces a file.
+                        with _writing:  # It may have been marked while it was copied. A mark is on the disk before this, or comes after it.
+                            if hold_back(copy):
+                                continue
+                            os.rename(half, goal)  # On Windows this never replaces a file.
                     finally:
                         half.unlink(missing_ok=True)
                 copy.unlink()
@@ -236,7 +294,9 @@ def deliver():
 
 
 def new_settings(b):
-    """What to remember of the choices that the page sent. ValueError when one of them cannot be used."""
+    """What to remember of the choices that the page sent. ValueError when one of them cannot be used.
+
+    'private' holds only the names that the person ticked or not: {name: whether it is private}. The page may not know about every name."""
     now, new, moment = state(), {}, time.time()
     if 'folder' in b:
         folder = str(b['folder'] or '').strip().strip('"').strip()  # Explorer copies a path with quotes.
@@ -253,11 +313,16 @@ def new_settings(b):
         if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(b['at'])):
             raise ValueError('請填時間，例如 04:00。')
         new['at'] = b['at']
-    for key in ('skip', 'private'):
-        if key in b:
-            if not isinstance(b[key], list) or not all(isinstance(name, str) for name in b[key]):
-                raise ValueError('內容不完整。')
-            new[key] = sorted({*b[key]})
+    if 'skip' in b:
+        if not isinstance(b['skip'], list) or not all(isinstance(name, str) for name in b['skip']):
+            raise ValueError('內容不完整。')
+        new['skip'] = sorted({*b['skip']})
+    if 'private' in b:
+        if not isinstance(b['private'], dict) or not all(isinstance(on, bool) for on in b['private'].values()):
+            raise ValueError('內容不完整。')
+        said = {name.casefold() for name in b['private']}
+        new |= {key: sorted({*(name for name in now[key] if name.casefold() not in said), *(name for name, on in b['private'].items() if on == (key == 'private'))}) for key in ('private', 'open')}
+        new['made'] = {made: name for made, name in now['made'].items() if b['private'].get(name) is not False}
     return new
 
 
@@ -271,13 +336,13 @@ def keep_password(password):
     path, now = PLACE / daily.PASSWORD, state()
     with tempfile.TemporaryDirectory(dir=PLACE) as folder:
         if not secret.works(Path(folder), password):
-            raise ValueError('這台電腦的 tar.exe 不能用 AES-256 加密。請先更新 Windows。')
+            raise ValueError('這台電腦沒辦法用 AES-256 加密，所以沒有存下密碼。')
     if secret.revealed(path) == password:
         return
     half = path.with_suffix('.tmp')
     half.write_bytes(secret.protect(password))
     os.replace(half, path)
-    remember(lock=uuid.uuid4().hex, **({'wanted': now['wanted'] or ['loras']} if now['used'] else {}))  # What was locked with another password is stored once more.
+    remember(lock=uuid.uuid4().hex, **({'wanted': now['wanted'] or ['loras']} if now['owners'] else {}))  # What was locked with another password is stored once more.
 
 
 def mount_autobackup(app, board):
@@ -291,6 +356,18 @@ def mount_autobackup(app, board):
         told = going.get('told')
         return {**view(), 'running': told, 'restored': said.get('text') and {**said}}
 
+    async def halt():
+        """End the running backup and wait for it, so that nothing goes out with the older choices any more. It goes on afterwards."""
+        if going.get('told', {}).get('do') != 'backup':
+            return
+        going['changed'], task = True, going['task']
+        going['stop'] = True
+        if going.get('process'):
+            going['process'].stdin.close()
+        if not (await asyncio.wait({task}, timeout=10))[0]:
+            going['process'].kill()
+            await asyncio.wait({task})
+
     async def work(job):
         """One job in a process of its own. Closing its input stops it, and so does the end of this process."""
         process = going['process'] = await asyncio.create_subprocess_exec(
@@ -303,8 +380,13 @@ def mount_autobackup(app, board):
             end = {'problem': '備份的程式還沒做完就結束了。'}
             async for line in process.stdout:
                 told = json.loads(line)
-                end = told.get('end', end)
-                if 'end' not in told:
+                if 'keep' in told:  # The process waits for the answer before it puts any of them into its place.
+                    await asyncio.to_thread(keep_private, *told['keep'])
+                    if not process.stdin.is_closing():
+                        process.stdin.write(b'\n')
+                elif 'end' in told:
+                    end = told['end']
+                else:
                     going['told'] |= told
             await process.wait()
             return end
@@ -315,12 +397,14 @@ def mount_autobackup(app, board):
     async def run(do, job, after):
         try:
             out = await work({'do': do, **job})
+            if going.get('changed'):
+                out['changed'] = True
             if not going.get('closing'):  # Otherwise it goes on after the next start.
                 await asyncio.to_thread(after, out)
         except Exception:
             log.exception('The %s did not end well', do)
-            if do == 'backup' and not going.get('closing'):
-                await asyncio.to_thread(settle, {'problem': '備份的程式沒辦法執行。'}, job['items'])
+            if not going.get('closing'):
+                await asyncio.to_thread(after, {'problem': f"{'備份' if do == 'backup' else '還原'}的程式沒有做完。"})
         finally:
             if not going.get('closing'):
                 going.clear()
@@ -333,6 +417,8 @@ def mount_autobackup(app, board):
         """Begin a backup when it is time for one."""
         if going or board.maintenance.draining:
             return
+        if (await asyncio.to_thread(state))['private']:
+            await asyncio.to_thread(marks)
         now, ended = await asyncio.to_thread(state), await asyncio.to_thread(trained)
         if now['folder'] and not now['id']:
             now['id'] = 'NoctQ-' + uuid.uuid4().hex[:8]
@@ -340,13 +426,15 @@ def mount_autobackup(app, board):
         if going or not (items := due(now, time.time(), ended)):
             return
         kinds = [kind for item, kinds in daily.ITEMS.items() if item in items for kind in kinds]
-        begin('backup', {'items': items, 'kinds': kinds, **{k: now[k] for k in ('folder', 'private', 'used', 'lock', 'id')}}, lambda out: settle(out, items))
+        begin('backup', {'items': items, 'kinds': kinds, **{k: now[k] for k in ('folder', 'lock', 'id')}}, lambda out: settle({**out, 'folder': now['folder']}, items))
 
     async def show(req):
-        if waiting() and state()['folder']:
+        if waiting():
             soon()  # The disk may be back.
-        told = await asyncio.to_thread(shown)
-        return board.reply({**told, **(await asyncio.to_thread(whole) if 'all' in req.query else {})})
+        try:
+            return board.reply({**await asyncio.to_thread(shown), **(await asyncio.to_thread(whole) if 'all' in req.query else {})})
+        except OSError as exc:
+            return board.error(500, daily.reason(exc))
 
     async def answer(req, act):
         """Do what the page asked for, and tell how things are now."""
@@ -362,8 +450,15 @@ def mount_autobackup(app, board):
 
     async def choose(req):
         async def act(b):
-            await asyncio.to_thread(lambda: remember(**new_settings(b)))
-            await asyncio.to_thread(deliver)
+            def keep():
+                with _writing:
+                    remember(**new_settings(b))
+                    marks()
+            await asyncio.to_thread(keep)
+            if b.keys() & {'folder', 'skip', 'private'}:
+                await halt()
+            await asyncio.to_thread(deliver)  # It also waits for a copy that is on its way.
+            await look()
         return await answer(req, act)
 
     async def now(req):
@@ -385,6 +480,7 @@ def mount_autobackup(app, board):
     async def password(req):
         async def act(b):
             await asyncio.to_thread(keep_password, b.get('password'))
+            await halt()  # It may still lock with the other password.
             await look()
         return await answer(req, act)
 
@@ -415,8 +511,6 @@ def mount_autobackup(app, board):
 
             def after(out):
                 said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
-                if out.get('private'):
-                    remember(private=sorted({*state()['private'], *out['private']}))
                 board.bump()
             begin('restore', {'folder': state()['folder'], 'date': b['date'], 'wanted': wanted, 'password': own}, after)
         return await answer(req, act)
@@ -438,6 +532,7 @@ def mount_autobackup(app, board):
 
     async def watch(app):
         soon()
+        shutil.rmtree(PLACE / daily.WORK, ignore_errors=True)  # A restore that was cut off may have left opened files.
 
         async def always():
             await asyncio.sleep(10)  # The page comes first after a start.

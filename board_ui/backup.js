@@ -52,12 +52,12 @@ const backups=(()=>{
    const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+' 個 · '+weight(item.bytes):'沒有'});
    box.onchange=()=>void change({skip:all.items.filter(x=>x===item?!box.checked:!x.on).map(x=>x.id)});return label;}));
   names.replaceChildren(...all.names.map(name=>{
-   const {label,box}=row(name.name,{on:name.private,off:name.follows,note:name.follows?'用私人的訓練練的':name.what.join('、')||'現在沒有'});
-   box.onchange=()=>void change({private:all.names.filter(x=>!x.follows&&(x===name?box.checked:x.private)).map(x=>x.name)});return label;}));
+   const {label,box}=row(name.name,{on:name.private,note:name.what.join('、')||'現在沒有'});
+   box.onchange=()=>void change({private:{[name.name]:box.checked}});return label;}));
   if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
   const locked=all.names.some(x=>x.private),left=all.exposed;
-  say('backupSecret',now.cannot?now.cannot+'所以私人的內容不會備份。':[now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，舊的備份還是要用舊密碼打開。':locked?'還沒有密碼。設好之後，私人的內容才會放過去。':'還沒有密碼。',
-   left.length?'標成私人之前就放過去的 '+left.length+' 個檔案沒有加密。工作台不會刪備份，請自己到備份資料夾刪除：'+left.slice(0,5).join('、')+(left.length>5?'…':''):''].filter(Boolean).join('\n'),!!left.length);
+  say('backupExposed',left.length?'有 '+left.length+' 個私人的檔案沒有加密，已經在備份的資料夾裡。它們是標成私人之前放的，工作台不會刪備份。請自己到那個資料夾刪除'+(now.where in CLOUD?'，也要清掉雲端的垃圾桶':'')+'：\n'+left.slice(0,8).join('\n')+(left.length>8?'\n…':'')+'\n之前的備份清單裡，也看得到它們的名稱。':'',true);
+  say('backupSecret',now.cannot?now.cannot+'所以私人的內容不會備份。':[now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，舊的備份還是要用舊密碼打開。':locked?'還沒有密碼。設好之後，私人的內容才會放過去。':'還沒有密碼。'].join(''));
  }
  async function read(){
   const out=await askBackup('?all=1');now=out;all=out;show();showAll();follow();
@@ -133,8 +133,8 @@ const backups=(()=>{
  // ---------- one word on the page ----------
  async function watch(){
   try{
-   const out=await askBackup(),key=out.done?.time??out.folder;
-   if(out.warning&&localStorage.getItem(TOLD)!==key&&el('notice').hidden){localStorage.setItem(TOLD,key);showNotice(out.warning,'看備份設定',()=>el('settingsOpen').click(),true);}
+   const {warning}=await askBackup();
+   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>el('settingsOpen').click(),true);}
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);
