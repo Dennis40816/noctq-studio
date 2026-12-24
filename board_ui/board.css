@@ -161,6 +161,7 @@ option{background:var(--raised2);color:var(--text)}
 #outsideLine{color:var(--warn)}
 :is(#comfyHome,#trainNeeds a){color:var(--hue);text-decoration:none}
 :is(#comfyHome,#trainNeeds a):hover{text-decoration:underline}
+#trainNeeds a{white-space:nowrap} /* the arrow stays with its word */
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
 /* Room for three lines: a longer time or another holder does not push the meters down. */
@@ -522,6 +523,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #talkPictures{padding:4px 4px 2px}
 #talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:8px;padding:12px}
 #talkRules{margin-right:auto}
+#talkRules label{display:flex;align-items:center;gap:8px}
 #talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:8px;padding:12px}
 #talkRule{margin:0;padding:10px 12px;border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
 #talkSend{min-width:76px}
