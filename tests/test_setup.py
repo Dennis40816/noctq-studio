@@ -309,7 +309,7 @@ class Checks(Case):
         cfg = self.config(**data)
         name = 'Fast-35B-Q3.0'
         self.assertEqual((cfg.large, cfg.large_names), ({'ollama': 'a/Big-35B:Q4', 'basalt:' + name: name}, {'ollama': '', 'basalt:' + name: '快'}))
-        self.assertEqual((cfg.basalt_models, cfg.launch()['basalt'], self.config().launch()['basalt']), ({name: self.dir / 'models/Fast-35B-Q3.0.basalt'}, True, False))
+        self.assertEqual((cfg.basalt_models, cfg.basalt_port in cfg.allowed_ports, self.config().basalt_port in self.config().allowed_ports), ({name: self.dir / 'models/Fast-35B-Q3.0.basalt'}, True, False))
         self.assertEqual((cfg.training_helper, self.config(**data, training_model=name).training_helper, self.config(**data, training_model='a/Big-35B:Q4').training_helper), ('', 'basalt:' + name, 'ollama'))
         self.assertEqual(self.config(**data, training_model=name).large, cfg.large, 'it is no model of Ollama')
         for wrong in ({'models/fine.gguf': ''}, {'models/bad name.basalt': ''}, {'a/same.basalt': '', 'b/same.basalt': ''}, {'models/fine.basalt': 3}):

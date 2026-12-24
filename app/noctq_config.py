@@ -184,7 +184,7 @@ class Config:
         # Exact files a sandbox may read below a blocked path, such as shared model weights.
         self.allowed_files = frozenset(os.path.normcase(str(_path(v, base))) for v in box['allowed_files'])
         self.blocked_paths = tuple(os.path.normcase(v) for v in box['blocked_paths'])
-        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port, self.basalt_port}
+        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port, *([self.basalt_port] if self.basalt_models else ())}
                                        | {_integer('sandbox.extra_ports', v, 1024, 65535) for v in box['extra_ports']})
 
     @property
@@ -203,7 +203,7 @@ class Config:
         """Values the PowerShell launchers need, so they never parse the settings twice."""
         return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
                 'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
-                'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe), 'basalt': bool(self.basalt_models),
+                'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe),
                 'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
                 'comfy_args': self.comfy_command(), 'source': str(self.source or '')}
 

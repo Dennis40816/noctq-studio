@@ -20,8 +20,9 @@ from noctq_training import running
 # These load a model. Everything else only reads the list of models or their description.
 LOADS = {'v1/chat/completions', 'v1/completions', 'v1/embeddings', 'v1/responses', 'v1/messages',
          'api/chat', 'api/generate', 'api/embed', 'api/embeddings'}
-RUNS = {'cut': '去背', 'check': '檢查訓練用的描述', 'trial': '試畫訓練好的畫風', 'train': '訓練畫風'}
+RUNS = {'cut': '去背', 'check': '檢查訓練用的描述', 'try': '試畫訓練好的畫風', 'train': '訓練畫風'}
 KEEP = 300  # Seconds that a model stays after an answer. A person reads it and asks again.
+LISTED = 15  # Seconds for the list of models. Without an answer of Ollama it has only those of Basalt.
 QUIET = 5  # Seconds until a waiting program hears that its question is still in line. Many give up after some minutes of silence.
 PASSED = ('Content-Type', 'Accept', 'Authorization')
 log = logging.getLogger('noctq-board.gateway')
@@ -51,7 +52,7 @@ async def ollama(req):
     except ValueError:
         asked = {}
     asked = asked if isinstance(asked, dict) else {}
-    engine = noctq_basalt if asked.get('model') in noctq_basalt.MODELS else noctq_ollama
+    engine = noctq_basalt if str(asked.get('model')) in noctq_basalt.MODELS else noctq_ollama
     out = Answer(req, path, asked, engine.HOST)
     async with ClientSession(timeout=ClientTimeout(total=None, connect=10), auto_decompress=False) as session:
         try:
@@ -59,7 +60,7 @@ async def ollama(req):
                 return web.json_response(await everything(session))
             if engine is noctq_basalt and (path not in LOADS or not path.startswith('v1/')):  # Our key goes along, so nothing else of the engine is open to other programs.
                 raise Refused(400, '這個模型只能從 /ollama/v1 使用。')
-            if path not in LOADS or asked.get('keep_alive') == 0 and not any(asked.get(k) for k in ('messages', 'prompt', 'input')):  # Without a question it only unloads.
+            if path not in LOADS or engine is noctq_ollama and asked.get('keep_alive') == 0 and not any(asked.get(k) for k in ('messages', 'prompt', 'input')):  # Without a question it only unloads.
                 await engine.ensure(session)
                 return await out.passed(session, data)
             if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train' or await asyncio.to_thread(LEASE.lent):  # Lent is for a picture, not for hours of questions.
@@ -87,10 +88,11 @@ async def ollama(req):
 async def everything(session):
     """The models of both engines. Basalt does not have to run for that, and Ollama may be missing."""
     try:
-        await noctq_ollama.ensure(session)
-        async with session.get(noctq_ollama.HOST + '/v1/models') as got:
-            there = (await got.json(content_type=None)).get('data') or []
-    except (RuntimeError, ClientError, ValueError, AttributeError):
+        async with asyncio.timeout(LISTED):
+            await noctq_ollama.ensure(session)
+            async with session.get(noctq_ollama.HOST + '/v1/models') as got:
+                there = (await got.json(content_type=None)).get('data') or []
+    except (RuntimeError, ClientError, TimeoutError, ValueError, AttributeError):
         there = []
     return {'object': 'list', 'data': [*there, *({'id': name, 'object': 'model', 'created': 0, 'owned_by': 'basalt'} for name in noctq_basalt.MODELS)]}
 

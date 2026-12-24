@@ -1728,7 +1728,7 @@ class Basalt(unittest.TestCase):
     def setUp(self):
         self.main.call('/api/gpu-release', {})
         self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
-        self.fast(answer=self.LONG, delay=0, fail=0, stuck=False, asked=None, unloads=0, loads=0, chats=0)
+        self.fast(answer=self.LONG, delay=0, fail=0, stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
 
     def fast(self, **values):
         return self.main.control('basalt_url', **values)
@@ -1747,7 +1747,8 @@ class Basalt(unittest.TestCase):
         config = self.fast()['config']
         self.assertEqual([(m['alias'], Path(m['model']).name) for m in config['models']], [(self.NAME, self.NAME + '.basalt')])
         self.assertEqual((config['server']['host'], config['server']['lazy'], config['server']['totals-file']), ('127.0.0.1', True, 'none'), 'for this computer only, and it counts nothing')
-        self.assertEqual(sorted(p.name for p in (self.main.folder / 'data/basalt').iterdir()), ['config.json', 'key', 'running.json'], 'nothing of a question is kept')
+        self.assertEqual((config['engine']['vision-cache-mib'], config['engine']['idle-unload']), (0, 330), 'no picture is kept, and the card is not kept for ever')
+        self.assertEqual(sorted(p.name for p in (self.main.folder / 'data/basalt').rglob('*')), ['config.json', 'key', 'running.json', 'temp'], 'nothing of a question is kept')
         code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'basalt:gone'})
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])
@@ -1762,6 +1763,32 @@ class Basalt(unittest.TestCase):
         self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
         self.assertEqual((self.fast()['chats'], file.read_text('utf-8')), (1, kept))
         self.assertNotEqual(json.loads((file.parent / 'running.json').read_text('utf-8')), before)
+
+    def test_an_engine_that_is_slow_or_still_starts_is_not_started_twice(self):
+        note = self.main.folder / 'data/basalt/running.json'
+        for state, after in (({'slow': 3}, {}), ({'starting': True}, {'starting': False})):
+            before = note.read_text('utf-8')
+            self.fast(chats=0, **state)
+            if after:
+                threading.Timer(2.5, self.fast, kwargs=after).start()  # Whoever asked first did not wait for it.
+            self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'helper': self.HELPER, 'detail': 'rich'})[0], 200, state)
+            self.assertEqual((note.read_text('utf-8'), self.fast(slow=0)['chats'] > 0), (before, True), state)
+
+    def test_what_a_program_left_behind_does_not_stay_on_the_card(self):
+        ask = "import noctq_basalt as b; print(b.loading(), b.clear(), bool(b.ours()))"
+        self.assertEqual(self.main.run(ask), 'False False True', 'it has no model')
+        temp = self.main.folder / 'data/basalt/temp'
+        for state, there in (({'loaded': self.NAME}, False), ({'loading': True}, True), ({'starting': True}, True), ({'slow': 9}, True)):
+            self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+            self.fast(**state)
+            (temp / 'picture.img').write_text('x')
+            self.assertEqual(self.main.run(ask), f'{there} True False', state)
+            self.assertFalse(temp.exists(), 'and a picture that it was reading is gone')
+        self.assertEqual(self.main.run(ask), 'False False False', 'nothing runs')
+        self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+        self.fast(loading=True)
+        code = "import noctq_gpu as g\nprint(g.admit_gpu(lambda *a: {'queue_running': [], 'queue_pending': []}, threshold=6000, read_gpu=lambda **k: 100, sleep=lambda s: None), bool(g.noctq_basalt.ours()))"
+        self.assertEqual(self.main.run(code), '100 False', 'a picture does not start beside a model that is still being loaded')
 
     def test_another_engine_on_the_port_hears_nothing(self):
         note = self.main.folder / 'data/basalt/running.json'
@@ -1809,6 +1836,7 @@ class Basalt(unittest.TestCase):
         self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
         for path in ('api/chat', 'v1/unload', 'v1/%2e%2e/api/monitor'):
             self.assertEqual(self.ask(path, model=self.NAME)[0], 400, path)
+        self.assertNotEqual(self.ask(model=[self.NAME])[0], 500)
 
     def test_what_goes_wrong_is_said_in_words(self):
         for status, words in ((503, '顯存或記憶體不夠'), (500, '再試一次')):

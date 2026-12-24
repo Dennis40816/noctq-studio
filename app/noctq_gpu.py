@@ -5,6 +5,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+import noctq_basalt
 import noctq_nvml
 import noctq_ollama
 import noctq_stop
@@ -100,7 +101,7 @@ def admit_gpu(api, *, needed=True, measured=None, threshold=LIMIT_MIB, wait_seco
     if not threshold:
         return used_vram_mib(quiet=True) or 0
     initial = read_gpu() if measured is None else measured
-    if initial <= threshold:
+    if initial <= threshold and not noctq_basalt.loading():
         return initial
     if there:
         free_when_idle(api)
@@ -129,7 +130,7 @@ def roomy(api):
             return False  # A workbench that ended in the middle leaves ComfyUI drawing without a lease. Or it answers with an error just now.
         answers = False
     used = used_vram_mib(quiet=True)
-    if not LIMIT_MIB or not used or used <= LIMIT_MIB:
+    if not LIMIT_MIB or not used or used <= LIMIT_MIB and not noctq_basalt.loading():
         return True
     if not answers:
         noctq_ollama.clear()

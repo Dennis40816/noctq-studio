@@ -153,12 +153,15 @@
 [Basalt](https://github.com/jesdga95/basalt) 是另一個執行大模型的程式。它有專用的模型檔，副檔名是 `.basalt`。35B 的模型壓縮後可以整個放進 16 GB 的顯示卡，所以回答比 Ollama 快很多。模型檔很大，請先留下約 30 GB 的空間。
 
 1. 下載 Basalt 的 Windows 版，解壓縮到一個固定的資料夾。
-2. 下載能看圖的 `.basalt` 模型檔。
-3. 把兩個路徑寫進設定，等號後面是選單上顯示的名字：
+2. 照它的 README 安裝完：在那個資料夾執行一次 `uv sync`，再把 cuBLAS 的兩個 DLL 放到 `basalt.exe` 旁邊。執行 `basalt doctor` 可以檢查還缺什麼。
+3. 下載能看圖的 `.basalt` 模型檔。檔名請只用英文、數字、`-`、`_` 和 `.`。
+4. 把兩個路徑寫進設定，等號後面是選單上顯示的名字：
 
 ```powershell
 .\Setup-NoctQ.ps1 --set basalt_exe=D:/Basalt/bin/basalt.exe --set basalt_models.D:/Basalt/models/模型檔.basalt=顯示的名字 --write --force
 ```
+
+`basalt_options` 可以加上 Basalt 自己的設定。Qwen4-35B 建議加 `--set basalt_options.kv=int8`，對話用的記憶體會少一半。螢幕也接在同一張顯示卡時，加 `--set basalt_options.vram-reserve-mib=1000`，畫面比較不會卡。工作台預設一次最多讀 32768 個 token（`max-context`），並替電腦留下 4096 MiB 的記憶體（`ram-reserve-mib`），兩個都可以改。
 
 重新啟動工作台，選單就會多出這個模型。你不用自己開 Basalt，第一次提問時工作台會啟動它，載入約 30 到 40 秒。要生圖或訓練時，工作台會先把它卸下。
 

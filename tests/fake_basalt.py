@@ -1,6 +1,6 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "delay", "fail", "stuck"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "delay", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
 """
 import asyncio
 import json
@@ -12,7 +12,11 @@ from aiohttp import web
 
 config = json.loads(open(sys.argv[3], encoding='utf-8').read())
 known = [entry['alias'] for entry in config['models']]
-state = {'answer': '人物：一位少年，站著', 'delay': 0, 'fail': 0, 'stuck': False, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
+# The real one does not start with a setting that it does not know, or with one of these beside a model that lacks it.
+assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entry) == {'model', 'alias'} for entry in config['models'])
+assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
+assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
+state = {'answer': '人物：一位少年，站著', 'delay': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
 
 
 def tokens(text):
@@ -37,7 +41,10 @@ async def locked(request, handler):
 
 
 async def health(request):
-    return web.json_response({'status': 'ok', 'loaded': bool(state['loaded']), 'model': state['loaded'] or known[0]})
+    await asyncio.sleep(state['slow'])
+    if state['starting']:
+        return web.json_response({'status': 'starting'}, status=503)
+    return web.json_response({'status': 'ok', 'loaded': bool(state['loaded']), 'loading': state['loading'], 'model': state['loaded'] or known[0]})
 
 
 async def models(request):

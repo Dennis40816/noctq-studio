@@ -139,7 +139,7 @@ class Environment:
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []
         self.comfy = Service(comfy_port, [*keeper, *python, str(ROOT / 'tests/fake_comfy.py'), str(comfy_port), str(self.folder / 'comfy')], env)
         self.ollama = Service(ollama_port, [*python, str(ROOT / 'tests/fake_ollama.py'), str(ollama_port), 'helper:test', 'second:35b'], env) if ollama else None
-        self.engine = [*python, str(ROOT / 'app/noctq_basalt.py')], env
+        self.python, self.engine = python, ([*python, str(ROOT / 'app/noctq_basalt.py')], env)
         self.board = Service(self.board_port, [*python, str(ROOT / 'app/noctq_board.py')], env)
 
     def start(self):
@@ -163,6 +163,11 @@ class Environment:
     def end_basalt(self):
         """What Restart-NoctQ.ps1 does. Returns what it prints."""
         return subprocess.run(self.engine[0], env=self.engine[1], capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip()
+
+    def run(self, code):
+        """What another program of this workbench would find. Returns what the code prints."""
+        done = subprocess.run([*self.python, '-c', f'import sys; sys.path.insert(0, {str(ROOT / "app")!r})\n{code}'], env=self.engine[1], capture_output=True, text=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return done.stdout.strip() or done.stderr[-2000:]
 
     def end_comfy(self, code):
         try:

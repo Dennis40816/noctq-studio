@@ -54,7 +54,7 @@ if($ollama -and (Get-Process -Id $ollama.OwningProcess -ErrorAction SilentlyCont
   taskkill /PID $ollama.OwningProcess /T /F | Out-Null
   Write-Output "Stopped Ollama, PID $($ollama.OwningProcess)"
 }
-if($config.basalt){& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_basalt.py')}
+& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_basalt.py') # Also when the settings have no model for it any more.
 if($Stop){Write-Output "Stopped. Run this script again without -Stop to start both.";return}
 
 if($config.sandbox){& (Join-Path $PSScriptRoot 'Start-Test.ps1')}

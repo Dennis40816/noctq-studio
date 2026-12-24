@@ -35,7 +35,7 @@
   "basalt_exe": "",
   "_basalt_models": "Its model files, each with the name to show: {\"D:/Models/Qwen4-35B-A3B.basalt\": \"My name\"}. An empty name shows the name of the file.",
   "basalt_models": {},
-  "_basalt_options": "Settings of the engine for these models, as in a model entry of its own settings file. For example {\"vram-reserve-mib\": 300}.",
+  "_basalt_options": "Settings of the engine for these models, as under \"engine\" in its own settings file. For example {\"kv\": \"int8\", \"vram-reserve-mib\": 1000}.",
   "basalt_options": {},
   "_vision_model": "Any local Ollama tag with the vision capability. It then appears in the settings as another helper. Empty means only the built-in one, which reads pictures too.",
   "vision_model": "",

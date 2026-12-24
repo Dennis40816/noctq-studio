@@ -7,7 +7,9 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -23,8 +25,10 @@ from noctq_lease import process_key
 HOST = CONFIG.basalt_url
 MODELS = CONFIG.basalt_models  # {name: file}
 HOME = CONFIG.data_dir / 'basalt'
+TEMP = HOME / 'temp'  # The engine puts the pictures of a question here while it reads them.
 CONTEXT = 32768
 LEFT = 330  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone.
+SLOW, READY = 15, 40  # Seconds for one word from our own engine, and until it is ready. A slow one is not gone.
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
@@ -40,45 +44,53 @@ def key():
 
 
 def settings():
-    """lazy: the engine starts without a model, and loads the one that is asked for."""
-    entry = {'gpu': '0', 'kv': 'int8', 'max-context': CONTEXT, 'max-running': 1, 'ple-io': 'direct', 'vision': 'dynamic', 'ram-reserve-mib': 4096, 'idle-unload': LEFT,
-             'fit-max-tokens': True, **CONFIG.basalt_options}
-    return {'version': 2, 'models': [{'model': str(path), 'alias': name, **entry} for name, path in MODELS.items()],
+    """lazy: the engine starts without a model, and loads the one that is asked for. What stands in "engine" is left out for a model that does not know it, in "models" it would stop the start."""
+    return {'version': 2, 'models': [{'model': str(path), 'alias': name} for name, path in MODELS.items()],
+            'engine': {'gpu': '0', 'max-context': CONTEXT, 'max-running': 1, 'vision': 'dynamic', 'vision-cache-mib': 0, 'ram-reserve-mib': 4096, 'idle-unload': LEFT,
+                       'fit-max-tokens': True, **CONFIG.basalt_options},
             'server': {'host': '127.0.0.1', 'port': CONFIG.basalt_port, 'lazy': True, 'totals-file': 'none'}}
 
 
 async def health(session, seconds=2):
+    """What the engine on the port says about itself. None when nobody answers. Its status is not ok while it starts."""
     try:
         async with session.get(HOST + '/health', timeout=ClientTimeout(total=seconds)) as reply:
             state = await reply.json()
-            return state if isinstance(state, dict) and state.get('status') == 'ok' else None
+            return state if isinstance(state, dict) else None
     except (ClientError, asyncio.TimeoutError, ValueError):
         return None
 
 
 async def ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
-    if await health(session):
-        if not ours():
+    if not ours():
+        if await health(session):
             raise RuntimeError(TAKEN)  # Neither the question nor the key is for that one.
-        if file.read_text('utf-8') == wanted:
-            return
-        await asyncio.to_thread(end)  # It began with other settings.
+    elif file.read_text('utf-8') == wanted and await ready(session):
+        return
+    elif not await asyncio.to_thread(end):  # It began with other settings, or it hangs. A second one would not get the port, and nobody could end the first.
+        raise RuntimeError(NO_ENGINE)
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
         raise RuntimeError(NO_ENGINE)
-    HOME.mkdir(parents=True, exist_ok=True)
+    wipe()
+    TEMP.mkdir(parents=True, exist_ok=True)
     (HOME / 'key').write_text(secrets.token_urlsafe(24), 'utf-8')
     file.write_text(wanted, 'utf-8')
-    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(file), '--api-key-file', str(HOME / 'key')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(file), '--api-key-file', str(HOME / 'key')], cwd=HOME, env={**os.environ, 'TEMP': str(TEMP), 'TMP': str(TEMP)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
-    for _ in range(80):
+    if not await ready(session):
+        raise RuntimeError(NO_ENGINE)
+
+
+async def ready(session):
+    """Wait until our engine takes questions. It may still start, for somebody who did not want to wait for it. False when it ended or says nothing."""
+    until = time.monotonic() + READY
+    while ours() and time.monotonic() < until:
+        if (await health(session, SLOW) or {}).get('status') == 'ok':
+            return True
         await asyncio.sleep(.5)
-        if await health(session):
-            return
-        if made.poll() is not None:
-            break
-    raise RuntimeError(NO_ENGINE)
+    return False
 
 
 def ours():
@@ -88,6 +100,11 @@ def ours():
         return pid if key and process_key(pid) == key else None
     except (OSError, ValueError, TypeError):
         return None
+
+
+def wipe():
+    """An engine that is ended leaves the pictures that it was reading."""
+    shutil.rmtree(TEMP, ignore_errors=True)
 
 
 def end():
@@ -102,7 +119,10 @@ def end():
     until = time.monotonic() + 5
     while ours() and time.monotonic() < until:
         time.sleep(.1)
-    return not ours()
+    if ours():
+        return False
+    wipe()
+    return True
 
 
 async def unload(session, model):
@@ -116,8 +136,6 @@ async def unload(session, model):
             state = None
         if state in ('unloaded', 'not loaded'):
             return
-        if state is None and not await health(session):
-            return  # It does not run.
         if state not in (None, 'busy'):
             break  # It cannot.
         await asyncio.sleep(.3)
@@ -125,23 +143,29 @@ async def unload(session, model):
         log.warning('Basalt did not unload its model. %s', 'It was ended.' if await asyncio.to_thread(end) else 'It still runs.')
 
 
-def clear():
-    """Unload what a program of ours left behind when it was ended in the middle. True when there was something."""
-    def call(path, body=None, seconds: float = GOING):
-        request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json', **key()})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
-            return json.load(reply)
+def left_behind(*signs):
+    """Whether our engine still has a model of a program that was ended in the middle. The caller holds the card, so nobody waits for that model. An engine that does not answer may have one."""
     if not ours():
         return False
     try:
-        if not call('/health', seconds=2).get('loaded'):
-            return False
-        log.warning('Basalt still had a model without a job. It is unloaded now.')
-        for model in MODELS:
-            call('/v1/unload', {'model': model})
-        return True
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(HOST + '/health', timeout=2) as reply:
+            state = json.load(reply)
+        return any(state.get(sign) for sign in signs)
     except (OSError, ValueError, AttributeError):
+        return True
+
+
+def loading():
+    """It takes memory from now on, which the card does not show yet."""
+    return left_behind('loading')
+
+
+def clear():
+    """End an engine with such a model. An unload would have to wait until the model is there. True when there was something."""
+    if not left_behind('loaded', 'loading'):
         return False
+    log.warning('Basalt still had a model without a job. It is ended now.')
+    return end()
 
 
 def whole(tokens):

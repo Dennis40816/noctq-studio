@@ -96,6 +96,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
      "board_port": 18212,
      "comfy_url": "http://127.0.0.1:18222",
      "ollama_url": "http://127.0.0.1:18223",
+     "basalt_url": "http://127.0.0.1:18224",
      "ollama_autostart": false,
      "gpu_lease_dir": "cache/gpu",
      "sandbox": { "enabled": true, "blocked_paths": [], "extra_ports": [] }
