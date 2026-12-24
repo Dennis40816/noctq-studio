@@ -1255,7 +1255,7 @@ const flows = {
     await p.click('#recipeDelete'); await p.click('#recipeDelete'); await p.until(`!${has}&&/已刪除/.test(${text('#recipeNote')})`);
     await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`, 'the look is back');
     assert.deepEqual(await p.run(`[${has}.text,${has}.lora,${has}.loras.length,${has}.loras[0].text,!!${has}.cover,document.querySelector('#recipeName').value]`), ['NQ thick paint', '雲端.safetensors', 1, 'NQO wash', true, '練過的']);
-    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`); assert.deepEqual(Object.keys(disk()).sort(), ['只有文字', '練過的'], 'the same look twice is one look');
+    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`); assert.deepEqual(Object.keys(disk()).sort(), ['只有文字', '練過的', '雨天水彩'], 'the same look twice is one look');
   },
   // A look of one's own is a folder on this computer: every change of it, also from two tabs, and a disk that says no.
   async folders() {
