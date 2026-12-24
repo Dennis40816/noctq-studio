@@ -72,6 +72,7 @@ Poses. This part is only for a request that moves an arm, a hand or the body. Fo
 - what is seen now at the old place: the strap, the book, the shirt, the sky. Say that no hand and no sleeve is left there
 - when only one arm moves, what the other one does. Leave it where it is, or say that it hangs down beside the body, out of the frame. When both move, say for each where it ends. Then no arm hangs down
 - a pose with a name as what is seen of it, by forearms, elbows and hands. 雙手抱胸 is: the two forearms lie crossed over each other in front of the chest, each hand rests at the other upper arm, the elbows point outwards. 叉腰 is: the hands rest on the hips, the elbows point outwards
+- what the person held, leaned on or stood beside until now stays in the picture. Name it and its place, such as 腳踏車仍停在原處. The model drops a large thing that is not named
 - at the end of this part, in these words: 全身只有兩條手臂、兩隻手. In English: two arms and two hands in total
 
 Rules:
@@ -323,29 +324,63 @@ IDLE = re.compile(r'^(?:他的?|她的?)?另[一外](?:條|隻|側)?(?:的)?(?:�
                   r'|^(?:the|his|her) other (?:arm|hand)\b[^.;]*(?:hangs?|rests?|stays?|remains?|unchanged)', re.I)
 
 
+# An arm that hangs down now. How it was before the change is not meant, and neither is hair.
+HANGS = re.compile(r'(?:手|臂)[^，。；]*垂(?:下|於|在|放|落)|垂[於在][^，。；]{0,3}(?:身側|身旁|體側|兩側)|\b(?:arms?|hands?)\b[^,.;]*\bhang', re.I)
+BEFORE = re.compile(r'原本|原來|原先|原在|不再|從身|髮|袖|\b(?:no longer|was|were|hair|sleeves?)\b', re.I)
+POCKET = re.compile(r'口袋|褲袋|pocket', re.I)
+OUT = re.compile(r'從[^，。；]{0,4}(?:口袋|褲袋)[^，。；]{0,3}[抽拿伸]出|\bout of (?:the |his |her )?pocket', re.I)
+
+
 def _one_pose(text, answer):
-    """The writer likes to end a pose with the other arm that hangs down. When both hands are at work there is no other one, and the person gets three."""
+    """The writer likes to end a pose with an arm that hangs down. When both hands are at work there is no such arm, and the person gets three,
+    or stands there with empty hands."""
     if not BOTH.search(text):
         return answer
-    return ''.join(part for part in re.split(r'(?<=[。；])|(?<=[.;])(?=\s)', answer) if not IDLE.search(part.strip())) or answer
+    kept = []
+    for part in re.split(r'(?<=[。；])|(?<=[.;])(?=\s)', answer):
+        clauses = re.split(r'(?<=[，,])', part)
+        wrong = [c for c in clauses if not BEFORE.search(c) and (HANGS.search(c) and not HANGS.search(text) or POCKET.search(text) and OUT.search(c))]
+        left = [c for c in clauses if c not in wrong] if wrong else clauses
+        placed = BOTH.search(''.join(left)) or POCKET.search(text) and POCKET.search(''.join(left))
+        if IDLE.search(part.strip()) or wrong and not placed:
+            if kept and part[-1:] == '。' and kept[-1][-1:] == '；':
+                kept[-1] = kept[-1][:-1] + '。'
+            continue
+        kept.append(part if not wrong else ''.join(left).rstrip('，,。；.;') + part.rstrip()[-1])
+    return ''.join(kept) or answer
 
 
 GONE = re.compile(r'拿掉|拿走|移除|去掉|去除|刪掉|刪除|\b(?:remove|erase|delete|take away|get rid of)\b', re.I)
-TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留)'
+TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|(?:扶|握|抓)[^，。；]*[把柄架][^，。；]*(?:維持|保持|不變|依舊)|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留)'
                    r'|\bstill (?:holds?|grips?|holding|gripping)\b[^,.;]*\b(?:handle|handlebars?|grip)\b', re.I)
 
 
+FROZEN = re.compile(r'(?:手|臂)[^，。；]*(?:維持|保持)[^，。；]*(?:姿勢|姿態|動作|位置|不變)')
+HELD = re.compile(r'扶|握|抓|把手|車把|\b(?:holds?|holding|grips?|gripping)\b', re.I)
+ALONG = re.compile(r'(?:一同|一起|一併|隨之|跟著)消失')
+TOTAL = re.compile(r'全身只有兩條手臂、兩隻手|two arms and two hands in total', re.I)
+FREE = re.compile(r'鬆開|放開|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
+
+
 def _no_trace(text, answer):
-    """Take away the bicycle, and the writer lets the hand still hold its handlebar. A picture with that text shows a piece of it."""
+    """Take away the bicycle, and the writer lets the hand still hold its handlebar. A picture with that text shows a piece of it.
+    Without those words the arm would stay in the air, so the text says where it goes."""
     if not GONE.search(text):
-        return answer
+        # The writer sends the bicycle away together with the hand that held it.
+        return answer if ALONG.search(text) else re.sub(r'，?[^，。；]*' + ALONG.pattern + r'[^，。；]*', '', answer).lstrip('，。；') or answer
     kept = []
     for sentence in re.findall(r'[^。；]+[。；]?', answer):
         parts = re.split(r'(?<=[，,])', sentence)
         left = [p for p in parts if not TRACE.search(p)]
-        if left and len(left) < len(parts):
-            left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
+        if len(left) < len(parts):
+            left = [p for p in left if not FROZEN.search(p)]
+            if left:
+                left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
+            if any(HELD.search(p) for p in parts if TRACE.search(p)) and not FREE.search(answer):
+                left.append('原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。' if WIDE.search(answer) else ' The hand that held it is open and empty now, and this arm hangs down.')
         kept += left
+    if not re.search(r'手|臂|\b(?:hands?|arms?)\b', TOTAL.sub('', answer), re.I):
+        kept.append('如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。' if WIDE.search(answer) else ' If a hand held it, that hand has come down. Any other hand stays as it is.')
     return ''.join(kept) or answer
 
 
