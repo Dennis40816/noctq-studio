@@ -1331,9 +1331,10 @@ function pointLine(p){
 let saidKey=null;
 function showSaid(j){
  const words=j?.result?asked(j).trim():'',points=followPoints(j?.result?.followed),state=j?.result?lookState(j.id):'';
- const key=JSON.stringify([j?.id,words,points,state]);if(key===saidKey)return;saidKey=key;
+ const told=!el('canvasChecks').hidden||!el('weakEdit').hidden;
+ const key=JSON.stringify([j?.id,words,points,state,told]);if(key===saidKey)return;saidKey=key;
  const due=!!j?.result&&!!j.options?.follow;el('saidRow').classList.toggle('due',due); // The answer is on its way or here.
- el('said').hidden=!words&&!points.length&&!due;el('saidWords').hidden=!words;el('saidWords').textContent=words;
+ el('said').hidden=!words&&!points.length&&!due&&!told;el('saidWords').hidden=!words;el('saidWords').textContent=words;
  const wait=document.createElement('li');wait.textContent=state==='now'?'正在看圖核對…':'稍後會自動核對。';
  const rank=p=>['no','unsure','yes'].indexOf(p.verdict);
  el('saidPoints').replaceChildren(...(state==='now'||state==='waiting'?[wait]:[...points].sort((a,b)=>rank(a)-rank(b)).map(pointLine)));
@@ -2795,7 +2796,7 @@ async function compareVisible(base,output,stillSelected){
   }
   peak=Math.max(peak,sum/count);total+=sum;
  }
- if(stillSelected()&&total/(cv.width*cv.height*3)<4&&peak<22)el('weakEdit').hidden=false;
+ if(stillSelected()&&total/(cv.width*cv.height*3)<4&&peak<22)el('weakEdit').hidden=el('said').hidden=false;
 }
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),info=el('info'),glow=el('glowImage');
@@ -2894,6 +2895,8 @@ function createStudio(){
   glow.hidden=!light;renderReel();
   if(pair!==checkedPair){
    checkedPair=pair;el('weakEdit').hidden=true;
+   // The check of the server may have said it already. Then only the way to see it is left to say.
+   el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'請用「對照」確認改動。';
    if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair).catch(()=>{});
   }
   maskState();

@@ -336,6 +336,19 @@ const flows = {
     await p.click('text=改原圖');
     await p.click('#rm1');
     await p.until(`document.querySelector('#refGrid').hidden`, 'the attachment row goes away');
+    // An edit that changed nothing: it is said once, below the picture and not on it.
+    await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await control({mode: 'same'}); await make('add a small flower'); await control({mode: 'ok'});
+    await p.until(shown('#weakEdit'), 'the page compared the two pictures');
+    assert.match(await p.run(text('#canvasChecks')), /看不出有改動/); assert.equal(await p.run(text('#weakEdit')), '請用「對照」確認改動。', 'only the way to see it is added');
+    for (const [width, height] of [[1366, 768], [390, 844]]) {
+      await p.size(width, height); await sleep(100);
+      assert.deepEqual(await p.run(`(()=>{const r=document.querySelector('#canvasSurface').getBoundingClientRect(),on=[];for(let x=.05;x<1;x+=.1)for(let y=.05;y<1;y+=.1){const e=document.elementFromPoint(r.x+r.width*x,r.y+r.height*y);if(!e.closest('#canvasFrame,#toast'))on.push(e.id||e.className);}return [r.height>100,...new Set(on)]})()`), [true], 'nothing lies on the picture at ' + width);
+      await tidy('nothing changed at ' + width);
+    }
+    await p.size(1366, 768);
+    // A picture without words and without a comparison: the line is there for this alone, and says all of it.
+    await p.run(`(()=>{const j=data.jobs[0];Object.assign(j,{prompt:'',options:{...j.options,typed:'',follow:null}});j.result.checks=j.result.followed=null;studio.show(data.jobs[1]);studio.show(j);})()`);
+    await p.until(shown('#weakEdit')); assert.equal(await p.run(text('#weakEdit')), '前後畫面差異很小，請用「對照」確認改動。');
   },
   async region() {
     await p.file('#file1', [path.join(folder, 'base.png')]);

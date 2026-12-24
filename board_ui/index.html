@@ -74,9 +74,8 @@
   <button type="button" id="sentNote" class="sent-note" title="看完整文字" hidden></button>
   <figure id="stepCorner" hidden><img class="step-picture" alt="目前畫到這一步的樣子" hidden><figcaption>目前畫到這裡</figcaption></figure>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
-  <div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden>前後畫面差異很小，請用「對照」確認改動。</span></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><ul id="saidPoints" class="points" role="status"></ul><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
  <div id="canvasToolbar" hidden>
   <span id="canvasSize"></span>
   <button type="button" id="backToDraft" class="ghost named" hidden>返回草稿</button>

@@ -200,9 +200,7 @@ option{background:var(--raised2);color:var(--text)}
 #canvasNext{justify-content:center}
 .blank:has(>#canvasNext:not([hidden]))>#canvasStatus::first-line{color:var(--text);font:600 20px/1.8 var(--display)}
 #canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
-.advice{position:absolute;inset:auto 0 14px;display:grid;justify-items:center;gap:8px;pointer-events:none}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
-.advice>*{pointer-events:auto;max-width:min(680px,94%);background:#16181ef2;border-radius:14px;padding:9px 16px}
 .checks{display:grid;gap:2px}
 .checks strong{font-weight:600}
 .checks small,.checks .detail{color:var(--dim)}
@@ -241,8 +239,12 @@ option{background:var(--raised2);color:var(--text)}
 #saidWords{color:var(--text);-webkit-line-clamp:1}
 /* One line that is there from the start, so the picture above keeps its size when the answer comes. The whole list is in the panel. */
 #saidRow{display:flex;align-items:center;gap:14px;height:34px}
-#saidRow:not(.due):not(:has(li)){display:none}
-#saidPoints{flex:1;min-width:0;display:flex;gap:16px;margin:0;padding:0;list-style:none;font-size:14px;line-height:22px;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin;color:var(--dim)}
+#saidRow:not(.due):not(:has(li,.advice>:is(div,span):not([hidden]))){display:none}
+.advice{flex:1;min-width:0;display:flex;gap:16px;font-size:14px;line-height:22px;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin}
+.advice>*{flex:none}
+#canvasChecks{display:flex;gap:10px}
+#canvasChecks small{order:1}
+#saidPoints{display:flex;gap:16px;margin:0;padding:0;list-style:none;color:var(--dim)}
 #saidPoints li{display:flex;flex:none;gap:5px}
 #saidPoints small{font-size:13px;margin-left:6px;color:var(--dim)}
 #saidPoints [data-verdict=no]{color:var(--warn)}
