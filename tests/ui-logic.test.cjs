@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replace(/\r\n/g, '\n');
+const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -359,4 +359,105 @@ test('the curve of a run grows to the right and stays in its box', () => {
   const half = ui.curveOf([[10, .5], [50, .1]], 100);
   assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', end: [50, 36]});
   assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).end), [100, 20], 'a level curve lies in the middle');
+});
+
+// The whole answer as the page shows it. A tree holds texts and tags, so nothing in an answer can become a part of the page.
+const tree = (text, open = false) => { const blocks = plain(ui.blocksOf(text, open)); return plain(blocks.map((b, i) => ui.treeOf(b, open && i === blocks.length - 1))); };
+const tagsOf = node => typeof node === 'string' ? [] : [node[0], ...node[1].flatMap(tagsOf)];
+
+test('an answer becomes headings, lists, tables and code', () => {
+  const text = '## 光\n先看**光源**，再看 `暗部`。\n第二行\n\n1. 路燈\n   - 暖\n   - 冷\n\n2. 招牌\n   很亮\n\n| 時間 | 光 |\n| --- | :-: |\n| 夜 | 燈<br>窗 |\n\n> 小\n> 聲\n\n---\n完';
+  assert.deepEqual(tree(text), [
+    ['h3', ['光']],
+    ['p', ['先看', ['strong', ['光源']], '，再看 ', ['code', ['暗部']], '。\n第二行']],
+    ['ol', [['li', ['路燈', ['ul', [['li', ['暖']], ['li', ['冷']]], {}]]], ['li', ['招牌\n很亮']]], {start: '1'}],
+    ['div', [['table', [['thead', [['tr', [['th', ['時間']], ['th', ['光']]]]]], ['tbody', [['tr', [['td', ['夜']], ['td', ['燈\n窗']]]]]]]]], {class: 'table'}],
+    ['blockquote', [['p', ['小\n聲']]]],
+    ['hr', []],
+    ['p', ['完']],
+  ]);
+  const [before, code, after] = plain(ui.blocksOf('1. 這樣寫：\n   ```text\n   a red fox,\n     in snow\n   ```\n2. 再來'));
+  assert.deepEqual([before.items[0].text, code.text, code.closed, after.start], ['這樣寫：', 'a red fox,\n  in snow', true, 2], 'code inside a list stands alone, and the numbers go on');
+  assert.deepEqual(tree('2 * 3 * 4、2**10 和 **沒有結尾'), [['p', ['2 * 3 * 4、2**10 和 **沒有結尾']]], 'a mark that is none stays');
+});
+
+test('an answer that is still written looks like the finished one', () => {
+  assert.deepEqual(tree('**光', true), [['p', [['strong', ['光']]]]]);
+  assert.deepEqual(tree('用 `warm', true), [['p', ['用 ', ['code', ['warm']]]]]);
+  for (const start of ['好\n-', '好\n#', '好\n##', '好\n1', '好\n1.', '好\n```', '好\n|', '好\n**']) assert.deepEqual(tree(start, true), [['p', ['好']]], 'the mark waits for its words: ' + start);
+  assert.equal(tree('| 時間 | 光 |', true)[0][2].class, 'table', 'the first line of a table is one already');
+  // Code without its end is code, and it has no buttons before it is whole.
+  const buttons = (text, open) => tree(text, open).at(-1)[1][0][1].filter(x => x[0] === 'button').map(x => x[1][0]);
+  assert.deepEqual(plain(ui.blocksOf('```\na fox', true)).map(b => [b.kind, b.text, b.closed]), [['code', 'a fox', false]]);
+  assert.deepEqual([buttons('```\na fox', true), buttons('```\na fox\n```', true), buttons('```\na fox', false)], [[], ['複製', '放進提示詞'], ['複製', '放進提示詞']]);
+  // Letter by letter, what stands above the last part never changes again.
+  const text = '# 一\n段落\n接著\n\n- a\n- b\n\n  c\n\n1. x\n2. y\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a\n\n# b\n```\n尾';
+  let before = [];
+  for (let n = 1; n <= text.length; n++) {
+    const now = plain(ui.blocksOf(text.slice(0, n), true)).map(b => b.src), firm = before.slice(0, -1);
+    assert.deepEqual(now.slice(0, firm.length), firm, text.slice(0, n)); before = now;
+  }
+});
+
+test('nothing in an answer becomes a part of the page', () => {
+  const bad = '<script>alert(1)</script> <img src=x onerror=alert(1)>', text = `${bad}\n\n# ${bad}\n\n- ${bad}\n\n| ${bad} |\n|---|\n| ${bad} |\n\n> ${bad}\n\n\`\`\`${'html" onclick="x'}\n${bad}\n\`\`\`\n[連結](javascript:alert(1))`;
+  const out = tree(text), known = ['p', 'h3', 'ul', 'li', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'blockquote', 'span', 'button', 'pre'];
+  assert.deepEqual([...new Set(out.flatMap(tagsOf))].filter(t => !known.includes(t)), []);
+  assert.deepEqual(out[0], ['p', [bad]]);
+  assert.equal(JSON.stringify(out.at(-1)), JSON.stringify(['p', ['[連結](javascript:alert(1))']]));
+});
+
+test('a very long answer and one that goes wrong are read at once', () => {
+  const line = n => `${n}. 這裡有**粗體**和 \`code\`，還有普通的說明文字。`;
+  const texts = [Array.from({length: 2000}, (_, n) => line(n)).join('\n'), '**a '.repeat(20000), '`a '.repeat(20001), '-'.repeat(50000) + 'x', '>'.repeat(5000) + 'x', '|' + '-|'.repeat(20000) + 'x\n|' + '-|'.repeat(20000), ' '.repeat(50000) + 'x', '- a\n' + '\n'.repeat(20000) + 'b'];
+  for (const text of texts) {
+    const begun = performance.now(); tree(text, true);
+    assert.ok(performance.now() - begun < 400, text.slice(0, 12) + ' took ' + (performance.now() - begun)); // 2 to 20 ms on a desktop.
+  }
+});
+
+test('the line above the text box says who uses the card', () => {
+  const own = {mine: true, environment: 'test'}, main = {mine: false, environment: 'main'}, free = {state: 'free', waiting: []};
+  const line = more => plain(ui.cardLine({lease: free, loaded: false, seconds: 34, ...more})), words = more => line(more).text;
+  assert.equal(words({}), '要先載入模型，約 35 秒。');
+  assert.equal(words({running: true, offline: true}), '', 'the place of the answer says it then');
+  assert.equal(words({offline: true}), '連不上工作台，正在重連。');
+  assert.equal(words({lease: undefined}), '', 'nobody knows yet');
+  assert.equal(words({lease: {state: 'busy', task: 'train', ...own}}), '正在訓練畫風。送出後，訓練會先讓出顯卡。');
+  assert.equal(words({lease: {state: 'busy', task: 'train', ...main}}), '「main」環境正在訓練，要等它練完。');
+  assert.equal(words({lease: {state: 'busy', task: 'chat', ...own}}), '其他程式正在問模型，送出後排在它後面。');
+  assert.equal(words({lease: {state: 'busy', task: 'talk', ...own}}), '另一題還沒結束，送出後排在它後面。');
+  assert.equal(words({lease: {state: 'busy', task: 'talk', ...own}, ending: true}), '剛才那一題正在收尾，送出後排在它後面。', 'it was stopped a moment ago');
+  assert.equal(words({lease: {state: 'busy', task: 'image', ...own}}), '正在生圖，送出後排在它後面。');
+  assert.equal(words({lease: {state: 'busy', task: 'image', ...main}}), '「main」環境正在生圖，送出後排在它後面。');
+  assert.equal(words({lease: {state: 'busy', task: 'look', ...own}}), '要先載入模型，約 35 秒。', 'our own check makes way');
+  const warm = {state: 'warm', kept: 'talk', ...own};
+  assert.deepEqual(line({lease: warm, loaded: true}), {text: '模型已載入，會馬上回答。', button: '放開顯示卡'});
+  assert.deepEqual(line({lease: {...warm, kept: 'chat'}, loaded: true}).button, '放開顯示卡', 'it was loaded for another program');
+  assert.equal(words({lease: warm}), '要先載入模型，約 35 秒。', 'another model is there');
+  assert.equal(line({lease: warm}).button, '放開顯示卡', 'and it can leave');
+  assert.equal(words({lease: {...warm, kept: 'image'}, loaded: true}), '要先載入模型，約 35 秒。');
+  // Another program on the card comes before everything about our own work.
+  const outside = {model: 'guest:7b', mib: 5400};
+  assert.deepEqual(line({outside, lease: warm, loaded: true}), {text: '另一個 Ollama（guest:7b）佔用 5.3 GB 顯存。和工作台的模型擠在一起，畫面會卡。', warn: true, button: '請它讓出'});
+  assert.deepEqual(line({outside: {model: null, mib: 6144}}), {text: '別的程式佔用 6.0 GB 顯存。這時再載入模型，畫面可能會卡。', warn: true});
+  assert.equal(ui.outsideText(null, true), '');
+});
+
+test('the place of the answer says what it waits for, and how it ended', () => {
+  const wait = (state, seconds, usual = 30) => plain(ui.waitWords(state, seconds, usual));
+  assert.deepEqual(wait({state: 'wait', text: '顯卡由本工作台使用中（生圖，已 12 秒）'}, 2), {title: '排隊中', detail: '顯卡由本工作台使用中（生圖，已 12 秒）'});
+  assert.deepEqual(wait({state: 'wait', text: '正在確認顯存'}, 2), {title: '正在確認顯存', detail: ''});
+  assert.deepEqual(wait({state: 'load'}, 15), {title: '正在載入模型', detail: '約剩 15 秒', part: .5});
+  assert.deepEqual(wait({state: 'load'}, 60), {title: '正在載入模型', detail: '比平常久一點', part: .97});
+  assert.deepEqual([wait({state: 'read'}, 1), wait({state: 'read'}, 12)], [{title: '正在讀你的問題', detail: ''}, {title: '正在讀你的問題', detail: '已 12 秒'}]);
+  assert.equal(wait(null, 0).title, '正在準備');
+  const note = (more, last) => ui.endNote({answer: '好', end: 'stop', error: '', full: .1, ...more}, last);
+  assert.equal(note({}), '');
+  assert.equal(note({end: 'length'}), '寫到長度上限就停了，可以說「繼續」。');
+  assert.equal(note({end: 'cut'}), '連線中斷，只收到一部分。');
+  assert.equal(note({end: 'cut', answer: ''}), '連線中斷了，沒有收到回答。');
+  assert.equal(note({answer: ''}), '這次沒有寫出答案。');
+  assert.equal(note({end: 'error', error: '這個模型不能看圖。', answer: ''}), '這個模型不能看圖。');
+  assert.match(note({full: .85}), /^這段對話快滿了/); assert.equal(note({full: .85}, false), '', 'only under the last answer');
 });
