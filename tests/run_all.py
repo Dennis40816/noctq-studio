@@ -1,4 +1,5 @@
 """Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...]"""
+import json
 import os
 import subprocess
 import sys
@@ -38,7 +39,8 @@ def main():
     # Without the settings of this computer, a test gives the same answer here and in CI.
     with tempfile.TemporaryDirectory() as folder:
         plain = Path(folder) / 'settings.json'
-        plain.write_text('{"ollama_url": "http://127.0.0.1:18299"}', encoding='utf-8')  # Never the one that is in use.
+        # Never the Ollama that is in use, and never the queue for the graphics card that is in use.
+        plain.write_text(json.dumps({'ollama_url': 'http://127.0.0.1:18299', 'gpu_lease_dir': str(Path(folder) / 'lease')}), encoding='utf-8')
         os.environ['NOCTQ_CONFIG'] = str(plain)
         run_tests(sys.argv[1:])
 
