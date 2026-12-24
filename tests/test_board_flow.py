@@ -651,6 +651,19 @@ class BoardFlow(unittest.TestCase):
             self.assertEqual(self.main.call('/static/icon.svg', raw=True)[0], 404)
         self.assertEqual(self.main.call('/static/index.svg', raw=True)[0], 404)
 
+    def test_a_phone_gets_what_it_needs_to_put_the_page_among_its_apps(self):
+        def fetch(path):
+            with urllib.request.urlopen(f'http://127.0.0.1:{self.main.board_port}{path}', timeout=5) as answer:
+                return answer.headers['Content-Type'], answer.read()
+        kind, body = fetch('/static/app.webmanifest')
+        self.assertTrue(kind.startswith('application/manifest+json'), kind)
+        signs = json.loads(body)['icons']
+        self.assertEqual([sign['sizes'] for sign in signs], ['192x192', '512x512', '512x512'])
+        for sign in signs:
+            kind, body = fetch(sign['src'])
+            self.assertEqual((kind, body[:4]), ('image/png', bytes([137]) + b'PNG'))
+            self.assertEqual('{}x{}'.format(*(int.from_bytes(body[at:at + 4], 'big') for at in (16, 20))), sign['sizes'])
+
     def test_a_bad_second_picture_is_called_what_the_page_calls_it(self):
         answer = self.main.call('/api/jobs', {'prompt': 'x', 'upload': png(picture()), 'upload2': '!!'})[1]
         self.assertTrue(answer['error'].startswith('參考圖'), answer)

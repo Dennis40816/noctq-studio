@@ -420,6 +420,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tile.running span{position:relative;z-index:1;font-size:13px;font-variant-numeric:tabular-nums}
 .tile.warned::after{content:"";position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px #0008}
 
+#reelAll,#previewDeeds{display:none} /* for a finger, see the narrower windows */
 /* Side panels take the place of the strip. */
 #desktop:has(>:is(#history,#info,#styleAnswer,#talk):not([hidden]))>#reel{visibility:hidden}
 .side,.history{position:fixed;z-index:45;inset:var(--bar) 12px 12px auto;border-radius:22px;overflow:hidden;background:var(--raised);box-shadow:var(--lift);display:flex;flex-direction:column}
@@ -721,6 +722,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(#imagePreview,#picDialog,#compareDialog){width:min(96vw,1760px);padding:14px 18px 18px}
 .image-preview-frame,.compare-track{position:relative;overflow:hidden;touch-action:none;user-select:none;border-radius:10px;background:var(--night)}
 .image-preview-frame{height:calc(94dvh - 110px);margin-top:10px}
+:is(#canvasSurface,.image-preview-frame){background-position:center;background-size:contain;background-repeat:no-repeat} /* the small picture, until the large one is there */
 :is(#imagePreviewState,#picState,#trialState){position:absolute;inset:0;display:grid;place-items:center}
 :is(#imagePreviewPhoto,#picPhoto,.compare-track img,#trialStage img){position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:center;cursor:grab}
 .compare-tools{margin:8px 0}
@@ -790,6 +792,25 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(.lora-row,.pack-row) input{flex:none}
 .pack-row small{margin-left:auto;text-align:right}
 #packNote{margin:0 auto 0 0;align-self:center;font-size:14px}
+/* Bringing a style in. The window keeps its size while somebody looks through the folders, and only the list scrolls. */
+#importDialog:not([data-busy]){height:min(720px,calc(100dvh - 28px))}
+#importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(180px,1fr) auto/minmax(0,1fr);height:100%}
+#importDialog[data-busy] :is(.import-ask,.import-look),#importDialog:not([data-busy]) .import-now,#importNote:empty{display:none}
+.import-ask{display:grid;gap:8px;align-content:start;min-width:0}
+.import-ask label{font-weight:600}
+.import-ask .with-tip{margin-top:6px}
+.import-look{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:8px;min-width:0;min-height:0}
+#importAt{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+#importNote{font-size:14px}
+#importList{margin:0 -10px;padding:0;list-style:none;overflow:auto;scrollbar-width:thin}
+#importList button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 10px;border:0;border-radius:10px;background:none;text-align:left}
+#importList button:hover{background:var(--hover)}
+#importList svg{color:var(--dim)}
+#importList span{min-width:0;overflow-wrap:anywhere}
+#importList small{display:block;font-size:14px;color:var(--dim)}
+.import-now{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 14px;overflow-wrap:anywhere}
+.import-now>:is(p,progress){grid-column:2/-1}
+#importPart{grid-column:2;font-size:14px;font-variant-numeric:tabular-nums}
 #recipeAssist{display:grid;gap:8px}
 [aria-labelledby=shotTitle]{display:grid;gap:8px}
 .shots{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -1065,6 +1086,9 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainVersions label>span{padding:8px}
  .train-foot{gap:8px}
  .train-foot .primary{flex:1 1 auto}
+ .train-foot,.train-say,#trainNeeds{min-width:0;max-width:100%}
+ #trainNote.quiet:not(.whole){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} /* a tap shows all of it */
+ #trainNeeds:not([open])>summary{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 #drawDialog{width:min(94vw,1200px)}
 .draw-head,.draw-tools,.maskRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -1153,6 +1177,43 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #stepCorner{right:8px;bottom:8px}
  #stepCorner figcaption{padding:4px 10px 6px}
  #sentNote:has(+#stepCorner:not([hidden])){right:calc(34cqw + 16px)} /* side by side */
+ #canvasWaiting{width:100cqw;aspect-ratio:auto;min-height:min(calc(100cqw/var(--shape)),100cqh);max-height:100cqh} /* its words need more than the height of a wide picture */
+ /* All recent pictures are behind the last tile, where the thumb is. */
+ #reelAll{display:grid;position:sticky;right:0;flex:none;width:48px;height:48px;margin-left:auto;border-radius:12px;background:var(--raised2);box-shadow:-10px 0 10px var(--night)}
+ /* A picture alone on the whole screen, and what can be done with it at the thumb. */
+ #imagePreview{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:var(--night)}
+ #imagePreview[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr)}
+ #imagePreview>.image-preview-head{padding:6px 6px 6px 16px}
+ #imagePreviewTitle{position:absolute;clip-path:inset(50%)}
+ #previewZoom{display:none} /* two fingers, or two taps, do the same */
+ #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0}
+ #previewChecks{padding:8px 16px 0}
+ #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:space-around;gap:8px;padding:8px 16px 12px}
+ #previewDeeds>*{min-width:52px;height:48px}
+ #imagePreview#imagePreview>#toast{top:auto;bottom:84px;left:50%;translate:-50%} /* above what can be pressed */
+ #previewDeeds>.button{padding:0 24px}
+ #imagePreviewMenu summary{width:40px;height:40px}
+ /* The selection: the picture has what the tools leave. */
+ #drawDialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:10px 12px;border-radius:0}
+ #drawDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto auto auto auto/minmax(0,1fr);gap:8px}
+ #drawHelp,#maskZoom{display:none} /* the line below the tools says it, and two fingers enlarge */
+ #drawDialog>:is(.draw-tools,.maskRow){gap:8px}
+ .draw-tools>.button{flex:1}
+ .draw-tools>label{order:1;flex:none;min-width:8.6em;font-variant-numeric:tabular-nums}
+ .draw-tools>#drawSize{order:1;flex:1 1 40%}
+ .maskRow>:is(#maskUndo,#maskRedo){flex:1}
+ .maskRow>#maskUndo{margin-left:auto}
+ .maskRow>label{display:flex;align-items:center;gap:12px;flex:1 1 70%}
+ .maskRow>label>input{flex:1}
+ #drawDialog>.draw-tools{order:1}
+ #drawDialog>.maskRow{order:2}
+ #drawDialog>#maskStats{order:3}
+ #drawDialog>#drawMessage{order:4}
+ #drawDialog>.actions{order:5;margin:0}
+ #drawDialog>.actions>.primary{flex:1;min-height:46px}
+ #drawDialog>.quiet{font-size:14px;line-height:1.4}
+ #maskViewport{display:grid;place-items:safe center;max-height:none;container-type:size;scrollbar-width:none}
+ #drawBase{max-height:100cqh}
  #environmentLabel{display:none}
  #desktop{grid-template:minmax(0,1fr) auto / minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"stage" "reel" "composer"}
  #desktop[data-view=home]{grid-template-rows:minmax(0,1fr) auto minmax(max-content,.4fr);grid-template-areas:"stage" "composer" "reel"}
@@ -1168,7 +1229,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop[data-view=home] #stage{grid-template-rows:minmax(0,1fr)}
  .composer{padding:0 10px 8px}
  .box{border-radius:20px;padding:8px}
- .tools{flex-wrap:wrap;justify-content:space-between}
+ .tools{flex-wrap:wrap;justify-content:space-between;gap:6px}
+ .tools>:is(#addImage,.pop),.tools>.opt:not([hidden]):has(select){border-radius:12px;background:var(--hover)}
  .prompt-option{white-space:normal;min-width:0}
  #styleDialog[open]{grid-template-columns:minmax(0,1fr)}
  .recipe-footer{flex-wrap:wrap}
@@ -1186,6 +1248,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  :is(.tools,.attach-tools) .pop>summary::after{display:none} /* seven controls share one row, and four the one above it */
  .tools .plain-select::picker-icon{display:none}
  .tools #artMenu>summary{max-width:5.6em}
+ .tools :is(#aspectRow,#sizeRow)>select{overflow:hidden;min-width:0;max-width:100%}
+ #aspect option[data-name]::after{content:attr(data-name);color:var(--dim)}
  .tools :is(#aspectRow,#sizeRow){flex:1 1 4em;min-width:0;max-width:max-content} /* it gives way, so that the row stays one row */
  .tools :is(#aspect,#size){width:100%;min-width:0;text-overflow:ellipsis}
  .looks{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 8px}
@@ -1240,7 +1304,21 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .history h2{position:absolute;clip-path:inset(50%)} /* leaves room for a long trash count */
  #keys{display:none}
  .prompt-pair-grid,#reader .style-pair,.compare-pair{grid-template-columns:1fr}
- .compare-track{height:28dvh}
+ /* Both pictures get what the controls leave, and the controls are at the thumb. */
+ #compareDialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:8px 12px 12px;border-radius:0}
+ #compareDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);gap:8px}
+ #compareDialog h2{font-size:17px}
+ .compare-pair{grid-row:2;grid-auto-rows:minmax(0,1fr);gap:6px;min-height:0}
+ .compare-pair>figure{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;margin:0}
+ .compare-pair figcaption{padding:0 4px 2px}
+ .compare-track{height:auto}
+ .v154-compare-controls{grid-row:3;margin:0;gap:8px}
+ .v154-compare-controls label{flex:1 0 100%}
+ .v154-compare-controls input{flex:1;width:auto}
+ .v154-compare-controls button{flex:1;min-height:42px}
+ .v154-compare-note{flex:1 0 100%;text-align:center}
+ .compare-tools{grid-row:4;margin:0}
+ .compare-tools select{flex:1}
  dialog{padding:18px}
  /* First the list, at the thumb. Then one group, with the way back in the same corner. */
  #settingsDialog{width:calc(100vw - 16px);height:fit-content;margin-bottom:8px;max-height:calc(100dvh - 16px)}
@@ -1277,10 +1355,19 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #canvasToolbar:has(#canvasCompare:not([hidden]))>.view-choice{display:none} /* 對照 shows both */
  #said:not(:has(:is(#canvasRedraw,#canvasChecks):not([hidden]))){display:none} /* the panel about the picture has it too */
 }
+/* The box is one line while nobody writes, and the picture has the room. */
+@media(max-width:559px){
+ #desktop:not([data-view=home]) .box.rest:has(#prompt:placeholder-shown):has(#submit:disabled) #submit,
+ #desktop:not([data-view=home]) .box.rest:has(#prompt:placeholder-shown):has(#submit:disabled)+.foot{display:none}
+ #desktop:not([data-view=home]) .box.rest:has(#submit:disabled) #prompt:placeholder-shown{height:40px;min-height:40px;overflow:hidden}
+ #desktop:not([data-view=home]) .box.rest:has(#submit:disabled) #prompt::placeholder{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+}
 /* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */
 @media(max-width:559px) and (max-height:520px){
+ body:not(:has(dialog[open]))>#toast{top:5px;left:8px;translate:none;max-width:calc(100vw - 16px)} /* not on what is typed */
  #desktop:not([data-view=home]):has(#prompt:focus){grid-template-rows:minmax(0,1fr) auto auto}
  #desktop:not([data-view=home]):has(#prompt:focus)>#stage{grid-template-rows:minmax(0,1fr)}
+ #desktop:not([data-view=home]):has(#prompt:focus):has(#thumb1:not([hidden]))>#stage{visibility:hidden} /* the box shows the same picture larger */
  #desktop:not([data-view=home]):has(#prompt:focus) :is(#reel,#said,#canvasToolbar,#wayOn){display:none!important}
  .train-foot{max-height:34dvh;overflow:auto;scrollbar-width:thin}
 }
@@ -1293,10 +1380,36 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .box{gap:4px;padding:6px 8px}
  #jobs{grid-template-columns:repeat(4,minmax(0,1fr))}
  #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
+ #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}
+ #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:8px 24px}
+ .import-look{grid-area:1/2/-1/3}
  .ref>button:first-child{width:46px;height:46px}
+ @media(pointer:coarse){.ref .ref-remove{width:36px;height:36px;border-width:6px;top:-15px;right:-15px}}
  #prompt{min-height:44px}
  #wayOn{min-height:36px}
  #wayOn button:not(.tip){min-height:36px}
+ .tools{justify-content:flex-start;gap:8px}
+ body:not(:has(dialog[open]))>#toast{left:26.5vw;max-width:50vw} /* on the picture, not on what is typed */
+ #drawDialog[open]{grid-template:auto auto auto auto minmax(0,1fr) auto/minmax(0,1fr) 92px minmax(200px,250px);gap:6px 10px;padding:8px 10px}
+ #drawDialog>*{grid-column:2/4;order:0!important}
+ #drawTitle{position:absolute;clip-path:inset(50%)}
+ #drawDialog>#maskViewport{grid-area:1/1/7/2}
+ #drawDialog>.draw-tools{grid-row:1}
+ #drawDialog>.maskRow{grid-row:2}
+ #drawDialog>#maskStats{grid-row:3}
+ #drawDialog>#drawMessage{grid-row:4/6}
+ #drawDialog>.draw-head{grid-area:6/2/7/3}
+ #drawDialog>.draw-head>.button{flex:1;min-height:46px}
+ #drawDialog>.actions{grid-area:6/3/7/4}
+ #compareDialog[open]{gap:4px 14px;padding:4px 12px 8px;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto}
+ #compareDialog>:is(.image-preview-head,.compare-pair){grid-column:1/3}
+ .compare-pair{grid-template-columns:1fr 1fr;gap:10px}
+ .v154-compare-controls{flex-wrap:nowrap}
+ .v154-compare-controls label{flex:1 1 200px}
+ .v154-compare-controls button{flex:none}
+ .v154-compare-note{position:absolute;clip-path:inset(50%)}
+ .compare-tools{grid-row:3}
+ .compare-tools label{position:absolute;clip-path:inset(50%)}
  .train-head{flex-wrap:nowrap}
  .train-head h2{position:absolute;clip-path:inset(50%)}
  #trainTabs{order:0;flex:0 1 auto}
@@ -1310,6 +1423,24 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #talk:has(#talkModel:not([hidden])) #talkTitle{position:absolute;clip-path:inset(50%)} /* leaves room for the name of the model */
  #talkModel{margin-right:auto}
 }
+/* A pull at the end of a list must not load the page again. */
+@media(pointer:coarse){html,body{overscroll-behavior:none}}
+/* A finger needs 40 pixels. What looks smaller answers around itself as well. */
+@media(pointer:coarse){
+ :is(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,#trainTabs button,#trainParts button,.batch-dialog .button){position:relative}
+ :is(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.layer a,.sheet>a,.v154-compare-controls button,#trainTabs button,#trainParts button,.batch-dialog .button)::after{content:"";position:absolute;inset:-7px 0}
+ .tip::after{inset:-6px}
+ .text-action::after{inset:-7px -4px}
+ .layer a::after,.sheet>a::after{inset:-10px 0}
+ .job-family{position:absolute}
+ .sheet .switch>*{min-height:40px;display:grid;place-items:center}
+ .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
+ :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
+ .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]){min-height:40px}
+ input[type=range]{height:40px}
+ #saidWords{border-block:12px solid transparent;margin-block:-12px}
+ #imagePreviewMenu summary{min-width:40px;min-height:40px}
+}
 /* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
 @media(pointer:coarse){
  .ref-remove{top:-14px;right:-14px;width:40px;height:40px;border:8px solid transparent;background-clip:padding-box} /* a finger hits the clear edge too */
@@ -1317,6 +1448,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .train-step label{min-height:40px}
  .train-step summary{padding:10px 0}
  :is(#trainDraftsRow,.train-desk,.pic-head) .tip{position:relative;width:40px;height:40px;margin:-6px}
+ :is(#trainDraftsRow,.train-desk,.pic-head) .tip::after{content:none}
+ #emergencyStop::after{content:"";position:absolute;inset:-5px 0}
 }
 @media(pointer:coarse){:is(input,select,textarea):not(#prompt,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
 @media(max-height:640px){.hello{margin-bottom:14px}.hello p{display:none}}

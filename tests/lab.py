@@ -148,7 +148,9 @@ class Environment:
             self.settings.update(tailscale_exe=str(stand_in(self.folder, **tailscale)))
         path = self.folder / 'settings.json'
         path.write_text(json.dumps(self.settings), encoding='utf-8')
-        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}  # Whether this computer waits for a restart is no matter of a test.
+        self.downloads = self.folder / 'Downloads'
+        self.downloads.mkdir()
+        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8'}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []

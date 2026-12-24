@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {launch, sleep} from './driver.mjs';
 import {serve} from './serve.mjs';
-import {PHONES, OVERLAPS} from './phones.mjs';
+import {PHONES, OVERLAPS, SMALL} from './phones.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 // With NOCTQ_PAGE_AWAY a flow opens the page as a phone does: through the address of the private network, see serve.mjs. The computer itself uses HERE.
@@ -18,6 +18,8 @@ const shut = async () => {
 };
 const side = async tab => { await p.click(`#trainTabs [value=${tab}]`); await p.until(`document.querySelector('#trainDialog').dataset.tab==='${tab}'`); }; // The training window: its pictures, its run, and what it kept.
 const text = id => `document.querySelector('${id}').textContent`;
+// The window that brings a style in is open for whoever asked. A file of this device goes in there.
+const upload = async (button, file) => { await p.click(button); await p.until(`document.querySelector('#importDialog').open`); await p.file('#importFile', [file]); };
 // What the export window sends to the disk: the click on the link is caught, and the file is fetched instead.
 const exported = async (look = async () => {}) => {
   await p.until(`document.querySelector('#packDialog').open&&!document.querySelector('#packGo').disabled`, 'the export window'); await tidy('the export window'); await look();
@@ -72,7 +74,7 @@ async function phones(where) {
   const [w, h] = await p.run('[innerWidth,innerHeight]'), bad = [];
   for (const [width, height] of PHONES) {
     await p.phone(width, height); await sleep(120);
-    bad.push(...(await p.run(OVERLAPS)).map(x => `${width}x${height}: ${x}`));
+    bad.push(...[...await p.run(OVERLAPS), ...await p.run(SMALL)].map(x => `${width}x${height}: ${x}`));
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `phones-${where.replaceAll(' ', '-')}-${width}x${height}.png`));
   }
   await p.touch(false); await p.size(w, h); await sleep(60);
@@ -521,13 +523,56 @@ const flows = {
     assert.equal(await p.run('size.value'), '1:1'); const base = await p.run('previous.id'); await tile(0);
     assert.deepEqual(await p.run(`[previous.id,${note}]`), [base, '要延伸，先不換']);
   },
+  // Looking at pictures with a finger: a tap makes one large, a wipe goes on to the next, and the way back is the button of the phone.
+  async swipe() {
+    await p.phone(390, 844); await p.go(HOME);
+    const touch = (type, ...points) => p.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))});
+    const press = at => Promise.all([touch('touchStart', at), touch('touchEnd')]);
+    const middle = e => p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector(${JSON.stringify(e)}).getBoundingClientRect())`), tap = async e => { await press(await middle(e)); await sleep(120); };
+    const wipe = async (from, to) => { await touch('touchStart', from); for (let i = 1; i <= 6; i++) await touch('touchMove', from.map((v, k) => v + (to[k] - v) * i / 6)); await touch('touchEnd'); await sleep(120); };
+    const left = () => wipe([300, 330], [110, 336]), right = () => wipe([90, 330], [290, 326]), open = `document.querySelector('#imagePreview').open`, large = `document.querySelector('#imagePreviewPhoto')`, at = `data.jobs.findIndex(j=>j.id===studio.current())`, zoom = `document.querySelector('#previewZoom').value`;
+    const seen = n => p.until(`${open}&&${text('#imagePreviewSize')}.endsWith('${n} / 3')&&!${large}.hidden&&${large}.naturalWidth>0`, 'the large picture ' + n);
+    for (const words of ['a red fox', 'a green teapot', 'a blue boat']) await make(words);
+    // On the canvas.
+    assert.equal(await p.run(at), 0); await left(); assert.equal(await p.run(at), 1, 'a wipe to the left goes on'); await right(); assert.equal(await p.run(at), 0, 'and to the right back'); await right(); assert.equal(await p.run(at), 0, 'there is nothing before the first');
+    await p.until(`!document.querySelector('#canvasPhoto').hidden&&document.querySelector('#canvasPhoto').naturalWidth>0`); await tap('#canvasPhoto'); await seen(1);
+    assert.deepEqual(await p.run(`(r=>[r.x,r.y,r.width,r.height])(document.querySelector('#imagePreview').getBoundingClientRect())`), [0, 0, 390, 844], 'the picture has the whole screen');
+    await phones('large'); await p.phone(390, 844); await sleep(150);
+    await left(); await seen(2); assert.equal(await p.run(at), 1, 'the canvas goes along'); await left(); await seen(3); await left(); await seen(3); await right(); await seen(2);
+    // Two fingers, and two taps. Then a finger moves the picture and turns no page.
+    await touch('touchStart', [180, 400], [210, 400]); for (let i = 1; i <= 8; i++) await touch('touchMove', [180 - i * 8, 400], [210 + i * 8, 400]); await touch('touchEnd');
+    assert.ok(await p.run(`new DOMMatrix(getComputedStyle(${large}).transform).a`) > 3, 'larger'); await left(); await seen(2);
+    await sleep(400); await press([195, 420]); await sleep(60); await press([195, 420]); await p.until(`${zoom}==='fit'`, 'two taps: all of it'); await sleep(400);
+    // What can be done with it is below.
+    await tap('#previewStar'); await p.until(`data.jobs[1].starred===true`, 'a favourite');
+    await tap('#previewInfo'); await p.until(`!${open}&&!document.querySelector('#info').hidden`, 'what was asked for'); assert.equal(await p.run(at), 1);
+    await p.key('Escape', 27); await p.until(`document.querySelector('#info').hidden`, 'the way back closes the panel');
+    await tap('#canvasPhoto'); await seen(2); await wipe([200, 300], [205, 520]); await p.until(`!${open}`, 'a pull downwards puts it away');
+    // The library stays where it is behind the picture, and no keyboard comes up.
+    await tap('#reelAll'); await p.until(`!document.querySelector('#history').hidden&&document.querySelectorAll('#jobs .job').length===3`); assert.notEqual(await p.run('document.activeElement.id'), 'search', 'the keyboard stays away');
+    await tap('#jobs .job:nth-child(1) .preview'); await seen(1); await left(); await seen(2); assert.equal(await p.run(at), 1); await left(); await seen(3); assert.equal(await p.run(at), 1, 'only looked at'); await wipe([200, 300], [205, 520]); await p.until(`!${open}`); assert.equal(await p.run(`document.querySelector('#history').hidden`), false, 'back in the library');
+    // One less, and it can be brought back from the same place.
+    await tap('#jobs .job:nth-child(3) .preview'); await seen(3); await tap('#previewDrop'); await p.until(`data.jobs.length===2&&${text('#imagePreviewSize')}.endsWith('2 / 2')`, 'the one beside it follows'); await p.until(shown('#undoArchive')); await tap('#undoArchive'); await p.until(`data.jobs.length===3`, 'brought back');
+    await p.key('Escape', 27); await p.until(`!${open}`, 'the way back closes the picture first'); assert.equal(await p.run(`document.querySelector('#history').hidden`), false); await p.key('Escape', 27); await p.until(`document.querySelector('#history').hidden`, 'then the library');
+    // From a large picture on to a change of it.
+    await tap('#reelAll'); await p.until(`!document.querySelector('#history').hidden`); await tap('#jobs .job:nth-child(3) .preview'); await seen(3); await tap('#previewEdit'); await p.until(`!${open}&&data.jobs.findIndex(j=>j.id===previous?.id)===2&&document.querySelector('#history').hidden`, 'that one is the base');
+    // The selection has nearly the whole screen, two fingers enlarge it, and they paint nothing.
+    await tap('#regionPanel summary'); await tap('#drawOpen'); await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawBase').naturalWidth>0&&!document.querySelector('#drawDialog .draw-tools button').disabled`); await sleep(200);
+    const [bw, bx, by] = await p.run(`(r=>[r.width,r.x+r.width/2,r.y+r.height/2])(document.querySelector('#drawBase').getBoundingClientRect())`); assert.ok(bw > 340, 'as wide as the phone: ' + bw);
+    await touch('touchStart', [bx - 15, by], [bx + 15, by]); for (let i = 1; i <= 8; i++) await touch('touchMove', [bx - 15 - i * 5, by], [bx + 15 + i * 5, by]); await touch('touchEnd'); await sleep(100);
+    assert.ok(await p.run(`document.querySelector('#drawBase').getBoundingClientRect().width`) > bw * 2, 'larger'); assert.match(await p.run(text('#maskStats')), /尚未選取/, 'two fingers paint nothing');
+    await wipe([bx - 40, by], [bx + 40, by + 10]); await p.until(`!/尚未選取/.test(${text('#maskStats')})`, 'one finger does'); await phones('selection'); await p.phone(390, 844); await tap('#drawClose');
+    // It can stand among the apps of the phone.
+    const app = await p.run(`fetch(document.querySelector('link[rel=manifest]').href).then(async r=>[r.headers.get('Content-Type'),await r.json()])`); assert.match(app[0], /^application\/manifest\+json/); assert.deepEqual([app[1].display, app[1].icons.length > 1], ['standalone', true]);
+    assert.deepEqual(await p.run(`Promise.all(${JSON.stringify(app[1].icons)}.map(async i=>{const x=new Image();x.src=new URL(i.src,document.querySelector('link[rel=manifest]').href);await x.decode();return i.sizes==='any'||x.naturalWidth+'x'+x.naturalHeight===i.sizes;}))`), app[1].icons.map(() => true), 'every sign is there in its size');
+  },
   // The same with a thumb on two phones. Nothing is pointed at, so what says which picture is changed can be seen, read and pressed as it is.
   async thumb() {
     await p.touch(true); await p.size(390, 844);
     const tap = async selector => {
       const at = await p.run(`(async()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest',inline:'nearest'});await new Promise(f=>requestAnimationFrame(f));const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return e.contains(document.elementFromPoint(x,y))?[x,y]:null})()`);
       assert.ok(at, selector + ' can be reached');
-      await p.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: at[0], y: at[1]}]}); await p.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); await sleep(150);
+      await Promise.all([p.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: at[0], y: at[1]}]}), p.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})]); await sleep(150); // At once, or it is a long press on a busy computer.
     };
     const tile = n => tap(`#reel .tile-slot:nth-child(${n + 1}) .tile`), now = `[data.jobs.length,data.jobs.findIndex(j=>j.id===studio.current()),data.jobs.findIndex(j=>j.id===previous?.id),${text('#baseNote')},${text('#basePinText')}]`;
     const clear = async (where, keyboard) => {
@@ -546,7 +591,7 @@ const flows = {
     await tap('#canvasEdit'); await p.until(shown('#basePin'));
     await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'the picture that is tapped is shown, and is the one that is changed'); await clear('follows', true);
     await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'a second tap throws nothing away');
-    await tap('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===2`); await tap('#jobs .job:nth-child(1) .preview'); assert.deepEqual(await p.run(now), [2, 0, 0, '', '固定底圖'], 'from the library too'); await tile(1);
+    await tap('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===2`); await tap('#jobs .job:nth-child(1) .preview'); await p.until(`document.querySelector('#imagePreview').open`); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'only looked at in the library'); await tap('#previewEdit'); assert.deepEqual(await p.run(now), [2, -1, 0, '', '固定底圖'], 'taken from there'); await tile(1);
     await tap('#basePin'); await tile(0); assert.deepEqual(await p.run(now), [2, 0, 1, '和畫面的圖不同', '已固定'], 'kept'); await clear('kept', true);
     await tap('#baseUse'); assert.deepEqual(await p.run(now), [2, 0, 0, '', '已固定'], 'taken once');
     await tap('#basePin'); await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'let go');
@@ -1674,9 +1719,9 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#packTrainingRow').hidden`), true, 'nothing was trained here');
     const whole = path.join(folder, '練過的.zip'); fs.writeFileSync(whole, await exported(async () => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-export.png')); }));
     await p.click('#recipeDelete'); await p.click('#recipeDelete'); await p.until(`!${has}&&/已刪除/.test(${text('#recipeNote')})`);
-    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`, 'the look is back');
+    await upload('#styleImport', whole); await p.until(`/已匯入/.test(${text('#recipeNote')})`, 'the look is back');
     assert.deepEqual(await p.run(`[${has}.text,${has}.lora,${has}.loras.length,${has}.loras[0].text,!!${has}.cover,document.querySelector('#recipeName').value]`), ['NQ thick paint', '雲端.safetensors', 1, 'NQO wash', true, '練過的']);
-    await p.file('#styleImportFile', [whole]); await p.until(`/已匯入/.test(${text('#recipeNote')})`); assert.deepEqual(Object.keys(disk()).sort(), ['只有文字', '練過的', '雨天水彩'], 'the same look twice is one look');
+    await upload('#styleImport', whole); await p.until(`/已匯入/.test(${text('#recipeNote')})`); assert.deepEqual(Object.keys(disk()).sort(), ['只有文字', '練過的', '雨天水彩'], 'the same look twice is one look');
   },
   // A look of one's own is a folder on this computer: every change of it, also from two tabs, and a disk that says no.
   async folders() {
@@ -1748,7 +1793,7 @@ const flows = {
     await p.click('#styleExport'); const packed = path.join(folder, 'odd.zip'); fs.writeFileSync(packed, await exported());
     await p.click('#recipeDelete'); await p.click('#recipeDelete'); await p.until(`${said}==='已刪除。'`); assert.ok(!disk()['夜雨 誰']);
     await p.go(url); assert.equal(await p.run(`!!ownNamed('${odd}')`), false, 'it stays away');
-    await open(p, '#styleOpen'); await p.file('#styleImportFile', [packed]); await p.until(`/^已匯入/.test(${said})`);
+    await open(p, '#styleOpen'); await upload('#styleImport', packed); await p.until(`/^已匯入/.test(${said})`);
     const back = disk()['夜雨 誰']; assert.deepEqual([back[0].name, back[0].text, back[1]], [odd, before[0].text, before[1]]);
     assert.deepEqual(q.problems, []);
   },
@@ -2280,7 +2325,7 @@ const flows = {
     fs.writeFileSync(copy, await exported(() => look('export')));
     await p.click('#trainKeep summary'); await p.click('#trainForget'); assert.match(await p.run(text('#trainForget')), /^再按一次/); assert.equal(await p.run(`document.querySelectorAll('.train-card').length`), 2, 'one click deletes nothing');
     await p.click('#trainForget'); await p.until(shown('#trainImport'), 'nothing is left'); await tidy('bring a backup back'); await look('import');
-    await p.file('#trainImportFile', [copy]);
+    await upload('#trainImport', copy);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^重新訓練/.test(${go})&&${words(0)}.value==='我寫的描述'`, 'the pictures, the words and the scenes are back');
     assert.equal(await p.run(`document.querySelector('#trainChoice').value`), '厚塗人物');
     // Another result of the same training is offered with the look, and taking it adds it there.
@@ -2303,9 +2348,9 @@ const flows = {
     await open(); await p.until(`document.querySelector('#trainChoice').value==='厚塗人物'&&${shown('#trainUse')}`, 'the list is read');
     const size = Buffer.alloc(8); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(alone, Buffer.concat([size, Buffer.from(head)]));
     await p.run(`(()=>{const c=document.querySelector('#trainChoice');c.value='';c.dispatchEvent(new Event('change'));})()`);
-    await p.file('#trainImportFile', [copy.replace('備份.zip', 'base.png')]); await p.until(`/這不是 LoRA/.test(${text('#trainNote')})`, 'another file is refused in words');
+    await upload('#trainImport', path.join(folder, 'base.png')); await p.until(`/這不是 LoRA/.test(${text('#importNote')})`, 'another file is refused in words');
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*style-import[^,]*$/, 'and the browser logs nothing else');
-    await p.file('#trainImportFile', [alone]);
+    await p.file('#importFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
   },
   // Each description is made of several drafts, and nothing is left to press. The answers during the writing are made up here, the files are those that a run leaves behind.
@@ -2412,7 +2457,7 @@ const flows = {
     const drop = async files => { for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files, dragOperationsMask: 1}}); };
     const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName')); };
     await open(); await p.until(`/給它一個名字/.test(${said})`);
-    await p.run(`(()=>{const real=window.fetch;window.imported=0;window.fetch=(u,...r)=>{if(u.startsWith('/api/style-import'))imported++;return real(u,...r);};})()`);
+    await p.run(`(()=>{const real=XMLHttpRequest.prototype.open;window.imported=0;XMLHttpRequest.prototype.open=function(way,url){if(url.startsWith('/api/style-import'))imported++;return real.call(this,way,url);};})()`);
     await drop([path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
     await p.until(`/先收著 2 張圖片/.test(${said})`, 'they wait'); await tidy('pictures wait for a name');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-waiting.png'));
@@ -2433,7 +2478,60 @@ const flows = {
     await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(folder, 'photo.png')]); await p.until(`/先收著 1 張圖片/.test(${said})`);
     await p.pick('#trainChoice', '先放圖'); await p.until(`${cards}.length===4`); await sleep(500); assert.equal(await p.run(`${cards}.length`), 4, 'another training does not get them');
     // What is no picture is still read as a file to import.
-    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(whole, 'notes.pdf')]); await p.until('imported===1'); await p.until(`!/正在匯入/.test(${said})`); p.problems.length = 0;
+    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(whole, 'notes.pdf')]); await p.until('imported===1'); await p.until(`/這不是 LoRA/.test(${text('#importNote')})&&!!document.querySelector('#importAt').textContent`, 'the window says why, and offers another way'); p.problems.length = 0;
+  },
+  // A style from the disks of the workbench, by tapping through its folders, and one from this device, which takes a while.
+  async import() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `import-${name}.png`)); } };
+    const main = path.join(folder, 'main'), downloads = path.join(main, 'Downloads'), kept = path.join(downloads, '畫風備份'), loras = path.join(main, 'comfy', 'output', 'loras'), zip = path.join(kept, '夜雨.zip');
+    const lora = (words, size = 0) => { const head = Buffer.from(JSON.stringify({__metadata__: words})), length = Buffer.alloc(8); length.writeUInt32LE(head.length); return Buffer.concat([length, head, Buffer.alloc(size, 7)]); };
+    const is = `document.querySelector('#importDialog').open`, busy = `document.querySelector('#importDialog').hasAttribute('data-busy')`, rows = `[...document.querySelectorAll('#importList span')].map(x=>x.firstChild.data)`, said = text('#importNote'), at = text('#importAt'), styled = text('#recipeNote');
+    const tap = name => p.run(`[...document.querySelectorAll('#importList button')].findIndex(b=>b.querySelector('span').firstChild.data===${JSON.stringify(name)})+1`).then(n => p.click(`#importList li:nth-child(${n}) button`)), there = place => p.until(`${at}===${JSON.stringify(place)}`, 'the folder ' + place), refused = what => assert.match(p.problems.splice(0).join(), new RegExp(`^[^,]*400[^,]*${what}[^,]*$`), 'and the browser logs nothing else');
+    for (const place of [loras, kept, path.join(downloads, '.cache')]) fs.mkdirSync(place, {recursive: true});
+    fs.writeFileSync(path.join(loras, '夜雨.safetensors'), lora({}, 2e6));
+    fs.writeFileSync(zip, Buffer.from(await p.run(`fetch('/api/style-pack',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({name:'夜雨',text:'NQY，夜雨',lora:'夜雨.safetensors',loras:[{file:'夜雨.safetensors'}]})}).then(r=>r.json()).then(x=>fetch(x.url)).then(r=>r.blob()).then(b=>new Promise(f=>{const r=new FileReader();r.onload=()=>f(r.result.split(',')[1]);r.readAsDataURL(b);}))`), 'base64'));
+    fs.unlinkSync(path.join(loras, '夜雨.safetensors')); const long = '一個名字很長的畫風，手機上要換行才看得完_final_v2(1).zip';
+    for (const [name, data, day] of [[long, 'PK', 1], ['色鉛筆.safetensors', lora({noctq_name: '色鉛筆', noctq_look: 'NQP，色鉛筆'}, 6e6), 3], ['notes.txt', 'x', 4], ['沒有說法.safetensors', lora({}), 2]]) { fs.writeFileSync(path.join(downloads, name), data); fs.utimesSync(path.join(downloads, name), day * 86400, day * 86400); }
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.click('#styleImport'); await there(downloads);
+    assert.deepEqual(await p.run(rows), ['色鉛筆.safetensors', '沒有說法.safetensors', long, '畫風備份', '.cache'], 'the newest first, then the folders, and only what can be picked');
+    assert.match(await p.run(text('#importList small')), /^6 MB · 1970\/1\/4 /); await tidy('import'); await weights('import'); await look('list'); await phones('import');
+    // Every way in it can be hit with a finger and read.
+    for (const [w, h] of [[390, 844], [360, 640], [844, 390]]) {
+      await p.phone(w, h); await sleep(100); await tidy(`import at ${w}`);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#importDialog :is(button:not(.tip),input:not([type=file]),p,small,label)')].filter(e=>e.checkVisibility()&&e.textContent+e.placeholder!=='').flatMap(e=>{const r=e.getBoundingClientRect(),size=parseFloat(getComputedStyle(e).fontSize);return [...(e.matches('button,input')&&Math.min(r.width,r.height)<40?[e.id+e.textContent+' is '+[r.width,r.height]]:[]),...(size<(e.matches('input')?16:14)?[e.id+e.textContent+' has letters of '+size]:[])];})`), [], `import at ${w}`);
+      assert.ok(await p.run(`document.querySelector('#importList').clientHeight`) >= 130, 'some of the list is in view');
+    }
+    await p.phone(390, 844); await tap('畫風備份'); await there(kept); await look('folder-phone'); assert.deepEqual(await p.run(rows), ['夜雨.zip']);
+    // While it is read from the disk the window says so, and nothing in it starts a second time.
+    await p.run(`(()=>{const real=window.fetch;window.reads=0;window.fetch=async(u,...r)=>{if(u==='/api/style-file'){reads++;await new Promise(f=>window.go=f);}return real(u,...r);};})()`);
+    await tap('夜雨.zip'); await p.until(`${busy}&&!!window.go`); assert.equal(await p.run(text('#importDoing')), '正在從電腦讀「夜雨.zip」。雲端硬碟的檔案要等它下載。'); assert.deepEqual(await p.run(`['.import-ask','.import-look','#importStop'].map(x=>document.querySelector(x).checkVisibility())`), [false, false, false]);
+    await tidy('import from the disk'); await look('reading-phone'); await phones('import reading'); await p.click('#importClose'); await p.click('#styleImport'); assert.deepEqual(await p.run(`[${busy},${shown('#importDoing')},reads]`), [true, true, 1], 'the same work is there again');
+    await p.run('go()'); await p.until(`!${is}&&/^已匯入「夜雨」/.test(${styled})`, 'the style is open'); assert.deepEqual(await p.run(`(x=>[x.text,x.lora,document.querySelector('#recipeName').value])(ownNamed('夜雨'))`), ['NQY，夜雨', '夜雨.safetensors', '夜雨']); assert.ok(fs.existsSync(path.join(loras, '夜雨.safetensors')));
+    await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>{const a=real(u,...r);if(u==='/api/style-file')setTimeout(()=>window.go(),20);return a;};})()`); // From here on nothing waits.
+    // It opens where it was, and leads up to the computer itself.
+    await p.touch(false); await p.size(1366, 768); await p.click('#styleImport'); await there(kept); await p.click('#importUp'); await there(downloads); await p.click('#importTop'); await there('這台電腦'); assert.deepEqual(await p.run(`[${rows},document.querySelector('#importUp').disabled]`), [['下載'], true]); await tidy('import from the computer'); await look('computer'); await tap('下載'); await there(downloads);
+    const open = async given => { await p.type('#importPath', given); await p.click('#importForm [type=submit]'); };
+    await open(path.join(kept, '沒有.zip')); await p.until(`/^找不到這個檔案或資料夾/.test(${said})`); refused('style-folder'); assert.equal(await p.run(at), downloads, 'the list stays');
+    await tap(long); await p.until(`/不完整/.test(${said})&&!${busy}`, 'no zip at all'); refused('style-file'); await tidy('import refused'); await look('refused');
+    await open(kept); await there(kept); await open(`"${path.join(downloads, '色鉛筆.safetensors')}"`); await p.until(`!${is}&&/^已匯入「色鉛筆」/.test(${styled})`, 'a path to a file brings it in');
+    // The folder of the last time is gone.
+    fs.renameSync(kept, kept + '-2'); await p.click('#styleImport'); await p.until(`/^上次的資料夾現在讀不到/.test(${said})`); refused('style-folder'); assert.equal(await p.run(at), downloads); fs.renameSync(kept + '-2', kept);
+    // From this device, over a slow line. It can be taken back, and goes on when the window is closed.
+    const slow = on => p.send('Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: on ? 1.5e6 : -1}), part = text('#importPart'), some = `(n=>n>0&&n<100)(parseInt(${part}))`;
+    await p.send('Network.enable'); await slow(true); const own = path.join(folder, '我的.safetensors'); fs.writeFileSync(own, lora({noctq_name: '我的', noctq_look: 'NQM，水彩'}, 12e6));
+    await p.file('#importFile', [own]); await p.until(some, 'how much has arrived'); assert.match(await p.run(part), /^\d+%，\d+ (KB|MB)／12 MB$/); await tidy('an upload'); await p.phone(390, 844); await look('upload-phone'); await phones('import upload'); await p.touch(false); await p.size(1366, 768);
+    await p.click('#importStop'); await p.until(`${said}==='已取消，沒有匯入。'&&${shown('#importPick')}`); await sleep(300); assert.equal(fs.existsSync(path.join(loras, '我的.safetensors')), false);
+    await p.file('#importFile', [own]); await p.until(some); await p.click('#importClose'); await p.click('#styleClose'); await slow(false);
+    await p.until(`!!ownNamed('我的')&&/^已匯入「我的」/.test(${text('#toastText')})`, 'it is kept, although nobody waits');
+    // The training has the same window, and a path to a zip is a style there where a LoRA was asked for.
+    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainImport')); await p.click('#trainImport'); await there(downloads); await tidy('import for a training'); await look('training'); await tap('畫風備份'); await there(kept); await tap('夜雨.zip');
+    await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.name==='夜雨'&&artNow().lora==='夜雨.safetensors'`, 'a style without a training is chosen'); assert.equal(await p.run(`ownLooks.filter(x=>x.name.startsWith('夜雨')).length`), 1);
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.pick('#styleChoice', 'new'); await p.run(`document.querySelector('#recipeEdit').open=true`); await p.pick('#recipeLora', '+'); await p.type('#recipePath', zip); await p.click('#recipeFetch'); await p.until(`/^已匯入「夜雨」/.test(${styled})&&document.querySelector('#recipeName').value==='夜雨'`);
+    // From the list of styles it takes one press, and the style is chosen at once.
+    await p.run(`[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())`); await p.phone(390, 844); await sleep(150);
+    await p.click('#artMenu summary'); await tidy('styles on a phone'); await phones('styles'); await p.phone(390, 844); await p.run(`document.querySelector('#artMenu').open=true`);
+    await p.click('#artImport'); await p.until(is); await p.run(`document.querySelector('#importPath').value=${JSON.stringify(zip)}`); await p.click('#importForm [type=submit]');
+    await p.until(`!${is}&&/^m:夜雨/.test(art.key)&&!artMenu.open`, 'brought in and chosen');
   },
   // A training takes an hour or more. The answers of the workbench are made up here, the page and its clock are real.
   async live() {
