@@ -27,7 +27,10 @@ import os
 import random
 import re
 import sys
+import threading
 import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,12 +39,13 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import noctq_comfy as comfy_service
 import noctq_sizes as sizes
+import noctq_stop
 import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller, stoppable
 from noctq_lease import LeaseBusy
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
@@ -107,7 +111,8 @@ REVISE = ('You look closely at one picture for the training of an image model. T
           'Answer with the whole description, changed that way, in one paragraph of short phrases with ， between them. '
           'What the person says about the picture is true, also when you see it in another way. A question or a doubt of the person means: look there again, and write what can really be seen. '
           'Every phrase that has nothing to do with the change stays word for word and in its place. One that no longer fits is changed too. '
-          + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. Answer with the description alone.')
+          + SIDES + 'By yourself never mention that it is a drawing, its style, its quality, brush work or shading. '
+          'But what the person asks for comes before all of these rules, and words that they give stand in the description just as they are. Answer with the description alone.')
 # The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
 EDGE = ('The picture ends at its edges, and things cover one another. Say nothing of what is cut off, covered or turned away, however likely it is: '
         'no hem, no pocket, no label, no floor and no second hand that is not in sight. ')
@@ -183,8 +188,18 @@ SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how
 SEED = int(os.environ.get('NOCTQ_TRAIN_SEED', 7))  # Only for comparing too: the same settings trained twice show how much is luck.
 
 
-class Stopped(Exception):
-    pass
+Stopped = noctq_stop.Stopped
+
+
+class Wish(noctq_stop.Generation):
+    """The stop button of the page only leaves a file. Whatever takes long asks here a few times a second: the line for the card, the answer of a model, a picture in ComfyUI."""
+    def __init__(self):
+        super().__init__('training-' + uuid.uuid4().hex)
+
+    def check(self, api=None, pid=None):
+        if wanted():
+            self.request()
+        super().check(api, pid)
 
 
 class Unclear(Exception):
@@ -202,9 +217,35 @@ def tell(done, total, text, left=None, **more):
     listen()
 
 
+def wanted():
+    return (training.HOME / 'stop').exists()
+
+
 def listen():
-    if (training.HOME / 'stop').exists():
+    if wanted():
         raise Stopped()
+
+
+def halted(name):
+    return '已停止。做好的部分都留著。' + training.left_over(training.HOME / name)
+
+
+@contextmanager
+def nothing_to_lose(name):
+    """Nobody can interrupt a model that is being loaded, and until then there is nothing to keep. So a stop ends this process, and Windows takes the card back."""
+    over = threading.Event()
+
+    def watch():
+        while not over.wait(.25):
+            if wanted():
+                training.note(ended=True, text=halted(name))
+                say(halted(name))
+                os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        yield
+    finally:
+        over.set()
 
 
 # ---------- the pictures ----------
@@ -244,17 +285,19 @@ def doubt_of(chosen):
 
 
 THINK = re.compile('</?think>')  # Qwen4 lets this mark slip in, and what follows it is a line of its own.
+ANSWERS = '請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'
+CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體中文寫出改好的整段描述。', '請只用繁體中文，不要用簡體字，照這個人要改的去改，寫出改好的整段描述。'  # What stands last counts most.
 ONE_PICTURE = 'You look closely at one picture and answer questions about it in Traditional Chinese as used in Taiwan.'
 
 
-def answered(system, picture, chosen, before='', **how):
+def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
     helper = helper_of(chosen)
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': ONE_PICTURE}
-    for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
+    for request in requests:
         answer = THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
             break
@@ -264,13 +307,13 @@ def answered(system, picture, chosen, before='', **how):
 def question(system, request, **how):
     """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
     try:
-        return asyncio.run(ask(system, request, **how))[0]
+        return asyncio.run(stoppable(ask(system, request, **how)))[0]
     except (GpuAdmissionError, LeaseBusy):
         raise  # Asking again does not make room on the card.
     except (RuntimeError, OSError) as exc:
         say(f'再問一次：{exc or type(exc).__name__}')
     listen()
-    return asyncio.run(ask(system, request, **{**how, 'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))}))[0]
+    return asyncio.run(stoppable(ask(system, request, **{**how, 'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))})))[0]
 
 
 def extra(*of, **how):
@@ -334,7 +377,7 @@ def revised(picture, words, hint, chosen):
     """The same description with what a person wants changed. The other phrases stay, so nothing that was right gets lost. Unclear when it is no description."""
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
         listen()
-        answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', tokens=1500, **how)
+        answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', CHANGED_SO, tokens=1500, **how)
         lines = [line.strip() for line in answer.splitlines() if line.strip()]
         new = '，'.join(told(answer)) + '。' if len(lines) > 2 and all(map(PART.fullmatch, lines)) else '，'.join(line.strip('，。 ') for line in lines) + '。' if len(lines) > 1 else ''.join(lines)
         new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
@@ -706,7 +749,10 @@ def write_out(path):
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
     try:
         if hint and before:
-            words = revised(picture, before, hint, chosen)
+            # Then it looks whether the hint was followed, and has one more try.
+            words, wish = obeyed(picture, revised(picture, before, hint, chosen), {**chosen, '描述方向': hint})[0], chosen['描述方向']
+            if any(own := fixed(wish)) and not any(p in hint for p in sum(own, [])):  # The fixed words of every description may have got lost.
+                words = '，'.join(placed(phrases(words), wish)) + '。'
         else:
             words = described(picture, {**chosen, '描述方向': '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))}, bool(before))
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
@@ -716,13 +762,13 @@ def write_out(path):
         training.note(odd=[*training.state().get('odd', []), path.name])
         if before:  # The old words are better than none.
             say(path.name, '沒有重寫成功：' + words)
-            return used(path, hint)
+            return None  # The hint stays too, for the next try.
     used(path, hint)
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         training.keep_old(path, before)
         path.with_suffix('.txt').write_text(words, 'utf-8')
         # What was put right in the words before is not in these. After a hint the person sees what it changed.
-        training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else ())
+        training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else (), hint)
         if not clear:
             say(path.name, '這不是描述：' + words)
             return training.keep_unclear(path, words)
@@ -963,11 +1009,12 @@ def learn(name, folder, chosen, onward=False, card=None):
     kept, mark = rested(folder) if onward else None, training.mark_of(folder, chosen)  # Before anything is read: a change from now on is seen later.
     if onward and not (training.rest(folder, chosen) or {}).get('same'):
         raise SystemExit(CHANGED)
-    rows = encoded(folder, chosen, find)
-    patcher = comfy.sd.load_diffusion_model(find('diffusion_models', CONFIG.unet))
-    model, device = patcher.model, memory.get_torch_device()
-    model.requires_grad_(False)
-    memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
+    with nothing_to_lose(name):
+        rows = encoded(folder, chosen, find)
+        patcher = comfy.sd.load_diffusion_model(find('diffusion_models', CONFIG.unet))
+        model, device = patcher.model, memory.get_torch_device()
+        model.requires_grad_(False)
+        memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
     rank, steps, rate = int(chosen['容量']), chosen['steps'], float(chosen['學習速度'])
     dice = torch.Generator(device).manual_seed(SEED)
     random.seed(SEED)
@@ -1136,7 +1183,6 @@ def train(name, onward=False, joined=0):
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
     training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    listen()  # The wait for the card does not hear a stop.
     with image_slot(comfy_service.api, 'train') as (card, _):
         release_memory(comfy_service.api)
         learn(name, folder, chosen, onward, card)
@@ -1253,13 +1299,14 @@ def run(name, step, *files):
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
     training.note(whole=files in ((), (ALL,)), odd=[])
+    token = noctq_stop.current.set(Wish())
     try:
         if step in ONE_BY_ONE:
             check(training.HOME / name)
             joined = prepare(training.HOME / name, step, files)
             onward = step == 'describe' and files in ((), (ALL,)) and settings(training.HOME / name)['寫完就訓練']  # Asked now, so it can still be switched during the run.
             odd = training.state().get('odd')
-            text = go_on(name, joined) if onward else f'這幾張沒有寫成功：{"、".join(odd)}。按那張圖上的 ⋯ 再試一次，或自己寫。' if odd else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
+            text = go_on(name, joined) if onward else f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(training.HOME / name / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
         elif step == 'train' and training.ONWARD not in files and settings(training.HOME / name)['寫完就訓練'] and training.only_written(training.HOME / name):
             text = go_on(name, 0)  # An earlier run was cut off before it had checked everything.
         else:
@@ -1267,7 +1314,7 @@ def run(name, step, *files):
                 train(name, training.ONWARD in files)
             text = attempt(name)
     except Stopped:
-        text = '已停止。做好的部分都留著。' + training.left_over(training.HOME / name)
+        text = halted(name)
     except BaseException as exc:
         doing = str(training.state().get('text'))  # With the name of the picture.
         text = str(exc) if isinstance(exc, SystemExit) else (doing + '時' if doing.startswith(('正在替', '正在檢查', '正在修正')) else '') + f'沒有完成：{exc or type(exc).__name__}'
@@ -1278,6 +1325,7 @@ def run(name, step, *files):
             raise SystemExit(text) from None
         raise
     finally:
+        noctq_stop.current.reset(token)
         LEASE.cool()
     training.note(ended=True, text=text)
     say(text)

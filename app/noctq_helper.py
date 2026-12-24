@@ -100,7 +100,7 @@ def smaller(picture, look):
     return data.getvalue()
 
 
-async def _stoppable(work):
+async def stoppable(work):
     """Run it, and end it when the user stops the job."""
     task = asyncio.ensure_future(work)
     try:
@@ -160,7 +160,7 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
         noctq_ollama.unload(there.pop())
     shown = [smaller(CONFIG.comfy_input / name, look) for name in pictures]
     try:
-        answer = asyncio.run(_stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, keep=there is not None)))[0]
+        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, keep=there is not None)))[0]
     except BaseException:
         if there:
             there.clear()  # chat() has unloaded it.
