@@ -849,8 +849,8 @@ class Locked(Bench):
         with mock.patch.object(daily, 'PACK', 1):
             self.back_up()
         find = lambda name: next(self.there / file for file in self.names('私人') if name in locked_in(self.there / file))
+        index, damaged = find(daily.INDEX), find('參考圖/board-1.png')  # Before one of them cannot be opened any more. Their names are random, and so is their order.
         find(f'圖片/{self.picture(1).name}').unlink()
-        damaged = find('參考圖/board-1.png')
         damaged.write_bytes(damaged.read_bytes()[:-60] + b'x' * 60)
         self.move_to('two')
         out = self.restore()
@@ -858,7 +858,7 @@ class Locked(Bench):
         self.assertIn('有 2 個沒有還原', out['text'])
         self.assertEqual(([*tree(self.out)], tree(self.inbox), self.jobs()), ([self.picture(2).name], {}, {'一隻狐狸': 'done', '2': 'done'}))
         # Without the index, nobody can tell which pictures were deleted later. So all of them come.
-        find(daily.INDEX).unlink()
+        index.unlink()
         self.move_to('three')
         out = self.restore(['圖片'])
         self.assertIn('加密的目錄讀不到', out['text'])
