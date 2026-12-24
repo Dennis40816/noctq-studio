@@ -49,7 +49,7 @@ PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
 LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
-BEST = current(f'{OLLAMA}:{CONFIG.training_model}') if CONFIG.training_model else OLLAMA if CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training.
+BEST = CONFIG.training_helper or OLLAMA if CONFIG.training_helper or CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training.
 
 
 def measured(helper):

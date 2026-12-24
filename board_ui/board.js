@@ -277,13 +277,14 @@ for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu
  HELPERS[id]=label;
 }
 // The main large model has a short name. What was kept while it was one of the others still finds it.
-const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([,tag])=>'ollama:'+tag===v)?.[0];
+const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
- ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。'},isLarge=v=>v.startsWith('ollama');
+ ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。',
+ basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[slowHelper()?'ollama':helper.value]);};
+const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 const patience=ms=>AbortSignal.timeout(ms+(slowHelper()?260000:0));
 if(Object.keys(HELPERS).length>1){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
@@ -3571,7 +3572,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  edge.onchange=()=>edge.value!=='own'?void act('settings',{'圖片邊長':Number(edge.value)}):void act('settings',{'圖片邊長':(learned()[0]??[1024,1024]).join('x')}).then(()=>{ownSides[0].focus();ownSides[0].select();});
  for(const input of ownSides)input.onchange=()=>{if(input.reportValidity())void act('settings',{'圖片邊長':ownSides.map(i=>i.value).join('x')});};
  for(const id of ['trainWriter','trainChecker']){
-  el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(isLarge(v)?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
+  el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(engineOf(v)==='ollama'?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
  }
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
  el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});

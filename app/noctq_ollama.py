@@ -1,4 +1,6 @@
-"""An optional second language model in the user's own Ollama. Only this machine, never a cloud model."""
+"""An optional second language model in the user's own Ollama. Only this machine, never a cloud model.
+
+The models of the other engine are reached through here too, see noctq_basalt. Nobody else has to know which engine a model needs."""
 import asyncio
 import base64
 import json
@@ -11,6 +13,7 @@ import urllib.request
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
+import noctq_basalt
 from noctq_config import CONFIG
 
 HOST = CONFIG.ollama_url
@@ -76,7 +79,7 @@ def unload(model=MODEL):
     """For a caller that kept the model."""
     async def work():
         async with ClientSession() as session:
-            await _unload(session, model)
+            await (noctq_basalt.unload if model in noctq_basalt.MODELS else _unload)(session, model)
     asyncio.run(work())
 
 
@@ -88,14 +91,15 @@ def clear():
         request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
             return json.load(reply)
+    other = noctq_basalt.clear()
     try:
         left = [m['name'] for m in call('/api/ps', seconds=.5)['models'] if OWN or m['name'] in (MODEL, *MODELS.values())]  # A closed port says nothing for two seconds.
         for name in left:
             log.warning('%s was still loaded without a job. It is unloaded now.', name)
             call('/api/generate', {'model': name, 'keep_alive': 0})
-        return bool(left)
+        return bool(left) or other
     except (OSError, ValueError, KeyError, TypeError):
-        return False
+        return other
 
 
 def weighed(tokens, no, yes):
@@ -116,6 +120,10 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
     With keep the model stays for the next question, and the caller has to call unload().
     odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words.
     first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once."""
+    if model in noctq_basalt.MODELS:
+        answer, weights, complete = await noctq_basalt.chat(system, text, model=model, pictures=pictures, schema=schema, tokens=tokens, temperature=temperature, seed=seed,
+                                                            timeout=timeout, keep=keep, odds=bool(odds), first=first)
+        return weighed(weights, *odds).strip() if odds and weights else answer, complete
     request = {'model': model, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': first}, {'role': 'user', 'content': ''}, {'role': 'user', 'content': f'{system}\n\n{text}'}] if first and pictures else [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}

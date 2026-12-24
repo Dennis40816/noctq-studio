@@ -31,6 +31,10 @@ DEFAULTS = {
     'ollama_exe': '',
     'ollama_models': '',
     'ollama_autostart': True,
+    'basalt_url': 'http://127.0.0.1:18191',
+    'basalt_exe': '',
+    'basalt_models': {},
+    'basalt_options': {},
     'vision_model': '',
     'vision_models': {},
     'training_model': '',
@@ -117,6 +121,9 @@ class Config:
         self.ollama_url, self.ollama_port = _local_url('ollama_url', merged['ollama_url'])
         if len({self.board_port, self.comfy_port, self.ollama_port}) != 3:
             raise ConfigError('board_port, comfy_url and ollama_url must use three different ports.')
+        self.basalt_url, self.basalt_port = _local_url('basalt_url', merged['basalt_url'])
+        if merged['basalt_models'] and self.basalt_port in (self.board_port, self.comfy_port, self.ollama_port):
+            raise ConfigError('basalt_url must use a port of its own.')
         self.comfy_dir = _path(merged['comfy_dir'], base)
         self.comfy_output = _path(merged['comfy_output'], base) if merged['comfy_output'] else self.comfy_dir / 'output'
         self.comfy_input = _path(merged['comfy_input'], base) if merged['comfy_input'] else self.comfy_dir / 'input'
@@ -133,13 +140,23 @@ class Config:
         more = merged['vision_models']
         if any(not _TAG.fullmatch(tag) or not isinstance(name, str) for tag, name in more.items()):
             raise ConfigError('vision_models must hold Ollama model tags, each with the name to show or an empty text.')
+        self.basalt_exe = _path(merged['basalt_exe'], base) if merged['basalt_exe'] else None
+        self.basalt_options = merged['basalt_options']
+        self.basalt_models, called = {}, {}  # The name of the file without its ending is the name of the model.
+        for file, name in merged['basalt_models'].items():
+            path = _path(file, base)
+            if path.suffix != '.basalt' or not _TAG.fullmatch(path.stem) or path.stem in self.basalt_models or not isinstance(name, str):
+                raise ConfigError('basalt_models must hold .basalt files, each with the name to show or an empty text.')
+            self.basalt_models[path.stem], called['basalt:' + path.stem] = path, name.strip()
         self.training_model = merged['training_model'].strip()
         if self.training_model and not _TAG.fullmatch(self.training_model):
-            raise ConfigError('training_model must be an Ollama model tag.')
-        more = {**more, **({self.training_model: ''} if self.training_model not in ('', *more) else {})}
+            raise ConfigError('training_model must be an Ollama model tag, or the name of a file in basalt_models.')
+        more = {**more, **({self.training_model: ''} if self.training_model not in ('', *more, *self.basalt_models) else {})}
         # What the page and the server call each of them. The first keeps its short name, so whatever was chosen before still counts.
         self.large = {**({'ollama': self.vision_model} if self.vision_model else {}), **{'ollama:' + tag: tag for tag in more if tag != self.vision_model}}
-        self.large_names = {helper: more.get(tag, '').strip() for helper, tag in self.large.items()}
+        self.large_names = {**{helper: more.get(tag, '').strip() for helper, tag in self.large.items()}, **called}
+        self.large.update({'basalt:' + name: name for name in self.basalt_models})
+        self.training_helper = next((helper for helper, tag in self.large.items() if tag == self.training_model), '')
         for role, name in merged['models'].items():
             if not isinstance(name, str) or not _WEIGHT.fullmatch(name):
                 raise ConfigError(f'models.{role} must be a .safetensors filename without a folder.')
@@ -167,7 +184,7 @@ class Config:
         # Exact files a sandbox may read below a blocked path, such as shared model weights.
         self.allowed_files = frozenset(os.path.normcase(str(_path(v, base))) for v in box['allowed_files'])
         self.blocked_paths = tuple(os.path.normcase(v) for v in box['blocked_paths'])
-        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port}
+        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port, self.basalt_port}
                                        | {_integer('sandbox.extra_ports', v, 1024, 65535) for v in box['extra_ports']})
 
     @property
@@ -186,7 +203,7 @@ class Config:
         """Values the PowerShell launchers need, so they never parse the settings twice."""
         return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
                 'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
-                'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe),
+                'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe), 'basalt': bool(self.basalt_models),
                 'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
                 'comfy_args': self.comfy_command(), 'source': str(self.source or '')}
 

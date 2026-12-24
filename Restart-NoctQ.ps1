@@ -1,5 +1,5 @@
 # Restart the workbench and its ComfyUI. noctq.local.json decides whether this folder is a sandbox or a normal install.
-# Only processes of this folder are stopped, and the Ollama that it started. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
+# Only processes of this folder are stopped, and the Ollama and the Basalt that it started. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
 param([switch]$Force,[switch]$Stop)
 $ErrorActionPreference='Stop'
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
@@ -54,6 +54,7 @@ if($ollama -and (Get-Process -Id $ollama.OwningProcess -ErrorAction SilentlyCont
   taskkill /PID $ollama.OwningProcess /T /F | Out-Null
   Write-Output "Stopped Ollama, PID $($ollama.OwningProcess)"
 }
+if($config.basalt){& $python -s -B (Join-Path $PSScriptRoot 'app\noctq_basalt.py')}
 if($Stop){Write-Output "Stopped. Run this script again without -Stop to start both.";return}
 
 if($config.sandbox){& (Join-Path $PSScriptRoot 'Start-Test.ps1')}

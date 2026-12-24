@@ -1695,6 +1695,108 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
+class Basalt(unittest.TestCase):
+    """A second engine for large models. The workbench starts it for the first question and takes the card back from it."""
+    NAME = 'Fast-35B-Uncensored'
+    HELPER = 'basalt:' + NAME
+    LONG = '一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, ollama=True, basalt=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.call('/api/gpu-release', {})
+        self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
+        self.fast(answer=self.LONG, delay=0, fail=0, stuck=False, asked=None, unloads=0, loads=0, chats=0)
+
+    def fast(self, **values):
+        return self.main.control('basalt_url', **values)
+
+    def ask(self, path='v1/chat/completions', **body):
+        request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/ollama/{path}', data=json.dumps(body).encode() if body else None, headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as reply:
+                return reply.status, reply.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+
+    def test_it_is_in_the_list_and_starts_with_the_settings_of_the_file(self):
+        page = html.unescape(self.main.call('/', raw=True)[1].decode())
+        self.assertIn(f'["{self.HELPER}", "{self.NAME}", "Fast"]]', page)
+        config = self.fast()['config']
+        self.assertEqual([(m['alias'], Path(m['model']).name) for m in config['models']], [(self.NAME, self.NAME + '.basalt')])
+        self.assertEqual((config['server']['host'], config['server']['lazy'], config['server']['totals-file']), ('127.0.0.1', True, 'none'), 'for this computer only, and it counts nothing')
+        self.assertEqual(sorted(p.name for p in (self.main.folder / 'data/basalt').iterdir()), ['config.json', 'running.json'], 'nothing of a question is kept')
+        code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'basalt:gone'})
+        self.assertEqual(code, 400)
+        self.assertIn('沒有這個 Basalt 模型', out['error'])
+
+    def test_it_writes_for_a_picture_and_leaves_the_card(self):
+        for body, pictures in (({'prompt': '一碗拉麵'}, 0), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, 1)):
+            job = self.main.wait(self.main.submit(expand=True, helper=self.HELPER, **body))
+            self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', self.HELPER, True), job)
+            seen = self.fast()
+            content = seen['asked']['messages'][-1]['content']
+            self.assertEqual((sum(part['type'] == 'image_url' for part in content) if pictures else type(content), seen['loaded']), (1 if pictures else str, None))
+            self.assertEqual((seen['asked']['model'], seen['asked']['enable_thinking']), (self.NAME, False))
+        self.assertEqual((seen['loads'], seen['unloads']), (2, 2))
+
+    def test_it_answers_with_a_schema(self):
+        self.fast(answer='{"zh": "草地上的狐狸", "en": "A fox on the grass"}')
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER}), (200, {'zh': '草地上的狐狸', 'en': 'A fox on the grass'}))
+        asked = self.fast()['asked']['response_format']
+        self.assertEqual((asked['type'], sorted(asked['json_schema']['schema']['required'])), ('json_schema', ['en', 'zh']))
+
+    def test_the_engines_take_turns(self):
+        """Neither of them knows of the other, so both would load a model at the same time."""
+        self.main.control('ollama_url', answer=self.LONG, delay=0, loaded=False, vision=True, unloads=0, chats=0)
+        for helper, there in ((self.HELPER, (True, False)), ('ollama', (False, True)), (self.HELPER, (True, False))):
+            self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'helper': helper, 'detail': 'rich'})[0], 200)
+            self.assertEqual((bool(self.fast()['loaded']), self.main.control('ollama_url')['loaded']), there, helper)
+        self.assertEqual(self.main.call('/api/gpu-status')[1]['loaded'], [self.NAME])
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertIsNone(self.fast()['loaded'], 'the picture got the memory')
+        for model, there in (('helper:test', (False, True)), (self.NAME, (True, False)), ('helper:test', (False, True))):  # The same for another program.
+            self.assertEqual(self.ask(model=model)[0], 200)
+            self.assertEqual((bool(self.fast()['loaded']), self.main.control('ollama_url')['loaded']), there, model)
+
+    def test_another_program_finds_it_in_the_same_list(self):
+        self.assertEqual([m['id'] for m in json.loads(self.ask('v1/models')[1])['data']], ['helper:test', 'second:35b', self.NAME])
+        code, text = self.ask(model=self.NAME, stream=True, max_tokens=500)
+        self.assertEqual(code, 200)
+        self.assertTrue(text.endswith('data: [DONE]\n\n'), text)
+        self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
+        self.assertEqual(self.ask('api/chat', model=self.NAME)[0], 400)
+
+    def test_what_goes_wrong_is_said_in_words(self):
+        for status, words in ((503, '顯存或記憶體不夠'), (500, '再試一次')):
+            self.fast(fail=status)
+            code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+            self.assertEqual(code, 503)
+            self.assertIn(words, out['error'])
+            self.assertNotIn('private', out['error'])
+
+    def test_stop_ends_an_engine_that_does_not_listen(self):
+        for stuck in (False, True):
+            self.fast(delay=60, stuck=stuck, chats=0)
+            jid = self.main.submit(prompt='一碗拉麵', expand=True, helper=self.HELPER)
+            self.main.wait(jid, states=('running',), where=lambda j: self.fast()['chats'])
+            started = time.monotonic()
+            self.main.call('/api/stop', {'key': jid})
+            self.assertEqual(self.main.wait(jid)['stage'], '已停止')
+            self.assertLess(time.monotonic() - started, 16 if stuck else 4)
+        self.assertEqual(self.main.end_basalt(), '', 'it was ended already')
+        self.assertEqual(self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper=self.HELPER))['status'], 'done')
+        self.assertEqual(self.main.end_basalt(), 'Stopped Basalt', 'and it starts again with the next question')
+
+
 class Gateway(unittest.TestCase):
     """Another program asks for a language model through the workbench, and waits in the same line."""
     @classmethod

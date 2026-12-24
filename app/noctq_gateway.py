@@ -1,8 +1,8 @@
-"""Other programs on this computer use the language models in Ollama through the workbench, for example OpenCode.
+"""Other programs on this computer use the large language models through the workbench, for example OpenCode.
 
 Their base URL is http://127.0.0.1:18189/ollama/v1 instead of Ollama's own. The workbench then starts Ollama when it is
 needed, and a question waits in the same line for the graphics card as the pictures and the trainings. Between two
-questions the model stays loaded, until something else asks for the card.
+questions the model stays loaded, until something else asks for the card. The models of Basalt are in the same list.
 """
 import asyncio
 import json
@@ -10,6 +10,7 @@ import logging
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
+import noctq_basalt
 import noctq_ollama
 from noctq_comfy import api
 from noctq_gpu import IMAGE_WAIT, LEASE, GpuAdmissionError, admit_gpu
@@ -48,20 +49,27 @@ async def ollama(req):
     except ValueError:
         asked = {}
     asked = asked if isinstance(asked, dict) else {}
-    out = Answer(req, path, asked)
+    engine = noctq_basalt if asked.get('model') in noctq_basalt.MODELS else noctq_ollama
+    out = Answer(req, path, asked, engine.HOST)
     async with ClientSession(timeout=ClientTimeout(total=None, connect=10), auto_decompress=False) as session:
         try:
+            if path == 'v1/models' and noctq_basalt.MODELS:
+                return web.json_response(await everything(session))
+            if engine is noctq_basalt and not path.startswith('v1/'):
+                raise Refused(400, '這個模型只能從 /ollama/v1 使用。')
             if path not in LOADS or asked.get('keep_alive') == 0:
-                await noctq_ollama.ensure(session)
+                await engine.ensure(session)
                 return await out.passed(session, data)
             if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train':
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
             async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell) as held:
                 if not held.warm:
                     await asyncio.to_thread(admit_gpu, api)
-                await noctq_ollama.ensure(session)
                 name = asked.get('model') or noctq_ollama.MODEL
-                held.keep(KEEP, lambda: noctq_ollama.unload(name))
+                if held.model and held.model != name:  # Two engines do not know of each other, and the card has room for one model.
+                    await asyncio.to_thread(noctq_ollama.unload, held.model)
+                await engine.ensure(session)
+                held.keep(KEEP, lambda: noctq_ollama.unload(name), name)
                 return await out.passed(session, data)
         except (Refused, LeaseBusy, GpuAdmissionError, RuntimeError, ClientError) as exc:
             if out.gone():
@@ -72,11 +80,22 @@ async def ollama(req):
             out.over()
 
 
+async def everything(session):
+    """The models of both engines. Basalt does not have to run for that, and Ollama may be missing."""
+    try:
+        await noctq_ollama.ensure(session)
+        async with session.get(noctq_ollama.HOST + '/v1/models') as got:
+            there = (await got.json(content_type=None)).get('data') or []
+    except (RuntimeError, ClientError, ValueError, AttributeError):
+        there = []
+    return {'object': 'list', 'data': [*there, *({'id': name, 'object': 'model', 'created': 0, 'owned_by': 'basalt'} for name in noctq_basalt.MODELS)]}
+
+
 class Answer:
     """The reply to the other program. A program that wants a stream hears something every few seconds, also while it waits."""
 
-    def __init__(self, req, path, asked):
-        self.req, self.path, self.reply = req, path, None
+    def __init__(self, req, path, asked, host):
+        self.req, self.path, self.host, self.reply = req, path, host, None
         self.streams = path.startswith('v1/') and asked.get('stream') is True
         self.said, self.answering, self.turn = '', False, asyncio.Lock()
         self.beat = asyncio.ensure_future(self._beat(asyncio.current_task())) if path in LOADS else None
@@ -107,7 +126,7 @@ class Answer:
 
     async def passed(self, session, data):
         headers = {k: self.req.headers[k] for k in PASSED if k in self.req.headers}
-        async with session.request(self.req.method, f'{noctq_ollama.HOST}/{self.path}', params=self.req.query, data=data or None, headers=headers) as got:
+        async with session.request(self.req.method, f'{self.host}/{self.path}', params=self.req.query, data=data or None, headers=headers) as got:
             async with self.turn:
                 self.answering = True
             if self.reply is None:

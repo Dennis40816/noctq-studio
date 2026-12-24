@@ -117,16 +117,20 @@ class Service:
 class Environment:
     """One workbench plus its own ComfyUI stand-in. Two of them may share a lease folder."""
 
-    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, **settings):
+    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, basalt=False, **settings):
         self.folder = Path(folder) / name
         self.folder.mkdir(parents=True)
-        self.board_port, comfy_port, ollama_port = free_port(), free_port(), free_port()
+        self.board_port, comfy_port, ollama_port, basalt_port = free_port(), free_port(), free_port(), free_port()
         self.settings = {'environment': name, 'board_port': self.board_port, 'comfy_url': f'http://127.0.0.1:{comfy_port}',
                          'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'ollama_autostart': False,
                          'vision_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'data_dir': 'data', 'gpu_lease_dir': str(lease or self.folder / 'lease'), 'gpu_admission_mib': 0,
                          **settings}
+        if basalt:  # The workbench starts it by itself, as it does with the real one.
+            engine = self.folder / 'basalt.cmd'
+            engine.write_text(f'@"{sys.executable}" -B -X utf8 "{ROOT / "tests/fake_basalt.py"}" %*\n', encoding='utf-8')
+            self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'})
         path = self.folder / 'settings.json'
         path.write_text(json.dumps(self.settings), encoding='utf-8')
         env = {**os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}
@@ -135,6 +139,7 @@ class Environment:
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []
         self.comfy = Service(comfy_port, [*keeper, *python, str(ROOT / 'tests/fake_comfy.py'), str(comfy_port), str(self.folder / 'comfy')], env)
         self.ollama = Service(ollama_port, [*python, str(ROOT / 'tests/fake_ollama.py'), str(ollama_port), 'helper:test', 'second:35b'], env) if ollama else None
+        self.engine = [*python, str(ROOT / 'app/noctq_basalt.py')], env
         self.board = Service(self.board_port, [*python, str(ROOT / 'app/noctq_board.py')], env)
 
     def start(self):
@@ -147,11 +152,17 @@ class Environment:
 
     def stop(self):
         self.board.kill()
+        if self.settings.get('basalt_exe'):
+            self.end_basalt()
         if self.supervised:
             self.end_comfy(0)
         self.comfy.kill()
         if self.ollama:
             self.ollama.kill()
+
+    def end_basalt(self):
+        """What Restart-NoctQ.ps1 does. Returns what it prints."""
+        return subprocess.run(self.engine[0], env=self.engine[1], capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip()
 
     def end_comfy(self, code):
         try:

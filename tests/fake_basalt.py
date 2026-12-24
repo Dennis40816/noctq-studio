@@ -1,0 +1,91 @@
+"""A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE
+
+POST /control accepts {"answer", "delay", "fail", "stuck"} and returns what the workbench asked for last.
+"""
+import asyncio
+import json
+import math
+import re
+import sys
+
+from aiohttp import web
+
+config = json.loads(open(sys.argv[3], encoding='utf-8').read())
+known = [entry['alias'] for entry in config['models']]
+state = {'answer': '人物：一位少年，站著', 'delay': 0, 'fail': 0, 'stuck': False, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
+
+
+def tokens(text):
+    """Like the real one: a rare character comes in two parts, and every token tells what else it could have been."""
+    for char in text:
+        data = char.encode()
+        parts = [data[:2], data[2:]] if char == '蹙' else [data]
+        for part in parts:
+            said = part.decode(errors='replace')
+            other = {'對': '錯', '錯': '對'}.get(char)
+            yield {'token': said, 'bytes': [*part], 'logprob': math.log(.75) if other else 0.0,
+                   'top_logprobs': [{'token': said, 'logprob': math.log(.75) if other else 0.0}, *([{'token': other, 'logprob': math.log(.25)}] if other else [])]}
+
+
+async def health(request):
+    return web.json_response({'status': 'ok', 'loaded': bool(state['loaded']), 'model': state['loaded'] or known[0]})
+
+
+async def models(request):
+    return web.json_response({'object': 'list', 'data': [{'id': name} for name in known]})
+
+
+async def chat(request):
+    body = await request.json()
+    if body['model'] not in known:
+        return web.json_response({'error': {'message': 'model not found'}}, status=404)
+    if state['fail']:
+        return web.json_response({'error': {'message': 'D:/a/private/path does not fit'}}, status=state['fail'])
+    state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
+    try:
+        asked = str(body.get('messages'))
+        answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked else state['answer']
+        if not body.get('stream'):
+            await asyncio.sleep(state['delay'])
+            return web.json_response({'choices': [{'message': {'content': answer}, 'finish_reason': 'stop'}]})
+        reply = web.StreamResponse(headers={'Content-Type': 'text/event-stream'})
+        await reply.prepare(request)
+
+        async def send(delta, ended=None, weights=()):
+            part = {'index': 0, 'delta': delta, 'finish_reason': ended, **({'logprobs': {'content': [*weights]}} if weights and body.get('logprobs') else {})}
+            await reply.write(f'data: {json.dumps({"choices": [part]})}\n\n'.encode())
+        await send({'role': 'assistant'})
+        until = asyncio.get_running_loop().time() + state['delay']
+        while asyncio.get_running_loop().time() < until:  # It says that it is alive, and so it notices when nobody listens.
+            await send({})
+            await asyncio.sleep(.1)
+        for line in answer.splitlines(keepends=True):
+            await send({'content': line}, weights=tokens(line))
+        await send({}, ended='length' if len(answer) > body.get('max_tokens', 9999) else 'stop')
+        await reply.write(b'data: [DONE]\n\n')
+        return reply
+    finally:
+        state['busy'] -= 1
+
+
+async def unload(request):
+    if request.content_type != 'application/json':
+        return web.json_response({'error': {}}, status=415)
+    name = (await request.json()).get('model')
+    if state['busy'] or state['stuck']:
+        return web.json_response({'status': 'busy'}, status=409)
+    if state['loaded'] != name:
+        return web.json_response({'status': 'not loaded'})
+    state.update(loaded=None, unloads=state['unloads'] + 1)
+    return web.json_response({'status': 'unloaded'})
+
+
+async def control(request):
+    state.update(await request.json())
+    return web.json_response(state)
+
+
+if __name__ == '__main__':
+    app = web.Application(client_max_size=64 * 1024 ** 2)
+    app.add_routes([web.get('/health', health), web.get('/v1/models', models), web.post('/v1/chat/completions', chat), web.post('/v1/unload', unload), web.post('/control', control)])
+    web.run_app(app, host='127.0.0.1', port=config['server']['port'], print=None, handler_cancellation=True)

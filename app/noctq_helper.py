@@ -1,9 +1,9 @@
 """Ask a local language model that can see pictures.
 
 The built-in one is the text model that ComfyUI loads for every picture. It needs no second model and no second
-service. Two others can take its place when the user asks for it. Another text encoder in ComfyUI, such as an
-uncensored one, costs one more load. A larger model in Ollama cannot share the graphics card with the image model,
-so every question costs an unload and a reload.
+service. Others can take its place when the user asks for it. Another text encoder in ComfyUI, such as an
+uncensored one, costs one more load. A larger model in Ollama or in Basalt cannot share the graphics card with the
+image model, so every question costs an unload and a reload.
 """
 import asyncio
 import io
@@ -21,7 +21,7 @@ from noctq_config import CONFIG
 from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
 
-BUILT_IN, OTHER_CLIP, OLLAMA = 'builtin', 'clip', 'ollama'
+BUILT_IN, OTHER_CLIP, OLLAMA, BASALT = 'builtin', 'clip', 'ollama', 'basalt'
 WRITER = '30'
 NEXT_ROUND = 60  # Seconds that a large model stays after a text that was only shown, because the next round often follows.
 _there = ContextVar('noctq_large_model_that_is_loaded', default=None)
@@ -44,14 +44,16 @@ def chosen(name):
         return OTHER_CLIP
     if name in noctq_ollama.MODELS:
         return name
+    if name.startswith(BASALT + ':'):
+        raise ValueError('設定裡沒有這個 Basalt 模型。請改選別的助手。')
     if name != OLLAMA:
         raise ValueError('不支援的助手。')
     raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用內建模型。')
 
 
 def is_large(helper):
-    """One of the models in Ollama. There can be several. None is the built-in one."""
-    return isinstance(helper, str) and helper.partition(':')[0] == OLLAMA
+    """One of the models in Ollama or Basalt. There can be several. None is the built-in one."""
+    return isinstance(helper, str) and helper.partition(':')[0] in (OLLAMA, BASALT)
 
 
 def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):
@@ -183,7 +185,7 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
 async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0, odds=None, first=None):
     """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
 
-    keep: seconds that the model in Ollama stays for the next question, for a run of many. Such a run also waits longer for the card.
+    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card.
     LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again."""
     if is_large(helper):

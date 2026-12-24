@@ -16,6 +16,7 @@ LOCAL = .3  # Ollama answers in a few milliseconds. A closed port on Windows say
 MAX_BYTES = 2 * 1024 * 1024
 QUEUE_URL = CONFIG.comfy_url + '/queue'
 OLLAMA_URL = CONFIG.ollama_url + '/api/ps'
+BASALT_URL = CONFIG.basalt_url + '/health' if CONFIG.basalt_models else None
 # Only fields that identify weights in known ComfyUI loaders; never inspect text nodes.
 LOADERS = {
     'UNETLoader': ('unet_name',), 'CheckpointLoaderSimple': ('ckpt_name',),
@@ -69,6 +70,15 @@ def _loaded_value(data):
             if name:names.add(name)
     return sorted(names)[:100]
 
+def _both(ollama, basalt):
+    """What the two engines have loaded. Unknown only when neither of them answers."""
+    if not isinstance(basalt,dict) or basalt.get('status')!='ok':return ollama
+    name=_ollama_basename(basalt.get('model')) if basalt.get('loaded') else None
+    return sorted({*(ollama or ()),*((name,) if name else ())})
+
+async def _nothing():
+    return None
+
 async def _gpu():
     value=await asyncio.to_thread(noctq_nvml.sample)
     if value and not MODEL_NAME.fullmatch(value['name'] or ''):value['name']=None
@@ -90,14 +100,14 @@ async def _sample():
     global _cache,_cache_time
     try:
         async with ClientSession(timeout=ClientTimeout(total=TIMEOUT),trust_env=False) as session:
-            gpu,queue,loaded=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL,LOCAL),return_exceptions=True)
+            gpu,queue,loaded,basalt=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL,LOCAL),_get_json(session,BASALT_URL,LOCAL) if BASALT_URL else _nothing(),return_exceptions=True)
     except Exception:
-        gpu=queue=loaded=None
+        gpu=queue=loaded=basalt=None
     if isinstance(gpu,BaseException):gpu=None
     if isinstance(queue,BaseException):queue=None
     if isinstance(loaded,BaseException):loaded=None
     result={'sampled_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            'gpu':gpu,'memory':noctq_memory.sample(),'queue':_queue_value(queue),'loaded':_loaded_value(loaded)}
+            'gpu':gpu,'memory':noctq_memory.sample(),'queue':_queue_value(queue),'loaded':_both(_loaded_value(loaded),basalt)}
     _cache=result;_cache_time=time.monotonic()
     return result
 
