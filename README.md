@@ -73,7 +73,7 @@
    .\Start-NoctQ.ps1 -Shortcut
    ```
 
-重啟、停止與更新的做法見 [使用指南](docs/GUIDE.md#1-啟動重啟與停止)。
+重啟、停止的做法見 [使用指南](docs/GUIDE.md#1-啟動重啟與停止)。有新版本時，雙擊 `Update-NoctQ.cmd`，見[更新](docs/GUIDE.md#更新)。
 
 ### 模型
 
