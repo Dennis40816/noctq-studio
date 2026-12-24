@@ -838,10 +838,16 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .phases li+li::before{content:'';display:inline-block;width:14px;height:1px;margin-right:6px;vertical-align:middle;background:var(--hair)}
 .phases .past{color:var(--text)}
 .phases [aria-current]{color:var(--hue)}
-.curve{position:relative;height:84px;margin-top:6px}
+.curve-row{display:flex;gap:8px;margin-top:6px}
+.curve-ends{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:17px;color:var(--dim);font-variant-numeric:tabular-nums}
+.curve{position:relative;flex:1;min-width:0;height:84px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
 .curve svg{width:100%;height:100%;overflow:visible}
 .curve .line{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .curve .under{fill:var(--hue);stroke:none;opacity:.1}
+.curve .saved{fill:none;stroke:var(--dim);stroke-width:2;vector-effect:non-scaling-stroke}
+#liveSpot{position:absolute;top:0;bottom:0;width:1px;background:var(--dim);pointer-events:none}
+#liveSpot::after{content:'';box-sizing:border-box;position:absolute;top:var(--at);left:-5px;width:11px;height:11px;margin-top:-5.5px;border-radius:50%;background:var(--text);border:2px solid var(--raised)}
+#liveCurveNow{font-variant-numeric:tabular-nums}
 .curve i{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--hue);transition:left .6s,top .6s}
 #liveTrials{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 #liveTrials figure{display:grid;gap:2px;min-width:0}

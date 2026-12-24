@@ -1730,13 +1730,15 @@ function longLeft(seconds){
  if(seconds<600)return formatDuration(roundLeft(seconds));
  const n=Math.round(seconds/60);return n<60?n+' 分鐘':Math.floor(n/60)+' 小時'+(n%60?' '+n%60+' 分':'');
 }
-// A curve in a box of 100 by 40. It grows to the right, up to the last step.
+// A curve in a box of 100 by 40. It grows to the right, up to the last step. at: where its points are. low, high: the ends of its scale.
 function curveOf(points,total){
  const low=Math.min(...points.map(p=>p[1])),high=Math.max(...points.map(p=>p[1])),span=high-low||1,shift=high===low?.5:0;
  const at=points.map(([step,value])=>[step/total*100,4+32*(1-(value-low)/span-shift)].map(n=>+n.toFixed(2)));
  const line='M'+at.map(p=>p.join()).join('L');
- return {line,under:line+'V40H'+at[0][0]+'Z',end:at.at(-1)};
+ return {line,under:line+'V40H'+at[0][0]+'Z',at,low,high};
 }
+// The place in the list of the point that is closest to this step.
+const nearestPoint=(points,step)=>points.reduce((best,p,n)=>Math.abs(p[0]-step)<Math.abs(points[best][0]-step)?n:best,0);
 // What stands in the place of a trial picture that is not there: whether it will come by itself, and when.
 function trialNote(run,next,{file,steps}){
  if(!run?.going||run.stopping||!['train','try'].includes(run.step))return next==='try'?'沒有畫成，按「試畫比較」補畫':'還沒畫';
@@ -3662,6 +3664,31 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('liveLeft').textContent=held.left<1.5?'快好了':'還要約 '+longLeft(held.left);
   el('liveEnd').textContent=!run.phase?'':'預計 '+ending(held.left)+' 完成'+(run.after>0?'，含試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
  }
+ // Whoever points at the curve reads the error of that step. It is kept as a step, so it stays the same while new ones come in.
+ const curve=el('liveCurve'),lastStep=run=>Math.max(run.phase==='train'?run.total:0,run.curve.at(-1)[0]);
+ let looked=null,curveRun;
+ function showCurve(){
+  const run=now.run,points=run.curve??[];if(curveRun!==run.began){curveRun=run.began;looked=null;}
+  el('liveCurveBox').hidden=points.length<2;if(points.length<2)return;
+  const total=lastStep(run),c=curveOf(points,total),n=looked===null?-1:nearestPoint(points,looked),spot=el('liveSpot'),dot=el('liveDot'),error=p=>p[1].toFixed(3);
+  const saved=now.results.filter(r=>r.steps<=total&&r.file?.includes('-v'+run.version+'-')).map(r=>'M'+ +(r.steps/total*100).toFixed(2)+',40V34').join('');
+  for(const [name,d] of [['.line',c.line],['.under',c.under],['.saved',saved]])curve.querySelector(name).setAttribute('d',d);
+  dot.style.left=c.at.at(-1)[0]+'%';dot.style.top=c.at.at(-1)[1]/40*100+'%';
+  spot.hidden=n<0;if(n>=0){spot.style.left=c.at[n][0]+'%';spot.style.setProperty('--at',c.at[n][1]/40*100+'%');}
+  el('liveHigh').textContent=c.high.toFixed(3);el('liveLow').textContent=c.low.toFixed(3);
+  const said=el('liveCurveNow'),point=points.at(n);said.textContent=n<0?error(points[0])+' → '+error(point):'第 '+point[0]+' 步 · 誤差 '+error(point);said.classList.toggle('quiet',n<0);
+  for(const [key,value] of Object.entries({min:points[0][0],max:points.at(-1)[0],now:point[0],text:'第 '+point[0]+' 步，誤差 '+error(point)}))if(curve.getAttribute('aria-value'+key)!==String(value))curve.setAttribute('aria-value'+key,value);
+ }
+ const lookAt=step=>{looked=step;if(now?.run?.curve?.length>1)showCurve();};
+ curve.onpointerdown=curve.onpointermove=e=>{
+  const points=now?.run?.curve,box=curve.getBoundingClientRect();if(e.isPrimary&&points?.length>1)lookAt(points[nearestPoint(points,(e.clientX-box.left)/box.width*lastStep(now.run))][0]);
+ };
+ curve.onpointerleave=curve.onblur=()=>lookAt(null); // A finger that is lifted leaves as well.
+ curve.onfocus=()=>{if(looked===null&&curve.matches(':focus-visible'))lookAt(now?.run?.curve?.at(-1)?.[0]??null);};
+ curve.onkeydown=e=>{
+  const points=now?.run?.curve,by={ArrowLeft:-1,ArrowRight:1,Home:-Infinity,End:Infinity}[e.key];if(!by||!points?.length||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  e.preventDefault();lookAt(points[Math.min(points.length-1,Math.max(0,(looked===null?points.length-1:nearestPoint(points,looked))+by))][0]);
+ };
  function showLive(){
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
   if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return false;}
@@ -3674,12 +3701,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ready=run.phase==='ready'||!!run.file;el('liveTitle').textContent=run.text+(run.phase==='train'&&run.trying==null?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
   const phases=[...el('livePhases').children],place=phases.findIndex(x=>x.dataset.phase===run.phase);el('livePhases').hidden=run.step!=='train';
   phases.forEach((x,i)=>{x.className=i<place?'past':'';if(i===place)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});
-  const points=run.curve??[];el('liveCurveBox').hidden=points.length<2;
-  if(points.length>1){
-   const c=curveOf(points,Math.max(run.phase==='train'?run.total:0,points.at(-1)[0])),[line,under]=['.line','.under'].map(s=>el('liveCurve').querySelector(s));line.setAttribute('d',c.line);under.setAttribute('d',c.under);
-   el('liveDot').style.left=c.end[0]+'%';el('liveDot').style.top=c.end[1]/40*100+'%';
-   const said=points[0][1].toFixed(3)+' → '+points.at(-1)[1].toFixed(3);el('liveCurveNow').textContent=said;el('liveCurve').setAttribute('aria-label','誤差 '+said);
-  }
+  showCurve();
   // What was drawn last comes first. The others keep their elements, so only a new one appears.
   const drawn=run.trials??[],strip=el('liveTrials'),names=new Set(drawn.map(([file])=>file));strip.hidden=!drawn.length;
   for(const old of [...strip.children])if(!names.has(old.dataset.file))old.remove();

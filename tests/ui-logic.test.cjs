@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'trialNote', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -365,8 +365,10 @@ test('a long run is counted in minutes, and only its last ten in seconds', () =>
 
 test('the curve of a run grows to the right and stays in its box', () => {
   const half = ui.curveOf([[10, .5], [50, .1]], 100);
-  assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', end: [50, 36]});
-  assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).end), [100, 20], 'a level curve lies in the middle');
+  assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', at: [[10, 4], [50, 36]], low: .1, high: .5});
+  assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).at[1]), [100, 20], 'a level curve lies in the middle');
+  // Pointing between two of its points, or beside it, finds the closest one.
+  for (const [step, n] of [[-20, 0], [0, 0], [10, 0], [14, 0], [16, 1], [24, 1], [26, 2], [900, 2]]) assert.equal(ui.nearestPoint([[10, .5], [20, .3], [30, .1]], step), n);
 });
 
 test('an empty place says when its picture comes', () => {

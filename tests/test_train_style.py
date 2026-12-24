@@ -1404,7 +1404,7 @@ class TrainStyle(unittest.TestCase):
         texts, shown, after = [], [], []
         with self.loop() as real:
             real.learn()
-            before = self.ended()
+            before, curve = self.ended(), training.state()['curve']
             drawn = self.drawing(real, draw)
             self.assertEqual(training.detail('我的')['run']['trials'], [], 'nothing of this training is there yet')
             began = time.time()
@@ -1413,6 +1413,7 @@ class TrainStyle(unittest.TestCase):
             took = time.time() - began
             lend.assert_not_called()  # Nobody asked for the card, so nobody waits.
             self.same(before, self.ended())
+            self.assertEqual((training.state()['curve'], len(curve)), (curve, 60), 'no step of the curve is missing')
             self.assertEqual(drawn, self.BETWEEN)
             self.assertEqual(seen, [('try', 'train', steps, False, done, False) for steps, _, done in drawn], 'it needs ComfyUI, and the training is saved')
             self.assertEqual(texts[:3:2] + texts[4:5], ['正在試畫第 25 步這一份（1 / 4），畫完會接著練', '正在試畫沒有訓練的樣子（3 / 4），畫完會接著練', '正在試畫第 50 步這一份（1 / 2），畫完會接著練'])

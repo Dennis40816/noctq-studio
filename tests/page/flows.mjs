@@ -1969,7 +1969,25 @@ const flows = {
     // The steps come unevenly. The time left does not jump, and the ring never goes back.
     await go({step: 'train', phase: 'train', done: 424, total: 1000, left: 1590, after: 300, began, text: '正在訓練', curve});
     await said('#liveTitle', '/第 424/'); await sleep(1200); assert.match(await read('#liveLeft'), /^還要約 (30|29) 分鐘$/); assert.match(await read('#livePercent'), /^(39|40)%$/);
-    await p.size(390, 844); await tidy('a run on a phone'); await look('train-phone'); await p.size(1366, 768);
+    // Pointing at the curve tells the error of that step. It stays on it while the training goes on, and at the sides stand the ends of the scale.
+    const told = text('#liveCurveNow'), errorAt = n => `第 ${curve[n][0]} 步 · 誤差 ${curve[n][1].toFixed(3)}`, more = [...curve, [421, .095], [431, .09]], errors = curve.map(c => c[1]);
+    const over = async (step, height = .5) => { const [x, y, w, h] = await p.run(`(()=>{const r=document.querySelector('#liveCurve').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()`); return {x: x + step / 1000 * w, y: y + height * h}; };
+    const mouse = async (...at) => p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...await over(...at)}), spot = `document.querySelector('#liveSpot')`, spotAt = `[${spot}.hidden,${spot}.style.left].join()`;
+    assert.deepEqual([await p.run(told), await read('#liveHigh'), await read('#liveLow'), await p.run(spotAt)], ['0.150 → 0.092', Math.max(...errors).toFixed(3), Math.min(...errors).toFixed(3), 'true,']);
+    await mouse(203); await p.until(`${told}===${JSON.stringify(errorAt(20))}&&${spotAt}==='false,20.1%'`, 'the closest point'); await tidy('somebody points at the curve'); await look('curve');
+    await go({step: 'train', phase: 'train', done: 431, total: 1000, left: 1560, after: 300, began, text: '正在訓練', curve: more}); await said('#liveTitle', '/第 431/'); assert.deepEqual([await p.run(told), await p.run(spotAt)], [errorAt(20), 'false,20.1%'], 'it is still the same step');
+    await mouse(900); await p.until(`${told}==='第 431 步 · 誤差 0.090'`, 'nothing is known behind it'); await mouse(203, -3); await p.until(`${told}==='0.150 → 0.090'&&${spot}.hidden`, 'and back to the whole of it');
+    // The same with the keys, for whoever does not use a mouse or does not see the curve.
+    const heard = `document.querySelector('#liveCurve').getAttribute('aria-valuetext')`; await p.run(`document.querySelector('#liveCurveBox .tip').focus()`); await p.key('Tab', 9); await p.until(`document.activeElement.id==='liveCurve'&&${told}==='第 431 步 · 誤差 0.090'`, 'it begins at the newest');
+    for (const [key, code, n] of [['ArrowLeft', 37, 42], ['ArrowLeft', 37, 41], ['ArrowRight', 39, 42], ['Home', 36, 0], ['ArrowLeft', 37, 0], ['ArrowRight', 39, 1]]) { await p.key(key, code); assert.deepEqual([await p.run(told), await p.run(heard)], ['·', '，'].map((mark, i) => `第 ${more[n][0]} 步${i ? '' : ' '}${mark}${i ? '' : ' '}誤差 ${more[n][1].toFixed(3)}`), key); }
+    await p.run(`document.activeElement.blur()`); assert.equal(await p.run(told), '0.150 → 0.090');
+    await p.size(390, 844); await tidy('a run on a phone'); await look('train-phone');
+    // A finger that is held on it and moved to the side does the same. One that goes up or down moves the page.
+    await p.touch(true); const finger = async (type, ...at) => p.send('Input.dispatchTouchEvent', {type, touchPoints: at.length ? [await over(...at)] : []}), scrolled = `document.querySelector('#trainDialog .style-editor').scrollTop`;
+    await finger('touchStart', 60); await p.until(`${told}===${JSON.stringify(errorAt(6))}`, 'at once'); for (const at of [[90], [130, .6], [170, .8], [200, .9]]) await finger('touchMove', ...at); await p.until(`${told}===${JSON.stringify(errorAt(20))}`, 'it follows the finger');
+    await tidy('a finger on the curve'); await look('curve-phone'); await finger('touchEnd'); await p.until(`${told}==='0.150 → 0.090'&&${spot}.hidden`); assert.equal(await p.run(scrolled), 0, 'the page stayed');
+    const {x, y} = await over(200); await finger('touchStart', 200); for (let up = 15; up < 180; up += 15) await p.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - up}]});
+    await p.until(`${scrolled}>100&&${told}==='0.150 → 0.090'`, 'the page moves'); await finger('touchEnd'); await sleep(400); await p.run(`${scrolled}=0`); await p.touch(false); await p.size(1366, 768);
     // Each result is drawn as soon as it is kept, and the training goes on after that. The page tells which one it draws.
     const result = (steps, ...pictures) => ({file: steps ? `厚塗人物-v1-${steps}.safetensors` : null, steps, pictures}), scenes = ['一隻貓', '一位老人', '下雨的街道'].map((words, n) => ({words, text: null, file: n ? null : 'base.png'}));
     const strip = `[...document.querySelectorAll('#liveTrials figure')].map(f=>f.textContent)`, seen = `[...document.querySelectorAll('#liveTrials img')].every(i=>i.naturalWidth>0)`, notes = `[...document.querySelectorAll('#trainScenes .not-drawn')].map(x=>x.checkVisibility()?x.textContent:'')`;
@@ -1986,8 +2004,10 @@ const flows = {
     await p.run(`document.querySelectorAll('#trainScenes .large').forEach(x=>x.classList.remove('large'));document.querySelector('#trainLive').scrollIntoView()`); await look('between-phone'); await p.size(1366, 768);
     // After that the training goes on. What did not come at its turn is drawn in the end. A picture that is there already does not appear anew.
     await p.run(`document.querySelector('#liveTrials figure').kept=true`);
-    await go({...between, done: 610, left: 1100, after: 180, trials: [['2.png', 0, 1], ['1.png', 0, 0], ['5.png', 500, 1], ['4.png', 500, 0]], results: [result(0, '1.png', '2.png', null), result(500, '4.png', '5.png', null)]});
+    const longer = [...curve, ...Array.from({length: 19}, (_, i) => [421 + i * 10, .09 + .004 * Math.sin(i * 2.3)])];
+    await go({...between, done: 610, left: 1100, after: 180, curve: longer, trials: [['2.png', 0, 1], ['1.png', 0, 0], ['5.png', 500, 1], ['4.png', 500, 0]], results: [result(0, '1.png', '2.png', null), result(500, '4.png', '5.png', null)]});
     await said('#liveTitle', '/^正在訓練 · 第 610 .+ 1000 步$/'); await p.until(`${strip}.join()==='沒有訓練,沒有訓練,500 步,500 步'&&${seen}`, 'the newest comes first'); assert.equal(await p.run(`document.querySelector('#liveTrials figure:last-child').kept`), true);
+    assert.equal(await p.run(`document.querySelector('#liveCurve .saved').getAttribute('d')`), 'M50,40V34', 'the step that was kept has its mark');
     assert.deepEqual(await p.run(notes), ['', '', soon]); await p.click('text=500 步'); await p.until(`${notes}.join()===',,${later}'`); await tidy('it trains on'); await look('between-after');
     await p.size(390, 844); await tidy('it trains on, on a phone'); await p.run(`document.querySelector('#trainLive').scrollIntoView()`); await look('between-after-phone'); await p.size(1366, 768);
     const results = [result(0, '1.png', '2.png', '3.png'), result(500, '4.png', '5.png', null)];
