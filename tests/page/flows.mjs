@@ -131,7 +131,7 @@ const flows = {
     await p.type('#prompt', '');
     assert.equal(await p.run(`(o=>kindOf({options:{...o,expand:true}})===kindOf({options:{...o,expanded:true}})&&kindOf({options:o})!==kindOf({options:{...o,expand:true}}))({preset:'quality',detail:'full'})`), true);
     assert.match(await p.run(`document.querySelector('#prompt').placeholder`), /描述/);
-    await control({steps_delay: .5});
+    await control({steps_delay: 1.5}); // It is still drawn while the list is read and changed.
     await send('first harbour');
     await p.until(shown('#canvasWaiting'), 'the first one is drawn');
     for (const words of ['second harbour', 'third harbour', 'fourth harbour']) {
@@ -144,6 +144,46 @@ const flows = {
     assert.match(await p.run(text('#lineState')), /排隊 3 件。下一件：second harbour/);
     assert.equal(await p.run(`document.querySelector('#canvasWaiting').checkVisibility()&&${text('#canvasAsked')}`), 'first harbour', 'the canvas stays with the running job');
     await tidy('three wait');
+    // The list shows all of it, and any one of them can be taken out.
+    const rows = `JSON.stringify([...document.querySelectorAll('#queueList li b')].map(x=>x.textContent))`, leave = words => `[...document.querySelectorAll('#queueList button')].find(b=>b.getAttribute('aria-label')==='取消：${words}')`;
+    await p.click('#lineOpen');
+    await p.until(`${rows}===JSON.stringify(['first harbour','second harbour','third harbour','fourth harbour'])`, 'what is drawn and what waits');
+    assert.equal(await p.run(text('#queueNote')), '排隊 3 件。');
+    await tidy('the list of what waits');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue.png'));
+    await p.run(`${leave('third harbour')}.click()`);
+    await p.until(`${line}===JSON.stringify(['second harbour','fourth harbour'])`, 'the one in the middle leaves');
+    await p.until(`${rows}===JSON.stringify(['first harbour','second harbour','fourth harbour'])`, 'and it is gone from the list');
+    // Pictures of a training wait in the same list. Its answers are put here, because a real one needs minutes.
+    await p.run(`(async()=>{const put=(what,body)=>fetch('/api/training/'+encodeURIComponent('水彩')+'/'+what,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
+      const c=document.createElement('canvas');c.width=640;c.height=480;await put('create',{});for(const [f,colour] of [['a.png','#c66'],['b.png','#6c6'],['c.png','#66c']]){const x=c.getContext('2d');x.fillStyle=colour;x.fillRect(0,0,640,480);await put('picture',{file:f,data:c.toDataURL().split(',')[1]});}window.drawn3=true;})()`);
+    await p.until(`window.drawn3`, 'three pictures are there');
+    await p.run(`(()=>{const real=window.fetch;window.gone=[];window.back=()=>{window.fetch=real;};const waits=[{place:1,step:'describe',file:'b.png'},{place:2,step:'cut',file:'c.png'}];
+      window.fetch=(url,options)=>{if(url==='/api/training')return Promise.resolve(Response.json({styles:[],running:'水彩',run:{name:'水彩',step:'describe',file:'a.png',text:'',done:1,total:3,key:'k',stopping:false,waits:waits.filter(w=>!window.gone.includes(w.place))}}));
+        if(url.endsWith('/unqueue')&&url.startsWith('/api/training/')){const b=JSON.parse(options.body);if(b.key==='k')window.gone.push(...b.places);return Promise.resolve(Response.json({}));}return real(url,options);};})()`);
+    await p.until(`${rows}===JSON.stringify(['first harbour','a.png','b.png','c.png','second harbour','fourth harbour'])&&[...document.querySelectorAll('#queueList img')].every(x=>x.naturalWidth>0)`, 'the training is in the list too, with its pictures');
+    await tidy('the list with a training');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue-training.png'));
+    await p.size(390, 844); await tidy('the list on a phone');
+    if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue-phone.png')); }
+    await p.size(1366, 768);
+    // Another part of the page can add its own work.
+    await p.run(`window.talk=[1];queue.join(()=>talk.map(n=>({id:'talk'+n,title:'a question',sub:'對話',word:'取消',act:async()=>{talk=[];}})))`);
+    await p.until(`${rows}.includes('a question')`, 'work of another kind'); await p.run(`${leave('a question')}.click()`);
+    await p.until(`!${rows}.includes('a question')&&!talk.length`, 'it leaves in its own way');
+    await p.run(`${leave('b.png')}.click()`);
+    await p.until(`${rows}===JSON.stringify(['first harbour','a.png','c.png','second harbour','fourth harbour'])`, 'one picture of it leaves');
+    assert.equal(await p.run(`JSON.stringify(gone)`), '[1]');
+    await p.run(`back()`);
+    await p.until(`${rows}===JSON.stringify(['first harbour','second harbour','fourth harbour'])`);
+    await p.click('#queueDialog .image-preview-close');
+    await p.until(`!document.querySelector('#queueDialog').open`);
+    await p.type('#prompt', 'third harbour'); await p.click('#submit');
+    await p.until(`${line}===JSON.stringify(['second harbour','fourth harbour','third harbour'])`, 'it can come back');
+    await p.click('#lineOpen'); await p.run(`${leave('fourth harbour')}.click()`);
+    await p.until(`${line}===JSON.stringify(['second harbour','third harbour'])`); await p.click('#queueDialog .image-preview-close');
+    await p.type('#prompt', 'fourth harbour'); await p.click('#submit');
+    await p.until(`${line}===JSON.stringify(['second harbour','third harbour','fourth harbour'])`);
     await p.click('#lineLast');
     await p.until(`${line}===JSON.stringify(['second harbour','third harbour'])`, 'the last one leaves');
     await p.until(`${box}==='fourth harbour'`, 'its words are back');

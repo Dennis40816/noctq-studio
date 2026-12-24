@@ -597,7 +597,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
     if not again:
-        for left in ('stop', 'asked'):
+        for left in ('stop', 'asked', 'dropped'):
             (HOME / left).unlink(missing_ok=True)
     old = pictures(HOME / name) if files == (ALL,) and not again else []
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
@@ -626,6 +626,26 @@ def asked():
         return []
 
 
+def drop(places):
+    """Take pictures out of the line, by their places in asked(). Nothing moves there, because the run counts how many it has done."""
+    with (HOME / 'dropped').open('a', encoding='utf-8') as line:
+        line.write(''.join(f'{n}\n' for n in places))
+
+
+def dropped():
+    """The places in asked() that a person took out."""
+    try:
+        return {int(n) for n in (HOME / 'dropped').read_text('utf-8').split()}
+    except (OSError, ValueError):
+        return set()
+
+
+def in_line(now):
+    """[(place, step, file)] that joined the run and still wait."""
+    gone, begun = dropped(), now.get('joined') or 0
+    return [(n, step, file) for n, (step, file) in enumerate(asked()) if n >= begun and n not in gone]
+
+
 def last(name):
     """The run for the page: going on, ended, or cut off."""
     now = state()
@@ -647,7 +667,8 @@ def last(name):
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
         view |= {'elapsed': (now.get('gone') or time.time()) - now['began'] - now.get('away', 0), **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
-        view['waits'] = [file for _, file in asked()[now.get('joined', 0):]]
+        waits = in_line(now)
+        view |= {'waits': [file for _, _, file in waits], 'places': [[n, file] for n, _, file in waits], 'key': now['key']}
         if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
             view |= {'file': now['file'], 'spent': time.time() - now['since'], 'usual': now.get('usual')}
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
@@ -745,6 +766,8 @@ def listed():
     now = running()
     found = {p.name: pictures(p) for p in folders}
     return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files)} for name, files in found.items()], 'running': now and now['name'],
+            **({'run': {**{k: now.get(k) for k in ('name', 'step', 'file', 'text', 'done', 'total')}, 'key': now['key'], 'stopping': (HOME / 'stop').exists(),
+                            'waits': [{'place': n, 'step': step, 'file': file} for n, step, file in in_line(now)]}} if now else {}),
             'last': None if now else ended()}
 
 
@@ -943,7 +966,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -957,6 +980,14 @@ def mount_training(app, board):
                 now = running()
                 if now and now['name'] == name:
                     (HOME / 'stop').touch()
+            elif what == 'unqueue':
+                now, places = running(), b.get('places')
+                if not isinstance(places, list) or not places or any(type(n) is not int for n in places):
+                    return board.error(400, '請指定要取消的圖片。')
+                there = {n for n, _, _ in in_line(now)} if now and now['name'] == name and b.get('key') == now['key'] else set()  # The places of an earlier run mean other pictures.
+                if not (gone := sorted(there & set(places))):
+                    return board.error(409, '這張已經開始做，或已經取消。')
+                await asyncio.to_thread(drop, gone)
             elif what == 'forget':
                 now = running()
                 if now and now['name'] == name:
@@ -973,7 +1004,7 @@ def mount_training(app, board):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
                 if step == 'describe' and files and not whole:
                     hint = b['hint'].strip() if isinstance(b.get('hint'), str) else ''
-                    waits = now and (step, files[0]) in asked()[now.get('joined', 0):]
+                    waits = now and (step, files[0]) in [(kind, file) for _, kind, file in in_line(now)]
                     if hint or not waits and not (now and now.get('file') == files[0]):  # Asked for twice, the picture still waits with its hint.
                         await asyncio.to_thread(keep_hint, HOME / name / files[0], hint)
                     if waits:  # Once is enough. A second time would write it anew, without the hint.

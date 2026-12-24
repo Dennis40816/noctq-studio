@@ -1179,7 +1179,10 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         known = pace()
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
-        wishes = training.asked()[joined:]
+        everything, gone = training.asked(), training.dropped()
+        while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
+            joined += 1
+        wishes = [pair for n, pair in enumerate(everything) if n >= joined and n not in gone]
         first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)

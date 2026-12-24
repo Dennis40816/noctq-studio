@@ -247,7 +247,7 @@ class Lease:
         if note and (not isinstance(note.get('pid'), int) or process_key(note['pid']) != note.get('process')):
             note = None
         now = time.time()
-        waiting = [{'environment': n.get('environment'), 'task': n.get('task'),
+        waiting = [{'environment': n.get('environment'), 'mine': n.get('environment') == self.environment, 'task': n.get('task'),
                     'seconds': max(0, round(now - n['order'] / 1e9))}
                    for _, _, n in (self._tickets() if self.folder.is_dir() else [])]
         if not note:

@@ -354,6 +354,34 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual(len(done), 6)
 
+    def test_a_picture_that_waits_can_be_taken_out(self):
+        for n in 'abcde':
+            self.add(f'{n}.png')
+        done, waits = [], []
+
+        async def answer(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            done.append(training.last('我的')['file'])
+            if len(done) == 1:
+                for n in 'bcde':
+                    training.ask_for('describe', f'{n}.png')
+                training.drop([0, 2])  # The next one, and one in the middle.
+                waits.append(training.last('我的')['waits'])
+                self.assertEqual(training.last('我的')['places'], [[1, 'c.png'], [3, 'e.png']], 'the others keep their places')
+            elif done[-1] == 'c.png':
+                training.ask_for('describe', 'b.png')  # Asked for again, it is done after all.
+                training.drop([3])
+                waits.append(training.last('我的')['waits'])
+            return '新的', True
+
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', 'a.png')
+            self.assertEqual((done, waits), (['a.png', 'c.png', 'b.png'], [['c.png', 'e.png'], ['b.png']]))
+            tool.run('我的', 'describe', 'd.png')
+        self.assertEqual(done[3:], ['d.png'], 'what was taken out of one run means nothing to the next one')
+        self.assertEqual(training.dropped(), set())
+
     def test_what_a_person_wants_in_every_description_is_there_in_the_end(self):
         """The check cannot see a name in a picture, so the correction took it out again, now and then."""
         path, asked = self.add('a.png'), []
@@ -3262,6 +3290,18 @@ class TrainingPage(unittest.TestCase):
         for hint in ('他看的是右邊', '', '他看的是左邊'):
             view = self.send('慢慢寫/run', {'step': 'describe', 'file': 'c.png', 'hint': hint})
         self.assertEqual((view['run']['waits'], view['pictures'][2]['hint']), (['b.png', 'c.png'], '他看的是左邊'), 'it waits once, with what was said last')
+        run = self.main.call('/api/training')[1]['run']
+        self.assertEqual((run['name'], run['waits']), ('慢慢寫', [{'place': 0, 'step': 'describe', 'file': 'b.png'}, {'place': 1, 'step': 'describe', 'file': 'c.png'}]))
+        out = lambda **body: self.main.call('/api/training/' + training_path('慢慢寫/unqueue'), body)
+        self.assertEqual([out(key=run['key'], places=wrong)[0] for wrong in (None, [], ['0'], [True])], [400] * 4)
+        self.assertEqual((out(key='another run', places=[0])[0], out(key=run['key'], places=[7])[0]), (409, 409))
+        code, view = out(key=run['key'], places=[0])
+        self.assertEqual((code, view['run']['waits'], view['run']['places']), (200, ['c.png'], [[1, 'c.png']]))
+        self.assertEqual(out(key=run['key'], places=[0])[0], 409, 'it is gone already')
+        view = self.send('慢慢寫/run', {'step': 'describe', 'file': 'b.png'})
+        self.assertEqual(view['run']['waits'], ['c.png', 'b.png'], 'and it can be asked for again')
+        view = out(key=run['key'], places=[1])[1]
+        self.assertEqual((view['run']['waits'], view['pictures'][2]['hint']), (['b.png'], '他看的是左邊'), 'what was said about the picture stays')
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not self.main.control()['asked']:
             time.sleep(.1)

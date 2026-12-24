@@ -38,7 +38,7 @@ function candidateNotice(){
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',each*b.left+(countdown?.id===b.current?countdown.left:each),Date.now()):batchCountdown;
  else batchCountdown=null;
- el('candidateNote').hidden=!b&&!planned;renderLine();
+ el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
   planned?(each?'整批約 '+formatDuration(each*quantity.valueAsNumber)+'。':'')+'依序生成，每張種子不同。送出後可以關閉分頁。':'';
@@ -389,7 +389,6 @@ function renderLine(){
  const next=all[0],words=shorten(next.text,24),pictures=all.reduce((sum,x)=>sum+x.count,0);
  const value=(data.line_note?data.line_note+' ':'')+'排隊 '+n+' 件'+(pictures>n?'，共 '+pictures+' 張':''),rest=words?'。下一件：'+words:'。';
  if(el('lineState').textContent!==value+rest){el('lineCount').textContent=value;el('lineNext').textContent=rest;}
- el('lineAll').hidden=n<2;
 }
 const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
 async function leaveLine(ids){
@@ -404,7 +403,65 @@ async function leaveLine(ids){
  finally{listingTag=null;listingBody=null;void poll();}
 }
 el('lineLast').onclick=()=>{const last=lineNow().at(-1);if(last)void leaveLine([last.id]);};
-el('lineAll').onclick=()=>void leaveLine(lineNow().map(x=>x.id));
+// Everything that is made or waits, from the canvas and from the training page. Each one can be taken out by itself.
+const queue=(()=>{
+ const dialog=el('queueDialog'),list=el('queueList'),note=el('queueNote'),all=el('queueAll'),STEPS={describe:'寫描述',check:'檢查描述',cut:'去背',train:'訓練',try:'試畫'};
+ let run=null,timer=0,turn=0,drawn='',said='',failed=false;
+ const more=[]; // Functions of other parts of the page. Each gives rows as below: {id, title, sub, doing, src, word, act}. act takes it out.
+ const post=async(path,body)=>{
+  const r=await fetch(path,{method:'POST',signal:AbortSignal.timeout(7000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
+  const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有取消。');return out;
+ };
+ const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
+ function rows(){
+  const found=[],job=data.jobs.find(j=>j.id===data.active);
+  if(job)found.push({id:'a'+job.id,doing:true,title:shorten(asked(job),60)||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
+   word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
+  for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
+  for(const x of lineNow())found.push({id:'c'+x.id,title:shorten(x.text,60)||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
+  for(const w of hardware?.lease?.waiting??[])if(!w.mine||w.task==='chat')found.push({id:'w'+w.environment+w.task+w.seconds,title:w.task==='chat'?TASK_NAMES.chat:'「'+(w.environment||'其他')+'」環境的'+(TASK_NAMES[w.task]||'工作'),sub:'在別的地方排隊，請到那裡取消'});
+  for(const extra of more)found.push(...extra());
+  return found.sort((a,b)=>!!b.doing-!!a.doing);
+ }
+ const picture=file=>'/api/training/'+encodeURIComponent(run.name)+'/picture/'+encodeURIComponent(file);
+ function draw(){
+  if(!dialog.open)return;
+  const found=rows(),waits=found.filter(x=>!x.doing),mine=waits.filter(x=>x.act);
+  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'現在沒有工作。');note.className=failed?'error':'quiet';
+  all.hidden=mine.length<2;
+  const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
+  const at=document.activeElement?.dataset?.row;let n=0;
+  list.replaceChildren(...found.map(x=>{
+   const row=document.createElement('li'),words=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('small');
+   const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
+   if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
+   title.textContent=title.title=x.title;sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
+   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+x.title);b.onclick=()=>void take(b,x.act);row.append(b);}
+   return row;
+  }));
+  if(at!==undefined&&!list.contains(document.activeElement))([...list.querySelectorAll('button')].find(b=>b.dataset.row===at)??list.querySelector('button')??dialog.querySelector('.image-preview-close')).focus();
+ }
+ async function look(){
+  clearTimeout(timer);const mine=++turn;
+  try{const r=await fetch('/api/training',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok&&mine===turn){run=(await r.json()).run??null;}}catch{/* The next look may do better. */}
+  if(mine!==turn)return;draw();if(dialog.open)timer=setTimeout(()=>void look(),2000);
+ }
+ async function take(button,act){
+  button.disabled=true;said='';failed=false;
+  try{await act();}catch(e){said='沒有取消。'+reason(e,'請再試一次。');failed=true;button.disabled=false;}
+  listingTag=null;listingBody=null;await Promise.all([poll(),look()]);trainingLook();
+ }
+ all.onclick=()=>void take(all,async()=>{
+  const waits=rows().filter(x=>!x.doing&&x.act),jobs=waits.filter(x=>x.job).map(x=>x.job),places=waits.filter(x=>x.place!==undefined).map(x=>x.place);
+  const done=await Promise.allSettled([places.length&&post(training('unqueue'),{key:run.key,places}),jobs.length&&post('/api/unqueue',{ids:jobs}),...waits.filter(x=>!x.job&&x.place===undefined).map(x=>x.act())]);
+  const bad=done.find(x=>x.status==='rejected');if(bad)throw bad.reason;
+ }).then(()=>{all.disabled=false;});
+ const open=()=>{said='';failed=false;drawn='';if(!dialog.open)dialog.showModal();draw();void look();};
+ dialog.addEventListener('close',()=>{clearTimeout(timer);turn++;});
+ el('lineOpen').onclick=open;el('trainLine').onclick=open;
+ return {draw,join:rowsOf=>{more.push(rowsOf);}};
+})();
 function setButton(){
  renderSeed();
  candidateNotice();
@@ -3150,7 +3207,7 @@ const openPack=(()=>{
 })();
 
 // ---------- training a style ----------
-let trainingRuns=()=>{}; // Called while the graphics card trains, also when the window of the training is closed.
+let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
@@ -3308,7 +3365,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   el('picSides').hidden=!cut;el('picWhole').setAttribute('aria-pressed',!on);el('picCut').setAttribute('aria-pressed',on);
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
   mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':p.checked?'檢查過了':'還沒檢查';mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
-  el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
+  el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picLeave').hidden=!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
   if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
   // Without this nobody could tell whether the hint, which is gone from its field by then, had been of any use.
@@ -3487,6 +3544,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file;go.hidden=going||!!adding;el('trainOnward').hidden=true;
   el('trainRestart').hidden=go.hidden||now.next==='open'||!el('trainRestart').textContent; // It only tells. The button works.
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
+  const waits=going?run.waits.length:0;el('trainLine').hidden=!waits;el('trainLine').textContent='排隊 '+waits+' 張';
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
@@ -3565,6 +3623,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const [title,body]=last.failed?[last.step==='train'?'訓練沒有完成':'訓練的準備沒有做完','打開訓練頁看原因。']:DONE[last.step]??DONE.train;
   tellAway(title,body,()=>{if(!dialog.open)el('trainOpen').click();});
  }
+ trainingLook=()=>{if(dialog.open&&now)void look(now.name);};
  trainingRuns=()=>{if(!watched)void ask('/api/training').then(out=>{if(out.running)watch(out.running);}).catch(()=>{});};
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
  function sift(state){
@@ -3667,6 +3726,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const run=(step,more={})=>{const name=now.name;if(step==='train'||step==='describe'&&straight())askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
+ el('picLeave').onclick=()=>{const file=shown.file,run=now.run;void act('unqueue',{key:run.key,places:run.places.filter(([,f])=>f===file).map(([n])=>n)});};
  stop.onclick=()=>{const name=now.name;stop.disabled=true;stop.textContent='正在停止…';void act('stop').then(()=>{if(now?.name===name)void look(name);});};
  const wear=(name,said)=>{setArt({key:'m:'+name,values:{}});dialog.close();artMenu.open=false;toast(said);prompt.focus({preventScroll:true});};
  async function use(title,text,file,drawn=''){
