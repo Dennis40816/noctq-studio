@@ -17,6 +17,7 @@ from noctq_gpu import LEASE, image_slot, keep_warm
 from noctq_lease import SAME_MODELS
 
 STAYS = 120  # Seconds that the models stay at least, for the picture that will probably follow.
+MOVED_ON = 20  # Seconds that a large model stays unused. Who types words for a picture after that is done with the descriptions for a training. The page asks again for a little longer.
 log = logging.getLogger('noctq-board.ahead')
 
 
@@ -27,9 +28,9 @@ def key_of(prompt, opts):
 
 
 def card_is_ours():
-    """Nobody waits for the card, and nothing on it belongs to anybody else."""
-    now = LEASE.describe()
-    return not now['waiting'] and (now['state'] == 'free' or now['state'] == 'warm' and LEASE.kept() in SAME_MODELS)
+    """Nobody waits for the card, and nothing on it belongs to anybody else or is still needed."""
+    now, kept = LEASE.describe(), LEASE.kept()
+    return not now['waiting'] and (now['state'] == 'free' or now['state'] == 'warm' and (kept in SAME_MODELS or kept == 'vision' and now['seconds'] >= MOVED_ON))
 
 
 class Ahead:

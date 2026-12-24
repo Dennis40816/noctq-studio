@@ -8,7 +8,7 @@
 
   "_data_dir": "Where the history database and reference copies live. Empty means the program folder.",
   "data_dir": "",
-  "_backup_dir": "Every style that was trained and taken into use is also copied into this folder, for example on another disk or in a cloud drive. Empty means no copies. The settings on the page can change it.",
+  "_backup_dir": "The folder for backups, for example on another disk or in a cloud drive. Every style that was trained and taken into use is copied there. The daily backup of everything else begins when it is switched on in the settings on the page, which can also choose another folder. Empty means no backups.",
   "backup_dir": "",
 
   "_board_port": "The workbench page is http://127.0.0.1:<board_port>/. Every environment needs its own ports.",
@@ -67,6 +67,8 @@
   "gpu_admission_mib": 6000,
   "_keep_warm_seconds": "0 unloads the models after every image. A larger value reuses them for the next image.",
   "keep_warm_seconds": 0,
+  "_keep_model_seconds": "A large model in Ollama or Basalt that wrote or checked the words of training pictures stays this long for the next press. Whatever else needs the card gets it at once. 0 unloads it right away.",
+  "keep_model_seconds": 300,
 
   "_sandbox": "For a test copy only. It refuses files in blocked_paths and other ports. use_gpu allows real pictures; allowed_files lists the model files it may read.",
   "sandbox": { "enabled": false, "use_gpu": false, "blocked_paths": [], "allowed_files": [], "extra_ports": [] }

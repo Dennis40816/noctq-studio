@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+os.environ.update({'NOCTQ_DRIVES': '', 'OneDrive': '', 'OneDriveConsumer': '', 'OneDriveCommercial': ''})  # No test looks at the disks and the cloud drives of this computer, and neither does what it starts.
 
 
 claims = []

@@ -1,0 +1,1377 @@
+"""The daily backup: what goes into the folder, what never does, and that all of it comes back."""
+import base64
+import contextlib
+import errno
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+import zlib
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import noctq_autobackup as auto
+import noctq_backup as backup
+import noctq_daily as daily
+import noctq_looks as looks
+import noctq_places as places
+import noctq_private as private
+import noctq_secret as secret
+import noctq_training as training
+from lab import Environment, picture, png
+
+WORD, SEEN = 'correct-horse 42"\\', '媽媽在廚房煮湯'
+KINDS = list(daily.KINDS)
+
+
+def tree(folder):
+    """{path: content} of every file below, without what a backup keeps about itself."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob('*')) if p.is_file()} if folder.is_dir() else {}
+
+
+def locked_in(file, password=WORD):
+    """{name: content} of a locked file, as any program for zip files would show it."""
+    with tempfile.TemporaryDirectory() as folder:
+        goal = Path(folder) / 'inside.zip'
+        if not secret.unlock(file, goal, password):
+            raise AssertionError('another password')
+        with zipfile.ZipFile(goal) as z:
+            return {name: z.read(name) for name in z.namelist()}
+
+
+class Bench(unittest.TestCase):
+    """The folders of one workbench, without the workbench."""
+    PASS = {}  # {'password', 'lock'} for every backup of these tests that says nothing else.
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.there = self.root / 'cloud' / 'NoctQ 備份'
+        self.enterContext(contextlib.ExitStack())
+        self.move_to('one')
+
+    def move_to(self, name):
+        """Another workbench. What was put into the backup folder stays."""
+        base = self.base = self.root / name
+        self.home, self.loras, self.styles, self.out, self.inbox, self.db = (base / x for x in ('style-training', 'loras', 'styles', 'out', 'references', 'board-history.sqlite3'))
+        for folder in (self.home, self.loras, self.out, self.inbox):
+            folder.mkdir(parents=True)
+        self.source = base / 'noctq.local.json'
+        self.source.write_text(json.dumps({'label': name}), 'utf-8')
+        config = mock.Mock(wraps=daily.CONFIG, source=self.source, basalt_models={}, ollama_models=None, large={}, comfy_dir=base / 'comfy', unet='a.safetensors', clip='b.safetensors', vae='c.safetensors',
+                           comfy_args=[], **dict.fromkeys(daily.OPTIONAL, ''))
+        for module in (training, backup):
+            self.enterContext(mock.patch.multiple(module, HOME=self.home, LORAS=self.loras))
+        self.enterContext(mock.patch.multiple(private, HOME=self.home, STYLES=self.styles))
+        self.enterContext(mock.patch.object(looks, 'STYLES', self.styles))
+        self.enterContext(mock.patch.multiple(daily, HOME=self.home, LORAS=self.loras, STYLES=self.styles, DB=self.db, PLACE=base / 'backup', OUT=self.out, INBOX=self.inbox, CONFIG=config,
+                                              FILES={daily.WEIGHTS: self.loras, daily.REFERENCES: self.inbox, daily.PICTURES: self.out}))
+        self.enterContext(mock.patch.multiple(auto, HOME=self.home, PLACE=base / 'backup', STATE=base / 'backup' / 'settings.json'))
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            c.execute('PRAGMA journal_mode=WAL')
+            c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, status TEXT, error TEXT, starred INTEGER)')
+
+    def job(self, n, prompt, status='done'):
+        with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+            c.execute('INSERT OR REPLACE INTO jobs(id,prompt,options,status) VALUES (?,?,?,?)', (f'{n:032x}', prompt, '{}', status))
+        (self.out / f'NoctQ_Wide_{n:032x}_00001_.png').write_bytes(b'picture %d' % n)
+
+    def jobs(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            return dict(c.execute('SELECT prompt, status FROM jobs'))
+
+    def train(self, name, words='一位少女'):
+        folder = self.home / name
+        (folder / training.TRIALS).mkdir(parents=True)
+        (folder / training.RECIPES).mkdir()
+        (folder / 'mum.png').write_bytes(base64.b64decode(png(picture((64, 64), (zlib.crc32(name.encode()) % 200, 0, 0)))))  # Every training has pictures of its own.
+        (folder / 'mum.txt').write_text(words, 'utf-8')
+        (folder / training.RECIPES / f'{name}-v1.json').write_text(json.dumps({'圖片': words}), 'utf-8')
+        chosen = training.settings(folder)
+        for trial in training.trials(folder, chosen, None):
+            (folder / training.TRIALS / trial).write_bytes(b'trial')
+        return folder
+
+    def style(self, name, lora=None):
+        (self.styles / name / backup.SHOTS).mkdir(parents=True)
+        (self.styles / name / backup.SHOTS / '預覽.png').write_bytes(b'cover of ' + name.encode())
+        (self.styles / name / backup.ABOUT).write_text(json.dumps({'name': name, 'text': f'{name}的畫法', 'lora': lora, 'loras': [{'file': lora, 'strength': 1}] if lora else []}, ensure_ascii=False), 'utf-8')
+        if lora:
+            (self.loras / lora).write_bytes(b'weights of ' + lora.encode())
+
+    def filled(self):
+        self.job(1, '一隻狐狸')
+        (self.inbox / 'board-1.png').write_bytes(b'reference')
+        self.train('水彩')
+        self.style('水彩', '水彩-v1-600.safetensors')
+        self.style('黑白：墨線' if os.name != 'nt' else '黑白 100% #1 (新)')
+        (self.styles / '.trash' / '舊的').mkdir(parents=True)
+        (self.styles / '.trash' / '舊的' / backup.ABOUT).write_text('{}')
+
+    def back_up(self, stop=None, **more):
+        auto.remember(folder=str(self.there), **{key: more.pop(key) for key in ('private', 'open', 'owners', 'made') if key in more})
+        auto.marks()
+        self.moment, more = getattr(self, 'moment', 0) + 1, {**self.PASS, **more}  # Two backups of one test never have the same second.
+        with mock.patch.object(daily, 'moment', lambda: f'2026-01-02 0304{self.moment:02}'):
+            return daily.backup({'folder': str(self.there), 'kinds': KINDS, 'id': 'me', **more}, stop=stop)
+
+    def names(self, kind=None):
+        return sorted(name for name in tree(self.there) if not kind or name.startswith(kind + '/'))
+
+    def held(self, kind='', password=WORD):
+        """Every name inside the locked files, as often as it is there."""
+        return sorted(name for file in self.names('私人') for name in locked_in(self.there / file, password) if name.startswith(kind) and name != daily.INDEX)
+
+    def restore(self, wanted=KINDS, date=None, **more):
+        more = {**{k: v for k, v in self.PASS.items() if k == 'password'}, **more}
+        return daily.restore({'folder': str(self.there), 'date': date or daily.dates(self.there)[0], 'wanted': wanted, **more}, keep=auto.keep_private)
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Backup(Bench):
+    PASS = {'password': WORD, 'lock': 'a'}
+
+    def test_the_first_backup_and_one_without_changes(self):
+        self.filled()
+        out = self.back_up()
+        self.assertEqual((out['problem'], out['missed'], out['waits'], out['stopped']), ('', [], 0, False))
+        when = '2026-01-02 030401'
+        locked = self.names('私人')
+        self.assertEqual([name for name in self.names() if name not in locked], sorted([
+            '讀我.txt', f'備份清單/{when}.zip', f'設定/{when}.zip', f'重新安裝清單/{when}.zip', f'畫風/水彩 {when}.zip', f'畫風/黑白 100% #1 (新) {when}.zip',
+            f'訓練/水彩 {when}.zip', 'LoRA/水彩-v1-600.safetensors']))
+        self.assertEqual((len(locked), self.held()), (4, sorted([f'歷史紀錄/{when}.zip', '參考圖/board-1.png', f'圖片/NoctQ_Wide_{1:032x}_00001_.png'])), 'and the index')
+        self.assertEqual(out['files'], 11, 'with the list, without the note')
+        before = tree(self.there)
+        again = self.back_up()
+        self.assertEqual((tree(self.there), again['files']), (before, 0), 'nothing changed, so nothing is added, not even a list')
+        with zipfile.ZipFile(self.there / f'重新安裝清單/{when}.zip') as z:
+            told = json.loads(z.read('重新安裝清單.json'))
+        self.assertEqual(told['模型'][0], {'用途': 'unet', '檔名': 'a.safetensors', 'bytes': None})
+        self.assertTrue(any(line.startswith('aiohttp==') for line in told['Python 套件']))
+
+    def test_only_what_changed_is_stored_again_and_nothing_is_replaced(self):
+        self.filled()
+        self.back_up()
+        before, held = tree(self.there), self.held()
+        os.utime(self.home / '水彩' / 'mum.txt')  # Touched, but the same.
+        self.assertEqual(self.back_up()['files'], 0)
+        (self.home / '水彩' / 'mum.txt').write_text('一位老人', 'utf-8')
+        self.job(2, '一隻貓')
+        self.back_up()
+        after = tree(self.there)
+        self.assertEqual({k: after[k] for k in before}, before)
+        self.assertEqual(sorted(name for name in after.keys() - before.keys() if not name.startswith('私人')), sorted(['訓練/水彩 2026-01-02 030403.zip', '備份清單/2026-01-02 030403.zip']))
+        self.assertEqual(self.held(), sorted([*held, '歷史紀錄/2026-01-02 030403.zip', f'圖片/NoctQ_Wide_{2:032x}_00001_.png']))
+        (self.loras / '水彩-v1-600.safetensors').write_bytes(b'other weights')
+        self.back_up()
+        self.assertEqual((self.there / 'LoRA/水彩-v1-600-2.safetensors').read_bytes(), b'other weights')
+        self.assertEqual((self.there / 'LoRA/水彩-v1-600.safetensors').read_bytes(), before['LoRA/水彩-v1-600.safetensors'])
+
+    def test_an_item_that_is_switched_off_stays_here(self):
+        self.filled()
+        self.back_up(kinds=[kind for kind in KINDS if kind not in (daily.PICTURES, daily.HISTORY)])
+        self.assertEqual((self.held(), [name for name in self.names() if name.startswith(('圖片', '歷史紀錄'))]), (['參考圖/board-1.png'], []))
+        self.assertEqual({e['kind'] for e in daily.list_of(self.there, daily.dates(self.there)[0])['files']}, {'設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '參考圖'})
+
+    def test_a_folder_that_was_away_or_lost_a_file(self):
+        self.filled()
+        (self.root / 'cloud').write_text('')
+        with self.assertRaisesRegex(daily.Trouble, '連不上備份的資料夾'):
+            self.back_up()
+        (self.root / 'cloud').unlink()
+        self.assertEqual(self.back_up()['problem'], '')
+        (self.there / 'LoRA/水彩-v1-600.safetensors').unlink()
+        self.assertEqual(self.back_up()['files'], 1, 'only the file that is gone')
+        self.assertEqual(len(self.names('LoRA')), 1)
+
+    def test_a_copy_that_was_cut_off_goes_on(self):
+        self.filled()
+        for n in range(2, 6):
+            self.job(n, str(n))
+        stop, real = threading.Event(), daily.carry
+
+        def carry(source, half, tick):
+            if source.name == 'locked.zip' and f'圖片/NoctQ_Wide_{4:032x}_00001_.png' in locked_in(source):
+                stop.set()
+            return real(source, half, tick)
+        self.enterContext(mock.patch.object(daily, 'PACK', 1))  # Every picture has a package of its own.
+        with mock.patch.object(daily, 'carry', carry):
+            out = self.back_up(stop)
+        self.assertTrue(out['stopped'])
+        self.assertEqual(len(self.held('圖片')), 3, 'what was done is kept')
+        self.assertFalse([name for name in self.names() if name.endswith('.part')])
+        self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 2)
+        (self.there / '.me.part').write_bytes(b'half')  # A power cut leaves this behind.
+        self.assertEqual(self.back_up()['files'], 4, 'two pictures, the list and its index')
+        self.assertEqual(len(self.held('圖片')), 5)
+        self.assertFalse((self.there / '.me.part').exists())
+        self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 0)
+
+    def test_a_full_disk_keeps_what_is_done(self):
+        self.filled()
+        self.job(2, '2')
+        real = daily.carry
+
+        def carry(source, half, tick):
+            if source.name == 'locked.zip' and any(name.startswith('圖片/') for name in locked_in(source)):
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            return real(source, half, tick)
+        with mock.patch.object(daily, 'carry', carry):
+            out = self.back_up()
+        self.assertEqual(out['problem'], '備份的地方空間不夠，還有 2 個沒有存。做好的部分都留著。')
+        self.assertEqual((len(self.names('訓練')), len(self.held('圖片'))), (1, 0))
+        self.assertEqual(self.back_up()['files'], 3, 'one package, the list and its index')
+        self.assertEqual(len(self.held('圖片')), 2)
+
+    def test_a_file_is_on_the_disk_before_it_has_its_name(self):
+        """Otherwise a power cut leaves the name with nothing in it, and every later backup takes it for done."""
+        self.filled()
+        happened, sync, rename = [], os.fsync, os.rename
+
+        def synced(number):
+            happened.append('sync')
+            sync(number)
+
+        def renamed(a, b):
+            if str(self.there) in str(b):
+                happened.append('name')
+            rename(a, b)
+        with mock.patch.object(os, 'fsync', synced), mock.patch.object(os, 'rename', renamed):
+            self.assertEqual(self.back_up()['problem'], '')
+        self.assertEqual(happened.count('name'), 11)
+        self.assertFalse([1 for a, b in zip([None, *happened], happened) if b == 'name' and a != 'sync'], happened)
+        # A disk that is full may only say so now.
+        self.job(2, '2')
+        def refuse(code):  # Only the files of the backup, not the settings.
+            def refused(number):
+                if sys._getframe(1).f_code is daily.settle.__code__:
+                    raise OSError(code, os.strerror(code))
+                sync(number)
+            return mock.patch.object(os, 'fsync', refused)
+        with refuse(errno.ENOSPC):
+            self.assertIn('空間不夠', self.back_up()['problem'])
+        # And a drive that cannot do that is a place for backups all the same.
+        with refuse(errno.EINVAL):
+            self.assertEqual((self.back_up()['problem'], len(self.held('圖片'))), ('', 2))
+
+    def test_a_file_that_was_cut_short_is_stored_again(self):
+        self.filled()
+        self.back_up()
+        want, whole = tree(self.loras), self.held()
+        for name in ('LoRA/水彩-v1-600.safetensors', next(n for n in self.names('私人') if '圖片/' in ''.join(locked_in(self.there / n)))):
+            (self.there / name).write_bytes((self.there / name).read_bytes()[:-3])
+        self.assertEqual(self.back_up()['files'], 4, 'both of them, the list and its index')
+        damaged = [n for n in self.names('私人') if (self.there / n).stat().st_size and not zipfile.is_zipfile(self.there / n)]
+        for name in damaged:
+            (self.there / name).unlink()
+        self.assertEqual(self.held(), whole)
+        self.move_to('two')
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual((tree(self.loras), len(tree(self.out))), (want, 1))
+
+    def test_a_drive_that_tells_the_size_too_late(self):
+        self.filled()
+        self.back_up()
+        real = daily.listed
+        with mock.patch.object(daily, 'listed', lambda folder: {name: size - 1 for name, size in real(folder).items()}):
+            self.assertEqual(self.back_up()['files'], 0, 'the files themselves know better')
+
+    def test_damage_on_the_way_is_noticed(self):
+        self.filled()
+        turns = []
+
+        @contextlib.contextmanager
+        def eased():  # Once for writing a copy, and once for reading it again.
+            turns.append(1)
+            if len(turns) == 6:
+                (self.there / '.me.part').write_bytes(b'something else')
+            yield
+        with mock.patch.object(daily, 'eased', eased):
+            out = self.back_up()
+        self.assertIn('不完整', out['problem'])
+        self.assertEqual([name.partition('/')[0] for name in self.names()], ['備份清單', '設定', '讀我.txt', '重新安裝清單'], 'the third copy got no name')
+
+    def test_a_training_that_is_running_comes_along_later(self):
+        self.filled()
+        self.train('油畫')
+        with mock.patch.object(daily, 'running', lambda: {'name': '油畫'}):
+            out = self.back_up()
+        self.assertEqual((out['busy'], [n[:5] for n in self.names('訓練')]), ('油畫', ['訓練/水彩']))
+        self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 1)
+        self.back_up()
+        self.assertEqual(len(self.names('訓練')), 2)
+        (self.home / '油畫' / 'mum.txt').write_text('正在改', 'utf-8')
+        with mock.patch.object(daily, 'running', lambda: {'name': '油畫'}):
+            self.back_up()
+        self.assertIn('油畫', [e.get('name') for e in daily.list_of(self.there, daily.dates(self.there)[0])['files']], 'the list still names the older one')
+
+    def test_one_broken_training_does_not_stop_the_others(self):
+        self.filled()
+        (self.train('油畫') / training.SETTINGS).write_text('{', 'utf-8')
+        out = self.back_up()
+        self.assertEqual((out['missed'], out['problem'], len(self.held('圖片'))), (['訓練「油畫」'], '', 1))
+
+    def test_a_backup_does_not_begin_anew_on_another_computer(self):
+        self.filled()
+        self.back_up()
+        before, held = self.names(), self.held()
+        self.move_to('two')
+        self.restore()
+        out = self.back_up(lock='of this computer')
+        self.assertEqual([n for n in self.names() if n not in before and not n.startswith(('備份清單', '重新安裝清單', '設定', '私人'))], [], out)
+        self.assertEqual(self.held(), held, 'the index told what is locked already')
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Private(Bench):
+    def fill(self):
+        self.filled()
+        self.train('家人照片', SEEN)
+        self.style('家人照片', '家人照片-v1-700.safetensors')
+        self.style('用家人練的', '家人照片-v1-700.safetensors')
+
+    def plain_text(self):
+        """Every name and every content in the folder, also inside the zips that open."""
+        for name, data in tree(self.there).items():
+            yield name.encode() + data
+            if name.endswith('.zip'):
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    for info in z.infolist():
+                        yield info.filename.encode()
+                        if not info.flag_bits & 1:
+                            yield z.read(info)
+
+    def assert_nothing_shows(self):
+        for text in self.plain_text():
+            for word in ('家人照片', '用家人練的', SEEN, SEEN[:4]):
+                self.assertNotIn(word.encode(), text)
+                self.assertNotIn(json.dumps(word)[1:-1].encode(), text)
+
+    def test_nothing_private_goes_out_without_a_password(self):
+        self.fill()
+        out = self.back_up(private=['家人照片'])
+        self.assertEqual((out['waits'], self.names('私人')), (4, []), 'the training, two styles and the LoRA')
+        self.assert_nothing_shows()
+        self.assertEqual(len(self.names('訓練')), 1, 'the others are there')
+
+    def test_private_things_are_locked_and_come_back_with_the_password(self):
+        self.fill()
+        out = self.back_up(private=['家人照片'], password=WORD, lock='a')
+        self.assertEqual((out['waits'], len(self.names('私人')), out['problem']), (0, 8, ''), 'these four, the history, the pictures, the reference pictures and the index')
+        self.assert_nothing_shows()
+        self.assertEqual(self.back_up(private=['家人照片'], password=WORD, lock='a')['files'], 0)
+        self.assertEqual(self.back_up(private=['家人照片'], password='another one', lock='b')['files'], 9, 'a new password locks all of it again, and there is a new list')
+        date, wanted = daily.dates(self.there)[1], [*KINDS, *self.names('私人')]
+        inside = daily.inside(self.there, daily.dates(self.there)[0])
+        self.assertEqual(sorted(x['name'] for x in inside['private']), sorted(['訓練/家人照片', '畫風/家人照片', '畫風/用家人練的', 'LoRA/家人照片-v1-700.safetensors']), 'this computer knows which is which')
+        want = [tree(x) for x in (self.home, self.loras, self.out, self.inbox)], {k: v for k, v in tree(self.styles).items() if not k.startswith('.trash')}
+        self.move_to('two')
+        self.assertEqual({x['name'] for x in daily.inside(self.there, date)['private']}, {''}, 'and another one does not')
+        empty = tree(self.base / 'loras'), tree(self.home), self.jobs()
+        for wrong in ('', 'wrong'):
+            with self.assertRaisesRegex(daily.Trouble, '密碼不對'):
+                self.restore(wanted, date, password=wrong)
+        self.assertEqual((tree(self.loras), tree(self.home), self.jobs()), empty, 'a wrong password changes nothing')
+        back = self.restore(wanted, date, password=WORD)
+        self.assertFalse(back['failed'])
+        self.assertEqual(auto.state()['private'], ['家人照片', '用家人練的'], 'and they stay private here')
+        self.assertEqual(([tree(x) for x in (self.home, self.loras, self.out, self.inbox)], tree(self.styles)), want)
+        self.assertEqual(self.jobs(), {'一隻狐狸': 'done'})
+
+    def test_a_style_that_cannot_be_read_is_taken_for_private(self):
+        self.fill()
+        (self.styles / '用家人練的' / backup.ABOUT).write_text('{"loras": [', 'utf-8')
+        out = self.back_up(private=['家人照片'])
+        self.assertEqual((out['waits'], self.names('LoRA')), (5, []), 'and nobody can tell which LoRA belong to it, so all of them wait')
+        self.assert_nothing_shows()
+        self.assertEqual(auto.state()['private'], ['家人照片'], 'that is only for now')
+        self.assertFalse(private.Marks({}).private)
+
+    def test_what_was_there_before_the_mark_is_named(self):
+        self.fill()
+        self.assertEqual(self.back_up()['exposed'], [])
+        (self.there / '家人照片-v1-700.zip').write_bytes(b'')  # From the page of the training, when it was taken into use.
+        (self.there / '水彩-v1-600.zip').write_bytes(b'')
+        before = tree(self.there)
+        out = self.back_up(private=['家人照片'], password=WORD, lock='a')
+        self.assertEqual([x.partition(' 2026')[0] for x in out['exposed']], ['LoRA/家人照片-v1-700.safetensors', '家人照片-v1-700.zip', '畫風/家人照片', '畫風/用家人練的', '訓練/家人照片'])
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before, 'and the workbench deletes none of it')
+        auto.settle(out, list(daily.ITEMS))
+        self.assertIn('5 個私人的檔案沒有加密', auto.view()['warning']['text'])
+        self.assertEqual(auto.whole()['exposed'], out['exposed'])
+
+    def test_a_private_style_that_is_taken_into_use_is_locked_too(self):
+        self.fill()
+        auto.remember(folder=str(self.there), private=['家人照片'])
+        file = '家人照片-v1-700.safetensors'
+        auto.prepare(backup.check({'name': '家人照片', 'text': '畫法', 'lora': file, 'loras': [{'file': file, 'strength': 1}]}, []))
+        auto.deliver()
+        self.assertEqual((self.names(), auto.waiting()), ([], []))
+        now = auto.state()
+        self.assertEqual(([*now['owners']], auto.due(now, time.time())), ([file], ['loras']))
+        self.back_up(kinds=[daily.WEIGHTS], password=WORD, lock='a')
+        self.assertEqual(self.held(), ['LoRA/' + file])
+        self.assert_nothing_shows()
+
+    def test_the_password_is_nowhere_to_be_read(self):
+        self.fill()
+        heard = io.StringIO()
+        handler = logging.StreamHandler(heard)
+        logging.getLogger().addHandler(handler)
+        self.addCleanup(logging.getLogger().removeHandler, handler)
+        auto.remember(folder=str(self.there), private=['家人照片'])
+        for bad in ('', '中文密碼', None, 'two\nlines'):
+            with self.assertRaises(ValueError):
+                auto.keep_password(bad)
+        auto.keep_password(WORD)
+        lock = auto.state()['lock']
+        auto.keep_password(WORD)
+        self.assertEqual(auto.state()['lock'], lock, 'the same one locks nothing again')
+        self.assertEqual(secret.revealed(daily.PLACE / daily.PASSWORD), WORD)
+        self.back_up(private=['家人照片'], password=WORD, lock=lock)
+        with mock.patch.object(secret, 'lock', side_effect=OSError('no')):
+            (self.home / '家人照片' / 'mum.txt').write_text(SEEN + '，晚上', 'utf-8')
+            out = self.back_up(private=['家人照片'], password=WORD, lock=lock)
+            self.assertEqual(out['missed'], ['訓練「家人照片」'])
+        for text in (heard.getvalue(), json.dumps([auto.view(), auto.whole(), out], ensure_ascii=False), *(data.decode('utf-8', 'replace') for data in tree(self.base / 'backup').values()), *(t.decode('utf-8', 'replace') for t in self.plain_text())):
+            self.assertNotIn(WORD, text)
+            self.assertNotIn(json.dumps(WORD)[1:-1], text)
+        self.assertIs(auto.view()['password'], True)
+
+    def test_a_password_that_this_computer_lost_is_told(self):
+        """Windows gives it only to the account that kept it. After a new installation or a password that somebody else reset, nobody gets it."""
+        self.filled()
+        auto.remember(folder=str(self.there), daily=True, done={'time': 'x', 'moment': time.time(), 'exposed': 0})
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None), 'there was none yet')
+        auto.keep_password(WORD)
+        self.back_up(password=WORD, lock=auto.state()['lock'])
+        held = self.held()
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None))
+        (daily.PLACE / daily.PASSWORD).write_bytes(b'kept by another account')
+        told = auto.view()
+        self.assertEqual((told['password'], told['lost']), (False, True))
+        self.assertRegex(auto.warning(auto.state(), time.time())['text'], '密碼.*讀不出來.*再輸入一次')
+        auto.keep_password(WORD)
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None))
+        self.back_up(password=WORD, lock=auto.state()['lock'])
+        self.assertEqual(self.held(), held, 'the same password, so nothing is locked twice')
+
+    def test_a_computer_that_cannot_lock_keeps_private_things_here(self):
+        with mock.patch.object(secret, 'available', lambda: '只有 Windows 能加密。'):
+            self.assertIn('只有 Windows', auto.view()['cannot'])
+            with self.assertRaisesRegex(ValueError, '只有 Windows'):
+                auto.keep_password(WORD)
+
+    def test_another_program_opens_what_was_locked_and_the_other_way_round(self):
+        tar = Path(os.environ['SystemRoot'], 'System32/tar.exe')
+        if not tar.is_file():
+            self.skipTest('this Windows has no tar.exe')
+
+        def run(*command):
+            return subprocess.run([str(tar), '--passphrase', WORD, *command], cwd=self.root, capture_output=True)
+        for size in (1, 16, 17, 1000, daily.PART - 1, daily.PART + 5, 3 * daily.PART):
+            data = os.urandom(size)
+            (self.root / secret.INNER).write_bytes(data)
+            secret.lock(self.root / secret.INNER, self.root / 'ours.zip', WORD)
+            self.assertNotIn(data[:16], (self.root / 'ours.zip').read_bytes() if size > 15 else b'')
+            self.assertEqual(run('-xOf', 'ours.zip').stdout, data, size)
+            (self.root / 'theirs.zip').unlink(missing_ok=True)
+            self.assertEqual(run('-a', '-cf', 'theirs.zip', '--options', 'zip:encryption=aes256,zip:compression=store', secret.INNER).returncode, 0)
+            for file in ('ours.zip', 'theirs.zip'):
+                self.assertTrue(secret.unlock(self.root / file, self.root / 'back', WORD))
+                self.assertEqual((self.root / 'back').read_bytes(), data)
+                (self.root / 'back').unlink()
+                self.assertFalse(secret.unlock(self.root / file, self.root / 'back', WORD + 'x'))
+                self.assertFalse((self.root / 'back').exists())
+        damaged = bytearray((self.root / 'ours.zip').read_bytes())
+        damaged[500] ^= 1
+        (self.root / 'ours.zip').write_bytes(damaged)
+        self.assertFalse(secret.unlock(self.root / 'ours.zip', self.root / 'back', WORD))
+
+    def test_no_other_program_sees_the_password(self):
+        seen = []
+        sys.addaudithook(lambda event, args: seen.append(repr(args)) if event in ('subprocess.Popen', 'os.system', 'os.startfile', 'os.putenv') else None)
+        self.fill()
+        auto.keep_password(WORD)
+        self.assertEqual(self.back_up(private=['家人照片'], password=WORD, lock='a')['waits'], 0)
+        self.restore([*KINDS, *self.names('私人')], password=WORD)
+        self.assertEqual([x for x in seen if WORD[:8] in x], [])
+
+    def test_a_restore_that_is_cut_off_leaves_nothing_that_counts_as_public(self):
+        self.fill()
+        self.style('爺爺', '別人給的.safetensors')  # A LoRA whose name tells nothing.
+        self.train('只有照片', SEEN)  # Nothing else belongs to this one.
+        self.back_up(private=['家人照片', '爺爺', '只有照片'], password=WORD, lock='a')
+        wanted, count = [*KINDS, *self.names('私人')], len(self.names('私人'))
+        self.assertEqual(count, 11)
+        real = os.rename, os.replace
+        for place in range(1, count + 3):
+            with self.subTest(place):
+                self.move_to(f'cut {place}')
+                turns = []
+
+                def cut(source, goal, move):
+                    move(source, goal)
+                    turns.append(goal)
+                    if len(turns) == place and self.base in Path(goal).parents:
+                        raise KeyboardInterrupt  # The process ends right after something got its place.
+                # Only what comes into its place counts, not the settings that are written before.
+                quiet = lambda move: lambda a, b: move(a, b) if str(self.base / 'backup') in str(b) else cut(a, b, move)
+                with mock.patch.object(os, 'rename', quiet(real[0])), mock.patch.object(os, 'replace', quiet(real[1])), contextlib.suppress(KeyboardInterrupt):
+                    self.restore(wanted, sorted(daily.dates(self.there))[0], password=WORD)
+                self.assertTrue(turns)
+                self.there = self.root / f'cloud {place}'
+                if (self.loras / '別人給的.safetensors').exists():
+                    self.style('新的', '別人給的.safetensors')  # The person goes on with what did come back.
+                self.assertEqual(self.back_up()['problem'], '')
+                self.assert_nothing_shows()
+                for word in ('別人給的', '只有照片'):
+                    self.assertNotIn(word.encode(), b''.join(self.plain_text()))
+                self.there = self.root / 'cloud' / 'NoctQ 備份'
+
+    def test_a_mark_counts_from_the_moment_it_is_made(self):
+        """The person ticks a name while a backup runs: before it is stored, while it is copied, and when it has no password."""
+        self.fill()
+        for password in (WORD, None):
+            for turn in range(1, 5):
+                with self.subTest((password, turn)):
+                    self.there = self.root / f'cloud {password and 1} {turn}'
+                    auto.remember(private=[], open=[], owners={}, made={})
+                    real, turns = daily.carry, []
+
+                    def carry(source, half, tick):
+                        turns.append(1)
+                        if len(turns) == turn + 2:  # After the settings and the list to install come the styles.
+                            auto.remember(**auto.new_settings({'private': {'家人照片': True}}))
+                        return real(source, half, tick)
+                    with mock.patch.object(daily, 'carry', carry):
+                        out = self.back_up(password=password, lock='a')
+                    self.assertEqual(out['problem'], '')
+                    if out['exposed']:
+                        self.assertGreater(turn, 1, 'only what was there before the mark, and the person is told')
+                        for name in out['exposed']:
+                            (self.there / name).unlink()
+                        for name in self.names('備份清單'):
+                            self.assertNotIn('家人照片', json.dumps(daily.list_of(self.there, name[5:-4]), ensure_ascii=False))
+                    self.assert_nothing_shows()
+
+    def test_a_mark_that_is_made_while_the_copy_is_prepared(self):
+        self.fill()
+        real, copied, sent = daily.bundle, daily.carry, []
+
+        def bundle(parts, top, goal):
+            real(parts, top, goal)
+            if top == '家人照片':
+                auto.remember(**auto.new_settings({'private': {'家人照片': True}}))
+
+        def carry(source, half, tick):
+            sent.append(source.read_bytes())
+            return copied(source, half, tick)
+        with mock.patch.multiple(daily, bundle=bundle, carry=carry):
+            self.assertEqual(self.back_up()['waits'], 4)
+        self.assertFalse([data for data in sent if '家人照片'.encode() in data], 'not even for a moment, under the name of a copy that is not finished')
+        self.assertEqual(len(self.names('訓練')), 1)
+
+    def test_another_folder_or_item_ends_a_backup_that_runs(self):
+        self.filled()
+        real = daily.carry
+        for new in ({'folder': str(self.root / 'other')}, {'skip': ['pictures', 'history', 'loras']}):
+            self.there = self.root / f'cloud {len(new)} {[*new][0]}'
+            turns = []
+
+            def carry(source, half, tick):
+                turns.append(source.name)
+                if len(turns) == 1:
+                    auto.remember(**auto.new_settings(new))
+                return real(source, half, tick)
+            with mock.patch.object(daily, 'carry', carry):
+                out = self.back_up(password=WORD, lock='a')
+            self.assertTrue(out['changed'], new)
+            self.assertEqual([n for n in self.names() if n.startswith(('圖片', 'LoRA', '歷史', '私人'))], [], new)
+        auto.settle({**out, 'folder': str(self.there)}, list(daily.ITEMS))
+        self.assertEqual(auto.due(auto.state(), time.time()), ['styles', 'training', 'settings'], 'it goes on with what is left')
+        auto.settle({**out, 'folder': 'elsewhere'}, list(daily.ITEMS))
+        self.assertIsNone(auto.state()['wanted'])
+
+    def test_what_belongs_together_is_private_together(self):
+        self.train('家人照片')
+        self.train('海邊')
+        for name, lora in (('甲', '家人照片-v1-700-2.safetensors'), ('乙', '海邊-v1-300.safetensors'), ('丙', '海邊-v1-900.safetensors'), ('丁', '別的.safetensors'), ('戊', '別的-2.safetensors'), ('己', None)):
+            self.style(name, lora)
+        about = self.styles / '己' / backup.ABOUT
+        about.write_text(json.dumps({'name': '己', 'text': 'x', 'made': '2026-01-01T00:00:00.123+00:00'}), 'utf-8')
+
+        def marked(**now):
+            auto.remember(**{'private': [], 'open': [], 'owners': {}, 'made': {}, **now})
+            return auto.marks()
+        self.assertEqual(marked().listed(), [])
+        self.assertEqual(marked(private=['家人照片']).listed(), sorted(['家人照片', '甲']), 'a copy with -2 has the same owner')
+        self.assertEqual(marked(private=['乙']).listed(), sorted(['乙', '丙', '海邊']), 'the training behind a style, and what else it made')
+        self.assertEqual(marked(private=['丁']).listed(), sorted(['丁', '戊']))
+        found = marked(private=['乙'], open=['丙'])
+        self.assertEqual((found.listed(), found.holds('丙'), found.lora('海邊-v1-900.safetensors')), (sorted(['乙', '海邊']), False, True), 'only the person says that one is not, and that is for this name alone')
+        self.assertTrue(private.Marks({'private': ['家人照片']}).holds('家人照片-3'), 'one that comes back beside the first')
+        self.assertTrue(private.Marks({'private': ['ABC']}).lora('abc-v2-100-4.SAFETENSORS'))
+        # The tie is gone later, and the names stay what they are.
+        marked(private=['丁', '己'])
+        (self.styles / '丁').rename(self.styles / '.trash-丁')
+        about.parent.rename(self.styles / '海邊的回憶')
+        (self.home / '海邊').rename(self.home / '旅行')
+        found = auto.marks()
+        self.assertTrue(found.lora('別的.safetensors') and found.holds('海邊的回憶') and found.holds('戊'))
+        self.assertIn('旅行', marked(private=['乙']).listed(), 'a training folder with another name still has its first one inside')
+        self.style('庚', '孤兒.safetensors')
+        marked(private=['庚'])
+        (self.styles / '庚').rename(self.styles / '.trash-庚')
+        self.style('辛', '孤兒.safetensors')
+        self.assertTrue(auto.marks().holds('辛'), 'the style that told whose LoRA it is has gone')
+        # Only names that the person touched change, whatever else came along since the page was read.
+        marked(private=['丁', '己'])
+        auto.remember(**auto.new_settings({'private': {'戊': False}}))
+        found = auto.marks()
+        self.assertEqual((found.holds('戊'), found.holds('丁'), found.holds('己'), auto.state()['open']), (False, True, True, ['戊']))
+        auto.keep_private(['戊'], {})
+        self.assertTrue(auto.marks().holds('戊'), 'it came back from a private backup')
+
+    def test_a_style_in_use_that_is_marked_while_it_is_copied(self):
+        self.fill()
+        file = '家人照片-v1-700.safetensors'
+        auto.remember(folder=str(self.there))
+        real = auto.shutil.copyfile
+
+        def copy(a, b):
+            real(a, b)
+            auto.remember(private=['家人照片'])
+        auto.prepare(backup.check({'name': '沒聽過的名字', 'text': '畫法', 'lora': file, 'loras': [{'file': file, 'strength': 1}]}, []))
+        with mock.patch.object(auto.shutil, 'copyfile', copy):
+            auto.deliver()
+        self.assertEqual((tree(self.there), auto.waiting()), ({}, []))
+        self.assertTrue(auto.marks().holds('沒聽過的名字'), 'the name it had on the page')
+
+    def test_settings_that_cannot_be_read_stop_everything(self):
+        self.fill()
+        auto.remember(folder=str(self.there), private=['家人照片'])
+        auto.STATE.write_bytes(b'\0' * 100)  # After a power cut.
+        with self.assertRaisesRegex(daily.Trouble, '讀不到備份的設定'):
+            daily.backup({'folder': str(self.there), 'kinds': KINDS})
+        for act in (auto.view, auto.marks, lambda: auto.remember(at='05:00')):
+            with self.assertRaisesRegex(OSError, '讀不到備份的設定'):
+                act()
+        self.assertEqual(tree(self.there), {})
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Styles(Bench):
+    """The styles as the workbench keeps them: folders that change while a backup reads them, under names that a folder cannot have."""
+    PASS = {'password': WORD, 'lock': 'a'}
+    RED, BLUE, GREEN = (png(picture((64, 48), color)) for color in ((200, 0, 0), (0, 0, 200), (0, 200, 0)))
+
+    def mine(self):
+        return {k: v for k, v in tree(self.styles).items() if not k.startswith('.')}
+
+    def test_every_style_comes_back_as_it_was(self):
+        for name in ('水彩', '日/夜: 誰?', '日夜 誰', '???', '結尾.', '{厚塗} 人物', '半\ud83d個'):
+            looks.save({'name': name, 'text': name + '的\n[主題]\n', 'soft': True, 'cover': self.GREEN, 'pictures': [self.RED, self.BLUE]})
+        looks.save({'name': '只有字', 'text': '墨線'})
+        kept = looks.listed()['styles']
+        looks.save({'name': '水彩', 'version': kept[0]['version'], 'pictures': [self.BLUE]})  # Now its first picture has another number.
+        looks.throw_away({'name': '只有字', 'version': kept[-1]['version']})
+        want, shown = self.mine(), [(x['name'], x['text'], looks.shots(x['name'])) for x in looks.listed()['styles']]
+        self.assertEqual((self.back_up()['problem'], len(self.names('畫風'))), ('', 7))
+        self.move_to('two')
+        out = self.restore([daily.LOOKS])
+        self.assertEqual((out['failed'], tree(self.styles)), (False, want), out['text'])
+        self.assertEqual([(x['name'], x['text'], looks.shots(x['name'])) for x in looks.listed()['styles']], shown)
+        self.assertNotIn('重新整理', out['text'], 'the menu reads the folders each time it opens')
+        self.assertIn('沒有缺少的東西', self.restore([daily.LOOKS])['text'])
+        # One that was changed meanwhile stays, and the older one stands beside it, under a name of its own in the menu. Its number is that of its folder.
+        looks.save({'name': '日/夜: 誰?', 'text': '改過', 'version': next(x['version'] for x in looks.listed()['styles'] if x['name'] == '日/夜: 誰?')})
+        self.restore([daily.LOOKS])
+        self.assertEqual({x['name']: x['text'] for x in looks.listed()['styles'] if x['name'].startswith('日/夜')}, {'日/夜: 誰?': '改過', '日/夜: 誰?-3': '日/夜: 誰?的\n[主題]\n'})
+
+    def test_a_style_that_cannot_be_read_for_a_moment_keeps_its_older_copy(self):
+        kept = looks.save({'name': '水彩', 'text': 'a', 'cover': self.GREEN, 'pictures': [self.RED]})
+        self.train('油畫')
+        self.back_up()
+        want = self.mine()
+        looks.save({'name': '水彩', 'text': 'b', 'version': kept['version']})
+        (self.home / '油畫' / training.SETTINGS).write_text('{', 'utf-8')
+        real = os.scandir
+
+        def refused(path='.'):
+            if str(path).endswith(backup.SHOTS):
+                raise PermissionError(13, 'in use')
+            return real(path)
+        with mock.patch.object(os, 'scandir', refused):
+            out = self.back_up()
+        self.assertEqual((sorted(out['missed']), len(self.names('畫風'))), (sorted(['畫風「水彩」', '訓練「油畫」']), 1), 'no copy without its pictures')
+        told = daily.list_of(self.there, daily.dates(self.there)[0])
+        self.assertEqual((told['missing'], [(e['kind'], e['name']) for e in told['files'] if e.get('name')]), (2, [('畫風', '水彩'), ('訓練', '油畫')]), 'the newest list still names the older ones')
+        self.move_to('two')
+        self.assertFalse(self.restore([daily.LOOKS, daily.TRAININGS])['failed'])
+        self.assertEqual(tree(self.styles), want)
+
+    def test_a_folder_that_is_no_style_is_left_alone(self):
+        looks.save({'name': '家人', 'text': 'a'})
+        self.style('水彩', '水彩-v1-600.safetensors')
+        (self.styles / '沒有做完' / backup.SHOTS).mkdir(parents=True)  # The workbench ended while it made a new one.
+        (self.styles / '沒有做完' / backup.SHOTS / '參考圖-1.png').write_bytes(b'half')
+        out = self.back_up(private=['家人'])
+        self.assertEqual((out['missed'], len(self.names('畫風')), self.names('LoRA')), ([], 1, ['LoRA/水彩-v1-600.safetensors']), 'and nobody takes it for a private style that cannot be read')
+        self.assertEqual(out['exposed'], [])
+
+    def test_a_private_style_that_is_saved_under_another_name(self):
+        """另存範本 makes a second one, with the same pictures and maybe other words and no LoRA."""
+        looks.save({'name': '家人', 'text': SEEN, 'cover': self.GREEN, 'pictures': [self.RED, self.BLUE]})
+        looks.save({'name': '溫柔', 'text': '柔和的光', 'pictures': [self.BLUE]})
+        looks.save({'name': '別的', 'text': '柔和的光', 'pictures': [png(picture((65, 48)))]})
+        self.train('只有照片')
+        looks.save({'name': '像媽媽', 'text': '柔和的光', 'pictures': [base64.b64encode((self.home / '只有照片' / 'mum.png').read_bytes()).decode()]})
+        out = self.back_up(private=['家人', '只有照片'], password=None, lock=None)
+        self.assertEqual((out['waits'], [name.partition(' ')[0] for name in self.names('畫風')]), (4, ['畫風/別的']))
+        self.assertEqual(auto.state()['private'], sorted(['家人', '溫柔', '只有照片', '像媽媽']))
+        # The person says that this one is not.
+        auto.remember(**auto.new_settings({'private': {'溫柔': False}}))
+        self.back_up(password=None, lock=None)
+        self.assertEqual([name.partition(' ')[0] for name in self.names('畫風')], ['畫風/別的', '畫風/溫柔'])
+
+    def test_the_settings_show_the_name_that_the_menu_shows(self):
+        looks.save({'name': '???', 'text': 'a'})
+        looks.save({'name': '水彩', 'text': 'a'})
+        self.assertEqual([(x['name'], x['called']) for x in auto.whole()['names']], [('style', '???'), ('水彩', '水彩')])
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Locked(Bench):
+    """The history, the reference pictures and the finished pictures: never without a password, whatever is marked."""
+    PASS = {'password': WORD, 'lock': 'a'}
+
+    def picture(self, n):
+        return self.out / f'NoctQ_Wide_{n:032x}_00001_.png'
+
+    def everything(self):
+        return tree(self.out), tree(self.inbox), self.jobs()
+
+    def packs(self, before=()):
+        """[names] of every package of pictures that was not there before."""
+        inside = [[*locked_in(self.there / file)] for file in self.names('私人') if file not in before]
+        return [names for names in inside if names[0].startswith('圖片/')]
+
+    def test_nothing_of_them_can_be_read_in_the_folder(self):
+        self.filled()
+        self.job(2, SEEN)
+        (self.inbox / 'board-媽媽.png').write_bytes(b'face of mum')
+        self.assertEqual(self.back_up()['problem'], '')
+        for name in self.names('私人'):
+            self.assertRegex(name, r'^私人/[0-9a-f]{32}\.zip$')
+        for name, data in tree(self.there).items():
+            texts = [name.encode(), data]
+            if name.endswith('.zip'):
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    texts += [part for info in z.infolist() for part in (info.filename.encode(), b'' if info.flag_bits & 1 else z.read(info))]
+            for word in (SEEN, SEEN[:4], '一隻狐狸', 'NoctQ_Wide', 'board-', '媽媽', 'picture 1', 'reference', 'face of mum'):
+                for text in texts:
+                    self.assertNotIn(word.encode(), text, name)
+                    self.assertNotIn(json.dumps(word)[1:-1].encode(), text, name)
+        told = daily.inside(self.there, daily.dates(self.there)[0])
+        self.assertEqual([(g['kind'], g['files'], g['names']) for g in told['kinds'] if g.get('locked')], [('歷史紀錄', 1, []), ('參考圖', 2, []), ('圖片', 2, [])])
+
+    def test_without_a_password_they_stay_here_and_the_rest_goes(self):
+        self.filled()
+        out = self.back_up(password=None, lock=None)
+        self.assertEqual((out['problem'], out['missed'], out['waits']), ('', [], 0))
+        self.assertEqual({name.partition('/')[0] for name in self.names()}, {'讀我.txt', '備份清單', '設定', '重新安裝清單', '畫風', '訓練', 'LoRA'})
+        self.assertEqual(self.back_up(password=None, lock=None)['files'], 0)
+        before = tree(self.there)
+        self.back_up()
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before)
+        self.assertEqual([name.partition('/')[0] for name in self.held()], sorted(['歷史紀錄', '參考圖', '圖片']), 'and come along as soon as there is one')
+
+    def test_a_picture_is_locked_only_once(self):
+        self.filled()
+        self.job(2, '2')
+        self.back_up()
+        seen = tree(self.there)
+        for day in range(3, 6):
+            self.job(day, str(day))
+            for file in self.out.iterdir():
+                os.utime(file, (1.6e9 + day, 1.6e9 + day))  # Another time, but the same picture.
+            older = self.names('私人')
+            self.back_up()
+            now = tree(self.there)
+            self.assertEqual({k: now[k] for k in seen}, seen, 'nothing in the folder is changed or gone')
+            self.assertEqual(self.packs(older), [[f'圖片/{self.picture(day).name}']], 'a package of the new one alone')
+            seen = now
+        self.assertEqual(self.back_up()['files'], 0)
+        self.assertEqual(len(self.held('圖片')), 5)
+        self.picture(1).write_bytes(b'drawn over')
+        self.back_up()
+        self.assertEqual(self.held('圖片').count(f'圖片/{self.picture(1).name}'), 2, 'the older one stays')
+        (self.there / next(file for file in self.names('私人') if f'圖片/{self.picture(4).name}' in locked_in(self.there / file))).unlink()
+        self.back_up()
+        self.assertEqual(self.held('圖片').count(f'圖片/{self.picture(4).name}'), 1, 'somebody deleted its package, so it is locked again')
+
+    def test_large_packages_are_split_and_all_of_them_come_back(self):
+        self.filled()
+        for n in range(2, 12):
+            self.job(n, str(n))
+        with mock.patch.object(daily, 'PACK', 30):
+            self.back_up()
+        packs = [*map(len, self.packs())]
+        self.assertEqual((sum(packs), max(packs), len(packs)), (11, 3, 4))
+        self.job(12, '12')
+        self.back_up()
+        want = self.everything()
+        self.move_to('two')
+        out = self.restore()
+        self.assertFalse(out['failed'], out)
+        self.assertEqual(self.everything(), want)
+        self.assertIn('圖片 12 個', out['text'])
+
+    def test_a_date_brings_back_what_was_there_then(self):
+        self.filled()
+        for n in (2, 3):
+            self.job(n, str(n))
+        self.back_up()
+        first = self.everything()
+        self.picture(2).unlink()  # Deleted for good. It shares its package with the others.
+        self.picture(3).write_bytes(b'drawn over')
+        self.back_up()
+        second = self.everything()
+        for date, want in zip(reversed(daily.dates(self.there)), (first, second)):
+            self.move_to('of ' + date)
+            self.assertFalse(self.restore(date=date)['failed'])
+            self.assertEqual(self.everything(), want)
+
+    def test_a_new_password_and_the_older_packages(self):
+        self.filled()
+        self.back_up()
+        first = self.everything()
+        self.job(2, '2')
+        before = tree(self.there)
+        self.back_up(password='the second one', lock='b')
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before)
+        second, (new, old) = self.everything(), daily.dates(self.there)
+        self.move_to('two')
+        empty = self.everything()
+        for date, wrong in ((new, WORD), (old, 'the second one'), (new, 'neither'), (old, '')):
+            with self.assertRaisesRegex(daily.Trouble, '^密碼不對，沒有還原任何東西。換過密碼的話，舊的備份要用那時候的密碼。$'):
+                self.restore(date=date, password=wrong)
+        self.assertEqual((self.everything(), tree(self.home), tree(self.styles)), (empty, {}, {}))
+        self.assertFalse(self.restore(date=old)['failed'])
+        self.assertEqual(self.everything(), first)
+        self.assertFalse(self.restore(date=new, password='the second one')['failed'])
+        self.assertEqual(self.everything(), second)
+        self.assertTrue(daily.needs_password(self.there, new, ['圖片']))
+        self.assertFalse(daily.needs_password(self.there, new, ['LoRA', '訓練/水彩']))
+        self.assertFalse(self.restore(['LoRA'], new, password='neither')['failed'], 'what is not locked needs none')
+
+    def test_a_new_password_that_was_cut_off(self):
+        """The newest list names only what the new password opens."""
+        self.filled()
+        for n in range(2, 5):
+            self.job(n, str(n))
+        self.back_up()
+        stop, real = threading.Event(), daily.carry
+
+        def carry(source, half, tick):
+            if source.name == 'locked.zip' and f'圖片/{self.picture(3).name}' in locked_in(source, 'the second one'):
+                stop.set()
+            return real(source, half, tick)
+        self.enterContext(mock.patch.object(daily, 'PACK', 1))
+        with mock.patch.object(daily, 'carry', carry):
+            self.assertTrue(self.back_up(stop, password='the second one', lock='b')['stopped'])
+        self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 2)
+        self.back_up(password='the second one', lock='b')
+        want = self.everything()
+        self.move_to('two')
+        self.assertFalse(self.restore(password='the second one')['failed'])
+        self.assertEqual(self.everything(), want)
+
+    def test_a_restore_that_was_cut_off_goes_on(self):
+        self.filled()
+        for n in range(2, 9):
+            self.job(n, str(n))
+        with mock.patch.object(daily, 'PACK', 30):
+            self.back_up()
+        want, real = self.everything(), daily.Return.file
+        self.move_to('two')
+        for end in (Exception('the process is gone'), 'stop'):
+            stop, turns = threading.Event(), []
+
+            def file(back, *args):
+                turns.append(1)
+                if len(turns) == 6:
+                    if end == 'stop':
+                        stop.set()
+                    else:
+                        raise end
+                return real(back, *args)
+            with mock.patch.object(daily.Return, 'file', file), contextlib.suppress(Exception):
+                self.assertIn('已停止', daily.restore({'folder': str(self.there), 'date': daily.dates(self.there)[0], 'wanted': KINDS, 'password': WORD}, stop=stop)['text'])
+            self.assertLess(0, len(tree(self.out)))
+            self.assertLess(len(tree(self.out)), 8)
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(self.everything(), want, 'all of them, and none of them twice')
+        self.assertFalse((daily.PLACE / daily.WORK).exists(), 'no opened picture is left behind')
+
+    def test_a_package_that_is_damaged_or_gone_is_told(self):
+        self.filled()
+        self.job(2, '2')
+        with mock.patch.object(daily, 'PACK', 1):
+            self.back_up()
+        find = lambda name: next(self.there / file for file in self.names('私人') if name in locked_in(self.there / file))
+        index, damaged = find(daily.INDEX), find('參考圖/board-1.png')  # Before one of them cannot be opened any more. Their names are random, and so is their order.
+        find(f'圖片/{self.picture(1).name}').unlink()
+        damaged.write_bytes(damaged.read_bytes()[:-60] + b'x' * 60)
+        self.move_to('two')
+        out = self.restore()
+        self.assertTrue(out['failed'])
+        self.assertIn('有 2 個沒有還原', out['text'])
+        self.assertEqual(([*tree(self.out)], tree(self.inbox), self.jobs()), ([self.picture(2).name], {}, {'一隻狐狸': 'done', '2': 'done'}))
+        # Without the index, nobody can tell which pictures were deleted later. So all of them come.
+        index.unlink()
+        self.move_to('three')
+        out = self.restore(['圖片'])
+        self.assertIn('加密的目錄讀不到', out['text'])
+        self.assertEqual([*tree(self.out)], [self.picture(2).name])
+
+    def test_a_list_that_names_files_outside_of_the_folder(self):
+        self.filled()
+        self.back_up()
+        good, held = daily.dates(self.there)[0], self.held()
+        told, want = daily.list_of(self.there, good), self.everything()
+        index, single = told['index']['at'], next(e['at'] for e in told['files'] if e.get('kind') == '歷史紀錄')
+        pack = next(e['at'] for e in told['files'] if e.get('kind') == '圖片')
+        (self.root / 'outside').mkdir()
+        opened = []
+        sys.addaudithook(lambda event, args: opened.append(str(args[0])) if event in ('open', 'os.scandir', 'os.listdir') and args else None)
+        for n, lead in enumerate(('../../outside/', '私人/../../../outside/', str(self.root / 'outside') + os.sep, '..\\..\\outside\\', '\\\\host.invalid\\share\\', '//host.invalid/share/')):
+            with self.subTest(lead):
+                # The files out there are real ones with the right password, so only their place can be the reason.
+                bad = json.loads(json.dumps(told))
+                for entry in (bad['index'], *bad['files']):
+                    name = entry['at'].rpartition('/')[2]
+                    if entry['at'] in (index, single, pack) or entry.get('kind') == 'LoRA':
+                        shutil.copyfile(self.there / entry['at'], self.root / 'outside' / name)
+                        entry['at'] = lead + name
+                date = f'2026-01-03 00000{n}'  # The newest of them, so it is looked at first.
+                with zipfile.ZipFile(self.there / '備份清單' / f'{date}.zip', 'w') as z:
+                    z.writestr('備份清單.json', json.dumps(bad))
+                self.move_to(f'bad {n}')
+                opened.clear()
+                out = self.restore(date=date)
+                self.assertIn('有 4 個沒有還原：清單上的位置不在備份的資料夾裡', out['text'], 'these three and the index')
+                self.assertEqual((tree(self.out), tree(self.loras), self.jobs(), len(tree(self.inbox))), ({}, {}, {}, 1), 'the rest comes back')
+                self.assertEqual(daily.dates(self.there)[0], date)
+                self.assertTrue(daily.inside(self.there, date)['kinds'])
+                self.assertFalse(self.restore(date=good)['failed'], 'and so does all of a backup that is whole')
+                self.assertEqual(self.everything(), want)
+                (daily.PLACE / daily.BOOK).unlink(missing_ok=True)
+                self.assertEqual(self.back_up()['problem'], '')
+                self.assertEqual(self.held(), held, 'the older index was found behind it')
+                self.assertEqual([path for path in opened if 'outside' in path or 'host.invalid' in path], [])
+                for path in self.names('備份清單'):
+                    if path != f'備份清單/{good}.zip':
+                        (self.there / path).unlink()
+
+    def test_what_an_older_version_left_there_without_a_password(self):
+        self.filled()
+        date, files = '2026-01-01 040000', []
+        for kind, name, data in (('圖片', self.picture(1).name, self.picture(1).read_bytes()), ('參考圖', 'board-1.png', b'reference')):
+            (self.there / kind).mkdir(parents=True)
+            (self.there / kind / name).write_bytes(data)
+            (self.there / kind / 'desktop.ini').write_bytes(b'')  # A cloud drive puts it there.
+            files.append({'kind': kind, 'name': name, 'at': f'{kind}/{name}', 'size': len(data), 'sha256': daily.hashlib.sha256(data).hexdigest(), 'made': 1.6e9})
+        for folder in ('歷史紀錄', '備份清單'):
+            (self.there / folder).mkdir()
+        daily.snapshot(self.there / '歷史紀錄' / f'{date}.zip')
+        files.append({'kind': '歷史紀錄', 'name': '', 'at': f'歷史紀錄/{date}.zip', 'size': 1, 'sha256': daily.fingerprint(self.there / '歷史紀錄' / f'{date}.zip')})
+        with zipfile.ZipFile(self.there / '備份清單' / f'{date}.zip', 'w') as z:
+            z.writestr('備份清單.json', json.dumps({'missing': 0, 'files': files}))
+        (self.there / '讀我.txt').write_text('舊版的說明', 'utf-8')
+        before, bare = tree(self.there), sorted(['參考圖/board-1.png', f'圖片/{self.picture(1).name}', f'歷史紀錄/{date}.zip'])
+        self.assertEqual(self.back_up(password=None, lock=None)['exposed'], bare)
+        out = self.back_up()
+        self.assertEqual((out['exposed'], auto.whole()['exposed']), (bare, bare), 'nothing is marked, and still they are named')
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before, 'the workbench deletes none of it, and changes none of it')
+        self.assertIn('AES-256', (self.there / '讀我-2.txt').read_text('utf-8-sig'))
+        self.assertEqual(len(self.held()), 3, 'all of them are there with a password now')
+        auto.settle(out, list(daily.ITEMS))
+        self.assertIn('3 個私人的檔案沒有加密', auto.view()['warning']['text'])
+        self.assertNotIn('board-1', auto.STATE.read_text('utf-8'))
+        auto.remember(done={**auto.state()['done'], 'exposed': bare})
+        self.assertIn('3 個私人的檔案沒有加密', auto.view()['warning']['text'], 'as an older version kept it')
+        want = self.everything()
+        self.move_to('two')
+        self.assertFalse(self.restore(date=date, password='')['failed'], 'the older backup still opens')
+        self.assertEqual(self.everything(), want)
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Restore(Bench):
+    PASS = {'password': WORD, 'lock': 'a'}
+
+    def test_an_empty_workbench_gets_everything_back(self):
+        self.filled()
+        self.train('100% 手繪 #2 (新) & more')
+        self.job(2, '排隊中', 'waiting')
+        kept = self.home, self.loras, self.out, self.inbox
+        for path in (self.home / '水彩').iterdir():
+            os.utime(path, (1.6e9, 1.6e9))
+        self.back_up()
+        want, times = [tree(x) for x in kept], (self.home / '水彩' / 'mum.png').stat().st_mtime
+        styles = {k: v for k, v in tree(self.styles).items() if not k.startswith('.trash')}
+        self.move_to('two')
+        out = self.restore()
+        self.assertEqual((out['failed'], [tree(x) for x in (self.home, self.loras, self.out, self.inbox)], tree(self.styles)), (False, want, styles))
+        self.assertAlmostEqual((self.home / '水彩' / 'mum.png').stat().st_mtime, times, delta=2)
+        self.assertEqual(self.jobs(), {'一隻狐狸': 'done', '排隊中': 'failed'})
+        self.assertEqual(json.loads(self.source.read_text('utf-8')), {'label': 'two'}, 'settings are never put into use')
+        beside = next(self.base.glob('noctq.local.備份 *.json'))
+        self.assertEqual(json.loads(beside.read_text('utf-8')), {'label': 'one'})
+        self.assertIn(str(beside), out['text'])
+        self.assertTrue(training.detail('水彩')['pictures'])
+        before = tree(self.base)
+        self.assertIn('沒有缺少的東西', self.restore([kind for kind in KINDS if kind != daily.SETTINGS])['text'])
+        self.assertEqual({k: v for k, v in tree(self.base).items() if 'sqlite' not in k}, {k: v for k, v in before.items() if 'sqlite' not in k}, 'a second time adds nothing')
+
+    def test_what_is_there_is_never_replaced(self):
+        self.filled()
+        self.back_up()
+        (self.home / '水彩' / 'mum.txt').write_text('我後來改的', 'utf-8')
+        (self.styles / '水彩' / backup.ABOUT).write_text(json.dumps({'name': '水彩', 'text': '我後來改的'}), 'utf-8')
+        (self.loras / '水彩-v1-600.safetensors').write_bytes(b'newer weights')
+        self.job(1, '改過的紀錄')
+        self.job(3, '新的')
+        before = {k: v for k, v in tree(self.base).items() if 'sqlite' not in k and not k.startswith('backup')}
+        for _ in range(2):  # The second time finds what the first one brought.
+            out = self.restore([kind for kind in KINDS if kind != daily.SETTINGS])
+        after = tree(self.base)
+        self.assertEqual({k: after[k] for k in before}, before)
+        self.assertEqual(self.jobs(), {'改過的紀錄': 'done', '新的': 'done'})
+        self.assertEqual((self.home / '水彩-2' / 'mum.txt').read_text('utf-8'), '一位少女')
+        self.assertEqual((self.loras / '水彩-v1-600-2.safetensors').read_bytes(), b'weights of ' + '水彩-v1-600.safetensors'.encode())
+        about = json.loads((self.styles / '水彩-2' / backup.ABOUT).read_text('utf-8'))
+        self.assertEqual((about['name'], about['text'], about['lora'], about['loras'][0]['file']), ('水彩-2', '水彩的畫法', '水彩-v1-600-2.safetensors', '水彩-v1-600-2.safetensors'))
+        self.assertEqual((sorted(p.name for p in self.home.iterdir() if p.is_dir()), out['failed']), (['水彩', '水彩-2'], False))
+
+    def test_one_date_and_one_name(self):
+        self.filled()
+        self.train('油畫')
+        self.back_up()
+        (self.home / '水彩' / 'mum.txt').write_text('第二天', 'utf-8')
+        self.back_up()
+        self.assertEqual(daily.dates(self.there), ['2026-01-02 030402', '2026-01-02 030401'])
+        inside = daily.inside(self.there, '2026-01-02 030402')
+        self.assertEqual(next(g['names'] for g in inside['kinds'] if g['kind'] == '訓練'), ['水彩', '油畫'])
+        self.move_to('two')
+        self.restore(['訓練/水彩'], '2026-01-02 030402')
+        self.assertEqual(([p.name for p in self.home.iterdir()], (self.home / '水彩' / 'mum.txt').read_text('utf-8')), (['水彩'], '第二天'))
+        self.assertEqual((tree(self.out), self.jobs()), ({}, {}))
+        with self.assertRaisesRegex(daily.Trouble, '讀不到'):
+            self.restore(date='2020-01-01 000000')
+
+    def test_a_damaged_file_is_told_and_the_rest_comes_back(self):
+        self.filled()
+        self.back_up()
+        (self.there / 'LoRA/水彩-v1-600.safetensors').write_bytes(b'other')
+        next((self.there / '訓練').iterdir()).unlink()
+        self.move_to('two')
+        out = self.restore()
+        self.assertTrue(out['failed'])
+        self.assertIn('有 2 個沒有還原', out['text'])
+        self.assertEqual((tree(self.loras), len(tree(self.out)), len(tree(self.styles))), ({}, 1, 4))
+
+    def test_one_file_that_cannot_be_written_does_not_end_the_restore(self):
+        self.filled()
+        self.job(2, '2')
+        self.back_up()
+        want = tree(self.home), tree(self.styles / '水彩'), tree(self.inbox)
+        self.move_to('two')
+        real, refused = os.rename, []
+
+        def rename(a, b):
+            if Path(b).name in ('水彩-v1-600.safetensors', f'NoctQ_Wide_{1:032x}_00001_.png'):  # Another program holds it.
+                refused.append(b)
+                raise PermissionError(13, 'Permission denied')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename), mock.patch.object(daily.time, 'sleep'):
+            out = self.restore()
+        self.assertTrue(out['failed'])
+        self.assertRegex(out['text'], r'有 2 個沒有還原：LoRA「水彩-v1-600.safetensors」：Permission denied；圖片：Permission denied')
+        self.assertEqual((tree(self.home), tree(self.styles / '水彩'), tree(self.inbox)), want)
+        self.assertEqual(([*tree(self.out)], self.jobs()), ([f'NoctQ_Wide_{2:032x}_00001_.png'], {'一隻狐狸': 'done', '2': 'done'}))
+        self.assertFalse(self.restore()['failed'], 'the next try brings what is left')
+        self.assertEqual((len(tree(self.out)), len(tree(self.loras))), (2, 1))
+
+    def test_a_file_that_is_held_for_a_moment_is_waited_for(self):
+        self.filled()
+        self.back_up()
+        self.move_to('two')
+        real, refused = os.rename, set()
+
+        def rename(a, b):
+            if b not in refused:  # A virus scanner looks at everything that is new.
+                refused.add(b)
+                raise PermissionError(13, 'Permission denied')
+            real(a, b)
+        with mock.patch.object(os, 'rename', rename), mock.patch.object(daily.time, 'sleep'):
+            self.assertFalse(self.restore()['failed'])
+        self.assertGreater(len(refused), 3)
+
+    def test_a_full_disk_ends_the_restore_and_is_told(self):
+        self.filled()
+        self.back_up()
+        self.move_to('two')
+        with mock.patch.object(daily.Return, 'style', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            out = self.restore()
+        self.assertIn('這台電腦的磁碟空間不夠，後面的沒有還原。', out['text'])
+        self.assertEqual((len(tree(self.loras)), tree(self.home)), (1, {}))
+
+    def test_a_folder_deeper_than_windows_likes(self):
+        self.there = self.there.joinpath(*['很長的資料夾名稱' * 6] * 6)
+        self.assertGreater(len(str(self.there)), 300)
+        self.train('長' * 90)
+        self.job(1, '一隻狐狸')
+        self.assertEqual(self.back_up()['problem'], '')
+        want = tree(self.home), tree(self.out)
+        self.move_to('two')
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual((tree(self.home), tree(self.out)), want)
+
+
+class When(Bench):
+    def test_the_time_of_the_day_and_what_was_missed(self):
+        day = lambda *at: datetime(2026, 5, *at).timestamp()
+        now = {**auto.state(), 'folder': 'D:/x', 'daily': True, 'at': '04:00', 'tried': day(1, 20)}
+        every = list(daily.ITEMS)
+        self.assertIsNone(auto.due(now, day(2, 3, 59)))
+        self.assertEqual(auto.due(now, day(2, 4, 0)), every)
+        self.assertEqual(auto.due(now, day(9, 23)), every, 'the workbench was closed for a week')
+        self.assertIsNone(auto.due({**now, 'tried': day(9, 4, 1)}, day(9, 23)))
+        self.assertEqual(auto.due({**now, 'tried': day(9, 4, 1)}, day(9, 23), ended=day(9, 22)), every, 'a training ended since')
+        self.assertIsNone(auto.due({**now, 'daily': False}, day(9, 23)))
+        self.assertIsNone(auto.due({**now, 'folder': ''}, day(9, 23)))
+        self.assertEqual(auto.due({**now, 'daily': False, 'wanted': ['styles']}, day(1, 21)), ['styles'], 'asked for by hand')
+        self.assertIsNone(auto.due({**now, 'again': day(9, 23)}, day(9, 22)), 'it failed, and waits')
+        self.assertEqual(auto.due({**now, 'skip': ['pictures', 'history'], 'tried': day(9, 22), 'again': day(9, 23)}, day(9, 23, 1)), ['styles', 'training', 'loras', 'settings'])
+
+    def test_a_folder_from_an_older_version_begins_nothing_by_itself(self):
+        with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir='D:/copies')):
+            self.assertIsNone(auto.due(auto.state(), time.time()))
+        auto.remember(folder=str(self.there), last=None)
+        self.assertIsNone(auto.due(auto.state(), time.time()))
+        auto.remember(**auto.new_settings({'daily': True}))
+        self.assertIsNone(auto.due(auto.state(), time.time()), 'there is time to mark what is private')
+        self.assertTrue(auto.due(auto.state(), time.time() + 86400))
+
+    def test_choosing_a_folder_switches_it_on_and_problems_are_told(self):
+        auto.remember(**auto.new_settings({'folder': f'"{self.there}"'}))
+        self.assertEqual((auto.state()['folder'], auto.state()['daily']), (str(self.there), True))
+        for wrong in ({'folder': 'copies'}, {'at': '25:00'}, {'private': ['x']}, {'private': {'x': 1}}, {'skip': [1]}):
+            with self.assertRaises(ValueError):
+                auto.new_settings(wrong)
+        moment = time.time()
+        self.assertIsNone(auto.warning(auto.state(), moment))
+        for _ in range(3):
+            auto.settle({'problem': '連不上備份的資料夾。'}, list(daily.ITEMS))
+        self.assertEqual(auto.warning(auto.state(), moment)['text'], '備份連續失敗。連不上備份的資料夾。')
+        self.assertEqual(auto.warning(auto.state(), moment + 4 * 86400)['text'], '已經 4 天沒有備份。連不上備份的資料夾。')
+        self.assertIsNone(auto.due(auto.state(), moment + 60))
+        self.assertTrue(auto.due(auto.state(), moment + 3700))
+        auto.settle({'problem': '', **dict.fromkeys(('files', 'bytes', 'used', 'waits', 'missed', 'busy', 'exposed'), 0)}, list(daily.ITEMS))
+        self.assertEqual((auto.warning(auto.state(), time.time()), auto.state()['failed']), (None, None))
+        auto.remember(**auto.new_settings({'folder': str(self.there / 'other')}))
+        self.assertIsNone(auto.state()['done'], 'that was another folder')
+
+    def test_no_test_looks_at_the_disks_of_this_computer(self):
+        with mock.patch.object(places, '_kernel', side_effect=AssertionError):
+            self.assertEqual((places.places(), places.kind_of(str(self.there))), ([], 'disk'))
+            with mock.patch.dict(os.environ, {places.STAND_IN: json.dumps([[str(self.root) + os.sep, 'mine']])}):
+                self.assertEqual(places.drives(), [(str(self.root) + os.sep, 'mine')])
+
+    def test_where_it_could_go(self):
+        for folder in ('g/My Drive', 'h/我的雲端硬碟', 'd', 'e', 'one/OneDrive - 公司'):
+            (self.root / 'disks' / folder).mkdir(parents=True)
+        root = str(self.root / 'disks')
+        drives = [(f'{root}/g/', 'somebody@example.com - Google Drive'), (f'{root}/h/', 'a.longer.name@example.com - G...'), (f'{root}/d/', '資料'), (f'{root}/e/', '')]
+        keys = {'OneDrive': f'{root}/one/OneDrive - 公司', 'OneDriveCommercial': f'{root}/one/OneDrive - 公司', 'OneDriveConsumer': ''}
+        with mock.patch.multiple(places, drives=lambda: drives, disk=lambda path: 1 if str(path).startswith((f'{root}/d', 'own')) else 2), mock.patch.dict(os.environ, keys), mock.patch.object(places.os, 'name', 'nt'):
+            found = places.places('own')
+            self.assertEqual([(x['kind'], x['name'], x['same']) for x in found][:3], [('google', 'somebody@example.com', False), ('google', 'a.longer.name@example.com', False), ('onedrive', '公司', False)])
+            self.assertEqual([x['same'] for x in found[3:]], [True, False])
+            self.assertTrue(all(x['path'].endswith('NoctQ 備份') for x in found))
+            self.assertEqual([places.kind_of(x['path']) for x in found], ['google', 'google', 'onedrive', 'disk', 'disk'])
+
+
+class Served(unittest.TestCase):
+    """The real workbench, with the backup in its own process."""
+    GROUP = 1
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.there, self.env = self.root / 'copies', Environment(self.root)
+        self.addCleanup(lambda: self.env.stop())
+        self.place = self.env.folder / 'data' / 'backup'
+
+    def training(self, name, words='一位少女'):
+        folder = self.env.folder / 'data' / 'style-training' / name
+        folder.mkdir(parents=True)
+        picture((64, 64), (zlib.crc32(name.encode()) % 200, 0, 0)).save(folder / 'mum.png')
+        (folder / 'mum.txt').write_text(words, 'utf-8')
+
+    def until(self, what, seconds=150):  # A backup gives way to everything else, so on a busy computer it takes long.
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            told = self.env.call('/api/backup')[1]
+            if what(told):
+                return told
+            time.sleep(.1)
+        raise AssertionError(told)
+
+    def rest(self):
+        return self.until(lambda told: not told['running'] and (told['done'] or told['failed']))
+
+    def test_what_was_missed_is_made_up_after_the_start(self):
+        self.training('水彩')
+        self.place.mkdir(parents=True)
+        (self.place / 'settings.json').write_text(json.dumps({'folder': str(self.there), 'daily': True, 'tried': time.time() - 3 * 86400}), 'utf-8')
+        self.env.start()
+        told = self.rest()
+        self.assertEqual((told['failed'], told['warning'], len(list((self.there / '訓練').iterdir()))), (None, None, 1))
+
+    def test_by_hand_with_a_password_and_back(self):
+        self.training('水彩')
+        self.training('家人', SEEN)
+        self.env.start()
+        call, answers = self.env.call, []
+
+        def ask(path, data=None):
+            code, body = call(path, data, raw=True)
+            answers.append(body.decode())
+            return code, json.loads(body)
+        self.assertEqual(ask('/api/backup/now', {})[0], 400, 'there is no folder yet')
+        self.assertEqual(ask('/api/backup', {'folder': str(self.there), 'private': {'家人': True}})[1]['daily'], True)
+        jid = self.env.submit()
+        self.env.wait(jid)
+        self.assertIsNone(ask('/api/backup')[1]['running'], 'the first one waits for its time')
+        self.assertFalse(call('/health')[1]['busy'])
+        self.assertEqual(ask('/api/backup/now', {})[1]['running']['do'], 'backup')
+        self.assertFalse(call('/health')[1]['busy'], 'a backup never holds up a restart')
+        told = self.rest()
+        self.assertEqual((told['done']['waits'], told['failed'], told['password']), (1, None, False))
+        self.assertEqual(ask('/api/backup/password', {'password': '密碼'})[0], 400)
+        self.assertEqual(ask('/api/backup/password', {'password': WORD})[1]['password'], True)
+        ask('/api/backup/now', {})
+        self.rest()
+        everything = ask('/api/backup?all=1')[1]
+        self.assertEqual((everything['waits'], everything['exposed'], {x['name']: x['private'] for x in everything['names']}), (0, [], {'水彩': False, '家人': True}))
+        self.assertEqual({x['id']: x['files'] for x in everything['items']}, {'styles': 0, 'training': 2, 'loras': 0, 'history': 1, 'pictures': 1, 'settings': 1})
+        self.assertFalse([p for p in self.there.rglob('*') if '家人' in p.name])
+        # All of it is lost, and comes back.
+        date = ask('/api/backup/dates')[1]['dates'][0]
+        inside = ask('/api/backup/dates/' + date.replace(' ', '%20'))[1]
+        home, out = self.env.folder / 'data/style-training', self.env.folder / 'comfy/output'
+        want = tree(home), tree(out)
+        with contextlib.closing(sqlite3.connect(self.env.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute('DELETE FROM jobs')
+        for path in [*home.rglob('*.*'), *out.rglob('*.png')]:
+            path.unlink()
+        for name in ('水彩', '家人'):
+            (home / name).rmdir()
+        wanted = [*(g['kind'] for g in inside['kinds']), *(x['at'] for x in inside['private'])]
+        ask('/api/backup/restore', {'date': date, 'wanted': wanted, 'password': 'wrong one'})
+        self.assertIn('密碼不對', self.until(lambda told: told['restored'])['restored']['text'])
+        self.assertEqual(tree(home), {})
+        ask('/api/backup/restore', {'date': date, 'wanted': wanted})
+        done = self.until(lambda told: told['restored'] and '補回了' in told['restored']['text'])
+        self.assertFalse(done['restored']['failed'], done)
+        self.assertEqual((tree(home), tree(out)), want)
+        self.assertEqual(self.env.job(jid)['status'], 'done')
+        self.env.board.log.seek(0)
+        log = self.env.board.log.read().decode('utf-8', 'replace')
+        for text in (*answers, log, *(p.read_text('utf-8', 'replace') for p in self.place.rglob('*') if p.is_file())):
+            self.assertNotIn(WORD, text)
+            self.assertNotIn(json.dumps(WORD)[1:-1], text)
+
+    def test_the_workbench_ends_right_after_something_private_came_back(self):
+        self.training('家人', SEEN)
+        self.env.start()
+        call, home = self.env.call, self.env.folder / 'data' / 'style-training' / '家人'
+        call('/api/backup', {'folder': str(self.there), 'private': {'家人': True}})
+        call('/api/backup/password', {'password': WORD})
+        call('/api/backup/now', {})
+        self.assertEqual(self.rest()['done']['waits'], 0)
+        # Another computer, that knows nothing of it.
+        self.env.board.kill()
+        shutil.rmtree(home)
+        shutil.rmtree(self.place)
+        self.env.board.start()
+        call('/api/backup', {'folder': str(self.there)})
+        date = call('/api/backup/dates')[1]['dates'][0]
+        wanted = [x['at'] for x in call('/api/backup/dates/' + date.replace(' ', '%20'))[1]['private']]
+        self.assertEqual(call('/api/backup/restore', {'date': date, 'wanted': wanted, 'password': WORD})[0], 200)
+        end = time.monotonic() + 100
+        while not home.is_dir() and time.monotonic() < end:
+            time.sleep(.002)
+        self.env.board.kill()
+        self.assertTrue(home.is_dir())
+        self.env.board.start()
+        self.assertEqual({x['name']: x['private'] for x in call('/api/backup?all=1')[1]['names']}, {'家人': True})
+        call('/api/backup/now', {})
+        self.assertEqual(self.rest()['done']['waits'], 1, 'and there is no password on this one')
+        for name, data in tree(self.there).items():
+            self.assertNotIn('家人', name)
+            self.assertNotIn(SEEN.encode(), data)
+
+    def test_it_stops_and_goes_on_and_a_picture_does_not_wait(self):
+        out = self.env.folder / 'comfy' / 'output'
+        out.mkdir(parents=True)
+        for n in range(260):
+            (out / f'NoctQ_Wide_{n:032x}_00001_.png').write_bytes(os.urandom(500_000))
+        def held():
+            return [name for file in (self.there / '私人').iterdir() for name in locked_in(file) if name.startswith('圖片/')]
+        self.env.start()
+        self.env.call('/api/backup', {'folder': str(self.there)})
+        self.env.call('/api/backup/password', {'password': WORD})
+        self.env.call('/api/backup/now', {})
+        jid, end, file = self.env.submit(), time.monotonic() + 100, None
+        while not file:  # The history and the first package are there, and the second one is on its way. A file that is being read gets no other name on Windows, so the backup waits there, however fast this computer is.
+            self.assertLess(time.monotonic(), end)
+            with contextlib.suppress(OSError):
+                for half in self.there.glob('.*.part') if len([*(self.there / '私人').glob('*')]) > 1 else ():
+                    file = half.open('rb')
+                    if os.fstat(file.fileno()).st_size < 1_000_000:
+                        file = file.close()
+        self.env.call('/api/backup/stop', {})
+        file.close()
+        self.until(lambda told: not told['running'])
+        self.assertEqual(self.env.wait(jid)['status'], 'done', 'a picture is made meanwhile')
+        some = held()
+        self.assertTrue(0 < len(some) < 260, len(some))
+        self.assertEqual(len(some), len({*some}))
+        # The workbench ends in the middle of the next one, and the start after that goes on with it.
+        self.env.call('/api/backup/now', {})
+        self.until(lambda told: told['running'] and told['running']['text'] == '圖片' or told['done'])
+        self.env.board.kill()
+        self.env.board.start()
+        self.until(lambda told: told['done'] and not told['running'])
+        self.assertEqual((len({*held()}), (self.there / '圖片').exists()), (261, False))
+        self.assertEqual([p.name for p in self.there.iterdir() if p.is_file()], ['讀我.txt'])
+
+
+if __name__ == '__main__':
+    unittest.main()
