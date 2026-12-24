@@ -291,6 +291,8 @@ const flows = {
     await p.until(`/顯存/.test(${text('#canvasStatus')})`, 'the reason is on the canvas');
     await tidy('failed');
     assert.equal(await p.run(shown('#notice')), false, 'one failure, one message');
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a quiet harbour at dawn', 'the words are back after a failure too');
+    await p.until(`/提示詞已放回輸入框/.test(${text('#toastText')})`, 'the page says so');
     await control({mode: 'ok'});
     await p.click('#canvasRetry');
     await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the canvas gives the settings back');
@@ -301,6 +303,20 @@ const flows = {
     await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the settings come back');
     await tidy('restored');
     await make('');
+    // A failure gives back only what is still missing. These jobs draw for a second and then leave a broken file.
+    const box = `document.querySelector('#prompt').value`, chosen = `[${box},art.key,document.querySelector('#candidateCount').value]`, look = await p.run(`'s:'+looks[0].id`);
+    const wear = key => p.run(`setArt({key:'${key}',values:{}})`), fails = async meanwhile => {
+      await p.until(`data.active&&${box}===''`, 'it is on its way'); const id = await p.run('data.active'); await meanwhile();
+      await p.until(`!data.active&&data.jobs[0].id==='${id}'&&data.jobs[0].status==='failed'`, 'it fails');
+    };
+    await control({mode: 'cut', steps_delay: .05});
+    await send('a stone bridge'); await fails(() => p.type('#prompt', 'typed meanwhile'));
+    assert.equal(await p.run(box), 'typed meanwhile', 'new words stay');
+    await wear(look); await send('a stone bridge'); await fails(() => wear(''));
+    assert.deepEqual(await p.run(chosen), ['a stone bridge', '', '1'], 'a style that was changed meanwhile stays');
+    await wear(look); await p.pick('#candidateCount', '3'); await p.run('quantity.oninput()'); await send(''); await fails(async () => { });
+    assert.deepEqual(await p.run(chosen), ['a stone bridge', look, '3'], 'untouched, all of it comes back');
+    await tidy('a batch that failed');
   },
   async edit() {
     await make('a red fox in a forest');

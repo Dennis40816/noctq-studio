@@ -1825,18 +1825,22 @@ function samplingEstimate(job,now){
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }
 let stopPending=false,settledAt=0;
-// What the box held when it was sent. Stopping that job puts it back, unless something new is in the box.
+// What the box held when it was sent. When that job is stopped or fails, it is put back, unless something new is in the box.
 const sentWords=new Map();
 let givenBack='';
 function giveBack(id,batch){
  const job=data.jobs.find(j=>j.id===id),o=job?.options??{},sent=sentWords.get(id)??sentWords.get(batch)??null;
  if(!job||prompt.value.trim()||!sent&&(o.refine||o.redraw_of||o.extend_only||o.cutout_only||o.style_only))return;
- const text=sent?sent.text:asked(job);touchComposer();
- if(sent){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
+ // Nobody asked for a failure, so settings that were changed since then stay.
+ const failed=job.status==='failed'&&!wasStopped(job),text=sent?sent.text:asked(job),same=!failed||sent?.revision===composerRevision;
+ if(!same&&!text.trim())return;
+ touchComposer();
+ if(sent&&same){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
  // The list was faster than the answer to the stop, so its message came too early to speak of the words.
- if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
+ if(failed)toast(text.trim()?'提示詞已放回輸入框。':'設定已放回。');
+ else if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
 }
 // The words of an earlier job, as they were typed. The settings stay as they are now.
 function sayAgain(j){
@@ -2078,6 +2082,8 @@ async function poll(hold=0){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
    if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
+   // Only on the page that sent it. Another one that is open has no words to get back.
+   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
    const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
    if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
@@ -2166,7 +2172,7 @@ el('form').onsubmit=async e=>{
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
-  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region});
+  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision});
   const waits=j.status==='waiting';
   if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
   if(total>1)quantity.value='1';
