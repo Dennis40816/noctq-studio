@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {launch, sleep} from './driver.mjs';
+import {serve} from './serve.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 const control = (values, port = comfy) => fetch(`http://127.0.0.1:${port}/control`, {method: 'POST', body: JSON.stringify(values)});
@@ -791,12 +792,12 @@ const flows = {
   },
   // The settings in layers: the list of the groups, one group, and what folds away in it. All of it with the keyboard too.
   async settings() {
-    const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'settingsMore'];
+    const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'phoneBox', 'settingsMore'];
     const seen = `[...document.querySelectorAll('#settingsDialog .layer')].filter(e=>e.checkVisibility()).map(e=>e.id).join()`, chosen = `[...document.querySelectorAll('[aria-current]')].map(e=>e.getAttribute('aria-controls')).join()`, list = shown('.layer-list');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layers details details')].length`), 0, 'nothing folds away inside something that folds away');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layer')].filter(e=>e.querySelectorAll('.primary').length).length`), 0, 'the one filled button of the window is below its groups');
     await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), ['drawBox', 'drawBox', 'drawBox'], 'what is used most comes first');
-    for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
+    for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'phoneBox'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
     await p.key('Tab', 9); assert.equal(await p.run(at), 'motionOff', 'from the list into the group'); await p.key('Escape', 27); await p.until(`!${open}`);
     await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen}]`), ['settingsMore', 'settingsMore'], 'it opens where it was left'); await p.key('Escape', 27);
     // A phone shows the list first, and leaves one layer at a time.
@@ -855,6 +856,59 @@ const flows = {
     await look('phone-list'); await p.size(1366, 768); await p.run(`document.querySelector('#settingsDialog').close()`);
     // The training window has the same, and the trained names stay with it.
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainWriter').value==='basalt:Fast-35B-Uncensored'&&document.querySelector('#trainChecker').value==='clip'`, 'the window of the training agrees');
+  },
+  // The switch that lets the phone in, with every answer that Tailscale may give. A stand-in answers, see fake_tailscale.py.
+  async connect() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `connect-${name}.png`)); } };
+    const home = path.join(folder, 'main', 'tailscale'), say = said => fs.writeFileSync(path.join(home, 'says.json'), JSON.stringify(said)), asked = () => fs.existsSync(path.join(home, 'asked.txt')) ? fs.readFileSync(path.join(home, 'asked.txt'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) : [];
+    const state = text('#phoneState'), how = text('[aria-controls=phoneBox] small'), warned = `document.querySelector('[aria-controls=phoneBox]').classList.contains('warned')`, power = shown('#phoneRow'), link = `document.querySelector('#phoneGo').checkVisibility()&&document.querySelector('#phoneGo').href`, URL = 'https://my-pc.yak-bebop.ts.net/';
+    const now = said => { say(said); return p.run('phone.look()'); }, both = async (name, what) => { for (const [w, h, size] of [[390, 844, '-phone'], [360, 740, '-small'], [1366, 768, '']]) { await p.size(w, h); if (w < 800 && !await p.run(shown('#phoneBox'))) await group('phoneBox'); await tidy(what + ' at ' + w); await look(name + size); } };
+    // Neither the page nor the settings run Tailscale. Only a look at this group does.
+    await p.click('#settingsOpen'); await p.until(`${how}==='還沒打開'`); await sleep(300); assert.deepEqual(asked(), []);
+    await group('phoneBox'); await p.until(`/^要先登入 Tailscale。/.test(${state})`, 'not logged in'); assert.deepEqual(await p.run(`[${power},${link},${warned}]`), [false, false, false]); await both('login', 'not logged in');
+    // What the person does in the other program is seen without a click.
+    say({state: 'NeedsLogin', auth: 'https://login.tailscale.com/a/123'}); await p.until(`${link}==='https://login.tailscale.com/a/123'`, 'the way to log in');
+    for (const [name, words] of [['NeedsMachineAuth', '這台電腦要等你核准'], ['Stopped', 'Tailscale 現在沒有連線'], ['Starting', 'Tailscale 正在連線'], ['InUseOtherUser', '別的 Windows 帳號正在用']]) { await now({state: name}); await p.until(`${state}.startsWith('${words}')`, name); assert.equal(await p.run(power), false); await tidy(name); }
+    await look('starting'); await now({down: true}); await p.until(`/^連不上 Tailscale。/.test(${state})&&/Failed to connect/.test(${text('#phoneSaid')})`, 'it does not run'); await both('not-running', 'it does not run');
+    await now({https: false}); await p.until(power, 'ready'); assert.match(await p.run(state), /^還沒有打開。/); assert.equal(await p.run(`document.querySelector('#phoneOn').checked`), false); await both('off', 'switched off');
+    const quiet = asked().length; await sleep(4500); assert.equal(asked().length, quiet, 'as long as nothing has to change, nobody asks'); assert.equal(asked().some(words => words[0] === 'serve'), false);
+    // Tailscale wants the person to agree first: its words, its link, and it goes on by itself afterwards.
+    await p.click('#phoneOn'); await p.until(`/^還差一步/.test(${state})`, 'one more step'); assert.equal(await p.run(link), 'https://login.tailscale.com/f/serve?node=nTEST00CNTRL'); assert.match(await p.run(text('#phoneSaid')), /^Serve is not enabled on your tailnet\.\nTo enable, visit:\n/);
+    assert.deepEqual(await p.run(`[${how},${warned},document.querySelector('#settingsOpen').title.split('\\n').at(-1),${shown('#phoneCard')}]`), ['還差一步', true, '從手機連線：還差一步', false], 'seen from outside'); await both('consent', 'one more step');
+    say({}); await p.until(shown('#phoneCard'), 'it goes on by itself'); assert.deepEqual(await p.run(`[${text('#phoneUrl')},${how},${warned},${shown('#phoneSaid')},${shown('#phoneHere')},document.querySelector('#phoneOn').checked]`), [URL, '已打開', false, false, false, true]);
+    assert.equal(await p.run(`(p=>p.getAttribute('d').split('M').length-1)(document.querySelector('#phoneCode path'))===qrCode('${URL}').flat().filter(Boolean).length`), true, 'the code is the one of this address'); await both('on', 'switched on'); await weights('switched on');
+    await p.run(`navigator.clipboard.writeText=async t=>{window.copied=t}`); await p.click('#phoneCopy'); await p.until(`window.copied==='${URL}'`);
+    for (const fold of ['怎麼設定', '誰連得進來']) { await p.run(`[...document.querySelectorAll('#phoneBox .fold')].find(f=>f.textContent.includes('${fold}')).open=true`); } await both('folds', 'the notes'); await p.run(`document.querySelectorAll('#phoneBox .fold').forEach(f=>f.open=false)`);
+    // It is on, and Tailscale is not: the group says so, and the gear as well.
+    await p.key('Escape', 27); say({state: 'Stopped'}); await p.click('#settingsOpen'); await p.until(`${how}==='Tailscale 沒有連線'&&${warned}`, 'told beside the name'); assert.deepEqual(await p.run(`[${power},${shown('#phoneCard')}]`), [true, false]); await both('stopped', 'on without a connection');
+    // Off counts at once. What is left in Tailscale is cleared as soon as that can be done.
+    await p.click('#phoneOn'); await p.until(`/^已經關掉，手機連不進來了。Tailscale 裡還留著一條設定/.test(${state})`, 'off'); await tidy('something is left'); await look('left'); await now({}); await p.until(`/^還沒有打開。/.test(${state})`, 'cleared'); assert.equal(fs.readFileSync(path.join(home, 'serves.json'), 'utf8'), '{}');
+    say({fail: 'error: Access denied: serve config denied'}); await p.click('#phoneOn'); await p.until(`/^沒有打開。/.test(${state})&&/Access denied/.test(${text('#phoneSaid')})`, 'refused'); await both('failed', 'refused');
+    say({}); await p.click('#phoneAgain'); await p.until(shown('#phoneCard'), 'once more'); await p.click('#phoneOn'); await p.until(`/^還沒有打開。/.test(${state})`);
+    // The program is gone, or was never there. And the workbench does not answer.
+    fs.renameSync(path.join(folder, 'main', 'tailscale.cmd'), path.join(folder, 'main', 'gone.cmd')); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.until(`/^這台電腦還沒有 Tailscale。/.test(${state})`, 'not installed'); assert.deepEqual(await p.run(`[${power},${link}]`), [false, 'https://tailscale.com/download/windows']); await both('missing', 'not installed');
+    fs.renameSync(path.join(folder, 'main', 'gone.cmd'), path.join(folder, 'main', 'tailscale.cmd')); await p.until(power, 'installed a moment ago');
+    await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/phone'?Promise.reject(new TypeError('gone')):real(u,...r)})()`); await p.click('#phoneOn'); await p.until(`/^連不上工作台。/.test(${state})&&!document.querySelector('#phoneOn').checked&&${shown('#phoneAgain')}`, 'no answer'); await tidy('no answer');
+  },
+  // The whole page through the address of the private network, on a phone.
+  async away() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `away-${name}.png`)); } };
+    const url = 'https://my-pc.yak-bebop.ts.net/', turned = on => p.until(`phoneState.textContent.startsWith('${on ? '已經打開' : '已經關掉'}')`);
+    await p.click('#settingsOpen'); await group('phoneBox'); await p.until(shown('#phoneRow')); await p.click('#phoneOn'); await turned(true); await p.size(390, 844); await p.touch(true);
+    await p.go(url); assert.deepEqual(await p.run(`[location.origin,isSecureContext,location.hostname]`), ['https://my-pc.yak-bebop.ts.net', true, 'my-pc.yak-bebop.ts.net']); await tidy('the start on a phone'); await look('start'); await p.touch(false);
+    await make('a small wooden boat'); await tidy('a picture on a phone'); await look('picture'); assert.equal(await p.run(`document.querySelector('#canvasPhoto').src.startsWith('${url}')`), true);
+    // What asks for the address by itself: the figures of the card, the picture of the library, a selection with its mask, and the package.
+    assert.equal(await p.run(`fetch('/api/gpu-status').then(r=>r.status)`), 200); await p.click('#historyToggle'); await p.until(`[...document.querySelectorAll('#jobs img')].some(i=>i.naturalWidth>0)`, 'the library has its pictures'); await tidy('the library on a phone'); await look('library'); await p.click('#historyClose');
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1')); await p.click('#regionPanel summary'); await p.click('#drawOpen'); await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawPaint').disabled`); await sleep(300);
+    const [left, top, wide, high] = await p.run(`(r=>[r.left,r.top,r.width,r.height])(document.querySelector('#drawCanvas').getBoundingClientRect())`); await p.drag([left + wide * .4, top + high * .4], [left + wide * .6, top + high * .6]); await p.until(`/可修改/.test(${text('#maskStats')})`); await p.click('#drawApply'); await p.until(`!document.querySelector('#drawDialog').open`);
+    await make('Change the middle to a red ball'); await look('selection'); assert.deepEqual(await p.run(`Promise.all([fetch('/api/jobs/'+data.jobs[0].id+'/mask'),fetch('/api/jobs/'+data.jobs[0].id+'/replay-package',{method:'POST',headers:{'X-NoctQ-Board':'1','X-NoctQ-Replay':'1'}})]).then(all=>all.map(r=>r.status))`), [200, 200], 'the mask and the package');
+    // What only the computer can do stays, and says so.
+    await p.click('#machine summary'); assert.match(await p.run(text('#comfyHome')), /只在電腦上打得開/); await tidy('the card on a phone'); await look('card'); await p.key('Escape', 27); await p.run(`document.querySelector('#machine').open=false`);
+    await p.run(`workflowInspector.show(data.jobs[0])`); await p.until(shown('#graphOpen'), 'the workflow is there'); assert.equal(await p.run(shown('#graphAway')), true); await tidy('the workflow on a phone'); await look('workflow'); await p.run(`document.querySelector('#workflowInspector').close()`);
+    for (const [w, h] of [[360, 740], [390, 844]]) { await p.size(w, h); await p.click('#settingsOpen'); await p.until(`${text('[aria-controls=phoneBox] small')}==='已打開'`, 'told beside the name'); await tidy('the list at ' + w); await look('settings-' + w); await group('phoneBox'); await p.until(`${shown('#phoneCard')}&&${shown('#phoneHere')}`); await tidy('the switch at ' + w); await look('switch-' + w); if (w === 360) await p.run(`document.querySelector('#settingsDialog').close()`); }
+    // Off from here: it closes the way that the page has come.
+    assert.deepEqual(p.problems, [], 'nothing went wrong until here'); await p.click('#phoneOn'); await turned(false); assert.match(await p.run(text('#phoneState')), /要到電腦上用原本的網址才能再打開/); await look('closed');
+    assert.equal(await p.run(`fetch('/api/jobs').then(r=>r.status)`), 400); await p.size(1366, 768); await p.go(`http://127.0.0.1:${board}/`); assert.equal(await p.run(`data.jobs.length`), 2, 'and the computer goes on'); p.problems.length = 0;
   },
   // The i beside a function says what it is for: under the mouse, with the keyboard and on a tap.
   async tips() {
@@ -2437,7 +2491,8 @@ const flows = {
   },
 };
 
-const browser = await launch(folder);
+const way = flow === 'away' ? await serve('my-pc.yak-bebop.ts.net', board) : null;
+const browser = await launch(folder, way?.flags);
 try {
   p = await browser.page(1366, 768);
   await p.go(`http://127.0.0.1:${board}/`);

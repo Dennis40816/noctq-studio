@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -17,6 +17,14 @@ test('the browser can read every script of the page', () => {
   const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
   assert.ok(scripts.includes('board.js') && scripts.includes('models.js') && scripts.includes('backup.js'));
   for (const name of scripts) new vm.Script(fs.readFileSync(path.join(folder, name), 'utf8'), {filename: name}); // It is read, and not run.
+});
+
+test('the code to scan is the one that another program makes', () => {
+  const hash = rows => require('node:crypto').createHash('sha256').update(rows.map(row => row.map(Number).join('')).join('\n')).digest('hex').slice(0, 16), address = length => ('https://my-pc.yak-bebop.ts.net/' + 'abcdefghijklmnopqrstuvwxyz0123456789-.:/'.repeat(4)).slice(0, length);
+  // Every length from 1 to 134 was compared with segno 1.6.6, module by module. These are one of each size, and the address of the page tests.
+  assert.deepEqual(plain([[17, 21], [32, 25], [53, 29], [78, 33], [106, 37], [134, 41], [31, 25]].map(([length, size]) => { const code = ui.qrCode(address(length)); return [code.length === size && code.every(row => row.length === size), hash(code)]; })), [[true, '24f1c9bc2f81d675'], [true, '45f1cb2dcedd6b92'], [true, 'c60080b8cf5f4be5'], [true, 'c72bb84ce41a506a'], [true, '77dab320524934d7'], [true, 'd21127dde8c54839'], [true, '2c7e53fed09c60f4']]);
+  assert.equal(ui.qrCode(address(135)), null, 'too long');
+  assert.equal(ui.qrCode('https://電腦.ts.net/'), null, 'an address has no such letters');
 });
 
 test('presets come from the server, best quality first', () => {

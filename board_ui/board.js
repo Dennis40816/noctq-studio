@@ -2630,8 +2630,8 @@ function layered(box,opener,seen=()=>{}){
   }
  };
 }
-const settingsWindow=layered(el('settingsLayers'),el('settingsOpen'));
-function openSettings(id){settingsWindow.open(id);models.open();void backups.open();} // In models.js and backup.js, as is askBackup.
+const settingsWindow=layered(el('settingsLayers'),el('settingsOpen'),id=>{if(id==='phoneBox')phone.look();}); // Tailscale is only asked while somebody looks at it.
+function openSettings(id){settingsWindow.open(id);models.open();void backups.open();void phone.open();} // In models.js, backup.js and phone.js, as is askBackup.
 el('settingsOpen').onclick=()=>openSettings();
 // Only what was trained: the words of the style, its preview and this one LoRA. Its reference pictures stay here.
 async function backUp(name,file){
