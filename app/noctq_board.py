@@ -1020,7 +1020,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'board.js', 'talk.js', 'backup.js')
+ASSETS = ('board.css', 'board.js', 'talk.js', 'models.js', 'backup.js')
 
 
 def asset_tag():

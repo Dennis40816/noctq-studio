@@ -4037,6 +4037,22 @@ class TrainingPage(unittest.TestCase):
         self.wait('清單')
         self.assertEqual(needs(), [('ComfyUI', '', 'yes'), *files])
 
+    def test_the_settings_show_every_model_and_what_each_training_has_chosen(self):
+        self.send('舊的模型/create')
+        self.send('新的模型/create')
+        self.send('新的模型/settings', {'描述模型': 'ollama:second:35b'})
+        self.send('新的模型/settings', {'檢查模型': 'builtin'})
+        broken, unread = self.home / '壞掉的模型', self.home / '沒打開過'
+        for folder in (broken, unread):
+            folder.mkdir()
+            self.addCleanup(shutil.rmtree, folder)
+        (broken / training.SETTINGS).write_text('{', 'utf-8')
+        code, out = self.main.call('/api/models')
+        self.assertEqual((code, out['fresh'], [m['id'] for m in out['models']]), (200, 'ollama', ['unet', 'vae', 'builtin', 'clip', 'ollama', 'ollama:second:35b', 'basalt:Fast-35B-Uncensored']))
+        chosen = {t['name']: (t['writer'], t['checker']) for t in out['trainings']}
+        self.assertEqual([chosen.get(name) for name in ('舊的模型', '新的模型', '沒打開過', '壞掉的模型')], [('ollama', 'ollama'), ('ollama:second:35b', 'builtin'), ('ollama', 'ollama'), None])
+        self.assertFalse((unread / training.SETTINGS).exists(), 'a look writes nothing')
+
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
         fresh = self.send('大模型/create')['settings']

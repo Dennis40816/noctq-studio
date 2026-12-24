@@ -164,6 +164,26 @@ class Needs(unittest.TestCase):
         self.model('text_encoders', 'other.safetensors')
         self.assertEqual([r['verdict'] for r in noctq_needs.look('clip', 'builtin')], ['yes', 'no', 'no', 'no', 'no'])
 
+    def test_the_page_of_the_models_gets_every_one_with_its_size(self):
+        config = self.set(helper_clip='other-uncensored.safetensors', vision_model='eye', vision_models={'own/Text:1b': '文字'}, basalt_models={'models/Fast-35B.basalt': '快'}, basalt_exe=str(self.put('basalt.exe')))
+        self.model('vae', config.vae)
+        self.put('models/Fast-35B.basalt', b'x' * 77)
+        self.answers.update({'/api/tags': {'models': [{'name': 'eye:latest', 'size': 5000}, {'name': 'own/text:1b', 'size': 10}]}, '/api/show': lambda model: {'capabilities': ['completion', *['vision'] * (model == 'eye')]}})
+        rows = {row['id']: row for row in noctq_needs.every()}
+        self.assertEqual([*rows], ['unet', 'vae', 'builtin', 'clip', 'ollama', 'ollama:own/Text:1b', 'basalt:Fast-35B'], 'only what the settings name')
+        self.assertEqual({key: (row['verdict'], row['bytes'], row['called']) for key, row in rows.items()}, {
+            'unet': ('no', 7256784368, 'NoctQ V4'), 'vae': ('yes', (self.root / 'ComfyUI/models/vae' / config.vae).stat().st_size, 'qwen image 2.1 vae'),  # A missing one has the size that it will have.
+            'builtin': ('no', 9350798360, '官方 8B'), 'clip': ('no', None, '去審查 8B'), 'ollama': ('yes', 5000, 'eye'), 'ollama:own/Text:1b': ('yes', 10, '文字'), 'basalt:Fast-35B': ('yes', 77, '快')})
+        self.assertEqual((rows['ollama:own/Text:1b']['name'], rows['ollama:own/Text:1b']['todo'][:4]), ('own/Text:1b', '不能看圖'), 'it is there, and good enough to talk with')
+        self.assertIn('找不到這個檔案', rows['unet']['todo'])
+        self.assertTrue(rows['unet']['link'])
+        self.assertEqual({path for path, _ in self.heard} - {'/api/tags', '/api/show'}, set(), 'nothing is loaded for a look')
+        # Without a running Ollama the small files that it keeps tell the size.
+        self.enterContext(mock.patch.object(noctq_needs, 'ollama_call', side_effect=ConnectionRefusedError))
+        for told, size in ((json.dumps({'config': {'size': 1}, 'layers': [{'size': 20}, {'size': 300}]}).encode(), 321), (b'', None), (b'{}', None)):
+            self.put('ollama/manifests/registry.ollama.ai/library/eye/latest', told)
+            self.assertEqual(next(row['bytes'] for row in noctq_needs.every() if row['id'] == 'ollama'), size)
+
     def test_a_service_that_is_slow_holds_up_no_other(self):
         self.put('ComfyUI/main.py')
         self.set(vision_model='eye', vision_models={'other': ''})
