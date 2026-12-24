@@ -33,6 +33,7 @@ GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
 TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。'
+THOUGHT = '</think>'
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
            503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
 log = logging.getLogger('noctq-board.basalt')
@@ -227,7 +228,11 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         finally:
             if not (keep and ended):
                 await unload(session, model)
-    return ''.join(said).strip(), [*whole(weights)], ended != 'length'
+    before, thought, after = ''.join(said).rpartition(THOUGHT)
+    weights, skip = [*whole(weights)], len(before + thought) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
+    while weights and skip > 0:
+        skip -= len(weights.pop(0)['token'])
+    return after.strip() or before.strip(), weights, ended != 'length'
 
 
 if __name__ == '__main__':  # Restart-NoctQ.ps1 calls this.
