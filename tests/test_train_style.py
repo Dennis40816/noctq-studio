@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_basalt
+import noctq_english
 import noctq_gpu
 import noctq_harness
 import noctq_lease
@@ -2789,7 +2790,7 @@ class Harness(unittest.TestCase):
         said = {}
         with mock.patch.object(tool, 'question', lambda system, *of, **how: next(answer for name, answer in said.items() if system == noctq_harness.asked(name, self.CHINESE))), \
                 mock.patch.object(tool, 'listen'):
-            for line in ('2.、「｜」藍色外套', '2「｜」藍色外套', '2、「｜」藍色外套。', '2. 紅色外套「｜」藍色外套', '2｜藍色外套'):
+            for line in ('2.、「｜」藍色外套', '2.、藍色外套', '2「｜」藍色外套', '2、「｜」藍色外套。', '2. 紅色外套「｜」藍色外套', '2｜藍色外套'):
                 said[tool.INSTEAD] = line
                 self.assertEqual(tool.instead(None, [(2, '紅色外套')], self.CHINESE), {2: ['藍色外套']}, line)
             said[tool.INSTEAD] = '2.、「｜」「OPEN」招牌掛在門上'
@@ -2806,6 +2807,138 @@ class Harness(unittest.TestCase):
         self.assertEqual(noctq_harness.asked(tool.JUDGE, self.CHINESE), tool.JUDGE)
         shown = next(step['text'] for step in noctq_harness.shown(self.CHINESE) if step['key'] == '檢查')
         self.assertEqual(shown, tool.JUDGE.strip(), 'the page shows what is really asked')
+
+
+class English(unittest.TestCase):
+    """Descriptions in English: the questions, how the answers are read, and what is kept."""
+
+    HAN = re.compile('[\u4e00-\u9fff]')
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
+        self.enterContext(mock.patch.object(tool, 'say'))
+        self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
+        self.folder = training.HOME / 'Eng'
+        self.folder.mkdir(parents=True)
+        picture((640, 640)).save(self.folder / 'a.png')
+        self.path = self.folder / 'a.png'
+
+    def settle(self, **more):
+        training.change(self.folder, {'指示語言': '英文', '描述模型': 'builtin', '檢查模型': 'builtin', '描述長度': 'usual', '自動修正': False, **more})
+        return training.settings(self.folder)
+
+    def answer(self, **by):
+        """by: the beginning of a question, as the model gets it, and the answer or a list of them."""
+        self.asked = []
+
+        async def ask(system, request, **how):
+            self.asked.append((system, request, how))
+            kind = next((k for k in ('JUDGE', 'INSTEAD', 'OBEY', 'REVISE', 'LIST', 'ABSENT', 'SUPPLY', 'POINT') if system.startswith(noctq_harness.speak(getattr(tool, k), {'指示語言': '英文'})[:200])), None)
+            kind = kind or ('MORE' if 'already there' in system else 'LOOK')
+            said = by[kind]
+            return (said.pop(0) if isinstance(said, list) else said), True
+        self.enterContext(mock.patch.object(tool, 'ask', ask))
+
+    def test_nothing_chinese_is_asked_but_the_two_words_of_the_check(self):
+        for kind in 'ONE_PICTURE SIDES POINT EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
+            said = noctq_harness.speak(getattr(noctq_harness, kind), {'指示語言': '英文'})
+            self.assertEqual((self.HAN.findall(said), 'Chinese' in said, '：' in said), ([], False, False), (kind, said))
+        for look in tool.LOOKS:
+            self.assertEqual(self.HAN.findall(noctq_harness.speak(look.replace(tool.SIDES, tool.EDGE + tool.SIDES), {'指示語言': '英文'})), [])
+        for count in (8, 12, 20):
+            self.assertEqual(self.HAN.findall(noctq_harness.speak(tool.details({'補寫句數': count})[0], {'指示語言': '英文'})), [])
+        self.assertEqual(noctq_harness.asked(tool.JUDGE, {'指示語言': '英文'}), tool.JUDGE)
+        for step in noctq_harness.shown(self.settle(描述長度='rich')):
+            self.assertTrue(step['key'] == '檢查' or not self.HAN.search(step['text'].replace(noctq_harness.HERE, '')), step['key'])
+        for off in noctq_harness.OPTIONAL:
+            self.assertTrue(noctq_harness.shown(self.settle(略過的指示=[off])))
+
+    def test_every_label_of_the_questions_is_read(self):
+        for look in (tool.DESCRIBE, *tool.LOOKS):
+            said = noctq_harness.speak(look, {'指示語言': '英文'})
+            labels = re.findall('(?m)^([A-Z][A-Za-z ]{2,20}): ', said)
+            self.assertGreater(len(labels), 5)
+            for label in labels:
+                self.assertRegex(noctq_english.taken(f'**{label}:** one thing, another thing.'), '^[^：]+：one thing，another thing$', label)
+
+    def test_an_answer_becomes_a_description(self):
+        self.settle(描述方向='Always name the fabric.')
+        self.answer(LOOK='Person: a boy, standing\n**Framing:** medium shot, from the front.\nHair: short black hair\nEyes: brown eyes, looking to the lower left\nExpression: none\n'
+                         'Pose: the hand on the left side holds a cup\nClothes: blue cotton jacket, no hat\nBackground: a cafe with a sign that says "OPEN"\nLight: soft daylight from the right.', OBEY='1｜yes')
+        self.assertTrue(tool.write_out(self.path))
+        self.assertEqual(training.words_of(self.path), 'a boy, standing, medium shot, from the front, short black hair, brown eyes, looking to the lower left, the hand on the left side holds a cup, '
+                                                       'blue cotton jacket, a cafe with a sign that says "OPEN, soft daylight from the right'.replace('"OPEN,', '"OPEN,'))
+        for system, request, _ in self.asked:
+            self.assertEqual(self.HAN.findall(system + request), [], request)
+        self.assertIn('Always name the fabric.', self.asked[0][1])
+
+    def test_a_rule_that_was_not_followed_is_put_right(self):
+        self.settle(描述方向='Always name the fabric.')
+        self.answer(LOOK='Person: a boy\nHair: short black hair\nClothes: blue jacket\nLight: daylight', OBEY='1｜name the fabric of the jacket', JUDGE='1｜對',
+                    REVISE='a boy, short black hair, blue cotton jacket, daylight.')
+        self.assertTrue(tool.write_out(self.path))
+        self.assertEqual(training.words_of(self.path), 'a boy, short black hair, blue cotton jacket, daylight')
+        self.assertTrue(all(not self.HAN.search(system + request) for system, request, _ in self.asked if not system.startswith(tool.JUDGE)))
+
+    def test_a_hint_changes_the_words(self):
+        self.settle()
+        training.put(self.path.with_suffix('.txt'), 'a boy, short black hair, red jacket, daylight')
+        training.keep_hint(self.path, 'the jacket is blue')
+        self.answer(REVISE='Description: a boy, short black hair, blue jacket, daylight.', OBEY='1｜yes')
+        self.assertTrue(tool.write_out(self.path))
+        self.assertEqual((training.words_of(self.path), training.hint(self.path)), ('a boy, short black hair, blue jacket, daylight', ''))
+
+    def test_a_wrong_phrase_is_put_right_and_the_rest_stays(self):
+        self.settle(自動修正=True)
+        training.put(self.path.with_suffix('.txt'), 'a boy, brown eyes looking left, red jacket, wooden table')
+        self.answer(JUDGE=['1｜對\n2｜對\n3｜錯\n4｜錯', '1｜對'], INSTEAD='3｜blue jacket\n4｜not visible')
+        tool.correct(self.path)
+        self.assertEqual(training.words_of(self.path), 'a boy, brown eyes looking left, blue jacket')
+        self.settle()
+        self.answer(JUDGE='1｜對\n2｜對\n3｜錯', INSTEAD='3｜green jacket')
+        tool.compare(self.path)
+        self.assertEqual(training.checks(self.folder)['a.png']['wrong'], [['blue jacket', 'green jacket']])
+
+    def test_a_detailed_one_goes_on_until_it_tells_enough(self):
+        chosen = self.settle(描述長度='rich')
+        first = 'Person: a boy\nHair: short black hair\nClothes: blue jacket with a zip\nBackground: a street\nLight: evening light'
+        self.answer(LOOK=[first, 'Details: silver buttons\nFar: a red bus'], MORE='More: ' + ', '.join(f'{n} small {thing} beside the {place}' for n, thing, place in
+                    [('one', 'lamp', 'door'), ('two', 'chairs', 'window'), ('three', 'cups', 'wall')]))
+        words = tool.described(b'', chosen)
+        self.assertIn('silver buttons', words)
+        self.assertIn('two small chairs beside the window', words)
+        self.assertEqual(sum('already there' in system for system, *_ in self.asked), 2, 'a detailed one asks for more, twice at most')
+
+    def test_an_answer_in_chinese_is_asked_for_once_more(self):
+        chosen = self.settle()
+        self.answer(LOOK=['人物：一位少年\n頭髮：黑色短髮', 'Person: a boy\nHair: short black hair\nEyes: brown eyes'])
+        self.assertEqual(noctq_english.spelled(tool.described(b'', chosen)), 'a boy, short black hair, brown eyes')
+        self.assertIn('without a single Chinese character', self.asked[-1][1])
+
+    def test_the_hands_are_found(self):
+        chosen = self.settle()
+        self.answer(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]},{"label":"head","bbox_2d":[1,1,2,2]},{"label":"animal paw","bbox_2d":[800,1,900,2]}]}')
+        seen = tool.hands(b'', chosen)
+        self.assertEqual(seen, {'左': 1, '右': 0})
+        self.assertEqual(self.asked[0][2]['schema']['properties']['boxes']['items']['properties']['label']['enum'], ['head', 'hand', 'animal paw'])
+        self.assertEqual(self.HAN.findall(tool.known(seen, True)), [])
+
+    def test_a_refusal_is_no_description(self):
+        chosen = self.settle()
+        self.answer(LOOK="I'm sorry, but I can't help with that.")
+        with self.assertRaises(tool.Unclear):
+            tool.described(b'', chosen)
+
+    def test_the_list_of_points_is_made_again_in_english(self):
+        chinese = {**self.settle(描述長度='rich'), '指示語言': '中文'}
+        training.keep_points(self.folder, chinese, '髮色，衣服')
+        self.assertEqual(training.points(self.folder, chinese), '髮色，衣服')
+        chosen = training.settings(self.folder)
+        self.answer(LIST='hair colour, eye direction', ABSENT='hair colour', SUPPLY='hair colour｜short black hair', MORE='none')
+        points = tool.checklist(self.folder, chosen)
+        self.assertEqual(points[:3], ['person', 'framing', 'hair colour'])
+        self.assertEqual(tool.left_out(b'', ['a boy'], points, chosen), ['short black hair'])
 
 
 class TrainingPage(unittest.TestCase):
@@ -2897,11 +3030,55 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual(words({'files': ['a.png']}), (['', 'b 的描述', ''], ['', '看右邊', '']))
         self.assertEqual(words({'files': ['a.png'], 'back': True})[0], ['a 的描述', 'b 的描述', ''])
         self.assertEqual(words({}), ([''] * 3, [''] * 3), 'all of them')
-        self.assertEqual([p['older'] for p in self.send('重來/clear')['pictures']], [['a 的描述'], ['b 的描述'], []], 'a second time changes nothing')
+        self.assertEqual([p['older'] for p in self.send('重來/clear')['pictures']], [[], [], []], 'nothing stands behind them, and a second time changes nothing')
         self.send('重來/words', {'file': 'a.png', 'words': '新的'})
         self.assertEqual(words({'files': ['a.png', 'b.png', 'c.png'], 'back': True})[0], ['新的', 'b 的描述', ''], 'new words stay')
+        self.assertEqual([p['older'] for p in self.send('重來/clear', {'files': ['c.png']})['pictures']], [['a 的描述'], [], []], 'what came back stands behind the new words')
+        # What was there before goes and comes with them, in the same order.
+        for text in ('b 第二版', 'b 第三版'):
+            self.send('重來/words', {'file': 'b.png', 'words': text, 'keep': True})
+        was = [(p['words'], p['older']) for p in self.send('重來/clear', {'files': []})['pictures']]
+        self.assertEqual(was[1], ('b 第三版', ['b 的描述', 'b 第二版']))
+        self.assertEqual([(p['words'], p['older']) for p in self.send('重來/clear')['pictures']], [('', [])] * 3)
+        self.assertEqual([(p['words'], p['older']) for p in self.send('重來/clear', {'back': True})['pictures']], was)
+        # Emptied by hand, a picture may still have older ones. They go too.
+        self.send('重來/words', {'file': 'b.png', 'words': ''})
+        self.assertEqual([(p['words'], p['older']) for p in self.send('重來/clear')['pictures']], [('', [])] * 3)
+        self.assertEqual(self.send('重來/clear', {'back': True})['pictures'][1]['older'], was[1][1])
+        self.send('重來/clear')
+        training.keep_old(folder / 'b.png', '模型的第一版')
+        self.assertEqual(self.send('重來/clear', {'files': [], 'back': True})['pictures'][1]['older'], ['模型的第一版'], 'only what came after it')
         self.send('重來/clear', {'files': ['../a.png']}, code=400)
         self.send('重來/forget')
+
+    def test_all_pictures_can_be_removed_and_come_back(self):
+        self.send('整批/create')
+        for n, name in enumerate('abc'):
+            self.send('整批/picture', {'file': f'{name}.png', 'data': png(picture((640, 480 + n)))})
+        self.send('整批/words', {'file': 'a.png', 'words': '第一版'})
+        self.send('整批/words', {'file': 'a.png', 'words': '第二版', 'keep': True})
+        self.send('整批/settings', {'考題': ['b.png'], '不去背': ['c.png']})
+        files, folder = ['a.png', 'b.png', 'c.png'], self.home / '整批'
+        was = self.send('整批/clear', {'files': []})
+        gone = self.send('整批/remove', {'files': files})
+        self.assertEqual((gone['pictures'], gone['settings']['畫風說明']), ([], was['settings']['畫風說明']))
+        now = self.send('整批/remove', {'files': files, 'back': True})
+        self.assertEqual([{k: p[k] for k in ('file', 'words', 'older')} for p in now['pictures']], [{k: p[k] for k in ('file', 'words', 'older')} for p in was['pictures']])
+        self.assertEqual([now['settings'][k] for k in ('考題', '不去背')], [['b.png'], ['c.png']])
+        # Another picture under the same name costs neither of them.
+        self.send('整批/remove', {'files': files})
+        self.send('整批/picture', {'file': 'a.png', 'data': png(picture((700, 700)))})
+        self.assertEqual([p['words'] for p in self.send('整批/remove', {'files': files, 'back': True})['pictures']], ['', '', ''])
+        with Image.open(folder / 'a.png') as image:
+            self.assertEqual(image.size, (700, 700))
+        self.send('整批/remove', {'files': ['a.png']})
+        aside = folder / training.REMOVED
+        self.assertEqual({p.name for p in aside.glob('a*.png')}, {'a.png', 'a (2).png'})
+        self.assertEqual((aside / 'a (2).txt').read_text('utf-8'), '第二版')
+        self.assertEqual(training.noted(aside / training.OLDER / 'a (2).png.json')['words'], ['第一版'])
+        self.send('整批/remove', {'files': ['b.png', '../a.png']}, code=400)
+        self.assertTrue((folder / 'b.png').exists(), 'one bad name, and nothing moves')
+        self.send('整批/forget')
 
     def test_a_run_hears_the_person_while_the_model_thinks(self):
         self.send('慢慢寫/create')

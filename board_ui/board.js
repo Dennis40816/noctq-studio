@@ -318,7 +318,8 @@ el('toastClose').onclick=hideToast;
 // A description without one of its phrases. The others keep their commas, and the end its full stop.
 // Another phrase may hold the same words, so only a whole one is changed.
 const swapped=(text,said,now)=>{let done=false;const out=text.replace(/[^，。；,;\n]+/g,p=>done||p.trim()!==said?p:(done=true,now));return done?out:text.replace(said,()=>now);};
-const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).filter(p=>p.replace(/[，。；,;\n]+$/,'').trim()!==said).join('').trim().replace(/[，；,;]$/,'。');
+const latin=text=>!/[\u4e00-\u9fff，。]/.test(text);
+const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).filter(p=>p.replace(/[，。；,;\n]+$/,'').trim()!==said).join('').trim().replace(/[，；,;]$/,latin(text)?'':'。');
 // What is being read stays where it is, however much appears above it: the part that is typed in or pointed at, or the first one in view.
 function holdPlace(box,parts,change){
  const {top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect(),shown=e=>at(e).bottom>top&&at(e).top<bottom;
@@ -3198,7 +3199,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if(bettered===JSON.stringify(list))return;bettered=JSON.stringify(list);better.hidden=!list.length;
    better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:e=>{
     e.currentTarget.disabled=true;bettered=drawn=''; // One click is enough. The answer makes the list anew.
-    words.value=was&&is?swapped(words.value,is,was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,'，')+was+'。';words.onchange();better.firstChild.focus({preventScroll:true});}},
+    words.value=was&&is?swapped(words.value,is,was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,latin(was)?', ':'，')+was+(latin(was)?'':'。');words.onchange();better.firstChild.focus({preventScroll:true});}},
     ...(was?[node('del',{textContent:was}),' → '+(is||'拿掉')]:['補上 '+is]))));
   };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
@@ -3208,6 +3209,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
   const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
   return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
+   if(seen.older.length&&!p.older.length&&!p.words)wordings=[saved],at=0,which(); // Emptied, and what stood there before too.
    seen=p;const run=now.run,going=!!run?.going,mine=going&&run.file===file;if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step);
    // Writing the same into a hundred cards every two seconds makes the page stutter. Words that are not kept yet are looked after below.
@@ -3217,9 +3219,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words===saved)unsent=null;else if(unsent&&!sending&&tries++<3)send(unsent.keep); // They did not arrive. The words on the screen are the ones that count.
    if(p.words!==saved&&!sending&&!unsent&&document.activeElement!==words){ // Written by the model meanwhile.
-    wordings=[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
+    wordings=p.words||p.older.length?[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])]:[''];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
    }
-   write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
+   if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
+   write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
@@ -3228,7 +3231,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
  grid.addEventListener('keydown',e=>{const m=e.key==='Escape'&&e.target.closest('.train-menu[open]');if(m){e.preventDefault();m.open=false;m.firstChild.focus();}});
  dialog.addEventListener('pointerdown',e=>{for(const m of grid.querySelectorAll('.train-menu[open]'))if(!m.contains(e.target))m.open=false;});
- // To begin anew. The words stay behind ‹, and for a moment one click brings all of them back.
+ // To begin anew. For a moment one click brings back the words, and those that they were before.
  async function clearWords(files){
   const name=now.name,n=files.length;for(const file of files)hints.delete(file);
   if(await act('clear',{files},name))toast(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>void act('clear',{files,back:true},name));
@@ -3383,14 +3386,16 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  };
  const straight=()=>!!now.settings['寫完就訓練']; // The training begins by itself when the words are there.
  // What comes and goes with the words stands below the switches. A click that begins on a switch must also end there.
+ const withWords=()=>now.pictures.filter(p=>p.words||p.older.length);
  function showWriting(){
-  const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
+  const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
   el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;
   const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
-  const clear=el('trainClear');clear.hidden=!some.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+some.length+' 張的描述都清空':'全部清空';
+  const clear=el('trainClear');clear.hidden=!full.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+full.length+' 張的描述都清空':'全部清空';
+  const none=el('trainEmpty');none.hidden=!now.pictures.length;none.disabled=busy;none.textContent=armed==='***'?'再按一次，'+now.pictures.length+' 張都移除':'全部移除';
   showHarness();
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
@@ -3417,7 +3422,12 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  };
  el('trainClear').onclick=()=>{
   if(armed!=='**'){armed='**';return showWriting();}
-  armed='';void clearWords(now.pictures.filter(p=>p.words).map(p=>p.file));
+  armed='';void clearWords(withWords().map(p=>p.file));
+ };
+ el('trainEmpty').onclick=async()=>{
+  if(armed!=='***'){armed='***';return showWriting();}
+  armed='';const name=now.name,files=now.pictures.map(p=>p.file);
+  if(await act('remove',{files},name)){toast('已移除 '+files.length+' 張圖。',()=>void act('remove',{files,back:true},name));el('trainPick').focus({preventScroll:true});}
  };
  el('trainCheck').onclick=()=>run('check');
  el('trainOnward').onclick=()=>run('train',{onward:true});
@@ -3616,7 +3626,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
  el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});
  el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.
- dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')||armed==='**'&&e.target!==el('trainClear')){armed='';if(now)showWriting();}});
+ dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')||armed==='**'&&e.target!==el('trainClear')||armed==='***'&&e.target!==el('trainEmpty')){armed='';if(now)showWriting();}});
  el('trainKeep').onkeydown=e=>{if(e.key==='Escape'&&el('trainKeep').open){e.preventDefault();el('trainKeep').open=false;el('trainKeep').firstChild.focus();}};
  const run=(step,more={})=>{const name=now.name;if(step==='train'||step==='describe'&&straight())askToTell();void act('run',{step,...more}).then(next=>{if(next)setSweep(['describe','check'].includes(step)?name:'');if(now?.name===name)void look(name);});};
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);

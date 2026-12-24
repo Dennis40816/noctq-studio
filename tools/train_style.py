@@ -18,6 +18,7 @@ library of ComfyUI and plain attention, and it waits for the graphics card like 
 """
 import asyncio
 import difflib
+import functools
 import gc
 import io
 import itertools
@@ -45,6 +46,7 @@ import noctq_stop
 import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
+import noctq_english
 import noctq_harness
 from noctq_harness import ABSENT, ANYWHERE, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
 from noctq_expand import Unchanged, expand
@@ -75,6 +77,7 @@ BOTH = re.compile('[雙双兩两][隻只]?手')
 CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
 ENOUGH = 400  # Characters of a detailed description.
+ENOUGH_ENGLISH = 1000  # The same in English, about 170 words.
 LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
 PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
 OWN_PART = re.compile(r'[\s*#>•·–—\-\d.、)）]*【?\s*([^\s：:，。、【】*]{2,8}?)\s*】?[\s*]*[：:][\s*]*(.+?)[\s*]*')  # What a person wants gets a line and a label of its own.
@@ -97,8 +100,8 @@ ASIDE = re.compile('[（(][^（）()]*[)）]?')
 AND_SO_ON = re.compile('^任何|(?<=..)(?:等|之類|這[些類個]|的[字詞]|字眼|兩個字|就好|即可).*$')
 BANNED = re.compile('(?:不要?|(?<![特分個各差區性類])別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
 HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
-SHORTER = re.compile('[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
-LESS = re.compile('刪|去掉|拿掉|移除|不要')
+SHORTER = re.compile(r'[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫|(?i:\bshort(?:er|en)\b(?! hair)|\bless detail|\bconcise|\bbrief)')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
+LESS = re.compile('刪|去掉|拿掉|移除|不要|(?i:\\b(?:remove|delete|drop|without|do not|don.t)\\b)')
 INTO = re.compile(LESS.pattern + '|改成|改為|換成')
 FULL = .8  # So much of a long description comes back when only a few phrases change. Less is asked for once more.
 # A clause that limits the whole description, such as 描述控制在 200 字以內. With any other word in it, it is about a part: 背景 50 字以內, 一句 20 字以內.
@@ -108,7 +111,7 @@ DIGITS = {d: n for n, ds in enumerate(('', '一', '二兩', '三', '四', '五',
 UNFIX = re.compile('代號|名字|名稱|稱呼|觸發詞|格式|開頭|第一句|最前|最後|結尾')
 SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
 VERDICT = re.compile('[對对錯错]')
-LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
+LINE = re.compile(r'\s*(\d+)\s*[.、]*\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 DOUBTS = {'qwen4': .55}  # The same for the models of a family that is less sure of everything. It is a part of their tag.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
@@ -116,9 +119,9 @@ MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
 WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
-THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手')
+THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手|(?i:\\b(?:look|gaz|star|light|sun|lit\\b|hold|grip|grasp|hand|finger|touch|press|rais))')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
-                   '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
+                   '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線|(?i:\\b(?:slight|soft|relaxed|natural|smooth|subtle|gentle|faint|slim|slender|medium shot|close-up|eye level|angle|centred|centered|cotton|texture|glossy|worn|fold|wrinkle|crease|stitch))')
 FOREIGN = re.compile('(?<![A-Za-z])(?<![Tt][- ])(?!(?:polo|logo|oversized?|tshirt|bob|cosplay|lolita)(?![A-Za-z]))[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
 PRINTED = re.compile('印(?![花象度表])|寫[著有了]|字樣|字母|文字|招牌|標[誌語示]|商標|(?i:logo)|排成(?=[A-Za-z ])|[「『“"]')  # The phrase tells of letters in the picture, such as 胸前印有adidas字樣.
 AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的?')  # Asked what can be seen instead, it says that the phrase is right.
@@ -130,7 +133,9 @@ BLIND = re.compile("我[^，。：]{0,4}(?:[無无]法|不能|沒辦法|没办�
                    "|(?:can(?:not|'t|’t)|unable to) (?:read|see|make out|tell|identify|recogni[sz]e|describe|help)")  # The model cannot see something. 我不能停 may be a print.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
-QUOTED = re.compile('「([｜|：:，]|補充：)」')  # The Chinese questions name the marks like this, and the models copy that: 2.、「｜」藍色外套.
+HAN = re.compile('[\u4e00-\u9fff]{2}')
+WRITTEN = re.compile('[\u4e00-\u9fff]{2}|[A-Za-z]{3}')
+COPIED = re.compile('「([｜|：:，]|補充：)」')  # The Chinese questions name the marks like this, and the models copy that: 2.、「｜」藍色外套.
 SUPPLIED = re.compile(r'[^｜|]*[｜|]\s*(.+?)\s*')
 AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a longer list more mistakes go by, but not with the model in Ollama, and reading the picture takes it most of the time.
 
@@ -308,14 +313,17 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
-    helper, system, before = helper_of(chosen), noctq_harness.asked(system, chosen), noctq_harness.speak(before, chosen)
+    helper, english, kind = helper_of(chosen), noctq_harness.in_english(chosen), system
+    system, before = noctq_harness.asked(system, chosen), noctq_harness.speak(before, chosen)
+    if english:
+        requests = noctq_english.CHANGED_SO if requests is CHANGED_SO else noctq_english.ANSWERS
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen)}
     for request in requests:
-        answer = QUOTED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
-        if answer == answer.encode('cp950', 'ignore').decode('cp950'):
+        answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
+        if kind in (JUDGE, POINT) or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
             break
-    return answer
+    return noctq_english.taken(answer, kind == OBEY) if english and kind not in (JUDGE, POINT) else answer
 
 
 def unbroken(answer):
@@ -360,16 +368,22 @@ def extra(system, picture, chosen, *more, **how):
 def hands(picture, chosen):
     """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
     boxes, half = [], ()
-    for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=BOXES)):  # A brace is missing now and then, and either half may come first.
+    english = noctq_harness.in_english(chosen)
+    names = noctq_english.BOXES if english else {}
+    schema = json.loads(functools.reduce(lambda text, name: text.replace(f'"{names[name]}"', f'"{name}"'), names, json.dumps(BOXES, ensure_ascii=False)))
+    for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=schema)):  # A brace is missing now and then, and either half may come first.
         boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
-    found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in name and len(edges := re.findall(r'[\d.]+', box)) == 4]
+    found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in names.get(name, name) and len(edges := re.findall(r'[\d.]+', box)) == 4]
     return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
 
 
-def known(seen):
+def known(seen, english=False):
     """The same in words, for the questions that follow."""
     if not seen:
         return ''
+    if english:
+        there = ', '.join(f'{n} on the {"left" if side == "左" else "right"} side of the picture' for side, n in seen.items() if n)
+        return f'Hands that are surely in sight: {there or "none"}. {"Only this one. Do not write of both hands." if sum(seen.values()) == 1 else "There is no other hand."}\n'
     there = '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side, n in seen.items() if n)
     return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
 
@@ -386,10 +400,10 @@ def described(picture, chosen, again=False, hint=''):
         for side, n in (seen or {}).items():
             look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
         answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
-                           wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
+                           wished + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen, wish=wish)
     words = ' '.join(answer.split())
-    if len(said) < 3 and any(map(refused, phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):
+    if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) else HAN).search(words):
         if again:
             raise Unclear(words)
         return described(picture, chosen, True, hint)
@@ -397,7 +411,7 @@ def described(picture, chosen, again=False, hint=''):
         return '，'.join(placed(phrases(words), chosen['描述方向'])) + '。' if any(fixed(chosen['描述方向'])) else words  # Some models write one paragraph without the labels. It does as well.
     (look, most), limit = details(chosen), longest(wish)
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
-        if len(words := '，'.join(said)) >= min(ENOUGH, limit or ENOUGH):
+        if len(words := '，'.join(said)) >= min(enough(chosen), limit or enough(chosen)):
             break
         listen()
         new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
@@ -413,6 +427,10 @@ def longest(wish):
             n = given[-1]
             found.append(int(n) if n.isdigit() else DIGITS[n[0]] * 100 + (DIGITS[n[2]] * 10 if len(n) > 2 else 0))
     return min((n for n in found if n >= 50), default=None)  # 每一句都要短，20 字以內 is about a phrase.
+
+
+def enough(chosen):
+    return ENOUGH_ENGLISH if noctq_harness.in_english(chosen) else ENOUGH
 
 
 def details(chosen):
@@ -441,7 +459,7 @@ def filled(picture, words, before, chosen, hint='', check=False):
     if words == before or chosen['描述長度'] != 'rich' or SHORTER.search(wish) or longest(wish):
         return words
     was = len('，'.join(phrases(before)))
-    goal = ENOUGH if was >= ENOUGH else .9 * was
+    goal = enough(chosen) if was >= enough(chosen) else .9 * was
     now, gone, large = phrases(words), {*phrases(before)} - {*phrases(words)}, is_large(helper_of(chosen))
     look, most = details(chosen)
     for _ in range(2):
@@ -466,7 +484,7 @@ def revised(picture, words, hint, chosen, said=None):
     said = hint if said is None else said
     short, best = SHORTER.search(said) or longest(said), ''
     least = 0 if short else .3 if LESS.search(said) else .6
-    full = 0 if short or LESS.search(said) or len(words) < ENOUGH else FULL
+    full = 0 if short or LESS.search(said) or len(words) < enough(chosen) else FULL
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
         listen()
         answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', CHANGED_SO, tokens=1500, **how)
@@ -474,7 +492,7 @@ def revised(picture, words, hint, chosen, said=None):
         new = '，'.join(told(answer)) + '。' if len(lines) > 2 and all(map(PART.fullmatch, lines)) else '，'.join(line.strip('，。 ') for line in lines) + '。' if len(lines) > 1 else ''.join(lines)
         new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
         whole = len(new) > least * len(words)  # Now and then only the phrase that changes comes back.
-        if re.search('[\u4e00-\u9fff]{2}', new) and phrases(new) != phrases(words) and whole and not any(map(refused, phrases(new))):
+        if (WRITTEN if noctq_harness.in_english(chosen) else HAN).search(new) and phrases(new) != phrases(words) and whole and not any(map(refused, phrases(new))):
             if len(new) >= full * len(words):
                 return new
             best = max(best, new, key=len)  # It dropped more than what had to change.
@@ -689,7 +707,7 @@ def told(answer, said=(), seen=None, wish=''):
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
-            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) else m[1] + m[2]).strip(' 。'))
+            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) else m[1] + ' ' * m[2].isascii() + m[2]).strip(' 。'))
         elif not asked[0] < i < asked[-1]:  # Between them it is the opening of the next answer once more.
             lines.append('，'.join(p for p in phrases(line.strip(' #*>-')) if not (p in wish and ORDER.search(p))))
     for line in lines:
@@ -698,7 +716,7 @@ def told(answer, said=(), seen=None, wish=''):
         for phrase in phrases(line):
             if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
                 continue
-            if sum(p.endswith(phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
+            if sum(p.endswith(' '.join(phrase.split()[-3:]) if phrase.isascii() else phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)
     return said
 
@@ -741,7 +759,7 @@ def joined(phrase, said, other):
     like = [len({*words} & {*other}) for words in gone]  # 右手抱書 and 雙手抱書 have three. One that is the same proves nothing.
     told, ordered = sum(q in kept for q in said[:said.index(other)]), [q for q in said if q in kept] == kept
     at = max(range(len(gone)), key=lambda i: (like[i] if max(like) > 1 else 0, ordered and i == told and gone[i] != '', len(gone[i]), i == told))
-    return ''.join([*kept[:at], other, *kept[at:]])
+    return (' ' if other.isascii() else '').join([*kept[:at], other, *kept[at:]])
 
 
 def instead(picture, doubts, chosen):
@@ -772,13 +790,13 @@ def compared(picture, words, chosen):
     return wrong, missed
 
 
-def foreign(phrase, wish):
+def foreign(phrase, wish, english=False):
     """Whether an English word slipped in. What the person asked for did not slip in, and what is printed in the picture did not either."""
-    return not re.search('英文|english', wish, re.IGNORECASE) and not PRINTED.search(phrase) and any(word not in wish.lower() for word in FOREIGN.findall(phrase))
+    return not english and not re.search('英文|english', wish, re.IGNORECASE) and not PRINTED.search(phrase) and any(word not in wish.lower() for word in FOREIGN.findall(phrase))
 
 
-def unsure(phrase, likely, wish=''):
-    return phrase not in wish and (foreign(phrase, wish) or likely > (SOFT if VAGUE.search(phrase) and not THINGS.search(phrase) else FIRM))
+def unsure(phrase, likely, wish='', english=False):
+    return phrase not in wish and (foreign(phrase, wish, english) or likely > (SOFT if VAGUE.search(phrase) and not THINGS.search(phrase) else FIRM))
 
 
 def confirmed(picture, new, chosen):
@@ -787,7 +805,7 @@ def confirmed(picture, new, chosen):
         return set(), {}
     listen()
     found = {p: likely[n] for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely}
-    return {p for p in found if not unsure(p, found[p], chosen['描述方向'])}, found
+    return {p for p in found if not unsure(p, found[p], chosen['描述方向'], noctq_harness.in_english(chosen))}, found
 
 
 def checklist(folder, chosen):
@@ -796,9 +814,9 @@ def checklist(folder, chosen):
         wish = chosen['描述方向'].strip()
         usual = [m[0] for look in LOOKS for m in re.finditer('(?m)^[^：\n ]{2,8}：.+$', look)]
         answer = extra(LIST, None, chosen, 'The usual points:\n' + '\n'.join(usual) + '\n' + (f'What this person wants: {wish}\n' if wish else ''), tokens=300, temperature=.01)
-        points = [*dict.fromkeys(p for p in (p.strip(' 。') for p in re.split('[，,、\n]', answer)) if 0 < len(p) <= 12)]
+        points = [*dict.fromkeys(p for p in (p.strip(' 。') for p in re.split('[，,、\n]', answer)) if 0 < len(p) <= (40 if noctq_harness.in_english(chosen) else 12))]
         if len(points) < 8:  # No list. The names of the usual points do as well.
-            points = [line.split('：')[0] for line in usual]
+            points = noctq_english.POINTS.split(', ') if noctq_harness.in_english(chosen) else [line.split('：')[0] for line in usual]
         line = '，'.join(points)
         training.keep_points(folder, chosen, line)
     return [p for p in (p.strip(' 。') for p in re.split('[，,、；;\n]', line)) if p]
@@ -817,7 +835,7 @@ def left_out(picture, said, points, chosen):
         new = [p for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m for p in phrases(m[1])]
         new = [p for p in dict.fromkeys(new) if p not in said and p != '無' and not MISSING.match(p)]
     (look, most), limit = details(chosen), longest(wish)
-    if len('，'.join([*said, *new])) < min(ENOUGH + 40, limit or math.inf):  # Some of it may go again.
+    if len('，'.join([*said, *new])) < min(enough(chosen) + 40, limit or math.inf):  # Some of it may go again.
         listen()
         new += told(extra(look + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=max(700, 30 * most), temperature=.01), [*said, *new])[len(said) + len(new):][:most]
     return fitting(said, [p for p in new if not ABSENCE.search(p)], limit)
@@ -831,21 +849,22 @@ def corrected(picture, words, chosen, points=()):
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
     said, new, missed, wish, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], {}
+    english = noctq_harness.in_english(chosen)
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet
-        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish)]
+        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish, english)]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
             before[p] = likely.get(n, 0)
             if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
-                if likely.get(n, 0) <= SOFT and not foreign(p, wish):
+                if likely.get(n, 0) <= SOFT and not foreign(p, wish, english):
                     continue
                 other = []
             new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
     stand_ins = [*dict.fromkeys(q for q in new.values() if q)]
     tried = {*stand_ins}
     good, after = confirmed(picture, stand_ins, chosen)
-    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish)]:
+    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish, english)]:
         del new[p]
     now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
@@ -858,7 +877,7 @@ def corrected(picture, words, chosen, points=()):
         good, _ = confirmed(picture, added, chosen)
         now += [p for p in added if p in good]
         tried.update(added)
-        if len('，'.join(now)) >= min(ENOUGH, longest(wish) or ENOUGH):
+        if len('，'.join(now)) >= min(enough(chosen), longest(wish) or enough(chosen)):
             break
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
@@ -909,6 +928,8 @@ def correct(path):
     after, wrong = obeyed(picture, done, look)
     if after != done:
         after = filled(picture, after, done, look, check=True)
+    if noctq_harness.in_english(chosen):
+        after, done, first = map(noctq_english.spelled, (after, done, first))
     if words_of(path) != words:
         return
     if after != done or first != words:
@@ -982,6 +1003,8 @@ def write_out(path):
             say(path.name, '沒有重寫成功：' + words)
             used(path, hint, 'same')
             return None
+    if clear and noctq_harness.in_english(chosen):
+        words = noctq_english.spelled(words)
     if words_of(path) != before:  # Words that somebody typed or chose meanwhile stay.
         used(path, hint, 'late')
         return None

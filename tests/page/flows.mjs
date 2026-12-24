@@ -1360,8 +1360,15 @@ const flows = {
     await p.click('#trainCount'); assert.equal(await p.run(text('#trainClear')), '全部清空', 'a click beside it takes it back'); assert.deepEqual(await wordsNow(), kept);
     await p.click('#trainClear'); await p.click('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
     await tidy('without words'); await look('all-emptied');
-    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'the older version is still there');
+    assert.equal(await p.run(`[...document.querySelectorAll('.train-card .train-turn')].every(x=>x.hidden)`), true, 'nothing stands behind them');
     await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await wordsNow(), kept);
+    const back = `document.querySelector('.train-card .train-turn')`; assert.equal(await p.run(`${back}.hidden`), false, 'and what they were before');
+    // The same for the pictures.
+    await p.click('#trainEmpty'); assert.equal(await p.run(text('#trainEmpty')), '再按一次，2 張都移除'); await look('empty-armed');
+    await p.click('#trainCount'); assert.equal(await p.run(text('#trainEmpty')), '全部移除');
+    await p.click('#trainEmpty'); await p.click('#trainEmpty'); await p.until(`!document.querySelector('.train-card')&&document.querySelector('#trainEmpty').hidden&&/已移除 2 張圖/.test(${text('#toastText')})`, 'no picture is left');
+    await tidy('without pictures'); await look('no-pictures');
+    await p.run(`${undo}.click()`); await p.until(`document.querySelectorAll('.train-card').length===2`, 'both come back'); assert.deepEqual(await wordsNow(), kept);
     // What the model put right by itself is listed under the picture. A click takes one of them back, ‹ all of them.
     const home = path.join(folder, 'main', 'data', 'style-training', '厚塗人物'), fixed = `document.querySelector('.train-fixes')`, list = `document.querySelector('#trainPoints')`;
     const put = (name, text) => fs.writeFileSync(path.join(home, name), typeof text === 'string' ? text : JSON.stringify(text));
