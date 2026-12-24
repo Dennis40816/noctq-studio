@@ -2340,7 +2340,7 @@ const flows = {
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{
       if(decodeURIComponent(u).endsWith('/合成/run')){window.run=window.next;u=u.slice(0,-4);r=[];}
       const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/合成')||!a.ok)return a;
-      return Response.json({...await a.json(),run:{going:true,failed:false,stopping:false,curve:[],...window.run,elapsed:Date.now()/1000-window.run.began,...(window.run.since?{spent:Date.now()/1000-window.run.since}:{})}});};})()`);
+      return Response.json({...await a.json(),run:{going:true,failed:false,stopping:false,curve:[],...window.run,elapsed:Date.now()/1000-window.run.began,...(window.run.since?{spent:Date.now()/1000-window.run.since}:{}),...(window.run.doing?{doing:window.run.doing.map(d=>({...d,spent:Date.now()/1000-d.since}))}:{})}});};})()`);
     const now = Date.now() / 1000, writing = {step: 'describe', whole: true, phase: null, done: 1, total: 3, left: null, after: 0, began: now - 200, file: 'small.png', since: now - 185, usual: null, text: '正在替 small.png 寫描述，第 2 / 3 份'};
     const go = run => p.run(`window.run=${JSON.stringify(run)}`), chip = text('.doing .train-doing'), clock = text('#trainClock');
     await p.run(`window.next=${JSON.stringify(writing)}`); await p.click('#trainGo');
@@ -2351,6 +2351,14 @@ const flows = {
     await p.click('.doing .train-pair'); await p.until(`/^正在寫描述，第 2 . 3 份 · 3 分/.test(${text('#picBusy')})`, 'the large view says the same');
     await go({...writing, usual: 240, left: 500, text: '正在合成 small.png 的描述'}); await p.until(`/^正在合成 · 3 分/.test(${text('#picBusy')})`, 'and then they become one'); await tidy('they become one'); await look('merging-large'); await phone('merging-large', '', [], ['#picBusy']);
     await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open&&!document.querySelector('#picPhoto').hasAttribute('src')`); assert.match(await p.run(chip), /^合成 · 3 分/);
+    // A fast engine has several of them in work at the same time, and every card tells of its own.
+    const both = `[...document.querySelectorAll('.train-card.doing')].map(c=>c.querySelector('.train-pair img').alt+' '+c.querySelector('.train-doing').textContent).sort().join(' + ')`;
+    await go({...writing, usual: 240, left: 500, text: '正在同時處理 2 張圖', doing: [{file: 'small.png', text: '正在合成 small.png 的描述', since: now - 185, usual: 240}, {file: 'photo.png', text: '正在替 photo.png 寫描述，第 1 / 3 份', since: now - 65, usual: 240}]});
+    await p.until(`/^photo.png 第 1 . 3 份 · 1 分.* \\+ small.png 合成 · 3 分/.test(${both})`, 'both are marked');
+    assert.match(await p.run(note), /正在同時處理 2 張圖，做完 1 . 3$/); assert.match(await p.run(clock), /^最久的一張 3 分.*全部還要約 \d+ 分/); await tidy('two at once'); await look('two-at-once'); await phone('two-at-once', 'pics', [], ['.doing .train-doing>span', '#trainNote', '#trainClock']);
+    await p.run(`[...document.querySelectorAll('.train-card.doing')].find(c=>c.querySelector('.train-pair img').alt==='photo.png').querySelector('.train-pair').click()`);
+    await p.until(`/^正在寫描述，第 1 . 3 份 · 1 分/.test(${text('#picBusy')})&&document.querySelector('#picDeeds').hidden`, 'the large view tells of the picture that it shows'); assert.equal(await p.run(`document.querySelectorAll('.pic-thumb[data-state=doing]').length`), 2);
+    await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open&&!document.querySelector('#picPhoto').hasAttribute('src')`);
     // The end of it. One became one, one waits for that, and one was corrected instead. An old doubt about the last one is no reason to hide the others.
     const home = path.join(folder, 'main', 'data', 'style-training', '合成'), put = (name, what) => { fs.mkdirSync(path.dirname(path.join(home, name)), {recursive: true}); fs.writeFileSync(path.join(home, name), typeof what === 'string' ? what : JSON.stringify(what)); };
     const drafts = ['一位少年，坐著，黑色短髮。', '一位少年，坐在窗邊，短髮。', '少年，黑髮，手拿杯子。'], one = '一位少年，坐在窗邊，黑色短髮，手拿杯子。', flat = words => words.replace('。', '');

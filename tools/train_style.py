@@ -17,6 +17,7 @@ The ComfyUI service may run with an attention that cannot be trained. So the tra
 library of ComfyUI and plain attention, and it waits for the graphics card like every other job.
 """
 import asyncio
+import contextvars
 import difflib
 import functools
 import gc
@@ -54,7 +55,8 @@ import noctq_harness
 from noctq_harness import ABSENT, ANYWHERE, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, LOST, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, room, smaller, stoppable
+from noctq_basalt import granted
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, at_once, current, is_large, room, smaller, stoppable
 from noctq_lease import LeaseBusy, notify
 from noctq_ollama import Away
 from noctq_owned_png import output_uid
@@ -218,8 +220,38 @@ class Unclear(Exception):
     """The answer is no description, such as a refusal. Its text is the message."""
 
 
+in_work = contextvars.ContextVar('noctq_picture_in_work', default=None)  # The Work of this thread, or None outside of prepare(). It travels into asyncio.to_thread.
+
+
+def beside():
+    """The Work of this thread when other pictures are in work at the same time, or None."""
+    work = in_work.get()
+    return work if work and work.desk else None
+
+
 def say(*words):
-    print(time.strftime('%H:%M:%S'), *words, flush=True)
+    line = ' '.join(map(str, words))
+    if (work := beside()) and work.file not in line:
+        line = f'{work.file}：{line}'
+    print(f'{time.strftime("%H:%M:%S")} {line}\n', end='', flush=True)  # In one piece, or the lines of two pictures get into each other.
+
+
+def show(work=None, **new):
+    """What the page says, text or waiting: about this one picture when others are in work beside it, or about the whole run."""
+    if work := work or beside():
+        work.desk.show(work, **new)
+    else:
+        training.note(**new)
+
+
+def showing(work=None):
+    return work.text if work or (work := beside()) else training.state().get('text')
+
+
+def unsteady():
+    """The time of a picture that waited for the card, or that was begun before, tells nothing about the next one."""
+    if work := in_work.get():
+        work.steady = False
 
 
 def tell(done, total, text, left=None, **more):
@@ -230,7 +262,7 @@ def tell(done, total, text, left=None, **more):
 
 
 def wanted():
-    return (training.HOME / 'stop').exists()
+    return (training.HOME / 'stop').exists() or bool((work := beside()) and work.desk.over.is_set())
 
 
 def listen():
@@ -267,26 +299,22 @@ def pause(seconds):
         time.sleep(min(.5, seconds))
 
 
-waits = itertools.count(1)
-waited = 0  # Another number after every wait for the card. The time of a picture that waited tells nothing about the next one.
-
-
 @contextmanager
 def explained(before):
     """While others use the card, the page says so. As soon as it is free, the page says again what is being done."""
-    told, back = 0, None
+    told, back, work = 0, None, beside()  # A timer does not know whose it is.
 
     def over():  # The run may have told something newer by now.
-        training.note(waiting=False, **({'text': before} if str(training.state().get('text')).startswith(WAITS) else {}))
+        show(work, waiting=False, **({'text': before} if str(showing(work)).startswith(WAITS) else {}))
 
     def tell_why(why):
-        global waited
         nonlocal told, back
         if back:
             back.cancel()
         if time.monotonic() - told > 1:  # The line for the card looks three times a second.
-            training.note(text=WAITS + why, waiting=True)
-            told, waited = time.monotonic(), next(waits)
+            show(work, text=WAITS + why, waiting=True)
+            unsteady()
+            told = time.monotonic()
         back = threading.Timer(1.5, over)
         back.daemon = True
         back.start()
@@ -306,8 +334,7 @@ def patient(work, *of):
 
     Nobody may be there to press the button once more, so it waits for hours, says why, and hears a stop. It goes around one question, one picture or one training, and never around itself.
     waiting in the state of the run tells others that it does not use the card meanwhile."""
-    global waited
-    before, until = training.state().get('text'), None
+    before, until = showing(), None
     while True:
         try:
             with explained(before):
@@ -316,11 +343,12 @@ def patient(work, *of):
             until = time.monotonic() + PATIENCE if until is None or isinstance(exc, LeaseBusy) else until
             if time.monotonic() >= until:
                 raise GpuAdmissionError(str(exc)) from exc  # Another try would wait as long, so this ends the run.
-            why, waited = str(exc).replace('這次沒有送出，請稍後再試。', ''), next(waits)
-            training.note(text=WAITS + why, waiting=True)
+            why = str(exc).replace('這次沒有送出，請稍後再試。', '')
+            unsteady()
+            show(text=WAITS + why, waiting=True)
             say(f'等 {LOOK_AGAIN} 秒再試：{why}')
         pause(LOOK_AGAIN)
-        training.note(text=before, waiting=False)
+        show(text=before, waiting=False)
 
 
 # ---------- the pictures ----------
@@ -440,7 +468,10 @@ def unbroken(answer):
 
 
 def question(system, request, raw=False, **how):
-    """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
+    """One question. Beside others it is asked from the seat of its picture. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
+    if work := beside():
+        how['seat'] = work.seat
+
     def asked():
         answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
         return (answer, whole) if raw else answer if whole or how.get('schema') else unbroken(answer)
@@ -1029,7 +1060,20 @@ def confirmed(picture, new, chosen):
     return {p for p in found if not unsure(p, found[p], own_words(chosen), noctq_harness.in_english(chosen))}, found
 
 
+listing = threading.Lock()
+
+
 def checklist(folder, chosen):
+    """See listed_once(). Of several pictures that need the list at the same time, one asks for it and the others wait."""
+    while not listing.acquire(timeout=.3):
+        listen()
+    try:
+        return listed_once(folder, chosen)
+    finally:
+        listing.release()
+
+
+def listed_once(folder, chosen):
     """What every description tells of. The model makes it from the usual points and from what the person wants, once for all pictures, and the person may change it."""
     if not (line := training.points(folder, chosen)):
         wish = chosen['描述方向'].strip()
@@ -1431,12 +1475,11 @@ def drafted(path, picture, chosen, before, hint=''):
 
     hint: what the person said about this picture. Every draft gets it. Words of a person that stood there before are shown to the last one alone, so that the others still say what they see.
     A draft that did not work is done without, as long as there is another one. Unclear when none of them is a description."""
-    global waited
     count, large, why = noctq_harness.several(chosen), is_large(helper_of(chosen)), None
     mark = training.mark(json.dumps([path.stat().st_size, before, *([hint] if hint else []), helper_of(chosen), effort(chosen).get('think'), *(chosen[k] for k in ('描述方向', '描述長度', '指示語言', '補寫句數', '略過的指示'))], ensure_ascii=False))
     kept = training.drafts(path)
     if kept.get('for') == mark and kept['words']:
-        waited = next(waits)  # This one takes less time than the others.
+        unsteady()  # This one takes less time than the others.
     else:
         kept = {'for': mark, 'seen': hands(picture, chosen) if large else None, 'words': []}
     mine = theirs(path, before) if before else ''
@@ -1444,7 +1487,7 @@ def drafted(path, picture, chosen, before, hint=''):
         if words_of(path) != before or not path.is_file():
             return (kept['words'] or [''])[0]
         text, lines = DOING['describe'].format(path.name) + f'，第 {n + 1} / {count} 份', []
-        training.note(text=text)
+        show(text=text)
         say(text)
         listen()
         try:  # The first one is what a single description would be. The others are only there for what it got wrong or did not see.
@@ -1593,6 +1636,7 @@ def differences(before, after):
     return [list(c) for c in changes]
 
 
+@training.guarded
 def used(path, hint, why='', what=''):
     """The hint was followed, or why it was not: then it stays, and the page says so. Another one may have come meanwhile, for the next time. After a stop it stays too."""
     if not hint:
@@ -1603,6 +1647,7 @@ def used(path, hint, why='', what=''):
         training.keep_hint(path, '')
 
 
+@training.guarded
 def unwritten(path, on=True):
     """The end of the run names the pictures that did not get the words they were to get."""
     odd = [name for name in training.state().get('odd') or [] if name != path.name]
@@ -1696,6 +1741,7 @@ def write_out(path):
         return True
 
 
+@training.guarded
 def gave_up(kind, file, why=''):
     """Remember what did not work, not the second time either. Without a reason: it did work after all."""
     before = training.state().get('gave_up') or []
@@ -1707,12 +1753,113 @@ def gave_up(kind, file, why=''):
 DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'check': '正在檢查 {} 的描述', 'correct': '正在修正 {} 的描述', 'merge': '正在合成 {} 的描述'}
 
 
+class Work:
+    """One picture in work, with everything that is only about this one. Its questions come one after the other."""
+    def __init__(self, what, file, act, model, apart, wish=None):
+        self.what, self.file, self.act, self.model, self.apart, self.wish = what, file, act, model, apart, wish  # apart: another model checks it later. wish: [kind, file, mark of its words] when the person asked for it during the run.
+        self.text, self.since, self.usual, self.took = DOING[act].format(file), time.time(), None, 0
+        self.waiting, self.steady, self.kept, self.ended, self.error = False, True, False, False, None  # kept: new words are there. steady: see unsteady().
+        self.desk = self.seat = self.thread = None  # Only when others may be in work beside it.
+
+    def tell(self, text):
+        show(self, text=text)
+        say(text)
+        listen()
+
+
+class Desk:
+    """The pictures that are in work at the same time. Every one of them has a thread, a Work and a seat at the engine of its own, and every question brings all of its words and its picture along.
+    So nothing of one picture can get into another. Only prepare() starts them, and looks what became of them."""
+    def __init__(self):
+        self.works, self.whole, self.seats, self.behind = [], {}, 1, None  # whole: what the page shows about all of them, such as done and total. behind: seconds of work that nobody has begun, or None.
+        self.over, self.turn = threading.Event(), threading.Condition()
+
+    def start(self, work, does):
+        def go():
+            in_work.set(work)
+            noctq_stop.current.set(Wish())
+            try:
+                does(work)
+            except BaseException as exc:
+                work.error = exc
+            finally:
+                with self.turn:
+                    work.took, work.ended = time.time() - work.since, True
+                    self.turn.notify_all()
+        listen()
+        work.desk, work.seat = self, next(n for n in itertools.count(1) if n not in [w.seat for w in self.works])
+        work.thread = threading.Thread(target=contextvars.copy_context().run, args=(go,), daemon=True, name=f'NoctQ picture {work.seat}')
+        with self.turn:
+            self.works.append(work)
+            self.note()
+        work.thread.start()
+
+    def ended(self):
+        return [work for work in self.works if work.ended]
+
+    def wait(self, seconds):
+        """Until one of them has come to its end, but no longer than this. It hears a stop."""
+        until = time.monotonic() + seconds
+        while not self.ended() and (left := until - time.monotonic()) > 0:
+            listen()
+            with self.turn:
+                self.turn.wait_for(self.ended, min(.3, left))
+
+    def leave(self, work):
+        with self.turn:
+            self.works.remove(work)
+            self.note()
+
+    def close(self):
+        """End all that are still in work, and wait until they have given back what they hold."""
+        self.over.set()
+        for work in self.works:
+            while work.thread.is_alive():
+                work.thread.join(.3)
+        if self.works:
+            self.works = []
+            training.note(doing=[], waiting=False)
+
+    def has(self, file):
+        """Whether this picture is in work, or another one whose words are in the same file."""
+        return Path(file).stem.lower() in [Path(work.file).stem.lower() for work in self.works]
+
+    def show(self, work, **new):
+        with self.turn:
+            for name, value in new.items():
+                setattr(work, name, value)
+            self.note()
+
+    def tell(self, behind, **whole):
+        with self.turn:
+            if behind != self.behind or whole.items() - self.whole.items():
+                self.behind = behind
+                self.whole |= whole
+                self.note()
+
+    def left(self):
+        """Seconds until all of it is done. The last one alone is not done any sooner because there are other seats."""
+        rest = [max(0, (work.usual or 0) - (time.time() - work.since)) for work in self.works]
+        return None if self.behind is None else max((self.behind + sum(rest)) / self.seats, *rest, 0)
+
+    def note(self):
+        works, waits = self.works, bool(self.works) and all(work.waiting for work in self.works)
+        about = {'text': works[0].text if len(works) == 1 or waits else f'正在同時處理 {len(works)} 張圖', 'since': works[0].since, 'usual': works[0].usual} if works else {}
+        training.note(**self.whole, **about, left=self.left(), counted=time.time(), waiting=waits, file=works[0].file if works else None, doing=[{name: getattr(work, name) for name in ('file', 'text', 'since', 'usual', 'wish')} for work in works])
+
+
+def seats(model):
+    """How many pictures may be in work at the same time with this model. The first one is alone until the model is loaded. Then the engine says for how many it found room: with more, they would push each other out of its memory."""
+    return min(most, granted() or 1) if (most := at_once(model)) > 1 else 1
+
+
 def prepare(folder, step, files=(), joined=0, calm=False):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first.
 
     What the model wrote is checked once at once. With another model for the check everything is written first, so that each of them is loaded once.
     A picture that does not work comes once more when the others are done. After many in a row it waits longer, because the service may come back. Only when not a single one worked the run ends.
     One that nobody can read is left out at once.
+    With Basalt several pictures are in work at the same time, see Desk. They begin in the same order. All of them need the same model, so there are never two large ones.
     joined: how many of the pictures that were asked for meanwhile are done. The new number comes back.
     calm: others were done before, so nothing here ends the run because no picture worked."""
     whole = files == (ALL,)
@@ -1730,10 +1877,16 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     had = {**(training.state().get('were') or {})}  # {file: a mark of its words when the person asked for it, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
+    desk, quiet, trouble = Desk(), 0, 0  # Until when no other picture begins, and when the last one went wrong. Alone it just waits.
+    if left := training.state().get('doing'):  # The run was cut off in the middle of these. Those that the person asked for are not in the line any more.
+        for kind, file, mark in filter(None, (row['wish'] for row in left)):
+            first, had[file] = [*first, *([(kind, file)] if (kind, file) not in first else [])], mark
+        training.note(doing=[])
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
-        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))))))
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))),
+                                                            *([f'{n} at once'] if (n := at_once(helper_of(checker(chosen) if kind == 'check' else chosen))) > 1 else []))))
 
     def pace():
         """Seconds for one of each kind. The first may have loaded a model, so it counts only as long as it is alone. Before it is done, an earlier run tells."""
@@ -1743,96 +1896,164 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         """Seconds for all of these."""
         known = pace()
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
-    while True:
-        everything, gone = training.asked(), training.dropped()
-        while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
-            joined += 1
-        wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
-        first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
-        waiting = [*wishes, *first]
-        chosen = settings(folder)
-        apart = helper_of(chosen) != helper_of(checker(chosen)) and not noctq_harness.plain(chosen)
-        if noctq_harness.plain(chosen) and step == 'describe':
-            written = []  # Only the person asks for a check.
-        if not files:
-            rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
-            waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
-        if late and not waiting and not written:
-            waiting = first = late
-            late = []
-        if not waiting and not written:
-            training.note(file=None)
-            return joined
-        ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
-        what, file = waiting[0] if waiting else ('check', written[0])
-        if wishes:
-            if what == 'describe':
-                had[file] = everything[joined][2]
-            joined += 1
-        elif first:
-            first = first[1:]
-        if what != 'cut':
-            written = [f for f in written if f != file]
-        path = folder / file
-        if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
-            used(path, training.hint(path), 'late')
+
+    def is_new(file):
+        nonlocal old
+        with training.changing:
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)
-            if path in training.only_written(folder):  # The run wrote these itself, and it was cut off right after that.
-                written.append(file)
-        elif path.is_file():  # It may have been removed since.
-            left, since, still = soon(ahead), time.time(), waited
-            does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct, 'merge': merge}
-            act = follow_up(path) if what == 'check' else what
-            now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what), 'joined': joined}
-            tell(done, done + len(ahead), DOING[act].format(file), **now)
-            kept = False
-            if what == 'describe':
-                had[file] = training.mark(words_of(path))
-            try:
-                new = does[act](path)
-                if whole and file in old:
-                    old = [f for f in old if f != file]
-                    training.note(old=old)
-                if new and what == 'describe':
-                    kept = True
-                    if apart:
-                        written.append(file)
-                    elif path.is_file():  # It may have been removed meanwhile.
-                        act = follow_up(path)
-                        tell(done, done + len(ahead), DOING[act].format(file), **now)
-                        does[act](path)
-                row, worked = 0, True
-                for kind in (what, *(['check'] if what == 'describe' else [])):
-                    gave_up(kind, file)
-                if waited == still:
-                    took.setdefault(what, []).append(time.time() - since)
-                    if len(took[what]) > 1:
-                        spans[way(what)] = round(pace()[what], 1)
-                        training.note(spans=spans)
-            except (Stopped, GpuAdmissionError, LeaseBusy):
-                raise
-            except Exception as exc:  # One picture must not cost the night.
-                if path.is_file() and training.broken(path):  # The first look sees only its header.
-                    gave_up(what, file, UNREAD)
-                elif path.is_file():
-                    pair, why, more = ('check' if kept else what, file), str(exc) or type(exc).__name__, bool(waiting[1:] or late or written)
-                    row, again = row + 1, pair in failed
-                    if again and not worked and not more:
-                        raise
-                    failed.add(pair)
-                    text = f'{file} 這次沒有做成，' + (f'先略過。{why}' if again else f'等別張做完再試一次。{why}')
-                    training.note(text=text)
-                    say(text)
-                    if again:
-                        gave_up(*pair, why)
-                    else:
-                        late.append(pair)
-                    if more or late:
-                        pause(min(LONGEST, BREATH * 2 ** (row - 1)))
+
+    def go(work):
+        """All that is done with one picture. Beside others this runs in a thread of its own, so it changes nothing here but the work itself."""
+        does, path = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct, 'merge': merge}, folder / work.file
+        new = does[work.act](path)
+        is_new(work.file)
+        if new and work.what == 'describe':
+            work.kept = True
+            if not work.apart and path.is_file():  # It may have been removed meanwhile.
+                act = follow_up(path)
+                work.tell(DOING[act].format(work.file))
+                does[act](path)
+
+    def end(work):
+        """The run ends with what went wrong here. Its message names the picture that the text of the run tells of."""
+        if work.desk:
+            desk.close()
+            training.note(text=work.text)
+        raise work.error
+
+    def settle(work, more):
+        """What the run learns from a picture that has come to its end. more: whether there is anything else to do."""
+        nonlocal row, worked, quiet, trouble
+        what, file, exc = work.what, work.file, work.error
+        path = folder / file
+        if work.kept and work.apart:
+            written.append(file)
+        if not exc:
+            row, worked = 0, True
+            for kind in (what, *(['check'] if what == 'describe' else [])):
+                gave_up(kind, file)
+            if work.steady:
+                took.setdefault(what, []).append(work.took)
+                if len(took[what]) > 1:
+                    spans[way(what)] = round(pace()[what], 1)
+                    training.note(spans=spans)
+        elif not isinstance(exc, Exception) or isinstance(exc, (Stopped, GpuAdmissionError, LeaseBusy)):
+            end(work)
+        elif path.is_file() and training.broken(path):  # The first look sees only its header.
+            gave_up(what, file, UNREAD)
+        elif path.is_file():  # One picture must not cost the night.
+            pair, why, again = ('check' if work.kept else what, file), str(exc) or type(exc).__name__, ('check' if work.kept else what, file) in failed
+            row = row + 1 if not work.desk or work.since > trouble else max(1, row)  # Those that were in work together when something went wrong count once.
+            trouble = time.time()
+            if again and not worked and not more:
+                end(work)
+            failed.add(pair)
+            text = f'{file} 這次沒有做成，' + (f'先略過。{why}' if again else f'等別張做完再試一次。{why}')
+            if not desk.works:
+                training.note(text=text)
+            say(text)
+            if again:
+                gave_up(*pair, why)
+            else:
+                late.append(pair)
+            if more or late:
+                rest = min(LONGEST, BREATH * 2 ** (row - 1))
+                if work.desk:
+                    quiet = time.monotonic() + rest
+                else:
+                    pause(rest)
+        finish(what, file)
+
+    def finish(what, file):
+        nonlocal done
         tried.add((what, file))
         done += (what, file) not in late
+    try:
+        while True:
+            everything, gone = training.asked(), training.dropped()
+            while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
+                joined += 1
+            wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
+            first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
+            waiting = [*wishes, *first]
+            chosen = settings(folder)
+            apart = helper_of(chosen) != helper_of(checker(chosen)) and not noctq_harness.plain(chosen)
+            if noctq_harness.plain(chosen) and step == 'describe':
+                written = []  # Only the person asks for a check.
+            if not files:
+                rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
+                waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried and p.name not in [work.file for work in desk.works]]
+            if ended := desk.ended():
+                desk.leave(ended[0])
+                settle(ended[0], bool(waiting or late or written or desk.works))
+                continue
+            if late and not waiting and not written and not desk.works:
+                waiting = first = late
+                late = []
+            if not waiting and not written and not desk.works:
+                training.note(file=None)
+                return joined
+            busy = [work.what for work in desk.works]
+            ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * [*busy, *(kind for kind, _ in waiting)].count('describe'))]
+            total = done + len(busy) + len(ahead)
+            for work in desk.works:  # The first one did not know it yet.
+                work.usual = work.usual or pace().get(work.what)
+            if not waiting and not written:
+                desk.tell(soon(ahead), done=done, total=total)
+                desk.wait(.5)
+                continue
+            what, file = waiting[0] if waiting else ('check', written[0])
+            model = helper_of(checker(chosen) if what == 'check' else chosen) if what != 'cut' else BUILT_IN
+            if (full := len(desk.works) >= at_once(model)) or time.monotonic() < quiet or desk.works and (desk.works[0].model != model or desk.has(file) or len(desk.works) >= seats(model)):
+                desk.tell(soon(ahead), done=done, total=total)
+                desk.wait(5 if full else .5)
+                continue
+            wish = None
+            if wishes:
+                if what == 'describe':
+                    had[file] = everything[joined][2]
+                wish = [what, file, everything[joined][2]]
+                joined += 1
+            elif first:
+                first = first[1:]
+            if what != 'cut':
+                written = [f for f in written if f != file]
+            path = folder / file
+            if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
+                used(path, training.hint(path), 'late')
+                is_new(file)
+                if path in training.only_written(folder):  # The run wrote these itself, and it was cut off right after that.
+                    written.append(file)
+            elif path.is_file():  # It may have been removed since.
+                work = Work(what, file, follow_up(path) if what == 'check' else what, model, apart, wish)
+                work.usual = pace().get(what)
+                if what == 'describe':
+                    had[file] = training.mark(words_of(path))
+                if at_once(model) > 1:
+                    left = soon(ahead)
+                    ahead.remove(what)
+                    desk.seats = seats(model)
+                    desk.tell(left and soon(ahead), done=done, total=total, joined=joined)
+                    say(f'{done}/{total}', work.text)
+                    desk.start(work, go)
+                    continue
+                work.tell = functools.partial(tell, done, total, left=soon(ahead), file=file, since=work.since, usual=work.usual, joined=joined)
+                token = in_work.set(work)
+                try:
+                    work.tell(work.text)
+                    go(work)
+                except Exception as exc:
+                    work.error = exc
+                finally:
+                    in_work.reset(token)
+                work.took = time.time() - work.since
+                settle(work, bool(waiting[1:] or late or written))
+                continue
+            finish(what, file)
+    finally:  # After a stop as well: what is written stays, and nobody works on.
+        desk.close()
 
 
 # ---------- train ----------
