@@ -743,6 +743,24 @@ def ended():
     return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止')}
 
 
+def how_far():
+    """How far the run is, for somebody who looks after the workbench and must not see what is trained.
+
+    Only numbers, and step and phase out of a fixed list. No name, no file, no words and no message: what is not picked here never leaves."""
+    now, going = state(), running() is not None
+    if not now.get('name'):
+        return {'going': False}
+    number = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    curve = [[number(step), number(loss)] for step, loss in now.get('curve') or []]
+    began = number(now.get('began'))
+    return {
+        'going': going, 'ended': bool(now.get('ended')), 'failed': bool(now.get('failed')), 'stopped': str(now.get('text')).startswith('已停止'),
+        'step': now.get('step') if now.get('step') in (*ONE_BY_ONE, 'train', 'try') else None, 'phase': now.get('phase') if now.get('phase') in ('ready', 'train', 'try') else None,
+        **{key: number(now.get(key)) for key in ('done', 'total', 'left', 'after')}, 'began': began,
+        'elapsed': (number(now.get('gone')) or time.time()) - began - (number(now.get('away')) or 0) if going and began else None,
+        'loss': curve[-1] if curve else None, 'curve': curve}
+
+
 def start(name, step, *files, **more):
     folder = HOME / name
     command = [sys.executable, '-X', 'utf8', str(TOOL), step, name, *files]
@@ -1092,6 +1110,9 @@ def mount_training(app, board):
         restart = await asyncio.to_thread(noctq_restart.note)  # The window asks for this list when it opens.
         return board.reply({**await asyncio.to_thread(listed), **({'restart': restart} if restart else {})})
 
+    async def show_how_far(_req):
+        return board.reply(await asyncio.to_thread(how_far))
+
     async def show(req):
         name = known(req)
         if not name:
@@ -1245,5 +1266,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

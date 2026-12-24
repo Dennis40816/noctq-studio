@@ -1378,9 +1378,10 @@ function pointLine(p){
 let saidKey=null;
 function showSaid(j){
  const words=j?.result?asked(j).trim():'',points=followPoints(j?.result?.followed),state=j?.result?lookState(j.id):'';
- const key=JSON.stringify([j?.id,words,points,state]);if(key===saidKey)return;saidKey=key;
+ const told=!el('canvasChecks').hidden||!el('weakEdit').hidden;
+ const key=JSON.stringify([j?.id,words,points,state,told]);if(key===saidKey)return;saidKey=key;
  const due=!!j?.result&&!!j.options?.follow;el('saidRow').classList.toggle('due',due); // The answer is on its way or here.
- el('said').hidden=!words&&!points.length&&!due;el('saidWords').hidden=!words;el('saidWords').textContent=words;
+ el('said').hidden=!words&&!points.length&&!due&&!told;el('saidWords').hidden=!words;el('saidWords').textContent=words;
  const wait=document.createElement('li');wait.textContent=state==='now'?'正在看圖核對…':'稍後會自動核對。';
  const rank=p=>['no','unsure','yes'].indexOf(p.verdict);
  el('saidPoints').replaceChildren(...(state==='now'||state==='waiting'?[wait]:[...points].sort((a,b)=>rank(a)-rank(b)).map(pointLine)));
@@ -1871,18 +1872,22 @@ function samplingEstimate(job,now){
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }
 let stopPending=false,settledAt=0;
-// What the box held when it was sent. Stopping that job puts it back, unless something new is in the box.
+// What the box held when it was sent. When that job is stopped or fails, it is put back, unless something new is in the box.
 const sentWords=new Map();
 let givenBack='';
 function giveBack(id,batch){
  const job=data.jobs.find(j=>j.id===id),o=job?.options??{},sent=sentWords.get(id)??sentWords.get(batch)??null;
  if(!job||prompt.value.trim()||!sent&&(o.refine||o.redraw_of||o.extend_only||o.cutout_only||o.style_only))return;
- const text=sent?sent.text:asked(job);touchComposer();
- if(sent){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
+ // Nobody asked for a failure, so settings that were changed since then stay.
+ const failed=job.status==='failed'&&!wasStopped(job),text=sent?sent.text:asked(job),same=!failed||sent?.revision===composerRevision;
+ if(!same&&!text.trim())return;
+ touchComposer();
+ if(sent&&same){art=sent.art;size.value=sent.size;backdrop=sent.backdrop;quantity.value=sent.quantity;}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
  // The list was faster than the answer to the stop, so its message came too early to speak of the words.
- if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
+ if(failed)toast(text.trim()?'提示詞已放回輸入框。':'設定已放回。');
+ else if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
 }
 // The words of an earlier job, as they were typed. The settings stay as they are now.
 function sayAgain(j){
@@ -2056,7 +2061,7 @@ async function refreshHardware(){
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   metricsNext=response.status!==404&&el('machine').open?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{hardware=null;metricsNext=Date.now()+3500;}
- finally{metricsBusy=false;showRuntime();}
+ finally{metricsBusy=false;showRuntime();window.noctqSizeChanged?.();}
 }
 // The pill opens what it tells about: the picture that is drawn, the training, or else the panel of the card.
 el('runtimeOpen').onclick=async()=>{
@@ -2124,6 +2129,8 @@ async function poll(hold=0){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
    if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
+   // Only on the page that sent it. Another one that is open has no words to get back.
+   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
    const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
    if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
@@ -2212,7 +2219,7 @@ el('form').onsubmit=async e=>{
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
-  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region});
+  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision});
   const waits=j.status==='waiting';
   if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
   if(total>1)quantity.value='1';
@@ -2842,7 +2849,7 @@ async function compareVisible(base,output,stillSelected){
   }
   peak=Math.max(peak,sum/count);total+=sum;
  }
- if(stillSelected()&&total/(cv.width*cv.height*3)<4&&peak<22)el('weakEdit').hidden=false;
+ if(stillSelected()&&total/(cv.width*cv.height*3)<4&&peak<22)el('weakEdit').hidden=el('said').hidden=false;
 }
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),info=el('info'),glow=el('glowImage');
@@ -2941,6 +2948,8 @@ function createStudio(){
   glow.hidden=!light;renderReel();
   if(pair!==checkedPair){
    checkedPair=pair;el('weakEdit').hidden=true;
+   // The check of the server may have said it already. Then only the way to see it is left to say.
+   el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'請用「對照」確認改動。';
    if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair).catch(()=>{});
   }
   maskState();
@@ -4317,7 +4326,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
   const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),pace=usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
+  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),lease=hardware?.lease;
+  // Nobody knows how long the work of another program takes. A model that it only keeps is given up at once.
+  const taken=lease?.state==='busy'&&(!lease.mine||lease.task==='chat'),pace=taken?'等待顯卡':usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
   const line=[said,pace].filter(Boolean).join(' · ');
   if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
  }
