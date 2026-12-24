@@ -34,6 +34,7 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True, 'basalt': True, 'helper_clip': ''}
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
                               **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}),
+                              **({'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M'} if name == 'phone' else {}),
                               **({'helper_clip': 'other_uncensored.safetensors', 'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',
                                   'training_model': 'mine-qwen4:32k',
                                   'vision_models': {'mine-qwen4:32k': '去審查 Qwen4', 'other/Qwen3.6-35B-Uncensored:Q8': ''},
@@ -62,7 +63,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'steps', 'size', 'phone', 'writing', 'training', 'trained', 'live', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'waiting', 'trained', 'live', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
