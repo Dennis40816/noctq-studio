@@ -16,7 +16,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'app'))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
+import alone  # noqa: E402, F401
 import noctq_names  # noqa: E402
 import noctq_setup as setup  # noqa: E402
 

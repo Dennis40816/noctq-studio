@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 import noctq_backup as backup
 import noctq_looks as looks
 from lab import Environment, picture, png

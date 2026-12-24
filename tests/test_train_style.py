@@ -29,6 +29,7 @@ from unittest import mock
 from PIL import Image, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
+import alone  # noqa: E402, F401
 import noctq_basalt
 import noctq_body
 import noctq_english
@@ -2831,7 +2832,8 @@ class TrainStyle(unittest.TestCase):
         def slot(api, *_, uses, **__):
             order.append(uses['model'])
             return nullcontext()
-        with mock.patch.multiple(tool, CONFIG=ready, image_slot=slot, ALONG=0), mock.patch.object(noctq_pose, 'measured', side_effect=lambda data: order.append('one') or self.WAVES) as measured:
+        with mock.patch.multiple(tool, CONFIG=ready, image_slot=slot, ALONG=0, comfy_there=mock.Mock()), mock.patch.object(noctq_pose, 'reader', return_value='sdpose.safetensors'), \
+                mock.patch.object(noctq_pose, 'measured', side_effect=lambda data, model: order.append('one') or self.WAVES) as measured:
             tool.measure(self.folder)
             self.assertEqual(order, ['SDPose', 'one', 'one'], 'only those without words, and the card is taken once')
             self.assertEqual(training.bones(self.folder / 'a.png'), {'of': mock.ANY, 'size': [640, 640], 'joints': self.WAVES})
@@ -2848,6 +2850,34 @@ class TrainStyle(unittest.TestCase):
                 del order[:]
                 tool.measure(self.folder, ('a.png',))
                 self.assertEqual(order, [], off)
+
+    def test_without_comfyui_the_descriptions_go_on(self):
+        picture((640, 640)).save(self.folder / 'a.png')
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        ready, refused = mock.Mock(large={'ollama': 'large:35b'}, helper_clip=''), OSError('refused')
+        with mock.patch.multiple(tool, CONFIG=ready, COMING=.05, pause=mock.Mock(), say=mock.DEFAULT, image_slot=mock.Mock(side_effect=lambda *_, **__: nullcontext())) as seen, \
+                mock.patch.object(tool.comfy_service, 'api', side_effect=refused) as api, mock.patch.object(noctq_pose, 'reader', return_value='sdpose.safetensors') as reader, \
+                mock.patch.object(noctq_pose, 'measured', return_value=self.WAVES) as measured:
+            tool.measure(self.folder)
+            self.assertIn('ComfyUI 沒有開', seen['say'].call_args.args[0])
+            measured.assert_not_called()
+            api.side_effect = [refused, {}]  # It was only starting.
+            with mock.patch.object(tool, 'COMING', 60):
+                tool.measure(self.folder)
+            measured.assert_called_once_with(mock.ANY, 'sdpose.safetensors')
+            (self.folder / training.BONES).unlink()
+            api.side_effect, reader.return_value = None, ''
+            tool.measure(self.folder)  # A ComfyUI without SDPose.
+            measured.assert_called_once()
+
+    def test_sdpose_is_found_without_a_setting(self):
+        with mock.patch.object(noctq_pose, 'CONFIG', mock.Mock(pose_model='')) as config, mock.patch.object(noctq_pose, 'api') as api:
+            for there, wanted in (([], ''), (['anima.safetensors'], ''), (['a/SDPose_body.safetensors', 'sdpose_wholebody_fp16.safetensors', 'x.safetensors'], 'sdpose_wholebody_fp16.safetensors'),
+                                  (['a/SDPose_body.safetensors'], 'a/SDPose_body.safetensors')):
+                api.return_value = there
+                self.assertEqual(noctq_pose.reader(), wanted)
+            config.pose_model = 'mine.safetensors'
+            self.assertEqual(noctq_pose.reader(), 'mine.safetensors')
 
     def test_the_joints_of_the_node_are_read(self):
         flat = lambda points: [v for p in points for v in p]

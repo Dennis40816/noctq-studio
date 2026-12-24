@@ -9,6 +9,7 @@ from unittest import mock
 from PIL import Image, ImageChops, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 import noctq_extend as extension
 import noctq_graph
 import noctq_large_region as region

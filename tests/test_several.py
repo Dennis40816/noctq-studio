@@ -10,6 +10,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
+import alone  # noqa: E402, F401
 import noctq_harness as harness
 import noctq_training as training
 import train_style as tool
@@ -45,6 +46,7 @@ class Several(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'smaller', lambda data, look: b''))
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
+        self.enterContext(mock.patch.object(tool, 'measure'))  # It asks ComfyUI.
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)

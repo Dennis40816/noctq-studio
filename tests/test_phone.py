@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 import noctq_phone
 from lab import Environment, mask, picture, png, stand_in
 from noctq_phone import ADDR, FUNNEL, TARGET, Phone

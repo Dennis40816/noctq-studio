@@ -234,6 +234,10 @@ async def loras(request):
     return web.json_response(state['loras'])
 
 
+async def checkpoints(request):
+    return web.json_response(state.get('checkpoints', []))
+
+
 async def record(request):
     if state['history_errors']:
         state['history_errors'] -= 1
@@ -283,7 +287,7 @@ async def start(app):
 
 app = web.Application(client_max_size=64 * 1024 ** 2)
 app.on_startup.append(start)
-app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras),
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
                 web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
 if __name__ == '__main__':

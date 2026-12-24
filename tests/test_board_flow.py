@@ -23,6 +23,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 import noctq_styles
 from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import process_key

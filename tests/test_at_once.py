@@ -18,6 +18,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
+import alone  # noqa: E402, F401
 import noctq_basalt
 import noctq_harness as harness
 import noctq_helper
@@ -37,6 +38,7 @@ class AtOnce(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'CONFIG', mock.Mock(helper_clip='', keep_model_seconds=0, **config)))
         self.enterContext(mock.patch.object(tool, 'smaller', lambda data, look: data.getvalue()))
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
+        self.enterContext(mock.patch.object(tool, 'measure'))  # It asks ComfyUI.
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01, at_once=lambda helper: self.seats if helper.startswith('basalt:') else 1, granted=lambda: self.granted))
         self.out = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.seats, self.granted, self.wrong, self.slow = 4, 4, {}, lambda thing, kind: random.uniform(0, .02)
