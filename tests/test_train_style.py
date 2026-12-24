@@ -29,6 +29,7 @@ import noctq_basalt
 import noctq_english
 import noctq_gpu
 import noctq_harness
+import noctq_helper
 import noctq_lease
 import noctq_ollama
 import noctq_training as training
@@ -44,6 +45,7 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.object(noctq_harness, 'speak', lambda text, chosen: text))  # the class Harness is about the language
+        self.enterContext(mock.patch.object(tool, 'laid', lambda words, lines: words))  # the class Lines is about the line breaks
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
         self.enterContext(mock.patch.object(tool, 'longer', lambda prompt, look: prompt))
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
@@ -388,11 +390,20 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe')
         self.assertEqual(training.words_of(path), '一位少年，黑色短髮，陽光從左邊來，領口有縫線。')
 
+    def test_the_beginning_stays_when_english_is_used(self):
+        for wish, words in {'Start with NQ25D': ['NQ25D'], 'Begin with: NQ25D, 1boy, solo': ['NQ25D', '1boy', 'solo'], 'The first phrase must be "a photo"': ['a photo'],
+                            'Always start with NQ25D, then the clothes': ['NQ25D'], 'Start with the pose, then the clothes': [], 'Do not start with NQ25D': []}.items():
+            with self.subTest(wish):
+                self.assertEqual(tool.fixed(wish), (words, []))
+        self.assertEqual(tool.fixed('End with "soft light"'), ([], ['soft light']))
+        self.assertEqual(tool.told('開頭：NQ25D\n人物：一位少年\n頭髮：深褐色，短髮\n眼睛：棕色', wish='Start with NQ25D'), ['NQ25D', '一位少年', '深褐色頭髮', '短髮', '棕色眼睛'])
+        self.assertEqual(tool.told('Person: A young man, sitting\n頭髮：dark brown, short\n背景：a field', wish='用英文寫'), ['A young man', 'sitting', 'dark brown hair', 'short', 'a field'])
+
     def test_a_label_that_nobody_asked_for_counts_only_with_a_wish(self):
         answer = '人物：一位少年\n視線：看著畫面左側\n**鞋子**：白色\n配色：無\n以下是描述'
         self.assertEqual(tool.told(answer), ['一位少年'])
         self.assertEqual(tool.told(answer, wish='寫出視線'), ['一位少年', '視線看著畫面左側', '鞋子白色'])
-        self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色'])
+        self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色頭髮'])
         for wish, words in {
             '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。主角一律稱呼為小夜，不寫少年': (['NQ25D', '小夜'], []), '最後一句固定寫「柔和的插畫光」。不要提到背景': ([], ['柔和的插畫光']),
             '開頭：1girl, solo, 然後寫衣服顏色和表情': (['1girl', 'solo'], []), '每張開頭寫觸發詞 mychar，結尾寫 high quality': (['mychar'], ['high quality']),
@@ -409,7 +420,7 @@ class TrainStyle(unittest.TestCase):
             self.assertEqual(tool.told(heading + '\n人物：小夜坐在長椅上\n背景：操場', wish='開頭：NQ25D，小夜'), ['NQ25D', '小夜', '小夜坐在長椅上', '操場'], heading)
         stray = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面'  # A real answer: a line of its own for a colon, and a label for all of it.
         self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
-                         ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色'])
+                         ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色頭髮'])
         self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
 
     def test_only_a_quotation_a_code_and_a_name_are_put_there_by_the_program(self):
@@ -2867,8 +2878,8 @@ class English(unittest.TestCase):
         self.answer(LOOK='Person: a boy, standing\n**Framing:** medium shot, from the front.\nHair: short black hair\nEyes: brown eyes, looking to the lower left\nExpression: none\n'
                          'Pose: the hand on the left side holds a cup\nClothes: blue cotton jacket, no hat\nBackground: a cafe with a sign that says "OPEN"\nLight: soft daylight from the right.', OBEY='1｜yes')
         self.assertTrue(tool.write_out(self.path))
-        self.assertEqual(training.words_of(self.path), 'a boy, standing, medium shot, from the front, short black hair, brown eyes, looking to the lower left, the hand on the left side holds a cup, '
-                                                       'blue cotton jacket, a cafe with a sign that says "OPEN, soft daylight from the right'.replace('"OPEN,', '"OPEN,'))
+        self.assertEqual(training.words_of(self.path), 'a boy, standing\nmedium shot, from the front\nshort black hair\nbrown eyes, looking to the lower left\nthe hand on the left side holds a cup\n'
+                                                       'blue cotton jacket\na cafe with a sign that says "OPEN\nsoft daylight from the right')
         for system, request, _ in self.asked:
             self.assertEqual(self.HAN.findall(system + request), [], request)
         self.assertIn('Always name the fabric.', self.asked[0][1])
@@ -2878,7 +2889,7 @@ class English(unittest.TestCase):
         self.answer(LOOK='Person: a boy\nHair: short black hair\nClothes: blue jacket\nLight: daylight', OBEY='1｜name the fabric of the jacket', JUDGE='1｜對',
                     REVISE='a boy, short black hair, blue cotton jacket, daylight.')
         self.assertTrue(tool.write_out(self.path))
-        self.assertEqual(training.words_of(self.path), 'a boy, short black hair, blue cotton jacket, daylight')
+        self.assertEqual(training.words_of(self.path), 'a boy\nshort black hair\nblue cotton jacket\ndaylight', 'the new phrase stands in the line of the old one')
         self.assertTrue(all(not self.HAN.search(system + request) for system, request, _ in self.asked if not system.startswith(tool.JUDGE)))
 
     def test_a_hint_changes_the_words(self):
@@ -2941,6 +2952,64 @@ class English(unittest.TestCase):
         self.assertEqual(tool.left_out(b'', ['a boy'], points, chosen), ['short black hair'])
 
 
+class Lines(unittest.TestCase):
+    """A description keeps the line breaks of the model."""
+
+    MODEL = '人物：一位少年，站著\n頭髮：黑色短髮\n衣服：紅色外套，白色襯衫\n光線：傍晚的陽光'
+    WORDS = '一位少年，站著。\n黑色短髮。\n紅色外套，白色襯衫。\n傍晚的陽光。'
+
+    def setUp(self):
+        English.setUp(self)
+        self.asked = []
+
+    settle, answer = English.settle, English.answer
+
+    def test_the_words_are_laid_as_the_model_wrote_them(self):
+        lines = self.MODEL.splitlines()
+        for words, want in {
+            '一位少年，站著，黑色短髮，紅色外套，白色襯衫，傍晚的陽光。': self.WORDS,
+            'NQ25D，一位少年，站著，黑色短髮，藍色外套，白色襯衫，傍晚的陽光，木頭地板，遠處的樹。': 'NQ25D，一位少年，站著。\n黑色短髮。\n藍色外套，白色襯衫。\n傍晚的陽光。\n木頭地板，遠處的樹。',
+            '一位少年，站著，紅色外套，傍晚的陽光。': '一位少年，站著。\n紅色外套。\n傍晚的陽光。',
+            '貓，狗。': '貓，狗。',
+        }.items():
+            with self.subTest(words=words):
+                self.assertEqual(tool.laid(words, lines), want)
+                self.assertEqual(training.phrases(tool.laid(words, lines)), training.phrases(words), 'only the breaks are new')
+                self.assertEqual(tool.laid(tool.laid(words, lines), lines), want)
+        for one in ([], ['一位少年，站著，黑色短髮。'], ['', '一位少年', ' ']):
+            self.assertEqual(tool.laid('一位少年，黑色短髮。', one), '一位少年，黑色短髮。')
+        self.assertEqual(tool.flat(self.WORDS), '一位少年，站著，黑色短髮，紅色外套，白色襯衫，傍晚的陽光。')
+        self.assertEqual(tool.flat('a boy, standing\nshort hair'), 'a boy, standing, short hair')
+
+    def test_from_the_answer_to_the_file_and_through_every_change(self):
+        chosen = self.settle(指示語言='原本', 自動修正=True)
+
+        async def ask(system, request, **how):
+            self.asked.append((system, request))
+            kind = next((k for k in ('JUDGE', 'INSTEAD', 'REVISE', 'DESCRIBE') if system.startswith(getattr(tool, k)[:200])), '')
+            return self.said[kind].pop(0), True
+        self.enterContext(mock.patch.object(tool, 'ask', ask))
+        self.said = {'DESCRIBE': [self.MODEL], 'JUDGE': ['1｜對\n2｜對\n3｜對\n4｜錯\n5｜對\n6｜對', '1｜對'], 'INSTEAD': ['4｜藍色外套'], 'REVISE': ['一位少年，坐著，黑色短髮，藍色外套，白色襯衫，傍晚的陽光。']}
+        self.assertTrue(tool.write_out(self.path))
+        self.assertEqual(training.words_of(self.path), self.WORDS)
+        self.assertEqual(tool.follow_up(self.path), 'correct', 'the words are still those of the model')
+        tool.correct(self.path)
+        self.assertEqual(training.words_of(self.path), self.WORDS.replace('紅色', '藍色'))
+        self.assertEqual(training.older(self.path), [self.WORDS])
+        self.assertEqual(training.fixes(training.words_of(self.path), training.noted(self.folder / training.FIXES)['a.png']), [('紅色外套', '藍色外套')])
+        training.keep_hint(self.path, '他坐著')
+        with mock.patch.object(tool, 'unmet', return_value=[]):
+            tool.write_out(self.path)
+        self.assertEqual(training.words_of(self.path), self.WORDS.replace('紅色', '藍色').replace('站著', '坐著'))
+        self.assertIn('現在的描述：一位少年，站著，黑色短髮，藍色外套，白色襯衫，傍晚的陽光。\n', self.asked[-1][1], 'the questions stay as they were')
+        self.assertEqual(chosen['指示語言'], '原本')
+
+    def test_a_phrase_that_goes_leaves_the_lines(self):
+        self.assertEqual(training.without(self.WORDS, {'站著'}), '一位少年\n黑色短髮。\n紅色外套，白色襯衫。\n傍晚的陽光。')
+        self.assertEqual(training.without(self.WORDS, {'黑色短髮', '傍晚的陽光'}), '一位少年，站著。\n紅色外套，白色襯衫。')
+        self.assertEqual(training.without('一位少年，站著，黑色短髮。', {'站著'}), '一位少年，黑色短髮。')
+
+
 class Plain(unittest.TestCase):
     """The picture and the words of the person, and nothing else. The answer stays as it came."""
 
@@ -2978,6 +3047,16 @@ class Plain(unittest.TestCase):
         self.assertEqual((training.only_written(self.folder), self.row()['half'], self.row()['doubts']), ([], False, []))
         tool.prepare(self.folder, 'describe')
         self.assertEqual(len(self.asked), 1, 'nothing follows by itself')
+
+    def test_the_built_in_model_gets_no_rule_of_comfyui(self):
+        """Its loader puts one in front of every text that is not a whole turn already."""
+        def turn(system, pictures):
+            graph = noctq_helper.text_graph(system, '描述這張圖片。', 7, pictures=pictures, temperature=.2, tokens=9, look=.8)
+            return graph[noctq_helper.WRITER]['inputs']['prompt']
+        picture = '<|vision_start|><|image_pad|><|vision_end|>'
+        self.assertEqual(turn('', ['a.png']), f'<|im_start|>user\n{picture}描述這張圖片。<|im_end|>\n<|im_start|>assistant\n')
+        self.assertEqual(turn('', []), '<|im_start|>user\n描述這張圖片。<|im_end|>\n<|im_start|>assistant\n')
+        self.assertEqual(turn('規則', ['a.png']), '描述這張圖片。', 'with rules it stays as it was')
 
     def test_without_words_it_asks_the_plain_question(self):
         self.assertEqual(noctq_harness.sent(self.turn()), '描述這張圖片。')

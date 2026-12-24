@@ -319,7 +319,7 @@ el('toastClose').onclick=hideToast;
 // Another phrase may hold the same words, so only a whole one is changed.
 const swapped=(text,said,now)=>{let done=false;const out=text.replace(/[^，。；,;\n]+/g,p=>done||p.trim()!==said?p:(done=true,now));return done?out:text.replace(said,()=>now);};
 const latin=text=>!/[\u4e00-\u9fff，。]/.test(text);
-const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).filter(p=>p.replace(/[，。；,;\n]+$/,'').trim()!==said).join('').trim().replace(/[，；,;]$/,latin(text)?'':'。');
+const without=(text,said)=>(text.match(/[^，。；,;\n]+[，。；,;\n]*/g)??[]).reduce((left,p)=>p.replace(/[，。；,;\n]+$/,'').trim()!==said?left+p:p.includes('\n')&&left&&!left.endsWith('\n')?left.replace(/[，；,; ]+$/,'')+'\n':left,'').trim().replace(/[，；,;]$/,latin(text)?'':'。');
 // What is being read stays where it is, however much appears above it: the part that is typed in or pointed at, or the first one in view.
 function holdPlace(box,parts,change){
  const {top,bottom}=box.getBoundingClientRect(),at=e=>e.getBoundingClientRect(),shown=e=>at(e).bottom>top&&at(e).top<bottom;

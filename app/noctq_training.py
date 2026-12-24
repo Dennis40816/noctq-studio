@@ -153,7 +153,13 @@ def phrases(words):
 
 def without(words, gone):
     """The description without these phrases. The others keep their commas, and the end its full stop."""
-    left = ''.join(p for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words) if p.strip('，。；,;\n ') not in gone).strip()
+    left = ''
+    for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words):
+        if p.strip('，。；,;\n ') not in gone:
+            left += p
+        elif '\n' in p and left and not left.endswith('\n'):  # The end of a line stays one.
+            left = left.rstrip('，；,; ') + '\n'
+    left = left.strip()
     return re.sub(r'[，；,;]$', '' if left.isascii() else '。', left)
 
 

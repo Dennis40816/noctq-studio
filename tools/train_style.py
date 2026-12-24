@@ -99,6 +99,11 @@ QUOTED = re.compile('[「『"“]([^「」『』"“”]+)[」』"”]')
 ASIDE = re.compile('[（(][^（）()]*[)）]?')
 AND_SO_ON = re.compile('^任何|(?<=..)(?:等|之類|這[些類個]|的[字詞]|字眼|兩個字|就好|即可).*$')
 BANNED = re.compile('(?:不要?|(?<![特分個各差區性類])別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
+OPENS = re.compile(r'\b(?:(?:start|begin|open)(?:s|ing)?\s+(?:with|by)|(?:first|opening)\s+(?:word|phrase|line|sentence|tag)s?(?:\s+(?:must|should|has\s+to))?(?:\s+(?:be|is|are))?|at\s+the\s+(?:start|beginning|front))\b(\s*[:：]?)\s*([^\n。；;]+)', re.IGNORECASE)
+CLOSES = re.compile(r'\b(?:(?:end|close|finish)(?:e?s|ing)?\s+with|(?:last|closing|final)\s+(?:word|phrase|line|sentence|tag)s?(?:\s+(?:must|should|has\s+to))?(?:\s+(?:be|is|are))?|at\s+the\s+end)\b(\s*[:：]?)\s*([^\n。；;]+)', re.IGNORECASE)
+CODE = re.compile(r'(?=[\w.+-]*(?:\d|_|[A-Z][\w.+-]*[A-Z]))[\w.+-]*\w')  # NQ25D, 1boy and my_char are words to copy. In: start with the pose, pose is not.
+COLOUR = re.compile('[淺深亮暗淡鮮]?(?:黑|白|灰|棕|褐|紅|藍|綠|黃|金|銀|橙|橘|紫|粉|米|咖啡|琥珀|青|茶)+色?[的系]?')
+ENGLISH_COLOUR = re.compile(r'(?:(?:light|dark|deep|pale|bright|warm|soft)[ -])*(?:(?:black|white|gr[ae]y|brown|red|blue|green|yellow|gold(?:en)?|silver|orange|purple|pink|amber|hazel|blond|blonde|teal|auburn|chestnut)(?:ish)?[ -]?)+', re.IGNORECASE)
 HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
 SHORTER = re.compile(r'[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫|(?i:\bshort(?:er|en)\b(?! hair)|\bless detail|\bconcise|\bbrief)')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
 LESS = re.compile('刪|去掉|拿掉|移除|不要|(?i:\\b(?:remove|delete|drop|without|do not|don.t)\\b)')
@@ -388,8 +393,46 @@ def known(seen, english=False):
     return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
 
 
-def described(picture, chosen, again=False, hint=''):
-    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose. Unclear when it is no description."""
+def flat(words):
+    """The description in one line, as the questions have it."""
+    if '\n' not in words:
+        return words
+    return '，'.join(phrases(words)) + '。' if HAN.search(words) else ', '.join(phrases(words))
+
+
+def laid(words, lines):
+    """The finished description with the line breaks of these lines: those that the model wrote, or those that were there before.
+
+    A phrase that stands for another one takes its place. What is new at the end gets a line of its own, and anything else stays with the phrase before it."""
+    lines = [line for line in lines if line.strip()]
+    if len(lines) < 2:
+        return words
+    rows = [{*phrases(re.sub('^[^：，]{1,7}：', '', line)), *phrases(line)} for line in lines]
+    stands = {now: was for was, now in differences('\n'.join(lines), words) if was and now}
+
+    def row(p):
+        return next((i for i, some in enumerate(rows) if p in some), None) if any(p in some for some in rows) else next((i for i, line in enumerate(lines) if p in line), None)
+    parts = [p for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words) if p.strip('，。；,;\n ')]
+    found = [row(p) if (p := part.strip('，。；,;\n ')) not in stands or row(p) is not None else row(stands[p]) for part in parts]
+    known = [i for i, r in enumerate(found) if r is not None]
+    if not known:
+        return words
+    out, now = '', found[known[0]]
+    for i, part in enumerate(parts):
+        r = found[i] if found[i] is not None else len(lines) if i > known[-1] else now
+        if r != now:
+            out = out.rstrip('，。；,; \n') + ('。' if HAN.search(out) else '') + '\n'
+        now = r
+        out += part.lstrip() if out.endswith('\n') else part
+    return out.strip()
+
+
+def described(picture, chosen, again=False, hint='', lines=None):
+    """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose. Unclear when it is no description.
+
+    lines: a list that gets the lines of the model, for laid()."""
+    lines = [] if lines is None else lines
+    lines.clear()
     how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))
     wished = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else ''
     looks, answer = LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,), ''
@@ -403,10 +446,11 @@ def described(picture, chosen, again=False, hint=''):
                            wished + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen, wish=wish)
     words = ' '.join(answer.split())
-    if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) else HAN).search(words):
+    lines += answer.splitlines()
+    if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) or re.search('英文|english', wish, re.IGNORECASE) else HAN).search(words):
         if again:
             raise Unclear(words)
-        return described(picture, chosen, True, hint)
+        return described(picture, chosen, True, hint, lines)
     if not said:
         return '，'.join(placed(phrases(words), chosen['描述方向'])) + '。' if any(fixed(chosen['描述方向'])) else words  # Some models write one paragraph without the labels. It does as well.
     (look, most), limit = details(chosen), longest(wish)
@@ -415,7 +459,8 @@ def described(picture, chosen, again=False, hint=''):
             break
         listen()
         new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
-        said += fitting(said, new[:most], limit)
+        said += (more := fitting(said, new[:most], limit))
+        lines.append('，'.join(more))
     return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
 
 
@@ -584,7 +629,24 @@ def fixed(wish):
 
     The model leaves them out now and then, and asked whether they are there it says yes. So they are put there without it."""
     rules = standing(wish)
-    return [*dict.fromkeys(w for _, front, _, _ in rules for w in front)], [*dict.fromkeys(w for _, _, back, _ in rules for w in back)]
+    return [*dict.fromkeys([*(w for _, front, _, _ in rules for w in front), *copied(OPENS, wish)])], [*dict.fromkeys([*(w for _, _, back, _ in rules for w in back), *copied(CLOSES, wish)])]
+
+
+def copied(order, wish):
+    """The words to copy from an order in English: Start with NQ25D, 1boy. What it only tells about, as in: start with the pose, is no such word."""
+    found = []
+    for m in order.finditer(wish):
+        if re.search(r"\b(?:not|never|don't|without|avoid)\b[^.\n]*$", wish[:m.start()], re.IGNORECASE):
+            continue
+        if words := re.match(rf'(?:{QUOTED.pattern}[\s,，]*)+', m[2]):
+            found += [w.strip() for quoted in QUOTED.findall(words[0]) for w in re.split('[，,、]', quoted) if w.strip()]
+            continue
+        for i, part in enumerate(re.split('[，,、]', re.split(r'\.(?:\s|$)', m[2])[0])):
+            part = part.strip(' \'"[]{}<>')
+            if not part or re.match('(?:and|then|after|before|followed|the|an?|what|how|who)\\b', part, re.IGNORECASE) or not (CODE.fullmatch(part) or m[1].strip() and len(part.split()) < 5 or found and i and len(part.split()) == 1):
+                break
+            found.append(part)
+    return found
 
 
 def forbidden(wish):
@@ -708,15 +770,21 @@ def told(answer, said=(), seen=None, wish=''):
     wish: what the person wants in every description. The model does it in lines of its own: words before the first label or behind the last one,
     or a label that nobody asked for. That label stays, because 白色 alone does not tell that it is about 鞋子."""
     said, single, lines = [*said], seen and sum(seen.values()) == 1, []
-    given = [line for line in answer.splitlines() if line.strip()]
+    given = [noctq_english.labelled(line) for line in answer.splitlines() if line.strip()]  # Asked in Chinese for English words, it writes some of the labels in English too.
     asked = [i for i, line in enumerate(given) if PART.fullmatch(line)]
     for i, line in enumerate(given if asked else ()):
         if m := PART.fullmatch(line):
-            lines.append(m[1].strip(' 。'))
+            line, label = m[1].strip(' 。'), re.search('(頭髮|头发|眼睛)[^：:】]*[：:】]', given[i][:given[i].find(m[1])] if m[1] else '')
+            colour = COLOUR.match(line)
+            if label and colour and re.match('[，,、。；;]|$', line[colour.end():]):  # 頭髮：深褐色，短髮. Without its label 深褐色 is about nothing.
+                line = colour[0].rstrip('的系') + label[1] + line[colour.end():]
+            elif label and (colour := ENGLISH_COLOUR.match(line)) and re.match('[，,、。；;]|$', line[colour.end():]):
+                line = f"{colour[0].strip()} {'eyes' if label[1] == '眼睛' else 'hair'}{line[colour.end():]}"
+            lines.append(line)
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
-            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) else m[1] + ' ' * m[2].isascii() + m[2]).strip(' 。'))
+            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) or re.fullmatch('[開开][頭头]|[結结]尾|格式', m[1]) else m[1] + ' ' * m[2].isascii() + m[2]).strip(' 。'))
         elif not asked[0] < i < asked[-1]:  # Between them it is the opening of the next answer once more.
             lines.append('，'.join(p for p in phrases(line.strip(' #*>-')) if not (p in wish and ORDER.search(p))))
     for line in lines:
@@ -923,30 +991,31 @@ def compare(path):
 
 def correct(path):
     """Check what the model wrote just now, and put it right without a person. The words from before are kept."""
-    if not (words := words_of(path)):
+    if not (stood := words_of(path)):
         return
-    folder, chosen = path.parent, settings(path.parent)
+    words, folder, chosen = flat(stood), path.parent, settings(path.parent)
     look, picture, first = checker(chosen), shown(path), renewed(path, words, chosen['描述方向'])
     now, changes, missed = corrected(picture, first, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
-    if words_of(path) != words:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
+    if words_of(path) != stood:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
         return
     if not now:  # A picture without words teaches the wrong thing, so a person decides.
         compare(path)
-        return training.keep_unclear(path, words)
+        return training.keep_unclear(path, stood)
     done = '，'.join(placed(now, chosen['描述方向'])) + '。' if changes else first  # Without any the words stay just as they are.
     after, wrong = obeyed(picture, done, look)
     if after != done:
         after = filled(picture, after, done, look, check=True)
     if noctq_harness.in_english(chosen):
         after, done, first = map(noctq_english.spelled, (after, done, first))
-    if words_of(path) != words:
+    if words_of(path) != stood:
         return
     if after != done or first != words:
         changes, now = differences(words, after), phrases(after)
     if changes:
-        training.keep_old(path, words)
+        after = laid(after, stood.splitlines())
+        training.keep_old(path, stood)
         training.put(path.with_suffix('.txt'), after)
-        training.keep_fix(path, words, after, changes)
+        training.keep_fix(path, stood, after, changes)
     keep_check(path, '，'.join(p for p in now if p not in missed), wrong, own=sum(fixed(chosen['描述方向']), []))
     say(path.name, '自動修正：' + '；'.join(f'{a or "（漏寫）"} → {b or "拿掉"}' for a, b in changes) if changes else '沒有要修正的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
@@ -1011,21 +1080,22 @@ def write_out(path):
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
     if noctq_harness.plain(chosen):
         return write_plainly(path, before, chosen, hint, picture)
-    lacks, own = [], sum(fixed(chosen['描述方向']), [])
+    lacks, own, lines, old = [], sum(fixed(chosen['描述方向']), []), [], flat(before)
     try:
         if hint and before:
-            words = revised(picture, renewed(path, before, chosen['描述方向']), hint, chosen)
+            words = revised(picture, renewed(path, old, chosen['描述方向']), hint, chosen)
+            lines = before.splitlines()
         else:
-            words = described(picture, chosen, bool(before), hint)
+            words = described(picture, chosen, bool(before), hint, lines)
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
                 words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, hint)
         if hint:
-            first = before or words
+            first = old or words
             words, lacks = heeded(picture, words, hint, chosen)
             if words != first:
                 words = wished(picture, words, first, hint, chosen, not lacks)
             gone = {*phrases(first)} - {*phrases(words)}  # Such as a code at the beginning. More details bring it back.
-            words = kept(training.without(filled(picture, words, before or words, chosen, hint), gone), hint, chosen['描述方向'])
+            words = kept(training.without(filled(picture, words, old or words, chosen, hint), gone), hint, chosen['描述方向'])
             if phrases(words) == phrases(before):
                 raise Unclear(words)
     except Unclear as exc:
@@ -1037,6 +1107,8 @@ def write_out(path):
             return None
     if clear and noctq_harness.in_english(chosen):
         words = noctq_english.spelled(words)
+    if clear:
+        words = laid(words, lines)
     if words_of(path) != before:  # Words that somebody typed or chose meanwhile stay.
         used(path, hint, 'late')
         return None

@@ -58,7 +58,7 @@ def is_large(helper):
 
 
 def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):
-    """look: megapixels of the copy that the model sees."""
+    """look: megapixels of the copy that the model sees. Without a system nothing is added: ComfyUI would put a rule of its own there, unless the whole turn is written out."""
     sampling = {'temperature': temperature, 'top_k': 20, 'top_p': .8, 'min_p': 0.0, 'repetition_penalty': 1.05, 'presence_penalty': 0.0, 'seed': seed}
     # The built-in loader is the same as in the picture graph, so ComfyUI loads the text model once for both.
     graph = {'2': node('CLIPLoader', clip_name=CONFIG.helper_clip if helper == OTHER_CLIP else CONFIG.clip, type='qwen_image', device='default'),
@@ -69,6 +69,8 @@ def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature,
         graph[f'{40 + number}'] = node('LoadImage', image=name)
         graph[f'{50 + number}'] = node('ImageScaleToTotalPixels', image=[f'{40 + number}', 0], upscale_method='area', megapixels=look, resolution_steps=32)
         seen[f'images.image{number}'] = [f'{50 + number}', 0]
+    if not system:
+        text = f'<|im_start|>user\n{"<|vision_start|><|image_pad|><|vision_end|>" * len(pictures)}{text}<|im_end|>\n<|im_start|>assistant\n'
     graph[WRITER] = node('TextGenerateV2', clip=['2', 0], prompt=text, max_length=tokens, thinking=False,
                          use_default_template=True, mtp='off', system_prompt=['29', 0], sampling_mode='on', **seen,
                          **{'sampling_mode.' + k: v for k, v in sampling.items()})

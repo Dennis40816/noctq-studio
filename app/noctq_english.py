@@ -130,6 +130,12 @@ def _marked(text):
     return '，'.join('無' if _NOTHING.fullmatch(p) else p for p in (p.strip(' *"“”') for p in _SPLIT.split(text)) if p)
 
 
+def labelled(line):
+    """A line with one of the labels in English, with the label that the program goes by."""
+    m = _LABEL.match(line)
+    return f'{LABELS[m[2].lower()]}：{line[m.end():]}' if m else line
+
+
 def taken(answer, rules=False):
     """An answer in English as the rest of the program reads it. rules: every line says yes, or what is still to be done."""
     lines = []
