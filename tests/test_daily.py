@@ -39,8 +39,19 @@ def tree(folder):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob('*')) if p.is_file()} if folder.is_dir() else {}
 
 
+def locked_in(file, password=WORD):
+    """{name: content} of a locked file, as any program for zip files would show it."""
+    with tempfile.TemporaryDirectory() as folder:
+        goal = Path(folder) / 'inside.zip'
+        if not secret.unlock(file, goal, password):
+            raise AssertionError('another password')
+        with zipfile.ZipFile(goal) as z:
+            return {name: z.read(name) for name in z.namelist()}
+
+
 class Bench(unittest.TestCase):
     """The folders of one workbench, without the workbench."""
+    PASS = {}  # {'password', 'lock'} for every backup of these tests that says nothing else.
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -108,27 +119,37 @@ class Bench(unittest.TestCase):
     def back_up(self, stop=None, **more):
         auto.remember(folder=str(self.there), **{key: more.pop(key) for key in ('private', 'open', 'owners', 'made') if key in more})
         auto.marks()
-        self.moment = getattr(self, 'moment', 0) + 1  # Two backups of one test never have the same second.
+        self.moment, more = getattr(self, 'moment', 0) + 1, {**self.PASS, **more}  # Two backups of one test never have the same second.
         with mock.patch.object(daily, 'moment', lambda: f'2026-01-02 0304{self.moment:02}'):
             return daily.backup({'folder': str(self.there), 'kinds': KINDS, 'id': 'me', **more}, stop=stop)
 
     def names(self, kind=None):
         return sorted(name for name in tree(self.there) if not kind or name.startswith(kind + '/'))
 
+    def held(self, kind='', password=WORD):
+        """Every name inside the locked files, as often as it is there."""
+        return sorted(name for file in self.names('私人') for name in locked_in(self.there / file, password) if name.startswith(kind) and name != daily.INDEX)
+
     def restore(self, wanted=KINDS, date=None, **more):
+        more = {**{k: v for k, v in self.PASS.items() if k == 'password'}, **more}
         return daily.restore({'folder': str(self.there), 'date': date or daily.dates(self.there)[0], 'wanted': wanted, **more}, keep=auto.keep_private)
 
 
+@unittest.skipIf(secret.available(), 'needs Windows')
 class Backup(Bench):
+    PASS = {'password': WORD, 'lock': 'a'}
+
     def test_the_first_backup_and_one_without_changes(self):
         self.filled()
         out = self.back_up()
         self.assertEqual((out['problem'], out['missed'], out['waits'], out['stopped']), ('', [], 0, False))
         when = '2026-01-02 030401'
-        self.assertEqual(self.names(), sorted([
-            '讀我.txt', f'備份清單/{when}.zip', f'設定/{when}.zip', f'重新安裝清單/{when}.zip', f'歷史紀錄/{when}.zip', f'畫風/水彩 {when}.zip', f'畫風/黑白 100% #1 (新) {when}.zip',
-            f'訓練/水彩 {when}.zip', 'LoRA/水彩-v1-600.safetensors', '參考圖/board-1.png', f'圖片/NoctQ_Wide_{1:032x}_00001_.png']))
-        self.assertEqual(out['files'], 10, 'with the list, without the note')
+        locked = self.names('私人')
+        self.assertEqual([name for name in self.names() if name not in locked], sorted([
+            '讀我.txt', f'備份清單/{when}.zip', f'設定/{when}.zip', f'重新安裝清單/{when}.zip', f'畫風/水彩 {when}.zip', f'畫風/黑白 100% #1 (新) {when}.zip',
+            f'訓練/水彩 {when}.zip', 'LoRA/水彩-v1-600.safetensors']))
+        self.assertEqual((len(locked), self.held()), (4, sorted([f'歷史紀錄/{when}.zip', '參考圖/board-1.png', f'圖片/NoctQ_Wide_{1:032x}_00001_.png'])), 'and the index')
+        self.assertEqual(out['files'], 11, 'with the list, without the note')
         before = tree(self.there)
         again = self.back_up()
         self.assertEqual((tree(self.there), again['files']), (before, 0), 'nothing changed, so nothing is added, not even a list')
@@ -140,7 +161,7 @@ class Backup(Bench):
     def test_only_what_changed_is_stored_again_and_nothing_is_replaced(self):
         self.filled()
         self.back_up()
-        before = tree(self.there)
+        before, held = tree(self.there), self.held()
         os.utime(self.home / '水彩' / 'mum.txt')  # Touched, but the same.
         self.assertEqual(self.back_up()['files'], 0)
         (self.home / '水彩' / 'mum.txt').write_text('一位老人', 'utf-8')
@@ -148,7 +169,8 @@ class Backup(Bench):
         self.back_up()
         after = tree(self.there)
         self.assertEqual({k: after[k] for k in before}, before)
-        self.assertEqual(sorted(after.keys() - before.keys()), sorted(['訓練/水彩 2026-01-02 030403.zip', '歷史紀錄/2026-01-02 030403.zip', '備份清單/2026-01-02 030403.zip', f'圖片/NoctQ_Wide_{2:032x}_00001_.png']))
+        self.assertEqual(sorted(name for name in after.keys() - before.keys() if not name.startswith('私人')), sorted(['訓練/水彩 2026-01-02 030403.zip', '備份清單/2026-01-02 030403.zip']))
+        self.assertEqual(self.held(), sorted([*held, '歷史紀錄/2026-01-02 030403.zip', f'圖片/NoctQ_Wide_{2:032x}_00001_.png']))
         (self.loras / '水彩-v1-600.safetensors').write_bytes(b'other weights')
         self.back_up()
         self.assertEqual((self.there / 'LoRA/水彩-v1-600-2.safetensors').read_bytes(), b'other weights')
@@ -157,7 +179,7 @@ class Backup(Bench):
     def test_an_item_that_is_switched_off_stays_here(self):
         self.filled()
         self.back_up(kinds=[kind for kind in KINDS if kind not in (daily.PICTURES, daily.HISTORY)])
-        self.assertEqual((self.names('圖片'), self.names('歷史紀錄')), ([], []))
+        self.assertEqual((self.held(), [name for name in self.names() if name.startswith(('圖片', '歷史紀錄'))]), (['參考圖/board-1.png'], []))
         self.assertEqual({e['kind'] for e in daily.list_of(self.there, daily.dates(self.there)[0])['files']}, {'設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '參考圖'})
 
     def test_a_folder_that_was_away_or_lost_a_file(self):
@@ -178,17 +200,19 @@ class Backup(Bench):
         stop, real = threading.Event(), daily.carry
 
         def carry(source, half, tick):
-            if source.name.endswith(f'{4:032x}_00001_.png'):
+            if source.name == 'locked.zip' and f'圖片/NoctQ_Wide_{4:032x}_00001_.png' in locked_in(source):
                 stop.set()
             return real(source, half, tick)
+        self.enterContext(mock.patch.object(daily, 'PACK', 1))  # Every picture has a package of its own.
         with mock.patch.object(daily, 'carry', carry):
             out = self.back_up(stop)
         self.assertTrue(out['stopped'])
-        self.assertEqual(len(self.names('圖片')), 3, 'what was done is kept')
+        self.assertEqual(len(self.held('圖片')), 3, 'what was done is kept')
         self.assertFalse([name for name in self.names() if name.endswith('.part')])
         self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 2)
         (self.there / '.me.part').write_bytes(b'half')  # A power cut leaves this behind.
-        self.assertEqual(self.back_up()['files'], 3, 'two pictures and the list')
+        self.assertEqual(self.back_up()['files'], 4, 'two pictures, the list and its index')
+        self.assertEqual(len(self.held('圖片')), 5)
         self.assertFalse((self.there / '.me.part').exists())
         self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 0)
 
@@ -198,14 +222,15 @@ class Backup(Bench):
         real = daily.carry
 
         def carry(source, half, tick):
-            if source.name.startswith('NoctQ_Wide'):
+            if source.name == 'locked.zip' and any(name.startswith('圖片/') for name in locked_in(source)):
                 raise OSError(errno.ENOSPC, 'No space left on device')
             return real(source, half, tick)
         with mock.patch.object(daily, 'carry', carry):
             out = self.back_up()
         self.assertEqual(out['problem'], '備份的地方空間不夠，還有 2 個沒有存。做好的部分都留著。')
-        self.assertEqual((len(self.names('訓練')), len(self.names('圖片'))), (1, 0))
-        self.assertEqual(self.back_up()['files'], 3)
+        self.assertEqual((len(self.names('訓練')), len(self.held('圖片'))), (1, 0))
+        self.assertEqual(self.back_up()['files'], 3, 'one package, the list and its index')
+        self.assertEqual(len(self.held('圖片')), 2)
 
     def test_damage_on_the_way_is_noticed(self):
         self.filled()
@@ -234,22 +259,23 @@ class Backup(Bench):
         (self.home / '油畫' / 'mum.txt').write_text('正在改', 'utf-8')
         with mock.patch.object(daily, 'running', lambda: {'name': '油畫'}):
             self.back_up()
-        self.assertIn('油畫', [e['name'] for e in daily.list_of(self.there, daily.dates(self.there)[0])['files']], 'the list still names the older one')
+        self.assertIn('油畫', [e.get('name') for e in daily.list_of(self.there, daily.dates(self.there)[0])['files']], 'the list still names the older one')
 
     def test_one_broken_training_does_not_stop_the_others(self):
         self.filled()
         (self.train('油畫') / training.SETTINGS).write_text('{', 'utf-8')
         out = self.back_up()
-        self.assertEqual((out['missed'], out['problem'], len(self.names('圖片'))), (['訓練「油畫」'], '', 1))
+        self.assertEqual((out['missed'], out['problem'], len(self.held('圖片'))), (['訓練「油畫」'], '', 1))
 
     def test_a_backup_does_not_begin_anew_on_another_computer(self):
         self.filled()
         self.back_up()
-        before = self.names()
+        before, held = self.names(), self.held()
         self.move_to('two')
         self.restore()
-        out = self.back_up()
-        self.assertEqual([n for n in self.names() if n not in before and not n.startswith(('備份清單', '重新安裝清單', '設定'))], [], out)
+        out = self.back_up(lock='of this computer')
+        self.assertEqual([n for n in self.names() if n not in before and not n.startswith(('備份清單', '重新安裝清單', '設定', '私人'))], [], out)
+        self.assertEqual(self.held(), held, 'the index told what is locked already')
 
 
 @unittest.skipIf(secret.available(), 'needs Windows')
@@ -287,10 +313,10 @@ class Private(Bench):
     def test_private_things_are_locked_and_come_back_with_the_password(self):
         self.fill()
         out = self.back_up(private=['家人照片'], password=WORD, lock='a')
-        self.assertEqual((out['waits'], len(self.names('私人')), out['problem']), (0, 4, ''))
+        self.assertEqual((out['waits'], len(self.names('私人')), out['problem']), (0, 8, ''), 'these four, the history, the pictures, the reference pictures and the index')
         self.assert_nothing_shows()
         self.assertEqual(self.back_up(private=['家人照片'], password=WORD, lock='a')['files'], 0)
-        self.assertEqual(self.back_up(private=['家人照片'], password='another one', lock='b')['files'], 5, 'a new password locks all of it again, and there is a new list')
+        self.assertEqual(self.back_up(private=['家人照片'], password='another one', lock='b')['files'], 9, 'a new password locks all of it again, and there is a new list')
         date, wanted = daily.dates(self.there)[1], [*KINDS, *self.names('私人')]
         inside = daily.inside(self.there, daily.dates(self.there)[0])
         self.assertEqual(sorted(x['name'] for x in inside['private']), sorted(['訓練/家人照片', '畫風/家人照片', '畫風/用家人練的', 'LoRA/家人照片-v1-700.safetensors']), 'this computer knows which is which')
@@ -340,7 +366,7 @@ class Private(Bench):
         now = auto.state()
         self.assertEqual(([*now['owners']], auto.due(now, time.time())), ([file], ['loras']))
         self.back_up(kinds=[daily.WEIGHTS], password=WORD, lock='a')
-        self.assertEqual(len(self.names('私人')), 1)
+        self.assertEqual(self.held(), ['LoRA/' + file])
         self.assert_nothing_shows()
 
     def test_the_password_is_nowhere_to_be_read(self):
@@ -415,7 +441,7 @@ class Private(Bench):
         self.train('只有照片', SEEN)  # Nothing else belongs to this one.
         self.back_up(private=['家人照片', '爺爺', '只有照片'], password=WORD, lock='a')
         wanted, count = [*KINDS, *self.names('私人')], len(self.names('私人'))
-        self.assertEqual(count, 7)
+        self.assertEqual(count, 11)
         real = os.rename, os.replace
         for place in range(1, count + 3):
             with self.subTest(place):
@@ -497,9 +523,9 @@ class Private(Bench):
                     auto.remember(**auto.new_settings(new))
                 return real(source, half, tick)
             with mock.patch.object(daily, 'carry', carry):
-                out = self.back_up()
+                out = self.back_up(password=WORD, lock='a')
             self.assertTrue(out['changed'], new)
-            self.assertEqual([n for n in self.names() if n.startswith(('圖片', 'LoRA', '歷史'))], [], new)
+            self.assertEqual([n for n in self.names() if n.startswith(('圖片', 'LoRA', '歷史', '私人'))], [], new)
         auto.settle({**out, 'folder': str(self.there)}, list(daily.ITEMS))
         self.assertEqual(auto.due(auto.state(), time.time()), ['styles', 'training', 'settings'], 'it goes on with what is left')
         auto.settle({**out, 'folder': 'elsewhere'}, list(daily.ITEMS))
@@ -572,7 +598,238 @@ class Private(Bench):
         self.assertEqual(tree(self.there), {})
 
 
+@unittest.skipIf(secret.available(), 'needs Windows')
+class Locked(Bench):
+    """The history, the reference pictures and the finished pictures: never without a password, whatever is marked."""
+    PASS = {'password': WORD, 'lock': 'a'}
+
+    def picture(self, n):
+        return self.out / f'NoctQ_Wide_{n:032x}_00001_.png'
+
+    def everything(self):
+        return tree(self.out), tree(self.inbox), self.jobs()
+
+    def packs(self, before=()):
+        """[names] of every package of pictures that was not there before."""
+        inside = [[*locked_in(self.there / file)] for file in self.names('私人') if file not in before]
+        return [names for names in inside if names[0].startswith('圖片/')]
+
+    def test_nothing_of_them_can_be_read_in_the_folder(self):
+        self.filled()
+        self.job(2, SEEN)
+        (self.inbox / 'board-媽媽.png').write_bytes(b'face of mum')
+        self.assertEqual(self.back_up()['problem'], '')
+        for name in self.names('私人'):
+            self.assertRegex(name, r'^私人/[0-9a-f]{32}\.zip$')
+        for name, data in tree(self.there).items():
+            texts = [name.encode(), data]
+            if name.endswith('.zip'):
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    texts += [part for info in z.infolist() for part in (info.filename.encode(), b'' if info.flag_bits & 1 else z.read(info))]
+            for word in (SEEN, SEEN[:4], '一隻狐狸', 'NoctQ_Wide', 'board-', '媽媽', 'picture 1', 'reference', 'face of mum'):
+                for text in texts:
+                    self.assertNotIn(word.encode(), text, name)
+                    self.assertNotIn(json.dumps(word)[1:-1].encode(), text, name)
+        told = daily.inside(self.there, daily.dates(self.there)[0])
+        self.assertEqual([(g['kind'], g['files'], g['names']) for g in told['kinds'] if g.get('locked')], [('歷史紀錄', 1, []), ('參考圖', 2, []), ('圖片', 2, [])])
+
+    def test_without_a_password_they_stay_here_and_the_rest_goes(self):
+        self.filled()
+        out = self.back_up(password=None, lock=None)
+        self.assertEqual((out['problem'], out['missed'], out['waits']), ('', [], 0))
+        self.assertEqual({name.partition('/')[0] for name in self.names()}, {'讀我.txt', '備份清單', '設定', '重新安裝清單', '畫風', '訓練', 'LoRA'})
+        self.assertEqual(self.back_up(password=None, lock=None)['files'], 0)
+        before = tree(self.there)
+        self.back_up()
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before)
+        self.assertEqual([name.partition('/')[0] for name in self.held()], sorted(['歷史紀錄', '參考圖', '圖片']), 'and come along as soon as there is one')
+
+    def test_a_picture_is_locked_only_once(self):
+        self.filled()
+        self.job(2, '2')
+        self.back_up()
+        seen = tree(self.there)
+        for day in range(3, 6):
+            self.job(day, str(day))
+            for file in self.out.iterdir():
+                os.utime(file, (1.6e9 + day, 1.6e9 + day))  # Another time, but the same picture.
+            older = self.names('私人')
+            self.back_up()
+            now = tree(self.there)
+            self.assertEqual({k: now[k] for k in seen}, seen, 'nothing in the folder is changed or gone')
+            self.assertEqual(self.packs(older), [[f'圖片/{self.picture(day).name}']], 'a package of the new one alone')
+            seen = now
+        self.assertEqual(self.back_up()['files'], 0)
+        self.assertEqual(len(self.held('圖片')), 5)
+        self.picture(1).write_bytes(b'drawn over')
+        self.back_up()
+        self.assertEqual(self.held('圖片').count(f'圖片/{self.picture(1).name}'), 2, 'the older one stays')
+        (self.there / next(file for file in self.names('私人') if f'圖片/{self.picture(4).name}' in locked_in(self.there / file))).unlink()
+        self.back_up()
+        self.assertEqual(self.held('圖片').count(f'圖片/{self.picture(4).name}'), 1, 'somebody deleted its package, so it is locked again')
+
+    def test_large_packages_are_split_and_all_of_them_come_back(self):
+        self.filled()
+        for n in range(2, 12):
+            self.job(n, str(n))
+        with mock.patch.object(daily, 'PACK', 30):
+            self.back_up()
+        packs = [*map(len, self.packs())]
+        self.assertEqual((sum(packs), max(packs), len(packs)), (11, 3, 4))
+        self.job(12, '12')
+        self.back_up()
+        want = self.everything()
+        self.move_to('two')
+        out = self.restore()
+        self.assertFalse(out['failed'], out)
+        self.assertEqual(self.everything(), want)
+        self.assertIn('圖片 12 個', out['text'])
+
+    def test_a_date_brings_back_what_was_there_then(self):
+        self.filled()
+        for n in (2, 3):
+            self.job(n, str(n))
+        self.back_up()
+        first = self.everything()
+        self.picture(2).unlink()  # Deleted for good. It shares its package with the others.
+        self.picture(3).write_bytes(b'drawn over')
+        self.back_up()
+        second = self.everything()
+        for date, want in zip(reversed(daily.dates(self.there)), (first, second)):
+            self.move_to('of ' + date)
+            self.assertFalse(self.restore(date=date)['failed'])
+            self.assertEqual(self.everything(), want)
+
+    def test_a_new_password_and_the_older_packages(self):
+        self.filled()
+        self.back_up()
+        first = self.everything()
+        self.job(2, '2')
+        before = tree(self.there)
+        self.back_up(password='the second one', lock='b')
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before)
+        second, (new, old) = self.everything(), daily.dates(self.there)
+        self.move_to('two')
+        empty = self.everything()
+        for date, wrong in ((new, WORD), (old, 'the second one'), (new, 'neither'), (old, '')):
+            with self.assertRaisesRegex(daily.Trouble, '^密碼不對，沒有還原任何東西。換過密碼的話，舊的備份要用那時候的密碼。$'):
+                self.restore(date=date, password=wrong)
+        self.assertEqual((self.everything(), tree(self.home), tree(self.styles)), (empty, {}, {}))
+        self.assertFalse(self.restore(date=old)['failed'])
+        self.assertEqual(self.everything(), first)
+        self.assertFalse(self.restore(date=new, password='the second one')['failed'])
+        self.assertEqual(self.everything(), second)
+        self.assertTrue(daily.needs_password(self.there, new, ['圖片']))
+        self.assertFalse(daily.needs_password(self.there, new, ['LoRA', '訓練/水彩']))
+        self.assertFalse(self.restore(['LoRA'], new, password='neither')['failed'], 'what is not locked needs none')
+
+    def test_a_new_password_that_was_cut_off(self):
+        """The newest list names only what the new password opens."""
+        self.filled()
+        for n in range(2, 5):
+            self.job(n, str(n))
+        self.back_up()
+        stop, real = threading.Event(), daily.carry
+
+        def carry(source, half, tick):
+            if source.name == 'locked.zip' and f'圖片/{self.picture(3).name}' in locked_in(source, 'the second one'):
+                stop.set()
+            return real(source, half, tick)
+        self.enterContext(mock.patch.object(daily, 'PACK', 1))
+        with mock.patch.object(daily, 'carry', carry):
+            self.assertTrue(self.back_up(stop, password='the second one', lock='b')['stopped'])
+        self.assertEqual(daily.list_of(self.there, daily.dates(self.there)[0])['missing'], 2)
+        self.back_up(password='the second one', lock='b')
+        want = self.everything()
+        self.move_to('two')
+        self.assertFalse(self.restore(password='the second one')['failed'])
+        self.assertEqual(self.everything(), want)
+
+    def test_a_restore_that_was_cut_off_goes_on(self):
+        self.filled()
+        for n in range(2, 9):
+            self.job(n, str(n))
+        with mock.patch.object(daily, 'PACK', 30):
+            self.back_up()
+        want, real = self.everything(), daily.Return.file
+        self.move_to('two')
+        for end in (Exception('the process is gone'), 'stop'):
+            stop, turns = threading.Event(), []
+
+            def file(back, *args):
+                turns.append(1)
+                if len(turns) == 6:
+                    if end == 'stop':
+                        stop.set()
+                    else:
+                        raise end
+                return real(back, *args)
+            with mock.patch.object(daily.Return, 'file', file), contextlib.suppress(Exception):
+                self.assertIn('已停止', daily.restore({'folder': str(self.there), 'date': daily.dates(self.there)[0], 'wanted': KINDS, 'password': WORD}, stop=stop)['text'])
+            self.assertLess(0, len(tree(self.out)))
+            self.assertLess(len(tree(self.out)), 8)
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(self.everything(), want, 'all of them, and none of them twice')
+        self.assertFalse((daily.PLACE / daily.WORK).exists(), 'no opened picture is left behind')
+
+    def test_a_package_that_is_damaged_or_gone_is_told(self):
+        self.filled()
+        self.job(2, '2')
+        with mock.patch.object(daily, 'PACK', 1):
+            self.back_up()
+        find = lambda name: next(self.there / file for file in self.names('私人') if name in locked_in(self.there / file))
+        find(f'圖片/{self.picture(1).name}').unlink()
+        damaged = find('參考圖/board-1.png')
+        damaged.write_bytes(damaged.read_bytes()[:-60] + b'x' * 60)
+        self.move_to('two')
+        out = self.restore()
+        self.assertTrue(out['failed'])
+        self.assertIn('有 2 個沒有還原', out['text'])
+        self.assertEqual(([*tree(self.out)], tree(self.inbox), self.jobs()), ([self.picture(2).name], {}, {'一隻狐狸': 'done', '2': 'done'}))
+        # Without the index, nobody can tell which pictures were deleted later. So all of them come.
+        find(daily.INDEX).unlink()
+        self.move_to('three')
+        out = self.restore(['圖片'])
+        self.assertIn('加密的目錄讀不到', out['text'])
+        self.assertEqual([*tree(self.out)], [self.picture(2).name])
+
+    def test_what_an_older_version_left_there_without_a_password(self):
+        self.filled()
+        date, files = '2026-01-01 040000', []
+        for kind, name, data in (('圖片', self.picture(1).name, self.picture(1).read_bytes()), ('參考圖', 'board-1.png', b'reference')):
+            (self.there / kind).mkdir(parents=True)
+            (self.there / kind / name).write_bytes(data)
+            (self.there / kind / 'desktop.ini').write_bytes(b'')  # A cloud drive puts it there.
+            files.append({'kind': kind, 'name': name, 'at': f'{kind}/{name}', 'size': len(data), 'sha256': daily.hashlib.sha256(data).hexdigest(), 'made': 1.6e9})
+        for folder in ('歷史紀錄', '備份清單'):
+            (self.there / folder).mkdir()
+        daily.snapshot(self.there / '歷史紀錄' / f'{date}.zip')
+        files.append({'kind': '歷史紀錄', 'name': '', 'at': f'歷史紀錄/{date}.zip', 'size': 1, 'sha256': daily.fingerprint(self.there / '歷史紀錄' / f'{date}.zip')})
+        with zipfile.ZipFile(self.there / '備份清單' / f'{date}.zip', 'w') as z:
+            z.writestr('備份清單.json', json.dumps({'missing': 0, 'files': files}))
+        (self.there / '讀我.txt').write_text('舊版的說明', 'utf-8')
+        before, bare = tree(self.there), sorted(['參考圖/board-1.png', f'圖片/{self.picture(1).name}', f'歷史紀錄/{date}.zip'])
+        self.assertEqual(self.back_up(password=None, lock=None)['exposed'], bare)
+        out = self.back_up()
+        self.assertEqual((out['exposed'], auto.whole()['exposed']), (bare, bare), 'nothing is marked, and still they are named')
+        self.assertEqual({k: v for k, v in tree(self.there).items() if k in before}, before, 'the workbench deletes none of it, and changes none of it')
+        self.assertIn('AES-256', (self.there / '讀我-2.txt').read_text('utf-8-sig'))
+        self.assertEqual(len(self.held()), 3, 'all of them are there with a password now')
+        auto.settle(out, list(daily.ITEMS))
+        self.assertIn('3 個私人的檔案沒有加密', auto.view()['warning']['text'])
+        self.assertNotIn('board-1', auto.STATE.read_text('utf-8'))
+        auto.remember(done={**auto.state()['done'], 'exposed': bare})
+        self.assertIn('3 個私人的檔案沒有加密', auto.view()['warning']['text'], 'as an older version kept it')
+        want = self.everything()
+        self.move_to('two')
+        self.assertFalse(self.restore(date=date, password='')['failed'], 'the older backup still opens')
+        self.assertEqual(self.everything(), want)
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
 class Restore(Bench):
+    PASS = {'password': WORD, 'lock': 'a'}
+
     def test_an_empty_workbench_gets_everything_back(self):
         self.filled()
         self.train('100% 手繪 #2 (新) & more')
@@ -839,22 +1096,26 @@ class Served(unittest.TestCase):
         out.mkdir(parents=True)
         for n in range(200):
             (out / f'NoctQ_Wide_{n:032x}_00001_.png').write_bytes(os.urandom(500_000))
+        def held():
+            return [name for file in (self.there / '私人').iterdir() for name in locked_in(file) if name.startswith('圖片/')]
         self.env.start()
         self.env.call('/api/backup', {'folder': str(self.there)})
+        self.env.call('/api/backup/password', {'password': WORD})
         self.env.call('/api/backup/now', {})
-        self.until(lambda told: told['running'] and told['running']['text'] == '圖片')
+        self.until(lambda told: told['running'] and told['running']['text'] == '圖片' and len(list((self.there / '私人').iterdir())) > 1)  # The history, and the first package.
         self.assertEqual(self.env.wait(self.env.submit())['status'], 'done', 'a picture is made meanwhile')
         self.env.call('/api/backup/stop', {})
         self.until(lambda told: not told['running'])
-        some = len(list((self.there / '圖片').iterdir()))
-        self.assertGreater(some, 0)
+        some = held()
+        self.assertGreater(len(some), 0)
+        self.assertEqual(len(some), len({*some}))
         # The workbench ends in the middle of the next one, and the start after that goes on with it.
         self.env.call('/api/backup/now', {})
         self.until(lambda told: told['running'] and told['running']['text'] == '圖片' or told['done'])
         self.env.board.kill()
         self.env.board.start()
         self.until(lambda told: told['done'] and not told['running'])
-        self.assertEqual(len(list((self.there / '圖片').iterdir())), 201)
+        self.assertEqual((len({*held()}), (self.there / '圖片').exists()), (201, False))
         self.assertEqual([p.name for p in self.there.iterdir() if p.is_file()], ['讀我.txt'])
 
 

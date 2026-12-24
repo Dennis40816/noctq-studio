@@ -40,7 +40,7 @@ AGAIN = 3600  # Seconds until a backup that failed is tried once more.
 OFTEN, DAYS = 3, 3  # So many failures in a row, or days without a backup, are worth a word on the page.
 DEFAULTS = {
     'last': None, 'problem': '',  # Of the styles that were taken into use.
-    'daily': False,  # Off until the person chooses a folder on the page: pictures and history go there too, and an older version promised that they do not.
+    'daily': False,  # Off until the person chooses a folder on the page: an older version promised that nothing but the styles in use goes there.
     'at': '04:00', 'skip': [],  # The items that stay here.
     'private': [], 'open': [], 'owners': {}, 'made': {},  # Which names only go there with a password, and what ties others to them. See noctq_private.py.
     'wanted': None,  # Items that were asked for and are not there yet, also after a restart.
@@ -128,7 +128,7 @@ def whole():
             own.setdefault(name, []).extend([piece.kind] if piece.kind not in own.get(name, ()) else [])
     return {'places': places.places(CONFIG.data_dir, CONFIG.comfy_output), 'items': [*items.values()],
             'names': [{'name': name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
-            'waits': 0 if secret.revealed(PLACE / daily.PASSWORD) else sum(piece.private for piece in pieces),
+            'waits': 0 if secret.revealed(PLACE / daily.PASSWORD) else sum(piece.private and piece.kind not in daily.LOCKED for piece in pieces),
             'exposed': daily.exposed(now['folder'], found) if now['folder'] else []}
 
 
@@ -162,8 +162,8 @@ def due(now, moment, ended=0):
 def warning(now, moment):
     """{'id', 'text'}: a word for the page when something is wrong with the backups, or None. It is said once for every id."""
     done, failed = now['done'] or {}, now['failed'] or {}
-    if now['folder'] and done.get('exposed'):
-        return {'id': 'exposed ' + ' '.join(done['exposed']), 'text': f"備份的資料夾裡有 {len(done['exposed'])} 個私人的檔案沒有加密。"}
+    if now['folder'] and (bare := done.get('exposed')):  # An older version kept the names.
+        return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個私人的檔案沒有加密。"}
     if not now['folder'] or not now['daily']:
         return None
     days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
@@ -183,7 +183,9 @@ def settle(out, items):
     if out.get('stopped'):
         return remember(tried=moment, **news)
     if items != ['loras']:
-        news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy', 'exposed')}}}
+        bare = out['exposed'] or []  # There may be thousands of them, and this file is read all the time.
+        news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')},
+                                           'exposed': len(bare), 'which': daily.digest(bare)}}
     remember(**news)
 
 
@@ -503,8 +505,8 @@ def mount_autobackup(app, board):
             wanted, own = b.get('wanted'), b.get('password') or ''
             if not daily.DATE.fullmatch(str(b.get('date'))) or not isinstance(wanted, list) or not wanted or not all(isinstance(x, str) for x in wanted) or not isinstance(own, str):
                 raise ValueError('請選日期和要還原的項目。')
-            if any(x.startswith(daily.SEALED + '/') for x in wanted) and not own and not await asyncio.to_thread(secret.revealed, PLACE / daily.PASSWORD):
-                raise ValueError('私人的內容要輸入密碼。')
+            if not own and not await asyncio.to_thread(secret.revealed, PLACE / daily.PASSWORD) and await asyncio.to_thread(daily.needs_password, state()['folder'], b['date'], wanted):
+                raise ValueError('這些內容有加密，請輸入備份時的密碼。')
             if going:
                 raise ValueError('正在備份或還原，請等它做完。')
             said.clear()

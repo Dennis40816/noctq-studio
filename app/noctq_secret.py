@@ -103,20 +103,32 @@ def lock(source, goal, password):
             goal.unlink(missing_ok=True)
 
 
+def _begin(file, password):
+    """Go to where the locked data begins. (its size, the two keys), or None when the password is wrong."""
+    with zipfile.ZipFile(file) as z:
+        info = z.infolist()[0]
+    file.seek(info.header_offset + 26)
+    file.seek(sum(struct.unpack('<HH', file.read(4))), 1)
+    key, sign, check = _keys(password, file.read(SALT))
+    return (info.compress_size - SALT - CHECK - SEAL, key, sign) if info.compress_type == 99 and hmac.compare_digest(file.read(CHECK), check) else None
+
+
+def fits(source, password):
+    """Whether this can be the password. It reads a few bytes only, and one wrong password in 65536 passes. unlock() knows for certain."""
+    with source.open('rb') as a:
+        return bool(_begin(a, password))
+
+
 def unlock(source, goal, password):
     """Write what was locked to this path. False, and no file, when the password is wrong."""
-    with zipfile.ZipFile(source) as z:
-        info = z.infolist()[0]
     with source.open('rb') as a:
-        a.seek(info.header_offset + 26)
-        a.seek(sum(struct.unpack('<HH', a.read(4))), 1)
-        key, sign, check = _keys(password, a.read(SALT))
-        if info.compress_type != 99 or not hmac.compare_digest(a.read(CHECK), check):
+        if not (found := _begin(a, password)):
             return False
+        size, key, sign = found
         stream, seal, good = _Stream(key), hmac.new(sign, digestmod='sha1'), False
         try:
             with goal.open('wb') as b:
-                for part in _parts(a, info.compress_size - SALT - CHECK - SEAL):
+                for part in _parts(a, size):
                     seal.update(part)
                     b.write(stream.turn(part))
             good = hmac.compare_digest(a.read(SEAL), seal.digest()[:SEAL])

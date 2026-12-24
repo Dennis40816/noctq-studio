@@ -401,17 +401,18 @@
   <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
   <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
   <div id="backupItems"></div>
+  <p class="quiet">歷史紀錄、參考圖和畫好的圖會先加密，所以要先在下面設密碼。</p>
   <p class="quiet">模型檔太大，不會放進去。備份裡有一份「重新安裝清單」，寫了要下載哪些。</p>
  </details>
- <details class="more" id="backupPrivate"><summary>私人的畫風</summary>
-  <p class="quiet">勾起來的畫風和訓練，會先用密碼加密再放過去，檔名也看不出是哪一個。沒勾的不加密，雲端硬碟的公司讀得到。</p>
-  <p class="quiet">和它共用 LoRA 的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
-  <div id="backupNames"></div>
+ <details class="more" id="backupPrivate"><summary>密碼與私人的內容</summary>
+  <p class="quiet">歷史紀錄、參考圖和畫好的圖，一律先用密碼加密再放過去，檔名也看不出內容。沒有密碼就不會備份這些。</p>
   <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
   <div class="backup-deeds"><button type="button" class="button" id="backupMake">產生密碼</button><button type="button" class="button" id="backupKeep">存下密碼</button></div>
   <p id="backupSecret" class="quiet" role="status"></p>
   <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
-  <p class="quiet">歷史紀錄和畫好的圖分不出是不是私人的，會照原樣放過去。不想放，就在上面取消勾選那兩項。</p>
+  <p class="quiet">私人的畫風和訓練請在這裡勾起來，也會用同一個密碼加密。沒勾的不加密，雲端硬碟的公司讀得到。</p>
+  <div id="backupNames"></div>
+  <p class="quiet">和它共用 LoRA 的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
  </details>
  <details class="more" id="backupBack"><summary>還原</summary>
   <label class="backup-row" for="backupDate">日期<select id="backupDate"></select></label>
