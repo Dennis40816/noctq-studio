@@ -35,7 +35,7 @@ def note_down(folder, first):
 
 async def ask(system, request, **how):
     global plan
-    if system == tool.JUDGE:
+    if system in (tool.JUDGE, tool.noctq_harness.speak(tool.JUDGE, {'指示語言': '中文'})):
         return '1｜對\n2｜對', True
     now = training.running()
     file = now['text'].split()[1]

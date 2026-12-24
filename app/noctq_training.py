@@ -22,6 +22,7 @@ from pathlib import Path
 from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
+import noctq_harness
 import noctq_restart
 from noctq_config import CONFIG
 from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
@@ -61,11 +62,11 @@ def measured(helper):
     return any(family in tag for family in CORRECTED)
 
 
-CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich')}
+CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '原本')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False,
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '指示語言': '中文', '略過的指示': [],
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -404,6 +405,8 @@ def _change(folder, new):
             raise ValueError('沒有這項設定：' + str(key))
         if key in ('考題', '不去背'):  # A picture that was removed may come back, so its name may stay.
             good = isinstance(value, list) and all(fair(v) and ((folder / v).is_file() or v in values.get(key, [])) for v in value)
+        elif key == '略過的指示':
+            good = isinstance(value, list) and {*map(str, value)} <= {*noctq_harness.OPTIONAL}
         elif key == '試畫':
             good = isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value)
         elif isinstance(DEFAULTS[key], bool):
@@ -720,7 +723,7 @@ def detail(name):
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
-    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
+    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 

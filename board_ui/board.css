@@ -686,6 +686,14 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainWriting .field:has(textarea){flex:1 1 max(340px,50% - 8px);align-self:flex-start}
 #trainWriting>.row{min-height:42px;font-size:14px}
 #trainWriting>.row label{display:flex;align-items:center;gap:8px}
+#trainHarness{flex:1 1 100%;font-size:14px}
+#trainHarness>summary{cursor:pointer;min-height:36px;align-content:center}
+#trainHarness>.field{max-width:280px;margin:4px 0 12px}
+#trainSteps{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px 24px}
+.train-step{display:grid;gap:4px;align-content:start;min-width:0}
+.train-step label{display:flex;align-items:center;gap:8px}
+.train-step summary{cursor:pointer;color:var(--dim);width:max-content;padding:4px 0}
+.train-step pre{margin:0;padding:10px 12px;border-radius:10px;background:var(--hover);font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
 #trainWriting textarea{width:100%;min-height:42px;max-height:180px;field-sizing:content;resize:vertical}
 #trainStyleRow[hidden]+dd{display:none}
 /* A training takes an hour or more: how far it is, how long it still takes, and what it drew last. */

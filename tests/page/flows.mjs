@@ -1295,6 +1295,14 @@ const flows = {
     await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await control({writer: ''}); await p.key('Escape', 27); await p.until(`!${isOpen}`);
     // What every description has to say, how long it is and who writes it belong to the training.
     const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
+    // What the models are told: every step can be read, some can be left out, and the language can be chosen.
+    await p.eval(`document.querySelector('#trainHarness').open=true`);
+    await p.until(`document.querySelectorAll('#trainSteps .train-step').length===9`, 'every step is shown');
+    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.disabled).click()`);
+    await p.until(`[...document.querySelectorAll('#trainSteps input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-harness.png'));
+    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.checked&&!x.disabled).click()`);
+    await p.eval(`document.querySelector('#trainHarness').open=false`);
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(`document.querySelector('#trainLength')`, 'rich');
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
@@ -1379,6 +1387,14 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#trainFix').closest('.row').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
     // The person may change the list. Without words it is the one of the model again.
     await change(list, '髮色，鞋子'); await change(`document.querySelector('#trainWish')`, '別的要求'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述方向']==='別的要求'&&x.points==='髮色，鞋子')`, 'it stays with another wish');
+    // What the models are told: every step can be read, some can be left out, and the language can be chosen.
+    await p.eval(`document.querySelector('#trainHarness').open=true`);
+    await p.until(`document.querySelectorAll('#trainSteps .train-step').length===9`, 'every step is shown');
+    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.disabled).click()`);
+    await p.until(`[...document.querySelectorAll('#trainSteps input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-harness.png'));
+    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.checked&&!x.disabled).click()`);
+    await p.eval(`document.querySelector('#trainHarness').open=false`);
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(list, ''); await p.until(`${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'the list of the model is back');
     const row = `document.querySelector('#trainPointsRow')`, untried = `document.querySelector('#trainFixNote')`;
     await p.until(`!${untried}.hidden`, 'it says that this model was not measured'); await tidy('a model that was not measured');

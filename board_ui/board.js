@@ -3389,10 +3389,25 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
   const clear=el('trainClear');clear.hidden=!some.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+some.length+' 張的描述都清空':'全部清空';
+  showHarness();
   compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
   const drop=el('trainDrop'),n=now.pictures.reduce((sum,p)=>sum+p.doubts.length,0);drop.hidden=!n;drop.disabled=busy;drop.textContent='可能寫錯的都拿掉 · '+n+' 句';
   only.hidden=!bad;only.setAttribute('aria-pressed',on);only.textContent=on?'顯示全部圖片':'只看可能寫錯的 · '+bad+' 張';
+ }
+ // What the model is told in every step. It can be read here, and some of the steps can be left out.
+ function showHarness(){
+  const box=el('trainSteps'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
+  el('trainOff').textContent=off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
+  const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
+  box.replaceChildren(...now.harness.map(s=>{
+   const make=(tag,more,...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
+   const tick=make('input',{type:'checkbox',checked:s.on,disabled:!s.optional,ariaLabel:s.name});tick.dataset.key=s.key;
+   tick.onchange=()=>void act('settings',()=>({'略過的指示':now.harness.filter(x=>x.key===s.key?!tick.checked:!x.on).map(x=>x.key)}));
+   const text=make('details',{open:open.has(s.key)},make('summary',{textContent:'看內容'}),make('pre',{textContent:s.text}));text.dataset.key=s.key;
+   return make('div',{className:'train-step'},make('label',{},tick,make('span',{textContent:s.name}),...(s.optional?[]:[make('small',{className:'quiet',textContent:'一定會做'})])),make('small',{className:'quiet',textContent:s.note}),text);
+  }));
+  if(focus)box.querySelector('input[data-key="'+focus+'"]')?.focus({preventScroll:true});
  }
  el('trainAgain').onclick=()=>{
   if(armed!=='*'){armed='*';return showWriting();}

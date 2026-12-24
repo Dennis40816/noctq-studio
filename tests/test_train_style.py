@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, PngImagePlugin
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_basalt
 import noctq_gpu
+import noctq_harness
 import noctq_lease
 import noctq_ollama
 import noctq_training as training
@@ -41,6 +42,7 @@ class TrainStyle(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
         self.enterContext(mock.patch.object(tool, 'say'))
+        self.enterContext(mock.patch.object(noctq_harness, 'speak', lambda text, chosen: text))  # the class Harness is about the language
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
         self.enterContext(mock.patch.object(tool, 'longer', lambda prompt, look: prompt))
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
@@ -2558,6 +2560,62 @@ class TrainStyle(unittest.TestCase):
             self.assertEqual(newest(), before)
 
 
+class Harness(unittest.TestCase):
+    """What the models are told: one language, every step to be seen, and some that can be left out."""
+
+    CHINESE = {**training.DEFAULTS, '指示語言': '中文'}
+    FORMAT = {'JSON', 'label', 'bbox'}  # the names that the answer about the hands is read by
+    KINDS = 'ONE_PICTURE POINT DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY JUDGE INSTEAD LIST ABSENT SUPPLY'.split()
+
+    def test_the_questions_are_in_one_language(self):
+        for kind in self.KINDS:
+            text = getattr(noctq_harness, kind)
+            said = noctq_harness.speak(text, self.CHINESE)
+            self.assertEqual(set(re.findall('[A-Za-z]{2,}', said)) - self.FORMAT, set(), kind)
+            self.assertTrue(said != text or kind == 'POINT', kind)  # that one was Chinese from the start
+            self.assertEqual(noctq_harness.speak(text, {'指示語言': '原本'}), text, kind)
+            self.assertEqual(sorted(set(re.findall('[｜#]', text))), sorted(set(re.findall('[｜#]', said))), f'{kind}: the marks that the answer is read by')
+        for look in tool.LOOKS:
+            for line in re.findall('^[\u4e00-\u9fff]{1,6}：', look, re.M):
+                self.assertIn(line, noctq_harness.speak(look, self.CHINESE), 'every line is still asked for')
+        for count in (8, 12, 20):
+            said = noctq_harness.speak(tool.details({'補寫句數': count})[0] + tool.EDGE, self.CHINESE)
+            self.assertEqual(re.findall('[A-Za-z]{2,}', said), [], count)
+            self.assertIn('補充：', said)
+
+    def test_a_step_can_be_left_out_and_only_that_one(self):
+        asks = {'找手': tool.POINT, '補細節': tool.MORE + tool.WISH, '補漏寫': tool.SUPPLY, '核對要求': tool.OBEY}
+        for off in asks:
+            chosen = {**self.CHINESE, '略過的指示': [off]}
+            self.assertEqual([key for key, text in asks.items() if noctq_harness.skipped(text, chosen)], [off])
+            self.assertFalse(any(noctq_harness.skipped(text, chosen) for text in (tool.JUDGE, tool.INSTEAD, tool.REVISE, *tool.LOOKS)), off)
+        self.assertTrue(noctq_harness.skipped(tool.ABSENT, {'略過的指示': ['補漏寫']}))
+        for language in ('中文', '原本'):
+            chosen = {**self.CHINESE, '指示語言': language}
+            said, without = noctq_harness.asked(noctq_harness.RICH + tool.EDGE, chosen), noctq_harness.asked(noctq_harness.RICH + tool.EDGE, {**chosen, '略過的指示': ['邊緣']})
+            self.assertEqual((without, len(said) > len(without)), (noctq_harness.speak(noctq_harness.RICH, chosen), True))
+
+    def test_a_step_that_is_left_out_is_not_asked(self):
+        asked = []
+
+        async def ask(system, *of, **how):
+            asked.append(system)
+            return '補充：手裡拿著書', True
+
+        with mock.patch.object(tool, 'ask', ask):
+            self.assertEqual(tool.extra(tool.MORE, None, {**self.CHINESE, '略過的指示': ['補細節']}), '')
+            self.assertEqual(asked, [])
+            self.assertNotEqual(tool.extra(tool.MORE, None, self.CHINESE), '')
+            self.assertEqual(len(asked), 1)
+
+    def test_the_page_shows_every_step(self):
+        for length in ('usual', 'rich'):
+            steps = noctq_harness.shown({**self.CHINESE, '描述長度': length, '略過的指示': ['核對要求']})
+            self.assertEqual([step['key'] for step in steps if not step['on']], ['核對要求'])
+            self.assertEqual([step['key'] for step in steps if step['optional']], list(noctq_harness.OPTIONAL))
+            self.assertTrue(all(step['text'] and not set(re.findall('[A-Za-z]{2,}', step['text'])) - self.FORMAT for step in steps))
+
+
 class TrainingPage(unittest.TestCase):
     """The same through the workbench, with the real program and the ComfyUI stand-in."""
 
@@ -2610,8 +2668,8 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((seen['asked']['options']['seed'], seen['asked']['keep_alive'] > 60), (7, True))
         # The picture comes before the rules, and what stands before it is the same in every question. So Ollama reads it once.
         first, shown, last = seen['asked']['messages']
-        self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (tool.ONE_PICTURE, '', 1, False))
-        self.assertIn(tool.JUDGE, last['content'])
+        self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), '', 1, False))
+        self.assertIn(noctq_harness.speak(tool.JUDGE, training.DEFAULTS), last['content'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_the_faster_engine_does_the_same(self):
@@ -2628,8 +2686,8 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((seen['chats'], seen['loads'], seen['unloads'], seen['loaded']), (9, 1, 1, None), 'loaded once for three pictures, and gone at the end')
         self.assertEqual((seen['asked']['logprobs'], seen['asked']['seed']), (True, 7))
         first, second = seen['asked']['messages']
-        self.assertEqual((first['content'], [part['type'] for part in second['content']]), (tool.ONE_PICTURE, ['image_url', 'text']), 'the picture comes before the rules, so it is read once')
-        self.assertIn(tool.JUDGE, second['content'][1]['text'])
+        self.assertEqual((first['content'], [part['type'] for part in second['content']]), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), ['image_url', 'text']), 'the picture comes before the rules, so it is read once')
+        self.assertIn(noctq_harness.speak(tool.JUDGE, training.DEFAULTS), second['content'][1]['text'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_descriptions_can_be_emptied_and_come_back(self):
@@ -2651,6 +2709,7 @@ class TrainingPage(unittest.TestCase):
         self.send('重來/words', {'file': 'a.png', 'words': '新的'})
         self.assertEqual(words({'files': ['a.png', 'b.png', 'c.png'], 'back': True})[0], ['新的', 'b 的描述', ''], 'new words stay')
         self.send('重來/clear', {'files': ['../a.png']}, code=400)
+        self.send('重來/forget')
 
     def test_a_run_hears_the_person_while_the_model_thinks(self):
         self.send('慢慢寫/create')

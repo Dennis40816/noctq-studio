@@ -60,7 +60,7 @@ async def chat(request):
     state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
     try:
         asked = str(body.get('messages'))
-        answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked else state['answer']
+        answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
         if not body.get('stream'):
             await asyncio.sleep(state['delay'])
             return web.json_response({'choices': [{'message': {'content': answer}, 'finish_reason': 'stop'}]})

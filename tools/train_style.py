@@ -45,6 +45,8 @@ import noctq_stop
 import noctq_training as training
 from noctq_config import CONFIG
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
+import noctq_harness
+from noctq_harness import ABSENT, ANYWHERE, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller, stoppable
@@ -66,75 +68,16 @@ WAITS = '等顯示卡空下來，會自己接著做。'
 BREATH, LONGEST = 10, 160  # Seconds after a picture that did not work, twice as many after each further one, and never more than this.
 UNREAD = '這張圖讀不出來'
 TRIED = '試畫好了。挑畫法像、而且每個人還是不同人的那一份。'
-SIDES = ('Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ')
-# Asked how many hands there are, a model likes to tell of a second one. Asked to point at them, it finds those that are there. The other names keep paws out.
-POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
-         '只輸出 JSON 陣列，座標是 0 到 1000 的相對座標：\n'
-         '[{"label":"頭","bbox_2d":[x1,y1,x2,y2]},{"label":"手","bbox_2d":[x1,y1,x2,y2]}]')
 # Left to itself it forgets the label of a box now and then, and a hand is lost.
 BOXES = {'type': 'object', 'required': ['boxes'], 'properties': {'boxes': {'type': 'array', 'items': {'type': 'object', 'required': ['label', 'bbox_2d'], 'properties': {
     'label': {'type': 'string', 'enum': ['頭', '手', '動物的腳']}, 'bbox_2d': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4}}}}}}
 BOTH = re.compile('[雙双兩两][隻只]?手')
 CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
-# Line by line it sees more and gets more right than in one paragraph. Shown its own old words, it only copied them, with their mistakes.
-DESCRIBE = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. '
-            'The phrases are joined without their labels later, so each one must be clear by itself, such as 黑色短髮 or 棕色眼睛看著畫面左下方. Say only what can be seen. Write 無 for what is not in the picture.\n'
-            '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, and what they are doing\n'
-            '景別：how close the view is, and from which side\n'
-            '頭髮：colour, length and shape\n'
-            '眼睛：colour, and where they look\n'
-            '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
-            '姿勢：how body and head are turned, and what each hand does or holds\n'
-            '衣服：every piece with its colour\n'
-            '背景：place, objects and colours\n'
-            '光線：time of day, and where the light comes from\n'
-            + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no age in numbers.')
-RICH = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and four to seven short phrases with ， between them. '
-        'The phrases are joined without their labels later, so each one must be clear by itself, such as 額前的黑色短髮分成幾束 or 棕色眼睛看著畫面左下方. '
-        'Every phrase adds one more detail that can be seen, with its colour, shape, size or place, and none of them says the same thing twice. '
-        'Write fewer when there is nothing more to see. Never guess, and never tell what is missing or hidden: no 無眼鏡, no 沒有雲 and no 看不到左手. '
-        'A line with nothing to see gets the single word 無.\n%s'
-        + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
-# One question for all of it gets short answers. The person comes first, and then what is worn and what is around.
-LOOKS = (RICH % ('人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, the build, and what they are doing\n'
-                 '景別：how close the view is, from which side and height, and where in the picture the person is\n'
-                 '頭髮：colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n'
-                 '眼睛：colour, shape, how far they are open, and where they look\n'
-                 '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
-                 '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n'
-                 '畫面左側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'
-                 '畫面右側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'),
-         RICH % ('衣服：every piece with its colour, material and pattern\n'
-                 '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n'
-                 '配件：glasses, jewellery, hats, bags and what else is worn\n'
-                 '背景：the place, its walls, floor or sky, and their colours\n'
-                 '近處：what is in front of or beside the person, with its colour and place\n'
-                 '遠處：what is behind, with its colour and place\n'
-                 '光線：time of day, weather, where the light comes from, and what it falls on\n'))
-ENOUGH, MORE = 400, ('You look closely at one picture for the training of an image model. The request holds a description that is already there, in Traditional Chinese as used in Taiwan. '
-                     'Answer with one line: 補充：, and then eight to twelve short phrases with ， between them. Each phrase tells one more thing that can be seen and that the description does not tell yet: '
-                     'the shape of the face, ears, neck and shoulders, single strands and folds, materials, small things, what is at the edges of the picture, and where light and shadow fall. '
-                     'Every phrase is clear by itself, such as 衣領的邊緣有一圈細縫線. Never repeat, never guess, and never tell what is missing or hidden. '
-                     + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
-REVISE = ('You look closely at one picture for the training of an image model. The request holds its description in Traditional Chinese as used in Taiwan, and what a person wants changed in it. '
-          'Answer with the whole description, changed that way, in one paragraph of short phrases with ， between them. '
-          'What the person says about the picture is true, also when you see it in another way. A question or a doubt of the person means: look there again, and write what can really be seen. '
-          'Every phrase that has nothing to do with the change stays word for word and in its place. One that no longer fits is changed too. '
-          + SIDES + 'By yourself never mention that it is a drawing, its style, its quality, brush work or shading. '
-          'But what the person asks for comes before all of these rules, and words that they give stand in the description just as they are. Answer with the description alone.')
-# The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
-EDGE = ('The picture ends at its edges, and things cover one another. Say nothing of what is cut off, covered or turned away, however likely it is: '
-        'no hem, no pocket, no label, no floor and no second hand that is not in sight. ')
-WISH = ('\nThe request begins with what this person wants in every description. Follow it. Where it differs from the rules above, it comes first. ')
-ANYWHERE = 'What fits none of the lines goes into one more line at the end, 補充：.'
-LATER = 'What fits none of the lines is asked for in another question, so leave it out here.'
+ENOUGH = 400  # Characters of a detailed description.
 LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
 PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
 OWN_PART = re.compile(r'[\s*#>•·–—\-\d.、)）]*【?\s*([^\s：:，。、【】*]{2,8}?)\s*】?[\s*]*[：:][\s*]*(.+?)[\s*]*')  # What a person wants gets a line and a label of its own.
-OBEY = ('The request holds the rules of a person for every description, by number, and one description of this picture. Go through the rules one by one and look in the words of the description, word for word. '
-        'Answer with one line for each rule: its number, ｜, and 有 when the description does everything that the rule says, or when the rule cannot apply to this picture. A wish for the first or the last phrase, or for certain words, is only done when they stand exactly there. '
-        'Otherwise write in a few words of Traditional Chinese as used in Taiwan what the description still has to say, or what has to go from it.')
 KEPT = re.compile('(?:描述)?(?:都|皆|均|已經|已)?(?:有|符合|做到|遵守)(?:要求|規則)?|對|是|不適用|無|沒有違反|沒有提到|未提及背景')
 STILL = re.compile('但|不過|缺|漏|需|應|改|刪|移|拿掉|補')
 REMARK = re.compile('^(?:以下|以上|好的|注意|備註|說明|註|提醒|根據|依照|依據|這是|標籤)|要求|描述如下')  # The model speaks of its work.
@@ -163,13 +106,6 @@ AMOUNT = re.compile(r'(?:(?:每一?張圖?|圖片|整[段篇份個]|全部|全�
                     r'|(?<!\d)\d{2,4}(?!\d)|[一二兩三四五六七八九]百(?:[一二三四五六七八九]十)?|個|中文|字|以內|之內|以下|為限|上下|左右|內)+')
 DIGITS = {d: n for n, ds in enumerate(('', '一', '二兩', '三', '四', '五', '六', '七', '八', '九')) for d in ds}
 UNFIX = re.compile('代號|名字|名稱|稱呼|觸發詞|格式|開頭|第一句|最前|最後|結尾')
-# Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
-# Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
-JUDGE = ('You compare a description with its picture. The description comes in numbered phrases, and some of them are wrong. Look at the picture for each phrase. '
-         'Answer with one line for each phrase: its number, ｜, and one word. 對 when the picture shows it, 錯 when the picture shows something else, '
-         'or when it cannot be seen because it is cut off, covered or not there.')
-INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
-           'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
 SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
 VERDICT = re.compile('[對对錯错]')
 LINE = re.compile(r'\s*(\d+)\s*[.、]?\s*[｜|]?\s*(.+?)\s*')
@@ -194,16 +130,6 @@ BLIND = re.compile("我[^，。：]{0,4}(?:[無无]法|不能|沒辦法|没办�
                    "|(?:can(?:not|'t|’t)|unable to) (?:read|see|make out|tell|identify|recogni[sz]e|describe|help)")  # The model cannot see something. 我不能停 may be a print.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
-LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
-        'Merge them into one line in Traditional Chinese as used in Taiwan: short points of two to eight characters with ， between them, such as 髮色，髮型，視線方向，衣服材質. '
-        'What the person wants comes first, every thing on its own. What the person does not want is left out. Each point is one thing that can be seen, and none is there twice. '
-        'Every line of the usual points gives one or two points and never more, so that the last lines, the background and the light, are in the list too. '
-        'Never a point about the drawing style, the quality or the mood. Between 16 and 26 points. Answer with that line only.')
-ABSENT = ('The request holds a checklist and a description in numbered phrases. Go by the words of the description alone, not by the picture. Which points of the checklist does the description say nothing about? '
-          'A point is covered when any phrase tells something about it, even a little. Answer with one line: the points that are not covered, written as in the checklist, with ， between them. When all are covered answer only 無.')
-SUPPLY = ('You look closely at one picture for the training of an image model. For each point of the request write one line: the point, ｜, and one short phrase of five to fifteen characters in Traditional Chinese as used in Taiwan. '
-          'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ' + EDGE + SIDES +
-          'Never mention that it is a drawing, its style, its quality, brush work or shading.')
 SUPPLIED = re.compile(r'[^｜|]*[｜|]\s*(.+?)\s*')
 AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a longer list more mistakes go by, but not with the model in Ollama, and reading the picture takes it most of the time.
 
@@ -375,16 +301,15 @@ def doubt_of(chosen):
 THINK = re.compile('</?think>')  # Qwen4 lets this mark slip in, and what follows it is a line of its own.
 ANSWERS = '請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'
 CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體中文寫出改好的整段描述。', '請只用繁體中文，不要用簡體字，照這個人要改的去改，寫出改好的整段描述。'  # What stands last counts most.
-ONE_PICTURE = 'You look closely at one picture and answer questions about it in Traditional Chinese as used in Taiwan.'
 
 
 def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
     It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
-    helper = helper_of(chosen)
+    helper, system, before = helper_of(chosen), noctq_harness.asked(system, chosen), noctq_harness.speak(before, chosen)
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
-        picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': ONE_PICTURE}
+        picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen)}
     for request in requests:
         answer = THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
@@ -408,10 +333,12 @@ def question(system, request, **how):
     return patient(asked)
 
 
-def extra(*of, **how):
+def extra(system, picture, chosen, *more, **how):
     """A question that only adds to words that are there already. Without an answer nothing is added, and the work goes on."""
+    if noctq_harness.skipped(system, chosen):
+        return ''
     try:
-        return answered(*of, **how)
+        return answered(system, picture, chosen, *more, **how)
     except (GpuAdmissionError, LeaseBusy):
         raise
     except (RuntimeError, OSError) as exc:
