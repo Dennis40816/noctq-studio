@@ -1133,7 +1133,7 @@ class Served(unittest.TestCase):
     def test_it_stops_and_goes_on_and_a_picture_does_not_wait(self):
         out = self.env.folder / 'comfy' / 'output'
         out.mkdir(parents=True)
-        for n in range(200):
+        for n in range(260):
             (out / f'NoctQ_Wide_{n:032x}_00001_.png').write_bytes(os.urandom(500_000))
         def held():
             return [name for file in (self.there / '私人').iterdir() for name in locked_in(file) if name.startswith('圖片/')]
@@ -1141,12 +1141,20 @@ class Served(unittest.TestCase):
         self.env.call('/api/backup', {'folder': str(self.there)})
         self.env.call('/api/backup/password', {'password': WORD})
         self.env.call('/api/backup/now', {})
-        self.until(lambda told: told['running'] and told['running']['text'] == '圖片' and len(list((self.there / '私人').iterdir())) > 1)  # The history, and the first package.
-        self.assertEqual(self.env.wait(self.env.submit())['status'], 'done', 'a picture is made meanwhile')
+        jid, end, file = self.env.submit(), time.monotonic() + 100, None
+        while not file:  # The history and the first package are there, and the second one is on its way. A file that is being read gets no other name on Windows, so the backup waits there, however fast this computer is.
+            self.assertLess(time.monotonic(), end)
+            with contextlib.suppress(OSError):
+                for half in self.there.glob('.*.part') if len([*(self.there / '私人').glob('*')]) > 1 else ():
+                    file = half.open('rb')
+                    if os.fstat(file.fileno()).st_size < 1_000_000:
+                        file = file.close()
         self.env.call('/api/backup/stop', {})
+        file.close()
         self.until(lambda told: not told['running'])
+        self.assertEqual(self.env.wait(jid)['status'], 'done', 'a picture is made meanwhile')
         some = held()
-        self.assertGreater(len(some), 0)
+        self.assertTrue(0 < len(some) < 260, len(some))
         self.assertEqual(len(some), len({*some}))
         # The workbench ends in the middle of the next one, and the start after that goes on with it.
         self.env.call('/api/backup/now', {})
@@ -1154,7 +1162,7 @@ class Served(unittest.TestCase):
         self.env.board.kill()
         self.env.board.start()
         self.until(lambda told: told['done'] and not told['running'])
-        self.assertEqual((len({*held()}), (self.there / '圖片').exists()), (201, False))
+        self.assertEqual((len({*held()}), (self.there / '圖片').exists()), (261, False))
         self.assertEqual([p.name for p in self.there.iterdir() if p.is_file()], ['讀我.txt'])
 
 
