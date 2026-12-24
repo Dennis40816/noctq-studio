@@ -1,5 +1,6 @@
 """Where a backup could go: cloud drives that this computer shows as a folder, and other disks. Nothing here signs in anywhere."""
 import ctypes
+import json
 import os
 import re
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 FOLDER = 'NoctQ 備份'
 CLOUD = ('My Drive', '我的雲端硬碟')  # What Google Drive calls the folder of the person.
 FIXED, REMOVABLE = 3, 2
+STAND_IN = 'NOCTQ_DRIVES'  # Only for tests, so that they never ask the disks of this computer: [[root, label]] as JSON, or '' for none.
 
 
 def _kernel():
@@ -18,6 +20,8 @@ def _kernel():
 
 def drives():
     """[(root, label)] of the disks that are there. Network drives are left out, because one that is away holds everything up."""
+    if (told := os.environ.get(STAND_IN)) is not None:
+        return [tuple(one) for one in json.loads(told or '[]')]
     kernel, found = _kernel(), []
     for n in range(26):
         root = f'{chr(65 + n)}:\\'

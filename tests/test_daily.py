@@ -996,6 +996,12 @@ class When(Bench):
         auto.remember(**auto.new_settings({'folder': str(self.there / 'other')}))
         self.assertIsNone(auto.state()['done'], 'that was another folder')
 
+    def test_no_test_looks_at_the_disks_of_this_computer(self):
+        with mock.patch.object(places, '_kernel', side_effect=AssertionError):
+            self.assertEqual((places.places(), places.kind_of(str(self.there))), ([], 'disk'))
+            with mock.patch.dict(os.environ, {places.STAND_IN: json.dumps([[str(self.root) + os.sep, 'mine']])}):
+                self.assertEqual(places.drives(), [(str(self.root) + os.sep, 'mine')])
+
     def test_where_it_could_go(self):
         for folder in ('g/My Drive', 'h/我的雲端硬碟', 'd', 'e', 'one/OneDrive - 公司'):
             (self.root / 'disks' / folder).mkdir(parents=True)
