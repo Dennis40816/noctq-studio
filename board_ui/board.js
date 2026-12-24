@@ -2014,7 +2014,7 @@ async function refreshHardware(){
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   metricsNext=response.status!==404&&el('machine').open?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{hardware=null;metricsNext=Date.now()+3500;}
- finally{metricsBusy=false;showRuntime();}
+ finally{metricsBusy=false;showRuntime();window.noctqSizeChanged?.();}
 }
 // The pill opens what it tells about: the picture that is drawn, the training, or else the panel of the card.
 el('runtimeOpen').onclick=async()=>{
@@ -4277,7 +4277,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
   const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),pace=usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
+  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),lease=hardware?.lease;
+  // Nobody knows how long the work of another program takes. A model that it only keeps is given up at once.
+  const taken=lease?.state==='busy'&&(!lease.mine||lease.task==='chat'),pace=taken?'等待顯卡':usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
   const line=[said,pace].filter(Boolean).join(' · ');
   if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
  }
