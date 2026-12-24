@@ -378,6 +378,11 @@ class Service(unittest.TestCase):
         self.send('/delete', name='夜/雨', version=kept['version'])
         self.assertEqual(self.board.call('/api/styles')[1], {'styles': [], 'broken': []})
 
+    def test_the_page_opens_while_nobody_can_see_the_styles(self):
+        code = ('from pathlib import Path; from unittest import mock\nimport noctq_board as board, noctq_looks as looks\nlooks.STYLES.mkdir(parents=True, exist_ok=True)\n'
+                'with mock.patch.object(Path, "iterdir", side_effect=PermissionError(13, "in use")): page = board.render_page()\nprint(len(page) > 1000, \'data-looks=""\' in page)')
+        self.assertEqual(self.board.run(code), 'True True')
+
     def test_large_pictures_and_a_disk_that_cannot_be_written(self):
         big = base64.b64encode(data(RED) + os.urandom(25 << 20)).decode()  # Larger than what the page takes from the person, as a file from an export may be.
         kept = self.send('/add', name='大圖', text='a', cover=big, pictures=[big, big])

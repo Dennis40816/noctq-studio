@@ -1029,8 +1029,12 @@ def asset_tag():
 
 
 def render_page():
-    source = (WEB / 'index.html').read_text(encoding='utf-8')
-    values = dict(CONFIG.public(), assets=asset_tag(), looks=json.dumps(noctq_looks.listed()))
+    source, own = (WEB / 'index.html').read_text(encoding='utf-8'), ''
+    try:
+        own = json.dumps(noctq_looks.listed())
+    except OSError as exc:  # The page opens all the same, and its menu asks for them again.
+        log.warning('The styles of the person cannot be seen: %s', exc)
+    values = dict(CONFIG.public(), assets=asset_tag(), looks=own)
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
 
