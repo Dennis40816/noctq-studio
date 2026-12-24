@@ -1663,6 +1663,7 @@ const flows = {
     for (const width of [360, 390]) {
       await p.size(width, 844);
       assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, `the options share one row at ${width}`);
+      await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await p.until(shown('#helper')); await tidy('phone settings at ' + width); await p.run(`document.querySelector('#settingsDialog').close()`);
     }
     await p.touch(false);
     await make('a small wooden boat');
