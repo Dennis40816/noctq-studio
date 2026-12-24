@@ -34,7 +34,7 @@
    <summary class="ghost" title="顯卡狀態"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3m4-3v3m-4 13v3m4-3v3M2.5 10h3m-3 4h3m13-4h3m-3 4h3"/></svg><span class="visually-hidden">顯卡狀態</span></summary>
    <div class="sheet telemetry">
     <strong id="hardwareLabel">顯卡</strong>
-    <p id="leaseLine"></p>
+    <div class="holder"><p id="leaseLine"></p><p id="leaseModel"></p></div>
     <div id="runtimeHardware">
      <div class="meters" hidden>
       <div><span>使用率</span><b id="gpuReadout"></b><progress id="gpuBar" aria-label="GPU 使用率" max="100" value="0"></progress></div>
@@ -45,7 +45,7 @@
     </div>
     <button id="gpuRelease" type="button" class="button" hidden title="卸載為下一張保留的模型。下一張會重新載入。">立即釋出顯卡</button>
     <p id="runtimeQueue"></p>
-    <details class="more"><summary>使用的模型</summary><div class="model-list" tabindex="0" role="region" aria-label="目前使用的模型"><p id="flowModels"></p><p id="runtimeLoaded"></p></div>
+    <details class="more"><summary>完整檔名與更新時間</summary><div class="model-list" tabindex="0" role="region" aria-label="目前使用的模型"><p id="flowModels"></p><p id="runtimeLoaded"></p></div>
     <p class="quiet"><small id="runtimeTime"></small></p></details>
     <a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a>
    </div>

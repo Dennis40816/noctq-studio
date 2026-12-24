@@ -9,6 +9,7 @@ import sys
 from PIL import Image, ImageOps, PngImagePlugin
 
 import noctq_extend as extension
+import noctq_names
 import noctq_sizes as sizes
 import noctq_stop
 from noctq_comfy import api, clear_staged, execute, upload
@@ -131,7 +132,7 @@ def edit(a, rewrite=None, staged=None):
     uid, needed = output_uid(), False
     staged = staged or uid
     try:
-        with image_slot(api) as (held, baseline):
+        with image_slot(api, uses=noctq_names.drawing(a.get('style'))) as (held, baseline):
             uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(sent, 1)]
             pose = {k: upload(_part_of(a['pose'][k], a['pose'].get('box')), staged, n) for n, k in ((3, 'figure'), (4, 'mask'))} if a.get('pose') else None
             details = a.get('details') or ''
@@ -183,7 +184,7 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
     uid, needed = output_uid(), False
     staged = staged or uid
     try:
-        with image_slot(api) as (held, baseline):
+        with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
             uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(pictures, 1)]
             prompt = rewrite(prompt) if rewrite and prompt.strip() else prompt
             text = compose_like(prompt, style, len(pictures))

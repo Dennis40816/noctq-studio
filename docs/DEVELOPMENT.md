@@ -132,6 +132,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定 |
+| 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會顯示「模型未回報」 |
 
 - 修改尺寸或步數時，只改 `noctq_sizes.py`，不要在網頁另外寫死。
 - `localfast` 是局部改色專用的設定，不在畫質選單裡。

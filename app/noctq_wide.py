@@ -1,6 +1,7 @@
 """Text to image."""
 import urllib.parse
 
+import noctq_names
 import noctq_sizes as sizes
 from noctq_comfy import api, execute
 from noctq_config import CONFIG
@@ -38,7 +39,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
         output = render  # Cropping or enlarging would break the match between opposite edges.
     sampling = sizes.text_sampling(preset, turbo, bool(style and style.get('soft')))
     negative = '' if turbo else NEGATIVE if negative is None else negative
-    with image_slot(api) as (held, baseline):
+    with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
         prompt = compose(rewrite(prompt) if rewrite else prompt, style, editing=False)
         prompt = CUTOUT.format(prompt) if backdrop == 'none' else prompt
         graph = text_graph(prompt, render=render, output=output, seed=seed, prefix='NoctQ_Wide_' + output_uid(),

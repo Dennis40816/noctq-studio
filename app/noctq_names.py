@@ -1,0 +1,65 @@
+"""Short names of the models, for the line that says what the graphics card works with.
+
+Whoever holds the card writes one of these into the note of the lease, so another workbench can show it without the
+settings of this one. {'model': the name, 'use': what it does now}. Never a path, a prompt or a job id.
+"""
+import re
+
+from noctq_config import CONFIG
+
+NUMBERS = re.compile(r'[-_ ](?:step\d+|(?:int|fp|bf)\d+).*', re.I)  # NoctQ_V4_int8_convrot is shown as NoctQ V4.
+MODEL_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z')  # The last part of a name, without its owner.
+
+
+def uncensored(name):
+    return re.search('abliterat|uncensor|heretic', name, re.I)
+
+
+def last_part(tag):
+    return re.split(r'[\\/]', str(tag))[-1]
+
+
+def short(tag):
+    """owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M is shown as 去審查 Qwen3.6-35B, as in the menu of the page."""
+    name = last_part(tag)[:160]
+    size = re.match(r'.*?\d+B\b', name, re.I)
+    return ('去審查 ' if uncensored(name) else '') + size[0] if size else name
+
+
+def file_name(file):
+    return NUMBERS.sub('', last_part(file).removesuffix('.safetensors')).replace('_', ' ')
+
+
+def helpers(config=CONFIG):
+    """{helper: name}, by the same rules as HELPERS in board.js."""
+    found = {'builtin': '官方 8B' if config.helper_clip else '內建模型'}
+    if config.helper_clip:
+        found['clip'] = '去審查 8B' if uncensored(config.helper_clip) else config.helper_clip.removesuffix('.safetensors')
+    for helper, tag in config.large.items():
+        name = config.large_names[helper] or short(tag)
+        found[helper] = last_part(tag) if name in found.values() else name  # Two of the same size are told apart by their full names.
+    return found
+
+
+HELPERS = helpers()
+
+
+def helper(name=None, look=False):
+    """A model that answers with words. look: it gets pictures."""
+    return {'model': HELPERS.get(name or 'builtin') or short(name.partition(':')[2]), 'use': '看圖' if look else '寫文字'}
+
+
+def asked(tag):
+    """The model that another program asks for. That program can write anything there, so the note gets only what looks like a name. The request itself stays as it is."""
+    known = next((HELPERS[name] for name, model in CONFIG.large.items() if model == tag), None)
+    return {'model': known or (short(tag) if isinstance(tag, str) and MODEL_TAG.match(last_part(tag)) else '其他模型')}
+
+
+def drawing(style=None):
+    """The image model, with the trained style that it uses."""
+    lora = style and style.get('lora')
+    return {'model': file_name(CONFIG.unet) + (f" + 畫風「{style.get('name') or file_name(lora)}」" if lora else '')}
+
+
+def training(style):
+    return {'model': file_name(CONFIG.unet), 'use': f'學畫風「{style}」'}

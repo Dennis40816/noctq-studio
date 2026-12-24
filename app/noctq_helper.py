@@ -14,6 +14,7 @@ from contextvars import ContextVar
 
 from PIL import Image
 
+import noctq_names
 import noctq_ollama
 import noctq_stop
 from noctq_comfy import ComfyError, api, clear_staged, finished, upload
@@ -133,9 +134,9 @@ def one_text():
 
 
 @contextmanager
-def shown_text():
+def shown_text(helper):
     """The card for a text of a large model that is only shown. The model stays for a moment. Whoever else asks for the card ends that at once."""
-    with LEASE.hold('vision', wait=IMAGE_WAIT, check=noctq_stop.check) as held:
+    with LEASE.hold('vision', wait=IMAGE_WAIT, check=noctq_stop.check, uses=noctq_names.helper(helper)) as held:
         if not held.warm:
             admit_gpu(api)
         there = [held.model] if held.model else []
@@ -148,8 +149,13 @@ def shown_text():
                 held.keep(NEXT_ROUND, lambda: noctq_ollama.unload(there[0]), there[0])
 
 
-def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, tokens, look):
+def ask_during_job(system, text, *, helper, pictures=(), **how):
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
+    with LEASE.using(noctq_names.helper(current(helper), bool(pictures))):
+        return _ask_during_job(system, text, helper=helper, pictures=pictures, **how)
+
+
+def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens, look):
     if not is_large(helper):
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
     model = noctq_ollama.MODELS.get(current(helper))
@@ -175,7 +181,7 @@ def ask_during_job(system, text, *, helper, seed, pictures=(), temperature, toke
 def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
     uid = uuid.uuid4().hex
     try:
-        with image_slot(api):
+        with image_slot(api, uses=noctq_names.helper(helper, bool(png))):
             return _generate(system, text, seed, helper=helper, pictures=[upload(png, uid)] if png else (), temperature=temperature, tokens=tokens, look=look)
     finally:
         if png:
@@ -191,7 +197,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
     if is_large(helper):
         model = noctq_ollama.MODELS[helper]
         stage('gpu')
-        async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT) as held:
+        async with LEASE.hold_async('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT, uses=noctq_names.helper(helper, bool(png))) as held:
             if not held.warm:
                 await asyncio.to_thread(admit_gpu, api)
             elif held.model not in (None, model):

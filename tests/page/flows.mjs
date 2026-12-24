@@ -655,8 +655,29 @@ const flows = {
     await p.until(shown('#leaseLine') + `||${shown('#hardwareMissing')}`);
     await tidy('graphics card');
     if (process.platform === 'win32') await p.until(`/[0-9]/.test(${text('#ramReadout')})`, 'the memory of the computer is shown');
+    assert.equal(await p.run(text('#runtimeQueue')), '本工作台目前沒有工作');
+    // The open panel reads the card once per second. Two readings never run at the same time, and the seconds go on without an answer.
+    await p.run(`(()=>{const real=window.fetch;window.reads=0;window.going=0;window.most=0;window.late=0;window.card=null;window.fetch=async(u,...r)=>{
+      if(u!=='/api/gpu-status')return real(u,...r);reads++;going++;most=Math.max(most,going);
+      try{const a=await real(u,...r),x=await a.json();if(late)await new Promise(f=>setTimeout(f,late));return Response.json({...x,lease:window.card??x.lease});}finally{going--;}};})()`);
+    const watched = async seconds => { const times = new Set(), before = await p.run(`reads`); for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) times.add(await p.run(text('#runtimeTime'))); return [times.size, await p.run(`reads`) - before]; };
+    const [times, reads] = await watched(6);
+    assert.ok(times >= 5 && times <= 8 && reads >= 5 && reads <= 7, `${times} times and ${reads} readings in 6 s`);
+    assert.equal(await p.run(`[${text('#leaseLine')},${text('#leaseModel')}].join('|')`), '顯卡可用|');
+    const other = {state: 'busy', environment: 'test', mine: false, task: 'vision', label: '讀圖', model: 'Qwen4', use: '看圖', seconds: 57, waiting: []}, card = value => p.run(`window.card=${JSON.stringify(value)}`);
+    const below = `document.querySelector('#runtimeHardware').getBoundingClientRect().top`, place = await p.run(below);
+    await card(other); await p.until(`${text('#leaseModel')}==='模型：Qwen4（看圖）'`, 'the model of the other workbench'); await tidy('the card of another workbench');
+    assert.match(await p.run(text('#leaseLine')), /^顯卡由「test」環境使用中（讀圖，已 5[78] 秒）$/);
+    await p.run(`window.late=4000`); const started = await p.run(`reads`); await p.until(`/已 1 分 0[01] 秒/.test(${text('#leaseLine')})`, 'the seconds go on while the answer is late', 6000);
+    assert.ok(await p.run(`reads`) - started <= 2 && await p.run('most') === 1, 'one reading at a time');
+    assert.equal(await p.run(below), place, 'nothing below it moves');
+    await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='模型未回報'`, 'an older version does not name it', 8000);
+    await card({...other, state: 'warm', task: 'warm', use: null}); await p.until(`${text('#leaseModel')}==='模型：Qwen4'`, 'a model that is only kept'); assert.equal(await p.run(below), place);
+    await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'`);
     await p.press(500, 300);
     assert.equal(await p.run(`document.querySelector('#machine').open`), false, 'a click outside closes the menu');
+    await sleep(1100); const [, closed] = await watched(5);
+    assert.ok(closed <= 1, `${closed} readings in 5 s while it is closed`);
     await p.click('#historyToggle');
     await p.click('#keys');
     await tidy('keys');

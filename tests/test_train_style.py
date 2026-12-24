@@ -1567,8 +1567,8 @@ class TrainStyle(unittest.TestCase):
         self.add(words='一位學生')
 
         @contextmanager
-        def card(api, task):
-            self.assertEqual(task, 'train')
+        def card(api, task, uses):
+            self.assertEqual((task, uses), ('train', {'model': 'NoctQ V4', 'use': '學畫風「我的」'}))
             yield 'held', 0
 
         def learn(name, folder, chosen, onward, held):

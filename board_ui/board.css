@@ -146,6 +146,8 @@ option{background:var(--raised2);color:var(--text)}
 #emergencyStop svg{color:var(--error);stroke:none}
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
+/* Room for three lines: a longer time or another holder does not push the meters down. */
+.holder{display:grid;align-content:start;gap:4px;min-height:calc(3lh + 4px);font-variant-numeric:tabular-nums}
 .model-list{display:grid;gap:8px;font-size:13px}
 .meters{display:grid;gap:12px}
 .meters>div{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-variant-numeric:tabular-nums}

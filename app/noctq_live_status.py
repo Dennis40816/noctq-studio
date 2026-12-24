@@ -9,8 +9,9 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 import noctq_memory
 import noctq_nvml
 from noctq_config import CONFIG
+from noctq_names import MODEL_TAG
 
-TTL = 2.0
+TTL = .8  # The open panel asks once per second.
 TIMEOUT = 1.5
 LOCAL = .3  # Ollama answers in a few milliseconds. A closed port on Windows says nothing for two seconds.
 MAX_BYTES = 2 * 1024 * 1024
@@ -27,7 +28,6 @@ LOADERS = {
 }
 MODEL_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+ -]{0,159}\Z')
 MODEL_EXT = ('.safetensors','.ckpt','.pt','.pth','.bin','.gguf')
-OLLAMA_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z')
 _cache = None
 _cache_time = 0.0
 _flight = None
@@ -40,7 +40,7 @@ def _model_basename(value):
 def _ollama_basename(value):
     if not isinstance(value,str) or len(value)>1024 or any(ord(c)<32 or ord(c)==127 for c in value):return None
     name=value.replace('\\','/').rsplit('/',1)[-1]
-    return name if OLLAMA_NAME.fullmatch(name) else None
+    return name if MODEL_TAG.fullmatch(name) else None
 
 def _queue_value(data):
     if not isinstance(data,dict):return None
@@ -98,6 +98,7 @@ async def _get_json(session,url,seconds=TIMEOUT):
 
 async def _sample():
     global _cache,_cache_time
+    begun=time.monotonic()  # A closed port costs .3 s. Counted from the end, every second question would get the old numbers.
     try:
         async with ClientSession(timeout=ClientTimeout(total=TIMEOUT),trust_env=False) as session:
             gpu,queue,loaded,basalt=await asyncio.gather(_gpu(),_get_json(session,QUEUE_URL),_get_json(session,OLLAMA_URL,LOCAL),_get_json(session,BASALT_URL,LOCAL) if BASALT_URL else _nothing(),return_exceptions=True)
@@ -108,11 +109,11 @@ async def _sample():
     if isinstance(loaded,BaseException):loaded=None
     result={'sampled_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
             'gpu':gpu,'memory':noctq_memory.sample(),'queue':_queue_value(queue),'loaded':_both(_loaded_value(loaded),basalt)}
-    _cache=result;_cache_time=time.monotonic()
+    _cache=result;_cache_time=begun
     return result
 
 async def snapshot():
-    """Single-flight ~2s cache. Unknown sources are null, never inferred from queue."""
+    """Single-flight cache for less than a second. Unknown sources are null, never inferred from queue."""
     global _flight
     if _cache is not None and time.monotonic()-_cache_time<TTL:return copy.deepcopy(_cache)
     loop=asyncio.get_running_loop()

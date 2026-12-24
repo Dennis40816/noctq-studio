@@ -1595,7 +1595,7 @@ class TwoEnvironments(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         lease = Path(self.temporary.name) / 'shared-lease'
         self.main = Environment(self.temporary.name, 'main', lease)
-        self.test = Environment(self.temporary.name, 'test', lease)
+        self.test = Environment(self.temporary.name, 'test', lease, ollama=True, basalt=True)
         self.addCleanup(self.main.stop)
         self.addCleanup(self.test.stop)
         self.main.start()
@@ -1613,6 +1613,38 @@ class TwoEnvironments(unittest.TestCase):
         self.assertEqual([w['environment'] for w in seen['waiting']], ['test'])
         self.assertEqual(self.main.wait(first)['status'], 'done')
         self.assertEqual(self.test.wait(second)['status'], 'done')
+
+    def seen(self, env, model):
+        """Wait until this workbench shows the model, and return what else it says about the card."""
+        until = time.monotonic() + 20
+        while time.monotonic() < until:
+            lease = env.call('/api/gpu-status')[1]['lease']
+            if lease.get('model') == model:
+                return lease['state'], lease['mine'], lease['use']
+            time.sleep(.03)
+        self.fail((model, lease))
+
+    def test_each_one_shows_the_model_of_the_other(self):
+        self.main.control(steps_delay=.05)
+        self.test.control(steps_delay=.05)
+        self.test.control('ollama_url', answer='一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。', delay=1.5)
+        # A picture is read by a large model. The name comes with the card, before the engine has loaded anything.
+        for helper, model in (('basalt:Fast-35B-Uncensored', 'Fast'), ('ollama:second:35b', 'Second')):
+            work = threading.Thread(target=self.test.call, args=('/api/describe', {'upload': png(picture()), 'helper': helper}))
+            work.start()
+            self.assertEqual(self.seen(self.main, model), ('busy', False, '看圖'))
+            work.join()
+        # A large model writes, then the image model draws with a trained style, and it stays.
+        style = {'name': '厚塗', 'text': '厚塗的插畫', 'lora': 'thick-v1-500.safetensors'}
+        jid = self.test.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b', style=style, keep_warm=30)
+        self.assertEqual(self.seen(self.main, 'Second'), ('busy', False, '寫文字'))
+        self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('busy', False, None))
+        self.assertEqual(self.test.wait(jid)['status'], 'done')
+        self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('warm', False, None))
+        self.assertEqual(self.seen(self.test, 'NoctQ V4 + 畫風「厚塗」'), ('warm', True, None))
+        note = json.dumps(json.loads((Path(self.test.settings['gpu_lease_dir']) / 'holder.json').read_text('utf-8')), ensure_ascii=False)
+        for private in (jid, '拉麵', 'safetensors', Path(self.temporary.name).name):
+            self.assertNotIn(private, note)
 
     def test_a_changed_draft_does_not_pass_the_one_who_waits_for_the_card(self):
         self.main.control(steps_delay=.3)  # Writing takes three seconds.
@@ -1893,7 +1925,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}, {"id": "second:35b"}]}'))
         self.assertEqual(self.lease()['state'], 'free', 'a list needs no card')
         self.assertEqual(self.ask(model='helper:test', stream=True), (200, 'data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'))
-        self.assertEqual(self.lease()['state'], 'warm')
+        self.assertEqual([self.lease()[k] for k in ('state', 'model', 'use')], ['warm', 'helper:test', None])
         self.assertEqual(json.loads(self.ask(model='helper:test')[1])['choices'][0]['message']['content'], '好的')
         seen = self.main.control('ollama_url')
         self.assertEqual((seen['chats'], seen['unloads']), (2, 0))
@@ -1926,6 +1958,13 @@ class Gateway(unittest.TestCase):
         while self.lease()['state'] == 'busy' and time.monotonic() < until:
             time.sleep(.1)
         self.assertEqual(self.lease()['state'], 'warm')
+
+    def test_only_something_like_a_name_is_shown_and_every_question_is_passed_on(self):
+        for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', '去審查 Some-7B'), ('second:35b', 'Second'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):
+            started = time.monotonic()
+            self.assertEqual(self.ask(model=model)[0], 200 if model == 'second:35b' else 404, 'the answer is the one of Ollama')
+            self.assertLess(time.monotonic() - started, 15)
+            self.assertEqual(self.lease()['model'], shown)
 
     def test_what_goes_wrong_is_said_in_words(self):
         self.assertEqual(self.ask(model='other', stream=True)[0], 404)

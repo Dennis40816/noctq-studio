@@ -134,9 +134,18 @@ test('the lease line names the holder, the time and who waits', () => {
   assert.match(ui.leaseView({state: 'busy', environment: 'main', mine: false, label: '生圖', waiting: [{environment: 'main', task: 'ahead'}]}).text, /「main」先補寫/);
   assert.equal(ui.leaseView({state: 'warm', environment: 'test', mine: true, seconds: 3, waiting: []}).canRelease, true);
   assert.equal(ui.leaseView({state: 'warm', environment: 'main', mine: false, seconds: 3, waiting: []}).canRelease, false);
-  assert.equal(ui.leaseView({state: 'free', waiting: []}).idle, true);
+  const free = ui.leaseView({state: 'free', waiting: []});
+  assert.deepEqual([free.idle, free.text, free.model], [true, '顯卡可用', '']);
   assert.equal(ui.leaseView(undefined), null);
   assert.equal(ui.leaseView({state: 'new-state'}), null);
+});
+
+test('the lease names the model, and its seconds go on between two answers', () => {
+  const lease = {state: 'busy', environment: 'test', mine: false, task: 'vision', label: '讀圖', model: 'Qwen4', use: '看圖', seconds: 58, waiting: [{environment: 'main', task: 'image', seconds: 3}]};
+  assert.equal(ui.leaseView(lease).model, '模型：Qwen4（看圖）');
+  assert.equal(ui.leaseView(lease, 2).text, '顯卡由「test」環境使用中（讀圖，已 1 分 00 秒） · 等候中：「main」生圖（已等 5 秒）');
+  assert.equal(ui.leaseView({...lease, state: 'warm', use: null}).model, '模型：Qwen4');
+  assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '模型未回報', 'an older version does not say it');
 });
 
 test('stage times tolerate missing keys and never print undefined', () => {

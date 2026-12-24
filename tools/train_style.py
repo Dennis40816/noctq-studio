@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / 'app'))
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import noctq_comfy as comfy_service
+import noctq_names
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_training as training
@@ -1242,7 +1243,7 @@ def train(name, onward=False, joined=0):
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
     training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    with image_slot(comfy_service.api, 'train') as (card, _):
+    with image_slot(comfy_service.api, 'train', noctq_names.training(name)) as (card, _):
         release_memory(comfy_service.api)
         learn(name, folder, chosen, onward, card)
         leave_card()
@@ -1260,7 +1261,7 @@ def scene_graph(prompt, look, lora, like=None, seed=11):
 
 def longer(prompt, look):
     """The words that the workbench would write for this scene, because that is how the style is used later."""
-    with image_slot(comfy_service.api):
+    with image_slot(comfy_service.api, 'image', noctq_names.helper()):
         try:
             return expand(prompt, '4:3', 11, style={'name': '', 'text': look})
         except Unchanged:
@@ -1280,7 +1281,7 @@ def word_scenes(folder, chosen, pictures):
 
 
 def draw(prompt, look, lora, target, like=None):
-    with image_slot(comfy_service.api):
+    with image_slot(comfy_service.api, 'image', noctq_names.drawing({'lora': lora})):
         image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
     source = CONFIG.comfy_output / image['filename']
     with Image.open(source) as picture:

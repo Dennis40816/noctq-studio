@@ -3,8 +3,8 @@
 Every environment that shares the card points gpu_lease_dir at the same folder.
 The folder holds a lock file, a short note about the holder, and one ticket per
 waiter. The operating system drops the lock when a process dies, so a crash never
-blocks the other environment. Nothing here contains prompts, filenames or job ids,
-and no environment ever calls another environment's HTTP API.
+blocks the other environment. The note names the model in use, see noctq_names. Nothing here
+contains prompts, paths or job ids, and no environment ever calls another environment's HTTP API.
 
 Rules
 - First come, first served. A ticket that stops being refreshed loses its place.
@@ -23,7 +23,7 @@ import os
 import threading
 import time
 import uuid
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from ctypes import wintypes
 from pathlib import Path
 
@@ -91,6 +91,11 @@ def _write(path, value):
     _remove(temporary)
 
 
+def _words(value):
+    """A name from the note of another process, in one short line. None when it is something else."""
+    return ' '.join(value[:160].split()) or None if isinstance(value, str) else None
+
+
 def _remove(path):
     """Windows refuses to delete a file that somebody is reading, so try again briefly."""
     for attempt in range(8):
@@ -123,7 +128,7 @@ class Lease:
     def __init__(self, folder, environment):
         self.folder, self.environment = Path(folder), environment
         self._mutex = threading.Lock()
-        self._warm = None
+        self._warm = self._said = None  # _said: our own note, while this process holds the card.
         self._key = process_key(os.getpid())
 
     # --- files -----------------------------------------------------------
@@ -150,6 +155,7 @@ class Lease:
 
     def _unlock(self, handle):
         # Clear the note while we still own the lock, or it could belong to the next holder.
+        self._said = None
         note = _read(self._note)
         if (note is None or note.get('pid') == os.getpid()) and not _remove(self._note):
             _write(self._note, {})
@@ -159,9 +165,10 @@ class Lease:
         finally:
             handle.close()
 
-    def _announce(self, task):
-        _write(self._note, {'environment': self.environment, 'task': task, 'pid': os.getpid(),
-                            'process': self._key, 'since': time.time()})
+    def _announce(self, task, **more):
+        self._said = {'environment': self.environment, 'task': task, 'pid': os.getpid(),
+                      'process': self._key, 'since': time.time(), **more}
+        _write(self._note, self._said)
 
     def _tickets(self):
         now, found = time.time(), []
@@ -190,13 +197,13 @@ class Lease:
             state['wake'].set()
         return state
 
-    def _resume(self, task):
+    def _resume(self, task, uses):
         """Go on with the models that this process kept. Models of another kind are unloaded."""
         state = self._take_warm()
         if not state:
             return None
         if task == state['task'] or {task, state['task']} <= {*SAME_MODELS}:
-            self._announce(task)
+            self._announce(task, **uses)
             return Held(self, state['handle'], task, True, state['model'])
         self._cool(state)
         return None
@@ -244,7 +251,7 @@ class Lease:
             return {'state': 'free', 'waiting': waiting}
         return {'state': 'warm' if note.get('task') == 'warm' else 'busy', 'environment': note.get('environment'),
                 'mine': note.get('environment') == self.environment, 'task': note.get('task'),
-                'label': TASKS.get(note.get('task'), '使用中'),
+                'label': TASKS.get(note.get('task'), '使用中'), 'model': _words(note.get('model')), 'use': _words(note.get('use')),  # An older version writes no model.
                 'seconds': max(0, round(now - note.get('since', now))), 'waiting': waiting}
 
     def _busy_text(self, task=None):
@@ -255,10 +262,11 @@ class Lease:
         then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
         return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
-    def acquire(self, task, *, wait=0, check=lambda: None, tell=None):
-        tell = tell or notify.get()
+    def acquire(self, task, *, wait=0, check=lambda: None, tell=None, uses=None):
+        """uses: the model, from noctq_names. The others see it as soon as the card is ours, also while it still loads."""
+        tell, uses = tell or notify.get(), uses or {}
         self.folder.mkdir(parents=True, exist_ok=True)
-        if not self._tickets() and (held := self._resume(task)):
+        if not self._tickets() and (held := self._resume(task, uses)):
             return held
         ticket = self.folder / f'ticket-{self.environment}-{os.getpid()}-{uuid.uuid4().hex[:8]}.json'
 
@@ -277,14 +285,14 @@ class Lease:
                     order = order or line_up(time.time_ns())
                     line = self._tickets()
                     if not line or line[0][1] == ticket.name or line[0][0] > order:
-                        if held := self._resume(task):  # Another job of this process kept its models in the meantime.
+                        if held := self._resume(task, uses):  # Another job of this process kept its models in the meantime.
                             return held
                         handle = self._try_lock()
                         if handle and task == 'train' and self._lent_by_another():
                             self._unlock(handle)  # It was lent in this very moment.
                             continue
                         if handle:
-                            self._announce(task)
+                            self._announce(task, **uses)
                             return Held(self, handle, task, False)
                 now = self.describe()
                 # A training holds the card for hours. A picture in line waits for its end, and a question for the end of the step.
@@ -309,12 +317,30 @@ class Lease:
         if held._keep > 0 and held._free:
             state = {'handle': handle, 'task': held.task, 'free': held._free, 'model': held._model, 'until': time.monotonic() + held._keep,
                      'wake': threading.Event()}
-            self._announce('warm')
+            self._announce('warm', model=(self._said or {}).get('model'))
             with self._mutex:
                 self._warm = state
             threading.Thread(target=self._guard_warm, args=(state,), daemon=True, name='NoctQ warm models').start()
         else:
             self._unlock(handle)
+
+    def _name(self, uses):
+        """Change the model in our note. Returns the one before."""
+        before = {k: (self._said or {}).get(k) for k in ('model', 'use')}
+        if self._said and {'use': None, **uses} != before:
+            self._said = {**self._said, 'use': None, **uses}
+            with suppress(OSError):  # A name is not worth the job.
+                _write(self._note, self._said)
+        return before
+
+    @contextmanager
+    def using(self, uses):
+        """A part of a job that needs another model, such as the one that writes for a picture."""
+        before = self._name(uses)
+        try:
+            yield
+        finally:
+            self._name(before)
 
     def lent(self):
         """The note of a job that let others have the card in its middle and wants it back, or None."""
@@ -342,6 +368,7 @@ class Lease:
         The caller has unloaded its own models before. When check() raises, the card is not held any more.
         Afterwards everybody who holds the lease has unloaded, but a program without one may be there: see noctq_gpu.roomy()."""
         _write(self._lent, {'environment': self.environment, 'pid': os.getpid(), 'process': self._key})  # Before the card is free.
+        uses = {k: (self._said or {}).get(k) for k in ('model', 'use')}  # Whoever borrows the card names a model of its own.
         try:
             handle, held._handle = held._handle, None
             self._unlock(handle)
@@ -356,7 +383,7 @@ class Lease:
                 if wanted:
                     asked = calm
                 time.sleep(POLL)
-            again = self.acquire(held.task, wait=float('inf'), check=check, tell=tell)
+            again = self.acquire(held.task, wait=float('inf'), check=check, tell=tell, uses=uses)
             held._handle, again._handle = again._handle, None
         finally:
             _remove(self._lent)
@@ -370,7 +397,7 @@ class Lease:
             self.release(held)
 
     @asynccontextmanager
-    async def hold_async(self, task, *, wait=0, tell=None):
+    async def hold_async(self, task, *, wait=0, tell=None, uses=None):
         """A cancelled request must not leave a lock behind in its worker thread."""
         gone = threading.Event()
 
@@ -378,7 +405,7 @@ class Lease:
             if gone.is_set():
                 raise Abandoned()
 
-        work = asyncio.ensure_future(asyncio.to_thread(self.acquire, task, wait=wait, check=check, tell=tell))
+        work = asyncio.ensure_future(asyncio.to_thread(self.acquire, task, wait=wait, check=check, tell=tell, uses=uses))
         try:
             held = await asyncio.shield(work)
         except asyncio.CancelledError:

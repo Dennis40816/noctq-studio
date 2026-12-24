@@ -10,6 +10,7 @@ import logging
 import time
 import uuid
 
+import noctq_names
 import noctq_stop
 from noctq_expand import Unchanged, frame
 from noctq_gpu import LEASE, image_slot, keep_warm
@@ -87,7 +88,7 @@ class Ahead:
             self._task = self._handle = None
 
     def _hold(self, work):
-        with image_slot(self._api, 'ahead'):
+        with image_slot(self._api, 'ahead', noctq_names.helper()):
             try:
                 self._text = work()  # Before the card is free again, so whoever waits for it finds the words.
             except (Unchanged, noctq_stop.Stopped):

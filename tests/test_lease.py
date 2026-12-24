@@ -1,5 +1,6 @@
 """Two environments, one card. The other environment is a real second process."""
 import asyncio
+import json
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,46 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual((seen['state'], seen['environment'], seen['mine'], seen['label']), ('busy', 'main', False, '生圖'))
         with self.assertRaisesRegex(LeaseBusy, '「main」環境使用中（生圖'):
             test.acquire('image')
+
+    def test_the_others_see_the_model(self):
+        mine, other = Lease(self.folder, 'test'), Lease(self.folder, 'main')
+        seen = lambda: tuple(other.describe().get(k) for k in ('state', 'model', 'use'))
+        with mine.hold('image', uses={'model': 'Painter'}) as held:
+            since = json.loads((self.folder / 'holder.json').read_text('utf-8'))['since']
+            self.assertEqual(seen(), ('busy', 'Painter', None))
+            with self.assertRaises(ValueError), mine.using({'model': 'Writer', 'use': '看圖'}):
+                self.assertEqual(seen(), ('busy', 'Writer', '看圖'))
+                raise ValueError
+            self.assertEqual(seen(), ('busy', 'Painter', None), 'the picture goes on')
+            self.assertEqual(json.loads((self.folder / 'holder.json').read_text('utf-8'))['since'], since, 'and so does its time')
+            held.keep(30, lambda: None)
+        self.assertEqual(seen(), ('warm', 'Painter', None))
+        with mine.hold('image', uses={'model': 'Reader', 'use': '看圖'}) as held:
+            self.assertEqual((held.warm, *seen()), (True, 'busy', 'Reader', '看圖'))
+            held.keep(30, lambda: None)
+        self.assertEqual(seen(), ('warm', 'Reader', None), 'it stays, and does nothing')
+        mine.cool()
+        with mine.using({'model': 'Nobody'}):  # Without the card there is nothing to say.
+            self.assertEqual(seen(), ('free', None, None))
+        self.assertFalse((self.folder / 'holder.json').exists())
+
+    def test_an_older_version_shares_the_card(self):
+        old = {'environment', 'task', 'pid', 'process', 'since'}  # What it writes, and all that it reads.
+        with Lease(self.folder, 'test').hold('vision', uses={'model': 'Reader', 'use': '看圖'}):
+            note = json.loads((self.folder / 'holder.json').read_text('utf-8'))
+            self.assertEqual({k: type(note[k]) for k in old}, {'environment': str, 'task': str, 'pid': int, 'process': int, 'since': float})
+            self.assertEqual({*note} - old, {'model', 'use'})
+            (self.folder / 'holder.json').write_text(json.dumps({k: note[k] for k in old}), 'utf-8')
+            seen = Lease(self.folder, 'main').describe()
+            self.assertEqual((seen['state'], seen['environment'], seen['label'], seen['model'], seen['use']), ('busy', 'test', '讀圖', None, None))
+
+    def test_a_strange_note_does_not_reach_the_page(self):
+        with Lease(self.folder, 'test').hold('vision'):
+            note = json.loads((self.folder / 'holder.json').read_text('utf-8'))
+            for model, use, wanted in (('x' * 9000, '看\n\n\n圖', ('x' * 160, '看 圖')), (['a'], {'b': 1}, (None, None)), (7, ' \n', (None, None))):
+                (self.folder / 'holder.json').write_text(json.dumps({**note, 'model': model, 'use': use}), 'utf-8')
+                seen = Lease(self.folder, 'main').describe()
+                self.assertEqual((seen['state'], seen['model'], seen['use']), ('busy', *wanted))
 
     def test_a_waiting_job_starts_when_the_other_one_finishes(self):
         child = self.other('main')
@@ -199,6 +240,16 @@ class LeaseTest(unittest.TestCase):
         lend.start()
         self.addCleanup(lend.join, 10)
         return lend
+
+    def test_a_lent_card_names_the_model_that_is_on_it(self):
+        lease, borrower = Lease(self.folder, 'main'), Lease(self.folder, 'main')
+        seen = lambda: tuple(Lease(self.folder, 'test').describe().get(k) for k in ('task', 'model', 'use'))
+        with lease.hold('train', uses={'model': 'Painter', 'use': '學畫風'}) as held:
+            lend = self.lending(held, quiet=1)
+            with borrower.hold('image', wait=10, uses={'model': 'Painter + 畫風'}):
+                self.assertEqual(seen(), ('image', 'Painter + 畫風', None))
+            lend.join(10)
+            self.assertEqual(seen(), ('train', 'Painter', '學畫風'), 'the training says again what it works with')
 
     def test_another_training_does_not_take_a_card_that_was_only_lent(self):
         lease = Lease(self.folder, 'main')

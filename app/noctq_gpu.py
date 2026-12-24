@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 import noctq_basalt
+import noctq_names
 import noctq_nvml
 import noctq_ollama
 import noctq_stop
@@ -143,15 +144,16 @@ def roomy(api):
 
 
 @contextmanager
-def image_slot(api, task='image'):
+def image_slot(api, task='image', uses=None):
     """Queue for the card, check memory, and decide what happens to the models afterwards.
 
     Loading the models costs several seconds, so after a finished image they stay for keep_warm_seconds.
     After a stop or a failure they are unloaded.
     The lease gives them up at once when another environment or a helper model asks.
+    uses: the model, from noctq_names, when it is not the image model alone.
     """
     global _idle_mib
-    with LEASE.hold(task, wait=IMAGE_WAIT, check=noctq_stop.check) as held:
+    with LEASE.hold(task, wait=IMAGE_WAIT, check=noctq_stop.check, uses=uses or noctq_names.drawing()) as held:
         if held.warm:
             require_idle(api)
             baseline = used_vram_mib(quiet=True) or 0

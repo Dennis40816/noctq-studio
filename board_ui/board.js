@@ -160,19 +160,21 @@ function splitStage(stage){
  const m=/^(等待顯卡)：([\s\S]+)$/.exec(stage||'');
  return m?{title:m[1],detail:m[2]}:{title:stage||'',detail:''};
 }
-function leaseView(lease){
+// later: whole seconds since the server said it.
+function leaseView(lease,later=0){
  if(!lease||!['free','busy','warm'].includes(lease.state))return null;
- const time=s=>Number.isFinite(s)&&s>=0?'已 '+formatDuration(s):'';
+ const time=s=>Number.isFinite(s)&&s>=0?'已 '+formatDuration(s+later):'';
  const who=lease.mine?'本工作台':'「'+(lease.environment||'其他')+'」環境';
  const waiting=Array.isArray(lease.waiting)?lease.waiting:[];
- const line=waiting.slice(0,2).map(w=>'「'+(w.environment||'其他')+'」'+(TASK_NAMES[w.task]||'工作')+(Number.isFinite(w.seconds)?'（已等 '+formatDuration(w.seconds)+'）':''));
+ const line=waiting.slice(0,2).map(w=>'「'+(w.environment||'其他')+'」'+(TASK_NAMES[w.task]||'工作')+(Number.isFinite(w.seconds)?'（已等 '+formatDuration(w.seconds+later)+'）':''));
  if(waiting.length>2)line.push('另外 '+(waiting.length-2)+' 項');
  const queue=line.length?'等候中：'+line.join('、'):'';
  const now=lease.state==='free'?(queue?'顯卡剛釋出':'顯卡可用'):
   lease.state==='warm'?(lease.mine?'模型仍留在顯存':'顯卡由'+who+'保留模型，需要時會讓出'):
   '顯卡由'+who+'使用中';
  const detail=lease.state==='free'?'':[lease.state==='busy'?lease.label:'',time(lease.seconds)].filter(Boolean).join('，');
- return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),idle:lease.state==='free'&&!queue,
+ const model=lease.state==='free'?'':lease.model?'模型：'+lease.model+(lease.use?'（'+lease.use+'）':''):'模型未回報';
+ return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),model,idle:lease.state==='free'&&!queue,
   canRelease:lease.state==='warm'&&lease.mine===true,queue};
 }
 function sizeText(result){
@@ -1728,7 +1730,7 @@ el('gpuRelease').onclick=async()=>{
  try{
   const r=await fetch('/api/gpu-release',{method:'POST',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:'{}'});
   const reply=await r.json();if(!r.ok)throw Error(reply.error||'沒有釋出顯卡，請稍後再試。');
-  if(hardware)hardware.lease=reply.lease;
+  if(hardware){hardware.lease=reply.lease;hardware.at=Date.now();}
   toast(reply.lease?.mine?'顯卡仍在使用中，請稍後再試。':'已釋出顯卡。下一張會重新載入模型。');
  }catch(e){toast(e.name==='TimeoutError'?'等候釋出逾時，請查看顯卡狀態。':e.message);}
  finally{releasing=false;metricsNext=0;showRuntime();void refreshHardware();}
@@ -1761,7 +1763,7 @@ function showRuntime(){
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
  const gpu=sample?.gpu,q=sample?.queue;
  const put=(id,value)=>{const x=el(id);if(x.textContent!==value)x.textContent=value;};
- const phase=splitStage(current?.stage),lease=stale?null:leaseView(hardware?.lease);
+ const phase=splitStage(current?.stage),lease=stale?null:leaseView(hardware?.lease,Math.floor((Date.now()-hardware?.at)/1000));
  put('runtimeStep',centered?'':step);
  document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
  put('runtimeTime',stale&&lastBoardRead?'最後回報 '+time(lastBoardRead):sample?'更新於 '+time(sampleTime):lastBoardRead?'工作台回報 '+time(lastBoardRead):'尚未連線');
@@ -1788,10 +1790,10 @@ function showRuntime(){
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
  put('runtimeModel',stale?'':target);
  el('runtimeModel').title=stale?'':target;
- put('leaseLine',lease?.text||'顯卡使用權未回報');
+ put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
- put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n'));
+ put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n')||(q&&!sample.loaded?.length?'本工作台目前沒有執行模型':''));
  const validGPU=Number.isFinite(gpu?.util)&&gpu.util>=0&&gpu.util<=100;
  const validVRAM=Number.isFinite(gpu?.used_mib)&&gpu.used_mib>=0&&gpu.total_mib>0&&gpu.used_mib<=gpu.total_mib;
  const meters=el('runtimeHardware').querySelector('.meters');
@@ -1810,8 +1812,8 @@ function showRuntime(){
  el('memoryNote').hidden=!memory?.low;
  put('memoryNote',memory?.low?'這台電腦的記憶體快用完了，只剩 '+(memory.free_mib/1024).toFixed(1)+' GB。生圖會明顯變慢，其他程式也可能出錯。關掉不用的大程式就會恢復。':'');
  put('hardwareLabel',gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡');
- put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'目前沒有工作');
- put('runtimeLoaded',sample?.loaded?.length?'Ollama 留在顯存：'+sample.loaded.join('、'):'');
+ put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
+ put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
 function shapeWaiting(job,meter){
@@ -1835,16 +1837,23 @@ for(const picture of document.querySelectorAll('.step-picture')){
 }
 async function refreshHardware(){
  if(document.hidden||metricsBusy||Date.now()<metricsNext)return;
- metricsBusy=true;
+ metricsBusy=true;const begun=Date.now();
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
-  hardware=response.ok?await response.json():null;if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
-  const quiet=!data.active&&!data.analyzing&&!reading&&!el('machine').open&&(leaseView(hardware?.lease)?.idle??true);
-  metricsNext=Date.now()+(response.status===404?30000:quiet?10000:1600);
+  hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
+  const quiet=!data.active&&!data.analyzing&&!reading&&(leaseView(hardware?.lease)?.idle??true);
+  metricsNext=response.status!==404&&el('machine').open?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{hardware=null;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();}
 }
-el('machine').addEventListener('toggle',()=>{if(el('machine').open){metricsNext=0;void refreshHardware();}});
+// The open panel has a clock of its own. It reads the card every second, and its seconds go on while an answer is late.
+let machineClock=0;
+function watchMachine(){
+ clearTimeout(machineClock);if(!el('machine').open)return;
+ machineClock=setTimeout(watchMachine,1100-Date.now()%1000); // Just after the full second, or the time shown would skip one now and then.
+ if(!document.hidden){void refreshHardware();showRuntime();}
+}
+el('machine').addEventListener('toggle',()=>{if(el('machine').open)metricsNext=0;watchMachine();});
 // Windows shows it, only while this page is not in front. It may appear on a locked screen, so it names no prompt and no style.
 const canTell=()=>'Notification' in window&&Notification.permission==='granted';
 function askToTell(){if('Notification' in window&&Notification.permission==='default')void Notification.requestPermission();}

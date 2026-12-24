@@ -17,6 +17,7 @@ from functools import partial
 
 from PIL import Image
 
+import noctq_names
 import noctq_stop
 import noctq_styles as styles
 from noctq_comfy import api, clear_staged, upload
@@ -258,7 +259,7 @@ def look(system, text, pictures, helper):
     words = written(text)
     uid = uuid.uuid4().hex
     try:
-        with image_slot(api, 'look'):
+        with image_slot(api, 'look', noctq_names.helper(helper, True)):
             try:
                 names = [upload(png, uid, n) for n, png in enumerate(pictures, 1)]
                 ask = partial(ask_during_job, helper=helper, seed=SEED, temperature=.2, tokens=TOKENS, look=LOOK)

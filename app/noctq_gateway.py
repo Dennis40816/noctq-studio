@@ -11,6 +11,7 @@ import logging
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 import noctq_basalt
+import noctq_names
 import noctq_ollama
 from noctq_comfy import api
 from noctq_gpu import IMAGE_WAIT, LEASE, GpuAdmissionError, admit_gpu
@@ -67,10 +68,10 @@ async def ollama(req):
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
             if going := await asyncio.to_thread(running):  # Every question would cost the run its model, which takes a while to load again.
                 raise Refused(503, f"NoctQ 正在{RUNS.get(going.get('step'), '寫訓練用的描述')}，做完就可以使用。")
-            async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell) as held:
+            name = asked.get('model') or noctq_ollama.MODEL
+            async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell, uses=noctq_names.asked(name)) as held:
                 if not held.warm:
                     await asyncio.to_thread(admit_gpu, api)
-                name = asked.get('model') or noctq_ollama.MODEL
                 if held.model and held.model != name:  # Two engines do not know of each other, and the card has room for one model.
                     await asyncio.to_thread(noctq_ollama.unload, held.model)
                 await engine.ensure(session)

@@ -37,6 +37,7 @@ import noctq_ahead
 import noctq_comfy
 import noctq_extend as extension
 import noctq_followed as followed
+import noctq_names
 import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
@@ -908,7 +909,7 @@ def collect_result(jid, opts, reference=None):
         waiting = []
     if waiting:
         update(jid, status='running', stage='接回先前的工作', error=None)
-        with LEASE.hold('recover', wait=60):
+        with LEASE.hold('recover', wait=60, uses=noctq_names.drawing(opts.get('style'))):
             closing = False
             try:
                 noctq_comfy.wait_for(waiting[0])
@@ -1474,7 +1475,7 @@ async def write_draft(opts, prompt, sources):
     def work():
         uid = uuid.uuid4().hex
         try:
-            with shown_text() if is_large(opts.get('helper')) else image_slot(noctq_comfy.api):
+            with shown_text(opts['helper']) if is_large(opts.get('helper')) else image_slot(noctq_comfy.api, uses=noctq_names.helper(opts.get('helper'))):
                 names = [noctq_comfy.upload(extension.png(flatten(source())), uid, n) for n, source in enumerate(sources, 1)]
                 return {'text': details_for(opts, prompt, names)}
         finally:

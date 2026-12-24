@@ -17,6 +17,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
+import noctq_names  # noqa: E402
 import noctq_setup as setup  # noqa: E402
 
 PORTS = range(18250, 18260)
@@ -288,6 +289,18 @@ class Checks(Case):
             for more, status in (({'eye:latest': 'Mine'}, 'OK'), ({'text:1b': ''}, 'WARN')):
                 cfg = self.config(ollama_exe=exe, ollama_url=url, vision_model='eye', vision_models=more, board_port=free[0], comfy_url=f'http://127.0.0.1:{free[1]}')
                 self.assertEqual(setup.check_ollama(cfg)['status'], status, 'every one of them is looked at')
+
+    def test_the_models_on_the_card_have_the_names_of_the_menu(self):
+        # The page flow uses the same settings, see the flow "training".
+        cfg = self.config(helper_clip='other_uncensored.safetensors', vision_model='hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',
+                          vision_models={'mine-qwen4:32k': '去審查 Qwen4', 'other/Qwen3.6-35B-Uncensored:Q8': ''})
+        self.assertEqual([*noctq_names.helpers(cfg).values()], ['官方 8B', '去審查 8B', '去審查 Qwen3.6-35B', '去審查 Qwen4', 'Qwen3.6-35B-Uncensored:Q8'])
+        self.assertEqual([noctq_names.file_name(f) for f in ('NoctQ_V4_int8_convrot.safetensors', 'qwen-image-2.1-step90000-FP8-comfy.safetensors', 'folder/my_own.safetensors')],
+                         ['NoctQ V4', 'qwen-image-2.1', 'my own'])
+        self.assertEqual(noctq_names.helpers(self.config()), {'builtin': '內建模型'})
+        for tag, name in (('qwen3:8b-q4_K_M', 'qwen3:8b'), ('a' * 160, 'a' * 160), ('a' * 161, '其他模型'), ('9' * 10 ** 6, '其他模型'), ('C:\\a\\b c', '其他模型'), ('', '其他模型'), (None, '其他模型'), (['x'], '其他模型')):
+            self.assertEqual(noctq_names.asked(tag), {'model': name})
+        self.assertEqual(len(noctq_names.short('9' * 10 ** 6)), 160)
 
     def test_more_large_models_get_a_name(self):
         data = setup.apply_overrides({'vision_model': 'a/Big-35B:Q4'}, ['vision_models.a/Big-35B:Q4=第一個', 'vision_models.my.other:32k='])

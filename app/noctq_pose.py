@@ -14,6 +14,7 @@ import uuid
 
 from PIL import Image, ImageDraw
 
+import noctq_names
 import noctq_stop
 from noctq_comfy import api, clear_staged, finished, upload
 from noctq_config import CONFIG
@@ -138,7 +139,7 @@ def figure(size, person):
 def _take(base, photo, picked):
     uid = uuid.uuid4().hex
     try:
-        with image_slot(api):
+        with image_slot(api, uses=noctq_names.helper(look=True)):
             names = [upload(_png(picture), uid, n) for n, picture in enumerate((base, photo), 1)]
             person, wanted = _joints(names, (picked and picked.getbbox(), None))
             if not person:
