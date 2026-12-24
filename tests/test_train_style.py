@@ -3212,6 +3212,30 @@ class TrainingPage(unittest.TestCase):
             finally:
                 other.stop()
 
+    def test_the_page_learns_what_is_missing_and_a_run_begins_without_it(self):
+        self.assertEqual(self.main.call('/api/training/' + training_path('沒有這個/needs')), (404, {'error': '找不到這個訓練。'}))
+        self.send('清單/create')
+        self.send('清單/picture', {'file': 'a.png', 'data': png(picture((640, 480)))})
+        before = self.main.control('ollama_url', answer='人物：一位少年，站著')
+
+        def needs():
+            code, answer = self.main.call('/api/training/' + training_path('清單/needs'))
+            self.assertEqual(code, 200, answer)
+            return [(r['what'], r['name'], r['verdict']) for r in answer['needs']]
+        files = [('生圖模型', 'NoctQ_V4_int8_convrot.safetensors', 'no'), ('文字模型', 'qwen3vl_8b_int8_convrot.safetensors', 'no'), ('VAE', 'qwen_image_2.1_vae_bf16.safetensors', 'no')]
+        self.assertEqual(needs(), [('寫描述和檢查的模型', 'helper:test', 'yes'), ('ComfyUI', '', 'no'), *files])
+        main = self.main.folder / 'comfy' / 'main.py'
+        self.addCleanup(main.unlink)
+        main.write_text('')
+        self.send('清單/settings', {'檢查模型': 'basalt:Fast-35B-Uncensored'})
+        self.assertEqual(needs(), [('寫描述的模型', 'helper:test', 'yes'), ('檢查描述的模型', 'Fast', 'no'), ('ComfyUI', '', 'yes'), *files])
+        after = self.main.control('ollama_url')
+        self.assertEqual([after[k] for k in ('loads', 'unloads', 'chats')], [before[k] for k in ('loads', 'unloads', 'chats')], 'nothing is loaded for a look')
+        # It only tells. The run begins, and with every description there the models that write do not matter any more.
+        self.send('清單/run', {'step': 'describe'})
+        self.wait('清單')
+        self.assertEqual(needs(), [('ComfyUI', '', 'yes'), *files])
+
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
         fresh = self.send('大模型/create')['settings']

@@ -1,7 +1,11 @@
 """What a training needs before it begins: ComfyUI, the files of the models, and the large models that write the descriptions.
 
 It only tells. Nothing is started, loaded or stopped for it, and a training can begin whatever stands here."""
+import functools
 import os
+import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 
 import noctq_comfy
@@ -10,6 +14,8 @@ from noctq_helper import BASALT, OTHER_CLIP
 from noctq_setup import find_model, header_error, load_catalog, model_folders, ollama_call, page
 
 FILES = {'unet': '生圖模型', 'clip': '文字模型', 'vae': 'VAE', 'turbo_lora': '8 步加速（去背和試畫用）'}
+SILENT = OSError, ValueError, HTTPException  # Nobody answers, or another program has the port and speaks another language.
+PUBLIC = 'registry.ollama.ai', 'ollama.com'  # Two names of the same place, where Ollama has its own models.
 
 
 def row(what, name, verdict, todo='', link=''):
@@ -23,7 +29,7 @@ def of_comfy():
         return row('ComfyUI', '', 'no', f'{CONFIG.comfy_dir} 裡沒有 ComfyUI。請在設定檔的 comfy_dir 填入有 main.py 的資料夾。')
     try:
         noctq_comfy.api('/queue')
-    except (OSError, ValueError, noctq_comfy.ComfyError):
+    except (*SILENT, noctq_comfy.ComfyError):
         return row('ComfyUI', '', 'no', '沒有回應，去背和試畫要用到它。請雙擊 Start-NoctQ.cmd 啟動它。')
     return row('ComfyUI', '', 'yes')
 
@@ -42,11 +48,12 @@ def of_file(what, role, catalog):
 
 
 def kept(tag):
-    """Whether Ollama has this model, while it does not run. It keeps a small file for each of them under the full name."""
+    """Whether Ollama has this model, while it does not run. It keeps a small file for each of them under the full name, a newer Ollama in a second folder."""
     home = CONFIG.ollama_models or Path(os.environ.get('OLLAMA_MODELS') or Path.home() / '.ollama/models')
     name, _, version = tag.partition(':')
     parts = name.split('/')
-    return (home / 'manifests').joinpath(*('registry.ollama.ai', 'library')[:3 - len(parts)], *parts, version or 'latest').is_file()
+    host, *rest = *(PUBLIC[0], 'library')[:3 - len(parts)], *parts, version or 'latest'
+    return any(home.joinpath(folder, place, *rest).is_file() for folder in ('manifests', 'manifests-v2') for place in (PUBLIC if host in PUBLIC else (host,)))
 
 
 def of_large(what, helper):
@@ -59,27 +66,32 @@ def of_large(what, helper):
         return row(what, name, 'yes') if file.is_file() else row(what, name, 'no', f'找不到這個檔案。請放進 {file.parent}，或改選別的模型。')
     try:
         there = {m['name'].lower() for m in ollama_call(CONFIG, '/api/tags')['models']}
-        if not there & {tag.lower(), tag.lower() + ':latest'}:
-            return row(what, name, 'no', f'Ollama 裡沒有這個模型。請執行 ollama pull {tag}，或改選別的模型。')
-        if 'vision' not in (ollama_call(CONFIG, '/api/show', {'model': tag}).get('capabilities') or ()):
-            return row(what, name, 'no', '這個模型不能看圖。請改選別的模型。')
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (*SILENT, KeyError, TypeError, AttributeError):
         if not (CONFIG.ollama_autostart and CONFIG.ollama_exe and CONFIG.ollama_exe.is_file()):
             return row(what, name, 'no', 'Ollama 沒有回應。請先啟動它，或改選別的模型。')
-        if not kept(tag):
-            return row(what, name, 'unsure', 'Ollama 還沒啟動。寫描述時它會自己啟動，到時才知道有沒有這個模型。')
-    return row(what, name, 'yes')
+        return row(what, name, 'yes') if kept(tag) else row(what, name, 'unsure', 'Ollama 還沒啟動。寫描述時它會自己啟動，到時才知道有沒有這個模型。')
+    if not there & {tag.lower(), tag.lower() + ':latest'}:
+        return row(what, name, 'no', f'Ollama 裡沒有這個模型。請執行 ollama pull {tag}，或改選別的模型。')
+    try:
+        sees = 'vision' in (ollama_call(CONFIG, '/api/show', {'model': tag}).get('capabilities') or ())
+    except urllib.error.HTTPError:  # It answers, and it cannot read this one. The run would fail with it too.
+        return row(what, name, 'no', f'Ollama 讀不了這個模型。請重新執行 ollama pull {tag}，或改選別的模型。')
+    except (*SILENT, TypeError):
+        return row(what, name, 'unsure', 'Ollama 有這個模型，但這次沒有回答它能不能看圖。')
+    return row(what, name, 'yes') if sees else row(what, name, 'no', '這個模型不能看圖。請改選別的模型。')
 
 
 def look(writer=None, checker=None):
     """All of it, in the order in which it is used. writer, checker: the models that still have descriptions to do, or None.
 
     The built-in one is the text model of ComfyUI, which every training needs. The run also takes that one when a name is not in the settings."""
-    catalog, rows = load_catalog(), []
+    catalog, asks = load_catalog(), []
     for helper in dict.fromkeys(filter(None, (writer, checker))):
         what = '寫描述和檢查的模型' if writer == checker else '寫描述的模型' if helper == writer else '檢查描述的模型'
         if helper in CONFIG.large:
-            rows.append(of_large(what, helper))
+            asks.append(functools.partial(of_large, what, helper))
         elif helper == OTHER_CLIP and CONFIG.helper_clip:
-            rows.append(of_file(what, 'helper_clip', catalog))
-    return [*rows, of_comfy(), *(of_file(what, role, catalog) for role, what in FILES.items() if getattr(CONFIG, role))]
+            asks.append(functools.partial(of_file, what, 'helper_clip', catalog))
+    asks += [of_comfy, *(functools.partial(of_file, what, role, catalog) for role, what in FILES.items() if getattr(CONFIG, role))]
+    with ThreadPoolExecutor(len(asks)) as pool:  # At once, because a service that is closed says nothing for two seconds, and one that hangs for ten.
+        return [*pool.map(lambda ask: ask(), asks)]
