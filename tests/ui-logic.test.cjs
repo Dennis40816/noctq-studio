@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -365,8 +365,29 @@ test('a long run is counted in minutes, and only its last ten in seconds', () =>
 
 test('the curve of a run grows to the right and stays in its box', () => {
   const half = ui.curveOf([[10, .5], [50, .1]], 100);
-  assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', end: [50, 36]});
-  assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).end), [100, 20], 'a level curve lies in the middle');
+  assert.deepEqual(plain(half), {line: 'M10,4L50,36', under: 'M10,4L50,36V40H10Z', at: [[10, 4], [50, 36]], low: .1, high: .5});
+  assert.deepEqual(plain(ui.curveOf([[1, .2], [2, .2]], 2).at[1]), [100, 20], 'a level curve lies in the middle');
+  // Pointing between two of its points, or beside it, finds the closest one.
+  for (const [step, n] of [[-20, 0], [0, 0], [10, 0], [14, 0], [16, 1], [24, 1], [26, 2], [900, 2]]) assert.equal(ui.nearestPoint([[10, .5], [20, .3], [30, .1]], step), n);
+});
+
+test('an empty place says when its picture comes', () => {
+  const run = {going: true, step: 'train', phase: 'train', version: 2, done: 500, total: 1500, trying: null}, of = steps => ({file: steps ? `貓-v2-${steps}.safetensors` : null, steps});
+  const say = (more, steps, next = 'try') => ui.trialNote({...run, ...more}, next, of(steps));
+  assert.equal(say({trying: 500}, 500), '正在畫這一份');
+  assert.equal(say({trying: 500}, 0), '還沒畫，輪到就會自動畫');
+  assert.equal(say({trying: 0}, 0), '正在畫這一份', 'the model without any training is drawn after it');
+  assert.equal(say({trying: 0}, 500), '還沒畫，訓練完會自動補畫', 'that one was not drawn at its turn');
+  assert.equal(say({}, 500), '還沒畫，輪到就會自動畫', 'it was only just kept');
+  assert.equal(say({done: 700}, 500), '還沒畫，訓練完會自動補畫');
+  assert.equal(say({done: 700}, 0), '還沒畫，輪到就會自動畫', 'the next turn makes up for it');
+  assert.equal(say({done: 1000, trying: 1000}, 500), '還沒畫，訓練完會自動補畫');
+  assert.equal(say({phase: 'try', trying: 0, done: 3}, 500), '還沒畫，輪到就會自動畫', 'after the training all of them are drawn');
+  assert.equal(say({step: 'try', phase: 'try', version: null, trying: 500}, 500), '正在畫這一份');
+  // The results of an earlier training stay on the page until this one has kept something. Nobody draws them now.
+  for (const version of [null, 3]) assert.equal(say({version, done: 0, phase: 'ready'}, 500), '還沒畫');
+  for (const other of [null, {...run, going: false}, {...run, stopping: true}, {...run, step: 'cut'}]) assert.equal(ui.trialNote(other, 'try', of(500)), '沒有畫成，按「試畫比較」補畫');
+  assert.equal(ui.trialNote(null, 'describe', of(500)), '還沒畫', 'the button would do something else');
 });
 
 // The whole answer as the page shows it. A tree holds texts and tags, so nothing in an answer can become a part of the page.

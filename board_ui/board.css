@@ -786,12 +786,14 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainScenes figure{display:grid;gap:6px;align-content:start;min-width:0}
 #trainScenes button{display:flex;gap:4px;width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--night);cursor:zoom-in}
 #trainScenes img{flex:1 1 0;min-width:0;height:230px;object-fit:contain}
-#trainScenes .waits .drawn{opacity:0}
+#trainScenes .waits .drawn,#trainScenes button:not(.waits) .not-drawn{display:none}
+#trainScenes .waits .own{flex-basis:50%}
+.not-drawn{flex:1 1 50%;min-width:0;min-height:230px;display:grid;place-content:center;padding:16px 14px;color:var(--dim);font-size:14px;line-height:1.7;text-align:center;word-break:keep-all;overflow-wrap:anywhere}
 #trainScenes .large{grid-column:1/-1}
 #trainScenes .large button{cursor:zoom-out}
 #trainScenes .large button{align-items:center;justify-content:center}
 #trainScenes .large img{height:auto;max-height:min(62dvh,640px)}
-@media(max-width:700px){#trainScenes .large button{flex-direction:column}#trainScenes .large img{flex:none;width:100%}}
+@media(max-width:700px){#trainScenes .large button{flex-direction:column}#trainScenes .large img{flex:none;width:100%}.large .not-drawn{flex:none;min-height:120px}}
 #trainScenes figcaption{font-size:13px;color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .judge{margin:0;padding-left:20px;display:grid;gap:4px;color:var(--dim)}
 .judge b{color:var(--text);font-weight:600}
@@ -836,13 +838,21 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .phases li+li::before{content:'';display:inline-block;width:14px;height:1px;margin-right:6px;vertical-align:middle;background:var(--hair)}
 .phases .past{color:var(--text)}
 .phases [aria-current]{color:var(--hue)}
-.curve{position:relative;height:84px;margin-top:6px}
+.curve-row{display:flex;gap:8px;margin-top:6px}
+.curve-ends{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:17px;color:var(--dim);font-variant-numeric:tabular-nums}
+.curve{position:relative;flex:1;min-width:0;height:84px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
 .curve svg{width:100%;height:100%;overflow:visible}
 .curve .line{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .curve .under{fill:var(--hue);stroke:none;opacity:.1}
+.curve .saved{fill:none;stroke:var(--dim);stroke-width:2;vector-effect:non-scaling-stroke}
+#liveSpot{position:absolute;top:0;bottom:0;width:1px;background:var(--dim);pointer-events:none}
+#liveSpot::after{content:'';box-sizing:border-box;position:absolute;top:var(--at);left:-5px;width:11px;height:11px;margin-top:-5.5px;border-radius:50%;background:var(--text);border:2px solid var(--raised)}
+#liveCurveNow{font-variant-numeric:tabular-nums}
 .curve i{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--hue);transition:left .6s,top .6s}
-#liveTrials{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+#liveTrials{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+#liveTrials figure{display:grid;gap:2px;min-width:0}
 #liveTrials img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:var(--press)}
+#liveTrials figcaption{font-size:12px;color:var(--dim);text-align:center}
 .train-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .train-foot progress{flex:1 0 100%}
 .train-say{flex:1 1 240px;display:grid;gap:2px}
