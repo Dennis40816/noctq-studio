@@ -125,6 +125,12 @@ STILL = re.compile('但|不過|缺|漏|需|應|改|刪|移|拿掉|補')
 REMARK = re.compile('^(?:以下|以上|好的|注意|備註|說明|註|提醒|根據|依照|依據|這是|標籤)|要求|描述如下')  # The model speaks of its work.
 ORDER = re.compile('寫|格式|稱呼|描述|要求|不要|必須|一律|固定|開頭|結尾|每一?[張句]')  # A part of the wish that tells what to do. The model repeats it now and then.
 FRONT, BACK = re.compile('開頭|開始|最前|第一句|格式'), re.compile('最後|結尾|結束|末尾')
+# What a wish says about the words themselves: these come now, that is only the subject of a phrase, and these must never stand there.
+LEAD = re.compile(r'^(?:[：:\s「『"\[【]|一律|固定|必須|都|要|請|先|是|為|用|放|加上?|寫上?|一句|觸發詞|這個|這些|的)+')
+PLAIN = re.compile('[：:「『"]|固定|觸發詞|一律')  # Only then the words are meant as they stand. 最後寫光線 names a subject.
+NEXT = re.compile('然後|接著|依序|依次|之後|其餘|其他|總結|概述|簡述|介紹|說明|描述|^再|^才|^不|寫出|什麼|哪[裡裏]|如何|怎[麼樣]')
+SUBJECT = re.compile('(?:(?:人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名稱|名字|名|特徵|外觀|方向)[的和與及跟、或]?)+')
+BANNED = re.compile('(?:不要?|別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
 SHORTER = re.compile('短|少|簡|濃縮|刪|去掉|拿掉|只留|只寫|只要|重寫|重新')
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
@@ -343,31 +349,69 @@ def rules_of(wish):
     return [r.strip() for r in re.split('[\n。；;]', wish) if r.strip()]
 
 
+def fixed(wish):
+    """([words that open every description], [words that close it]), when the wish gives them as they stand: 用這個格式開頭：NQ25D，小夜，然後才寫畫面.
+
+    The model leaves them out now and then, and asked whether they are there it says yes. So they are put there without it."""
+    found, where = {FRONT: [], BACK: []}, None
+    for rule in rules_of(wish):
+        where = where if where and not found[where] else None  # The words may stand in the line below: 格式：, and then NQ25D，小夜.
+        for part in phrases(rule):
+            if marks := [(m.end(), kind) for kind in found for m in kind.finditer(part)]:
+                end, where = max(marks, key=lambda mark: mark[0])
+                before, part = part[:end], part[end:]
+                if not part.strip(' ：:') and (m := re.search(r'(?:以|[「『"\[])\s*([^以「」『』"\[\]]+?)\s*[」』"\]]?\s*(?:當|為|作為?|做為?)?\s*(?:開頭|開始|結尾|結束)$', before)):
+                    part = '：' + m[1]  # 以 NQ25D 開頭
+                elif not PLAIN.search(part) and not re.search('[A-Za-z]', part):
+                    where = None if part.strip() else where
+                    continue
+            if not where:
+                continue
+            text = LEAD.sub('', part).strip(' ：:」』"[]【】')
+            if NEXT.search(part) or SUBJECT.fullmatch(text):
+                where = None
+            elif text:
+                found[where].append(text)
+    return found[FRONT], found[BACK]
+
+
+def forbidden(wish):
+    """The words that must not stand in any description: 不寫少年、少女或老人."""
+    return [w for m in BANNED.finditer(wish) for w in (re.sub('^任何|等.*$|這些字$|的字$|字眼$', '', w).strip(' 「」') for w in re.split('[、或和與及/]', m[1])) if 1 < len(w) < 7]
+
+
 def placed(said, wish):
     """Words that the person wants at the beginning or at the end stand there. What is added later would come behind them."""
+    front, back = fixed(wish)
     for rule in rules_of(wish):
-        if (front := FRONT.search(rule)) or BACK.search(rule):
-            fixed = sorted((p for p in said if p in rule and not ORDER.search(p)), key=rule.find)
-            rest = [p for p in said if p not in fixed]
-            said = [*fixed, *rest] if front else [*rest, *fixed]
-    return said
+        if (at_front := FRONT.search(rule)) or BACK.search(rule):
+            moved = sorted((p for p in said if p in rule and not ORDER.search(p)), key=rule.find)
+            rest = [p for p in said if p not in moved]
+            said = [*moved, *rest] if at_front else [*rest, *moved]
+    own = [*front, *back]
+    return [*front, *(p for p in said if p not in own and (not own or re.sub('|'.join(map(re.escape, sorted(own, key=len, reverse=True))), '', p).strip(' 、'))), *back]
 
 
 def lacking(picture, words, chosen):
     """[(rule of the person, what is still to be done)] for the words of one picture."""
-    if not (rules := rules_of(chosen['描述方向'])):
-        return []
+    wish = chosen['描述方向']
+    own, some = sum(fixed(wish), []), phrases(words)
+    lacks = [(f'不寫{w}', f'「{p}」裡的「{w}」要換掉') for w in forbidden(wish) for p in some if w in p and p not in own]  # The model says that they are not there.
+    if not (rules := [rule for rule in rules_of(wish) if not any(p in own for p in phrases(rule) + [LEAD.sub('', re.split('[：:]', p)[-1]) for p in phrases(rule)])]):
+        return lacks
     listen()
-    some = phrases(words)  # A rule may be about the first or the last phrase, and in a long description the model does not find them.
-    answer = extra(OBEY, picture, chosen, f'要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=80 + 60 * len(rules), temperature=.01)
+    # A rule may be about the first or the last phrase, and in a long description the model does not find them.
+    answer = extra(OBEY, picture, chosen, f'要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=60 + 50 * len(rules), temperature=.01)
     said = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
-    return [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not followed(said[n])]
+    return lacks + [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not followed(said[n])]
 
 
 def obeyed(picture, words, chosen):
     """(the words with everything that the person wants in every description, the new phrases that the picture may not show).
 
     A name or a word that the person wants cannot be seen in a picture, so the check takes it for a mistake. That is why this comes last, and why its phrases stay."""
+    if any(fixed(chosen['描述方向'])):  # The words may be older than the wish.
+        words = '，'.join(placed(phrases(words), chosen['描述方向'])) + '。'
     if not (lacks := lacking(picture, words, chosen)):
         return words, []
     say('沒有照要求寫：' + '；'.join(f'{rule} → {what}' for rule, what in lacks))

@@ -330,6 +330,17 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.told(answer), ['一位少年'])
         self.assertEqual(tool.told(answer, wish='寫出視線'), ['一位少年', '視線看著畫面左側', '鞋子白色'])
         self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色'])
+        for wish, words in {
+            '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。主角一律稱呼為小夜，不寫少年': (['NQ25D', '小夜'], []), '最後一句固定寫柔和的插畫光。不要提到背景': ([], ['柔和的插畫光']),
+            '開頭：1girl, solo, 然後寫衣服顏色和表情': (['1girl', 'solo'], []), '每張開頭寫觸發詞 mychar，結尾寫 high quality': (['mychar'], ['high quality']),
+            '第一句固定是 nq25d style': (['nq25d style'], []), '[mychar] 開頭，依序描述：髮色、眼睛': (['mychar'], []), '都以小夜開頭': (['小夜'], []), '格式：\nNQ25D，小夜\n人物的動作': (['NQ25D', '小夜'], []),
+            '格式：NQ25D，[人物]，[衣服]，[背景]': (['NQ25D'], []),
+            # These name a subject, and it is not the same words in every picture.
+            '開頭先寫人物的動作，再寫衣服，最後寫光線': ([], []), '格式：人物，髮型，衣服，背景': ([], []), '開頭：一句話總結畫面': ([], []), '多寫衣服的材質和光影': ([], []), '第一句寫視線看向哪裡': ([], []), '': ([], [])}.items():
+            with self.subTest(wish=wish):
+                self.assertEqual(tool.fixed(wish), words)
+        self.assertEqual(tool.placed(['小夜', '黑色短髮', 'NQ25D、小夜', '白色上衣'], '開頭：NQ25D，小夜。結尾：插畫光'), ['NQ25D', '小夜', '黑色短髮', '白色上衣', '插畫光'])
+        self.assertEqual(tool.forbidden('主角稱呼為小夜，不寫少年、少女或老人。不要提到背景'), ['少年', '少女', '老人', '背景'])
         stray = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面'  # A real answer: a line of its own for a colon, and a label for all of it.
         self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
                          ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色'])
