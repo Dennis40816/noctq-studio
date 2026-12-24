@@ -2735,7 +2735,7 @@ class Harness(unittest.TestCase):
 
     CHINESE = {**training.DEFAULTS, '指示語言': '中文'}
     FORMAT = {'JSON', 'label', 'bbox'}  # the names that the answer about the hands is read by
-    KINDS = 'ONE_PICTURE POINT DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY JUDGE INSTEAD LIST ABSENT SUPPLY'.split()
+    KINDS = 'ONE_PICTURE POINT DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
 
     def test_the_questions_are_in_one_language(self):
         for kind in self.KINDS:
@@ -2783,7 +2783,12 @@ class Harness(unittest.TestCase):
             steps = noctq_harness.shown({**self.CHINESE, '描述長度': length, '略過的指示': ['核對要求']})
             self.assertEqual([step['key'] for step in steps if not step['on']], ['核對要求'])
             self.assertEqual([step['key'] for step in steps if step['optional']], list(noctq_harness.OPTIONAL))
-            self.assertTrue(all(step['text'] and not set(re.findall('[A-Za-z]{2,}', step['text'])) - self.FORMAT for step in steps))
+            self.assertTrue(all(step['text'] and not set(re.findall('[A-Za-z]{2,}', step['text'])) - self.FORMAT for step in steps if step['key'] != '檢查'))
+
+    def test_the_check_keeps_the_words_that_it_was_measured_with(self):
+        self.assertEqual(noctq_harness.asked(tool.JUDGE, self.CHINESE), tool.JUDGE)
+        shown = next(step['text'] for step in noctq_harness.shown(self.CHINESE) if step['key'] == '檢查')
+        self.assertEqual(shown, tool.JUDGE.strip(), 'the page shows what is really asked')
 
 
 class TrainingPage(unittest.TestCase):
@@ -2839,7 +2844,7 @@ class TrainingPage(unittest.TestCase):
         # The picture comes before the rules, and what stands before it is the same in every question. So Ollama reads it once.
         first, shown, last = seen['asked']['messages']
         self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), '', 1, False))
-        self.assertIn(noctq_harness.speak(tool.JUDGE, training.DEFAULTS), last['content'])
+        self.assertIn(tool.JUDGE, last['content'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_the_faster_engine_does_the_same(self):
@@ -2857,7 +2862,7 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((seen['asked']['logprobs'], seen['asked']['seed']), (True, 7))
         first, second = seen['asked']['messages']
         self.assertEqual((first['content'], [part['type'] for part in second['content']]), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), ['image_url', 'text']), 'the picture comes before the rules, so it is read once')
-        self.assertIn(noctq_harness.speak(tool.JUDGE, training.DEFAULTS), second['content'][1]['text'])
+        self.assertIn(tool.JUDGE, second['content'][1]['text'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_descriptions_can_be_emptied_and_come_back(self):

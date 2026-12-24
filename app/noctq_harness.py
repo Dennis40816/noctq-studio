@@ -195,7 +195,7 @@ _AMOUNT = re.compile(r'Answer with one line: 補充：, and then (\S+) to (\S+) 
 
 def speak(text, chosen):
     """The question in the language that the person chose for it."""
-    if chosen.get('指示語言') != '中文' or not text:
+    if chosen.get('指示語言') != '中文' or not text or text == JUDGE:  # What counts as wrong was measured with these very words. The Chinese ones wait for their own measurement.
         return text
     text = _AMOUNT.sub(lambda m: f'只回答一行：先寫「補充：」，後面接 {m[1].replace("eight", "8")} 到 {m[2].replace("twelve", "12")} 句短句，用「，」隔開。', text)
     for english, chinese in _LONGEST_FIRST:
@@ -211,7 +211,7 @@ STEPS = (
     ('寫描述', '寫描述', '看圖寫出每一行。「詳細」分兩次問，「一般」問一次。', False, None),
     ('邊緣', '不寫看不到的東西', '接在寫描述和補細節的指示裡。只有大模型會收到。', True, (EDGE,)),
     ('補細節', '不夠長時補細節', '「詳細」不到 400 字時才問，最多兩次。', True, (MORE,)),
-    ('檢查', '逐句檢查', '每一句都對照圖片，回答對或錯。', False, (JUDGE,)),
+    ('檢查', '逐句檢查', '每一句都對照圖片，回答對或錯。這一步固定用原文，判斷的標準是用它量出來的。', False, (JUDGE,)),
     ('換句', '換掉寫錯的句子', '只問檢查時覺得寫錯的句子。', False, (INSTEAD,)),
     ('補漏寫', '補上漏寫的項目', '自動修正時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。', True, (ABSENT, SUPPLY)),
     ('核對要求', '核對你的要求', '一條一條看描述有沒有照「每張都要照做的要求」寫，沒做到的再改一次。', True, (OBEY,)),
