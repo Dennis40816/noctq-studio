@@ -225,14 +225,33 @@ class ShortPrompts(unittest.TestCase):
             self.assertEqual(expand._one_pose('雙手插口袋', both.format(busy)), both.format(busy))
         self.assertEqual(expand._one_pose('arms crossed', 'Both forearms cross. The other arm hangs down beside the body. Two arms in total.'), 'Both forearms cross. Two arms in total.')
 
+    def test_no_arm_hangs_down_when_both_hands_have_a_place(self):
+        hangs = '原本握著車把的左手放開，同一條手臂自然垂下，手掌張開空置；右手則從口袋中抽出，同樣垂於身側，手掌朝前。'
+        left = '把手處只見銀色車把。全身只有兩條手臂、兩隻手。'
+        self.assertEqual(expand._one_pose('兩手都放開，雙手插口袋', hangs + left), left)
+        self.assertEqual(expand._one_pose('讓她揮手', hangs + left), hangs + left)
+        self.assertEqual(expand._one_pose('雙手插口袋', '左手放開，同一條手臂垂下，手插進褲袋；右手不動。'), '左手放開，手插進褲袋；右手不動。')
+        self.assertEqual(expand._one_pose('雙手自然垂下', '她的雙手自然垂下。'), '她的雙手自然垂下。')
+        self.assertEqual(expand._one_pose('雙手叉腰', '她雙手按在腰際，左臂自然垂下。背景不變。'), '她雙手按在腰際。背景不變。')
+        for right in ('原本垂在身側的雙手抬起，按在腰際。', '右手從口袋中抽出，雙臂交疊在胸前。', '她的長髮垂落在手臂上，雙臂交疊。'):
+            self.assertEqual(expand._one_pose('雙手抱胸', right), right)
+
     def test_nothing_is_left_in_the_hand_of_what_is_taken_away(self):
-        for said, left in (('腳踏車消失後，人物左手仍扶著把手，右手插在褲袋。背景不變。', '腳踏車消失後，右手插在褲袋。背景不變。'),
-                           ('右手則維持原來的姿勢，僅剩他手握的銀色車把末端。背景不變。', '右手則維持原來的姿勢。背景不變。'),
-                           ('左手插在褲袋中，右手則維持扶著把手的姿勢。背景不變。', '左手插在褲袋中。背景不變。'),
-                           ('該處只見空曠的人行道。他的右手仍握著車把。背景不變。', '該處只見空曠的人行道。背景不變。'),
+        free = '原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。'
+        for said, left in (('腳踏車消失後，人物左手仍扶著把手，右手插在褲袋。背景不變。', '腳踏車消失後，右手插在褲袋。' + free + '背景不變。'),
+                           ('右手則維持原來的姿勢，僅剩他手握的銀色車把末端。背景不變。', free + '背景不變。'),
+                           ('左手插在褲袋中，右手則維持扶著把手的姿勢。背景不變。', '左手插在褲袋中。' + free + '背景不變。'),
+                           ('該處只見空曠的人行道。他的右手仍握著車把。背景不變。', '該處只見空曠的人行道。' + free + '背景不變。'),
+                           ('左手仍插在褲袋，右手扶著車把的動作維持不變。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
+                           ('她雙手垂下，椅子消失，僅見椅背殘影與桌沿。背景不變。', '她雙手垂下，椅子消失。背景不變。'),
+                           ('他的手鬆開，仍握著車把。背景不變。', '他的手鬆開。背景不變。'),
                            ('右腳仍站立於原地，左手仍插在褲袋。', '右腳仍站立於原地，左手仍插在褲袋。')):
             self.assertEqual(expand._no_trace('拿掉腳踏車', said), left)
             self.assertEqual(expand._no_trace('讓他笑', said), said, 'nothing goes away')
+        self.assertEqual(expand._no_trace('讓他蹲下來摸貓', '他蹲下，右手摸貓，原握車把的手與腳踏車一同消失於畫面左側。背景不變。'), '他蹲下，右手摸貓。背景不變。')
+        # Nothing about hands: the arm would stay in the air.
+        self.assertEqual(expand._no_trace('拿掉腳踏車', '該處只見人行道。全身只有兩條手臂、兩隻手。'),
+                         '該處只見人行道。全身只有兩條手臂、兩隻手。如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。')
         self.assertEqual(expand._no_trace('remove the bike', 'The pavement is empty, his hand still holds the handlebar.'), 'The pavement is empty.')
 
     def test_the_length_changes_only_the_length(self):
