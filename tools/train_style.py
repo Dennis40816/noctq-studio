@@ -317,10 +317,20 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     return answer
 
 
+def unbroken(answer):
+    """An answer that was cut off at its length, without the phrase that it broke off in, or without that line when the lines have numbers. A single phrase stays."""
+    before, _, last = answer.rpartition('\n')
+    if before and re.match(r'\s*\d+\s*(?:[.、](?!\d)|[｜|]|$)', last):
+        return before
+    left = re.sub(r'[，。；,;\n]?[^，。；,;\n]+$', '。', answer)
+    return left if re.search(r'\w', left) else answer
+
+
 def question(system, request, **how):
     """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
     def asked():
-        return asyncio.run(stoppable(ask(system, request, **how)))[0]
+        answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
+        return answer if whole or how.get('schema') else unbroken(answer)
 
     try:
         return patient(asked)
@@ -579,22 +589,22 @@ def kept(words, hint, wish):
     return '，'.join(p for p in placed(said, wish) if p in said or p not in gone) + '。'
 
 
-def lacking(picture, words, chosen):
-    """[(rule of the person, what is still to be done)] for the words of one picture."""
+def lacking(picture, words, chosen, hint='', stays=()):
+    """[(rule of the person, what is still to be done)] for the words of one picture. hint, stays: what comes before the rules, and the phrases that it made."""
     wish = chosen['描述方向']
-    own, some = sum(fixed(wish), []), phrases(words)
-    lacks = [(rule, f'「{p}」裡的「{w}」要照這個要求換掉') for rule in rules_of(wish) for w in forbidden(rule) for p in some if w in p and p not in own]  # The model says that they are not there.
+    own, some = [*sum(fixed(wish), []), *stays], phrases(words)
+    lacks = [(rule, f'「{p}」裡的「{w}」要照這個要求換掉') for rule in rules_of(wish) for w in forbidden(rule) for p in some if w in p and p not in own and w not in hint]  # The model says that they are not there.
     if not (rules := [rule for rule, front, back, others in standing(wish) if others or not (front or back)]):  # The program has seen to those.
         return lacks
-    return lacks + unmet(picture, words, rules, chosen)
+    return lacks + unmet(picture, words, rules, chosen, hint)
 
 
-def unmet(picture, words, rules, chosen):
-    """[(rule, what is still to be done)] in the eyes of the model."""
+def unmet(picture, words, rules, chosen, hint=''):
+    """[(rule, what is still to be done)] in the eyes of the model. hint: what comes before the rules."""
     some = phrases(words)
     listen()
     # A rule may be about the first or the last phrase, and in a long description the model does not find them.
-    answer = extra(OBEY, picture, chosen, f'要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=60 + 50 * len(rules), temperature=.01)
+    answer = extra(OBEY, picture, chosen, f'{FIRST.format(hint) if hint else ""}要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=60 + 50 * len(rules), temperature=.01)
     said = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
     return [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not followed(said[n])]
 
@@ -615,6 +625,32 @@ def obeyed(picture, words, chosen):
     new = '，'.join(placed(phrases(new), chosen['描述方向'])) + '。'
     fresh = [p for p in phrases(new) if p not in phrases(words)]
     return new, compared(picture, '，'.join(fresh), chosen)[0] if fresh else []
+
+
+FIRST = '這個人對這張圖另外說過：{}。這一句最優先，和要求不同的地方照這一句。\n'
+
+
+def wished(picture, words, first, hint, chosen, sure):
+    """The words after a hint, put right once by the wish for every picture. The hint comes before it: what it changed stays, and what it took away does not come back.
+
+    first: the words before the hint. sure: whether they follow the hint now, so that they have to do so afterwards."""
+    said, stays = phrases(words), [p for p in phrases(words) if p not in phrases(first)]
+    if not (lacks := lacking(picture, words, chosen, hint, stays)):
+        return words
+    say('沒有照要求寫：' + still(lacks))
+    try:
+        now = phrases(revised(picture, words, f'{still(lacks)}。{FIRST.format(hint)}' + (f'這幾句一字不改：{"，".join(stays)}' if stays else ''), chosen, '；'.join(rule for rule, _ in lacks)))
+    except Unclear:
+        return words
+    new = []
+    for tag, i, j, k, m in difflib.SequenceMatcher(None, said, now, autojunk=False).get_opcodes():
+        lost, other = [p for p in said[i:j] if p in stays and tag != 'equal'], now[k:m]
+        for p in lost:  # It comes back in the place of what stands for it now: 看著鏡頭 for 看著右邊.
+            other = [q for q in other if q not in difflib.get_close_matches(p, other, 1, .4)]
+        new += lost + other
+    new = '，'.join(p for p in dict.fromkeys(new) if p in said or p not in phrases(first)) + '。'
+    longer = len(new) > len(words) and (SHORTER.search(hint) or longest(hint))
+    return words if longer or phrases(new) == said or sure and unmet(picture, new, rules_of(hint), chosen) else new
 
 
 def still(lacks):
@@ -930,8 +966,12 @@ def write_out(path):
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
                 words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, hint)
         if hint:
+            first = before or words
             words, lacks = heeded(picture, words, hint, chosen)
-            words = kept(filled(picture, words, before or words, chosen, hint), hint, chosen['描述方向'])
+            if words != first:
+                words = wished(picture, words, first, hint, chosen, not lacks)
+            gone = {*phrases(first)} - {*phrases(words)}  # Such as a code at the beginning. More details bring it back.
+            words = kept(training.without(filled(picture, words, before or words, chosen, hint), gone), hint, chosen['描述方向'])
             if phrases(words) == phrases(before):
                 raise Unclear(words)
     except Unclear as exc:

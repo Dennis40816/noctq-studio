@@ -605,6 +605,38 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(self.hinted('一位少女，黑色鞋子' + rest, hint, [answer]), (answer, '', ''))
                 self.assertEqual([k for k, _ in self.asked], [tool.REVISE, tool.OBEY, tool.JUDGE])
 
+    def test_the_wish_holds_after_a_hint_too_and_the_hint_comes_first(self):
+        rest = '，黑色長髮，藍色上衣，站在窗邊，午後的光線。'
+        for wish, words, hint, answers, obeyed, last, changes in (
+                ('不要寫微笑', '一位少女，面帶微笑，看著鏡頭', '她看的是右邊', ['一位少女，面帶微笑，看著右邊', '一位少女，嘴角上揚，看著右邊'], (), '一位少女，嘴角上揚，看著右邊', 2),
+                ('寫出：衣服材質', '一位少女，看著鏡頭', '她看的是右邊', ['一位少女，看著右邊', '一位少女，棉質布料，看著鏡頭'], ['1｜有', '1｜沒有材質'], '一位少女，看著右邊，棉質布料', 2),
+                ('寫出：衣服材質', '一位少女，看著鏡頭', '她看的是右邊', ['一位少女，看著右邊', '一位少女，棉質上衣，看著左邊'], ['1｜有', '1｜沒有材質'], '一位少女，看著右邊，棉質上衣', 2),
+                ('寫出：衣服材質', '一位少女，看著鏡頭', '她看的是右邊', ['一位少女，看著右邊', '一位少女，棉質布料，看著右邊'], ['1｜有', '1｜沒有材質', '1｜看著鏡頭'], '一位少女，看著右邊', 2),
+                ('不要寫裙子', '一位少女，穿著長褲', '她穿的是裙子', ['一位少女，穿著裙子'], (), '一位少女，穿著裙子', 1),
+                ('不要寫微笑', '一位少女，看著鏡頭', '她在笑', ['一位少女，面帶微笑，看著鏡頭'], (), '一位少女，面帶微笑，看著鏡頭', 1),
+                ('寫出：衣服材質', '一位少女，看著鏡頭，雙手放在身前的桌上', '寫短一點', ['一位少女，看著鏡頭', '一位少女，看著鏡頭，棉質布料的上衣'], ['1｜有', '1｜沒有材質'], '一位少女，看著鏡頭', 2),
+                ('不要寫裙子', '一位少女，裙子有蕾絲，看著鏡頭', '她的裙子是紅色', ['一位少女，裙子有蕾絲，紅色裙子，看著鏡頭'], (), '一位少女，裙子有蕾絲，紅色裙子，看著鏡頭', 1),
+                ('開頭：NQ25D\n不要寫微笑', 'NQ25D，一位少女，面帶微笑', '開頭的代號拿掉', ['一位少女，面帶微笑', 'NQ25D，一位少女，嘴角上揚'], (), '一位少女，嘴角上揚', 2)):
+            with self.subTest(hint, wish=wish):
+                training.change(self.folder, {'描述方向': wish})
+                self.assertEqual(self.hinted(words + rest, hint, [some + rest for some in answers], obeyed), (last + rest, '', ''))
+                self.assertEqual([k for k, _ in self.asked].count(tool.REVISE), changes, 'once for the hint, and never more than once for the wish')
+        training.change(self.folder, {'描述方向': '開頭：NQ25D', '描述長度': 'rich'})
+        self.assertEqual(self.hinted('NQ25D，一位少女' + rest, '開頭的代號拿掉', ['一位少女' + rest], written=['補充：白色布鞋'])[0], '一位少女' + rest[:-1] + '，白色布鞋。', 'more details do not bring it back')
+        training.change(self.folder, {'描述方向': '寫出：衣服材質', '描述長度': 'usual'})
+        self.hinted('', '她看的是右邊', ['一位少女，看著右邊，窗邊。'], ['1｜沒有材質'], ['人物：一位少女，看著右邊' + chr(10) + '背景：窗邊'])
+        self.assertEqual([k for k, _ in self.asked].count(tool.OBEY), 2, 'the first writing has seen to the wish already')
+
+    def test_an_answer_that_was_cut_off_loses_what_it_broke_off_in(self):
+        for answer, left in (('一位少女，黑色長髮，看著鏡', '一位少女，黑色長髮。'), ('一位少女，黑色長髮。', '一位少女，黑色長髮。'), ('一位少女站在窗', '一位少女站在窗'), ('，一位少女站在窗', '，一位少女站在窗'),
+                             ('人物：一位少女\n背景：窗', '人物：一位少女。'), ('人物：一位少女\n背景：窗邊，午後的光', '人物：一位少女\n背景：窗邊。'),
+                             ('1｜對\n2｜錯\n3｜', '1｜對\n2｜錯'), ('1｜對\n2', '1｜對'), ('1. 紅色外套\n2. 藍色長褲，白', '1. 紅色外套'), ('1｜紅色外套，金色鈕', '1｜紅色外套。')):
+            for whole, how, expected in ((False, {}, left), (True, {}, answer), (False, {'schema': {'type': 'object'}}, answer)):
+                async def says(*_, **__):
+                    return answer, whole
+                with self.subTest(answer, whole=whole, **how), mock.patch.object(tool, 'ask', says):
+                    self.assertEqual(tool.question('', '', **how), expected)
+
     def test_a_hint_that_was_not_followed_stays_and_says_why(self):
         words = '一位少女，看著鏡頭，黑色長髮，藍色上衣，灰色長褲，站在窗邊'
         self.assertEqual(self.hinted(words, '她看的是右邊', [words + '。'] * 2), (words, '她看的是右邊', 'same'), 'a full stop is no change')
@@ -858,7 +890,7 @@ class TrainStyle(unittest.TestCase):
         path, answers = self.add(), ['少年侧脸凝视前方，额前戴着发带。', '少年側臉凝視前方，額前戴著髮帶。', '1｜對\n2｜對', '不會問到第三次']
 
         async def answer(system, request, **how):
-            return answers.pop(0), 0
+            return answers.pop(0), True
         with mock.patch.object(tool, 'ask', answer):
             tool.run('我的', 'describe')
         self.assertEqual(training.words_of(path), '少年側臉凝視前方，額前戴著髮帶。')
