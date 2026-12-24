@@ -57,7 +57,7 @@ jobs:
 
       - name: JavaScript syntax
         if: ${{ !cancelled() }}
-        run: node --check board_ui/board.js && node --check board_ui/backup.js
+        run: node --check board_ui/board.js
 
       - name: Python tests
         if: ${{ !cancelled() }}

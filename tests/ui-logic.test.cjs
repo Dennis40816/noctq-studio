@@ -13,6 +13,12 @@ const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.saf
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('the browser can read every script of the page', () => {
+  const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
+  assert.ok(scripts.includes('board.js') && scripts.includes('backup.js'));
+  for (const name of scripts) new vm.Script(fs.readFileSync(path.join(folder, name), 'utf8'), {filename: name}); // It is read, and not run.
+});
+
 test('presets come from the server, best quality first', () => {
   const text = {'16:9': [1920, 1080], '1:1': [1440, 1440]};
   const out = ui.readPresets({presets: {draft: {label: '較快', text}, ultra: {label: '極致', note: '最慢', text, edit_side: 1024, edit_least: 768}, quality: {label: '品質優先', text}}});

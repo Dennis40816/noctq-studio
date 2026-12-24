@@ -39,10 +39,6 @@ node --check board_ui/board.js
 ```
 
 ```powershell
-node --check board_ui/backup.js
-```
-
-```powershell
 node --test "tests/*.test.cjs"
 ```
 
