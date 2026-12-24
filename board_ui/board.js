@@ -3121,7 +3121,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding or checking went, until the person does something else.
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
  let sweep='';try{sweep=sessionStorage.getItem('noctq.sweep')??'';}catch{} // The style whose pictures are all being described or checked, not one of them alone.
  const setSweep=name=>{sweep=name;try{sessionStorage.setItem('noctq.sweep',name)}catch{}};
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
@@ -3142,7 +3142,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  async function look(name){
   clearTimeout(timer);const at=turn;
-  try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name)show(next);}
+  try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name){show(next);if(kept){const {files,folder}=kept;kept=null;void add(files,folder);}}}
   catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
@@ -3538,7 +3538,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
+  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
@@ -3556,7 +3556,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const split=el('trainSplit'),slide=()=>grid.style.setProperty('--cut',split.value+'%');split.oninput=slide;slide();
  el('trainNew').onsubmit=async e=>{
   e.preventDefault();const name=el('trainName').value.trim();
-  try{await ask(address(name,'/create'),{});el('trainName').value='';await list(name);}catch(e){say(reason(e,'請再試一次。'),true);}
+  try{await ask(address(name,'/create'),{});el('trainName').value='';const held=kept;await list(name);if(held&&choice.value===name)kept=held;}catch(e){say(reason(e,'請再試一次。'),true);}
  };
 // A folder may hold anything, and two folders may hold the same name, so every file keeps the place it came from.
  const place=f=>f.place||f.webkitRelativePath||f.name,stem=f=>place(f).replace(/\.[^./]+$/,'');
@@ -3591,6 +3591,14 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(news.length)told={text:news.join(''),failed:!!failed.length};
   showFoot();
  }
+ // Pictures for a training that has no name yet wait here, and go in as soon as it is there.
+ function keep(files,folder=false){
+  if(now)return add(files,folder); // It opened meanwhile.
+  const all=[...kept?.files??[],...files],n=all.filter(isPicture).length;
+  if(!n)return say('這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',true);
+  kept={files:all,folder:folder||!!kept?.folder};if(el('trainNew').hidden)return;
+  say('先收著 '+n+' 張圖片。取好名稱，按「建立」就會加進去。');el('trainName').focus({preventScroll:true});
+ }
  el('trainAdd').onclick=()=>el('trainFile').click();
  el('trainPick').onclick=()=>el('trainFolder').click();
  for(const id of ['trainFile','trainFolder'])el(id).onchange=()=>{const files=[...el(id).files];el(id).value='';void add(files,id==='trainFolder');};
@@ -3598,9 +3606,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const files=[...e[data]?.files??[]];if(!files.length)return;
   e.preventDefault();e.stopPropagation();
   const entries=[...e[data].items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
-  if(!entries.some(x=>x.isDirectory))return void(now?add(files):bring(files[0]));
-  if(!now)return say('先替畫風取名，再放資料夾。',true);
-  Promise.all(entries.map(within)).then(found=>add(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
+  const take=now?add:keep;
+  if(!entries.some(x=>x.isDirectory))return void(now||files.some(isPicture)?take(files):bring(files[0]));
+  Promise.all(entries.map(within)).then(found=>take(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
  });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
  for(const input of fields)input.onchange=()=>{

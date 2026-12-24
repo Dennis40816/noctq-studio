@@ -1525,6 +1525,28 @@ const flows = {
     await p.file('#trainImportFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
   },
+  // Pictures that come before the new training has a name wait for it.
+  async waiting() {
+    const cards = `[...document.querySelectorAll('.train-card img:not(.clear)')].map(i=>i.alt)`, said = text('#trainNote'), whole = path.join(folder, 'whole folder'), at = [683, 400];
+    const drop = async files => { for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files, dragOperationsMask: 1}}); };
+    const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName')); };
+    await open(); await p.until(`/給它一個名字/.test(${said})`);
+    await p.run(`(()=>{const real=window.fetch;window.imported=0;window.fetch=(u,...r)=>{if(u.startsWith('/api/style-import'))imported++;return real(u,...r);};})()`);
+    await drop([path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
+    await p.until(`/先收著 2 張圖片/.test(${said})`, 'they wait'); await tidy('pictures wait for a name');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-waiting.png'));
+    await drop([whole]); await p.until(`/先收著 4 張圖片/.test(${said})`, 'a folder joins them');
+    assert.equal(await p.run('imported'), 0, 'pictures are no file to import');
+    await p.type('#trainName', '先放圖'); await p.click('text=建立');
+    await p.until(`${cards}.length===4&&/跳過 1 個/.test(${said})`, 'all of them go in by themselves');
+    assert.deepEqual(await p.run(cards), ['base.png', 'small.png', 'tall-2.png', 'tall.png']);
+    assert.equal(await p.run(`document.querySelectorAll('.train-card textarea')[2].value`), '直的圖，旁邊有描述', 'with the words beside them');
+    // They belong to the new one only.
+    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(folder, 'photo.png')]); await p.until(`/先收著 1 張圖片/.test(${said})`);
+    await p.pick('#trainChoice', '先放圖'); await p.until(`${cards}.length===4`); await sleep(500); assert.equal(await p.run(`${cards}.length`), 4, 'another training does not get them');
+    // What is no picture is still read as a file to import.
+    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(whole, 'notes.pdf')]); await p.until('imported===1'); await p.until(`!/正在匯入/.test(${said})`); p.problems.length = 0;
+  },
   // A training takes an hour or more. The answers of the workbench are made up here, the page and its clock are real.
   async live() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(1100); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `live-${name}.png`)); } };
