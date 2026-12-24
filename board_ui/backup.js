@@ -89,12 +89,12 @@ const backups=(()=>{
   try{now=await askBackup('',what);await read();}
   catch(e){await read().catch(()=>{});fail(id,e,'沒有存下設定。');}
  }
- // Until it has ended, also when the window was closed meanwhile.
+ // Until it has ended, also when the window was closed or a phone had no network meanwhile.
  async function follow(){
   if(following||!now.running)return;
   following=true;const what=now.running.do;let misses=0;
-  while(now.running&&misses<10){
-   await new Promise(done=>setTimeout(done,1000));
+  while(now.running){
+   await new Promise(done=>setTimeout(done,misses<10?1000:5000));
    try{now=await askBackup();misses=0;show();}catch{misses++;}
   }
   following=false;if(now.running)return;

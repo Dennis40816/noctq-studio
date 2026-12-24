@@ -280,7 +280,8 @@ class Workbench(unittest.TestCase):
 
     def through(self, path, data=None, host=NAME, origin=f'https://{NAME}', raw=False, **headers):
         """As Tailscale Serve hands a request on: the Host stays, and a few headers are added."""
-        return self.main.call(path, data, raw=raw, headers={'Host': host, 'Origin': origin, 'X-Forwarded-Host': host, 'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '100.64.0.9', 'Sec-Fetch-Site': 'same-origin', **headers})
+        return self.main.call(path, data, raw=raw, headers={'Host': host, 'Origin': origin, 'X-Forwarded-Host': host, 'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '100.64.0.9', 'Tailscale-User-Login': 'somebody@example.com', 'Tailscale-User-Name': 'Some Body',
+                                                           'Tailscale-User-Profile-Pic': 'https://example.com/me.png', 'Tailscale-Headers-Info': 'https://tailscale.com/s/serve-headers', 'Sec-Fetch-Site': 'same-origin', **headers})
 
     def turn(self, on):
         code, view = self.main.call('/api/phone', {'on': on})

@@ -3,7 +3,7 @@
 const TIP='說明：',setTip=(id,...lines)=>el(id).setAttribute('aria-label',TIP+lines.join('\n'));
 const el=id=>document.getElementById(id), prompt=el('prompt'), preset=el('preset'), size=el('size'), submit=el('submit');
 const PAGE=document.documentElement.dataset;
-if(PAGE.label){el('environmentLabel').textContent=PAGE.label+' · '+location.port;el('environmentLabel').hidden=false;}
+if(PAGE.label){el('environmentLabel').textContent=[PAGE.label,location.port].filter(Boolean).join(' · ');el('environmentLabel').hidden=false;}
 const storage='noctq-draft-v2';
 const slots=[null,null], rows=new Map();
 let regionFile=null,composerRevision=0,restoreRequest=0,restoreController=null;
@@ -1377,7 +1377,7 @@ function fillParts(j,same){
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
  if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
  el('infoTimings').textContent=timingText(r);
- if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製檔案路徑。')),cleanDownload(r));
+ if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
  if(workflowInspector.can(j))extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
  el('infoMore').hidden=!extra.children.length&&!el('infoTimings').textContent&&!el('infoDeep').children.length;
  attachReplay(infoRow,j,extra);window.noctqBatchView?.sourceLine(j,extra);

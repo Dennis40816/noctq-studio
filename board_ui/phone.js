@@ -98,14 +98,14 @@ const phone=(()=>{
   try{now=await ask(body);}
   catch(e){
    if(away&&body.on===false)now={...now,on:false,state:'ready',url:'',said:'',link:''}; // The answer may not come back the way that was just closed.
-   else if(!wanted){busy=false;draw();put('phoneState',reason(e,'請再試一次。'));el('phoneAgain').hidden=false;return;}
+   else if(!wanted){busy=false;draw();put('phoneState',reason(e,'請再試一次。'));el('phoneAgain').hidden=false;again(true);return;}
   }
   busy=false;if(wanted){const next=wanted;wanted=null;return act(next);}
   draw();again();
  }
- function again(){
-  clearTimeout(clock);if(STAYS.includes(now.state)||!dialog.open||!box.checkVisibility())return;
-  clock=setTimeout(()=>document.hidden?again():void act(),4000);
+ function again(lost=false){
+  clearTimeout(clock);if(!lost&&STAYS.includes(now.state)||!dialog.open||!box.checkVisibility())return;
+  clock=setTimeout(()=>document.hidden?again(lost):void act(),4000);
  }
  power.onchange=()=>void act({on:power.checked});
  el('phoneAgain').onclick=()=>void act({again:true});
