@@ -3585,7 +3585,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function showNeeds(){
   if(now.run?.going||now.elsewhere)needs=null; // Nobody looks during a run, so this would be old at its end.
-  const box=el('trainNeeds'),next=JSON.stringify(needs);box.hidden=go.hidden||!needs;if(box.hidden||box.dataset.now===next)return;box.dataset.now=next;
+  const box=el('trainNeeds'),next=JSON.stringify(needs);box.hidden=go.hidden||!!now.run?.going||!!now.elsewhere;if(box.hidden||box.dataset.now===next)return;box.dataset.now=next;
+  // The line has its place from the start. An answer that comes seconds later must not push up what somebody is about to click.
+  if(!needs){box.dataset.verdict='';box.firstChild.textContent='正在確認模型有沒有到齊…';return void box.lastChild.replaceChildren();}
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const some=v=>needs.filter(x=>x.verdict===v),bad=some('no'),later=some('unsure'),worst=bad.length?'no':later.length?'unsure':'yes';
   box.dataset.verdict=worst; // Only the person opens it. By itself it would take the room of the pictures, on a phone nearly all of it.
