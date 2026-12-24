@@ -109,15 +109,16 @@ function waitWords(state,seconds,usual){
   case 'wait':return /^正在/.test(state.text??'')?{title:state.text,detail:long}:{title:'排隊中',detail:state.text??''};
   case 'load':return {title:'正在載入模型',detail:seconds<usual?'約剩 '+formatDuration(roundLeft(usual-seconds)):'比平常久一點',part:Math.min(.97,seconds/usual)};
   case 'read':return {title:'正在讀你的問題',detail:long};
+  case 'think':return {title:'正在思考',detail:long};
   default:return {title:'正在準備',detail:long};
  }
 }
 // How an answer ended, when there is something to say about it.
-function endNote({answer,end,error,full},last=true){
+function endNote({answer,end,error,full,think},last=true){
  if(end==='error')return error||'這次沒有寫出答案。';
  if(end==='stopped')return '已停止';
  if(end==='cut')return answer?'連線中斷，只收到一部分。':'連線中斷了，沒有收到回答。';
- if(!answer)return '這次沒有寫出答案。';
+ if(!answer)return think&&end==='length'?'想到長度上限，還沒寫出答案。請選低一點的思考強度，再問一次。':'這次沒有寫出答案。';
  return [end==='length'?'寫到長度上限就停了，可以說「繼續」。':'',last&&full>.8?'這段對話快滿了，最前面的內容會被忘記。開新對話會比較準。':''].filter(Boolean).join('\n');
 }
 // END PURE
@@ -125,7 +126,7 @@ function endNote({answer,end,error,full},last=true){
 function createTalk(){
  const panel=el('talk'),log=el('talkLog'),box=el('talkText'),form=el('talkForm'),opener=el('talkOpen'),model=el('talkModel'),desktop=el('desktop'),down=el('talkDown');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
- const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, model, answer, end, error, full.
+ const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, model, think, answer, end, error, full.
  let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0;
  const read=(from,key)=>{try{return JSON.parse(from.getItem(key))}catch{return null}},write=(to,key,value)=>{try{to.setItem(key,JSON.stringify(value))}catch{}};
  const covered=()=>['info','styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
@@ -359,7 +360,7 @@ function createTalk(){
     messages.push({role:'user',content:t.question,...(t.pictures.length?{images:await Promise.all(t.pictures.map(bytes))}:{})});
     if(t!==turn)messages.push({role:'assistant',content:t.answer});
    }
-   const r=await fetch('/api/talk',{method:'POST',signal,headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({model:turn.model,messages,plain:plain.checked})});
+   const r=await fetch('/api/talk',{method:'POST',signal,headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({model:turn.model,messages,plain:plain.checked,think:turn.think})});
    told=true;if(!r.ok)hear({error:(await r.json().catch(()=>null))?.error||'工作台沒有接受這個問題，請再試一次。'});
    else{
     const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let held='';
@@ -381,6 +382,7 @@ function createTalk(){
   for(const t of now.turns)draw(t);renderForm();remember();metricsNext=0;tick();void refreshHardware();
   if(now!==talk&&!now.turns.length)void renderStart(); // The list said that it was being answered.
   if(panel.hidden)leave();
+  if(levelsOf(turn.model)===null)models.look(); // Its engine was closed until now, and has told how much it can think.
   if(!stopped)tellEnd(talk,!!turn.answer&&['stop','length'].includes(turn.end));
  }
  function tellEnd(talk,good){
@@ -392,11 +394,11 @@ function createTalk(){
   if(run){toast(run.talk===now?'等這一題答完再送。':'上一段對話還在回答，答完再送。');return;}
   if(pending){void adding.then(send);return;} // A picture that was just added goes along.
   const question=box.value.trim();if(!question&&!pictures.length)return;
-  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),model:model.value};
+  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),model:model.value,think:talkLevels.sent(model.value)};
   if(!now.turns.length){log.replaceChildren();listing++;}
   now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);void ask(turn);toTop(turn);remember();back();
  }
- function again(turn){if(run)return;const {answer,end,error,full,model:by}=turn;turn.model=model.value;void ask(turn,answer?{answer,end,error,full,model:by}:null);toTop(turn);back();}
+ function again(turn){if(run)return;const {answer,end,error,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,full,model:by,think}:null);toTop(turn);back();}
  function renderForm(){
   const b=el('talkSend'),stops=run?.talk===now,words=stops?'停止':'送出';if(b.textContent!==words)b.textContent=words;
   b.disabled=!stops&&!box.value.trim()&&!pictures.length&&!pending;
@@ -486,7 +488,9 @@ function createTalk(){
  }
  model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));model.hidden=LARGE.length<2;
  {const kept=read(localStorage,'noctq.talkModel');if(LARGE.some(([id])=>id===kept))model.value=kept;}
- model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();};
+ model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();drawEfforts();};
+ addEventListener('storage',e=>{const v=e.key==='noctq.talkModel'&&read(localStorage,e.key);if(LARGE.some(([id])=>id===v)){model.value=v;model.dispatchEvent(new Event('change'));}});
+ effortChoice(el('talkThink'),{model:()=>model.value,chosen:id=>talkLevels.of(id),choose:(id,level)=>talkLevels.choose(id,level),say:text=>text&&toastError(text)});
  model.onkeydown=e=>{if(e.key==='Escape'&&e.target.localName==='option')e.stopPropagation();}; // It closes the list, and the panel stays.
  box.placeholder=hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';
  // The database takes nothing any more while the page goes. This does, and the next page puts it back.

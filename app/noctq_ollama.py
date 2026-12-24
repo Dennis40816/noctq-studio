@@ -15,6 +15,7 @@ import urllib.request
 from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTimeout
 
 import noctq_basalt
+import noctq_effort
 from noctq_basalt import Away
 from noctq_config import CONFIG
 
@@ -135,6 +136,17 @@ def clear():
         return other
 
 
+def behind(tokens, answer):
+    """The tokens of the answer alone. Those of a thought stand before them."""
+    left, found = len(answer), []
+    for token in reversed(tokens):
+        if left <= 0:
+            break
+        found.append(token)
+        left -= len(token['token'])
+    return found[::-1]
+
+
 def weighed(tokens, no, yes):
     """The answer with a number in place of every no and yes: how likely no was, from 0.00 to 1.00."""
     said = ''
@@ -155,8 +167,19 @@ async def about(session, model):
         if reply.status == 404:
             raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')
         told = await reply.json() if reply.status == 200 else {}
+    if told:
+        await asyncio.to_thread(noctq_effort.keep_shown, model, told)
     size = re.search(r'^num_ctx\s+(\d+)', told.get('parameters') or '', re.M)
     return told.get('capabilities') or [], int(size[1]) if size else None
+
+
+async def learn(session, model):
+    """Ask the engine which levels of thinking this model has, see noctq_effort. It starts when it is closed, and loads nothing."""
+    if model in noctq_basalt.MODELS:
+        await noctq_basalt.ensure(session)
+    else:
+        await ensure(session)
+        await about(session, model)
 
 
 def why(text):
@@ -164,13 +187,18 @@ def why(text):
     return '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。' if 'memory' in str(text).lower() else 'Ollama 沒有完成這次回答。'
 
 
-async def write(session, model, messages, *, context, stay, take):
+def how_much(level):
+    """The level in the words of Ollama. A model that always thinks takes False as its least."""
+    return True if level == 'on' else level or False
+
+
+async def write(session, model, messages, *, context, stay, take, think=None):
     """Ask, and give every line of the answer to take() as soon as it comes. The caller holds the graphics card.
 
-    stay: seconds until Ollama gives the model back by itself."""
+    stay: seconds until Ollama gives the model back by itself. think: a level from noctq_effort.usable()."""
     if model in noctq_basalt.MODELS:
-        return await noctq_basalt.write(session, model, messages, take=take)
-    request = {'model': model, 'messages': messages, 'stream': True, 'think': False, 'keep_alive': stay, 'options': {'num_ctx': context}}
+        return await noctq_basalt.write(session, model, messages, take=take, think=think)
+    request = {'model': model, 'messages': messages, 'stream': True, 'think': how_much(think), 'keep_alive': stay, 'options': {'num_ctx': context}}
     data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
     async with session.post(HOST + '/api/chat', data=data, headers={'Content-Type': 'application/json'}) as reply:
         if reply.status != 200:
@@ -188,17 +216,20 @@ async def write(session, model, messages, *, context, stay, take):
     raise RuntimeError(why(None))
 
 
-async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None):
+async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None, think=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
     With keep the model stays for the next question, and the caller has to call unload().
     odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words.
-    first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once."""
+    first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once.
+    think: a level from noctq_effort.usable(). The thought gets tokens and seconds of its own. The caller makes the context large enough for it."""
+    if think:
+        tokens, timeout = tokens + noctq_effort.ROOM, timeout + noctq_effort.TIME
     if model in noctq_basalt.MODELS:
         answer, weights, complete = await noctq_basalt.chat(system, text, model=model, pictures=pictures, schema=schema, tokens=tokens, temperature=temperature, seed=seed,
-                                                            timeout=timeout, keep=keep, odds=bool(odds), first=first)
+                                                            timeout=timeout, keep=keep, odds=bool(odds), first=first, think=think)
         return weighed(weights, *odds).strip() if odds and weights else answer, complete
-    request = {'model': model, 'stream': False, 'think': False, 'keep_alive': KEPT if keep else 0,
+    request = {'model': model, 'stream': False, 'think': how_much(think), 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': first}, {'role': 'user', 'content': ''}, {'role': 'user', 'content': f'{system}\n\n{text}'}] if first and pictures else [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
@@ -229,6 +260,9 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
             if not (keep and body):
                 await _unload(session, model)
     answer = (body.get('message') or {}).get('content') if isinstance(body, dict) else None
+    whole = body.get('done_reason') != 'length'
+    if think and not whole and not (answer or '').strip():
+        raise RuntimeError(noctq_effort.TOO_LONG)
     if odds and body.get('logprobs'):
-        answer = weighed(body['logprobs'], *odds)
-    return (answer.strip() if isinstance(answer, str) else ''), body.get('done_reason') != 'length'
+        answer = weighed(behind(body['logprobs'], answer or '') if think else body['logprobs'], *odds)
+    return (answer.strip() if isinstance(answer, str) else ''), whole

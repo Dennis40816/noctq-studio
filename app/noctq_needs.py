@@ -10,6 +10,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 import noctq_comfy
+import noctq_effort
 import noctq_names
 from noctq_config import CONFIG
 from noctq_helper import BASALT, BUILT_IN, OTHER_CLIP
@@ -79,7 +80,9 @@ def of_large(what, helper):
     if not there & {tag.lower(), tag.lower() + ':latest'}:
         return row(what, name, 'no', f'Ollama 裡沒有這個模型。請執行 ollama pull {tag}，或改選別的模型。')
     try:
-        sees = 'vision' in (ollama_call(CONFIG, '/api/show', {'model': tag}).get('capabilities') or ())
+        shown = ollama_call(CONFIG, '/api/show', {'model': tag})
+        sees = 'vision' in (shown.get('capabilities') or ())
+        noctq_effort.keep_shown(tag, shown)
     except urllib.error.HTTPError:  # It answers, and it cannot read this one. The run would fail with it too.
         return row(what, name, 'no', f'Ollama 讀不了這個模型。請重新執行 ollama pull {tag}，或改選別的模型。')
     except (*SILENT, TypeError):
@@ -128,7 +131,8 @@ def size_of(helper, there):
 def every():
     """Every model that the settings name, for the page that shows them: what look() says of it, its file, and its size.
 
-    called: how the note of the lease names it, so the page can tell which one has the card. A missing file has the size that it will have."""
+    called: how the note of the lease names it, so the page can tell which one has the card. A missing file has the size that it will have.
+    levels: how much a large model can think, see noctq_effort."""
     catalog, names = load_catalog(), noctq_names.helpers(CONFIG)
 
     def file(role, key):
@@ -152,5 +156,5 @@ def every():
     for found in rows:
         del found['what']  # The page has its own words for that.
         if found['id'] in CONFIG.large:
-            found['bytes'] = size_of(found['id'], there)
+            found.update(bytes=size_of(found['id'], there), levels=noctq_effort.levels(found['name']))
     return rows

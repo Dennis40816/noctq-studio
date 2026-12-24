@@ -19,6 +19,7 @@ from pathlib import Path
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # The private Python does not look there when this file is run by itself.
+import noctq_effort
 from noctq_config import CONFIG
 from noctq_lease import process_key
 
@@ -73,7 +74,7 @@ async def ensure(session):
         if await health(session):
             raise Away(TAKEN)  # Neither the question nor the key is for that one.
     elif file.read_text('utf-8') == wanted and await ready(session):
-        return
+        return await learn(session)
     elif not await asyncio.to_thread(end):  # It began with other settings, or it hangs. A second one would not get the port, and nobody could end the first.
         raise Away(NO_ENGINE)
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
@@ -87,6 +88,20 @@ async def ensure(session):
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
     if not await ready(session):
         raise Away(NO_ENGINE)
+    await learn(session, again=True)
+
+
+async def learn(session, again=False):
+    """Which levels of thinking every model has, see noctq_effort. The engine tells it without loading one, since 0.7.3. again: also of those that are known, because another version may be there now."""
+    if not again and all(noctq_effort.levels(name) is not None for name in MODELS):
+        return
+    try:
+        async with session.get(HOST + '/v1/models', headers=key(), timeout=ClientTimeout(total=SLOW)) as reply:
+            for row in (await reply.json())['data']:
+                if row['id'] in MODELS and isinstance(found := (row.get('reasoning') or {}).get('supported_efforts'), list):
+                    await asyncio.to_thread(noctq_effort.keep, row['id'], found)
+    except (ClientError, asyncio.TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # The question goes on without it.
 
 
 async def ready(session):
@@ -208,13 +223,18 @@ async def lines(content):
             yield line
 
 
-async def write(session, model, asked, *, take):
+def how_much(level):
+    """The level in the words of the engine."""
+    return {'reasoning_effort': level} if level else {'enable_thinking': False}
+
+
+async def write(session, model, asked, *, take, think=None):
     """One more answer in a conversation. See noctq_ollama.write(): asked and what take() gets look as they do there.
     anew: what came before was only a thought, and the answer begins here.
 
     The caller has called ensure(). Without max_tokens an answer may be as long as the context. How long the loading took is not said,
     so it is the time until the first word, without the reading."""
-    request = {'model': model, 'stream': True, 'enable_thinking': False, 'messages': [{'role': m['role'], 'content': [
+    request = {'model': model, 'stream': True, **how_much(think), 'messages': [{'role': m['role'], 'content': [
         *({'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + data}} for data in m['images']),
         *([{'type': 'text', 'text': m['content']}] if m['content'] else [])] if m.get('images') else m['content']} for m in asked]}
     data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
@@ -233,6 +253,9 @@ async def write(session, model, asked, *, take):
                 if part.get('error'):
                     raise RuntimeError(UNFINISHED)
                 for choice in part.get('choices') or ():
+                    if text := (choice.get('delta') or {}).get('reasoning_content'):
+                        first = first or time.monotonic() - begun
+                        await take({'message': {'thinking': text}})
                     if text := (choice.get('delta') or {}).get('content'):
                         first = first or time.monotonic() - begun
                         if thought is None:
@@ -264,10 +287,12 @@ def messages(system, text, pictures, first):
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': [*shown, {'type': 'text', 'text': text}] if shown else text}]
 
 
-async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None):
+async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None):
     """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat()."""
     # Written word by word, so that the engine notices at once when nobody listens any more.
-    request = {'model': model, 'stream': True, 'enable_thinking': False, 'max_tokens': tokens, 'temperature': temperature, 'messages': messages(system, text, pictures, first)}
+    request = {'model': model, 'stream': True, **how_much(think), 'max_tokens': tokens, 'temperature': temperature, 'messages': messages(system, text, pictures, first)}
+    if think:
+        request['reasoning_budget_tokens'] = noctq_effort.ROOM  # So there is always room left for the answer.
     if seed is not None:
         request['seed'] = seed
     if schema:
@@ -303,8 +328,10 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         finally:
             if not (keep and ended):
                 await unload(session, model)
-    before, thought, after = ''.join(said).rpartition(THOUGHT)
-    weights, skip = [*whole(weights)], len(before + thought) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
+    before, mark, after = ''.join(said).rpartition(THOUGHT)
+    if think and ended == 'length' and not (before + after).strip():
+        raise RuntimeError(noctq_effort.TOO_LONG)
+    weights, skip = [*whole(weights)], len(before + mark) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
     while weights and skip > 0:
         skip -= len(weights.pop(0)['token'])
     return after.strip() or before.strip(), weights, ended != 'length'

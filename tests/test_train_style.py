@@ -4093,10 +4093,63 @@ class TrainingPage(unittest.TestCase):
             self.addCleanup(shutil.rmtree, folder)
         (broken / training.SETTINGS).write_text('{', 'utf-8')
         code, out = self.main.call('/api/models')
-        self.assertEqual((code, out['fresh'], [m['id'] for m in out['models']]), (200, 'ollama', ['unet', 'vae', 'builtin', 'clip', 'ollama', 'ollama:second:35b', 'basalt:Fast-35B-Uncensored']))
+        self.assertEqual((code, out['fresh'], [m['id'] for m in out['models']]), (200, {'writer': 'ollama', 'checker': 'ollama', 'writer_thinks': {}, 'checker_thinks': {}}, ['unet', 'vae', 'builtin', 'clip', 'ollama', 'ollama:second:35b', 'basalt:Fast-35B-Uncensored']))
         chosen = {t['name']: (t['writer'], t['checker']) for t in out['trainings']}
         self.assertEqual([chosen.get(name) for name in ('舊的模型', '新的模型', '沒打開過', '壞掉的模型')], [('ollama', 'ollama'), ('ollama:second:35b', 'builtin'), ('ollama', 'ollama'), None])
         self.assertFalse((unread / training.SETTINGS).exists(), 'a look writes nothing')
+
+    def test_the_person_chooses_what_a_new_training_begins_with(self):
+        def choose(**new):
+            code, out = self.main.call('/api/models', new)
+            return (code, out['fresh']) if code == 200 else (code, out['error'])
+        self.addCleanup((self.home / training.FRESH).unlink, missing_ok=True)
+        self.main.control('ollama_url', levels={'second:35b': {'values': [False, 'low', 'high'], 'default': 'low'}})
+        self.send('早就有的/create')
+        second, fast = 'ollama:second:35b', 'basalt:Fast-35B-Uncensored'
+        self.assertEqual(choose(描述模型=second), (200, {'writer': second, 'checker': second, 'writer_thinks': {}, 'checker_thinks': {}}), 'one model does both until somebody chooses another')
+        self.assertEqual(choose(檢查模型=fast)[1]['checker'], fast)
+        self.assertEqual(choose(描述思考={'second:35b': 'high'})[1]['writer_thinks'], {'second:35b': 'high'})
+        self.assertEqual(choose(描述思考={'helper:test': 'low'})[1]['writer_thinks'], {'second:35b': 'high', 'helper:test': 'low'}, 'each model keeps its own')
+        fresh = self.send('之後才有的/create')['settings']
+        self.assertEqual([fresh[k] for k in (*training.MODELS, *training.THOUGHTS)], [second, fast, {'second:35b': 'high', 'helper:test': 'low'}, {}])
+        chosen = {t['name']: (t['writer'], t['checker'], t['writer_thinks']) for t in self.main.call('/api/models')[1]['trainings']}
+        self.assertEqual((chosen['早就有的'], chosen['之後才有的']), (('ollama', 'ollama', {}), (second, fast, {'second:35b': 'high', 'helper:test': 'low'})), 'those that exist stay as they are')
+        for bad in ({'描述模型': 'none'}, {'步數': 3}, {'描述思考': 'high'}, {'描述思考': {'none': 'high'}}, {'檢查思考': {'second:35b': 3}}, []):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.main.call('/api/models', bad)[0], 400)
+        self.assertEqual(choose()[1]['checker'], fast, 'and nothing of a wrong request is kept')
+        (self.home / training.FRESH).write_text('{"描述模型": "ollama:gone", "檢查模型": "builtin", "描述思考": 3}', 'utf-8')
+        self.assertEqual(choose()[1], {'writer': 'ollama', 'checker': 'builtin', 'writer_thinks': {}, 'checker_thinks': {}}, 'a model that has left the settings is no choice any more')
+
+    def test_an_engine_is_asked_how_much_a_model_can_think(self):
+        levels = lambda out: {m['name']: m.get('levels') for m in out['models']}
+        known = {'values': [False, 'low', 'high'], 'default': 'low'}
+        self.main.control('ollama_url', levels={'helper:test': known, 'second:35b': known}, chats=0, loads=0)
+        code, out = self.main.call('/api/models', {'ask': 'second:35b'})
+        self.assertEqual((code, levels(out)['second:35b']), (200, ['off', 'low', 'high']))
+        code, out = self.main.call('/api/models', {'ask': 'Fast-35B-Uncensored'})
+        self.assertEqual((code, levels(out)['Fast-35B-Uncensored']), (200, ['off', 'low', 'high', 'xhigh']), 'it started for that')
+        self.assertEqual([self.main.control(engine)[k] for engine in ('ollama_url', 'basalt_url') for k in ('chats', 'loads')][:2], [0, 0], 'and no model was loaded')
+        self.assertEqual(self.main.call('/api/models', {'ask': 'none'}), (400, {'error': '設定裡沒有這個模型。'}))
+
+    def test_the_model_that_writes_and_the_one_that_checks_think_as_much_as_was_chosen(self):
+        self.main.control('ollama_url', answer='人物：一位少年，站著', thought='先看一看，對', chats=0, loads=0, levels={'second:35b': {'values': [False, 'low', 'high'], 'default': 'low'}})
+        self.main.call('/api/models')
+        self.style('想一想', 'ollama:second:35b')
+        view = self.send('想一想/settings', {'檢查思考': {'second:35b': 'high'}})
+        self.assertEqual([view['settings'][k] for k in training.THOUGHTS], [{}, {'second:35b': 'high'}])
+        self.send('想一想/run', {'step': 'describe'})
+        view = self.wait('想一想')
+        self.assertFalse(view['run']['failed'], view['run'])
+        self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)])
+        seen = self.main.control('ollama_url')
+        self.assertIn(tool.JUDGE, seen['asked']['messages'][-1]['content'])
+        self.assertEqual((seen['asked']['think'], seen['asked']['options']['num_ctx'], seen['loads']), ('high', 8192 * 2, 1), 'the one that writes asks with the same context, so the model is loaded once')
+        self.send('想一想/settings', {'檢查思考': {'second:35b': 'off'}})
+        self.send('想一想/run', {'step': 'describe', 'file': 'a.png'})
+        self.assertFalse(self.wait('想一想')['run']['failed'])
+        seen = self.main.control('ollama_url', thought='')
+        self.assertEqual((seen['asked']['think'], seen['asked']['options']['num_ctx']), (False, 8192))
 
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
