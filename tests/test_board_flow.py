@@ -1746,10 +1746,10 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
-def put_question(env, messages, model='ollama', method='POST', **headers):
+def put_question(env, messages, model='ollama', method='POST', plain=False, **headers):
     """A question of the page in the conversation. The reply is still open, and has one JSON object per line."""
     address = f'http://127.0.0.1:{env.board_port}'
-    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, 'messages': messages}).encode() if method == 'POST' else None,
+    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), 'messages': messages}).encode() if method == 'POST' else None,
                                      headers={'Origin': address, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json', **headers})
     return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
 
@@ -2163,6 +2163,11 @@ class Talking(unittest.TestCase):
         self.assertEqual((rules['role'], rest), ('system', before))
         self.assertIn('繁體中文', rules['content'])
         self.assertEqual((asked['model'], asked['stream'], asked['think'], asked['options']), ('helper:test', True, False, {'num_ctx': 16384}))
+        # The person can read what is added, and leave it out.
+        self.assertEqual(self.main.call('/api/talk')[1]['rules'], rules['content'])
+        with self.open(messages=before, plain=True) as reply:
+            reply.read()
+        self.assertEqual(self.ollama()['asked']['messages'], before, 'nothing but the conversation')
         self.assertEqual(self.main.run('import noctq_talk; print(noctq_talk.KEEP)'), '120')
         self.assertGreater(asked['keep_alive'], 120, 'longer than the workbench keeps it')
         read = sum(len(m['content']) for m in asked['messages']) + 3

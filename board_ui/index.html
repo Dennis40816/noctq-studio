@@ -227,7 +227,8 @@
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
-   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><button type="submit" id="talkSend" class="button">送出</button></div>
+   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
+   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><button type="submit" id="talkSend" class="button">送出</button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
 </aside>

@@ -55,7 +55,7 @@ def question(b):
     asked = b.get('messages')
     if not isinstance(asked, list) or not asked:
         raise ValueError('沒有收到問題。')
-    messages = [{'role': 'system', 'content': RULES}]
+    messages = [] if b.get('plain') is True else [{'role': 'system', 'content': RULES}]  # plain: the model reads nothing but the conversation.
     for m in asked:
         images = m.get('images') or [] if isinstance(m, dict) else None
         if (not isinstance(images, list) or any(not isinstance(i, str) for i in images)
@@ -204,4 +204,8 @@ def mount_talk(app, board):
             asyncio.get_running_loop().call_later(KEEP + 5, board.looker.start)
         return out.stream
 
+    async def rules(_req):
+        return board.reply({'rules': RULES})
+
+    app.router.add_get('/api/talk', rules)
     app.router.add_post('/api/talk', talk)

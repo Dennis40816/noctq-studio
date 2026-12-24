@@ -1687,6 +1687,10 @@ const flows = {
     await p.until(`${ready}&&${last('.talk-note')}==='已停止'`, 'it says that it was stopped'); assert.equal(await p.run(`${last('.answer')}.length>12`), true); await look('stopped');
     assert.match(await p.run(card), /^模型已載入/, 'the line says so at once'); await sleep(500); assert.equal((await model({})).unloads, 0, 'the model stays'); assert.match(await p.run(card), /^模型已載入/);
     // Pictures: the one on the canvas, one that is pasted and one that is dropped. The base picture of the canvas is not touched.
+    // What the workbench adds can be read and left out, and the browser remembers it.
+    await p.click('#talkRules summary'); await p.until(`/繁體中文/.test(${text('#talkRule')})&&document.querySelector('#talkRule').checkVisibility()`, 'the rules can be read'); await tidy('the rules'); await look('rules');
+    await p.click('#talkPlain'); await p.until(`${text('#talkRules summary')}==='純 prompt'&&!document.querySelector('#talkRule').checkVisibility()&&localStorage['noctq.talkPlain']==='true'`, 'and left out'); await tidy('without rules'); await look('plain');
+    await p.click('#talkPlain'); await p.until(`${text('#talkRules summary')}==='指示'`); await p.click('#talkRules summary');
     await p.click('#talkAdd summary'); await tidy('the menu for pictures'); await look('add'); await p.click('#talkCanvas'); const tiles = `document.querySelectorAll('#talkPictures .ref').length`; await p.until(`${tiles}===1`);
     const bring = (kind, event, data) => p.run(`(async()=>{const cv=document.createElement('canvas');cv.width=2400;cv.height=1200;cv.getContext('2d').fillRect(0,0,900,600);const d=new DataTransfer();d.items.add(new File([await new Promise(f=>cv.toBlob(f))],'x.png',{type:'image/png'}));document.querySelector('#talkText').dispatchEvent(new ${event}('${kind}',{bubbles:true,cancelable:true,${data}:d}));})()`);
     await bring('paste', 'ClipboardEvent', 'clipboardData'); await p.until(`${tiles}===2`); await bring('drop', 'DragEvent', 'dataTransfer'); await p.until(`${tiles}===3`); assert.equal(await p.run(`slots[0]`), null);

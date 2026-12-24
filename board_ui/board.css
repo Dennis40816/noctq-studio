@@ -509,6 +509,9 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:6px 8px 2px;font-size:16px;line-height:1.6;min-height:36px;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
 #talkPictures{padding:4px 4px 2px}
 #talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:8px;padding:12px}
+#talkRules{margin-right:auto}
+#talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:8px;padding:12px}
+#talkRule{margin:0;padding:10px 12px;border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
 #talkSend{min-width:76px}
 #desktop.drag #talkForm{outline:0}
 #talk.drag #talkForm{outline:2px dashed var(--hue);outline-offset:-2px}

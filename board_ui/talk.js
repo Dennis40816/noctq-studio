@@ -359,7 +359,7 @@ function createTalk(){
     messages.push({role:'user',content:t.question,...(t.pictures.length?{images:await Promise.all(t.pictures.map(bytes))}:{})});
     if(t!==turn)messages.push({role:'assistant',content:t.answer});
    }
-   const r=await fetch('/api/talk',{method:'POST',signal,headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({model:turn.model,messages})});
+   const r=await fetch('/api/talk',{method:'POST',signal,headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({model:turn.model,messages,plain:plain.checked})});
    told=true;if(!r.ok)hear({error:(await r.json().catch(()=>null))?.error||'工作台沒有接受這個問題，請再試一次。'});
    else{
     const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let held='';
@@ -437,6 +437,14 @@ function createTalk(){
  el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo]);};
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
+ // What the workbench adds to a question by itself. It can be read here, and left out.
+ const rules=el('talkRules'),plain=el('talkPlain');plain.checked=read(localStorage,'noctq.talkPlain')===true;
+ const showRules=()=>{const bare=plain.checked;rules.firstElementChild.textContent=bare?'純 prompt':'指示';el('talkRulesNote').textContent=bare?'模型只收到你們的對話，不會多送任何字。':'每次提問，前面都會加上這段：';el('talkRule').hidden=bare;};
+ rules.addEventListener('toggle',async()=>{
+  if(!rules.open||el('talkRule').textContent)return;
+  try{const r=await fetch('/api/talk');el('talkRule').textContent=(await r.json()).rules;}catch{el('talkRulesNote').textContent='讀不到內容，請再打開一次。';}
+ });
+ plain.onchange=()=>{write(localStorage,'noctq.talkPlain',plain.checked);showRules();};showRules();
  const carries=e=>e.dataTransfer?.types?.includes('Files');
  panel.addEventListener('dragover',e=>{if(carries(e)){e.preventDefault();desktop.classList.remove('drag');panel.classList.add('drag');}});
  panel.addEventListener('dragleave',e=>{if(!panel.contains(e.relatedTarget))panel.classList.remove('drag');});
