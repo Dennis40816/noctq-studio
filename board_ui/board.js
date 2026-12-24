@@ -3565,12 +3565,14 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  }
  // What the training needs, looked at again and again until it begins. It only tells: the button works with any of it missing.
  let needs=null,seeking='';
- async function seek(name){
-  if(seeking===name)return;seeking=name;
-  try{const found=(await ask(address(name,'/needs'))).needs;if(now?.name===name){needs=found;showNeeds();}}catch{/* The next look may do better. */}
-  finally{if(seeking===name)seeking='';}
+ const about=()=>JSON.stringify([now.name,now.next,...['描述模型','檢查模型','純提示','寫完就訓練'].map(k=>now.settings[k])]);
+ async function seek(){
+  const wanted=about();if(seeking===wanted)return;seeking=wanted;
+  try{const found=(await ask(address(now.name,'/needs'))).needs;if(now&&about()===wanted){needs=found;showNeeds();}}catch{/* The next look may do better. */} // It may take seconds, and by then another model may be chosen.
+  finally{if(seeking===wanted)seeking='';}
  }
  function showNeeds(){
+  if(now.run?.going||now.elsewhere)needs=null; // Nobody looks during a run, so this would be old at its end.
   const box=el('trainNeeds'),next=JSON.stringify(needs);box.hidden=go.hidden||!needs;if(box.hidden||box.dataset.now===next)return;box.dataset.now=next;
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const some=v=>needs.filter(x=>x.verdict===v),bad=some('no'),later=some('unsure'),worst=bad.length?'no':later.length?'unsure':'yes';
@@ -3657,7 +3659,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  }
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();if(!state.run?.going&&!state.elsewhere&&!adding)void seek(state.name);
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();if(!state.run?.going&&!state.elsewhere&&!adding)void seek();
   if(state.run?.going)warned='';else if(shown&&state.run?.failed&&state.run.text!==read&&state.run.text!==warned)toastError(warned=state.run.text);
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
