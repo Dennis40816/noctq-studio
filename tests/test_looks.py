@@ -217,6 +217,36 @@ class Folders(unittest.TestCase):
         self.assertEqual([d for _, d in looks.shots(kept['name'])], [data(odd['cover']), data(odd['pictures'][0])])
         self.assertEqual(looks.add(odd), kept)
 
+    def test_blank_means_the_same_here_and_in_the_page(self):
+        for blank in ('', ' ', '\ufeff', '\u3000\ufeff\n', '\u2029\xa0'):  # trim() in the page leaves nothing of these.
+            for part in ({'name': blank, 'text': 'a'}, {'name': 'a', 'text': blank}):
+                for write in (looks.add, looks.save):
+                    self.assertRaises(ValueError, write, part)
+        for sign in ('\x1c', '\x1f', '\x85'):  # It keeps these, so somebody may have such a style. strip() alone takes them for blank.
+            kept = looks.add({'name': f'{sign}a\ufeff', 'text': sign})
+            self.assertEqual((kept['name'], kept['text']), (f'{sign}a', sign))
+            self.assertEqual(looks.add({'name': f'{sign}a', 'text': sign}), kept)
+
+    def test_one_style_that_cannot_be_read_does_not_hide_the_others(self):
+        looks.save({'name': '水彩', 'text': 'a', 'pictures': [RED]})
+        good = {'name': '好的', 'text': 'b', 'soft': False, 'lora': None, 'loras': [{'file': 'a.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
+        bad = {'記號': {**good, 'text': '\ufeff'}, '數字名': {**good, 'name': 5}, '沒有字': {'name': 'x'}, '字串': {**good, 'loras': 'abc'}, '檔名': {**good, 'loras': [{'file': 5}]}, '列': {**good, 'loras': [5]},
+               '強度': {**good, 'loras': [{'file': 'a.safetensors', 'strength': '1'}]}, '柔和': {**good, 'soft': 'yes'}, '圖': {**good, 'pictures': 5}, '圖名': {**good, 'pictures': [[]]}, '清單': [good], '空的': None}
+        raw = {'斷掉': b'{"name": "a", ', '零': b'', '不是字': b'\xff\xfe\x00', '無限': json.dumps({**good, 'loras': [{'file': 'a', 'strength': float('inf')}]}).encode(), '很大': json.dumps(good).replace('"strength": 1', '"strength": 1' + '0' * 400).encode(),
+               '很深': b'[' * 100000}
+        for name, content in ({name: json.dumps(value, ensure_ascii=False).encode() for name, value in bad.items()} | raw | {'好的': json.dumps(good).encode()}).items():
+            (self.home / name).mkdir()
+            (self.home / name / '畫風.json').write_bytes(content)
+        before = self.files()
+        with self.assertLogs(looks.log, 'WARNING'):
+            found = looks.listed()
+        self.assertEqual((sorted(x['name'] for x in found['styles']), sorted(found['broken'])), (['好的', '水彩'], sorted([*bad, *raw])))
+        json.loads(json.dumps(found, allow_nan=False))  # The page reads this, and one word that is no JSON would end it.
+        with self.assertLogs(looks.log, 'WARNING'):
+            self.assertEqual(looks.save({'name': '記號', 'text': 'new'})['folder'], '記號-2', 'a new one never takes the folder of a broken one')
+            looks.throw_away({'name': '水彩', 'version': next(x['version'] for x in found['styles'] if x['name'] == '水彩')})
+        self.assertLessEqual({k: v for k, v in before.items() if not k.startswith('水彩/')}.items(), self.files().items())
+
     def test_folders_that_somebody_put_there(self):
         looks.save({'name': '水彩', 'text': 'a', 'pictures': [RED]})
         shutil.copytree(self.home / '水彩', self.home / '水彩 - 複製')

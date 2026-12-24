@@ -715,7 +715,13 @@ let looks=[],ownLooks=[],art=NO_ART;
 const otherTabs='BroadcastChannel' in window?new BroadcastChannel('noctq.looks'):null;
 const ownNamed=name=>ownLooks.find(x=>x.name===name),asOwn=x=>({...styleTemplates.clean(x),cover:x.cover??undefined,pictures:x.pictures,version:x.version});
 // One that has not changed stays the same object, so an open window can tell what it began with.
-function takeLooks({styles}){ownLooks=styles.map(x=>ownLooks.find(y=>y.name===x.name&&y.version===x.version)??asOwn(x));}
+// One that cannot be read is left out and named in the menu. Its folder stays as it is, and the others do not suffer from it.
+let brokenLooks=[];
+function takeLooks({styles,broken}){
+ const read=[],lost=[...broken];
+ for(const x of styles)try{read.push(ownLooks.find(y=>y.name===x.name&&y.version===x.version)??asOwn(x));}catch{lost.push(x.folder);}
+ ownLooks=read;brokenLooks=lost;
+}
 async function askLooks(path='',body){
  const r=await fetch('/api/styles'+path,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
  const out=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(out.error||'請再試一次。'),{changed:r.status===409});
@@ -723,13 +729,11 @@ async function askLooks(path='',body){
 }
 let looksWritten=0,looksLine=Promise.resolve();
 async function readOwnLooks(){
- const written=looksWritten,list=await askLooks();
- if(written===looksWritten)takeLooks(list);
- renderArt();
+ let written,list;do{written=looksWritten;list=await askLooks();}while(written!==looksWritten); // An answer from before the last write is an old one.
+ takeLooks(list);renderArt();
 }
 if(otherTabs)otherTabs.onmessage=()=>void readOwnLooks().catch(()=>{});
-const cameWith=JSON.parse(PAGE.looks);takeLooks(cameWith);
-if(cameWith.broken.length)queueMicrotask(()=>toastError('畫風資料夾「'+cameWith.broken.join('」、「')+'」裡的 畫風.json 讀不出來，所以選單裡沒有這個畫風。資料夾還在。'));
+try{takeLooks(JSON.parse(PAGE.looks));}catch{/* The menu asks for them again. */}
 // One write after the other, so each of them knows the version that the one before it left.
 const inTurn=work=>looksLine=looksLine.catch(()=>{}).then(work);
 function lookWritten(){looksWritten++;otherTabs?.postMessage('');renderArt();}
@@ -740,7 +744,7 @@ async function keepLook(path,body){
  lookWritten();return was??now;
 }
 // The folder that gets it may have another name, when a different one with this name is there. taken: names that it must not get.
-const addLook=look=>inTurn(()=>keepLook('/add',look));
+const addLook=({cover,pictures,taken,...look})=>inTurn(()=>keepLook('/add',{...styleTemplates.clean(look),cover,pictures,taken}));
 // was: the look that it replaces, as this page read it. Without one the name must be new.
 const saveLook=(look,was)=>inTurn(()=>keepLook('/save',{...look,version:was?.version}));
 const deleteLook=look=>inTurn(async()=>{await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();});
@@ -903,6 +907,8 @@ function renderArt(){
   el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
+ el('artBroken').hidden=!brokenLooks.length;
+ el('artBroken').textContent=brokenLooks.length?'讀不出來的畫風：「'+brokenLooks.join('」、「')+'」。資料夾還在資料目錄的 styles 裡，沒有動過。請修好裡面的 畫風.json，或把資料夾移走，再打開一次選單。':'';
  for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?art.key:'');
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
@@ -918,7 +924,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':'整張圖會重新畫過，構圖、姿勢和人物不變。')+'可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':''));
+ el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':'整張圖會重新畫過，構圖、姿勢和人物不變。')+'可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -3741,7 +3747,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(file===PATH){place.value=row()?.source??'';showFile();place.focus({preventScroll:true});el('loraPath').scrollIntoView({block:'nearest'});return;}
   lora.value='';addLora(file);el('loraRows').querySelector(':checked').focus();
  };
- strength.oninput=()=>{const now=row();if(now)now.strength=Number(strength.value);showFile();};
+ strength.oninput=()=>{const now=row();if(now)now.strength=Number(strength.value);showFile();refresh();};
  loraFile.onchange=async()=>{
   const [file]=loraFile.files;loraFile.value='';if(!file)return;
   notify('正在存一份到本機…');
@@ -3767,7 +3773,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
  const inputs=()=>[...fields.querySelectorAll('input')];
  const values=()=>Object.fromEntries(inputs().map(i=>[i.dataset.key,i.value]));
- const notify=(text,error=false)=>{note.textContent=text;note.className=error?'error':'quiet';};
+ const SAVED='已儲存，在「畫風」選單就能選。',notify=(text,error=false)=>{note.textContent=text;note.className=error?'error':'quiet';};
  // Nothing in the window changes while a look is on its way to its folder.
  async function storing(work){
   const at=document.activeElement;dialog.inert=true;
@@ -3862,12 +3868,18 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   }
  };
  setIcon(remove,'刪除這個範本','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+ // Whether it would be used as it was saved, in every field. Otherwise it is only for this time, and the window says so beside the button.
+ function asSaved(){
+  const entry=chosen(),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
+  return !!known&&known.text===now.text&&sameWays(known,now)&&!shotsChanged;
+ }
  function refresh(){
   const user=entries[Number(selected)];
   remove.hidden=!user;
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
-  const field=mode.value==='field';apply.textContent=field?'用這個畫風':'放進提示詞';
+  const field=mode.value==='field',once=field&&!!source.value.trim()&&!asSaved()?(user?'改過的內容':'這個畫風')+'還沒儲存，按「用這個畫風」只會用這一次。要留下來，先'+(name.value.trim()?'':'填名稱，再')+'按「名稱與內容」裡的「'+saveButton.textContent+'」。':'';apply.textContent=field?'用這個畫風':'放進提示詞';
+  if(el('recipeUnsaved').textContent!==once)el('recipeUnsaved').textContent=once;el('recipeUnsaved').hidden=!once;if(once&&note.textContent===SAVED)notify('');
   el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'';
   let result='';
   try{
@@ -3931,7 +3943,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   dialog.showModal();dialog.scrollTop=0;void readTrained().then(()=>{if(dialog.open){stow();showLoras();}});
  };
  choice.onchange=()=>choose(choice.value);
- source.oninput=()=>{stow();rebuild(true);};fields.oninput=name.oninput=mode.onchange=refresh;
+ source.oninput=()=>{stow();rebuild(true);};fields.oninput=name.oninput=mode.onchange=soft.onchange=refresh;
  // A style from a file is opened here, so the person sees what came.
  async function arrived(out){
   if(out.kind==='training')return notify('已匯入「'+out.name+'」，在「訓練」裡。');
@@ -3956,7 +3968,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(was)entries[i]=kept;else entries.push(kept);
   shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();el('styleExport').hidden=false;
   if(art.key==='m:'+item.name&&art.lora!==undefined)setArt({key:art.key,values:art.values});
-  if(dialog.open)notify('已儲存，在「畫風」選單就能選。');
+  if(dialog.open)notify(SAVED);
  });
  el('recipeClear').onclick=()=>{memory.delete(memoryKey());for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
  remove.onclick=()=>{
@@ -3972,10 +3984,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
-   const entry=chosen(),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
-   const same=known&&known.text===now.text&&sameWays(known,now)&&!shotsChanged;
-   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...now,text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，尚未送出。');return;
+   const entry=chosen(),same=asSaved();
+   setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...styleTemplates.drawn(look()),text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
+   dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，'+(same?'':'只用這一次，')+'尚未送出。');return;
   }
   if(prompt.value!==before){notify('原稿已變更，請關閉後重新預覽。',true);return;}
   if(result!==before)originalPrompt={before,applied:result};
