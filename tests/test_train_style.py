@@ -37,7 +37,7 @@ import noctq_lease
 import noctq_ollama
 import noctq_training as training
 import train_style as tool
-from lab import Environment, _open, free_port, picture, png
+from lab import Environment, Service, _open, free_port, picture, png
 
 REAL_LONGER = tool.longer
 
@@ -1350,15 +1350,361 @@ class TrainStyle(unittest.TestCase):
             if at.get('crash', -1) == more.get('done'):
                 raise MemoryError
 
-        def learn(onward=False, **where):
+        def learn(onward=False, card=None, **where):
             at.clear()
             at.update(where)
             (training.HOME / 'stop').unlink(missing_ok=True)
-            tool.learn('我的', self.folder, chosen, onward)
+            tool.learn('我的', self.folder, chosen, onward, card)
 
-        with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), mock.patch.object(os, 'fsync'), \
+        with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), mock.patch.object(os, 'fsync'), mock.patch.object(tool.comfy_service, 'api', side_effect=ConnectionRefusedError), \
                 mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}, nothing_to_lose=nullcontext):
             yield types.SimpleNamespace(learn=learn, chosen=chosen, rows=rows, memory=memory, at=at)
+
+    def drawing(self, real, draw=None, **more):
+        """A ComfyUI that is there, so that what was kept is drawn between two steps. drawn: [(steps, 0 for no style, or the picture of which scene, the last step)]."""
+        training.change(self.folder, {'試畫': ['貓', '狗']})
+        drawn = []
+
+        def painted(words, look, lora, target, like):
+            tool.random.random()  # The order of the pictures comes from the same source.
+            drawn.append((int(re.search(r'-(\d+)\.s', lora)[1]) if lora else 0, words, training.state()['done']))
+            if draw:
+                draw(*drawn[-1])
+            Image.new('RGB', (64, 48)).save(target)
+        for name, value in {'painted': painted, 'written': lambda words, look, strict=False: words + '，很長', 'require_idle': lambda api: True, 'admit_gpu': mock.Mock(), 'release_memory': mock.Mock(), 'roomy': lambda api: True, **more}.items():
+            self.enterContext(mock.patch.object(tool, name, value))
+        self.enterContext(mock.patch.object(tool.LEASE, 'wished', more.get('wished', lambda: False)))
+        training.begin('我的', 'train', os.getpid())
+        return drawn
+
+    def ended(self, number=None):
+        """The numbers of a complete training."""
+        from safetensors.torch import load_file
+        return load_file(training.LORAS / f"我的-v{number or max(training.versions('我的'))}-60.safetensors")
+
+    def same(self, one, other):
+        import torch
+        self.assertEqual([key for key in one if not torch.equal(one[key], other[key])], [])
+
+    BETWEEN = [(25, '貓，很長', 25), (25, '狗，很長', 25), (0, '貓，很長', 25), (0, '狗，很長', 25), (50, '貓，很長', 50), (50, '狗，很長', 50)]
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_what_was_kept_is_drawn_between_two_steps(self):
+        import noctq_maintenance
+        seen, asks = [], noctq_maintenance.Maintenance().training
+
+        def draw(steps, words, done):
+            now, view = training.state(), training.detail('我的')
+            seen.append((asks(), now['phase'], now['trying'], real.memory.in_training, training.rest(self.folder, real.chosen)['step'], training.trained(now)))
+            texts.append(now['text'])
+            self.assertEqual((view['run']['trying'], view['run']['going']), (steps, True))
+            shown.append([(s, n) for _, s, n in view['run']['trials']])
+            after.append(now['after'])
+            time.sleep(.5)
+        texts, shown, after = [], [], []
+        with self.loop() as real:
+            real.learn()
+            before, curve = self.ended(), training.state()['curve']
+            drawn = self.drawing(real, draw)
+            self.assertEqual(training.detail('我的')['run']['trials'], [], 'nothing of this training is there yet')
+            began = time.time()
+            with mock.patch.object(tool.LEASE, 'lend') as lend:
+                real.learn(card='card')
+            took = time.time() - began
+            lend.assert_not_called()  # Nobody asked for the card, so nobody waits.
+            self.same(before, self.ended())
+            self.assertEqual((training.state()['curve'], len(curve)), (curve, 60), 'no step of the curve is missing')
+            self.assertEqual(drawn, self.BETWEEN)
+            self.assertEqual(seen, [('try', 'train', steps, False, done, False) for steps, _, done in drawn], 'it needs ComfyUI, and the training is saved')
+            self.assertEqual(texts[:3:2] + texts[4:5], ['正在試畫第 25 步這一份（1 / 4），畫完會接著練', '正在試畫沒有訓練的樣子（3 / 4），畫完會接著練', '正在試畫第 50 步這一份（1 / 2），畫完會接著練'])
+            self.assertEqual(shown[5], [(50, 0), (0, 1), (0, 0), (25, 1), (25, 0)], 'the newest first')
+            draws, now = training.state()['draw'], training.state()
+            self.assertGreater(draws, .49)
+            self.assertEqual(after[0], 8 * training.DRAW + training.SWAP, 'four now, and two for each of the other results')
+            self.assertLess(after[5], training.DRAW, 'this one, and two of the last result, as fast as those before')
+            self.assertEqual((asks(), now['trying'], now['away'], now['gone']), ('train', None, 0, None))
+            self.assertLess(now['pace'] * training.pixels(self.folder, real.chosen) * 50, took - 3, 'the pictures took three seconds of it')
+            self.assertAlmostEqual(now['after'], 2 * draws)
+            # At the end only the last one is missing.
+            last = []
+            with mock.patch.object(tool, 'draw', lambda words, look, lora, target, like: (last.append((lora, words)), Image.new('RGB', (64, 48)).save(target))), mock.patch.object(tool, 'longer', side_effect=AssertionError):
+                for _ in range(2):
+                    self.assertEqual((tool.attempt('我的'), last), (tool.TRIED, [('我的-v2-60.safetensors', '貓，很長'), ('我的-v2-60.safetensors', '狗，很長')]))
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_trial_that_goes_wrong_costs_no_training(self):
+        def fails(*at, why=OSError(28, 'No space left on device')):
+            def draw(steps, words, done):
+                tries.append((steps, words))
+                if len(tries) in at:
+                    raise why
+            return draw
+
+        def broken(*of):
+            raise ValueError('設定.json 的格式有誤')
+        every = range(1, 99)
+        end = {0: 0, 25: 0, 50: 0, 60: 2}
+        with self.loop() as real:
+            real.learn()
+            before = self.ended()
+            for name, draw, more, tried, left in (
+                    ('one picture', fails(2), {}, 6, {**end, 25: 1}),
+                    ('every picture', fails(*every), {}, 4, {**end, 0: 2, 25: 2, 50: 2}),
+                    ('no memory', fails(*every, why=MemoryError()), {}, 4, {**end, 0: 2, 25: 2, 50: 2}),
+                    ('ComfyUI does not end', fails(1, why=tool.TooLong('x')), {}, 5, {**end, 25: 2}),
+                    ('ComfyUI ends in the middle', fails(3, 4, why=ConnectionRefusedError()), {}, 8, {**end, 0: 0}),
+                    ('ComfyUI is away', None, {'require_idle': mock.Mock(side_effect=tool.GpuAdmissionError('連不上 ComfyUI'))}, 0, {**end, 0: 2, 25: 2, 50: 2}),
+                    ('no room on the card', None, {'admit_gpu': mock.Mock(side_effect=tool.GpuAdmissionError('滿了'))}, 0, {**end, 0: 2, 25: 2, 50: 2}),
+                    ('no words', None, {'written': mock.Mock(side_effect=tool.comfy_service.ComfyError('沒有回答'))}, 0, {**end, 0: 2, 25: 2, 50: 2}),
+                    ('no words for one scene', None, {'written': lambda words, look, strict: broken() if words == '貓' else words}, 3, {**end, 0: 1, 25: 1, 50: 1})):
+                tries = []
+                with self.subTest(name), contextmanager(self.apart)():
+                    drawn = self.drawing(real, draw, **more)
+                    real.learn(card='card')
+                    self.same(before, self.ended())
+                    self.assertIsNone(training.rest(self.folder, real.chosen))
+                    missing = {c['steps']: c['pictures'].count(None) for c in training.detail('我的')['results']}
+                    self.assertEqual((len(drawn), missing), (tried, left))
+                    # The end draws what is missing, each picture once and with the same words.
+                    drawn.clear()
+                    with mock.patch.multiple(tool, draw=lambda words, look, lora, target, like: (drawn.append(words), Image.new('RGB', (64, 48)).save(target)), longer=lambda words, look: words + '，很長'):
+                        self.assertEqual((tool.attempt('我的'), len(drawn)), (tool.TRIED, sum(left.values())))
+            # The settings cannot be read for a moment, or the words cannot be kept.
+            put = training.put
+            for name, where, what in (('settings', tool, broken), ('put', training, lambda path, text: broken() if path.name == training.TOLD else put(path, text))):
+                with self.subTest(name), contextmanager(self.apart)():
+                    drawn = self.drawing(real)
+                    with mock.patch.object(where, name, what):
+                        real.learn(card='card')
+                    self.same(before, self.ended())
+                    self.assertEqual(drawn, [])
+
+    def apart(self):
+        """Nothing of an earlier part of the test is left: no trial pictures, and no words."""
+        shutil.rmtree(self.folder / training.TRIALS, ignore_errors=True)
+        yield
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_trial_that_is_cut_off_goes_on_with_what_is_missing(self):
+        class Gone(BaseException):
+            pass
+
+        def draw(steps, words, done):
+            if ends and len(drawn) == ends[0]:
+                raise ends[1]
+        ends = [2, Gone()]
+        with self.loop() as real:
+            real.learn()
+            before = self.ended()
+            drawn = self.drawing(real, draw)
+            with self.assertRaises(Gone):  # The process is gone in the middle of the second picture.
+                real.learn(card='card')
+            now = training.state()
+            self.assertEqual((training.rest(self.folder, real.chosen), now['done'], training.trained(now)), ({'step': 25, 'steps': 60, 'same': True}, 25, False))
+            training.note(whole=True, step='train', trying=25)
+            with mock.patch.multiple(training, running=lambda: None, settings=lambda folder: real.chosen), mock.patch.object(training, 'start') as start:
+                self.assertTrue(training.take_up())
+            self.assertEqual((start.call_args.args, start.call_args.kwargs['again'][1]), (('我的', 'train', training.ONWARD), 1))
+            # The next process draws the rest first. No step is learned twice, and none is left out.
+            ends.clear(), drawn.clear()
+            training.begin('我的', 'train', os.getpid(), again=[26, 1], files=(training.ONWARD,))
+            real.learn(True, 'card')
+            self.same(before, self.ended())
+            self.assertEqual((drawn, real.at['step']), (self.BETWEEN[1:], 35))
+            # Broken off at the same place once more, it is left for the end. A picture must not cost the training.
+            for again, tried in (([26, 1], 4), ([26, 2], 0)):
+                with self.subTest(again=again), contextmanager(self.apart)():
+                    with self.assertRaises(MemoryError):
+                        real.learn(crash=26)
+                    drawn.clear()
+                    training.note(again=again, pid=os.getpid(), ended=False)
+                    real.learn(True, 'card')
+                    self.assertEqual((sum(done == 25 for *_, done in drawn), sum(done == 50 for *_, done in drawn), real.at['step']), (tried, 2 if tried else 4, 35))
+                    self.same(before, self.ended())
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_the_pictures_of_the_person_come_before_the_trial_pictures(self):
+        happened, wishes = [], iter([False, False, True])  # Before the words of both scenes, and before the first picture.
+
+        def lend(card, check):
+            now = training.state()
+            happened.append((card, len(drawn), bool(now['gone']), tool.release_memory.call_count, real.memory.in_training))
+            time.sleep(.3)
+        with self.loop() as real:
+            real.learn()
+            before = self.ended()
+            drawn = self.drawing(real, lambda *of: self.assertIsNone(training.state()['gone']))
+            with mock.patch.object(tool.LEASE, 'wished', lambda: training.state()['trying'] is not None and next(wishes, False)), mock.patch.object(tool.LEASE, 'lend', lend):
+                real.learn(card='card')
+            self.same(before, self.ended())
+        self.assertEqual((happened, drawn), ([('card', 0, True, 1, False)], self.BETWEEN), 'ComfyUI has let go of its models first')
+        self.assertTrue(.29 < training.state()['away'] < 1, 'only that time is no part of the run')
+
+    def comfy(self):
+        """The ComfyUI stand-in as a process of its own, and a memory that is made up."""
+        port = free_port()
+        service = Service(port, [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).with_name('fake_comfy.py')), str(port), str(self.root / 'comfy')], dict(os.environ)).start()
+        self.addCleanup(service.kill)
+        self.card()
+        for where, name, value in ((tool.CONFIG, 'comfy_url', f'http://127.0.0.1:{port}'), (tool.CONFIG, 'comfy_output', self.root / 'comfy' / 'output'), (tool, 'admit_gpu', noctq_gpu.admit_gpu),
+                                   (tool, 'LIMIT_MIB', 0), (noctq_gpu, 'LIMIT_MIB', 0), (tool.comfy_service, 'used_vram_mib', lambda quiet=False: 0), (tool, 'expand', lambda words, *of, **how: words + '，很長')):
+            self.enterContext(mock.patch.object(where, name, value))
+
+        def control(**values):
+            request = urllib.request.Request(tool.CONFIG.comfy_url + '/control', data=json.dumps(values).encode())
+            with _open(request, timeout=5) as reply:
+                return json.load(reply)
+        return service, control
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_stop_ends_a_trial_picture_at_once(self):
+        api = tool.comfy_service.api
+        with self.loop() as real, mock.patch.object(tool.comfy_service, 'api', api), mock.patch.object(tool.LEASE, 'wished', lambda: False):
+            service, control = self.comfy()
+            real.learn()
+            before = self.ended()
+            training.change(self.folder, {'試畫': ['貓']})
+            training.begin('我的', 'train', os.getpid())
+            control(steps_delay=5)
+            stopped = []
+
+            def stop():
+                while not api('/queue')['queue_running']:
+                    time.sleep(.02)
+                stopped.append(time.monotonic())
+                (training.HOME / 'stop').touch()
+            threading.Thread(target=stop, daemon=True).start()
+            with self.assertRaises(tool.Stopped):
+                real.learn(card='card')
+            self.assertLess(time.monotonic() - stopped[0], 9)
+            self.assertEqual((api('/queue'), training.rest(self.folder, real.chosen)['step'], training.saved('我的')), ({'queue_running': [], 'queue_pending': []}, 25, [(25, '我的-v2-25.safetensors')]))
+            # It goes on from there, with the picture that is missing.
+            control(steps_delay=0)
+            real.learn(True, 'card')
+            self.same(before, self.ended())
+            self.assertEqual([c['pictures'].count(None) for c in training.detail('我的')['results']], [0, 0, 0, 1])
+            self.assertEqual([p.name for p in (self.root / 'comfy' / 'output').iterdir()], [], 'ComfyUI keeps no copy')
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_comfyui_that_is_closed_during_a_trial_picture_ends_no_training(self):
+        api = tool.comfy_service.api
+        with self.loop() as real, mock.patch.object(tool.comfy_service, 'api', api), mock.patch.object(tool.LEASE, 'wished', lambda: False):
+            service, control = self.comfy()
+            real.learn()
+            before = self.ended()
+            training.change(self.folder, {'試畫': ['貓']})
+            training.begin('我的', 'train', os.getpid())
+            control(steps_delay=5)
+
+            def close():
+                while not api('/queue')['queue_running']:
+                    time.sleep(.02)
+                service.process.kill()
+            threading.Thread(target=close, daemon=True).start()
+            with mock.patch.object(tool.comfy_service, 'UNREACHABLE_LIMIT', 1):
+                real.learn(card='card')
+            self.same(before, self.ended())
+
+    def test_a_trial_picture_has_an_end(self):
+        """ComfyUI answers, but the job does not end. Or it does not answer at all."""
+        pid, asked = '12345678-1234-5678-1234-567812345678', []
+
+        def api(path, *data):
+            asked.append(path)
+            if silent:
+                raise TimeoutError
+            return {'cancelled': True} if data else {'queue_running': [[1, pid, {}, {'client_id': tool.noctq_stop.job_id()}]], 'queue_pending': []}
+
+        def work():
+            began = time.monotonic()
+            while time.monotonic() - began < 5:
+                tool.noctq_stop.check(api, pid)
+                time.sleep(.02)
+        training.begin('我的', 'train', os.getpid())
+        with mock.patch.multiple(tool, TURN=.1, GRACE=.2), mock.patch.object(training, 'DRAW', 0):
+            for silent, stop, end in ((False, False, tool.TooLong), (True, False, tool.TooLong), (False, True, tool.Stopped), (True, True, tool.Stopped)):
+                with self.subTest(silent=silent, stop=stop):
+                    asked.clear()
+                    (training.HOME / 'stop').touch() if stop else (training.HOME / 'stop').unlink(missing_ok=True)
+                    began = time.monotonic()
+                    with self.assertRaises(end):
+                        tool.in_turn(work)
+                    self.assertLess(time.monotonic() - began, 2)
+                    self.assertEqual(f'/api/jobs/{pid}/cancel' in asked, not silent)
+            self.assertIsNone(tool.noctq_stop.current.get())
+            (training.HOME / 'stop').unlink()
+            self.assertIsNone(tool.in_turn(lambda: tool.noctq_stop.check(api, pid)), 'in time nothing happens')
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_trial_picture_that_never_ends_holds_up_nothing(self):
+        """ComfyUI goes on with it after the cancel. Without memory on the card that is no matter. With it the page says what helps."""
+        texts, note, used = [], training.note, [9000, 9000, 0]
+
+        def noted(**more):
+            texts.append(more.get('text'))
+            note(**more)
+        with self.loop() as real:
+            real.learn()
+            before = self.ended()
+            self.drawing(real, mock.Mock(side_effect=tool.TooLong('x')), roomy=lambda api: False, LIMIT_MIB=6000, used_vram_mib=lambda quiet: used.pop(0) if len(used) > 1 else used[0])
+            busy = {'queue_running': [[1, 'x', {}, {'client_id': 'training-1'}]], 'queue_pending': []}
+            with mock.patch.object(tool.comfy_service, 'api', return_value=busy), mock.patch.object(tool.LEASE, 'lend') as lend, mock.patch.object(training, 'note', noted):
+                real.learn(card='card')
+                self.assertEqual(lend.call_count, 2, 'the card is free for others meanwhile')
+                self.assertTrue(tool.jammed())
+                busy['queue_pending'].append([2, 'y', {}, {'client_id': 'a picture of the person'}])
+                self.assertFalse(tool.jammed())
+            self.same(before, self.ended())
+        self.assertEqual(sum('重新啟動 ComfyUI 之後，會自己接著練' in str(t) for t in texts), 2)
+
+    def test_an_error_of_the_writer_is_no_answer_between_two_steps(self):
+        try:
+            raise tool.Unchanged('補寫失敗') from tool.comfy_service.ComfyError('沒有回答')
+        except tool.Unchanged as exc:
+            failed = exc
+        with mock.patch.object(tool, 'expand', side_effect=failed):
+            self.assertEqual(tool.written('貓', '水彩'), '貓', 'at the end it is drawn with its short words')
+            with self.assertRaises(tool.comfy_service.ComfyError):
+                tool.written('貓', '水彩', True)
+        with mock.patch.object(tool, 'expand', side_effect=tool.Unchanged('夠長了')):
+            self.assertEqual(tool.written('貓', '水彩', True), '貓')
+
+    def test_a_restart_waits_for_the_trial_pictures_between_two_steps(self):
+        import noctq_maintenance
+        asks = noctq_maintenance.Maintenance().training
+        self.assertEqual(asks(), '')
+        training.begin('我的', 'train', os.getpid())
+        self.assertEqual(asks(), 'prepare')
+        for phase, trying, wanted in (('ready', None, 'ready'), ('train', None, 'train'), ('train', 500, 'try'), ('train', 0, 'try'), ('train', None, 'train'), ('try', None, 'try')):
+            training.note(phase=phase, trying=trying)
+            self.assertEqual(asks(), wanted)
+        training.note(phase='train', trying=500)
+        training.begin('我的', 'train', os.getppid(), again=[1, 1], phase='ready')
+        self.assertIsNone(training.state()['trying'], 'the next process has not begun to draw')
+
+    def test_the_time_that_is_left_counts_every_trial_picture_once(self):
+        self.add(words='一位少年')
+        training.change(self.folder, {'試畫': ['貓', '狗'], '步數': 1000, '每幾步存一份': 300})
+        training.note(pace=2, draw=10)
+        chosen = training.settings(self.folder)
+        size = training.pixels(self.folder, chosen)
+
+        def left(done=0):
+            steps, after = training.expected(self.folder, chosen, done)
+            return round(steps / 2 / size), after
+        # Kept at 300, 600, 900 and 1000. The card changes hands for the first three.
+        self.assertEqual(left(), (1000, 10 * 2 * 5 + 3 * training.SWAP))
+        self.result('我的-v1-300')
+        self.assertEqual(left(300), (700, 10 * 2 * 5 + 2 * training.SWAP))
+        (self.folder / training.TRIALS).mkdir()
+        for file in ('我的-v1-300.safetensors', None):
+            for name in training.trials(self.folder, chosen, file):
+                Image.new('RGB', (64, 48)).save(self.folder / training.TRIALS / name)
+        self.assertEqual((left(300), left(450)), ((700, 10 * 2 * 3 + 2 * training.SWAP), (550, 10 * 2 * 3 + 2 * training.SWAP)))
+        self.assertEqual(left(), (1000, 10 * 2 * 4 + 3 * training.SWAP), 'the next training is compared with the same pictures without a style')
+        self.result('我的-v1-600', '我的-v1-900', '我的-v1-1000')
+        self.assertEqual(left(1000), (0, 10 * 2 * 3))
+        self.assertEqual(training.minutes(self.folder, chosen, 1000), 3)
 
     def test_words_that_a_person_wrote_meanwhile_stay(self):
         """A picture did not work, and while the others were done the person wrote its words by hand."""
@@ -2963,7 +3309,13 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual((training.running()['pid'], asked('/api/training')['running'], after['training']), (run.pid, '我的', 'train'))
         code, told = script('Restart-NoctQ.ps1', '-Stop')
         self.assertEqual((code, 'Nothing was stopped' in told), (1, True), told)
-        training.note(phase='try')  # Now it draws with ComfyUI.
+        training.note(trying=25)  # Now it draws with ComfyUI what it just kept, and then it goes on.
+        self.assertEqual([asked('/health')[k] for k in ('working', 'training')], [False, 'try'])
+        code, told = script('Restart-NoctQ.ps1')
+        self.assertEqual((code, 'Nothing was stopped' in told, asked('/health')['pid']), (1, True, after['pid']), told)
+        training.note(trying=None)
+        self.assertEqual(asked('/health')['training'], 'train')
+        training.note(phase='try')  # The training is over, and it draws the rest.
         code, told = script('Restart-NoctQ.ps1')
         self.assertEqual((code, 'Nothing was stopped' in told, asked('/health')['pid']), (1, True, after['pid']), told)
 

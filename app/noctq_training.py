@@ -57,6 +57,7 @@ ALL = '*'  # Instead of file names: every picture, also those that have it alrea
 ONWARD = '+'  # Instead of file names: go on with the training that was cut off.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
+SWAP = 30  # Seconds to take the model that learns off the card and to bring it back, each time that a result is drawn on the way.
 LATELY = 12 * 3600  # Seconds. A run that broke off longer ago is not taken up without the person.
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
@@ -639,6 +640,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     """again: see take_up(). For the person it is still the same run then, so what is known about it stays.
 
     All that take_up() needs is in this first note, because a run may be cut off before it says anything itself.
+    trying: the steps of the result that is drawn right now, 0 for the model without any, or None. It needs ComfyUI then, also in the middle of a training. version: the number of the training that is being made.
     old: when all are done anew, those that still have what was there before.
     were: a mark of the words of every picture that was asked for, so that what a person types until its turn comes is told apart."""
     now, onward = running(), ONWARD in files
@@ -649,7 +651,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
             (HOME / left).unlink(missing_ok=True)
     old = pictures(HOME / name) if files == (ALL,) and not again else []
     named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
-    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
+    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, trying=None, version=None, waiting=False, ended=False, failed=False, tells=False, text='準備中',
          whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
          **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
          **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
@@ -716,7 +718,7 @@ def last(name):
             again = waits
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
-        view |= {'elapsed': (now.get('gone') or time.time()) - now['began'] - now.get('away', 0), **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
+        view |= {'elapsed': (now.get('gone') or time.time()) - now['began'] - now.get('away', 0), **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve', 'trying', 'version')}}
         waits = in_line(now)
         view |= {'waits': [file for _, _, file in waits], 'places': [[n, file] for n, _, file in waits], 'key': now['key']}
         if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
@@ -823,15 +825,16 @@ def pixels(folder, chosen):
     return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
 
 
-def expected(folder, chosen):
-    """Seconds for the steps, and for the trial pictures after them. Loading the models comes on top."""
-    known, kept = state(), -(-chosen['steps'] // chosen['every'])
-    return chosen['steps'] * known.get('pace', PACE) * pixels(folder, chosen), len(scenes(folder, chosen)) * (1 + kept) * known.get('draw', DRAW)
+def expected(folder, chosen, done=0):
+    """Seconds for the steps that are left, and for the trial pictures that are not there yet: each result is drawn when it is kept, and the last one at the end. Loading the models comes on top."""
+    known, coming = state(), -(-chosen['steps'] // chosen['every']) - done // chosen['every'] if done < chosen['steps'] else 0
+    there = [None, *(file for _, file in saved(folder.name) if done)]  # Those of an earlier training have nothing to do with a new one.
+    missing = sum(not (folder / TRIALS / t).exists() for file in there for t in trials(folder, chosen, file)) + coming * len(scenes(folder, chosen))
+    return (chosen['steps'] - done) * known.get('pace', PACE) * pixels(folder, chosen), missing * known.get('draw', DRAW) + max(0, coming - 1) * SWAP
 
 
 def minutes(folder, chosen, done=0):
-    learning, trying = expected(folder, chosen)
-    return round((learning * (1 - done / chosen['steps']) + trying) / 60) + 2
+    return round(sum(expected(folder, chosen, done)) / 60) + 2
 
 
 def listed():
@@ -843,6 +846,14 @@ def listed():
             **({'run': {**{k: now.get(k) for k in ('name', 'step', 'file', 'text', 'done', 'total')}, 'key': now['key'], 'stopping': (HOME / 'stop').exists(),
                             'waits': [{'place': n, 'step': step, 'file': file} for n, step, file in in_line(now)]}} if now else {}),
             'last': None if now else ended()}
+
+
+def lately(folder, run, columns):
+    """[(trial picture, steps, number of its scene)], the newest first, for the page of a run that draws them. Until a new training has kept something, the results are of an earlier one."""
+    if not run or not run['going'] or run.get('step') not in ('train', 'try') or run['phase'] != 'try' and run['version'] != max(versions(folder.name), default=0):
+        return []
+    found = [(p, c['steps'], n) for c in columns for n, p in enumerate(c['pictures']) if p]
+    return sorted(found, key=lambda one: (folder / TRIALS / one[0]).stat().st_mtime_ns, reverse=True)[:8]
 
 
 def detail(name):
@@ -862,6 +873,8 @@ def detail(name):
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
                for steps, file in ((0, None), *files)]
+    if run:
+        run['trials'] = lately(folder, run, columns)
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
