@@ -145,6 +145,8 @@ test('the lease names the model, and its seconds go on between two answers', () 
   assert.equal(ui.leaseView(lease).model, '模型：Qwen4（看圖）');
   assert.equal(ui.leaseView(lease, 2).text, '顯卡由「test」環境使用中（讀圖，已 1 分 00 秒） · 等候中：「main」生圖（已等 5 秒）');
   assert.equal(ui.leaseView({...lease, state: 'warm', use: null}).model, '模型：Qwen4');
+  const stays = ui.leaseView({...lease, state: 'warm', mine: true, use: '留給訓練圖的描述', waiting: []});
+  assert.deepEqual([stays.text, stays.model, stays.canRelease], ['模型仍留在顯存（已 58 秒）', '模型：Qwen4（留給訓練圖的描述）', true]);
   assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '模型未回報', 'an older version does not say it');
 });
 

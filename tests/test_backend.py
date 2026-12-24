@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw, ImageFilter, PngImagePlugin
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
+import noctq_ahead
 import noctq_comfy as comfy
 import noctq_expand as expand
 import noctq_followed as followed
@@ -37,6 +38,7 @@ import noctq_redraw as redraw
 import noctq_reference as reference
 import noctq_region_lock as region_lock
 import noctq_stop
+from noctq_lease import Lease
 import noctq_vision as vision
 import run_all
 from noctq_config import Config
@@ -652,6 +654,22 @@ class StartScripts(unittest.TestCase):
             self.assertIn('Wait-PortFree', text)
 
 
+class LeftForTheNext(unittest.TestCase):
+    """The large model of a run of the training page stays for the next press."""
+    def test_a_model_that_is_there_is_not_cleared_away(self):
+        for there in (True, False):
+            with self.subTest(there=there), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock()), mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=there), chat=mock.AsyncMock(return_value=('words', True))):
+                self.assertEqual(asyncio.run(helper.ask('', '', helper='ollama')), ('words', True))
+                ollama.there.assert_called_once_with('big:35b')
+                self.assertEqual(helper.admit_gpu.called, not there)
+
+    def test_words_for_a_picture_wait_a_moment_for_the_descriptions(self):
+        for state, kept, seconds, ours in (('free', None, 0, True), ('warm', 'image', 0, True), ('warm', 'vision', 5, False), ('warm', 'vision', 25, True), ('warm', 'chat', 99, False), ('warm', None, 99, False), ('busy', None, 99, False)):
+            with self.subTest(state=state, kept=kept, seconds=seconds), mock.patch.object(noctq_ahead, 'LEASE', mock.Mock(describe=lambda: {'state': state, 'seconds': seconds, 'waiting': []}, kept=lambda: kept)):
+                self.assertEqual(noctq_ahead.card_is_ours(), ours)
+
+
 class LeftBehind(unittest.TestCase):
     def test_only_our_own_model_is_taken_from_a_shared_ollama(self):
         import noctq_ollama
@@ -666,14 +684,16 @@ class LeftBehind(unittest.TestCase):
                 for own, model, left in ((True, '', False), (False, 'mine:1', True), (False, 'helper:test', False)):
                     loaded(loaded=True)
                     with mock.patch.multiple(noctq_ollama, HOST=f'http://127.0.0.1:{port}', OWN=own, MODEL=model):
+                        self.assertEqual([noctq_ollama.there(name) for name in ('helper:test', 'helper')], [True, False])
                         self.assertEqual(noctq_ollama.clear(), not left)
                         self.assertEqual(loaded(), left)
                         if not left:
                             self.assertFalse(noctq_ollama.clear(), 'nothing is there any more')
+                            self.assertFalse(noctq_ollama.there('helper:test'))
             finally:
                 server.kill()
         with mock.patch.object(noctq_ollama, 'HOST', f'http://127.0.0.1:{port}'):
-            self.assertFalse(noctq_ollama.clear(), 'no Ollama is no problem')
+            self.assertFalse(noctq_ollama.clear() or noctq_ollama.there('helper:test'), 'no Ollama is no problem')
 
 
 class Outside(unittest.TestCase):

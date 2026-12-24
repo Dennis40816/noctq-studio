@@ -24,11 +24,14 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 import noctq_harness
+import noctq_names
 import noctq_needs
+import noctq_ollama
 import noctq_restart
 from noctq_config import CONFIG
+from noctq_gpu import LEASE
 from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
-from noctq_lease import process_key
+from noctq_lease import LeaseBusy, process_key
 from noctq_reference import flatten
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -751,6 +754,23 @@ def take_up(here=False):
     return True
 
 
+def adopt(model):
+    """Keep the large model of a run that has just ended, for the next press. True when it stays.
+
+    The process of the run does not stay for that, because it holds the log in the folder of the training. It passes the card on as soon as this stands first in line."""
+    if not CONFIG.keep_model_seconds or model not in CONFIG.large.values():
+        return False
+    try:
+        with LEASE.hold('vision', wait=5, uses=noctq_names.asked(model), model=model) as held:
+            if (HOME / 'stop').exists() or not noctq_ollama.there(model):  # The stop came in the last moment of the run.
+                noctq_ollama.unload(held.model or model)
+                return False
+            held.keep(CONFIG.keep_model_seconds, lambda: noctq_ollama.unload(model), model, '留給訓練圖的描述')
+            return True
+    except LeaseBusy:  # Somebody else was first, and the run has unloaded it for them.
+        return False
+
+
 # ---------- for the page ----------
 def pixels(folder, chosen):
     """Millions of pixels in one step, on average."""
@@ -1052,7 +1072,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget', 'keep'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -1066,6 +1086,10 @@ def mount_training(app, board):
                 now = running()
                 if now and now['name'] == name:
                     (HOME / 'stop').touch()
+                    if LEASE.kept('model'):  # The run has not come to the card yet. What an earlier one left goes too.
+                        await asyncio.to_thread(LEASE.cool)
+            elif what == 'keep':  # Only a run asks for this, when it ends.
+                return board.reply({'kept': await asyncio.to_thread(adopt, b.get('model'))})
             elif what == 'unqueue':
                 now, places = running(), b.get('places')
                 if not isinstance(places, list) or not places or any(type(n) is not int for n in places):

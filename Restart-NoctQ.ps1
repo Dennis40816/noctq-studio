@@ -42,6 +42,10 @@ if($ours -and -not $Force){
     throw 'A job is running. Nothing was stopped. Wait for it, or use -Force.'
   }
 }
+# A language model that only stays for the next question goes first. An Ollama that is not stopped below would keep it for some minutes.
+if($ours -and (Get-Listener $config.board_port)){
+  try{$null=Invoke-RestMethod "$board/api/gpu-release" -Method Post -Headers @{Origin=$board;'X-NoctQ-Board'='1'} -TimeoutSec 20}catch{}
+}
 # Supervisors first, so that none of them starts ComfyUI again.
 $ours | Sort-Object {$_.CommandLine -notlike '*noctq_supervise.py*'} | ForEach-Object {
   Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
