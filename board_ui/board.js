@@ -1680,6 +1680,13 @@ function curveOf(points,total){
  const line='M'+at.map(p=>p.join()).join('L');
  return {line,under:line+'V40H'+at[0][0]+'Z',end:at.at(-1)};
 }
+// What stands in the place of a trial picture that is not there: whether it will come by itself, and when.
+function trialNote(run,next,{file,steps}){
+ if(!run?.going||run.stopping||!['train','try'].includes(run.step))return next==='try'?'沒有畫成，按「試畫比較」補畫':'還沒畫';
+ if(file&&run.phase!=='try'&&!(run.version&&file.includes('-v'+run.version+'-')))return '還沒畫'; // The result of an earlier training.
+ if(run.trying===steps)return '正在畫這一份';
+ return file&&run.phase==='train'&&(run.done>steps||run.trying===0)?'還沒畫，訓練完會自動補畫':'還沒畫，輪到就會自動畫';
+}
 // END PURE
 function recentVision(kind){
  try{
@@ -3466,16 +3473,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    scenesShown=asked;
    el('trainScenes').replaceChildren(...now.scenes.map(scene=>{
     const item=document.createElement('figure'),view=document.createElement('button'),said=document.createElement('figcaption');
-    view.type='button';view.setAttribute('aria-expanded','false');view.setAttribute('aria-label','放大：'+scene.words);
+    view.type='button';view.setAttribute('aria-expanded','false');
     if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
-    const drawn=document.createElement('img');drawn.className='drawn';drawn.alt='畫出來的';view.append(drawn);
+    const drawn=document.createElement('img'),note=document.createElement('span');drawn.className='drawn';drawn.alt='畫出來的';note.className='not-drawn';view.append(drawn,note);
     view.onclick=()=>{const large=item.classList.toggle('large');view.setAttribute('aria-expanded',large);if(large)item.scrollIntoView({block:'nearest'});};
     said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,said);return item;
    }));
   }
-  const row=rows.find(r=>r.file===version);
+  const row=rows.find(r=>r.file===version),missing=trialNote(now.run,now.next,row);
   el('trainScenes').querySelectorAll('.drawn').forEach((img,i)=>{
-   const file=row.pictures[i],src=file?pictureAt(file,true):'';img.parentElement.classList.toggle('waits',!file);
+   const file=row.pictures[i],src=file?pictureAt(file,true):'',view=img.parentElement,note=file?'':missing;view.classList.toggle('waits',!file);
+   if(img.nextSibling.textContent!==note)img.nextSibling.textContent=note;
+   view.setAttribute('aria-label','放大：'+now.scenes[i].words+(note&&'（'+note+'）'));
    if(img.getAttribute('src')!==src){if(src)img.src=src;else img.removeAttribute('src');}
   });
   const use=el('trainUse');use.textContent=version?'用 '+row.steps+' 步這份':'選一份';use.disabled=!version;use.className=now.next==='pick'?'primary':'button';
@@ -3618,7 +3627,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const spent=(at-since)/1000,share=Math.min(.99,spent/(spent+held.left||1));most=Math.max(most,share);
   const percent=Math.floor(most*100);el('livePercent').textContent=percent+'%';el('liveRing').setAttribute('aria-valuenow',percent);el('liveRing').style.setProperty('--part',(most*100).toFixed(2));
   el('liveLeft').textContent=held.left<1.5?'快好了':'還要約 '+longLeft(held.left);
-  el('liveEnd').textContent=!run.phase?'':'預計 '+ending(held.left)+' 完成'+(run.after>0?'，含最後試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
+  el('liveEnd').textContent=!run.phase?'':'預計 '+ending(held.left)+' 完成'+(run.after>0?'，含試畫約 '+Math.max(1,Math.round(run.after/60))+' 分鐘':'');
  }
  function showLive(){
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
@@ -3629,7 +3638,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
   clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);
   if(!on)return false;
-  const ready=run.phase==='ready'||!!run.file;el('liveTitle').textContent=run.text+(run.phase==='train'?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
+  const ready=run.phase==='ready'||!!run.file;el('liveTitle').textContent=run.text+(run.phase==='train'&&run.trying==null?' · 第 '+run.done+' / '+run.total+' 步':'');el('liveRing').classList.toggle('ready',ready);
   const phases=[...el('livePhases').children],place=phases.findIndex(x=>x.dataset.phase===run.phase);el('livePhases').hidden=run.step!=='train';
   phases.forEach((x,i)=>{x.className=i<place?'past':'';if(i===place)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});
   const points=run.curve??[];el('liveCurveBox').hidden=points.length<2;
@@ -3638,11 +3647,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    el('liveDot').style.left=c.end[0]+'%';el('liveDot').style.top=c.end[1]/40*100+'%';
    const said=points[0][1].toFixed(3)+' → '+points.at(-1)[1].toFixed(3);el('liveCurveNow').textContent=said;el('liveCurve').setAttribute('aria-label','誤差 '+said);
   }
-  // What was drawn last comes first.
-  const drawn=run.phase==='try'?now.results.flatMap(r=>r.pictures.map((p,i)=>p&&{p,said:(r.file?r.steps+' 步':'沒有訓練')+'：'+(now.scenes[i]?.words??'')})).slice(0,run.done).filter(Boolean).slice(-4).reverse():[];
-  const strip=el('liveTrials'),known=new Map([...strip.children].map(x=>[x.dataset.file,x]));strip.hidden=!drawn.length;
-  strip.replaceChildren(...drawn.map(({p,said})=>known.get(p)??Object.assign(document.createElement('img'),{src:pictureAt(p,true),alt:said,title:said})));
-  [...strip.children].forEach((x,i)=>{x.dataset.file=drawn[i].p;});
+  // What was drawn last comes first. The others keep their elements, so only a new one appears.
+  const drawn=run.trials??[],strip=el('liveTrials'),names=new Set(drawn.map(([file])=>file));strip.hidden=!drawn.length;
+  for(const old of [...strip.children])if(!names.has(old.dataset.file))old.remove();
+  drawn.forEach(([file,steps,scene],i)=>{
+   if(strip.children[i]?.dataset.file===file)return;
+   let item=[...strip.children].find(x=>x.dataset.file===file);
+   if(!item){
+    const img=document.createElement('img'),name=document.createElement('figcaption');item=document.createElement('figure');item.dataset.file=file;
+    name.textContent=steps?steps+' 步':'沒有訓練';img.src=pictureAt(file,true);img.alt=img.title=name.textContent+'：'+(now.scenes[scene]?.words??'');item.append(img,name);
+   }
+   strip.insertBefore(item,strip.children[i]??null);
+  });
   return before;
  }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
