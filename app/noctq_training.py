@@ -24,11 +24,14 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 import noctq_harness
+import noctq_names
 import noctq_needs
+import noctq_ollama
 import noctq_restart
 from noctq_config import CONFIG
+from noctq_gpu import LEASE
 from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
-from noctq_lease import process_key
+from noctq_lease import LeaseBusy, process_key
 from noctq_reference import flatten
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -601,7 +604,8 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     """again: see take_up(). For the person it is still the same run then, so what is known about it stays.
 
     All that take_up() needs is in this first note, because a run may be cut off before it says anything itself.
-    old, were: when all are done anew, those that still have what was there before, and a mark of their words."""
+    old: when all are done anew, those that still have what was there before.
+    were: a mark of the words of every picture that was asked for, so that what a person types until its turn comes is told apart."""
     now, onward = running(), ONWARD in files
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
@@ -609,9 +613,10 @@ def begin(name, step, pid, again=None, phase=None, files=()):
         for left in ('stop', 'asked', 'dropped'):
             (HOME / left).unlink(missing_ok=True)
     old = pictures(HOME / name) if files == (ALL,) and not again else []
+    named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
          whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
-         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in old}, 'alone': step == 'describe'}),
+         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
          **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
 
 
@@ -623,14 +628,15 @@ def running():
 
 def ask_for(step, file):
     """Add one picture to the run that is going on. Lines are only ever added, so the run counts how many it has done."""
+    stands = mark(words_of(HOME / state()['name'] / file))
     with (HOME / 'asked').open('a', encoding='utf-8') as line:
-        line.write(json.dumps([step, file], ensure_ascii=False) + '\n')
+        line.write(json.dumps([step, file, stands], ensure_ascii=False) + '\n')
 
 
 def asked():
-    """[(step, file)] that joined the run, in their order."""
+    """[(step, file, mark of its words)] that joined the run, in their order. An older workbench writes no mark."""
     try:
-        return [tuple(json.loads(line)) for line in (HOME / 'asked').read_text('utf-8').splitlines()]
+        return [(*json.loads(line), None)[:3] for line in (HOME / 'asked').read_text('utf-8').splitlines()]
     except (OSError, ValueError):  # Nothing joined, or a line is half written.
         return []
 
@@ -652,7 +658,7 @@ def dropped():
 def in_line(now):
     """[(place, step, file)] that joined the run and still wait."""
     gone, begun = dropped(), now.get('joined') or 0
-    return [(n, step, file) for n, (step, file) in enumerate(asked()) if n >= begun and n not in gone]
+    return [(n, step, file) for n, (step, file, _) in enumerate(asked()) if n >= begun and n not in gone]
 
 
 def last(name):
@@ -749,6 +755,29 @@ def take_up(here=False):
         return False
     start(now['name'], step, *files, again=[done, tries], phase=phase)
     return True
+
+
+def adopt(model):
+    """Keep the large model of a run that has just ended, for the next press. True when it stays.
+
+    The process of the run does not stay for that, because it holds the log in the folder of the training. It passes the card on as soon as this stands first in line."""
+    if not CONFIG.keep_model_seconds or model not in CONFIG.large.values():
+        return False
+
+    def check():  # The model is gone when the card is with anybody else. To wait would only cost them what they have loaded, and the line would make a training lend the card.
+        now = LEASE.describe()
+        if LEASE.kept() or now['state'] != 'free' and (now['state'], now['mine'], now['kept']) != ('warm', True, 'vision'):
+            raise LeaseBusy()
+    try:
+        check()
+        with LEASE.hold('vision', wait=5, check=check, uses=noctq_names.asked(model), model=model) as held:
+            if (HOME / 'stop').exists() or not noctq_ollama.there(model):  # The stop came in the last moment of the run.
+                noctq_ollama.unload(held.model or model)
+                return False
+            held.keep(CONFIG.keep_model_seconds, lambda: noctq_ollama.unload(model), model, '留給訓練圖的描述')
+            return True
+    except LeaseBusy:  # Somebody else was first, and the run has unloaded it for them.
+        return False
 
 
 # ---------- for the page ----------
@@ -1052,7 +1081,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget', 'keep'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -1063,9 +1092,13 @@ def mount_training(app, board):
             elif not (HOME / name).is_dir():
                 return board.error(404, '找不到這個訓練。')
             elif what == 'stop':
-                now = running()
-                if now and now['name'] == name:
+                now = state()
+                if now.get('name') == name and not now.get('ended'):  # Also when its process is gone, or the next look would take it up.
                     (HOME / 'stop').touch()
+                    if LEASE.kept() == 'vision':  # The run has not come to the card yet. What an earlier one left goes too. The model of a conversation stays.
+                        await asyncio.to_thread(LEASE.cool)
+            elif what == 'keep':  # Only a run asks for this, when it ends.
+                return board.reply({'kept': await asyncio.to_thread(adopt, b.get('model'))})
             elif what == 'unqueue':
                 now, places = running(), b.get('places')
                 if not isinstance(places, list) or not places or any(type(n) is not int for n in places):

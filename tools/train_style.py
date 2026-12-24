@@ -31,6 +31,8 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
+import urllib.request
 import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -1219,7 +1221,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
-    had = {**(training.state().get('were') or {})} if whole else {}  # {file: a mark of its words when the run began, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
+    had = {**(training.state().get('were') or {})}  # {file: a mark of its words when the person asked for it, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
 
@@ -1239,7 +1241,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         everything, gone = training.asked(), training.dropped()
         while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
             joined += 1
-        wishes = [pair for n, pair in enumerate(everything) if n >= joined and n not in gone]
+        wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
         first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)
@@ -1258,13 +1260,16 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
         if wishes:
+            if what == 'describe':
+                had[file] = everything[joined][2]
             joined += 1
         elif first:
             first = first[1:]
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
-        if what == 'describe' and not wishes and file in had and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file]:
+        if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
+            used(path, training.hint(path), 'late')
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)
@@ -1926,6 +1931,19 @@ def go_on(name, joined):
     return attempt(name) + went_without(folder)
 
 
+def hand_over(name, model):
+    """The next press on a picture probably needs the same model, and loading it takes longer than one picture. So the workbench keeps it for a while.
+
+    Without a workbench, or when somebody else waits for the card, it is unloaded as before."""
+    request = urllib.request.Request(f'http://{CONFIG.board_addr}/api/training/{urllib.parse.quote(name)}/keep', data=json.dumps({'model': model}).encode(),
+                                     headers={'Content-Type': 'application/json', 'Origin': 'http://' + CONFIG.board_addr, 'X-NoctQ-Board': '1'})
+    try:
+        with suppress(Exception):  # The run is over and everything is saved, so nothing in here is worth a message.
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15).close()
+    finally:
+        LEASE.cool()  # Nothing is left to unload when the workbench has it.
+
+
 def run(name, step, *files):
     """One step from the page or from the menu. What happens stands in the file that the page reads."""
     other = training.running()
@@ -1935,7 +1953,7 @@ def run(name, step, *files):
     onward, folder = training.ONWARD in files, training.HOME / name
     now = training.state()
     joined = now.get('joined') or 0
-    token = noctq_stop.current.set(Wish())
+    token, stays = noctq_stop.current.set(Wish()), None
     try:
         if step in ONE_BY_ONE:
             check(folder)
@@ -1946,6 +1964,7 @@ def run(name, step, *files):
             else:
                 text = f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(folder / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else ''
                 text = text + failures(folder) or READY['plain' if step == 'describe' and noctq_harness.plain(settings(folder)) else 'correct' if step == 'describe' and settings(folder)['自動修正'] else step]
+                stays = CONFIG.keep_model_seconds and LEASE.kept('model')
         elif step == 'train' and not onward and settings(folder)['寫完就訓練'] and training.only_written(folder):
             text = go_on(name, joined)  # An earlier run was cut off before it had checked everything.
         elif step == 'train':
@@ -1978,9 +1997,14 @@ def run(name, step, *files):
         raise SystemExit(text) from None
     finally:
         noctq_stop.current.reset(token)
-        LEASE.cool()
-    training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
-    say(text)
+        if not stays:
+            LEASE.cool()
+    try:
+        training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
+        say(text)
+    finally:
+        if stays:  # After the end of the run, so nobody waits for it.
+            hand_over(name, stays)
 
 
 def menu():

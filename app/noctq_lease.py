@@ -10,6 +10,8 @@ Rules
 - First come, first served. A ticket that stops being refreshed loses its place.
 - "warm" means the job is done but the models are still loaded for the next image.
   The holder gives them up as soon as somebody else asks.
+- A ticket may name the model that it needs. When the same workbench still has that one loaded, the card is passed on with it,
+  and the next job asks the engine what is there. An older version writes no model, so everything is unloaded for it.
 - A training may lend the card between two steps, for the work of its own environment.
   Meanwhile no other training can take it, or a picture would cost the first one its place.
 - A conversation on the page and the questions of other programs use the same kind of model, so they take turns.
@@ -114,22 +116,22 @@ class Held:
         self._lease, self._handle = lease, handle
         self.task, self.warm, self.model = task, warm, model  # model: what the job before named to keep().
         self._keep = 0
-        self._free = self._model = None
+        self._free = self._model = self._use = None
 
     @property
     def owned(self):
         """False once the card was given away, for example after a stop while it was lent."""
         return self._handle is not None
 
-    def keep(self, seconds, free, model=None):
-        """After this job, hold the loaded models for a while. free() unloads them. model: the name of the one that stays, when there can be several."""
-        self._keep, self._free, self._model = seconds, free, model
+    def keep(self, seconds, free, model=None, use=None):
+        """After this job, hold the loaded models for a while. free() unloads them. model: the name of the one that stays, when there can be several. use: what for, in a few words for the page."""
+        self._keep, self._free, self._model, self._use = seconds, free, model, use
 
 
 class Lease:
     def __init__(self, folder, environment):
         self.folder, self.environment = Path(folder), environment
-        self._mutex = threading.Lock()
+        self._mutex, self._cooling = threading.Lock(), threading.Lock()
         self._warm = self._said = None  # _said: our own note, while this process holds the card.
         self._key = process_key(os.getpid())
 
@@ -188,9 +190,6 @@ class Lease:
                 found.append((note['order'], path.name, note))
         return sorted(found, key=lambda t: t[:2])
 
-    def _foreign_waiting(self):
-        return any(n.get('pid') != os.getpid() for _, _, n in self._tickets())
-
     # --- warm models -----------------------------------------------------
     def _take_warm(self):
         with self._mutex:
@@ -210,35 +209,57 @@ class Lease:
         self._cool(state)
         return None
 
-    def kept(self):
-        """The task whose models this process still keeps, or None."""
+    def kept(self, what='task'):
+        """The task whose models this process still keeps, or None. what: 'model' for the name that was given to keep()."""
         with self._mutex:
-            return self._warm and self._warm['task']
+            return self._warm and self._warm[what]
 
     def cool(self):
         """Unload now. Used before a different kind of model needs the memory, and on exit."""
         state = self._take_warm()
         if state:
             self._cool(state)
+        with self._cooling:  # The guard may unload for somebody else at this moment. When the process ends before that is done, the models stay.
+            pass
 
     def _cool(self, state):
-        try:
-            state['free']()
-        except Exception:
-            # Another caller still checks the measured memory before it loads anything.
-            log.exception('Could not unload the kept models')
-        finally:
-            self._unlock(state['handle'])
+        with self._cooling:
+            try:
+                state['free']()
+            except Exception:
+                # Another caller still checks the measured memory before it loads anything.
+                log.exception('Could not unload the kept models')
+            finally:
+                if state['handle']:
+                    self._unlock(state['handle'])
 
     def _guard_warm(self, state):
         while not state['wake'].wait(POLL):
-            if time.monotonic() >= state['until'] or self._foreign_waiting():
+            if time.monotonic() >= state['until'] or any(n.get('pid') != os.getpid() for _, _, n in self._tickets()):
                 with self._mutex:
                     if self._warm is not state:
                         return
                     self._warm = None
-                self._cool(state)
-                return
+                return (self._pass_on if self._wanted(state) else self._cool)(state)
+
+    def _wanted(self, state):
+        """Whether the first in line is this workbench again and needs the very model that stays."""
+        first = next((n for _, _, n in self._tickets()), {})
+        return bool(state['model']) and [first.get(k) for k in ('environment', 'task', 'model')] == [self.environment, state['task'], state['model']]
+
+    def _pass_on(self, state):
+        """Give the card to the first in line with the model still loaded.
+
+        Whoever gets it may be stopped or gone before it uses the model, and then nobody looks after that. So this one watches for a moment, and unloads it after all."""
+        self._unlock(state['handle'])
+        until = time.monotonic() + 2 * TICKET_TTL
+        while time.monotonic() < until:
+            time.sleep(POLL)
+            handle = None if self._wanted(state) else self._try_lock()
+            if handle and self._wanted(state):  # It came to the line in this very moment.
+                self._unlock(handle)
+            elif handle or self.describe().get('mine') is False:
+                return self._cool({**state, 'handle': handle})
 
     # --- public ----------------------------------------------------------
     def describe(self):
@@ -266,8 +287,9 @@ class Lease:
         then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
         return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
-    def acquire(self, task, *, wait=0, check=lambda: None, tell=None, uses=None):
-        """uses: the model, from noctq_names. The others see it as soon as the card is ours, also while it still loads."""
+    def acquire(self, task, *, wait=0, check=lambda: None, tell=None, uses=None, model=None):
+        """uses: the model, from noctq_names. The others see it as soon as the card is ours, also while it still loads.
+        model: the exact one that the job needs. It may be loaded already then, see _pass_on(), so the caller asks the engine."""
         tell, uses = tell or notify.get(), uses or {}
         self.folder.mkdir(parents=True, exist_ok=True)
         if not self._tickets() and (held := self._resume(task, uses)):
@@ -275,7 +297,7 @@ class Lease:
         ticket = self.folder / f'ticket-{self.environment}-{os.getpid()}-{uuid.uuid4().hex[:8]}.json'
 
         def line_up(order):
-            _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
+            _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid(), **({'model': model} if model else {})})
             return order
         order, deadline, line = line_up(time.time_ns()), time.monotonic() + wait, []
         try:
@@ -306,7 +328,8 @@ class Lease:
                     at < order and n.get('task') == 'talk' and n.get('environment') == self.environment for at, _, n in line))
                 if time.monotonic() >= deadline and not patient:
                     raise LeaseBusy(self._busy_text(task) + '。這次沒有送出，請稍後再試。')
-                tell(self._busy_text(task))
+                if not model or now['state'] == 'busy' or not now.get('mine', True):  # What this workbench only keeps comes in a moment.
+                    tell(self._busy_text(task))
                 time.sleep(POLL)
                 if order:
                     try:
@@ -324,7 +347,7 @@ class Lease:
         if held._keep > 0 and held._free:
             state = {'handle': handle, 'task': held.task, 'free': held._free, 'model': held._model, 'until': time.monotonic() + held._keep,
                      'wake': threading.Event()}
-            self._announce('warm', kept=held.task, model=(self._said or {}).get('model'))
+            self._announce('warm', kept=held.task, model=(self._said or {}).get('model'), **({'use': held._use} if held._use else {}))
             with self._mutex:
                 self._warm = state
             threading.Thread(target=self._guard_warm, args=(state,), daemon=True, name='NoctQ warm models').start()
@@ -404,7 +427,7 @@ class Lease:
             self.release(held)
 
     @asynccontextmanager
-    async def hold_async(self, task, *, wait=0, tell=None, uses=None):
+    async def hold_async(self, task, *, wait=0, tell=None, uses=None, model=None):
         """A cancelled request must not leave a lock behind in its worker thread."""
         gone = threading.Event()
 
@@ -412,7 +435,7 @@ class Lease:
             if gone.is_set():
                 raise Abandoned()
 
-        work = asyncio.ensure_future(asyncio.to_thread(self.acquire, task, wait=wait, check=check, tell=tell, uses=uses))
+        work = asyncio.ensure_future(asyncio.to_thread(self.acquire, task, wait=wait, check=check, tell=tell, uses=uses, model=model))
         try:
             held = await asyncio.shield(work)
         except asyncio.CancelledError:
