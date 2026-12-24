@@ -129,7 +129,7 @@ class Answer:
                     await self.reply.write(f": {self.said or 'the model is being loaded'}\n\n".encode())
 
     async def passed(self, session, data):
-        headers = {k: self.req.headers[k] for k in PASSED if k in self.req.headers}
+        headers = {k: self.req.headers[k] for k in PASSED if k in self.req.headers} | (noctq_basalt.key() if self.host == noctq_basalt.HOST else {})
         async with session.request(self.req.method, f'{self.host}/{self.path}', params=self.req.query, data=data or None, headers=headers) as got:
             async with self.turn:
                 self.answering = True

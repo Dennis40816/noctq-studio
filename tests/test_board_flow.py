@@ -1733,7 +1733,7 @@ class Basalt(unittest.TestCase):
         config = self.fast()['config']
         self.assertEqual([(m['alias'], Path(m['model']).name) for m in config['models']], [(self.NAME, self.NAME + '.basalt')])
         self.assertEqual((config['server']['host'], config['server']['lazy'], config['server']['totals-file']), ('127.0.0.1', True, 'none'), 'for this computer only, and it counts nothing')
-        self.assertEqual(sorted(p.name for p in (self.main.folder / 'data/basalt').iterdir()), ['config.json', 'running.json'], 'nothing of a question is kept')
+        self.assertEqual(sorted(p.name for p in (self.main.folder / 'data/basalt').iterdir()), ['config.json', 'key', 'running.json'], 'nothing of a question is kept')
         code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'basalt:gone'})
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])

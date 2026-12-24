@@ -1,4 +1,4 @@
-"""A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE
+"""A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
 POST /control accepts {"answer", "delay", "fail", "stuck"} and returns what the workbench asked for last.
 """
@@ -25,6 +25,15 @@ def tokens(text):
             other = {'對': '錯', '錯': '對'}.get(char)
             yield {'token': said, 'bytes': [*part], 'logprob': math.log(.9) if other else 0.0,
                    'top_logprobs': [{'token': said, 'logprob': math.log(.9) if other else 0.0}, *([{'token': other, 'logprob': math.log(.1)}] if other else [])]}
+
+
+@web.middleware
+async def locked(request, handler):
+    """Only the state is open to everybody, and /control, which is no part of the real one."""
+    wanted = 'Bearer ' + open(sys.argv[5], encoding='utf-8').read()
+    if request.path not in ('/health', '/control') and request.headers.get('Authorization') != wanted:
+        return web.json_response({'error': {}}, status=401)
+    return await handler(request)
 
 
 async def health(request):
@@ -86,6 +95,6 @@ async def control(request):
 
 
 if __name__ == '__main__':
-    app = web.Application(client_max_size=64 * 1024 ** 2)
+    app = web.Application(client_max_size=64 * 1024 ** 2, middlewares=[locked])
     app.add_routes([web.get('/health', health), web.get('/v1/models', models), web.post('/v1/chat/completions', chat), web.post('/v1/unload', unload), web.post('/control', control)])
     web.run_app(app, host='127.0.0.1', port=config['server']['port'], print=None, handler_cancellation=True)

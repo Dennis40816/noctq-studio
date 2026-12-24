@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import logging
+import secrets
 import subprocess
 import sys
 import time
@@ -27,6 +28,15 @@ LEFT = 330  # Seconds until the engine gives the card back by itself, when the p
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 log = logging.getLogger('noctq-board.basalt')
+
+
+def key():
+    """The engine remembers the last questions until it ends, and shows them to everybody who asks. With a key only we can ask."""
+    file = HOME / 'key'
+    if not file.is_file():
+        HOME.mkdir(parents=True, exist_ok=True)
+        file.write_text(secrets.token_urlsafe(24), 'utf-8')
+    return {'Authorization': 'Bearer ' + file.read_text('utf-8').strip()}
 
 
 def settings():
@@ -51,9 +61,9 @@ async def ensure(session):
         return
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
         raise RuntimeError(NO_ENGINE)
-    HOME.mkdir(parents=True, exist_ok=True)
+    key()  # The engine reads it when it starts.
     (HOME / 'config.json').write_text(json.dumps(settings(), ensure_ascii=False, indent=1), 'utf-8')
-    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(HOME / 'config.json')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(HOME / 'config.json'), '--api-key-file', str(HOME / 'key')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
     for _ in range(80):
@@ -94,7 +104,7 @@ async def unload(session, model):
     until, state = time.monotonic() + GOING, None
     while time.monotonic() < until:  # It is busy as long as it reads the question that was just given up.
         try:
-            async with session.post(HOST + '/v1/unload', json={'model': model}, timeout=ClientTimeout(total=GOING)) as reply:
+            async with session.post(HOST + '/v1/unload', json={'model': model}, headers=key(), timeout=ClientTimeout(total=GOING)) as reply:
                 state = (await reply.json()).get('status')
         except (ClientError, asyncio.TimeoutError, ValueError, AttributeError):
             state = None
@@ -111,7 +121,7 @@ async def unload(session, model):
 def clear():
     """Unload what a program of ours left behind when it was ended in the middle. True when there was something."""
     def call(path, body=None, seconds: float = GOING):
-        request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+        request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json', **key()})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
             return json.load(reply)
     if not ours():
@@ -162,7 +172,7 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
     async with ClientSession(timeout=ClientTimeout(total=timeout), read_bufsize=2 ** 20) as session:
         await ensure(session)
         try:
-            async with session.post(HOST + '/v1/chat/completions', json=request) as reply:
+            async with session.post(HOST + '/v1/chat/completions', json=request, headers=key()) as reply:
                 if reply.status != 200:
                     raise RuntimeError('Basalt 裡沒有這個模型。請到設定改選別的模型。' if reply.status == 404 else 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。' if reply.status == 503 else 'Basalt 沒有完成這次回覆，請再試一次。')
                 async for line in reply.content:
