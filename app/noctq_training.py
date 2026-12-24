@@ -24,6 +24,7 @@ from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
 import noctq_harness
+import noctq_needs
 import noctq_restart
 from noctq_config import CONFIG
 from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
@@ -795,6 +796,14 @@ def detail(name):
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
 
+def needed(name):
+    """What this training needs from here to its end, see noctq_needs. The models for the descriptions count only as long as there are some to do."""
+    folder = HOME / name
+    chosen, writes = settings(folder), next_step(name) in ('open', 'describe')
+    checks_too = not noctq_harness.plain(chosen) and (writes or chosen['寫完就訓練'] and only_written(folder))
+    return noctq_needs.look(chosen['描述模型'] if writes else None, chosen['檢查模型'] if checks_too else None)
+
+
 def add(folder, file, data):
     """Keep the picture as it came. The same picture is not added twice."""
     try:
@@ -924,6 +933,15 @@ def mount_training(app, board):
         except (ValueError, OSError) as exc:
             return board.error(400, str(exc))
 
+    async def needs(req):
+        name = known(req)
+        if not name:
+            return board.error(404, '找不到這個訓練。')
+        try:
+            return board.reply({'needs': await asyncio.to_thread(needed, name)})
+        except (ValueError, OSError) as exc:
+            return board.error(400, str(exc))
+
     async def picture(req):
         name, file = known(req), req.match_info['file']
         if not name or not fair(file):
@@ -1035,5 +1053,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/training', show_list), web.get('/api/training/{name}', show),
+    app.add_routes([web.get('/api/training', show_list), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

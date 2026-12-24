@@ -407,11 +407,12 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
-#infoPoints{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
-#infoPoints li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
-#infoPoints .mark{color:var(--dim)}
-#infoPoints [data-verdict=no] .mark{color:var(--warn);font-weight:650}
-#infoPoints small{display:block;color:var(--dim);font-size:14px}
+/* What was found in a list, point by point: in a picture, or before a training begins. */
+:is(#infoPoints,#trainNeeds ul){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
+:is(#infoPoints,#trainNeeds) li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
+:is(#infoPoints,#trainNeeds) .mark{color:var(--dim)}
+:is(#infoPoints,#trainNeeds) [data-verdict=no] .mark{color:var(--warn);font-weight:650}
+:is(#infoPoints,#trainNeeds) small{display:block;color:var(--dim);font-size:14px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
 .facts dt{color:var(--dim)}
 .facts dd{min-width:0;overflow-wrap:anywhere}
@@ -823,6 +824,10 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-say{flex:1 1 240px;display:grid;gap:2px}
 .train-foot p{font-size:14px}
 #trainClock{font-variant-numeric:tabular-nums}
+#trainNeeds{font-size:14px}
+#trainNeeds ul{max-height:34dvh;overflow:auto;scrollbar-width:thin}
+#trainNeeds[data-verdict=yes] summary,#trainNeeds [data-verdict=yes] .mark{color:var(--good)}
+#trainNeeds[data-verdict=no] summary{color:var(--warn)}
 .spin{flex:none;width:20px;height:20px;border:3px solid var(--press);border-top-color:var(--hue);border-radius:50%}
 .train-doing{position:absolute;top:6px;left:6px;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:99px;background:var(--raised);font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
 .train-doing.waits .spin{display:none}.train-doing.waits{padding-left:12px}
