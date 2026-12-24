@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
+<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -171,6 +171,7 @@
    <details id="artMenu" class="pop"><summary class="plain-select" title="畫風"><span id="artLabel">畫風</span></summary>
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風，或匯入別人的。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
+     <p id="artBroken" hidden></p>
      <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artLooks" class="looks"></div><h3 id="artOwnTitle">自訂</h3><div id="artOwn" class="looks own"></div></div>
      <div id="artFields" hidden></div>
      <div id="artOwnRow" hidden><strong id="artOwnName"></strong><div id="artLoraPick" class="with-tip"><label for="artLora">LoRA</label><button type="button" class="tip" aria-label="說明：訓練出來的檔案，選了就照它學到的畫法畫。&#10;打開後把滑鼠移到一份上面，會看到它畫出來的樣子。&#10;步數多的學得比較像，但太多時每個人會長得一樣。"></button><select id="artLora" class="plain-select"></select></div><button type="button" id="artEdit" class="text-action" aria-haspopup="dialog">編輯</button></div>
@@ -337,6 +338,7 @@
  <p id="recipeMissing" class="quiet" role="status"></p><details id="recipeReview" class="more recipe-review"><summary>看完整提示詞 <span id="recipeCount"></span></summary>
  <p id="recipePreview" tabindex="0" aria-label="完整提示詞預覽"></p></details>
  </div>
+ <p id="recipeUnsaved" class="quiet" role="status" hidden></p>
  <div class="recipe-footer"><span role="status" id="recipeNote" class="quiet"></span><select aria-label="套用方式" id="recipeMode"><option value="field">當成畫風</option><option value="append">把文字加在提示詞後</option><option value="replace">用文字取代提示詞</option></select><button type="button" class="tip" aria-label="說明：當成畫風：之後每張都照這個畫法，提示詞照平常寫。&#10;加在提示詞後、取代提示詞：只把文字放進輸入框，可以再改。"></button>
  <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
 </dialog>

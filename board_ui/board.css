@@ -322,6 +322,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .arts{width:min(660px,calc(100vw - 32px));max-height:min(620px,62dvh)}
 [data-view=home] .arts{max-height:min(620px,49dvh)} /* the box stands in the middle there */
 .art-head #artNote{flex:1;margin:0}
+#artBroken{margin:0;font-size:14px;overflow-wrap:anywhere}
 .arts h3{margin:10px 0 6px;font-size:13px;font-weight:500;color:var(--dim)}
 .looks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .look{position:relative;display:grid;align-content:start;gap:6px;justify-items:center;font-size:13px;color:var(--dim);text-align:center;cursor:pointer}
@@ -667,6 +668,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #recipePreview{white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;padding:12px 14px;border-radius:12px;background:var(--night);margin-top:6px}
 .recipe-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 #recipeNote{margin-right:auto;min-width:0;font-size:14px}
+#recipeUnsaved{margin:0;font-size:14px;text-align:right}
 .recipe-footer select{width:auto}
 /* Training a style. The pictures come first until there is a result to choose. */
 #trainDialog{width:min(1120px,94vw)}
