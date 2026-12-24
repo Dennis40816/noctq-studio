@@ -100,9 +100,14 @@ def view(one):
 
 
 def listed():
-    broken = []
+    styles, broken = [], []
     with _one:
-        return {'styles': [view(one) for one in everything(broken).values()], 'broken': broken}
+        for one in everything(broken).values():
+            try:
+                styles.append(view(one))
+            except (OSError, ValueError):  # Such as a folder with a name that no address can hold.
+                broken.append(one['folder'].name)
+    return {'styles': styles, 'broken': broken}
 
 
 def shots(name):
@@ -142,7 +147,7 @@ def write(folder, about, was=None, cover=None, pictures=None):
     """was: the style as read() found it. cover and pictures: the data of new ones, or None to keep those that it has.
 
     Everything is on the disk before anything changes, and 畫風.json comes last."""
-    place, was, halves, fresh, gone = folder / SHOTS, was or {}, [], [], []
+    place, was, halves, fresh, gone, old = folder / SHOTS, was or {}, [], [], [], None
 
     def beside(path, data):
         half = path.with_name(f'.{path.name}.tmp')
@@ -151,6 +156,7 @@ def write(folder, about, was=None, cover=None, pictures=None):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())  # Or a power cut leaves the new name with nothing in it.
+        return half
 
     place.mkdir(parents=True, exist_ok=True)
     try:
@@ -162,12 +168,23 @@ def write(folder, about, was=None, cover=None, pictures=None):
             gone += was.get('pictures', ())
             about = {**about, 'pictures': [path.name for path in fresh]}
         if cover:
-            beside(front := place / (COVER + suffix(cover)), cover)
-            gone += [path for path in [was.get('cover')] if path and path != front]
+            new = beside(front := place / (COVER + suffix(cover)), cover)
+            if front.exists():
+                old = front.with_name(f'.{front.name}.old')
+                shutil.copy2(front, old)
+                gone.append(old)
+            else:
+                fresh.append(front)
+                gone += [was['cover']] if was.get('cover') else []
         beside(folder / ABOUT, json.dumps(about, ensure_ascii=False, indent=2).encode('utf-8', 'surrogatepass'))  # Half an emoji is no reason to lose a style.
         for half, path in halves:
             move(half, path)
     except BaseException:
+        if old and not new.exists():  # The preview keeps its name, so it is the only one that has to be put back.
+            with contextlib.suppress(OSError):
+                move(old, front)
+        elif old:
+            old.unlink(missing_ok=True)
         for path in (*(half for half, _ in halves), *fresh):
             path.unlink(missing_ok=True)
         raise

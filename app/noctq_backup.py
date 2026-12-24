@@ -208,7 +208,7 @@ def unpack(source, stem):
 
 def plain(name):
     """A name that a file or folder can have. A dot in it stays, as in 2.5D."""
-    return FORBIDDEN.sub('', name)[:80].strip('. ') or 'style'
+    return FORBIDDEN.sub('', name).encode('utf-8', 'ignore').decode()[:80].strip('. ') or 'style'
 
 
 def stem_of(file):
