@@ -546,6 +546,14 @@ const flows = {
     await p.until(`document.querySelectorAll('#jobs .job').length===2`, 'two families');
     assert.equal(await p.run(text('#jobs .job-family')), '3 個版本');
     await tidy('library in families');
+    // On a phone the buttons are always there, on a card half as wide. The number of versions lies on none of them.
+    await p.touch(true);
+    for (const width of [360, 390]) {
+      await p.size(width, 844); await sleep(100);
+      const parts = await p.run(`[...document.querySelectorAll('#jobs .job:has(.job-family:not([hidden])) :is(.actions>*,.job-family,.select-job)')].map(e=>{const r=e.getBoundingClientRect();return [e.textContent||e.title||e.className,e.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&e.contains(document.elementFromPoint(r.right-4,r.y+r.height/2)),r.width>=28||e.type==='checkbox']})`);
+      assert.deepEqual(parts, ['select-job', '3 個版本', '取消收藏', '續改', '下載 PNG', '整組 3 個版本移到垃圾桶，收藏的會留下'].map(name => [name, true, true]), 'every button of a card can be pressed at ' + width);
+    }
+    await p.touch(false); await p.size(1366, 768);
     await p.pick('#filter', 'starred');
     await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'only the favourite');
     await p.pick('#filter', 'all');

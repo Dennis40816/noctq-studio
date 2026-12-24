@@ -561,7 +561,8 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job .select-hit{position:absolute;left:0;top:0;padding:10px;z-index:2;opacity:0;cursor:pointer}
 .job:hover .select-hit,.select-hit:focus-within,.is-managing .select-hit{opacity:1}
 .job-flag{position:absolute;right:8px;top:8px;font-size:12px;font-weight:600;color:#241a08;background:var(--warn);border-radius:6px;padding:1px 7px;pointer-events:none}
-.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 36px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
+/* Above the row of buttons, which needs the whole width of a card. */
+.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 70px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
 .job .actions{position:absolute;inset:0 0 auto;aspect-ratio:4/3;display:flex;align-items:flex-end;justify-content:flex-end;gap:4px;padding:8px;border-radius:14px;opacity:0;pointer-events:none;background:linear-gradient(transparent 55%,#000b);transition:opacity .15s}
 .job:hover .actions,.job:focus-within .actions{opacity:1}
 .job .actions>*{pointer-events:auto;background:#16181ee6;color:var(--text);min-height:32px;height:32px;border-radius:9px;border:0;font-size:13px}
@@ -1045,6 +1046,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
+ .job .actions{gap:3px;padding:6px}
+ .job .actions>.button:not(.inline-icon){flex:none;padding:0 7px}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
  .history .side-head{flex-wrap:nowrap}
