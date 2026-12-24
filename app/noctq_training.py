@@ -93,6 +93,18 @@ DEFAULTS = {
 }
 
 
+changing = threading.RLock()  # Several pictures can be in work at once, see tools/train_style.py.
+
+
+def guarded(change):
+    """One file holds something of every picture. The change reads it and writes it anew, so two at once would lose what one of them wrote."""
+    @functools.wraps(change)
+    def alone(*of, **more):
+        with changing:
+            return change(*of, **more)
+    return alone
+
+
 # ---------- the folder of one style ----------
 def fair(name):
     """A name that is one folder and one file name, on Windows too."""
@@ -206,6 +218,7 @@ def doubts(words, entry):
     return set(said) <= known, [w for w in wrong if w[0] in said]
 
 
+@guarded
 def keep_check(path, words, wrong, written=None, of=None, own=()):
     """No words at all stand for a description that a model wrote and that nobody compared with the picture yet. written: that description, so that words which a person changed since are told apart.
 
@@ -220,6 +233,7 @@ def keep_check(path, words, wrong, written=None, of=None, own=()):
     put(path.parent / CHECKS, json.dumps({**known, path.name: entry}, ensure_ascii=False, indent=1))
 
 
+@guarded
 def keep_plain(path, words, whole):
     """This description stays as the model gave it: no check follows by itself, and nothing in it is the work of the program."""
     if path.name in (known := checks(path.parent)):
@@ -230,6 +244,7 @@ def keep_plain(path, words, whole):
         put(path.parent / HALF, json.dumps({**{k: v for k, v in was.items() if k != path.name}, **({} if whole else {path.name: words})}, ensure_ascii=False, indent=1))
 
 
+@guarded
 def keep_unclear(path, words):
     """These words are no description, such as a refusal. All of them are shown to the person as wrong, and no training begins by itself with them."""
     entry = checks(path.parent).get(path.name) or {}
@@ -255,6 +270,7 @@ def keep_old(path, words):
         put(path.parent / OLDER / f'{path.name}.json', json.dumps({'words': [*(w for w in older(path) if w != words), words]}, ensure_ascii=False, indent=1))
 
 
+@guarded
 def keep_fix(path, before, after, changes=(), hint='', odd=(), asked=False):
     """The model changed a description by itself, or as a hint of the person told it. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back.
 
@@ -291,11 +307,13 @@ def bones(path):
     return known if known.get('of') == _as_it_is(path) else None
 
 
+@guarded
 def keep_bones(path, size, joints):
     there = {file: one for file, one in noted(path.parent / BONES).items() if (path.parent / file).is_file()}
     put(path.parent / BONES, json.dumps({**there, path.name: {'of': _as_it_is(path), 'size': size, 'joints': joints}}, ensure_ascii=False))
 
 
+@guarded
 def keep_merged(path, words, count, whole):
     """whole: the last question put them together. Otherwise the first of them was corrected."""
     put(path.parent / MERGED, json.dumps({**noted(path.parent / MERGED), path.name: {'words': words, 'of': count, 'whole': whole}}, ensure_ascii=False, indent=1))
@@ -326,6 +344,7 @@ def hint(path):
     return noted(path.parent / HINTS).get(path.name, '')
 
 
+@guarded
 def keep_hint(path, text):
     """What the next writing of this picture has to change. '' for nothing."""
     if text != hint(path):
@@ -338,6 +357,7 @@ def said_of(path, words=None):
     return hint(path) or (told_by(words_of(path) if words is None else words, noted(path.parent / FIXES).get(path.name)) if kept is None else kept)
 
 
+@guarded
 def keep_said(path, text):
     """'' is kept too: then the person took it away."""
     if text != noted(path.parent / SAID).get(path.name):
@@ -351,6 +371,7 @@ def say_again(path, text):
     keep_said(path, text)
 
 
+@guarded
 def hand_over(source, file, target, new):
     """What was said about a picture goes with it, also when it gets another name there."""
     if file in (there := noted(source / SAID)):
@@ -369,6 +390,7 @@ def points(folder, chosen):
     return chosen['必寫項目'].strip() or (made.get('points', '') if made.get('for') == made_for(chosen) else '')
 
 
+@guarded
 def keep_points(folder, chosen, words):
     put(folder / POINTS, json.dumps({'for': made_for(chosen), 'points': words}, ensure_ascii=False, indent=1))
 
@@ -599,6 +621,7 @@ def _change(folder, new):
     put(path, json.dumps(values, ensure_ascii=False, indent=2))
 
 
+@guarded
 def leave(folder, **files):
     """Do without these pictures from now on. words=[file, ...], cut=[file, ...]"""
     put(folder / LEFT, json.dumps({**settings(folder)['left'], **files}, ensure_ascii=False, indent=1))
@@ -727,7 +750,8 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     All that take_up() needs is in this first note, because a run may be cut off before it says anything itself.
     trying: the steps of the result that is drawn right now, 0 for the model without any, or None. It needs ComfyUI then, also in the middle of a training. version: the number of the training that is being made.
     old: when all are done anew, those that still have what was there before.
-    were: a mark of the words of every picture that was asked for, so that what a person types until its turn comes is told apart."""
+    were: a mark of the words of every picture that was asked for, so that what a person types until its turn comes is told apart.
+    doing: when several pictures may be in work at once, each of them with what is done with it, the oldest first. file, since and usual are those of the oldest then, and counted is when left was."""
     now, onward = running(), ONWARD in files
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
@@ -738,7 +762,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, trying=None, version=None, waiting=False, ended=False, failed=False, tells=False, text='準備中',
          whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
-         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
+         **({} if again else {'joined': 0, 'mark': None, 'doing': [], 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
          **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
 
 
@@ -809,6 +833,9 @@ def last(name):
         if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
             spent, usual = time.time() - now['since'], now.get('usual')
             view |= {'file': now['file'], 'spent': spent, 'usual': usual, 'left': now['left'] and now['left'] - min(spent, usual or 0)}  # With several descriptions a picture takes minutes.
+            if rows := now.get('doing'):
+                view['doing'] = [{'file': row['file'], 'text': row['text'], 'spent': time.time() - row['since'], 'usual': row['usual']} for row in rows]
+                view['left'] = now['left'] and max(0, now['left'] - (time.time() - now['counted']))
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
@@ -1351,7 +1378,7 @@ def mount_training(app, board):
                 if step == 'describe' and files and not whole:
                     hint = b['hint'].strip() if isinstance(b.get('hint'), str) else ''
                     waits = now and (step, files[0]) in [(kind, file) for _, kind, file in in_line(now)]
-                    if hint or not waits and not (now and now.get('file') == files[0]):  # Asked for twice, the picture still waits with its hint.
+                    if hint or not waits and not (now and files[0] in (now.get('file'), *(row['file'] for row in now.get('doing') or ()))):  # Asked for twice, the picture still waits with its hint.
                         await asyncio.to_thread(ask_about, HOME / name / files[0], hint, 'hint' in b)
                     if waits:  # Once is enough. A second time would write it anew, without the hint.
                         return await answer(name)

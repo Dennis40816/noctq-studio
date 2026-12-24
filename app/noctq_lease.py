@@ -426,8 +426,7 @@ class Lease:
         finally:
             self.release(held)
 
-    @asynccontextmanager
-    async def hold_async(self, task, *, wait=0, tell=None, uses=None, model=None):
+    async def acquire_async(self, task, *, wait=0, tell=None, uses=None, model=None):
         """A cancelled request must not leave a lock behind in its worker thread."""
         gone = threading.Event()
 
@@ -446,7 +445,86 @@ class Lease:
                     self.release(done.result())
             work.add_done_callback(discard)
             raise
+        return held
+
+    @asynccontextmanager
+    async def hold_async(self, task, **options):
+        held = await self.acquire_async(task, **options)
         try:
             yield held
         finally:
             self.release(held)
+
+
+class Together:
+    """Several questions to one model at the same time, under one hold of the card. The first one in takes the card, and the last one out gives it back.
+
+    Each of them runs in a thread and an event loop of its own. Nobody joins while somebody else stands in line for the card, or after a question that went wrong:
+    those that run come to their end, and then the card goes on as it does after any job. The first question to a model that is not loaded yet is alone, because it loads the model."""
+    def __init__(self, lease):
+        self._lease, self._door = lease, threading.Lock()
+        self._held = self._model = self._why = None  # _why: what the one says who waits for the card. The others wait for the same.
+        self._inside, self._open, self._well, self._bad = 0, False, False, False
+
+    def _join(self, model):
+        """'first' for who has to take the card, 'in' for who comes in beside others, None as long as the door is closed."""
+        with self._door:
+            if not self._inside:
+                self._inside, self._model = 1, model
+                self._held = self._why = None
+                self._open = self._well = self._bad = False
+                return 'first'
+            if self._model != model:
+                self._open = False  # Or a question to another model could wait as long as there is anything to ask this one.
+            elif self._open and not self._lease._tickets():
+                self._inside += 1
+                return 'in'
+
+    def _leave(self, well):
+        """True for the last one. It closes the door behind itself, and nobody comes in until it has given the card back."""
+        with self._door:
+            self._well = self._well or well
+            if self._inside > 1:
+                self._inside -= 1
+                return False
+            self._open = False
+            return True
+
+    def spoil(self):
+        """A question went wrong in the middle, so nobody knows how the engine is. Others may still wait for their answers, so the last one unloads the model."""
+        with self._door:
+            self._bad, self._open = True, False
+
+    @asynccontextmanager
+    async def hold_async(self, task, *, model, keep, free, tell=None, **options):
+        """keep, free: see Held.keep(). The model stays when keep is not 0 and none of the questions went wrong."""
+        tell, well = tell or notify.get(), False
+
+        def heard(why):
+            self._why = why
+            tell(why)
+        while not (way := self._join(model)):
+            if why := self._why:
+                tell(why)
+            await asyncio.sleep(POLL / 3)
+        try:
+            if way == 'first':
+                self._held = await self._lease.acquire_async(task, model=model, tell=heard, **options)
+                self._why = None
+                with self._door:
+                    self._open = self._held.warm and self._held.model == model
+            yield self._held
+            well = True
+        finally:
+            if self._leave(well):
+                held = self._held
+                try:
+                    if self._bad or self._well and not keep:
+                        await asyncio.to_thread(free)
+                    elif self._well:
+                        held.keep(keep, free, model)
+                finally:
+                    if held:
+                        self._lease.release(held)
+                    with self._door:
+                        self._inside = 0

@@ -1,6 +1,7 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "thought", "delay", "pace", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "thought", "delay", "pace", "fail", "stuck", "starting", "loading", "slow", "slots"} and returns what the workbench asked for last.
+slots: so many questions at the same time find room, although the settings ask for more.
 pace: seconds between two letters. Without it an answer comes line by line. thought: what a model that shall think writes before its answer.
 """
 import asyncio
@@ -18,7 +19,8 @@ assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entr
 assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
 EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
-state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
+state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
+         'most': 0, 'seats': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
 
 
 def tokens(text):
@@ -49,6 +51,11 @@ async def health(request):
     return web.json_response({'status': 'ok', 'loaded': bool(state['loaded']), 'loading': state['loading'], 'model': state['loaded'] or known[0]})
 
 
+async def status(request):
+    slots = config['engine'].get('max-running', 1) if state['loaded'] else 1
+    return web.json_response({'service': 'basalt', 'loaded': bool(state['loaded']), 'concurrency': {'serving': min(slots, state.get('slots') or slots), 'requested': slots}})
+
+
 async def models(request):
     return web.json_response({'object': 'list', 'data': [{'id': name, 'reasoning': {'supported_efforts': EFFORTS, 'default_effort': 'high'}} for name in known]})
 
@@ -62,6 +69,7 @@ async def chat(request):
     if state['fail']:
         return web.json_response({'error': {'message': 'D:/a/private/path does not fit'}}, status=state['fail'])
     state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
+    state.update(most=max(state['most'], state['busy']), seats=[*state['seats'], (request.headers.get('x-session-id'), request.headers.get('x-session-conversations'))])
     try:
         asked = str(body.get('messages'))
         answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
@@ -113,5 +121,5 @@ async def control(request):
 
 if __name__ == '__main__':
     app = web.Application(client_max_size=64 * 1024 ** 2, middlewares=[locked])
-    app.add_routes([web.get('/health', health), web.get('/v1/models', models), web.post('/v1/chat/completions', chat), web.post('/v1/unload', unload), web.post('/control', control)])
+    app.add_routes([web.get('/health', health), web.get('/v1/status', status), web.get('/v1/models', models), web.post('/v1/chat/completions', chat), web.post('/v1/unload', unload), web.post('/control', control)])
     web.run_app(app, host='127.0.0.1', port=config['server']['port'], print=None, handler_cancellation=True)
