@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image
 
 import noctq_styles as styles
-from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, shape, trials
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, trials
 
 ABOUT, SHOTS, COVER, RESULTS = '畫風.json', '畫風圖', '預覽', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
@@ -178,7 +178,8 @@ def unpack(source, stem):
                         write(info, fresh / at / called(inner[-1], name) if at else fresh / inner[0])
                 settings(fresh)
                 for path in pictures(fresh):
-                    shape(path)
+                    with Image.open(path, formats=list(KINDS)) as image:
+                        image.getexif()  # It reads a PNG to its end, and one that was cut off would end every step of the training.
                 for info, file in results:
                     if not (path := LORAS / called(file, name)).exists():
                         keep(info, path)

@@ -3163,7 +3163,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   };
   // While others are being done, this one joins the line.
   let drawn='',asking=false,waits=false; // Asked for, and its turn has not come yet. From its first picture on, the run tells who waits.
-  const single=(step,more={})=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');unsent=null;asking=waits=true;return act('run',{step,file,...more},name).then(out=>{asking=false;waits=waits&&!!out;if(now?.name===name)void look(name);return out;});};
+  const single=(step,more={})=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');unsent=null;asking=waits=true;return act('run',{step,file,...more},name).then(out=>{asking=false;waits=waits&&!!out;if(!out&&shown?.file===file)fillPic();if(now?.name===name)void look(name);return out;});};
   const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
@@ -3209,7 +3209,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if(p.words!==saved&&!sending&&!unsent&&document.activeElement!==words){ // Written by the model meanwhile.
     wordings=[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
    }
-   write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy);compare(p.words?'檢查描述':'',busy);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
+   write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
@@ -3239,8 +3239,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const files=now.pictures.map(p=>p.file);order=files.filter(f=>cardOf(f)?.item.checkVisibility());known=new Set(files);warned=now.run?.failed?now.run.text:'';
   if(!pic.open)pic.showModal();if(!el('toast').hidden&&dialog.contains(el('toast')))pic.append(el('toast'));turnPic(file);
  }
+ // The words go back to their card, and its menu tells of a hint that was typed here.
+ function leaveCard(){const last=shown;if(!last)return;last.home();const p=now?.pictures.find(p=>p.file===last.file);if(p)last.fill(p);}
  function turnPic(file){
-  shown?.home();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;hint.value=hints.get(file)??'';picZoom.reset();fillPic();tick();
+  leaveCard();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;hint.value=hints.get(file)??'';picZoom.reset();fillPic();tick();
   const strip=el('picStrip'),b=strip.querySelector('[aria-current]');if(b)strip.scrollLeft=b.offsetLeft-strip.offsetLeft-(strip.clientWidth-b.offsetWidth)/2;
  }
  function fillPic(){
@@ -3259,8 +3261,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=!p.words;for(const id of ['picWrite','picCheck','picRecut'])el(id).disabled=busy;
   // Without this nobody could tell whether the hint, which is gone from its field by then, had been of any use.
-  const failed=!going&&!!run?.odd?.includes(p.file)&&!!p.hint,told=el('picSaid');told.hidden=mine||waits||!failed&&!(p.said&&p.fixes.length);told.className=failed?'warn':'quiet';
-  told.textContent=failed?'模型看了提示，但沒有改出不一樣的描述。提示還留著：換個說法，或直接寫出要的詞，再試一次。':'照「'+p.said+'」改了 '+p.fixes.length+' 處，列在描述下面。';
+  const [asked,why,what]=run?.missed?.[p.file]??[],missed=!!why&&asked===p.hint,told=el('picSaid');told.hidden=mine||waits||!missed&&!p.said;told.className=missed?'warn':'quiet';
+  told.textContent=!missed?'照「'+p.said+'」'+(p.fixes.length?'改了 '+p.fixes.length+' 處，列在描述下面。':'寫好了。'):why==='late'?'你剛才改了描述，所以沒有放上模型寫的那一份。提示還留著，要的話再按一次。':
+   why==='part'?'改過了，但可能還沒完全照提示：'+what+'。提示還留著，可以再按一次，或換個說法。':'模型看了提示，但沒有改出不一樣的描述。提示還留著：換個說法，或直接寫出要的詞，再試一次。';
   const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
   only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
   el('picOnlyNote').textContent=!cuts?'整批的「去背，只學主體」沒有打開。':exam?'考題不拿去訓練，所以不用去背。':whole?'這張連背景一起學。':p.cut&&!cut?'找不到主體，這張會整張都學。':'背景不會學進畫風。';
@@ -3304,7 +3307,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  // The words go back to their card, and what can still be undone stays in reach.
  function leavePic(){
   const last=shown;if(!last)return null;
-  shown=null;last.home();photo.removeAttribute('src');photo.hidden=true;el('picStrip').replaceChildren();delete el('picStrip').dataset.files;
+  leaveCard();shown=null;photo.removeAttribute('src');photo.hidden=true;el('picStrip').replaceChildren();delete el('picStrip').dataset.files;
   if(pic.contains(el('toast')))(dialog.open?dialog:document.body).append(el('toast'));
   return last;
  }

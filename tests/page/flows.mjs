@@ -1268,7 +1268,10 @@ const flows = {
     await p.click('#picHint'); await p.key('Enter', 13); await p.until(`document.querySelector('#picPanel textarea').value==='一位少年，看著畫面右側，坐著。'&&/檢查過了/.test(${text('#picMark')})&&!document.querySelector('#picDeeds').hidden`, 'changed and checked');
     const sent = (await (await fetch(`http://127.0.0.1:${comfy}/control`, {method: 'POST', body: '{}'})).json()).asked; assert.ok(sent.some(t => t.includes('他看的是右邊') && t.includes('看著鏡頭')), 'the model got the words and the hint: ' + JSON.stringify(sent.slice(-4)));
     assert.deepEqual(await p.run(`[document.querySelector('#picHint').value,${text('#picWrite')},document.querySelector('#picDesk .train-fixes summary').textContent,document.querySelector('#picDesk .train-fixes button').textContent]`), ['', '重寫描述', '模型改了 1 處', '看著鏡頭 → 看著畫面右側']);
-    await look('hinted'); await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await control({writer: ''}); await p.key('Escape', 27); await p.until(`!${isOpen}`);
+    await look('hinted'); assert.equal(await p.run(text('#picSaid')), '照「他看的是右邊」改了 1 處，列在描述下面。');
+    await p.type('#picHint', '再看一次手'); await p.key('Enter', 13); await p.until(`/沒有改出不一樣的描述/.test(${text('#picSaid')})&&${shown('#picSaid')}`, 'the page says that the hint did nothing');
+    assert.equal(await p.run(`document.querySelector('#picHint').value`), '再看一次手', 'and it can be put in other words'); await tidy('a hint that did nothing'); await look('hint-missed'); await p.type('#picHint', '');
+    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await control({writer: ''}); await p.key('Escape', 27); await p.until(`!${isOpen}`);
     // What every description has to say, how long it is and who writes it belong to the training.
     const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(`document.querySelector('#trainLength')`, 'rich');
