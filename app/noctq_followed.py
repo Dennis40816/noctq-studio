@@ -179,7 +179,7 @@ def wanted(prompt, opts):
         return ''
     words = '' if opts.get('style_only') else (opts.get('typed') or prompt).strip()
     name = (opts.get('style') or {}).get('name')
-    if name in styles.NAMES:  # Only these names are sure to say how the picture looks.
+    if name in styles.NAMES and not opts.get('kept'):  # Only these names are sure to say how the picture looks. A style that stays is no change to look for.
         words += ('\n' if words else '') + f'整張圖的畫風是{name}。'
     return words
 

@@ -3,6 +3,7 @@ import asyncio
 import base64
 import binascii
 import datetime
+import functools
 import hashlib
 import html
 import io
@@ -211,6 +212,8 @@ def state(row):
         r.update(live.get(row['id'], {}))
     try:
         r['options'] = json.loads(row['options'])
+        if r['options'].get('previous') and not r['options'].get('style') and 'wears' not in r['options']:
+            r['options']['wears'] = worn(r['options']['previous'])  # A job from before the style was kept.
         if row['reference']:
             r['reference_url'] = '/reference/' + row['id']
             r['reference_thumb_url'] = '/api/thumb/' + row['id'] + '?of=reference'
@@ -430,7 +433,7 @@ def _details_for(opts, prompt, pictures):
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, style, more, detail, bool(opts.get('region_mask')))
+        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')))
     return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
 
 
@@ -480,6 +483,24 @@ def note_sent(jid, opts, text):
         log.warning('The words sent for %s were not stored', jid)  # The picture matters more.
 
 
+@functools.lru_cache(maxsize=4096)
+def worn(jid):
+    """The style of a finished picture. Edits without a style of their own keep the one of the picture that they began with."""
+    opts = stored_options(jid) or {}
+    return opts.get('style') or (opts['wears'] if 'wears' in opts else worn(opts['previous']) if opts.get('previous') else None)
+
+
+def still_worn(opts):
+    """The style whose trained part this job uses although nobody chose it now. None when the file is gone: the picture matters more."""
+    if opts.get('style'):
+        return opts['style']
+    look = opts.get('wears')
+    try:
+        return look if look and look.get('lora') and look['lora'] in noctq_comfy.api('/models/loras') else None
+    except (OSError, ValueError, noctq_comfy.ComfyUnavailable):
+        return None
+
+
 async def process(jid, opts, reference, prompt):
     global active, generation, redrawing, yielding
     generation = noctq_stop.Generation(jid)
@@ -507,9 +528,11 @@ async def process(jid, opts, reference, prompt):
             write = (lambda text, *a: write_details(jid, opts, text, *a)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
             rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
-                res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')))
+                res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
             elif reference:
-                args = dict(reference=reference, instruction=words, preset=opts['preset'], seed=seed, style=opts.get('style'), details=opts.get('style_details'))
+                # The sentence for a wider picture is fixed. The trained part of the style draws the new border like the rest.
+                look = await asyncio.to_thread(still_worn, opts) if opts.get('extend_only') else opts.get('style')
+                args = dict(reference=reference, instruction=words, preset=opts['preset'], seed=seed, style=look, details=opts.get('style_details'), kept=bool(opts.get('kept')))
                 if opts['size']:
                     args['size'] = opts['size']
                 if opts.get('turbo'):
@@ -922,7 +945,7 @@ def collect_result(jid, opts, reference=None):
         waiting = []
     if waiting:
         update(jid, status='running', stage='接回先前的工作', error=None)
-        with LEASE.hold('recover', wait=60, uses=noctq_names.drawing(opts.get('style'))):
+        with LEASE.hold('recover', wait=60, uses=noctq_names.drawing(opts.get('style') or (opts.get('refine') or opts.get('extend_only')) and opts.get('wears') or None)):
             closing = False
             try:
                 noctq_comfy.wait_for(waiting[0])
@@ -1640,9 +1663,12 @@ def check_request(b):
     if len(look) + len(style['text'] if style else '') > 4000:
         raise ValueError('提示詞和畫風合計最多 4,000 字。')
     prompt = '' if look else prompt
-    style_only = bool(style) and not prompt
-    extend_only = bool(extend) and not prompt and not style
-    cutout_only = backdrop == 'none' and not prompt and not style and has_base
+    kept = b.get('kept') is True and bool(style) and has_base  # The picture is in this style already.
+    style_only = bool(style) and not prompt and not kept
+    extend_only = bool(extend) and not prompt and (not style or kept)
+    cutout_only = backdrop == 'none' and not prompt and (not style or kept) and has_base
+    if cutout_only:
+        style = None  # Nothing is drawn anew.
     if refining or extend_only or cutout_only or style_only:
         prompt = prompt or (REFINE_TEXT if refining else CUTOUT_TEXT if cutout_only else ('改成' if has_base else '') + style['name'] if style_only else f'把畫面自然延伸到 {extend}。')
     if not 1 <= len(prompt) <= 4000:
@@ -1709,7 +1735,7 @@ def check_request(b):
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
-        **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}),
+        **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 
@@ -1781,6 +1807,12 @@ def check_shape(name, opts):
             extension.plan(base.size, opts['extend'], opts['preset']) if opts.get('extend') else sizes.refine_size(base.size)
 
 
+def note_worn(b, opts, previous):
+    """Remember the style of the base picture for a job without one. plain: the person took the style off."""
+    if previous and not opts.get('style'):
+        opts['wears'] = None if b.get('plain') is True else worn(previous)
+
+
 async def store_references(b, token, opts, made):
     """Write this job's own copies. Every created file is listed in made, so a failure leaves nothing."""
     again, previous = b.get('reference_from'), b.get('previous')
@@ -1792,6 +1824,7 @@ async def store_references(b, token, opts, made):
         old = json.loads(row['options'])
         opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous') if old.get(k)})
         opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
+        note_worn(b, opts, old.get('previous'))
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
         if opts['region_mask'] and opts['size']:
             raise ValueError('選區改圖不能另外指定輸出尺寸。')
@@ -1813,6 +1846,7 @@ async def store_references(b, token, opts, made):
         return None
     second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
     opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
+    note_worn(b, opts, previous)
     mask, figure = b.get('region_mask'), await decode(b['pose'], '姿勢圖') if b.get('pose') else None
 
     def write():

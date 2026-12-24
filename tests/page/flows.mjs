@@ -626,7 +626,7 @@ const flows = {
     await p.click('#artMenu summary'); await p.until(`/只重畫選區/.test(${text('#artNote')})`); await tidy('a look for the selection'); await p.click('#artMenu summary');
     await make('Change the middle to a blue ball');
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact,data.jobs[0].options.style.name]`), [true, true, '水墨畫']);
-    assert.equal(await p.run('art.key'), '');
+    assert.equal(await p.run('art.key'), 's:ink', 'the look stays for the next part');
     await p.click('#baseUse'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
   },
   async pose() {
@@ -1513,7 +1513,7 @@ const flows = {
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoFacts')), /畫風水墨畫/);
     await p.key('Escape', 27);
-    // An edit: the style alone is enough, and it is used once.
+    // An edit: a new style alone is enough. The picture that came out wears it, so the same style is not drawn a second time by itself.
     await p.click('#canvasEdit');
     await p.until(shown('#thumb1'));
     await p.type('#prompt', ' '); await p.run(`(()=>{prompt.value='';prompt.dispatchEvent(new Event('input',{bubbles:true}))})()`);
@@ -1523,7 +1523,8 @@ const flows = {
     await tidy('style for an edit');
     await make('');
     assert.ok(await p.run(`${last}.options.style_details?.length`), 'the writer says how the picture looks in that style');
-    assert.deepEqual(await p.run(`[${last}.prompt,${last}.options.style_only,${last}.reference_url!==null,${label}]`), ['改成油畫', true, true, '畫風']);
+    assert.deepEqual(await p.run(`[${last}.prompt,${last}.options.style_only,${last}.reference_url!==null,${label}]`), ['改成油畫', true, true, '油畫']);
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'the same style once more needs words');
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoFacts')), /類型改畫風/);
     // The settings of that job come back without its title in the prompt.
@@ -1561,6 +1562,56 @@ const flows = {
     await p.run('save()'); await p.go(HOME);
     await p.until(`${label}==='季節卡片'`, 'the draft keeps the style');
     assert.equal(await p.run(`art.values['畫風']`), '水彩');
+  },
+  // An edit goes on in the style of its picture. Only the person takes it off.
+  async worn() {
+    const look = key => `.look:has([value="${key}"])`, label = text('#artLabel'), last = 'data.jobs[0]', said = `${last}.options`;
+    const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
+    const words = async () => (await p.run(`fetch('/image/'+${last}.id).then(r=>r.arrayBuffer()).then(b=>new TextDecoder().decode(b))`));
+    await make('a white owl');
+    const owl = await p.run(`${last}.id`);
+    await open(); await p.click(look('s:ink')); await make('a red fox');
+    const fox = await p.run(`${last}.id`);
+    // Nobody chose a style for the new pictures now, yet the edit has the one of the fox.
+    await open(); await p.click(look('')); assert.equal(await p.run(label), '畫風');
+    await p.run('artPicked=false');
+    await p.click('#canvasEdit'); await p.until(shown('#thumb1'));
+    assert.match(await p.run(text('#toastText')), /會維持它的畫風「水墨畫」/);
+    assert.deepEqual(await p.run(`[${label},${text('#submit')},document.querySelector('#submit').disabled]`), ['水墨畫', '開始改圖', true]);
+    await open(); assert.match(await p.run(text('#artNote')), /已經是這個畫風/); await tidy('a style that stays'); await p.click('#artMenu summary');
+    for (const wish of ['wave a paw', 'close its eyes']) { // It does not go after one picture.
+      await make(wish);
+      assert.deepEqual(await p.run(`[${said}.kept,${said}.style.name,${said}.style_only??false,${label}]`), [true, '水墨畫', false, '水墨畫'], wish);
+      assert.match(await words(), /wave a paw|close its eyes/);
+    }
+    // After a reload too.
+    await p.run('save()'); await p.go(HOME); await p.until(`${label}==='水墨畫'`, 'the style after a reload');
+    // Without its base picture the page goes on as before.
+    if (await p.run(shown('#rm1'))) { await p.click('#rm1'); await p.until(`${label}==='畫風'`, 'the choice from before'); }
+    // The same style once more is a wish of its own: everything is drawn anew.
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${fox}'))`); await p.click('#canvasEdit'); await p.until(`${label}==='水墨畫'`);
+    await open(); await p.click(look('s:ink'));
+    await p.until(`${text('#submit')}==='開始改畫風'`, 'chosen once more');
+    await make('');
+    assert.deepEqual(await p.run(`[${said}.style_only,${said}.kept??null]`), [true, null]);
+    // Taken off, it stays off in the pictures that follow.
+    await open(); await p.click(look('')); await make('like a photo');
+    assert.deepEqual(await p.run(`[${said}.style??null,${said}.wears??null]`), [null, null]);
+    await make('at night'); assert.deepEqual(await p.run(`[${said}.style??null,${label}]`), [null, '畫風']);
+    // A picture of another kind says that it is going to change, with a way out.
+    await p.click('#rm1'); await open(); await p.click(look('s:ink'));
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${owl}'))`); await p.click('#canvasEdit');
+    assert.match(await p.run(text('#toastText')), /會改成「水墨畫」畫風/);
+    await p.type('#prompt', 'open its wings'); assert.equal(await p.run(text('#submit')), '改圖並換畫風');
+    assert.equal(await p.run(text('#undoLabel')), '不換畫風'); await p.click('#undoArchive'); assert.deepEqual(await p.run(`[${label},${text('#submit')}]`), ['畫風', '開始改圖']);
+    // The message on a phone: no keys, and no taller than two rows.
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await p.phone(width, height); await p.run(`toast('已移到垃圾桶。這張圖和它的設定都會留著。',true)`); await sleep(80);
+      const [high, wide, keys, button] = await p.run(`(()=>{const r=document.querySelector('#toast').getBoundingClientRect(),b=document.querySelector('#undoArchive').getBoundingClientRect();return [r.height,r.width,${shown('#toast kbd')},b.height];})()`);
+      assert.ok(high <= 72 && wide > Math.min(300, width * .8), `${width}x${height}: ${wide}x${high}`); assert.equal(keys, false); assert.ok(button < 48, 'the button has one row');
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `toast-${width}.png`));
+    }
+    await p.touch(false);
   },
   async looks() {
     const label = text('#artLabel'), last = 'data.jobs[0]', shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, name + '.png')); } }, shots = `document.querySelectorAll('#recipeShots .shot').length`;
