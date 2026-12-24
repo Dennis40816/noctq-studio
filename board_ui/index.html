@@ -328,7 +328,7 @@
 <dialog id="styleDialog" aria-labelledby="styleTitle">
  <div class="answer-head"><h2 id="styleTitle">自訂畫風</h2><button type="button" class="image-preview-close" id="styleClose" aria-label="關閉自訂畫風" title="關閉（Esc）">×</button></div>
  <div class="style-editor">
-  <div class="recipe"><div class="row between"><div class="with-tip"><label for="styleChoice">從哪個畫風開始</label><button type="button" class="tip" aria-label="說明：先選一個現成的當起點，再改成自己的。&#10;匯出：把一個畫風存成一個檔案，當備份或給別人。&#10;匯入：讀回那個檔案，或單獨的 LoRA。"></button></div><div class="row"><button type="button" id="styleImport" class="text-action">匯入</button><button type="button" id="styleExport" class="text-action" aria-haspopup="dialog" hidden>匯出</button></div></div><select id="styleChoice"></select><input type="file" id="styleImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></div>
+  <div class="recipe"><div class="row between"><div class="with-tip"><label for="styleChoice">從哪個畫風開始</label><button type="button" class="tip" aria-label="說明：先選一個現成的當起點，再改成自己的。&#10;匯出：把一個畫風存成一個檔案，當備份或給別人。&#10;匯入：讀回那個檔案，或單獨的 LoRA。"></button></div><div class="row"><button type="button" id="styleImport" class="text-action" aria-haspopup="dialog">匯入</button><button type="button" id="styleExport" class="text-action" aria-haspopup="dialog" hidden>匯出</button></div></div><select id="styleChoice"></select></div>
   <details class="recipe" id="recipeEdit"><summary>名稱與內容</summary>
    <label for="recipeName">名稱</label><input id="recipeName" type="text" maxlength="72" autocomplete="off" placeholder="例如 雨夜街景">
    <div class="recipe" role="group" aria-labelledby="loraTitle"><div class="with-tip"><span id="loraTitle">LoRA</span><button type="button" class="tip" aria-label="說明：訓練出來的檔案，選了就照它學到的畫法畫。&#10;可以放好幾個，畫圖前在「畫風」選單裡換。"></button></div>
@@ -362,7 +362,7 @@
 <dialog id="trainDialog" aria-labelledby="trainTitle" data-tab="prep" data-part="words">
  <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><details id="trainKeep" class="pop down" hidden><summary class="icon" title="匯出或刪除" aria-label="匯出或刪除這個訓練">⋯</summary><div class="sheet deeds"><button type="button" id="trainExport" class="deed" aria-haspopup="dialog"><span>匯出這個畫風</span><small>存成一個檔案當備份，可以包含 LoRA、圖片和描述。</small></button><button type="button" id="trainForget" class="deed"><span></span><small>圖片、描述和試畫會永久刪除。練好的 LoRA 和畫風會留著。</small></button></div></details><div id="trainTabs" class="switch" role="group" aria-label="訓練的階段" hidden><button type="button" value="prep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16M7 14l3.5-3.5 3 3 2-2 3.5 3.5"/></svg>準備<small></small></button><button type="button" value="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5v15h16M7.5 8.5l4 4.5 3-2 5 5"/></svg>進度<small></small></button><button type="button" value="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z"/></svg>挑一份<small></small></button></div><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
  <div class="train-body">
-  <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><datalist id="trainNames"></datalist><input type="text" id="trainName" list="trainNames" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action">匯入畫風</button><input type="file" id="trainImportFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA"></form>
+  <form id="trainNew"><div class="with-tip"><label for="trainName">新畫風的名稱</label><button type="button" class="tip" aria-label="說明：準備 10 到 30 張同一種畫法的圖，人物和場景盡量不同。&#10;短邊最好有 1024。"></button></div><div class="fill-row"><datalist id="trainNames"></datalist><input type="text" id="trainName" list="trainNames" maxlength="60" required autocomplete="off" placeholder="例如 厚塗人物"><button type="submit" class="button">建立</button></div><button type="button" id="trainImport" class="text-action" aria-haspopup="dialog">匯入畫風</button></form>
   <section id="trainPictures" class="train-pane" aria-labelledby="trainPicturesTitle" hidden>
    <div id="trainParts" class="switch" role="group" aria-label="圖片和設定"><button type="button" value="pics">圖片</button><button type="button" value="words">描述怎麼寫</button><button type="button" value="learn">怎麼訓練</button></div>
    <div class="train-work style-editor"><div id="trainShots">
@@ -445,6 +445,17 @@
  <ol id="queueList"></ol>
  <div class="actions"><button type="button" id="queueAll" class="text-action danger-outline" hidden>取消全部排隊</button></div>
 </dialog>
+<dialog id="importDialog" aria-labelledby="importTitle"><form id="importForm" novalidate>
+ <div class="answer-head"><h2 id="importTitle">匯入畫風</h2><button type="button" class="image-preview-close" id="importClose" aria-label="關閉匯入" title="關閉（Esc）">×</button></div>
+ <div class="import-ask"><p class="quiet">選匯出的畫風（.zip），或單獨的 LoRA（.safetensors）。</p>
+  <button type="button" class="button" id="importPick">選這台裝置的檔案</button><input type="file" id="importFile" accept=".zip,.safetensors" hidden aria-label="選擇匯出的畫風或 LoRA">
+  <div class="with-tip"><label for="importPath">從電腦上選</label><button type="button" class="tip" aria-label="說明：檔案已經在工作台那台電腦上時，用這個最快，不用從手機傳。&#10;點資料夾會打開，點檔案就匯入。也可以貼上路徑。"></button></div>
+  <div class="fill-row"><input id="importPath" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="檔案或資料夾的路徑"><button type="submit" class="button">打開</button></div></div>
+ <div class="import-look"><div class="row"><button type="button" class="button" id="importUp">上一層</button><button type="button" class="button" id="importTop">下載和磁碟</button></div>
+  <p id="importAt"></p><ul id="importList" aria-labelledby="importAt"></ul></div>
+ <div class="import-now"><i class="spin" aria-hidden="true"></i><p id="importDoing" role="status"></p><progress id="importBar" hidden aria-label="上傳進度"></progress><span id="importPart" class="quiet"></span><button type="button" class="button" id="importStop" hidden>取消</button></div>
+ <p id="importNote" role="status" class="quiet"></p>
+</form></dialog>
 <dialog id="packDialog" aria-labelledby="packTitle"><form id="packForm">
  <div class="answer-head"><h2 id="packTitle"></h2><button type="button" class="image-preview-close" id="packClose" aria-label="關閉匯出" title="關閉（Esc）">×</button></div>
  <p id="packAlways" class="quiet">畫風的內容、預覽圖和參考圖都會放進去。</p>

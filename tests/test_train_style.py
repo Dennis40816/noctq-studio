@@ -1,6 +1,7 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
 import asyncio
 import base64
+import ctypes
 import functools
 import importlib.util
 import io
@@ -4996,10 +4997,74 @@ class TrainingPage(unittest.TestCase):
         before = sorted(loras.iterdir())
         (cloud / 'a.safetensors').write_bytes(b'hello')
         (cloud / 'b.zip').write_bytes(b'PK\3\4')
-        for path, words in ((source, '找不到'), (cloud, '資料夾'), (cloud / 'a.safetensors', '不是 LoRA'), (cloud / 'b.zip', '匯入'),
+        for path, words in ((source, '找不到'), (cloud, '資料夾'), (cloud / 'a.safetensors', '不是 LoRA'), (cloud / 'b.zip', '不完整'),
                             ('色鉛筆.safetensors', '完整的路徑'), ('', '完整的路徑'), ('https://example.com/a.safetensors', '網址')):
             self.assertIn(words, take(path, code=400)['error'])
         self.assertEqual(sorted(loras.iterdir()), before)
+        shutil.rmtree(cloud)
+
+    def ask(self, what, path, code=200):
+        got, answer = self.main.call('/api/style-' + what, {'path': path and str(path)})
+        self.assertEqual(got, code, answer)
+        return answer if code == 200 else answer['error']
+
+    def test_an_exported_style_comes_in_by_its_path(self):
+        loras, there = self.main.folder / 'comfy' / 'output' / 'loras', self.main.downloads / '給 手機'
+        there.mkdir()
+        self.lora('晨霧-v1-300', 'NQF，晨霧', b'1' * 3_000_000)
+        self.send('晨霧/create')
+        self.send('晨霧/picture', {'file': '船.png', 'data': png(picture((640, 480)))})
+        shot = png(picture((64, 48)))
+        style = {'name': '晨霧', 'text': 'NQF，晨霧', 'soft': False, 'lora': '晨霧-v1-300.safetensors', 'loras': [{'file': '晨霧-v1-300.safetensors', 'strength': 1, 'text': '', 'soft': False}]}
+        (there / '晨霧.zip').write_bytes(self.export(**style, cover=shot, training='晨霧'))
+        self.send('晨霧/forget')
+        (loras / '晨霧-v1-300.safetensors').unlink()
+        expected = {'kind': 'style', **style, 'cover': shot, 'pictures': [], 'training': '晨霧'}
+        self.assertEqual(self.ask('file', f' "{there / "晨霧.zip"}"\n'), expected, 'the quotes of Explorer are no part of the path')
+        self.assertTrue((loras / '晨霧-v1-300.safetensors').is_file())
+        self.send('晨霧/forget')
+        self.assertEqual(self.bring('晨霧.zip', (there / '晨霧.zip').read_bytes()), expected, 'the same as when a page sends it')
+        self.send('晨霧/forget')
+        self.assertFalse([p for p in self.home.iterdir() if p.name.startswith(('.import', '晨霧'))])
+        shutil.rmtree(there)
+
+    def test_the_folders_of_the_computer_can_be_looked_through(self):
+        there = self.main.downloads / '找檔案'
+        for folder in ('b 夾', 'A 夾', '.git', '藏起來'):
+            (there / folder).mkdir(parents=True)
+        for n, name in enumerate(('舊.zip', '新.SAFETENSORS', 'c.txt', '雲.zip')):
+            (there / name).write_bytes(b'x' * (n + 1))
+            os.utime(there / name, (1000 + n, 1000 + n))
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.SetFileAttributesW(str(there / '藏起來'), 0x2)
+        kernel.SetFileAttributesW(str(there / '雲.zip'), 0x1000)  # As a cloud drive marks a file that it has not brought down.
+        found = self.ask('folder', f'"{there}"')
+        self.assertEqual((found['path'], found['up']), (str(there), str(self.main.downloads)))
+        self.assertEqual([(f['name'], f['path'], f['bytes'], f['time'], f['away']) for f in found['files']],
+                         [('雲.zip', str(there / '雲.zip'), 4, 1003, True), ('新.SAFETENSORS', str(there / '新.SAFETENSORS'), 2, 1001, False), ('舊.zip', str(there / '舊.zip'), 1, 1000, False)], 'the newest first')
+        self.assertEqual([f['name'] for f in found['folders']], ['A 夾', 'b 夾', '.git', '藏起來'], 'what Windows hides comes last')
+        # It begins with the downloads. Above a drive is the computer itself.
+        self.assertEqual(self.ask('folder', '')['path'], str(self.main.downloads))
+        self.assertEqual(self.ask('folder', None), {'path': None, 'up': None, 'files': [], 'folders': [{'name': '下載', 'path': str(self.main.downloads)}]})
+        self.assertEqual(self.ask('folder', there / '舊.zip'), {'file': str(there / '舊.zip')}, 'a file is there to be brought in')
+        for path, words in ((there / '沒有', '找不到這個檔案或資料夾'), (there / 'a?b', '找不到'), ('找檔案', '完整的路徑'), ('https://example.com/a.zip', '網址')):
+            self.assertIn(words, self.ask('folder', path, 400))
+        # What cannot be read says why, and what to do: a folder of somebody else, a file that is in use, and one that is still in the cloud.
+        subprocess.run(['icacls', there / 'b 夾', '/deny', '*S-1-1-0:(RD)'], check=True, capture_output=True)
+        try:
+            self.assertIn('Windows 不讓工作台看這個資料夾', self.ask('folder', there / 'b 夾', 400))
+        finally:
+            subprocess.run(['icacls', there / 'b 夾', '/remove:d', '*S-1-1-0'], check=True, capture_output=True)
+        kernel.CreateFileW.restype, kernel.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        for name, words in (('舊.zip', '別的程式正在用它'), ('雲.zip', '還在雲端')):
+            held = kernel.CreateFileW(str(there / name), 0x80000000, 0, None, 3, 0, None)  # Nobody else may open it.
+            self.assertNotEqual(held, ctypes.c_void_p(-1).value)
+            try:
+                self.assertIn(words, self.ask('file', there / name, 400))
+            finally:
+                kernel.CloseHandle(held)
+        self.assertIn('不是 LoRA', self.ask('file', there / '雲.zip', 400), 'and it is read as soon as it can be')
+        shutil.rmtree(there)
 
     def test_a_training_is_deleted_as_a_whole(self):
         self.send('雲/create')

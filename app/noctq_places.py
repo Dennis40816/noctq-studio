@@ -1,14 +1,16 @@
-"""Where a backup could go: cloud drives that this computer shows as a folder, and other disks. Nothing here signs in anywhere."""
+"""Where a backup could go: cloud drives that this computer shows as a folder, and other disks. And where a person looks for a file. Nothing here signs in anywhere."""
 import ctypes
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 
 FOLDER = 'NoctQ 備份'
 CLOUD = ('My Drive', '我的雲端硬碟')  # What Google Drive calls the folder of the person.
-FIXED, REMOVABLE = 3, 2
+FIXED, REMOVABLE, NETWORK = 3, 2, 4
 STAND_IN = 'NOCTQ_DRIVES'  # Only for tests, so that they never ask the disks of this computer: [[root, label]] as JSON, or '' for none.
+DOWNLOADS, STAND_IN_DOWNLOADS = uuid.UUID('374de290-123f-4565-9164-39c4925e467b'), 'NOCTQ_DOWNLOADS'  # The name that Windows has for that folder, and the one of the tests.
 
 
 def _kernel():
@@ -18,18 +20,32 @@ def _kernel():
     return kernel
 
 
-def drives():
-    """[(root, label)] of the disks that are there. Network drives are left out, because one that is away holds everything up."""
+def drives(network=False):
+    """[(root, label)] of the disks that are there. Network drives come without a label and only when asked for, because one that is away holds everything up."""
     if (told := os.environ.get(STAND_IN)) is not None:
         return [tuple(one) for one in json.loads(told or '[]')]
     kernel, found = _kernel(), []
     for n in range(26):
         root = f'{chr(65 + n)}:\\'
-        if kernel.GetLogicalDrives() >> n & 1 and kernel.GetDriveTypeW(root) in (FIXED, REMOVABLE):
+        kind = kernel.GetDriveTypeW(root) if kernel.GetLogicalDrives() >> n & 1 else None
+        if kind in (FIXED, REMOVABLE):
             label = ctypes.create_unicode_buffer(261)
             if kernel.GetVolumeInformationW(root, label, 261, None, None, None, None, 0):  # Not for an empty card reader.
                 found.append((root, label.value))
+        elif network and kind == NETWORK:
+            found.append((root, ''))
     return found
+
+
+def downloads():
+    """The folder for downloads, wherever the person has moved it. The home folder when there is none."""
+    place = os.environ.get(STAND_IN_DOWNLOADS)
+    if place is None and os.name == 'nt':
+        shell, free, told = ctypes.WinDLL('shell32'), ctypes.WinDLL('ole32').CoTaskMemFree, ctypes.c_wchar_p()
+        shell.SHGetKnownFolderPath.argtypes, free.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p], [ctypes.c_void_p]
+        place = told.value if shell.SHGetKnownFolderPath(DOWNLOADS.bytes_le, 0, None, ctypes.byref(told)) == 0 else None
+        free(told)
+    return Path(place) if place and os.path.isdir(place) else Path.home()
 
 
 def disk(path):

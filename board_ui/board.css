@@ -790,6 +790,25 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(.lora-row,.pack-row) input{flex:none}
 .pack-row small{margin-left:auto;text-align:right}
 #packNote{margin:0 auto 0 0;align-self:center;font-size:14px}
+/* Bringing a style in. The window keeps its size while somebody looks through the folders, and only the list scrolls. */
+#importDialog:not([data-busy]){height:min(720px,calc(100dvh - 28px))}
+#importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(180px,1fr) auto/minmax(0,1fr);height:100%}
+#importDialog[data-busy] :is(.import-ask,.import-look),#importDialog:not([data-busy]) .import-now,#importNote:empty{display:none}
+.import-ask{display:grid;gap:8px;align-content:start;min-width:0}
+.import-ask label{font-weight:600}
+.import-ask .with-tip{margin-top:6px}
+.import-look{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:8px;min-width:0;min-height:0}
+#importAt{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+#importNote{font-size:14px}
+#importList{margin:0 -10px;padding:0;list-style:none;overflow:auto;scrollbar-width:thin}
+#importList button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 10px;border:0;border-radius:10px;background:none;text-align:left}
+#importList button:hover{background:var(--hover)}
+#importList svg{color:var(--dim)}
+#importList span{min-width:0;overflow-wrap:anywhere}
+#importList small{display:block;font-size:14px;color:var(--dim)}
+.import-now{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 14px;overflow-wrap:anywhere}
+.import-now>:is(p,progress){grid-column:2/-1}
+#importPart{grid-column:2;font-size:14px;font-variant-numeric:tabular-nums}
 #recipeAssist{display:grid;gap:8px}
 [aria-labelledby=shotTitle]{display:grid;gap:8px}
 .shots{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -1293,6 +1312,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .box{gap:4px;padding:6px 8px}
  #jobs{grid-template-columns:repeat(4,minmax(0,1fr))}
  #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
+ #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}
+ #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:8px 24px}
+ .import-look{grid-area:1/2/-1/3}
  .ref>button:first-child{width:46px;height:46px}
  #prompt{min-height:44px}
  #wayOn{min-height:36px}
