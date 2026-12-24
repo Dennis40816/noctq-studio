@@ -232,7 +232,7 @@
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
    <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
-   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><button type="submit" id="talkSend" class="button">送出</button></div>
+   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="submit" id="talkSend" class="button">送出</button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
 </aside>
@@ -373,9 +373,11 @@
     <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
     <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：一般約 120 字。詳細約 400 字以上，會把衣服、配件、雙手和背景都寫清楚，畫面簡單時會短一點。&#10;字越多，每張花的時間越長，也越要檢查。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
     <div class="field" id="trainPhrasesRow"><div class="with-tip"><label for="trainPhrases">一次最多補幾句</label><button type="button" class="tip" aria-label="說明：描述不到 400 字時，模型會再補細節。這是一次最多收幾句，預設 12。還是不夠時會再補一次。&#10;數字越大，描述越長，也越容易混進寫錯的句子。&#10;要求裡寫了字數上限時，例如「200 字以內」，不會補超過它。"></button></div><input type="number" id="trainPhrases" min="1" step="1" data-key="補寫句數"></div>
-    <div class="field" id="trainWriterRow" hidden><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。"></button></div><select id="trainWriter" data-key="描述模型"></select></div>
-    <div class="field" id="trainCheckerRow" hidden><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select></div>
-    <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
+    <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
+     <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
+     <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>
+     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
+    </div>
     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
     <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
     <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
@@ -440,15 +442,17 @@
  </section>
  <section id="modelBox" class="layer" aria-labelledby="modelBoxTitle" hidden>
   <div class="layer-head"><h3 id="modelBoxTitle" class="layer-name">模型</h3><p id="modelState" class="quiet" role="status"></p></div>
-  <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden><h4 id="helperTitle" class="layer-title">用哪一個</h4>
-   <div class="with-tip"><label class="prompt-option" for="helper">補寫和讀圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
-  </div>
-  <div class="layer-part" id="modelTraining" role="group" aria-labelledby="modelTrainingTitle" hidden><h4 id="modelTrainingTitle" class="layer-title">訓練</h4>
-   <div class="with-tip"><label class="prompt-option" for="modelStyle">畫風<select id="modelStyle"></select></label><button type="button" class="tip" aria-label="說明：每個畫風各自記住用哪一個模型。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
-   <div class="with-tip"><label class="prompt-option" for="modelWriter">寫描述的模型<select id="modelWriter"></select></label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。"></button></div>
-   <div class="with-tip"><label class="prompt-option" for="modelChecker">檢查描述的模型<select id="modelChecker"></select></label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的選同一個比較快，不用輪流載入。"></button></div>
+  <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden>
+   <div class="with-tip"><h4 id="helperTitle" class="layer-title">用哪一個</h4><button type="button" class="tip" aria-label="說明：思考強度是模型回答之前先想多久。&#10;想得越多，通常越仔細，也越慢。&#10;每個模型能選的不一樣，也各自記住你選的。"></button></div>
+   <div class="choice"><label for="helper">補寫和讀圖</label><select id="helper"><option value="builtin">內建模型</option></select><span class="effort"><select id="helperThink" aria-label="補寫和讀圖的思考強度" hidden></select></span><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
+   <div class="choice" id="modelTalkRow" hidden><label for="modelTalk">對話</label><select id="modelTalk"></select><span class="effort"><select id="modelTalkThink" aria-label="對話的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：右邊「對話」用的模型。&#10;在對話裡選的也會顯示在這裡。"></button></div>
+   <div id="modelTraining" role="group" aria-labelledby="modelTrainingTitle">
+    <div class="choice"><label for="modelStyle" id="modelTrainingTitle">訓練</label><select id="modelStyle" aria-describedby="modelFresh"></select><button type="button" class="tip" aria-label="說明：每個訓練各自記住用哪一個模型。&#10;選「新的訓練」，改的是之後新建的訓練。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
+    <div class="choice inner"><label for="modelWriter">寫描述</label><select id="modelWriter"></select><span class="effort"><select id="modelWriterThink" aria-label="寫描述的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div>
+    <div class="choice inner"><label for="modelChecker">檢查描述</label><select id="modelChecker"></select><span class="effort"><select id="modelCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的選同一個比較快，不用輪流載入。"></button></div>
+    <p id="modelFresh" class="quiet"></p>
+   </div>
    <p id="modelNote" class="error" role="status" hidden></p>
-   <p id="modelFresh" class="quiet"></p>
   </div>
   <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
    <div class="row between"><p id="modelCard" class="quiet"></p><button type="button" class="button" id="modelRelease" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>

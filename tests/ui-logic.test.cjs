@@ -8,10 +8,18 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('a model thinks as much as was chosen, as long as it can', () => {
+  const some = ['off', 'low', 'high'], always = ['low', 'medium'];
+  assert.deepEqual([['off', '不思考'], ['on', '思考'], ['max', '思考：最高'], ['huge', '思考：huge']].filter(([level, name]) => ui.levelName(level) !== name), []);
+  // [the levels, what was chosen, what the page shows, what it sends]
+  for (const [levels, chosen, now, sent] of [[some, undefined, 'off', undefined], [some, 'high', 'high', 'high'], [some, 'off', 'off', undefined], [some, 'max', 'off', undefined], [always, undefined, 'low', undefined], [always, 'low', 'low', 'low'], [always, 'off', 'low', undefined], [[], 'high', '', undefined], [null, 'high', '', undefined], [undefined, undefined, '', undefined]])
+    assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
+});
 
 test('the browser can read every script of the page', () => {
   const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
@@ -492,6 +500,7 @@ test('the place of the answer says what it waits for, and how it ended', () => {
   assert.deepEqual(wait({state: 'load'}, 15), {title: '正在載入模型', detail: '約剩 15 秒', part: .5});
   assert.deepEqual(wait({state: 'load'}, 60), {title: '正在載入模型', detail: '比平常久一點', part: .97});
   assert.deepEqual([wait({state: 'read'}, 1), wait({state: 'read'}, 12)], [{title: '正在讀你的問題', detail: ''}, {title: '正在讀你的問題', detail: '已 12 秒'}]);
+  assert.deepEqual([wait({state: 'think'}, 1), wait({state: 'think'}, 70)], [{title: '正在思考', detail: ''}, {title: '正在思考', detail: '已 1 分 10 秒'}]);
   assert.equal(wait(null, 0).title, '正在準備');
   const note = (more, last) => ui.endNote({answer: '好', end: 'stop', error: '', full: .1, ...more}, last);
   assert.equal(note({}), '');
@@ -499,6 +508,7 @@ test('the place of the answer says what it waits for, and how it ended', () => {
   assert.equal(note({end: 'cut'}), '連線中斷，只收到一部分。');
   assert.equal(note({end: 'cut', answer: ''}), '連線中斷了，沒有收到回答。');
   assert.equal(note({answer: ''}), '這次沒有寫出答案。');
+  assert.match(note({answer: '', end: 'length', think: 'high'}), /^想到長度上限，還沒寫出答案。請選低一點的思考強度/); assert.equal(note({answer: '', end: 'length'}), '這次沒有寫出答案。');
   assert.equal(note({end: 'error', error: '這個模型不能看圖。', answer: ''}), '這個模型不能看圖。');
   assert.match(note({full: .85}), /^這段對話快滿了/); assert.equal(note({full: .85}, false), '', 'only under the last answer');
 });

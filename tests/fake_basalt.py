@@ -1,7 +1,7 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "delay", "pace", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
-pace: seconds between two letters. Without it an answer comes line by line.
+POST /control accepts {"answer", "thought", "delay", "pace", "fail", "stuck", "starting", "loading", "slow"} and returns what the workbench asked for last.
+pace: seconds between two letters. Without it an answer comes line by line. thought: what a model that shall think writes before its answer.
 """
 import asyncio
 import json
@@ -17,7 +17,8 @@ known = [entry['alias'] for entry in config['models']]
 assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entry) == {'model', 'alias'} for entry in config['models'])
 assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
-state = {'answer': '人物：一位少年，站著', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
+EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
+state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config}
 
 
 def tokens(text):
@@ -49,13 +50,15 @@ async def health(request):
 
 
 async def models(request):
-    return web.json_response({'object': 'list', 'data': [{'id': name} for name in known]})
+    return web.json_response({'object': 'list', 'data': [{'id': name, 'reasoning': {'supported_efforts': EFFORTS, 'default_effort': 'high'}} for name in known]})
 
 
 async def chat(request):
     body = await request.json()
     if body['model'] not in known:
         return web.json_response({'error': {'message': 'model not found'}}, status=404)
+    if body.get('reasoning_effort') not in (None, *EFFORTS):
+        return web.json_response({'error': {'message': 'unknown reasoning effort'}}, status=400)
     if state['fail']:
         return web.json_response({'error': {'message': 'D:/a/private/path does not fit'}}, status=state['fail'])
     state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
@@ -76,11 +79,15 @@ async def chat(request):
         while asyncio.get_running_loop().time() < until:  # It says that it is alive, and so it notices when nobody listens.
             await send({})
             await asyncio.sleep(.1)
+        thought = state['thought'] if 'reasoning_effort' in body and body.get('enable_thinking') is not False else ''
+        for letter in thought:
+            await send({'reasoning_content': letter})
+            await asyncio.sleep(state['pace'])
         for line in answer if state['pace'] else answer.splitlines(keepends=True):
             await send({'content': line}, weights=tokens(line))
             await asyncio.sleep(state['pace'])
-        await send({}, ended='length' if len(answer) > body.get('max_tokens', 9999) else 'stop', timings={'prompt_ms': 100.0},
-                   usage={'prompt_tokens': 3000, 'completion_tokens': len(answer), 'total_tokens': 3000 + len(answer)})
+        await send({}, ended='length' if len(thought + answer) > body.get('max_tokens', 9999) else 'stop', timings={'prompt_ms': 100.0},
+                   usage={'prompt_tokens': 3000, 'completion_tokens': len(thought + answer), 'total_tokens': 3000 + len(thought + answer)})
         await reply.write(b'data: [DONE]\n\n')
         return reply
     finally:

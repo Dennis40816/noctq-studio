@@ -3,7 +3,8 @@
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
 of an error behind the answer), "refuse" (the text of an error with status 400) and "num_ctx" (of the model file). "vram" is the
-memory on the card in bytes that a loaded model reports.
+memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
+Ollama from before 0.34.3}, and "thought" is what a model that shall think writes before its answer.
 """
 import asyncio
 import json
@@ -14,7 +15,7 @@ from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
-         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None}
+         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': ''}
 
 
 def began(body):
@@ -30,10 +31,12 @@ async def tags(_request):
 
 
 async def show(request):
-    if (await request.json())['model'] not in known:
+    model = (await request.json())['model']
+    if model not in known:
         return web.json_response({'error': 'model not found'}, status=404)
+    said = state['levels'].get(model)
     size = f'num_ctx                        {state["num_ctx"]}\n' if state['num_ctx'] else ''
-    return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision'], 'parameters': f'temperature                    1\n{size}top_k                          20'})
+    return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision'] + ['thinking'] * bool(said), **({'thinking': said} if isinstance(said, dict) else {}), 'parameters': f'temperature                    1\n{size}top_k                          20'})
 
 
 async def chat(request):
@@ -46,7 +49,7 @@ async def chat(request):
         return await letters(request, body, new)
     asked = str(body['messages'])
     answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
-    return web.json_response({'message': {'content': answer}, 'done_reason': 'stop'})
+    return web.json_response({'message': {'content': answer, **({'thinking': state['thought']} if body.get('think') else {})}, 'done_reason': 'stop' if answer else 'length'})
 
 
 async def letters(request, body, new):
@@ -55,6 +58,10 @@ async def letters(request, body, new):
 
     async def line(**part):
         await reply.write(json.dumps({'model': body['model'], **part}).encode() + b'\n')
+    thought = state['thought'] if body.get('think') else ''
+    for letter in thought:
+        await line(message={'role': 'assistant', 'content': '', 'thinking': letter}, done=False)
+        await asyncio.sleep(state['pace'])
     for letter in state['answer']:
         await line(message={'role': 'assistant', 'content': letter}, done=False)
         await asyncio.sleep(state['pace'])
@@ -62,7 +69,7 @@ async def letters(request, body, new):
         await line(error=state['error_line'])
     else:
         await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop', load_duration=31_200_000_000 if new else 0,
-                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(state['answer']))
+                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + state['answer']))
     return reply
 
 
