@@ -4857,6 +4857,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   }
   diff.onclick=()=>{difference(!overlay.classList.contains('diff-mode'));sync()};
   box.append(label,hold,diff,notice);tools.after(box);
+  addEventListener('resize',()=>{if(compare.open)sync();}); // a phone that is turned puts them side by side
   let active=false,held=false,pointer=null;
   const side=()=>before.closest('figure').offsetTop===after.closest('figure').offsetTop?'左邊':'上面'; // a phone puts one below the other
   const caption=byId('compareRight'),left=byId('compareLeft');
