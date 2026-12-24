@@ -303,6 +303,30 @@ def checker(chosen):
     return {**chosen, '描述模型': chosen['檢查模型']}
 
 
+def advised(path, words, chosen):
+    """The settings with what the person said about this one picture: a hint that still waits, or the one that these words follow."""
+    return {**chosen, '這張的提示': training.hint(path) or training.told_by(words, training.noted(path.parent / training.FIXES).get(path.name))}
+
+
+ONLY_A_CODE = re.compile(r'(?:開頭|最前面|第一句|結尾|最後面|最後|最後一句)\s*[：:]?\s*[A-Za-z0-9_-]+\s*[。.]?|(?:(?:always )?(?:start|begin|end) with)\s+[A-Z0-9_-]+[.]?', re.IGNORECASE)
+
+
+def advice(chosen):
+    """What the person said, for the beginning of a request, or ''. A rule that is only a code at the beginning or the end is left out:
+    the program puts that one there, and models that were told of it answered with the code instead of an answer."""
+    rules = '\n'.join(line for line in chosen['描述方向'].strip().splitlines() if line.strip() and not ONLY_A_CODE.fullmatch(line.strip()))
+    return ''.join(f'{label}{said}\n' for label, said in (('這個人對每一張圖的要求：', rules), ('這個人對這張圖說過：', chosen.get('這張的提示', '').strip())) if said)
+
+
+NOT_THERE = re.compile(r"[不別沒無非]|錯|拿掉|刪|\b(?:no|not|never|without|wrong|remove)\b|n't\b", re.IGNORECASE)
+
+
+def own_words(chosen):
+    """A name or a word of the person cannot be seen in a picture. It is not doubted. What a hint says is not there gets no such trust."""
+    hint = [part for part in re.split('[，,。；;\n]', chosen.get('這張的提示', '')) if not NOT_THERE.search(part)]
+    return '\n'.join([chosen['描述方向'], *hint])
+
+
 def doubt_of(chosen):
     """How likely a mistake has to be before the person sees it. It is another number for every model."""
     tag = str(CONFIG.large.get(helper_of(chosen), '')).lower()
@@ -814,11 +838,12 @@ def judged(picture, said, chosen):
     """For every part of a long list: [(number, phrase)], {number: how likely it is wrong}, and the phrases that got no answer in the end."""
     size = OLLAMA_AT_ONCE if is_large(helper_of(chosen)) else AT_ONCE
     parts = [(said[start:start + size], True) for start in range(0, len(said), size)]
+    heard = advice(chosen) if noctq_harness.JUDGE_HEARS else ''
     while parts:
         listen()
         asked, first = parts.pop(0)
         some = [*enumerate(asked, 1)]
-        answer = answered(JUDGE, picture, chosen, listed(some), tokens=100 + 40 * len(some), temperature=.01, odds=('錯', '對'))
+        answer = answered(JUDGE + (noctq_harness.JUDGE_HEED if heard else ''), picture, chosen, heard + listed(some), tokens=100 + 40 * len(some), temperature=.01, odds=('錯', '對'))
         likely = {int(m[1]): {'對': 0, '对': 0, '錯': 1, '错': 1}.get(m[2]) if m[2] in '對对錯错' else float(m[2]) for m in (SURE.fullmatch(uncopied(line, some)) for line in answer.splitlines()) if m}
         quiet = [p for n, p in some if n not in likely]  # An answer that was cut short. It is no proof that these are right.
         if quiet and first:
@@ -842,7 +867,8 @@ def joined(phrase, said, other):
 def instead(picture, doubts, chosen):
     """{number: the phrases for what the picture shows}. None of them when it cannot be seen, and None when there was no answer."""
     listen()
-    answer = answered(INSTEAD, picture, chosen, listed(doubts), tokens=60 + 40 * len(doubts))
+    said_so = advice(chosen)
+    answer = answered(INSTEAD + (noctq_harness.HEED if said_so else ''), picture, chosen, said_so + listed(doubts), tokens=60 + 40 * len(doubts))
     seen = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
 
     def shows(n, p):
@@ -861,7 +887,7 @@ def compared(picture, words, chosen):
     wrong, missed = [], []
     for some, likely, quiet in judged(picture, phrases(words), chosen):
         missed += quiet
-        if doubts := [(n, p) for n, p in some if likely.get(n, 0) > doubt_of(chosen) and p not in chosen['描述方向']]:  # A name that the person gave cannot be seen.
+        if doubts := [(n, p) for n, p in some if likely.get(n, 0) > doubt_of(chosen) and p not in own_words(chosen)]:  # A name that the person gave cannot be seen.
             seen = {n: '，'.join(found or ()) for n, found in instead(picture, doubts, chosen).items()}
             wrong += [(p, '' if seen[n] in p else seen[n]) for n, p in doubts]
     return wrong, missed
@@ -882,7 +908,7 @@ def confirmed(picture, new, chosen):
         return set(), {}
     listen()
     found = {p: likely[n] for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely}
-    return {p for p in found if not unsure(p, found[p], chosen['描述方向'], noctq_harness.in_english(chosen))}, found
+    return {p for p in found if not unsure(p, found[p], own_words(chosen), noctq_harness.in_english(chosen))}, found
 
 
 def checklist(folder, chosen):
@@ -904,7 +930,8 @@ def left_out(picture, said, points, chosen):
     wish = chosen['描述方向'].strip()
     wished, rule = (f'每一張圖的描述都要照這個要求寫：{wish}\n', WISH) if wish else ('', '')
     listen()
-    answer = extra(ABSENT, picture, chosen, f'Checklist: {"，".join(points)}\n\nDescription:\n{listed(enumerate(said, 1))}', tokens=200, temperature=.01)
+    said_so = advice(chosen)
+    answer = extra(ABSENT + (noctq_harness.HEED + noctq_harness.COVERED if said_so else ''), picture, chosen, f'{said_so}Checklist: {"，".join(points)}\n\nDescription:\n{listed(enumerate(said, 1))}', tokens=200, temperature=.01)
     absent, new = [p for p in dict.fromkeys(p.strip(' 。') for p in re.split('[，,、\n]', answer)) if p in points], []
     if absent:
         listen()
@@ -925,23 +952,23 @@ def corrected(picture, words, chosen, points=()):
     When it is doubted much more than the phrase that it stands for, that one comes back. Then what is left out comes in, checked as well.
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
-    said, new, missed, wish, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], {}
+    said, new, missed, wish, own, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], own_words(chosen), {}
     english = noctq_harness.in_english(chosen)
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet
-        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish, english)]
+        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), own, english)]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
             before[p] = likely.get(n, 0)
             if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
-                if likely.get(n, 0) <= SOFT and not foreign(p, wish, english):
+                if likely.get(n, 0) <= SOFT and not foreign(p, own, english):
                     continue
                 other = []
             new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
     stand_ins = [*dict.fromkeys(q for q in new.values() if q)]
     tried = {*stand_ins}
     good, after = confirmed(picture, stand_ins, chosen)
-    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish, english)]:
+    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, own, english)]:
         del new[p]
     now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
@@ -984,7 +1011,7 @@ def shown(path):
 
 def compare(path):
     if words := words_of(path):
-        wrong, missed = compared(shown(path), words, checker(settings(path.parent)))
+        wrong, missed = compared(shown(path), words, checker(advised(path, words, settings(path.parent))))
         keep_check(path, '，'.join(p for p in phrases(words) if p not in missed), wrong)  # What got no answer still counts as not checked.
         say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
@@ -994,7 +1021,7 @@ def correct(path):
     if not (stood := words_of(path)):
         return
     words, folder, chosen = flat(stood), path.parent, settings(path.parent)
-    look, picture, first = checker(chosen), shown(path), renewed(path, words, chosen['描述方向'])
+    look, picture, first = checker(advised(path, stood, chosen)), shown(path), renewed(path, words, chosen['描述方向'])
     now, changes, missed = corrected(picture, first, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
     if words_of(path) != stood:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
         return

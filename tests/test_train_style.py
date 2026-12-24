@@ -1486,6 +1486,50 @@ class TrainStyle(unittest.TestCase):
 
     LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': '', '必寫項目': ''}
 
+    def test_what_a_hint_denies_is_still_doubted(self):
+        said = tool.own_words({'描述方向': '角色叫小夜', '這張的提示': '不是黑色短髮，是棕色長髮。not a red coat, blue coat'})
+        for word, trusted in (('小夜', True), ('棕色長髮', True), ('blue coat', True), ('黑色短髮', False), ('red coat', False)):
+            self.assertEqual(word in said, trusted, word)
+
+    def test_the_check_hears_what_the_person_said(self):
+        a = self.add('a.png', words='一位少年，穿棉布襯衫，看著右邊，黑色短髮')
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append((system, request))
+            return ('1｜0.01\n2｜0.90\n3｜0.90\n4｜0.90' if system.startswith(tool.JUDGE) else '2｜麻布襯衫\n4｜棕色短髮' if system.startswith(tool.INSTEAD) else '無'), True
+        self.enterContext(mock.patch.object(tool, 'ask', answer))
+        harness = tool.noctq_harness
+        training.change(self.folder, {'描述方向': '衣服要寫材質\n開頭：NQ25D', '指示語言': '原本'})
+        training.keep_hint(a, '她看著右邊')
+        tool.compare(a)
+        heard = '這個人對每一張圖的要求：衣服要寫材質\n這個人對這張圖說過：她看著右邊\n'
+        self.assertEqual([system for system, _ in asked], [tool.JUDGE, tool.INSTEAD + harness.HEED], 'how likely a mistake is was measured without it')
+        self.assertTrue(asked[0][1].startswith('1. '), asked[0][1])
+        self.assertTrue(asked[1][1].startswith(heard + '2. '), 'without the code, which the program puts there: ' + asked[1][1])
+        self.assertNotIn('看著右邊', asked[1][1][len(heard):], 'their own words are not doubted')
+        asked.clear()
+        with mock.patch.object(harness, 'JUDGE_HEARS', True):
+            tool.compare(a)
+        self.assertEqual((asked[0][0], asked[0][1].startswith(heard + '1. ')), (tool.JUDGE + harness.JUDGE_HEED, True))
+        self.assertEqual(harness.speak(asked[0][0], {'指示語言': '中文'}), asked[0][0], 'its words stay as they are in every language')
+        # The hint is gone from its field when it was followed, and still holds for the words that follow it.
+        training.keep_hint(a, '')
+        training.keep_fix(a, '一位少年', training.words_of(a), [['', '看著右邊']], '她看著右邊')
+        asked.clear()
+        tool.compare(a)
+        self.assertTrue(asked[1][1].startswith(heard), asked[1][1])
+        training.change(self.folder, {'描述方向': '開頭：NQ25D'})
+        training.put(a.with_suffix('.txt'), '別的描述，黑色短髮')
+        asked.clear()
+        tool.compare(a)
+        self.assertEqual(asked[1][0], tool.INSTEAD, 'nothing was said about these words')
+        # The same for what is left out.
+        asked.clear()
+        tool.left_out(b'', ['一位少年'], ['背景'], {**training.settings(self.folder), '描述方向': '不要寫背景'})
+        self.assertEqual(asked[0][0], tool.ABSENT + harness.HEED + harness.COVERED)
+        self.assertTrue(asked[0][1].startswith('這個人對每一張圖的要求：不要寫背景\nChecklist: '), asked[0][1])
+
     def test_what_is_doubted_is_put_right_in_two_rounds(self):
         asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.7, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
                                INSTEAD=lambda request: '\n'.join(f'{n}｜{now}' for n, p in re.findall(r'(\d+)[.] (.*)', request) for word, now in {
@@ -1750,7 +1794,7 @@ class TrainStyle(unittest.TestCase):
 
         async def answer(system, request, **how):
             asked.append((system, request))
-            return {tool.JUDGE: '1｜0.01', tool.ABSENT: '髮色'}.get(system, '髮色｜黑色短髮' if system.startswith(tool.SUPPLY) else '補充：手裡拿著書'), True
+            return '髮色' if system.startswith(tool.ABSENT) else '髮色｜黑色短髮' if system.startswith(tool.SUPPLY) else '補充：手裡拿著書', True
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})):
             tool.left_out(b'', ['一位少年'], ['髮色'], {**self.LOOK, '描述方向': wish})
         for system, request in asked[1:]:
