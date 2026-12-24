@@ -92,6 +92,16 @@ class Blobs(unittest.TestCase):
         self.assertEqual(self.names('a.txt', b'SQLite format 3\0'), {'database-file'})
         self.assertEqual(self.names('a.txt', b'a\0b'), {'binary-file'})
 
+    def test_only_the_signs_of_the_page_may_be_png_and_only_when_they_hold_nothing_else(self):
+        def part(kind, data=b''):
+            return len(data).to_bytes(4, 'big') + kind + data + bytes(4)
+        head, picture, end = b'\x89PNG\r\n\x1a\n' + part(b'IHDR', bytes(13)), part(b'IDAT', b'abc'), part(b'IEND')
+        self.assertEqual(self.names('board_ui/icon-192.png', head + picture + picture + end), set())
+        for name, blob in (('board_ui/icon-a.png', head + picture + end), ('docs/icon-192.png', head + picture + end),
+                           ('board_ui/icon-192.png', head + part(b'tEXt', b'prompt') + picture + end), ('board_ui/icon-192.png', head + picture + end + b'more'),
+                           ('board_ui/icon-192.png', head + picture), ('board_ui/icon-192.png', head + end)):
+            self.assertEqual(self.names(name, blob), {'image-file'}, (name, blob))
+
     def test_utf16_text_is_read(self):
         self.assertEqual(self.names('a.ps1', f'x{AT}mail.net'.encode('utf-16')), {'email'})
 

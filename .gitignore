@@ -29,6 +29,9 @@
 *.jpg
 !/docs/images/*.jpg
 !/board_ui/style-*.jpg
+!/board_ui/icon-192.png
+!/board_ui/icon-512.png
+!/board_ui/icon-mask.png
 *.jpeg
 *.webp
 *.safetensors

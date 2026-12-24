@@ -44,6 +44,7 @@ SAFE_DOMAIN = re.compile(r'(?i)(?:.*\.)?(?:example\.(?:com|org|net)|example|test
 
 
 DRAWING = re.compile(r'(?:docs/images/|board_ui/style-)[a-z0-9-]+\.jpg\Z')
+SIGNS = ('board_ui/icon-192.png', 'board_ui/icon-512.png', 'board_ui/icon-mask.png')  # What a phone shows for the page among its apps.
 
 
 def bare_jpeg(blob):
@@ -57,6 +58,15 @@ def bare_jpeg(blob):
             return False
         at += 2 + size
     return False
+
+
+def bare_png(blob):
+    """The same for a PNG: only its size, its picture and its end. ComfyUI writes the whole workflow into another part."""
+    at, parts = 8, []
+    while blob[:8] == b'\x89PNG\r\n\x1a\n' and at + 12 <= len(blob):
+        parts.append(blob[at + 4:at + 8])
+        at += 12 + int.from_bytes(blob[at:at + 4], 'big')
+    return at == len(blob) and len(parts) > 2 and parts[0] == b'IHDR' and parts[-1] == b'IEND' and set(parts[1:-1]) == {b'IDAT'}
 
 
 class ScanError(RuntimeError):
@@ -114,7 +124,7 @@ def scan_blob(name, blob, words=(), login=None):
     kind = next((rule for ext, rule in SUFFIX.items() if lower.endswith(ext)), None) \
         or next((rule for magic, rule in MAGIC if blob.startswith(magic)), None) \
         or ('image-file' if blob[:4] == b'RIFF' and blob[8:12] == b'WEBP' else None)
-    if kind == 'image-file' and DRAWING.match(name) and bare_jpeg(blob):
+    if kind == 'image-file' and (DRAWING.match(name) and bare_jpeg(blob) or name in SIGNS and bare_png(blob)):
         return hits  # Pictures for the documents. A person has to look at them before they are added.
     if kind:
         return hits + [(0, kind)]
