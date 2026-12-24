@@ -655,11 +655,11 @@ def take_up(here=False):
         step = 'try'
     elif step == 'train' and now.get('alone') and not now.get('phase'):
         step = 'describe'  # It was between the words and the training. That way it finds what is still missing.
-    elif step == 'train' and now.get('phase'):
-        chosen, phase = settings(folder), 'ready'
+    elif step == 'train' and (now.get('phase') or now.get('onward')):
+        chosen, phase = settings(folder), now.get('phase') and 'ready'
         kept = rest(folder, chosen)  # It may be of an older training, which learned something else. Then this one begins anew.
         files = [ONWARD] if kept and kept['same'] else []
-        if now.get('mark') != mark_of(folder, chosen):
+        if now.get('mark') != mark_of(folder, chosen) if phase else not files:  # Without a phase it broke off before it noted any.
             why = '訓練中斷了。圖片、描述或設定改過了，所以沒有自己接著練，請重新訓練。'
     if tries > 3:
         why = f'同一個地方中斷了 3 次，所以停下來。原因在這個訓練的「{LOG}」。做好的部分都留著。'

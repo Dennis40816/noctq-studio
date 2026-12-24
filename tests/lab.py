@@ -167,7 +167,7 @@ class Environment:
     def run(self, code):
         """What another program of this workbench would find. Returns what the code prints."""
         done = subprocess.run([*self.python, '-c', f'import sys; sys.path.insert(0, {str(ROOT / "app")!r})\n{code}'], env=self.engine[1], capture_output=True, text=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        return done.stdout.strip() or done.stderr[-2000:]
+        return done.stdout.strip() or done.stderr[-2000:] or f'nothing was printed, ended with {done.returncode}'
 
     def end_comfy(self, code):
         try:

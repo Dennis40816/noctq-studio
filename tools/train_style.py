@@ -1013,8 +1013,9 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
+    had = {}  # {file: its words when it did not work}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
-    written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried] if step == 'describe' and not files else []
+    written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
@@ -1052,7 +1053,11 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
-        if path.is_file():  # It may have been removed since.
+        if what == 'describe' and not wishes and file in had and path.is_file() and words_of(path) != had[file]:
+            if whole and file in old:
+                old = [f for f in old if f != file]
+                training.note(old=old)
+        elif path.is_file():  # It may have been removed since.
             left, since, still = soon(ahead), time.time(), waited
             does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
             act = follow_up(path) if what == 'check' else what
@@ -1098,6 +1103,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
                         gave_up(*pair, why)
                     else:
                         late.append(pair)
+                        had[file] = words_of(path)
                     if more or late:
                         pause(min(LONGEST, BREATH * 2 ** (row - 1)))
         tried.add((what, file))
@@ -1401,6 +1407,9 @@ def learn(name, folder, chosen, onward=False, card=None):
     memory.in_training, size = True, training.pixels(folder, chosen)
     try:
         listen()  # Loading took a minute. A stop now leaves everything as it was.
+        if start == steps:  # Only its last file did not find room.
+            keep(steps)
+            forget()
         for step in range(start + 1, steps + 1):
             order = order or random.sample(range(len(rows)), len(rows))
             latent, words, counts = rows[order.pop()]
@@ -1430,7 +1439,11 @@ def learn(name, folder, chosen, onward=False, card=None):
                     training.note(pace=(time.time() - began) / (step - start) / size)
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
             if step % chosen['every'] == 0 or step == steps:
-                keep(step)
+                try:
+                    keep(step)
+                except Stopped:  # While it waited for room. This copy may lie on another disk.
+                    hold(step)
+                    raise
             if step == steps:
                 forget()  # It is complete.
             if recent and (step % dot == 0 or step == steps):
@@ -1448,12 +1461,10 @@ def learn(name, folder, chosen, onward=False, card=None):
                     gone = aside(step)  # No part of the pace.
                     at, began, held = at + gone, began + gone, time.time()
             except Stopped:
-                try:
-                    if step % chosen['every'] and step < steps:
+                if step < steps:
+                    hold(step)
+                    if step % chosen['every']:
                         keep(step)  # What it learned so far can be tried too. On a full disk a stop does not wait for room.
-                finally:
-                    if step < steps:
-                        hold(step)
                 raise
     finally:
         memory.in_training = False
@@ -1461,26 +1472,35 @@ def learn(name, folder, chosen, onward=False, card=None):
 
 def train(name, onward=False, joined=0):
     """joined: see prepare(). The same run may have written the words before."""
-    folder = training.HOME / name
-    found, chosen = check(folder), settings(folder)
-    missing = [p.name for p in found if not words_of(p) and p.name not in chosen['left']['words']]
-    if missing:
-        raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
-    if not taught(folder, chosen):
-        raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
-    if not onward:  # It goes on with the cutouts that it had. Another one would be a change.
-        prepare(folder, 'cut', joined=joined, calm=True)
-        if whole := [p.name for p in uncut(folder, settings(folder))]:
-            training.leave(folder, cut=whole)
-    kept = training.rest(folder, chosen) if onward else None
-    if onward and not (kept and kept['same']):
-        raise SystemExit(CHANGED)
-    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
-    left, after = training.expected(folder, chosen)
-    left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
-    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', mark=training.mark_of(folder, chosen), began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
+    folder, waited_for_it = training.HOME / name, False
+    check(folder)
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    patient(on_card, name, folder, chosen, onward, without_comfy())
+    while True:
+        chosen = settings(folder)
+        if missing := [p.name for p in pictures(folder) if not words_of(p) and p.name not in chosen['left']['words']]:
+            if not waited_for_it:
+                raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
+            training.leave(folder, words=[*chosen['left']['words'], *missing])  # They came while it waited, maybe for hours. The end of the run tells it.
+        if not taught(folder, settings(folder)):
+            raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
+        if not onward:  # It goes on with the cutouts that it had. Another one would be a change.
+            prepare(folder, 'cut', joined=joined, calm=True)
+            if whole := [p.name for p in uncut(folder, settings(folder))]:
+                training.leave(folder, cut=[*settings(folder)['left']['cut'], *whole])
+        chosen = settings(folder)
+        kept = training.rest(folder, chosen) if onward else None
+        if onward and not (kept and kept['same']):
+            raise SystemExit(CHANGED)
+        if not waited_for_it:
+            say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
+        left, after = training.expected(folder, chosen)
+        left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
+        mark = training.mark_of(folder, chosen)
+        training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', mark=mark, began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
+        if patient(on_card, name, folder, chosen, onward, mark, without_comfy()) is not False:
+            return
+        waited_for_it = True
+        say('等顯示卡的時候，圖片、描述或設定改過了，照新的來。')
 
 
 def without_comfy():
@@ -1500,8 +1520,11 @@ def without_comfy():
     return api
 
 
-def on_card(name, folder, chosen, onward, api):
+def on_card(name, folder, chosen, onward, mark, api):
+    """False when something changed during the wait. Then nothing was learned yet, and train() looks at all of it once more."""
     with image_slot(api, 'train', noctq_names.training(name)) as (card, _):
+        if settings(folder) != chosen or training.mark_of(folder, chosen) != mark:
+            return False
         training.note(began=time.time())  # The wait is no part of the training.
         release_memory(comfy_service.api)
         learn(name, folder, chosen, onward, card)
@@ -1642,7 +1665,8 @@ def leave_out(folder):
     """Train without the pictures that have no usable description, and without those that nobody can read. When they are many, or when few others are there, a person has to look first.
 
     That is so when the training begins by itself, and nobody saw the descriptions. It is written down as alone."""
-    chosen, refused, alone = settings(folder), training.unclear(folder), training.state().get('alone')
+    chosen, alone = settings(folder), training.state().get('alone')
+    refused = training.unclear(folder) if alone else []  # Who presses the button has seen them, with their mark.
     unread = []
     for path in pictures(folder):
         listen()
@@ -1697,7 +1721,7 @@ def run(name, step, *files):
     onward, folder = training.ONWARD in files, training.HOME / name
     now = training.state()
     joined = now.get('joined') or 0
-    training.note(whole=files in ((), (ALL,), (training.ONWARD,)), **({} if onward or now.get('again') else {'odd': [], 'missed': {}, 'gave_up': []}))  # What it had to do without is still true when it goes on.
+    training.note(whole=files in ((), (ALL,), (training.ONWARD,)), onward=onward, **({} if onward or now.get('again') else {'odd': [], 'missed': {}, 'gave_up': []}))  # What it had to do without is still true when it goes on.
     token = noctq_stop.current.set(Wish())
     try:
         if step in ONE_BY_ONE:

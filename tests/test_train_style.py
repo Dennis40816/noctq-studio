@@ -980,6 +980,109 @@ class TrainStyle(unittest.TestCase):
                 mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}, nothing_to_lose=nullcontext):
             yield types.SimpleNamespace(learn=learn, chosen=chosen, rows=rows, memory=memory, at=at)
 
+    def test_words_that_a_person_wrote_meanwhile_stay(self):
+        """A picture did not work, and while the others were done the person wrote its words by hand."""
+        for whole in (False, True):
+            for n in 'abc':
+                self.add(f'{n}.png', words='舊的描述' if whole else '')
+            asked = []
+
+            async def answer(system, request, helper, **how):
+                file = training.running()['text'].split()[1]
+                asked.append(file)
+                if file == 'a.png':
+                    raise OSError('斷線')
+                if file == 'c.png':
+                    training.put(self.folder / 'a.txt', '我自己寫的')
+                return '1｜0.01' if system == tool.JUDGE else '人物：一位少年', True
+            with self.subTest(whole=whole), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'pause'):
+                tool.run('我的', 'describe', *[training.ALL] * whole)
+                self.assertEqual(training.words_of(self.folder / 'a.png'), '我自己寫的')
+                self.assertNotIn('a.png', asked[1:][asked[1:].index('c.png'):], 'nobody asks for it again')
+                self.assertEqual((training.state()['old'], training.state()['gave_up'], training.state()['failed']), ([], [], False))
+                self.assertEqual(training.words_of(self.folder / 'b.png'), '一位少年。')
+
+    def test_what_changes_while_a_training_waits_for_the_card_counts(self):
+        self.add(words='一位少年')
+        self.add('b.png', words='一隻貓')
+        training.change(self.folder, {'步數': 700, '畫風說明': '舊的說明', '去背': False})
+        learned = []
+
+        @contextmanager
+        def slot(api, *what):
+            if not learned:
+                learned.append(None)
+                training.change(self.folder, {'步數': 1500, '畫風說明': '新的說明'})
+                self.add('c.png', words='')
+            yield 'card', None
+
+        def learn(name, folder, chosen, onward, card):
+            learned.append((chosen['steps'], chosen['look'], [p.name for p in training.taught(folder, chosen)]))
+            self.assertEqual(training.state()['mark'], training.mark_of(folder, chosen))
+        with mock.patch.multiple(tool, image_slot=slot, learn=learn, release_memory=mock.Mock(), leave_card=mock.Mock()):
+            tool.train('我的')
+        self.assertEqual(learned, [None, (1500, 'NQSTYLE，新的說明', ['a.png', 'b.png'])], 'and nothing is learned without its words')
+
+    def test_who_presses_the_button_trains_with_a_marked_description(self):
+        for n in 'abcdefgh':
+            self.add(f'{n}.png', words=f'描述{n}')
+        training.keep_unclear(self.folder / 'a.png', '描述a')
+        for alone, count in ((False, 8), (True, 7)):
+            training.begin('我的', 'train', os.getpid())
+            training.note(alone=alone)
+            tool.leave_out(self.folder)
+            self.assertEqual(len(training.taught(self.folder, training.settings(self.folder))), count)
+
+    def test_a_training_that_should_go_on_goes_on_after_a_crash_at_its_start(self):
+        self.add(words='一位少年')
+        chosen = training.settings(self.folder)
+        training.put(self.folder / training.REST, 'x')
+        for mark, step in ((training.mark_of(self.folder, chosen), [('train', (training.ONWARD,))]), ('an older one', [])):
+            training.put(self.folder / training.RESTING, json.dumps({'step': 900, 'steps': chosen['steps'], 'mark': mark}))
+            training.begin('我的', 'train', os.getpid())
+            training.note(whole=True, onward=True, ended=False)
+            began = []
+            with self.subTest(mark=mark), mock.patch.object(training, 'running', lambda: None), mock.patch.object(training, 'start', lambda name, step, *files, **more: began.append((step, files))):
+                self.assertEqual(training.take_up(), bool(step))
+                self.assertEqual(began, step, 'never from the first step without a word')
+
+    def test_writing_all_anew_checks_what_was_only_written_before_it_broke_off(self):
+        for n in 'abc':
+            self.add(f'{n}.png', words='舊的描述')
+        training.begin('我的', 'describe', os.getpid())
+        training.note(old=['c.png'])
+        for n in 'ab':
+            training.put(self.folder / f'{n}.txt', '新的描述。')
+        training.put(self.folder / training.CHECKS, json.dumps({f'{n}.png': {'words': '', 'wrong': []} for n in 'ab'}))
+        self.assertEqual([p.name for p in training.only_written(self.folder)], ['a.png', 'b.png'])
+        with mock.patch.object(tool, 'write_out', lambda path: True), mock.patch.object(tool, 'follow_up', lambda path: 'check'), mock.patch.object(tool, 'compare') as compare:
+            tool.prepare(self.folder, 'describe', (training.ALL,))
+        self.assertEqual({c.args[0].name for c in compare.call_args_list}, {'a.png', 'b.png', 'c.png'})
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_stop_on_a_full_disk_keeps_the_steps(self):
+        import safetensors.torch as files
+        save = files.save_file
+
+        def full(*args, **more):
+            (training.HOME / 'stop').touch()
+            raise OSError(28, 'No space left on device')
+        with self.loop() as real:
+            for steps in (25, 60):  # The last one has to end as a complete training, too.
+                with self.subTest(steps=steps):
+                    real.chosen['steps'] = steps
+                    with mock.patch.object(files, 'save_file', full), self.assertRaises(tool.Stopped):
+                        real.learn()
+                    at = min(25, steps)
+                    self.assertEqual(training.rest(self.folder, real.chosen)['step'], at)
+                    self.assertEqual(training.versions('我的'), {})
+                    with mock.patch.object(files, 'save_file', save):
+                        real.learn(True)
+                    self.assertEqual(max(max(made)[0] for made in training.versions('我的').values()), steps)
+                    self.assertIsNone(training.rest(self.folder, real.chosen))
+                    for made in training.LORAS.glob('*.safetensors'):
+                        made.unlink()
+
     @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
     def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
         import torch
@@ -1847,7 +1950,7 @@ class TrainStyle(unittest.TestCase):
         (self.folder / '2.txt').write_text('一位老人', 'utf-8')
         self.assertEqual(training.next_step('我的'), 'train')
         tool.run('我的', 'train')
-        self.assertEqual([f for f in trained[1][0] if f in ('2.png', '5.png')], ['2.png'])
+        self.assertEqual([f for f in trained[1][0] if f in ('2.png', '5.png')], ['2.png', '5.png'])
 
     def test_a_person_looks_first_when_many_descriptions_are_missing(self):
         for count, bad, trains in ((15, 3, True), (15, 4, False), (6, 1, True), (5, 1, False)):
@@ -1865,7 +1968,7 @@ class TrainStyle(unittest.TestCase):
                         tool.run('我的', 'describe')
                     self.assertEqual((trained, training.settings(self.folder)['left']['words']), ([], []))
                     tool.run('我的', 'train')  # The person saw it and presses the button.
-                self.assertEqual([len(files) for files, _ in trained], [count - bad])
+                self.assertEqual([len(files) for files, _ in trained], [count - bad if trains else count])
         # Without any description there is nothing to learn, however often somebody presses.
         for file in self.folder.glob('*.txt'):
             file.unlink()
@@ -1879,7 +1982,7 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe')
         self.assertEqual(len(training.only_written(self.folder)), 2)
         tool.run('我的', 'train')
-        self.assertEqual([files for files, _ in trained], [['1.png', '2.png']])
+        self.assertEqual([files for files, _ in trained], [['0.png', '1.png', '2.png']], 'the page marked it, and the person wants it so')
         self.assertIn('這幾張的描述沒有檢查到，請自己看一下：1.png（沒有回答）、2.png（沒有回答）。', training.last('我的')['text'])
 
     def test_a_question_waits_for_the_card_and_says_why(self):
