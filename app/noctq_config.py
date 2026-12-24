@@ -31,6 +31,7 @@ DEFAULTS = {
     'ollama_exe': '',
     'ollama_models': '',
     'ollama_autostart': True,
+    'other_ollama_url': 'http://127.0.0.1:11434',
     'basalt_url': 'http://127.0.0.1:18191',
     'basalt_exe': '',
     'basalt_models': {},
@@ -100,7 +101,7 @@ class Config:
                 if not isinstance(value, dict) or DEFAULTS[key] and set(value) - set(DEFAULTS[key]):
                     raise ConfigError(f'{key} has an unknown or invalid entry.')
                 merged[key].update(value)
-            elif type(value) is not type(DEFAULTS[key]):
+            elif type(value) is not type(DEFAULTS[key]) and key != 'other_ollama_url':
                 raise ConfigError(f'{key} must be {type(DEFAULTS[key]).__name__}.')
             else:
                 merged[key] = value
@@ -124,6 +125,13 @@ class Config:
         self.basalt_url, self.basalt_port = _local_url('basalt_url', merged['basalt_url'])
         if merged['basalt_models'] and self.basalt_port in (self.board_port, self.comfy_port, self.ollama_port):
             raise ConfigError('basalt_url must use a port of its own.')
+        # The Ollama of other programs, only to say what it has on the card. Nothing depends on it, so a wrong address counts as none.
+        try:
+            self.other_ollama_url, other_port = _local_url('other_ollama_url', merged['other_ollama_url'])
+        except ConfigError:
+            self.other_ollama_url, other_port = '', None
+        if other_port in (self.board_port, self.comfy_port, self.ollama_port, *([self.basalt_port] if merged['basalt_models'] else ())):
+            self.other_ollama_url, other_port = '', None
         self.comfy_dir = _path(merged['comfy_dir'], base)
         self.comfy_output = _path(merged['comfy_output'], base) if merged['comfy_output'] else self.comfy_dir / 'output'
         self.comfy_input = _path(merged['comfy_input'], base) if merged['comfy_input'] else self.comfy_dir / 'input'
@@ -184,7 +192,7 @@ class Config:
         # Exact files a sandbox may read below a blocked path, such as shared model weights.
         self.allowed_files = frozenset(os.path.normcase(str(_path(v, base))) for v in box['allowed_files'])
         self.blocked_paths = tuple(os.path.normcase(v) for v in box['blocked_paths'])
-        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port, *([self.basalt_port] if self.basalt_models else ())}
+        self.allowed_ports = frozenset({self.board_port, self.comfy_port, self.ollama_port, other_port, *([self.basalt_port] if self.basalt_models else ())} - {None}
                                        | {_integer('sandbox.extra_ports', v, 1024, 65535) for v in box['extra_ports']})
 
     @property

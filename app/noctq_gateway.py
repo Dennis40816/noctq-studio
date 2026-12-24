@@ -81,7 +81,8 @@ async def ollama(req):
         except (Refused, LeaseBusy, GpuAdmissionError, RuntimeError, ClientError) as exc:
             if out.gone():
                 return out.reply or web.Response(status=499)
-            log.warning('A question from another program was not answered: %s', exc)
+            # The words of Ollama can quote the question, and so can an error about a broken answer.
+            log.warning('A question from another program was not answered: %s', f'status {exc.status}' if isinstance(exc, Refused) else type(exc).__name__ if isinstance(exc, ClientError) else exc)
             return await out.failed(exc)
         finally:
             out.over()

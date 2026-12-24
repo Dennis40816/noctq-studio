@@ -1,31 +1,65 @@
 """A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL [MODEL ...]
 
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
+For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
+of an error behind the answer), "refuse" (the text of an error with status 400) and "num_ctx" (of the model file). "vram" is the
+memory on the card in bytes that a loaded model reports.
 """
 import asyncio
+import json
 import re
 import sys
 
 from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
-state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0}
+state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
+         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None}
+
+
+def began(body):
+    """True when the question loads its model: another one is there, or the same one with another context length."""
+    there = [body['model'], (body.get('options') or {}).get('num_ctx', state['num_ctx'])]
+    new = not state['loaded'] or state['there'] != there
+    state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new, there=there)
+    return new
 
 
 async def show(request):
     if (await request.json())['model'] not in known:
         return web.json_response({'error': 'model not found'}, status=404)
-    return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision']})
+    size = f'num_ctx                        {state["num_ctx"]}\n' if state['num_ctx'] else ''
+    return web.json_response({'capabilities': ['completion'] + ['vision'] * state['vision'], 'parameters': f'temperature                    1\n{size}top_k                          20'})
 
 
 async def chat(request):
     body = await request.json()
-    new = not state['loaded'] or (state['asked'] or {}).get('model') != body['model']
-    state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new)
+    if state['refuse']:
+        return web.json_response({'error': state['refuse']}, status=400)
+    new = began(body)
     await asyncio.sleep(state['delay'])
+    if body.get('stream'):
+        return await letters(request, body, new)
     asked = str(body['messages'])
     answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
     return web.json_response({'message': {'content': answer}, 'done_reason': 'stop'})
+
+
+async def letters(request, body, new):
+    reply = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson'})
+    await reply.prepare(request)
+
+    async def line(**part):
+        await reply.write(json.dumps({'model': body['model'], **part}).encode() + b'\n')
+    for letter in state['answer']:
+        await line(message={'role': 'assistant', 'content': letter}, done=False)
+        await asyncio.sleep(state['pace'])
+    if state['error_line']:
+        await line(error=state['error_line'])
+    else:
+        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop', load_duration=31_200_000_000 if new else 0,
+                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(state['answer']))
+    return reply
 
 
 async def stream(request):
@@ -33,7 +67,9 @@ async def stream(request):
     body = await request.json()
     if body['model'] not in known:
         return web.json_response({'error': {'message': 'model not found'}}, status=404)
-    state.update(asked=body, loaded=True, chats=state['chats'] + 1)
+    if state['refuse']:
+        return web.json_response({'error': {'message': state['refuse']}}, status=400)
+    began(body)
     await asyncio.sleep(state['delay'])
     if not body.get('stream'):
         return web.json_response({'choices': [{'message': {'content': state['answer']}}]})
@@ -56,7 +92,7 @@ async def generate(request):
 
 
 async def loaded(request):
-    return web.json_response({'models': [{'name': (state['asked'] or {}).get('model', known[0])}] * state['loaded']})
+    return web.json_response({'models': [{'name': (state['asked'] or {}).get('model', known[0]), 'size_vram': state['vram']}] * state['loaded']})
 
 
 async def version(request):

@@ -7,6 +7,7 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
+<script defer src="/static/talk.js?v={{assets}}"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">跳到提示詞</a>
@@ -43,7 +44,8 @@
      </div>
      <span id="hardwareMissing" class="quiet">正在讀取顯卡狀態…</span>
     </div>
-    <button id="gpuRelease" type="button" class="button" hidden title="卸載為下一張保留的模型。下一張會重新載入。">立即釋出顯卡</button>
+    <button id="gpuRelease" type="button" class="button" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button>
+    <p id="outsideLine" hidden></p><button id="outsideFree" type="button" class="button" hidden title="請另一個 Ollama 卸載它的模型。Ollama 不會被關閉。">請它讓出</button>
     <p id="runtimeQueue"></p>
     <details class="more"><summary>完整檔名與更新時間</summary><div class="model-list" tabindex="0" role="region" aria-label="目前使用的模型"><p id="flowModels"></p><p id="runtimeLoaded"></p></div>
     <p class="quiet"><small id="runtimeTime"></small></p></details>
@@ -51,6 +53,7 @@
    </div>
   </details>
   <button id="settingsOpen" class="ghost" type="button" title="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg><span class="visually-hidden">設定</span></button>
+  <button id="talkOpen" class="ghost named" type="button" aria-controls="talk" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-4.4 0-8 2.8-8 6.4 0 1.9 1 3.6 2.6 4.8L6 19.5l3.3-1.9c.9.2 1.8.3 2.7.3 4.4 0 8-2.8 8-6.4S16.4 5 12 5Z"/></svg><span>對話</span></button>
   <button id="historyToggle" class="ghost named" type="button" aria-controls="history" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg><span>圖庫</span></button>
  </nav>
 </header>
@@ -213,6 +216,20 @@
   <div id="infoActions" class="info-actions"></div>
   <details id="infoMore" class="more"><summary>耗時與進階</summary><dl id="infoDeep" class="facts"></dl><p id="infoTimings" class="quiet"></p><div id="infoExtra" class="info-actions"></div></details>
  </div>
+</aside>
+
+<aside id="talk" class="side" aria-labelledby="talkTitle" hidden>
+ <div class="side-head"><h2 id="talkTitle">對話</h2><select id="talkModel" class="plain-select" aria-label="回答的模型"></select><button type="button" id="talkNew" class="ghost named">新對話</button><button type="button" id="talkClose" class="icon" aria-label="收合對話">×</button></div>
+ <div id="talkLog" role="region" tabindex="0" aria-label="對話內容"></div>
+ <button type="button" id="talkDown" class="button" hidden>往下看 ↓</button>
+ <p id="talkCard"><span id="talkCardText" role="status"></span><button type="button" id="talkFree" class="text-action" hidden></button></p>
+ <form id="talkForm" class="box">
+  <div id="talkPictures" class="attach" hidden></div>
+  <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
+  <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
+   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><button type="submit" id="talkSend" class="button">送出</button></div>
+  <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
+ </form>
 </aside>
 
 <section class="history" id="history" aria-label="圖庫" hidden>

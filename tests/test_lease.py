@@ -1,6 +1,7 @@
 """Two environments, one card. The other environment is a real second process."""
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,9 @@ lease = Lease(sys.argv[2], sys.argv[3])
 with lease.hold(sys.argv[5], wait=float(sys.argv[4])) as held:
     print('held', flush=True)
     sys.stdin.readline()
+    held.keep(float(sys.argv[6]), lambda: print('freed', flush=True))
 print('released', flush=True)
+sys.stdin.readline()
 '''
 
 
@@ -41,8 +44,8 @@ class LeaseTest(unittest.TestCase):
             child.stdin.close()
             child.stdout.close()
 
-    def other(self, name='main', wait=0, ready=True, task='image'):
-        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task],
+    def other(self, name='main', wait=0, ready=True, task='image', keep=0):
+        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task, str(keep)],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.children.append(child)
         if ready:
@@ -192,6 +195,50 @@ class LeaseTest(unittest.TestCase):
             self.assertFalse(held.warm)
         self.assertEqual(freed, ['reader'])
 
+    def test_a_conversation_and_other_programs_share_the_language_model(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        with lease.hold('chat') as held:
+            held.keep(30, lambda: freed.append(1), 'big:35b')
+        for task in ('talk', 'chat', 'talk'):
+            with lease.hold(task) as held:
+                self.assertEqual((held.warm, held.model), (True, 'big:35b'), task)
+                self.assertIsNone(lease.describe()['kept'], 'it works')
+                held.keep(30, lambda: freed.append(1), 'big:35b')
+            seen = lease.describe()
+            self.assertEqual((seen['state'], seen['kept'], lease.kept()), ('warm', task, task))
+        self.assertEqual(freed, [])
+        with lease.hold('vision') as held:
+            self.assertFalse(held.warm, 'reading a picture takes another context length')
+        self.assertEqual(freed, [1])
+
+    def test_reading_a_picture_waits_for_an_answer_of_its_own_workbench(self):
+        lease, told = Lease(self.folder, 'main'), []
+        with lease.hold('talk'):
+            stop = iter(range(9))
+
+            def check():
+                if next(stop) == 3:
+                    raise RuntimeError('waited')
+            with self.assertRaisesRegex(RuntimeError, 'waited'):
+                Lease(self.folder, 'main').acquire('vision', check=check, tell=told.append)
+            self.assertRegex(told[0], '本工作台使用中（對話')
+            for name, task in (('test', 'vision'), ('main', 'prompt')):
+                self.assertRaises(LeaseBusy, Lease(self.folder, name).acquire, task)
+
+    def test_reading_a_picture_waits_for_the_questions_before_it_in_line(self):
+        """Between two of them the card belongs to nobody for a moment, or to whatever was quicker."""
+        with Lease(self.folder, 'main').hold('image'):
+            for name, wanted in (('main', RuntimeError), ('test', LeaseBusy)):  # A question of another environment is no reason.
+                (self.folder / 'ticket-question.json').write_text(json.dumps({'order': 1, 'environment': name, 'task': 'talk', 'pid': os.getpid()}))
+                stop = iter(range(9))
+
+                def check():
+                    if next(stop) == 3:
+                        raise RuntimeError('waited')
+                with self.subTest(name=name), self.assertRaises(wanted) as caught:
+                    Lease(self.folder, 'main').acquire('vision', check=check)
+                self.assertIs(type(caught.exception), wanted)
+
     def test_a_job_of_the_same_process_that_waits_does_not_wait_for_kept_models(self):
         lease, order = Lease(self.folder, 'main'), []
 
@@ -302,6 +349,23 @@ class LeaseTest(unittest.TestCase):
             writer.start()
             time.sleep(1.1)
             self.assertFalse(held.owned, 'the words come first for a while')
+            lend.join(10)
+            self.assertTrue(held.owned)
+            self.assertLess(time.monotonic() - began, 6)
+
+    def test_a_conversation_keeps_a_lent_card_for_the_next_question(self):
+        lease = Lease(self.folder, 'main')
+        with mock.patch.object(noctq_lease, 'TYPING', 1.5), lease.hold('train') as held:
+            talk = self.other('main', wait=10, ready=False, task='talk', keep=60)
+            self.until(lease.wished)
+            lend = self.lending(held)
+            self.assertEqual(talk.stdout.readline().strip(), 'held')
+            self.finish(talk)
+            began = time.monotonic()
+            self.assertEqual(lease.describe()['kept'], 'talk')
+            time.sleep(1.3)
+            self.assertFalse(held.owned, 'somebody reads the answer and types')
+            self.assertEqual(talk.stdout.readline().strip(), 'freed', 'but not for ever')
             lend.join(10)
             self.assertTrue(held.owned)
             self.assertLess(time.monotonic() - began, 6)

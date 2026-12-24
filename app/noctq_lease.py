@@ -12,6 +12,7 @@ Rules
   The holder gives them up as soon as somebody else asks.
 - A training may lend the card between two steps, for the work of its own environment.
   Meanwhile no other training can take it, or a picture would cost the first one its place.
+- A conversation on the page and the questions of other programs use the same kind of model, so they take turns.
 """
 import asyncio
 import contextvars
@@ -27,10 +28,11 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from ctypes import wintypes
 from pathlib import Path
 
-TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'ahead': '先補寫', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
+TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'ahead': '先補寫', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話', 'talk': '對話'}
 SAME_MODELS = ('image', 'look', 'ahead')  # These use what the last picture left in memory.
+LANGUAGE = ('chat', 'talk')  # These use the language model that the last question left in memory. Held.model says which one.
 NO_REASON = ('chat', 'train', 'ahead')  # A training does not lend the card for these: a question may come all night, and the words that are made longer while somebody types help only after the picture that comes next.
-TYPING = 120  # seconds. So long somebody who types after a picture can hold the card that a training has lent.
+TYPING = 120  # seconds. So long somebody who types after a picture or an answer can hold the card that a training has lent.
 TICKET_TTL = 5.0
 POLL = .3
 log = logging.getLogger('noctq-board')
@@ -202,7 +204,7 @@ class Lease:
         state = self._take_warm()
         if not state:
             return None
-        if task == state['task'] or {task, state['task']} <= {*SAME_MODELS}:
+        if task == state['task'] or any(task in kind and state['task'] in kind for kind in (SAME_MODELS, LANGUAGE)):
             self._announce(task, **uses)
             return Held(self, state['handle'], task, True, state['model'])
         self._cool(state)
@@ -240,6 +242,7 @@ class Lease:
 
     # --- public ----------------------------------------------------------
     def describe(self):
+        """Who has the card and who waits. kept: the task whose models stay after a job, or None."""
         note = _read(self._note) if self.folder.is_dir() else None
         if note and (not isinstance(note.get('pid'), int) or process_key(note['pid']) != note.get('process')):
             note = None
@@ -251,14 +254,15 @@ class Lease:
             return {'state': 'free', 'waiting': waiting}
         return {'state': 'warm' if note.get('task') == 'warm' else 'busy', 'environment': note.get('environment'),
                 'mine': note.get('environment') == self.environment, 'task': note.get('task'),
-                'label': TASKS.get(note.get('task'), '使用中'), 'model': _words(note.get('model')), 'use': _words(note.get('use')),  # An older version writes no model.
+                'label': TASKS.get(note.get('task'), '使用中'), 'kept': note.get('kept'),
+                'model': _words(note.get('model')), 'use': _words(note.get('use')),  # An older version writes no model.
                 'seconds': max(0, round(now - note.get('since', now))), 'waiting': waiting}
 
     def _busy_text(self, task=None):
         holder = self.describe()
         if holder['state'] == 'free':
             return '顯卡剛釋出，正在依序取得使用權'
-        who = '本環境' if holder['mine'] else f"「{holder['environment']}」環境"
+        who = '本工作台' if holder['mine'] else f"「{holder['environment']}」環境"
         then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
         return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
@@ -273,7 +277,7 @@ class Lease:
         def line_up(order):
             _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
             return order
-        order, deadline = line_up(time.time_ns()), time.monotonic() + wait
+        order, deadline, line = line_up(time.time_ns()), time.monotonic() + wait, []
         try:
             while True:
                 check()
@@ -296,7 +300,10 @@ class Lease:
                             return Held(self, handle, task, False)
                 now = self.describe()
                 # A training holds the card for hours. A picture in line waits for its end, and a question for the end of the step.
-                patient = now.get('task') == 'train' and (task == 'image' or task == 'vision' and now['mine'])
+                # An answer in the conversation can take minutes. The page waits for it too when it wants to have a picture read,
+                # also for a moment in which the card goes from one question to the next.
+                patient = now.get('task') == 'train' and task == 'image' or task == 'vision' and (now.get('task') in ('train', 'talk') and now['mine'] or any(
+                    at < order and n.get('task') == 'talk' and n.get('environment') == self.environment for at, _, n in line))
                 if time.monotonic() >= deadline and not patient:
                     raise LeaseBusy(self._busy_text(task) + '。這次沒有送出，請稍後再試。')
                 tell(self._busy_text(task))
@@ -317,7 +324,7 @@ class Lease:
         if held._keep > 0 and held._free:
             state = {'handle': handle, 'task': held.task, 'free': held._free, 'model': held._model, 'until': time.monotonic() + held._keep,
                      'wake': threading.Event()}
-            self._announce('warm', model=(self._said or {}).get('model'))
+            self._announce('warm', kept=held.task, model=(self._said or {}).get('model'))
             with self._mutex:
                 self._warm = state
             threading.Thread(target=self._guard_warm, args=(state,), daemon=True, name='NoctQ warm models').start()
@@ -378,7 +385,7 @@ class Lease:
                 now = self.describe()
                 busy = now['state'] == 'busy' and now['mine'] and now['task'] != 'chat' and self._taken()  # The work of others may never end.
                 wanted = self.wished() or busy and now['task'] != 'ahead'
-                if wanted or busy:
+                if wanted or busy or now.get('mine') and now.get('kept') == 'talk':  # Somebody reads the answer and types the next question.
                     calm = time.monotonic()
                 if wanted:
                     asked = calm

@@ -30,6 +30,8 @@
   "ollama_exe": "",
   "ollama_models": "",
   "ollama_autostart": true,
+  "_other_ollama_url": "Ollama's own app, which other programs use. The workbench only asks which models it has loaded, so the page can say when two models share the card, and asks it to unload them when somebody presses the button. Empty, or the address in ollama_url, means do not ask.",
+  "other_ollama_url": "http://127.0.0.1:11434",
   "_basalt_url": "Optional second engine for large models. It answers faster, because it keeps a whole 35B model on a 16 GB card. The workbench starts it for the first question.",
   "basalt_url": "http://127.0.0.1:18191",
   "basalt_exe": "",

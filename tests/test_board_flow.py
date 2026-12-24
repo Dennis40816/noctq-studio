@@ -23,7 +23,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import noctq_styles
-from lab import Environment, mask, picture, png
+from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import process_key
 from noctq_supervise import keep
 
@@ -61,6 +61,9 @@ class BoardFlow(unittest.TestCase):
         self.assertNotIn('{{', text)
         self.assertIn(self.main.settings['comfy_url'], text)
         self.assertNotIn(self.temporary.name, text)
+        for name in ('board.css', 'board.js', 'talk.js'):
+            there = (Path(__file__).resolve().parents[1] / 'board_ui' / name).is_file()
+            self.assertEqual(self.main.call('/static/' + name, raw=True)[0], 200 if there else 404, name)
 
     def test_text_to_image_records_where_the_time_went(self):
         job = self.main.wait(self.main.submit())
@@ -1743,6 +1746,14 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
+def put_question(env, messages, model='ollama', method='POST', **headers):
+    """A question of the page in the conversation. The reply is still open, and has one JSON object per line."""
+    address = f'http://127.0.0.1:{env.board_port}'
+    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, 'messages': messages}).encode() if method == 'POST' else None,
+                                     headers={'Origin': address, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json', **headers})
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
+
+
 class Basalt(unittest.TestCase):
     """A second engine for large models. The workbench starts it for the first question and takes the card back from it."""
     NAME = 'Fast-35B-Uncensored'
@@ -1762,7 +1773,7 @@ class Basalt(unittest.TestCase):
     def setUp(self):
         self.main.call('/api/gpu-release', {})
         self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
-        self.fast(answer=self.LONG, delay=0, fail=0, stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
+        self.fast(answer=self.LONG, delay=0, pace=0, fail=0, stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
 
     def fast(self, **values):
         return self.main.control('basalt_url', **values)
@@ -1872,6 +1883,89 @@ class Basalt(unittest.TestCase):
             self.assertEqual(self.ask(model=model)[0], 200)
             self.assertEqual((bool(self.fast()['loaded']), self.main.control('ollama_url')['loaded']), there, model)
 
+    def talk(self, model=HELPER, **message):
+        """(what it had to do first, the answer, the last line)"""
+        with put_question(self.main, [{'role': 'user', 'content': '在嗎', **message}], model) as reply:
+            parts = [json.loads(line) for line in reply]
+        return [p['state'] for p in parts if p.get('state') in ('load', 'read')], ''.join(p.get('text', '') for p in parts if 'state' not in p), parts[-1]
+
+    def lease(self):
+        return self.main.call('/api/gpu-status')[1]['lease']
+
+    def until(self, condition, seconds=15):
+        end = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), end, 'condition not reached')
+            time.sleep(.05)
+
+    def test_a_conversation_can_use_it(self):
+        self.fast(delay=1.6)
+        states, text, last = self.talk()
+        self.assertEqual((states, text, last['done'], last['full']), (['load'], self.LONG, 'stop', round((3000 + len(self.LONG)) / 32768, 2)))
+        self.assertAlmostEqual(last['load'], 1.5, delta=.5)  # Until the first word, without the time for reading.
+        asked = self.fast(delay=0)['asked']
+        self.assertEqual(([m['role'] for m in asked['messages']], asked['messages'][1]['content'], asked['enable_thinking'], 'max_tokens' in asked), (['system', 'user'], '在嗎', False, False))
+        now = self.lease()
+        self.assertEqual((now['state'], now['kept'], now['model'], self.main.call('/api/gpu-status')[1]['loaded']), ('warm', 'talk', 'Fast', [self.NAME]))
+        states, _, last = self.talk(content='', images=['aGk='])
+        self.assertEqual((states, last['load']), (['read'], 0))
+        self.assertEqual(self.fast()['asked']['messages'][1]['content'], [{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,aGk='}}])
+        self.assertEqual((self.fast()['loads'], self.fast()['unloads']), (1, 0), 'it stayed for the next question')
+        # The other engine takes the card, and gives it back.
+        self.main.control('ollama_url', answer='好', delay=0, pace=0, loaded=False, refuse='', error_line='')
+        for model, there in (('ollama', (False, True)), (self.HELPER, (True, False))):
+            self.assertEqual(self.talk(model)[0], ['load'])
+            self.assertEqual((bool(self.fast()['loaded']), self.main.control('ollama_url')['loaded']), there, model)
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertIsNone(self.fast()['loaded'], 'a picture got the memory')
+        self.assertEqual(self.main.call('/api/talk', {'model': 'basalt:gone', 'messages': [{'role': 'user', 'content': 'x'}]})[0], 400)
+
+    def test_a_thought_makes_way_for_the_answer(self):
+        """Now and then it thinks although it should not, and then writes all of it once more."""
+        for pace in (0, .01):
+            for answer, shown in (('想一想\n</think>\n\n你好\n再見', '你好\n再見'), ('用 </think> 結束', '結束'), ('只有想\n</think>\n', '只有想\n</think>')):
+                self.fast(answer=answer, pace=pace)
+                text = ''
+                with put_question(self.main, [{'role': 'user', 'content': '在嗎'}], self.HELPER) as reply:
+                    for part in map(json.loads, reply):
+                        if 'state' not in part and 'text' in part:
+                            text = part['text'] if part.get('anew') else text + part['text']
+                self.assertEqual(part['done'], 'stop')
+                if '只有' not in shown:
+                    self.assertEqual(text, shown, (answer, pace))
+                else:
+                    self.assertTrue(text.startswith('只有想'), 'better than nothing')
+
+    def test_a_question_to_it_can_be_taken_back(self):
+        self.fast(delay=20)
+        reply = put_question(self.main, [{'role': 'user', 'content': 'x'}], self.HELPER)
+        self.until(lambda: self.fast()['chats'])
+        reply.close()
+        self.until(lambda: self.lease()['state'] == 'free', 5)
+        self.assertEqual((self.fast()['loaded'], self.fast()['unloads']), (None, 1), 'nobody wants what was being loaded')
+        self.fast(delay=0, pace=.05, answer='字' * 400)
+        reply = put_question(self.main, [{'role': 'user', 'content': 'x'}], self.HELPER)
+        while 'state' in json.loads(reply.readline()):
+            pass
+        reply.close()
+        self.until(lambda: self.lease()['state'] == 'warm', 3)
+        self.fast(answer='好', pace=0)
+        self.assertEqual((self.talk()[:2], self.fast()['loads']), ((['read'], '好'), 2), 'the model stayed')
+
+    def test_a_conversation_says_what_went_wrong_with_it(self):
+        for status, words in ((503, 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'), (500, 'Basalt 沒有完成這次回覆，請再試一次。')):
+            self.fast(fail=status)
+            self.assertEqual((self.talk()[1:], self.lease()['state']), (('', {'error': words}), 'free'))
+        self.fast(fail=0, pace=.05, answer='字' * 400)
+        with put_question(self.main, [{'role': 'user', 'content': 'x'}], self.HELPER) as reply:
+            while 'state' in json.loads(reply.readline()):
+                pass
+            self.main.end_basalt()
+            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': '和 Basalt 的連線中斷，請再試一次。'})
+        self.assertEqual(self.talk()[1], '人物：一位少年，站著', 'it starts again for the next question')
+        self.main.board.log.seek(0)
+        self.assertNotIn('字字', self.main.board.log.read().decode(errors='replace'))
+
     def test_another_program_finds_it_in_the_same_list(self):
         self.assertEqual([m['id'] for m in json.loads(self.ask('v1/models')[1])['data']], ['helper:test', 'second:35b', self.NAME])
         code, text = self.ask(model=self.NAME, stream=True, max_tokens=500)
@@ -1951,7 +2045,7 @@ class Gateway(unittest.TestCase):
             self.main.wait(jid, states=('running',), where=lambda j: self.lease()['state'] == 'busy')
             status, text = self.ask(model='helper:test', stream=True)
             self.assertEqual(status, 200)
-            self.assertRegex(text, r'^: 顯卡由本環境使用中（生圖.*\n\n')
+            self.assertRegex(text, r'^: 顯卡由本工作台使用中（生圖.*\n\n')
             self.assertTrue(text.endswith('data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'), text)
         finally:
             self.main.control(steps_delay=.01)
@@ -1994,6 +2088,394 @@ class Gateway(unittest.TestCase):
         for headers in ({'Origin': 'http://example.com'}, {'Sec-Fetch-Site': 'cross-site'}):
             self.assertEqual(self.ask(model='helper:test', headers=headers)[0], 403, 'no page of another site')
         self.assertEqual(self.main.control('ollama_url')['chats'], 0)
+
+
+
+class Talking(unittest.TestCase):
+    """The conversation on the page: a question to a large model, streamed back as one JSON object per line."""
+    GROUP = 3
+    ERROR = 'Ollama 沒有完成這次回答。'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        port = free_port()
+        cls.app = Service(port, [sys.executable, str(Path(__file__).with_name('fake_ollama.py')), str(port), 'theirs:70b'], None).start()  # As if other programs used it.
+        cls.main = Environment(cls.temporary.name, ollama=True, other_ollama_url=f'http://127.0.0.1:{port}', vision_models={'second:35b': 'Second', 'gone:7b': ''}).start()
+        cls.address = f'http://127.0.0.1:{cls.main.board_port}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.app.kill()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.control(mode='ok', steps_delay=.01, writer='')
+        self.ollama(answer='')
+        self.until(lambda: self.lease()['state'] != 'busy')
+        self.main.call('/api/gpu-release', {})
+        self.ollama(answer='你好嗎', delay=0, pace=.01, error_line='', refuse='', num_ctx=16384, vision=True, vram=0, loaded=False, unloads=0, loads=0, chats=0)
+
+    def ollama(self, **values):
+        return self.main.control('ollama_url', **values)
+
+    def counted(self):
+        seen = self.ollama()
+        return seen['chats'], seen['loads'], seen['unloads']
+
+    def lease(self):
+        return self.main.call('/api/gpu-status')[1]['lease']
+
+    def until(self, condition, seconds=15):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if condition():
+                return
+            time.sleep(.05)
+        self.fail('condition not reached')
+
+    def open(self, text='在嗎', model='ollama', messages=None, method='POST', **headers):
+        return put_question(self.main, messages or [{'role': 'user', 'content': text}], model, method, **headers)
+
+    def ask(self, *args, **options):
+        """(states, text, last line)"""
+        with self.open(*args, **options) as reply:
+            parts = [json.loads(line) for line in reply]
+        self.assertTrue({'done', 'error'} & set(parts[-1]), parts[-1])
+        self.assertFalse([p for p in parts[:-1] if 'done' in p or 'error' in p], 'only the last line ends it')
+        words = [n for n, p in enumerate(parts) if 'text' in p and 'state' not in p]
+        self.assertFalse(words and [p for p in parts[words[0]:] if 'state' in p], 'no state behind the first word')
+        return [p for p in parts if 'state' in p], ''.join(parts[n]['text'] for n in words), parts[-1]
+
+    def outside(self, **values):
+        self.main.control('other_ollama_url', **values)
+
+    def test_an_answer_comes_word_by_word_and_says_what_it_waits_for(self):
+        self.ollama(delay=.6)
+        before = [{'role': 'user', 'content': '在嗎'}, {'role': 'assistant', 'content': '在'}, {'role': 'user', 'content': '這是什麼', 'images': ['aGk=']}]
+        with self.open(messages=before) as reply:
+            self.assertEqual([reply.headers[k] for k in ('Content-Type', 'Cache-Control', 'X-Content-Type-Options')], ['application/x-ndjson', 'no-store', 'nosniff'])
+            parts = [json.loads(line) for line in reply]
+        self.assertEqual([p for p in parts if p.get('state') != 'wait'][:-1], [{'state': 'load'}, {'text': '你'}, {'text': '好'}, {'text': '嗎'}])
+        asked = self.ollama()['asked']
+        rules, *rest = asked['messages']
+        self.assertEqual((rules['role'], rest), ('system', before))
+        self.assertIn('繁體中文', rules['content'])
+        self.assertEqual((asked['model'], asked['stream'], asked['think'], asked['options']), ('helper:test', True, False, {'num_ctx': 16384}))
+        self.assertEqual(self.main.run('import noctq_talk; print(noctq_talk.KEEP)'), '120')
+        self.assertGreater(asked['keep_alive'], 120, 'longer than the workbench keeps it')
+        read = sum(len(m['content']) for m in asked['messages']) + 3
+        self.assertEqual(parts[-1], {'done': 'stop', 'load': 31.2, 'full': round(read / 16384, 2)})
+        self.ollama(num_ctx=0)
+        self.ask()
+        self.assertEqual(self.ollama()['asked']['options'], {'num_ctx': 32768}, 'the model file names none')
+
+    def test_the_model_stays_for_the_next_question_and_for_other_programs(self):
+        self.assertEqual(self.ask()[0][-1], {'state': 'load'})
+        self.assertEqual(self.lease()['kept'], 'talk')
+        states, text, last = self.ask()
+        self.assertEqual((states[-1], text, last['load']), ({'state': 'read'}, '你好嗎', 0))
+        for _ in range(2):
+            request = urllib.request.Request(self.address + '/ollama/v1/chat/completions', data=json.dumps({'model': 'helper:test'}).encode(), headers={'Content-Type': 'application/json'})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as reply:
+                self.assertEqual(reply.status, 200)
+            self.assertEqual(self.lease()['kept'], 'chat')
+            self.assertEqual(self.ask()[0][-1], {'state': 'read'})
+        self.assertEqual(self.counted(), (6, 1, 0), 'loaded once')
+        self.assertEqual(self.ask(model='ollama:second:35b')[0][-1], {'state': 'load'})
+        self.assertEqual((self.counted(), self.ollama()['asked']['model']), ((7, 2, 1), 'second:35b'))
+        self.assertEqual(self.main.call('/api/gpu-release', {})[1]['lease']['state'], 'free')
+        self.assertEqual(self.counted(), (7, 2, 2))
+
+    def test_a_picture_takes_the_card_between_two_answers_and_waits_during_one(self):
+        self.ask()
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertEqual((self.counted(), self.lease()['state']), ((1, 1, 1), 'free'))
+        self.ollama(answer='一二三四五六七八九十' * 6, pace=.03)
+        answers = []
+        talk = threading.Thread(target=lambda: answers.append(self.ask()))
+        talk.start()
+        self.until(lambda: self.lease().get('task') == 'talk')
+        jid = self.main.submit()
+        self.assertIn('對話', self.main.wait(jid, ('running',), where=lambda j: '等待顯卡' in j['stage'])['stage'])
+        talk.join(20)
+        self.assertEqual((answers[0][1], answers[0][2]['done']), ('一二三四五六七八九十' * 6, 'stop'), 'the answer is complete')
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+
+    def test_a_training_takes_the_card_at_once_and_a_question_waits_for_it(self):
+        self.ask()
+        self.assertEqual((self.lease()['kept'], self.counted()), ('talk', (1, 1, 0)))
+        code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom noctq_lease import Lease\n"
+                "with Lease(sys.argv[2], sys.argv[3]).hold('train', wait=20):\n    print('held', flush=True)\n    sys.stdin.readline()\n")
+        settings = self.main.settings
+        training = subprocess.Popen([sys.executable, '-c', code, str(Path(__file__).resolve().parents[1] / 'app'), settings['gpu_lease_dir'], settings['environment']],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            began = time.monotonic()
+            self.assertEqual(training.stdout.readline().strip(), 'held')
+            self.assertLess(time.monotonic() - began, 10)
+            self.assertEqual((self.counted(), self.ollama()['loaded']), ((1, 1, 1), False), 'the model has left before the training has the card')
+            # One question is taken back, another one waits until the training has ended.
+            reply = self.open()
+            while '訓練畫風' not in json.loads(reply.readline()).get('text', ''):
+                pass
+            self.assertEqual([n['task'] for n in self.lease()['waiting']], ['talk'])
+            reply.close()
+            self.until(lambda: not self.lease()['waiting'], 5)
+            answers = []
+            talk = threading.Thread(target=lambda: answers.append(self.ask()))
+            talk.start()
+            self.until(lambda: self.lease()['waiting'])
+            time.sleep(1)
+            self.assertEqual((self.lease()['task'], self.counted(), self.ollama()['loaded']), ('train', (1, 1, 1), False), 'no model beside a training')
+        finally:
+            training.communicate('\n', timeout=20)
+        talk.join(20)
+        self.assertEqual(answers[0][1], '你好嗎')
+
+    def test_the_model_leaves_with_the_panel(self):
+        close = lambda: self.main.call('/api/gpu-release', {'talk': True})[1]
+        self.assertEqual(close(), {'released': False}, 'there is none')
+        self.ask()
+        self.assertEqual((close(), self.lease()['state'], self.counted()), ({'released': True}, 'free', (1, 1, 1)))
+        # Stopped a moment before.
+        self.ollama(answer='字' * 400, pace=.05)
+        reply = self.open()
+        while 'state' in json.loads(reply.readline()):
+            pass
+        reply.close()
+        self.assertEqual((close(), self.lease()['state'], self.counted()), ({'released': True}, 'free', (2, 2, 2)))
+        # What is kept for the next picture stays.
+        self.main.wait(self.main.submit(keep_warm=60))
+        self.until(lambda: self.lease()['state'] == 'warm')
+        self.assertEqual((close(), self.lease()['kept']), ({'released': False}, 'image'))
+
+    def test_a_question_during_a_picture_is_answered_after_it(self):
+        self.main.control(steps_delay=.3)
+        jid = self.main.submit()
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        states, text, _ = self.ask()
+        self.assertTrue(any('生圖' in s.get('text', '') for s in states), states)
+        self.assertEqual((states[-1]['state'], text, self.main.job(jid)['status']), ('load', '你好嗎', 'done'))
+
+    def test_a_page_that_is_gone_gives_the_card_back(self):
+        quiet = lambda: not self.main.call('/health')[1]['busy']
+        # In line, with a picture that is larger than what the server reads at once.
+        self.main.control(steps_delay=.4)
+        jid = self.main.submit()
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        reply = self.open(messages=[{'role': 'user', 'content': 'x', 'images': ['A' * 9_000_000]}])
+        self.until(lambda: self.lease()['waiting'])
+        reply.close()
+        self.until(lambda: not self.lease()['waiting'], 3)
+        self.assertEqual(self.main.wait(jid)['status'], 'done')
+        self.assertEqual(self.counted(), (0, 0, 0), 'the model never heard of it')
+        # While the model is loaded.
+        self.ollama(delay=20)
+        reply = self.open()
+        self.until(lambda: self.ollama()['chats'])
+        self.assertEqual(self.lease()['task'], 'talk')
+        reply.close()
+        self.until(lambda: self.lease()['state'] == 'free', 5)
+        self.assertEqual(self.counted(), (1, 1, 1))
+        self.until(quiet, 3)
+        # While it writes.
+        self.ollama(delay=0, answer='字' * 400, pace=.05)
+        reply = self.open()
+        while 'state' in json.loads(reply.readline()):
+            pass
+        reply.close()
+        self.until(lambda: self.lease()['state'] == 'warm', 3)
+        self.assertEqual((self.lease()['kept'], self.counted()), ('talk', (2, 2, 1)), 'the model stays')
+        self.until(quiet, 3)
+        self.ollama(answer='好')
+        self.assertEqual(self.ask()[:2], ([{'state': 'read'}], '好'))
+        # While it reads the question. The model was there before, so it stays as well.
+        self.ollama(delay=20)
+        reply = self.open()
+        self.until(lambda: self.ollama()['chats'] == 4)
+        reply.close()
+        self.until(lambda: self.lease()['state'] == 'warm', 3)
+        self.assertEqual((self.lease()['kept'], self.counted()), ('talk', (4, 2, 1)))
+        self.until(quiet, 3)
+        self.ollama(delay=0)
+        self.assertEqual((self.ask()[0], self.counted()), ([{'state': 'read'}], (5, 2, 1)))
+
+    def test_what_goes_wrong_is_said_and_the_card_is_free(self):
+        self.assertEqual(self.ask(model='ollama:gone:7b')[1:], ('', {'error': 'Ollama 裡沒有模型 gone:7b。'}))
+        self.ollama(vision=False)
+        self.assertEqual(self.ask(messages=[{'role': 'user', 'content': '', 'images': ['aGk=']}])[2], {'error': '這個模型不能看圖。'})
+        self.assertEqual((self.counted(), self.lease()['state']), ((0, 0, 0), 'free'))
+        self.ollama(answer='', error_line='model requires more system memory (30 GiB) than is available (9 GiB)')
+        self.assertEqual(self.ask()[1:], ('', {'error': '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。'}))
+        self.assertEqual((self.counted(), self.lease()['state']), ((1, 1, 1), 'free'))
+        self.ollama(answer='', error_line='', refuse='bad request')
+        self.assertEqual(self.ask()[1:], ('', {'error': self.ERROR}))
+        self.assertEqual(self.lease()['state'], 'free')
+        self.ollama(answer='一半', refuse='', error_line='something broke')
+        self.assertEqual(self.ask()[1:], ('一半', {'error': self.ERROR}))
+        self.assertEqual(self.lease()['state'], 'warm')
+        self.ollama(answer='字' * 400, error_line='', pace=.05)
+        with self.open() as reply:
+            while 'state' in json.loads(reply.readline()):
+                pass
+            self.main.ollama.kill()
+            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': '和 Ollama 的連線中斷了。'})
+        self.assertEqual(self.ask()[2], {'error': 'Ollama 沒有啟動。'})
+        self.assertNotEqual(self.lease()['state'], 'busy')
+        self.main.ollama.start()
+        self.ollama(answer='又好了')
+        self.assertEqual(self.ask()[1], '又好了')
+
+    def test_a_check_of_a_picture_does_not_push_the_model_out(self):
+        self.main.control(seen=[json.dumps({'points': [{'want': '狐狸', 'seen': '狐狸', 'verdict': 'yes'}]}, ensure_ascii=False)])
+        first = self.main.submit(prompt='一隻狐狸', follow='builtin')
+        self.main.wait(first)
+        self.assertEqual(self.ask()[1], '你好嗎')
+        time.sleep(2.5)  # The check starts a second and a half after the last work.
+        self.assertEqual(self.main.call('/api/jobs')[1]['looking'], {'now': None, 'waiting': [first], 'failed': None})
+        self.assertEqual((self.lease()['kept'], self.ask()[0][-1]), ('talk', {'state': 'read'}))
+        self.assertEqual(self.counted(), (2, 1, 0))
+        self.main.wait(self.main.submit())  # This one takes the card, and then the check is next.
+        self.main.wait(first, where=lambda j: j['result'].get('followed'))
+        # Somebody who asks for a check does not wait until the model has left by itself.
+        self.assertEqual((self.ask()[1], self.lease()['kept']), ('你好嗎', 'talk'))
+        unloads = self.ollama()['unloads']
+        self.assertEqual(self.main.call('/api/compare', {'id': first})[0], 202)
+        self.until(lambda: self.main.call('/api/jobs')[1]['looking'] is None, 8)
+        self.assertEqual((self.ollama()['unloads'], self.lease().get('kept')), (unloads + 1, None))
+
+    def test_a_check_that_somebody_asked_for_follows_the_answer(self):
+        self.main.control(seen=[json.dumps({'points': [{'want': '狐狸', 'seen': '狐狸', 'verdict': 'yes'}]}, ensure_ascii=False)])
+        first, second = (self.main.submit(prompt='一隻狐狸') for _ in range(2))
+        for jid in (first, second):
+            self.main.wait(jid)
+        looking = lambda: self.main.call('/api/jobs')[1]['looking']
+        checked = lambda jid: self.main.wait(jid, seconds=9, where=lambda j: j['result'].get('followed'))
+
+        def answering():
+            talk = threading.Thread(target=self.ask)
+            talk.start()
+            self.until(lambda: self.lease().get('task') == 'talk')
+            return talk
+        # He asks for it while the model writes.
+        self.ollama(answer='字' * 40, pace=.05)
+        talk = answering()
+        self.assertEqual(self.main.call('/api/compare', {'id': first})[0], 202)
+        self.assertEqual(looking(), {'now': None, 'waiting': [first], 'failed': None})
+        talk.join(20)
+        checked(first)
+        # It runs already when a question comes.
+        self.main.control(steps_delay=.5)
+        self.assertEqual(self.main.call('/api/compare', {'id': second})[0], 202)
+        self.until(lambda: self.lease().get('task') == 'look')
+        talk = answering()
+        self.assertEqual(looking(), {'now': None, 'waiting': [second], 'failed': None})
+        self.main.control(steps_delay=.01)
+        talk.join(20)
+        checked(second)
+
+    def test_a_helper_is_not_late_because_of_an_answer(self):
+        code = """
+import asyncio, time
+import noctq_board as board
+ended = []
+async def work():
+    try:
+        await asyncio.sleep(2.6)
+        return 'answered'
+    finally:
+        ended.append(1)
+async def main():
+    for _ in range(2):
+        try:
+            print(await board.wait_assistant(work(), 1.2), end=' ')
+        except asyncio.TimeoutError:
+            print('late', end=' ')
+        print(len(ended), board.assistant_task, end=' ')
+        board.answering = lambda: False
+asyncio.run(main())"""
+        self.ollama(answer='字' * 400, pace=.05)
+        with self.open() as reply:
+            self.until(lambda: self.lease().get('task') == 'talk')
+            self.assertEqual(self.main.run(code), 'answered 1 None late 2 None')
+            reply.close()
+        self.until(lambda: self.lease()['state'] == 'warm')
+
+    def test_no_word_of_a_conversation_is_left_anywhere(self):
+        word = 'Zwetschgenkuchen'
+        self.ollama(answer=word)
+        self.assertEqual(self.ask(word, messages=[{'role': 'user', 'content': word, 'images': [word]}])[1], word)
+        for wrong in ({'error_line': f'cannot read {word}'}, {'answer': ''}, {'refuse': f'cannot read {word}'}):
+            self.ollama(**wrong)
+            self.assertEqual(self.ask(word)[2], {'error': self.ERROR})
+        for stream in (True, False):  # OpenCode sends the same kind of text.
+            request = urllib.request.Request(self.address + '/ollama/v1/chat/completions', data=json.dumps({'model': 'helper:test', 'stream': stream, 'messages': [{'role': 'user', 'content': word}]}).encode(), headers={'Content-Type': 'application/json'})
+            self.main.control(steps_delay=.35 if stream else .01)
+            if stream:  # It hears a sign of life first, so the answer of Ollama comes too late to be the status.
+                self.main.wait(self.main.submit(), ('running',), where=lambda j: j['step'] >= 1)
+            try:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as reply:
+                    self.assertIn(word, reply.read().decode())
+            except urllib.error.HTTPError as exc:
+                self.assertIn(word, exc.read().decode())
+        for messages in ([{'role': word, 'content': word}], [{'role': 'user', 'content': [word]}], [word]):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.ask(messages=messages)
+            self.assertNotIn(word, caught.exception.read().decode())
+        self.until(lambda: self.lease()['state'] != 'busy')
+        self.main.call('/api/gpu-release', {})
+        looked = 0
+        for path in self.main.folder.rglob('*'):
+            if path.is_file():
+                looked += 1
+                self.assertNotIn(word.encode(), path.read_bytes(), path)
+        self.assertGreater(looked, 3)
+        self.main.board.log.seek(0)
+        output = self.main.board.log.read().decode(errors='replace')
+        self.assertNotIn(word, output)
+        self.assertIn('A question on the page was not answered: RuntimeError', output)
+        self.assertIn('A question from another program was not answered: status 400', output)
+
+    def test_only_the_page_itself_can_ask(self):
+        for headers in ({'Origin': 'http://example.com'}, {'Origin': ''}, {'X-NoctQ-Board': ''}):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.open(**headers)
+            self.assertEqual(caught.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.open(method='GET')
+        self.assertEqual(caught.exception.code, 405)
+        talk = lambda **b: self.main.call('/api/talk', b)
+        one = [{'role': 'user', 'content': 'x'}]
+        for b in ({}, {'model': 'ollama'}, {'model': 'ollama', 'messages': []}, {'model': 'ollama', 'messages': [{**one[0], 'images': [3]}]}, {'model': 'ollama', 'messages': [{'role': 'system', 'content': 'x'}]},
+                  {'model': 'builtin', 'messages': one}, {'model': ['ollama'], 'messages': one}, {'model': 'ollama:nobody:1b', 'messages': one}):
+            code, told = talk(**b)
+            self.assertEqual((code, set(told)), (400, {'error'}), b)
+            self.assertRegex(told['error'], '^[^a-z]*(Ollama[^a-z]*)?。$')
+        self.assertEqual(self.counted(), (0, 0, 0))
+
+    def test_another_ollama_is_named_and_gives_the_card_back(self):
+        look = lambda: self.main.call('/api/gpu-status')[1]['outside']
+        self.ask()
+        self.outside(loaded=True, vram=900 * 2**20, unloads=0)
+        time.sleep(2.1)  # The numbers are up to two seconds old.
+        self.assertIsNone(look(), 'too small to be in the way')
+        self.outside(vram=9 * 2**30)
+        self.until(look)
+        self.assertEqual(look(), {'model': 'theirs:70b', 'mib': 9216})
+        self.assertEqual(self.main.call('/api/gpu-release', {'outside': True}), (200, {'released': True}))
+        self.assertIsNone(look(), 'at once')
+        self.assertEqual((self.main.control('other_ollama_url')['unloads'], self.counted(), self.lease()['kept']), (1, (1, 1, 0), 'talk'), 'and ours stays')
+        self.assertEqual(self.main.call('/api/gpu-release', {'outside': 'yes'})[1]['lease']['state'], 'free', 'without a clear word it is the old request')
+        self.app.kill()
+        try:
+            self.assertEqual(self.main.call('/api/gpu-release', {'outside': True}), (200, {'released': True}))
+            started = time.monotonic()
+            self.assertIsNone(look())
+            self.assertLess(time.monotonic() - started, 1.5, 'a closed port costs no time')
+        finally:
+            self.app.start()
 
 
 if __name__ == '__main__':

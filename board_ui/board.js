@@ -47,11 +47,11 @@ function candidateNotice(){
 quantity.oninput=()=>{touchComposer();setButton();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();countMenu.open=false;countMenu.querySelector('summary').focus();};
 quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity()){countMenu.open=false;countMenu.querySelector('summary').focus();}}};
-let studio=null;
+let studio=null,talk=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
-const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
+const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
 // A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
 // quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
@@ -177,6 +177,11 @@ function leaseView(lease,later=0){
  return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),model,idle:lease.state==='free'&&!queue,
   canRelease:lease.state==='warm'&&lease.mine===true,queue};
 }
+// A program on the card that does not stand in the line. both: a model of ours is there as well.
+function outsideText(outside,both){
+ if(!outside)return '';
+ return (outside.model?'另一個 Ollama（'+outside.model+'）':'別的程式')+'佔用 '+(outside.mib/1024).toFixed(1)+' GB 顯存。'+(both?'和工作台的模型擠在一起，畫面會卡。':'這時再載入模型，畫面可能會卡。');
+}
 function sizeText(result){
  const a=result.render_size,b=result.size,out=b.join(' × ');
  // A few cropped rows are not worth a remark, an enlarged picture is.
@@ -287,7 +292,15 @@ const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
 const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
-const patience=ms=>AbortSignal.timeout(ms+(slowHelper()?260000:0));
+// The time in which an answer of the conversation has the card does not count, here as on the server.
+const patience=ms=>{
+ const late=new AbortController();let left=ms+(slowHelper()?260000:0),at=Date.now();
+ const clock=setInterval(()=>{
+  const now=Date.now(),lease=hardware?.lease;if(!(lease?.mine&&lease.state==='busy'&&lease.task==='talk'))left-=now-at;at=now;
+  if(left<=0){clearInterval(clock);late.abort(new DOMException('','TimeoutError'));}
+ },1000);
+ return late.signal;
+};
 if(Object.keys(HELPERS).length>1){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
  el('helperRow').hidden=false;
@@ -1198,7 +1211,7 @@ function showSaid(j){
  const key=JSON.stringify([j?.id,words,points,state]);if(key===saidKey)return;saidKey=key;
  const due=!!j?.result&&!!j.options?.follow;el('saidRow').classList.toggle('due',due); // The answer is on its way or here.
  el('said').hidden=!words&&!points.length&&!due;el('saidWords').hidden=!words;el('saidWords').textContent=words;
- const wait=document.createElement('li');wait.textContent=state==='now'?'正在看圖核對…':'等目前的工作完成後核對。';
+ const wait=document.createElement('li');wait.textContent=state==='now'?'正在看圖核對…':'稍後會自動核對。';
  const rank=p=>['no','unsure','yes'].indexOf(p.verdict);
  el('saidPoints').replaceChildren(...(state==='now'||state==='waiting'?[wait]:[...points].sort((a,b)=>rank(a)-rank(b)).map(pointLine)));
 }
@@ -1208,7 +1221,7 @@ function showFollowed(j){
  el('infoPoints').replaceChildren(...points.map(pointLine));
  el('infoPoints').hidden=!points.length;
  el('infoLook').hidden=busy;el('infoLook').textContent=points.length?'再看一次':'看圖核對';el('infoLook').onclick=()=>void lookAgain(j);
- el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'等目前的工作完成後核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:'';
+ el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'稍後會自動核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:'';
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing);
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
@@ -1732,10 +1745,24 @@ el('gpuRelease').onclick=async()=>{
   const r=await fetch('/api/gpu-release',{method:'POST',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:'{}'});
   const reply=await r.json();if(!r.ok)throw Error(reply.error||'沒有釋出顯卡，請稍後再試。');
   if(hardware){hardware.lease=reply.lease;hardware.at=Date.now();}
-  toast(reply.lease?.mine?'顯卡仍在使用中，請稍後再試。':'已釋出顯卡。下一張會重新載入模型。');
+  toast(reply.lease?.mine?'顯卡仍在使用中，請稍後再試。':'已釋出顯卡。下次使用會重新載入模型。');
  }catch(e){toast(e.name==='TimeoutError'?'等候釋出逾時，請查看顯卡狀態。':e.message);}
  finally{releasing=false;metricsNext=0;showRuntime();void refreshHardware();}
 };
+// Ollama unloads the model and goes on running. A reading from before that still names it, so it does not count any more.
+let freeing=false,outsideGone=0;
+const outsideNow=()=>hardware?.outside&&!(Date.parse(hardware.sampled_at)<outsideGone)?hardware.outside:null;
+async function freeOutside(){
+ if(freeing)return;freeing=true;showRuntime();
+ try{
+  const r=await fetch('/api/gpu-release',{method:'POST',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:'{"outside":true}'});
+  const reply=await r.json();if(!r.ok)throw Error(reply.error||'它沒有讓出顯卡，請稍後再試。');
+  if(reply.released)outsideGone=Date.now();
+  toast(reply.released?'已讓出顯卡。Ollama 沒有被關閉。':'它還在回答，答完就會讓出。');
+ }catch(e){toastError(reason(e,'請稍後再試。'));}
+ finally{freeing=false;metricsNext=0;showRuntime();void refreshHardware();}
+}
+el('outsideFree').onclick=freeOutside;
 function showRuntime(){
  renderStop();
  const current=data.jobs.find(j=>j.id===data.active);
@@ -1785,7 +1812,7 @@ function showRuntime(){
  // The card reading trails the job list by a few seconds.
  const settling=Date.now()<settledAt+8000&&hardware?.lease?.mine!==false;
  const checking=!mine&&!stale&&!!data.looking?.now;
- const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease),target=phase.detail||'';
+ const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease),target=phase.detail||'';
  el('runtimeState').closest('.runtime').dataset.state=stale?'unknown':mine?'busy':elsewhere?'shared':'ready';
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
@@ -1794,6 +1821,9 @@ function showRuntime(){
  put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
+ const outside=stale?null:outsideNow();
+ put('outsideLine',outsideText(outside,!!hardware?.lease?.mine&&hardware.lease.state!=='free'));el('outsideLine').hidden=!outside;
+ el('outsideFree').hidden=!outside?.model;el('outsideFree').disabled=freeing;el('machine').classList.toggle('warned',!!outside);
  put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n')||(q&&!sample.loaded?.length?'本工作台目前沒有執行模型':''));
  const validGPU=Number.isFinite(gpu?.util)&&gpu.util>=0&&gpu.util<=100;
  const validVRAM=Number.isFinite(gpu?.used_mib)&&gpu.used_mib>=0&&gpu.total_mib>0&&gpu.used_mib<=gpu.total_mib;
@@ -1815,6 +1845,7 @@ function showRuntime(){
  put('hardwareLabel',gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡');
  put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
  put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
+ talk?.tick();
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
 function shapeWaiting(job,meter){
@@ -1842,7 +1873,7 @@ async function refreshHardware(){
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
   hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
-  const quiet=!data.active&&!data.analyzing&&!reading&&(leaseView(hardware?.lease)?.idle??true);
+  const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   metricsNext=response.status!==404&&el('machine').open?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{hardware=null;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();}
@@ -2319,17 +2350,18 @@ async function describe(i,original=false){
   el('styleZh').textContent=chinese||'未取得中文對照，已保留英文分析。';
   el('styleHeading').textContent=original?'底圖詳細描述 · 原圖 '+j.source_size.join(' × '):['底圖','參考圖'][i]+(focus?' · 指定重點分析':' · 風格分析');
   el('copyStyleZh').disabled=!chinese;
-  el('styleText').textContent=styleText;el('styleAnswer').hidden=false;
+  const later=!!talk?.typing(); // The report would lie over the box in the middle of a word.
+  el('styleText').textContent=styleText;el('styleAnswer').hidden=later;studio.refreshReport();
   el('styleZh').scrollTop=el('styleText').scrollTop=0;
-  if(!matchMedia('(min-width: 1000px)').matches)el('styleAnswer').scrollIntoView({block:'nearest'});
-  toast(chinese?'中英分析已完成，尚未加入提示詞。':'英文分析完成，中文未取得。');
+  if(!later&&!matchMedia('(min-width: 1000px)').matches)el('styleAnswer').scrollIntoView({block:'nearest'});
+  toast((chinese?'中英分析已完成，':'英文分析完成，中文未取得，')+(later?'按「中英分析」查看。':'尚未加入提示詞。'));
  }catch(e){err(reason(e,'讀圖沒有完成，提示詞未變更。'));}
  finally{finishVisionRequest();}
 }
 el('describeFull').onclick=()=>describe(0,true);
 el('copyStyleZh').onclick=()=>copy(el('styleZh').textContent,'已複製中文描述。');
 el('describe1').onclick=()=>describe(0);el('describe2').onclick=()=>describe(1);
-el('dismissStyle').onclick=()=>{el('styleAnswer').hidden=true;prompt.focus();};
+el('dismissStyle').onclick=()=>{el('styleAnswer').hidden=true;prompt.focus();queueMicrotask(()=>talk?.back());}; // After the reader, which gives the focus to the prompt.
 el('copyStyle').onclick=()=>copy(styleText,'已複製風格提示詞。');
 el('applyStyle').onclick=()=>{
  if(styleText.length>limits.prompt){err('詳述超過生圖欄的 '+limits.prompt.toLocaleString()+' 字上限，請複製英文後選取需要的段落。完整內容仍保留在上方。');return;}
@@ -2635,10 +2667,11 @@ function createStudio(){
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
  });
  document.addEventListener('keydown',e=>{
-  if(e.defaultPrevented||e.key!=='Escape'||document.querySelector('dialog[open]')||pops.some(p=>p.open))return;
+  if(e.defaultPrevented||e.isComposing||e.key!=='Escape'||document.querySelector('dialog[open]')||pops.some(p=>p.open))return;
   if(!report.hidden)el('dismissStyle').click();
   else if(!info.hidden)el('infoClose').click();
   else if(!history.hidden)el('historyClose').click();
+  else if(!el('talk').hidden)el('talkClose').click();
  });
  function dock(large){
   const positions=[el('styleZh'),el('styleText')].map(p=>p.scrollTop);
