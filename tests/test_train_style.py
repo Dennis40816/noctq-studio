@@ -1125,7 +1125,7 @@ class TrainStyle(unittest.TestCase):
     @contextmanager
     def loop(self):
         """The real loop of the training on the processor, with a tiny model and 60 steps. learn(stop=, crash=, bad=): the step after which it is stopped or breaks off, and the steps with a number that is none."""
-        import torch
+        import torch._dynamo  # The first step would load it below, where the modules are put back at the end. The next test in this process could not load it again.
         self.add(words='一位少年')
         self.add('b.png', words='一隻貓')
 
