@@ -2,6 +2,7 @@
 
 It only tells. Nothing is started, loaded or stopped for it, and a training can begin whatever stands here."""
 import functools
+import json
 import os
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -9,13 +10,17 @@ from http.client import HTTPException
 from pathlib import Path
 
 import noctq_comfy
+import noctq_names
 from noctq_config import CONFIG
-from noctq_helper import BASALT, OTHER_CLIP
+from noctq_helper import BASALT, BUILT_IN, OTHER_CLIP
 from noctq_setup import find_model, header_error, load_catalog, model_folders, ollama_call, page
 
 FILES = {'unet': '生圖模型', 'clip': '文字模型', 'vae': 'VAE', 'turbo_lora': '8 步加速（去背和試畫用）'}
 SILENT = OSError, ValueError, HTTPException  # Nobody answers, or another program has the port and speaks another language.
 PUBLIC = 'registry.ollama.ai', 'ollama.com'  # Two names of the same place, where Ollama has its own models.
+BLIND = '這個模型不能看圖。請改選別的模型。'
+# Every file that ComfyUI loads, by the name that the page has for it. A text model is a helper too, so it has the name of that helper.
+ROLES = {'unet': 'unet', 'vae': 'vae', 'turbo_lora': 'turbo_lora', 'pose_model': 'pose_model', 'pose_control': 'pose_control', 'clip': BUILT_IN, 'helper_clip': OTHER_CLIP}
 
 
 def row(what, name, verdict, todo='', link=''):
@@ -48,12 +53,13 @@ def of_file(what, role, catalog):
 
 
 def kept(tag):
-    """Whether Ollama has this model, while it does not run. It keeps a small file for each of them under the full name, a newer Ollama in a second folder."""
+    """The small file that Ollama keeps for this model under its full name, or None. It tells without a running Ollama. A newer one has a second folder."""
     home = CONFIG.ollama_models or Path(os.environ.get('OLLAMA_MODELS') or Path.home() / '.ollama/models')
     name, _, version = tag.partition(':')
     parts = name.split('/')
     host, *rest = *(PUBLIC[0], 'library')[:3 - len(parts)], *parts, version or 'latest'
-    return any(home.joinpath(folder, place, *rest).is_file() for folder in ('manifests', 'manifests-v2') for place in (PUBLIC if host in PUBLIC else (host,)))
+    files = (home.joinpath(folder, place, *rest) for folder in ('manifests', 'manifests-v2') for place in (PUBLIC if host in PUBLIC else (host,)))
+    return next((file for file in files if file.is_file()), None)
 
 
 def of_large(what, helper):
@@ -78,7 +84,7 @@ def of_large(what, helper):
         return row(what, name, 'no', f'Ollama 讀不了這個模型。請重新執行 ollama pull {tag}，或改選別的模型。')
     except (*SILENT, TypeError):
         return row(what, name, 'unsure', 'Ollama 有這個模型，但這次沒有回答它能不能看圖。')
-    return row(what, name, 'yes') if sees else row(what, name, 'no', '這個模型不能看圖。請改選別的模型。')
+    return row(what, name, 'yes') if sees else row(what, name, 'no', BLIND)
 
 
 def look(writer=None, checker=None):
@@ -95,3 +101,56 @@ def look(writer=None, checker=None):
     asks += [of_comfy, *(functools.partial(of_file, what, role, catalog) for role, what in FILES.items() if getattr(CONFIG, role))]
     with ThreadPoolExecutor(len(asks)) as pool:  # At once, because a service that is closed says nothing for two seconds, and one that hangs for ten.
         return [*pool.map(lambda ask: ask(), asks)]
+
+
+def in_ollama():
+    """{model: bytes} of what Ollama has. Empty when it does not answer."""
+    try:
+        return {m['name'].lower(): m.get('size') for m in ollama_call(CONFIG, '/api/tags')['models']}
+    except (*SILENT, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def size_of(helper, there):
+    """The bytes of a large model, or None when nobody knows."""
+    tag = CONFIG.large[helper]
+    try:
+        if helper.startswith(BASALT + ':'):
+            return CONFIG.basalt_models[tag].stat().st_size
+        if size := there.get(tag.lower()) or there.get(tag.lower() + ':latest'):
+            return size
+        parts = json.loads(kept(tag).read_bytes())
+        return sum(part['size'] for part in (parts['config'], *parts['layers']))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def every():
+    """Every model that the settings name, for the page that shows them: what look() says of it, its file, and its size.
+
+    called: how the note of the lease names it, so the page can tell which one has the card. A missing file has the size that it will have."""
+    catalog, names = load_catalog(), noctq_names.helpers(CONFIG)
+
+    def file(role, key):
+        path, item = find_model(CONFIG, role), catalog.get(role) or {}
+        try:
+            size = path.stat().st_size if path else item.get('bytes') if item.get('name') == getattr(CONFIG, role) else None
+        except OSError:
+            size = None
+        return {**of_file('', role, catalog), 'id': key, 'bytes': size, 'called': names.get(key) or noctq_names.file_name(getattr(CONFIG, role))}
+
+    def large(helper):
+        found = of_large('', helper)
+        if found['todo'] == BLIND:  # Whoever only talks with it does not miss that.
+            found.update(verdict='yes', todo='不能看圖，只能用在沒有附圖的對話。')
+        return {**found, 'id': helper, 'name': CONFIG.large[helper], 'called': names[helper]}
+    asks = [functools.partial(file, role, key) for role, key in ROLES.items() if getattr(CONFIG, role)] + [functools.partial(large, helper) for helper in CONFIG.large]
+    with ThreadPoolExecutor(len(asks) + 1) as pool:
+        there = pool.submit(in_ollama) if any(not helper.startswith(BASALT + ':') for helper in CONFIG.large) else None
+        rows = [*pool.map(lambda ask: ask(), asks)]
+        there = there.result() if there else {}
+    for found in rows:
+        del found['what']  # The page has its own words for that.
+        if found['id'] in CONFIG.large:
+            found['bytes'] = size_of(found['id'], there)
+    return rows

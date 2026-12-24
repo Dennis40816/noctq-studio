@@ -177,6 +177,14 @@ function leaseView(lease,later=0){
  return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),model,idle:lease.state==='free'&&!queue,
   canRelease:lease.state==='warm'&&lease.mine===true,queue};
 }
+const weight=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.ceil(n/1e3)+' KB';
+// Whether the card has this model now, as far as anybody says: ComfyUI names the files of the picture that it draws, the engines name what they have loaded, and the lease names the model that it is for.
+function cardUse(row,status){
+ const last=name=>String(name).split('/').pop().toLowerCase().replace(/:latest$/,''),file=last(row.name),lease=status?.lease;
+ const named=!!lease?.mine&&lease.state!=='free'&&!!lease.model&&(lease.model===row.called||lease.model.startsWith(row.called+' + '));
+ if(named&&lease.state==='busy'||status?.queue?.models?.some(n=>last(n)===file))return 'busy';
+ return named||status?.loaded?.some(n=>last(n)===file)?'kept':'';
+}
 // A program on the card that does not stand in the line. both: a model of ours is there as well.
 function outsideText(outside,both){
  if(!outside)return '';
@@ -283,6 +291,7 @@ for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu
  if(Object.values(HELPERS).includes(label))label=name; // Two of the same size are told apart by their full names.
  HELPERS[id]=label;
 }
+const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name+(engineOf(id)==='ollama'?'（較慢）':''),id));
 // The main large model has a short name. What was kept while it was one of the others still finds it.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
@@ -2584,7 +2593,39 @@ function renderPromptHelp(busy=false){
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
-el('settingsOpen').onclick=()=>{el('settingsDialog').showModal();void backups.open();}; // In backup.js, as is askBackup.
+// A window in layers: the list of its groups, one group, and in it what folds away. A wide window shows the list beside the group.
+// A narrow one shows either of them, with a way back. tell() puts what a group has to say beside its name, so nobody has to go there to find out.
+const narrow=matchMedia('(max-width:820px)');
+function layered(box,opener,seen=()=>{}){
+ const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
+ let at=goes[0];
+ for(const go of goes)groupOf(go).querySelector('.layer-name').tabIndex=-1;
+ const inside=()=>narrow.matches&&box.classList.contains('inside');
+ function show(go){
+  at=go;for(const g of goes){if(g===go)g.setAttribute('aria-current','true');else g.removeAttribute('aria-current');groupOf(g).hidden=g!==go;}
+  groupOf(go).scrollTop=0;seen(groupOf(go).id);
+ }
+ function enter(go){box.classList.add('inside');show(go);if(narrow.matches)groupOf(go).querySelector('.layer-name').focus({preventScroll:true});else go.focus({preventScroll:true});}
+ function leave(){box.classList.remove('inside');at.focus({preventScroll:true});}
+ goes.forEach((go,n)=>{
+  go.onclick=()=>enter(go);
+  go.onkeydown=e=>{const to={ArrowDown:goes[n+1],ArrowUp:goes[n-1],Home:goes[0],End:goes.at(-1)}[e.key];if(!to)return;e.preventDefault();to.focus();if(!narrow.matches)show(to);};
+ });
+ box.querySelector('.layer-back').onclick=leave;
+ // Escape, and the way back of a phone, leave one layer at a time.
+ dialog.addEventListener('cancel',e=>{if(e.target===dialog&&inside()){e.preventDefault();leave();}});
+ return {
+  open(id){dialog.showModal();if(id)enter(goTo(id));else{show(at);leave();}},
+  tell(id,text,bad=false){
+   const go=goTo(id),said=go.querySelector('small');if(said.textContent!==text)said.textContent=text;go.classList.toggle('warned',bad);
+   const wrong=goes.filter(g=>g.classList.contains('warned')).map(g=>g.querySelector('span').textContent+'：'+g.querySelector('small').textContent);
+   opener.classList.toggle('warned',!!wrong.length);opener.title=[named,...wrong].join('\n');
+  }
+ };
+}
+const settingsWindow=layered(el('settingsLayers'),el('settingsOpen'));
+function openSettings(id){settingsWindow.open(id);models.open();void backups.open();} // In models.js and backup.js, as is askBackup.
+el('settingsOpen').onclick=()=>openSettings();
 // Only what was trained: the words of the style, its preview and this one LoRA. Its reference pictures stay here.
 async function backUp(name,file){
  const look=ownLooks.find(x=>x.name===name),row=look?.loras?.find(x=>x.file===file);if(!row)return;
@@ -3828,7 +3869,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  edge.onchange=()=>edge.value!=='own'?void act('settings',{'圖片邊長':Number(edge.value)}):void act('settings',{'圖片邊長':(learned()[0]??[1024,1024]).join('x')}).then(()=>{ownSides[0].focus();ownSides[0].select();});
  for(const input of ownSides)input.onchange=()=>{if(input.reportValidity())void act('settings',{'圖片邊長':ownSides.map(i=>i.value).join('x')});};
  for(const id of ['trainWriter','trainChecker']){
-  el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(engineOf(v)==='ollama'?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
+  el(id).replaceChildren(...helperOptions());el(id+'Row').hidden=el(id).length<2;
  }
  el('trainPlain').onchange=()=>void act('settings',{'純提示':el('trainPlain').checked});
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});

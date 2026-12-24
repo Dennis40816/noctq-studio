@@ -26,7 +26,7 @@ def began(body):
 
 
 async def tags(_request):
-    return web.json_response({'models': [{'name': name} for name in known]})
+    return web.json_response({'models': [{'name': name, 'size': 23_900_000_000} for name in known]})
 
 
 async def show(request):

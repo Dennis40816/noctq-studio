@@ -21,6 +21,8 @@ const disk = () => Object.fromEntries((fs.existsSync(styles) ? fs.readdirSync(st
 // The page takes no new work for a moment after it sent some, also when that was done at once.
 const finished = count => `data.jobs.filter(j=>j.status==='done').length>=${count}&&!data.active&&!isBusy()`;
 let p;
+// One group of the settings, which are open.
+const group = async id => { await p.click(`[aria-controls=${id}]`); await p.until(shown('#' + id)); };
 
 // Every control that is on screen can be reached, and nothing makes the page scroll sideways.
 // Where the picture lies. It changes only when the person does something.
@@ -702,7 +704,7 @@ const flows = {
     await p.click('#styleClose');
     assert.equal(await p.run(`document.querySelector('#styleDialog').open`), false);
     await p.click('#settingsOpen');
-    await tidy('settings');
+    for (const id of ['drawBox', 'modelBox', 'backupBox', 'settingsMore']) { await group(id); await tidy('settings: ' + id); }
     await p.key('Escape', 27);
     await p.click('#machine summary');
     await p.until(shown('#leaseLine') + `||${shown('#hardwareMissing')}`);
@@ -745,6 +747,73 @@ const flows = {
     await p.click('#keys');
     await tidy('keys');
     await p.key('Escape', 27);
+  },
+  // The settings in layers: the list of the groups, one group, and what folds away in it. All of it with the keyboard too.
+  async settings() {
+    const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'settingsMore'];
+    const seen = `[...document.querySelectorAll('#settingsDialog .layer')].filter(e=>e.checkVisibility()).map(e=>e.id).join()`, chosen = `[...document.querySelectorAll('[aria-current]')].map(e=>e.getAttribute('aria-controls')).join()`, list = shown('.layer-list');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.layers details details')].length`), 0, 'nothing folds away inside something that folds away');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.layer')].filter(e=>e.querySelectorAll('.primary').length).length`), 0, 'the one filled button of the window is below its groups');
+    await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), ['drawBox', 'drawBox', 'drawBox'], 'what is used most comes first');
+    for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
+    await p.key('Tab', 9); assert.equal(await p.run(at), 'motionOff', 'from the list into the group'); await p.key('Escape', 27); await p.until(`!${open}`);
+    await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen}]`), ['settingsMore', 'settingsMore'], 'it opens where it was left'); await p.key('Escape', 27);
+    // A phone shows the list first, and leaves one layer at a time.
+    for (const width of [360, 390]) {
+      await p.size(width, 844); await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${list},${seen},${shown('.layer-back')}]`), [true, '', false], 'the list alone'); await tidy('the list at ' + width);
+      const box = await p.run(`(r=>[r.left,innerWidth-r.right,innerHeight-r.bottom])(document.querySelector('#settingsDialog').getBoundingClientRect())`); assert.deepEqual(box, [8, 8, 8], 'at the thumb');
+      for (const id of groups) {
+        await group(id); assert.deepEqual(await p.run(`[${list},${seen},document.activeElement.className]`), [false, id, 'layer-name'], 'the group alone, and a screen reader begins at its name');
+        await p.run(`document.querySelectorAll('#${id} .fold').forEach(f=>f.open=true)`); await tidy(id + ' at ' + width); await p.run(`document.querySelectorAll('#${id} .fold').forEach(f=>f.open=false)`);
+        if (id === 'modelBox') { await p.key('Escape', 27); assert.equal(await p.run(open), true, 'Escape leaves only the group'); } else await p.click('.layer-back');
+        assert.deepEqual(await p.run(`[${list},${seen},${at}]`), [true, '', id], 'back where one came from');
+      }
+      await p.key('Escape', 27); await p.until(`!${open}`, 'and now the window');
+    }
+    await p.size(1366, 768); await p.run(`document.querySelector('[aria-controls=drawBox]').click()`);
+  },
+  // Every model of the settings file: what is missing, what each one is for, which one has the card, and which one to take.
+  async models() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `models-${name}.png`)); } };
+    const state = text('#modelState'), how = text('[aria-controls=modelBox] small'), warned = `document.querySelector('#settingsOpen').classList.contains('warned')`, row = name => `[...document.querySelectorAll('#modelList li')].find(x=>x.querySelector('strong').textContent==='${name}')`, rows = `[...document.querySelectorAll('#modelList li')].map(x=>x.querySelector('.mark').textContent+x.querySelector('strong').textContent).join()`;
+    const main = path.join(folder, 'main'), put = (file, data) => { fs.mkdirSync(path.dirname(path.join(main, file)), {recursive: true}); fs.writeFileSync(path.join(main, file), data); };
+    const head = Buffer.from(JSON.stringify({w: {dtype: 'U8', shape: [64], data_offsets: [0, 64]}})), size = Buffer.alloc(8), whole = (size.writeBigUInt64LE(BigInt(head.length)), Buffer.concat([size, head, Buffer.alloc(64)]));
+    const ask = (name, what, body) => p.run(`fetch('/api/training/'+encodeURIComponent('${name}')${what ? `+'/${what}'` : ''}${body ? `,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}` : ''}).then(r=>r.json())`);
+    // Without a training only the one that a new training would take is told. The first answer is late, and nothing is claimed until then.
+    await p.run(`(()=>{const real=window.fetch;window.answer={};window.fetch=async(u,...r)=>{const a=window.answer[u];return a===undefined?real(u,...r):typeof a==='number'?(await new Promise(f=>setTimeout(f,a)),real(u,...r)):a===null?Promise.reject(new TypeError('gone')):Response.json({...await real(u,...r).then(x=>x.json()),...a})}})()`);
+    await p.run(`answer['/api/models']=700`); await p.click('#settingsOpen'); await group('modelBox'); assert.deepEqual(await p.run(`[${state},${how},${shown('#modelFiles')},${warned}]`), ['正在確認模型有沒有到齊…', '正在確認…', false, false]); await tidy('nothing is known yet');
+    await p.until(`${how}==='還缺 5 項'`, 'the files are missing'); await p.run(`delete answer['/api/models']`);
+    assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#settingsOpen').title]`), ['還缺 5 項：生圖模型、VAE、官方 8B（內建）…。補好會自己變綠。', true, '設定\n模型：還缺 5 項'], 'seen from outside');
+    assert.equal(await p.run(rows), '✗生圖模型,✗VAE,✗官方 8B（內建）,✗去審查 8B,✗Fast,✓helper:test,✓Second', 'what is missing comes first'); assert.match(await p.run(text('#modelFresh')), /^還沒有訓練。新的訓練會用「helper:test」/); assert.equal(await p.run(shown('#modelWriter')), false);
+    assert.match(await p.run(`${row('生圖模型')}.innerText`), /用在：畫圖、去背、訓練[^]*NoctQ_V4_int8_convrot\.safetensors[^]*找不到這個檔案。請放進 .*diffusion_models.*下載頁[^]*7\.3 GB/); assert.match(await p.run(`${row('Second')}.innerText`), /現在沒有用到[^]*second:35b[^]*23\.9 GB/);
+    await tidy('models are missing'); await look('missing'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list'); await look('missing-list');
+    // Put there, they are seen without a click. A half one is told as well.
+    for (const [place, name] of [['diffusion_models', 'NoctQ_V4_int8_convrot'], ['vae', 'qwen_image_2.1_vae_bf16'], ['text_encoders', 'qwen3vl_8b_int8_convrot']]) put(`comfy/models/${place}/${name}.safetensors`, whole);
+    put('comfy/models/text_encoders/other_uncensored.safetensors', whole.subarray(0, 40)); put('models/Fast-35B-Uncensored.basalt', 'x');
+    await p.until(`${how}==='還缺 1 項'`, 'the files have come', 20000); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /檔案不完整。還在複製就等它做完/);
+    put('comfy/models/text_encoders/other_uncensored.safetensors', whole); await p.run(`models.open()`); await p.until(`${how}==='都準備好了'`, 'all of them are there'); assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#modelState').dataset.verdict]`), ['需要的模型都準備好了。', false, 'yes']); await look('all');
+    // The workbench does not answer: that is told, the list stays, and it comes back by itself.
+    await p.run(`answer['/api/models']=null;models.open()`); await p.until(`/^讀不到模型的狀態，會自己再試/.test(${state})&&${how}==='讀不到模型的狀態'`, 'no answer'); assert.equal((await p.run(rows)).split(',').length, 7, 'what was known stays'); await tidy('no answer'); await look('no-answer');
+    await p.run(`delete answer['/api/models'];models.open()`); await p.until(`${how}==='都準備好了'`, 'it answers again');
+    // Who has the card, from the two things that tell it: the lease, and what the engines have loaded.
+    const lease = {state: 'warm', environment: 'main', mine: true, task: 'image', label: '生圖', model: 'NoctQ V4', seconds: 5, waiting: []}, use = name => `${row(name)}.querySelector('.on-card')?.textContent`;
+    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease, loaded: ['second:35b']})}`); await p.until(`${use('生圖模型')}==='留在顯示卡'&&${use('Second')}==='留在顯示卡'&&!${use('VAE')}`, 'both are kept'); assert.match(await p.run(text('#modelCard')), /^模型仍留在顯存.*\n模型：NoctQ V4$/);
+    assert.equal(await p.run(shown('#modelRelease')), true); await tidy('models on the card'); await look('card'); await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease: {...lease, state: 'busy', use: '寫文字', model: 'Fast'}, loaded: []})}`); await p.until(`${use('Fast')}==='使用中'&&!${use('生圖模型')}&&!${shown('#modelRelease')}`, 'another one works');
+    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease})}`); await p.until(shown('#modelRelease')); await p.run(`delete answer['/api/gpu-status']`); await p.click('#modelRelease'); await p.until(`/釋出/.test(${text('#toastText')})&&!${shown('#modelRelease')}`, 'the card is given back');
+    // What is chosen here is what the other windows have, and the list says what each one is for.
+    await p.pick('#helper', 'clip'); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /用在：補寫、讀圖、看圖核對/); assert.match(await p.run(`${row('官方 8B（內建）')}.innerText`), /用在：畫圖、訓練\n/); assert.equal(await p.run(`withHelper({}).helper`), 'clip'); await p.pick('#helper', 'builtin');
+    for (const name of ['水彩', '厚塗人物']) { await ask(name, 'create', {}); await sleep(50); }
+    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===2`, 'the trainings are listed'); assert.deepEqual(await p.run(`[...document.querySelectorAll('#modelTraining select')].map(s=>s.value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one first');
+    await p.pick('#modelStyle', '水彩'); await p.pick('#modelWriter', 'basalt:Fast-35B-Uncensored'); await p.until(`document.querySelector('#modelChecker').value==='basalt:Fast-35B-Uncensored'`, 'one model does both until another one is chosen');
+    await p.pick('#modelChecker', 'clip'); await p.until(`${row('去審查 8B')}.innerText.includes('檢查描述（水彩）')`); const chosen = async name => { const {settings} = await ask(name); return [settings['描述模型'], settings['檢查模型']]; };
+    assert.deepEqual([await chosen('水彩'), await chosen('厚塗人物')], [['basalt:Fast-35B-Uncensored', 'clip'], ['ollama', 'ollama']], 'each training has its own'); assert.match(await p.run(`${row('Fast')}.innerText`), /用在：寫描述（水彩）/);
+    await p.pick('#modelStyle', '厚塗人物'); assert.equal(await p.run(`document.querySelector('#modelWriter').value`), 'ollama');
+    await p.run(`answer['/api/training/'+encodeURIComponent('厚塗人物')+'/settings']=null`); await p.pick('#modelWriter', 'builtin'); await p.until(`/^沒有存下。連不上工作台/.test(${text('#modelNote')})&&document.querySelector('#modelWriter').value==='ollama'`, 'what was not kept is not shown'); await tidy('not kept');
+    await p.pick('#modelStyle', '水彩'); assert.equal(await p.run(shown('#modelNote')), false);
+    for (const width of [360, 390]) { await p.size(width, 844); await p.run(`document.querySelector('#modelBox').scrollTop=0`); await tidy('models on a phone'); if (width === 390) await look('phone'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list on a phone'); }
+    await look('phone-list'); await p.size(1366, 768); await p.run(`document.querySelector('#settingsDialog').close()`);
+    // The training window has the same, and the trained names stay with it.
+    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainWriter').value==='basalt:Fast-35B-Uncensored'&&document.querySelector('#trainChecker').value==='clip'`, 'the window of the training agrees');
   },
   // The i beside a function says what it is for: under the mouse, with the keyboard and on a tap.
   async tips() {
@@ -1703,19 +1772,20 @@ const flows = {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `backup-${name}.png`)); } };
     const there = path.join(folder, '備份 #1'), note = text('#backupNote'), box = name => `[...document.querySelectorAll('#backupBox .pack-row')].find(x=>x.querySelector('span').textContent==='${name}').querySelector('input')`;
     const ask = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status)`);
-    const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();document.querySelector('#settingsDialog').scrollTop=0;window.wasAt=document.querySelector('#followCheck').getBoundingClientRect().top`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`document.querySelector('#followCheck').getBoundingClientRect().top-wasAt`), 0, 'nothing above the backups moves when they arrive'); }; // Seen from the top. A window that is scrolled down has to move when a long text goes away.
+    const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();document.querySelector('#settingsDialog').scrollTop=0;document.querySelector('[aria-controls=backupBox]').click();window.places=()=>['#settingsDialog','[aria-controls=settingsMore]','#backupTitle'].map(s=>document.querySelector(s).getBoundingClientRect()).map(r=>[r.top,r.height]).join();window.wasAt=places()`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`places()===wasAt`), true, 'nothing beside or above the backups moves when they arrive'); };
+    const how = text('[aria-controls=backupBox] small'), folded = `['More','Private','Back'].map(x=>document.querySelector('#backup'+x+'Now').textContent)`, warned = `[/備份：/.test(document.querySelector('#settingsOpen').title),...['[aria-controls=backupBox]','#backupPrivate'].map(s=>document.querySelector(s).classList.contains('warned'))]`; // The models are missing here too, and the button says that as well.
     for (const [name, file] of [['水彩', 'base.png'], ['家人照片', 'small.png']]) { // The same picture in both would make both of them private.
       const drawn = fs.readFileSync(path.join(folder, file)).toString('base64');
       assert.equal(await ask(`training/${encodeURIComponent(name)}/create`, {}), 200); assert.equal(await ask(`training/${encodeURIComponent(name)}/picture`, {file: 'a.png', data: drawn}), 200); }
     await make('一隻狐狸');
-    await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); await tidy('no backup yet'); await look('none');
+    await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); assert.deepEqual([await p.run(how), await p.run(folded)], ['還沒設定', ['選好位置就會做 · 6 項', '還沒有密碼', '還沒有備份過']], 'what is folded away says how it is'); await tidy('no backup yet'); await look('none');
     await p.pick('#backupPlace', 'own'); await p.type('#backupFolder', there); await p.key('Enter', 13);
     await p.until(`/^還沒有備份過。每天 04:00 會自動做/.test(${note})`, 'the place is kept'); assert.equal(await p.run(`document.querySelector('#settingsDialog').open`), true, 'Enter does not close the window');
     assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄和參考圖、畫好的圖。.*設好密碼.*其他的照常備份。/);
     // One of them is private. Without a password it stays here, as do the history and the pictures, and the page says so.
     await p.click('#backupPrivate summary'); await p.run(`${box('家人照片')}.click()`); await p.until(`${box('家人照片')}.checked&&/還沒有密碼。設好之後/.test(${text('#backupSecret')})&&/1 份私人的畫風或訓練/.test(${note})`, 'the page has heard of it'); // Until then the text grows, and the button moves away from the click.
     await p.click('#backupNow'); await p.until(`/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&${idle}`, 'the first backup'); assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄和參考圖、畫好的圖、1 份私人的畫風或訓練。/);
-    assert.match(files(), /水彩 2/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_|私人/); await look('no-password');
+    assert.match(files(), /水彩 2/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_|私人/); assert.match([await p.run(how), ...await p.run(folded)].join('|'), /^上次 20\S+ \S+\|每天 04:00 · 6 項\|還沒有密碼 · 1 份私人\|最近一次 20/); assert.deepEqual(await p.run(warned), [false, false, false]); await look('no-password');
     await p.click('#backupMake'); const made = await p.run(`document.querySelector('#backupPassword').value`); assert.match(made, /^([0-9a-z]{4}-){5}[0-9a-z]{4}$/);
     await tidy('a password'); await look('private');
     await p.click('#backupKeep'); await p.until(`/^密碼已經存在這台電腦/.test(${text('#backupSecret')})`); assert.equal(await p.run(`document.querySelector('#backupPassword').value`), '', 'it is not shown again');
@@ -1725,10 +1795,11 @@ const flows = {
     assert.match(files(), /私人.[0-9a-f]{32}\.zip/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_/);
     // Windows does not give the password back, as after a new installation. The page says so, once beside the picture and in the settings, and the same password goes on.
     const kept = path.join(folder, 'main', 'data', 'backup', 'password.bin'), was = fs.readFileSync(kept); fs.writeFileSync(kept, 'of another account');
-    await p.key('Escape', 27); await p.run('backups.watch()'); assert.match(await p.run(text('#noticeText')), /備份密碼讀不出來了.*再輸入一次/); await p.click('#noticeAction');
+    await p.key('Escape', 27); await p.run('backups.watch()'); assert.match(await p.run(text('#noticeText')), /備份密碼讀不出來了.*再輸入一次/);
+    assert.deepEqual(await p.run(warned), [true, true, true], 'seen from outside, layer by layer'); assert.match(await p.run(`document.querySelector('#settingsOpen').title`), /^設定\n.*備份：密碼讀不出來了$/s); assert.equal(await p.run(`document.querySelector('#settingsOpen').classList.contains('warned')`), true); await p.click('#noticeAction'); assert.equal(await p.run(shown('#backupBox')), true, 'the button leads to the backups');
     await p.until(`/^這台電腦存的密碼讀不出來了/.test(${text('#backupSecret')})`); assert.match(await p.run(note), /這台電腦存的密碼讀不出來了，所以沒有備份歷史紀錄和參考圖.*再輸入一次，就會一起備份。/);
     assert.equal(await p.run(`document.querySelector('#backupSecret').className`), 'error'); await tidy('a password that is lost'); await look('lost');
-    await p.type('#backupPassword', made); await p.click('#backupKeep'); await p.until(`/^密碼已經存在這台電腦/.test(${text('#backupSecret')})&&${idle}`); assert.notDeepEqual(fs.readFileSync(kept), was);
+    await p.type('#backupPassword', made); await p.click('#backupKeep'); await p.until(`/^密碼已經存在這台電腦/.test(${text('#backupSecret')})&&${idle}`); assert.notDeepEqual(fs.readFileSync(kept), was); await p.until(`!(${warned}).includes(true)`, 'and it is quiet again');
     // The names are those of the menu. A folder cannot have every one of them.
     await p.run(`saveLook({name:'夜/雨: 誰?',text:'下雨的夜景'})`); await p.key('Escape', 27); await open(); await p.until(`document.querySelectorAll('#backupNames input').length===3`); assert.match(await p.run(`document.querySelector('#backupNames').textContent`), /夜\/雨: 誰\?畫風 · 資料夾「夜雨 誰」/);
     // What goes along, and when.
@@ -1757,7 +1828,7 @@ const flows = {
     // Backups that stop working are told once, beside the picture.
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/backup'?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,warning:{id:'x',text:'已經 4 天沒有備份。'}})):real(u,...r);return backups.watch()})()`);
     assert.equal(await p.run(text('#noticeText')), '已經 4 天沒有備份。'); await tidy('a warning'); await look('warning');
-    await p.click('#noticeAction'); await p.until(`document.querySelector('#settingsDialog').open`); await p.key('Escape', 27);
+    assert.equal(await p.run(how), '很久沒有備份'); await p.click('#noticeAction'); await p.until(shown('#backupBox')); await p.key('Escape', 27);
     await p.run('backups.watch()'); assert.equal(await p.run(`document.querySelector('#notice').hidden`), true, 'not a second time');
   },
   async trained() {
@@ -1816,7 +1887,7 @@ const flows = {
     await p.click('text=350 步'); await p.until(`${drawn}!==${JSON.stringify(before)}`, 'another result shows its own pictures');
     // A result that is taken into use is copied to the folder that the settings name.
     const copies = path.join(folder, 'copies'), backedUp = text('#backupNote'), ownPlace = async () => { await p.until(`document.querySelectorAll('#backupPlace option').length>1`); await p.pick('#backupPlace', 'own'); };
-    await p.run(`document.querySelector('#settingsDialog').showModal();void backups.open()`); await ownPlace();
+    await p.run(`openSettings('backupBox')`); await ownPlace();
     await p.type('#backupFolder', 'copies'); await p.run(`document.querySelector('#backupFolder').blur()`); await p.until(`/完整路徑/.test(${backedUp})`, 'a folder needs its whole path');
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*api\/backup[^,]*$/, 'and the browser logs that answer alone');
     await ownPlace(); await p.type('#backupFolder', copies); await p.run(`document.querySelector('#backupFolder').blur()`); await p.until(`/^還沒有備份過。每天 04:00/.test(${backedUp})`, 'the folder is kept');
@@ -1825,7 +1896,7 @@ const flows = {
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='厚塗人物-v1-350.safetensors'`, 'the result is the chosen look');
     await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.last?.file==='厚塗人物-v1-350.zip'&&!x.waiting)`, 'its copy is there');
     assert.deepEqual(fs.readdirSync(copies), ['厚塗人物-v1-350.zip']);
-    await p.run(`document.querySelector('#exampleMenu')&&(document.querySelector('#exampleMenu').open=true);document.querySelector('#settingsOpen').click()`); await p.until(`/^最近選用的畫風：厚塗人物-v1-350.zip，20/.test(${text('#backupStyles')})`);
+    await p.run(`document.querySelector('#exampleMenu')&&(document.querySelector('#exampleMenu').open=true);document.querySelector('#settingsOpen').click()`); await group('backupBox'); await p.until(`/^最近選用的畫風：厚塗人物-v1-350.zip，20/.test(${text('#backupStyles')})`);
     await tidy('settings with a backup folder'); await look('settings'); await p.size(390, 844); await tidy('settings on a phone'); await look('settings-phone'); await p.size(1400, 900); await p.key('Escape', 27);
     assert.equal(await p.run(`artNow().soft`), true, 'drawn like the pictures that were compared');
     // While ComfyUI still starts, the menu shows the file of the look, and the others as soon as there is an answer.
@@ -2200,7 +2271,7 @@ const flows = {
     const last = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`, ready = `${text('#talkSend')}==='送出'&&!!document.querySelector('.turn')`, note = text('#toastText');
     const click = async (page, what) => { await page.send('Page.bringToFront'); await page.click(what); }; // A tab behind another one draws nothing.
     const go = async page => { await page.send('Page.bringToFront'); await page.go(url); await page.until(`performance.getEntriesByType('paint').length>0`, 'the page is drawn'); await page.run(`new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)))`); }; // The browser drops keys that come earlier.
-    const ask = async (page, words) => { await page.type('#talkText', words); await page.key('Enter', 13); await page.until(`${box}===''`, 'the question leaves the box'); };
+    const ask = async (page, words) => { await page.send('Page.bringToFront'); await page.type('#talkText', words); await page.key('Enter', 13); await page.until(`${box}===''`, 'the question leaves the box'); };
     const says = (page, wanted, what) => page.until(`${ready}&&JSON.stringify(${all})===${JSON.stringify(JSON.stringify(wanted))}`, what);
     const history = async () => (await model({})).asked.messages.slice(1).map(m => m.content);
     const q = await browser.page(1366, 768); await go(q); // The second tab.
@@ -2249,13 +2320,16 @@ const flows = {
     const weight = id => p.run(`getComputedStyle(document.querySelector('${id}')).fontWeight`);
     await p.type('#prompt', '一隻狐狸'); await p.click('#exampleMenu summary'); await p.run(`document.querySelector('#extraMore').open=true`); await weights('more');
     assert.deepEqual([await weight('.foot'), await weight('#prompt'), await weight('#backdropTitle')], ['400', '450', '600'], 'what explains, what is read, what names');
-    await p.key('Escape', 27); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await weights('settings');
+    await p.key('Escape', 27); await p.key('Escape', 27); await p.click('#settingsOpen'); for (const id of ['drawBox', 'backupBox', 'settingsMore', 'modelBox']) { await group(id); await weights('settings: ' + id); }
     assert.deepEqual([await weight('.prompt-option'), await weight('#keepWarm')], ['600', '450'], 'a name and its value differ');
     await p.run(`document.querySelector('#settingsDialog').close()`);
     // How much brighter than what lies behind it. The panel is the darkest one that explanations stand on, after the page itself.
     const contrast = (color, behind) => p.run(`((...both)=>{const [a,b]=both.map(c=>{const n=document.createElement('i');n.style.color=c;document.body.append(n);const rgb=getComputedStyle(n).color.match(/[0-9]+/g).slice(0,3).map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4);n.remove();return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]+.05}).sort((x,y)=>y-x);return a/b})('${color}','${behind}')`);
     const color = id => p.run(`getComputedStyle(document.querySelector('${id}')).color`), named = name => p.run(`(()=>{const n=document.createElement('i');n.style.color='var(--${name})';document.body.append(n);const c=getComputedStyle(n).color;n.remove();return c})()`);
     const [dim, hue, plain] = [await named('dim'), await named('hue'), await named('text')];
+    // The same three sizes in every group, for the name of the group, the title of a part or of what folds away, and what explains.
+    const sizes = names => p.run(`[...new Set([...document.querySelectorAll('${names}')].map(e=>{const s=getComputedStyle(e);return s.fontSize+' '+s.color}))]`);
+    for (const [names, size, shade] of [['.layer-name', 20, 'text'], ['.layer-title,.fold>summary>span', 15, 'dim'], ['.layer .quiet:not([data-verdict=no]),.fold>summary>small', 14, 'dim']]) assert.deepEqual(await sizes(names), [size + 'px ' + await named(shade)], names);
     await p.click('#artMenu summary'); await p.click('#styleOpen'); await weights('own style');
     assert.ok(await contrast(await color('#recipeMissing'), 'var(--raised)') >= 9.9, 'an explanation can be read'); assert.equal(await color('.foot'), dim);
     assert.ok(await contrast(await p.run(`getComputedStyle(document.querySelector('#recipeName'),'::placeholder').color`), 'var(--raised)') >= 7.2, 'and so can the hint in an empty field');
@@ -2290,7 +2364,7 @@ const flows = {
     for (const width of [360, 390]) {
       await p.size(width, 844);
       assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, `the options share one row at ${width}`);
-      await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await p.until(shown('#helper'));
+      await p.click('#settingsOpen'); await tidy('phone list of settings at ' + width); await group('modelBox'); await p.until(shown('#helper'));
       // The note names the model that really looks at the pictures: a large one leaves that to the built-in one.
       for (const [value, said] of [['ollama', /看圖核對仍用內建模型/], ['builtin', /看圖核對都用它/]]) { await p.pick('#helper', value); assert.equal(await p.run(`withFollow({}).follow`), 'builtin'); assert.match(await p.run(`document.querySelector('#helperNote').ariaLabel`), said); }
       await tidy('phone settings at ' + width); await p.run(`document.querySelector('#settingsDialog').close()`);

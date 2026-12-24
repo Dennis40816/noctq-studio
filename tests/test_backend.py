@@ -620,7 +620,7 @@ class StartScripts(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'needs Windows')
     def test_two_double_clicks_start_it_once(self):
         ports = [free_port(), free_port()]
-        serve = 'import socket, sys, time\ntime.sleep(1)\nserver = socket.create_server(("127.0.0.1", %s))\ntime.sleep(60)\n'
+        serve = 'import socket, sys, time\ntime.sleep(1)\nserver = socket.create_server(("127.0.0.1", %s))\ntime.sleep(240)\n'
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             folder = Path(folder)
             for name in ('Service-Tools.ps1', 'Start-NoctQ.ps1'):
@@ -635,7 +635,7 @@ class StartScripts(unittest.TestCase):
             told = [(folder / f'{n}.txt').open('w+', encoding='utf-8') for n in range(2)]  # The services would keep a pipe open.
             try:
                 runs = [subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(folder / 'Start-NoctQ.ps1'), '-NoBrowser'], stdout=out, stderr=out) for out in told]
-                codes = [run.wait(60) for run in runs]
+                codes = [run.wait(180) for run in runs]  # Windows takes many seconds to tell who holds a port while the other tests run.
                 said = [(out.seek(0), out.read())[1] for out in told]
                 self.assertEqual(codes, [0, 0], said)
                 first, second = sorted(said, key=lambda t: 'starting already' in t)
