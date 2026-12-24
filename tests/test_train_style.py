@@ -8,6 +8,7 @@ import math
 import msvcrt
 import os
 import re
+import signal
 import sys
 import tempfile
 import threading
@@ -3532,6 +3533,26 @@ class TrainingPage(unittest.TestCase):
         self.send('停下來/stop')
         self.assertRegex(self.wait('停下來')['run']['text'], '已停止')
         freed()
+
+    def test_a_stop_counts_also_for_a_run_that_has_just_broken_off(self):
+        """The page still shows it as going on, and the workbench would take it up within a minute."""
+        self.main.control('ollama_url', answer='人物：一位少年，站著', delay=5, chats=0)
+        self.addCleanup(self.main.control, 'ollama_url', delay=0)
+        self.style('斷掉', 'ollama')
+        self.send('斷掉/run', {'step': 'describe'})
+        self.until(lambda: self.main.control('ollama_url')['chats'])
+        pid = json.loads((self.home / 'run.json').read_text('utf-8'))['pid']
+        os.kill(pid, signal.SIGTERM)
+        self.until(lambda: noctq_lease.process_key(pid) is None)
+        self.send('斷掉/stop')
+        self.wait('斷掉')
+        self.assertEqual(self.main.run('import noctq_training; print(noctq_training.take_up())'), 'False', 'nothing goes on by itself after a stop')
+        self.main.control('ollama_url', delay=0)
+        self.assertFalse(self.send('斷掉/run', {'step': 'describe'})['run']['stopping'])
+        view = self.wait('斷掉')
+        self.assertEqual((view['run']['failed'], view['pictures'][0]['words']), (False, '一位少年，站著。'), 'the person can go on')
+        self.send('斷掉/stop')
+        self.assertFalse((self.home / 'stop').exists(), 'there is nothing to stop any more')
 
     def test_how_long_a_model_stays_is_a_setting(self):
         for seconds in (0, 3):

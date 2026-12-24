@@ -1089,8 +1089,8 @@ def mount_training(app, board):
             elif not (HOME / name).is_dir():
                 return board.error(404, '找不到這個訓練。')
             elif what == 'stop':
-                now = running()
-                if now and now['name'] == name:
+                now = state()
+                if now.get('name') == name and not now.get('ended'):  # Also when its process is gone, or the next look would take it up.
                     (HOME / 'stop').touch()
                     if LEASE.kept() == 'vision':  # The run has not come to the card yet. What an earlier one left goes too. The model of a conversation stays.
                         await asyncio.to_thread(LEASE.cool)
