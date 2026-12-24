@@ -200,9 +200,7 @@ option{background:var(--raised2);color:var(--text)}
 #canvasNext{justify-content:center}
 .blank:has(>#canvasNext:not([hidden]))>#canvasStatus::first-line{color:var(--text);font:600 20px/1.8 var(--display)}
 #canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
-.advice{position:absolute;inset:auto 0 14px;display:grid;justify-items:center;gap:8px;pointer-events:none}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
-.advice>*{pointer-events:auto;max-width:min(680px,94%);background:#16181ef2;border-radius:14px;padding:9px 16px}
 .checks{display:grid;gap:2px}
 .checks strong{font-weight:600}
 .checks small,.checks .detail{color:var(--dim)}
@@ -241,8 +239,12 @@ option{background:var(--raised2);color:var(--text)}
 #saidWords{color:var(--text);-webkit-line-clamp:1}
 /* One line that is there from the start, so the picture above keeps its size when the answer comes. The whole list is in the panel. */
 #saidRow{display:flex;align-items:center;gap:14px;height:34px}
-#saidRow:not(.due):not(:has(li)){display:none}
-#saidPoints{flex:1;min-width:0;display:flex;gap:16px;margin:0;padding:0;list-style:none;font-size:14px;line-height:22px;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin;color:var(--dim)}
+#saidRow:not(.due):not(:has(li,.advice>:is(div,span):not([hidden]))){display:none}
+.advice{flex:1;min-width:0;display:flex;gap:16px;font-size:14px;line-height:22px;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin}
+.advice>*{flex:none}
+#canvasChecks{display:flex;gap:10px}
+#canvasChecks small{order:1}
+#saidPoints{display:flex;gap:16px;margin:0;padding:0;list-style:none;color:var(--dim)}
 #saidPoints li{display:flex;flex:none;gap:5px}
 #saidPoints small{font-size:13px;margin-left:6px;color:var(--dim)}
 #saidPoints [data-verdict=no]{color:var(--warn)}
@@ -561,7 +563,8 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job .select-hit{position:absolute;left:0;top:0;padding:10px;z-index:2;opacity:0;cursor:pointer}
 .job:hover .select-hit,.select-hit:focus-within,.is-managing .select-hit{opacity:1}
 .job-flag{position:absolute;right:8px;top:8px;font-size:12px;font-weight:600;color:#241a08;background:var(--warn);border-radius:6px;padding:1px 7px;pointer-events:none}
-.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 36px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
+/* Above the row of buttons, which needs the whole width of a card. */
+.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 70px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
 .job .actions{position:absolute;inset:0 0 auto;aspect-ratio:4/3;display:flex;align-items:flex-end;justify-content:flex-end;gap:4px;padding:8px;border-radius:14px;opacity:0;pointer-events:none;background:linear-gradient(transparent 55%,#000b);transition:opacity .15s}
 .job:hover .actions,.job:focus-within .actions{opacity:1}
 .job .actions>*{pointer-events:auto;background:#16181ee6;color:var(--text);min-height:32px;height:32px;border-radius:9px;border:0;font-size:13px}
@@ -1045,6 +1048,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
+ .job .actions{gap:3px;padding:6px}
+ .job .actions>.button:not(.inline-icon){flex:none;padding:0 7px}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
  .history .side-head{flex-wrap:nowrap}
