@@ -469,7 +469,7 @@ class Shelf:
         self.work.mkdir(parents=True)
         self.entries = book(self.name)
         if self.password and not any(e.get('lock') == self.lock and e['at'].startswith(SEALED + '/') for e in self.entries.values()):
-            self.entries = {**self.locked_before(), **self.entries}
+            self.entries = {**self.entries, **{key: e for key, e in self.locked_before().items() if self.entries.get(key, e).get('lock')}}  # The ones of another password give way.
         self.known = {e['at'].lower(): e['sha256'] for e in self.entries.values() if self.whole(e)}
 
     def tick(self, count=0, **news):

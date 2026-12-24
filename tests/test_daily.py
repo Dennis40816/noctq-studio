@@ -447,6 +447,24 @@ class Private(Bench):
             self.assertNotIn(json.dumps(WORD)[1:-1], text)
         self.assertIs(auto.view()['password'], True)
 
+    def test_a_password_that_this_computer_lost_is_told(self):
+        """Windows gives it only to the account that kept it. After a new installation or a password that somebody else reset, nobody gets it."""
+        self.filled()
+        auto.remember(folder=str(self.there), daily=True, done={'time': 'x', 'moment': time.time(), 'exposed': 0})
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None), 'there was none yet')
+        auto.keep_password(WORD)
+        self.back_up(password=WORD, lock=auto.state()['lock'])
+        held = self.held()
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None))
+        (daily.PLACE / daily.PASSWORD).write_bytes(b'kept by another account')
+        told = auto.view()
+        self.assertEqual((told['password'], told['lost']), (False, True))
+        self.assertRegex(auto.warning(auto.state(), time.time())['text'], '密碼.*讀不出來.*再輸入一次')
+        auto.keep_password(WORD)
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None))
+        self.back_up(password=WORD, lock=auto.state()['lock'])
+        self.assertEqual(self.held(), held, 'the same password, so nothing is locked twice')
+
     def test_a_computer_that_cannot_lock_keeps_private_things_here(self):
         with mock.patch.object(secret, 'available', lambda: '只有 Windows 能加密。'):
             self.assertIn('只有 Windows', auto.view()['cannot'])

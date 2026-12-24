@@ -30,7 +30,7 @@ const backups=(()=>{
    if(done.busy)said.push('「'+done.busy+'」正在處理，做完會補上。');
   }else if(!failed)said.push('還沒有備份過。'+(now.daily?'每天 '+now.at+' 會自動做，也可以現在就按「現在備份」。':'')+(all.items?'勾選的一共 '+weight(all.items.reduce((n,x)=>n+(x.on?x.bytes:0),0))+'。':''));
   if(!now.daily)said.push('每天自動備份沒有打開。');
-  if(!now.password){const left=unlocked();if(left)said.push((now.cannot||'還沒有密碼，')+'所以沒有備份'+left+'。'+(now.cannot?'':'到下面的「密碼與私人的內容」設好密碼，就會一起備份。')+'其他的照常備份。');}
+  if(!now.password){const left=unlocked();if(left)said.push((now.cannot||(now.lost?'這台電腦存的密碼讀不出來了，':'還沒有密碼，'))+'所以沒有備份'+left+'。'+(now.cannot?'':'到下面的「密碼與私人的內容」'+(now.lost?'再輸入一次':'設好密碼')+'，就會一起備份。')+'其他的照常備份。');}
   return said.join('\n');
  }
  // What there is, but does not go anywhere without a password.
@@ -61,7 +61,7 @@ const backups=(()=>{
    box.onchange=()=>void change({private:{[name.name]:box.checked}});return label;}));
   if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
   say('backupExposed',bare(all.exposed),true);
-  say('backupSecret',now.cannot?now.cannot+'所以這些內容不會備份。':now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，會用新密碼重新存一份。舊的備份還是要用舊密碼打開。':'還沒有密碼。設好之後，這些內容才會放過去。');
+  say('backupSecret',now.cannot?now.cannot+'所以這些內容不會備份。':now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，會用新密碼重新存一份。舊的備份還是要用舊密碼打開。':now.lost?'這台電腦存的密碼讀不出來了，換過 Windows 帳號或重新安裝時會這樣。請再輸入一次。用同一個密碼，已經放過的就不會重存。':'還沒有密碼。設好之後，這些內容才會放過去。',!!now.lost&&!now.cannot);
  }
  // Files that lie there without a password. Whole folders of an older version are told in one line each.
  function bare(files){

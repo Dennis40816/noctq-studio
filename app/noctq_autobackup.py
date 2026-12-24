@@ -107,10 +107,15 @@ def waiting():
     return sorted(PLACE.glob('*.zip'), key=lambda p: p.stat().st_mtime)
 
 
+def lost(now):
+    """Whether a password was kept that nobody can read any more, such as after a new installation of Windows. Then most things are not backed up."""
+    return bool(now['lock']) and not secret.revealed(PLACE / daily.PASSWORD)
+
+
 def view():
     now, moment = state(), time.time()
     return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
-            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'cannot': secret.available(),
+            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(),
             'warning': None if due(now, moment, trained()) else warning(now, moment)}
 
 
@@ -162,6 +167,8 @@ def due(now, moment, ended=0):
 def warning(now, moment):
     """{'id', 'text'}: a word for the page when something is wrong with the backups, or None. It is said once for every id."""
     done, failed = now['done'] or {}, now['failed'] or {}
+    if now['folder'] and lost(now):
+        return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以加密的內容沒有備份。請到設定再輸入一次。'}
     if now['folder'] and (bare := done.get('exposed')):  # An older version kept the names.
         return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個私人的檔案沒有加密。"}
     if not now['folder'] or not now['daily']:
