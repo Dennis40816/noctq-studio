@@ -3544,7 +3544,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file;go.hidden=going||!!adding;el('trainOnward').hidden=true;
   el('trainRestart').hidden=go.hidden||now.next==='open'||!el('trainRestart').textContent; // It only tells. The button works.
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
-  const waits=going?run.waits.length:0;el('trainLine').hidden=!waits;el('trainLine').textContent='排隊 '+waits+' 張';
+  const waits=going?run.waits?.length??0:0;el('trainLine').hidden=!waits;el('trainLine').textContent='排隊 '+waits+' 張';
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
