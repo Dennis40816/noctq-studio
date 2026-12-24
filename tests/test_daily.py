@@ -232,6 +232,59 @@ class Backup(Bench):
         self.assertEqual(self.back_up()['files'], 3, 'one package, the list and its index')
         self.assertEqual(len(self.held('圖片')), 2)
 
+    def test_a_file_is_on_the_disk_before_it_has_its_name(self):
+        """Otherwise a power cut leaves the name with nothing in it, and every later backup takes it for done."""
+        self.filled()
+        happened, sync, rename = [], os.fsync, os.rename
+
+        def synced(number):
+            happened.append('sync')
+            sync(number)
+
+        def renamed(a, b):
+            if str(self.there) in str(b):
+                happened.append('name')
+            rename(a, b)
+        with mock.patch.object(os, 'fsync', synced), mock.patch.object(os, 'rename', renamed):
+            self.assertEqual(self.back_up()['problem'], '')
+        self.assertEqual(happened.count('name'), 11)
+        self.assertFalse([1 for a, b in zip([None, *happened], happened) if b == 'name' and a != 'sync'], happened)
+        # A disk that is full may only say so now.
+        self.job(2, '2')
+        def refuse(code):  # Only the files of the backup, not the settings.
+            def refused(number):
+                if sys._getframe(1).f_code is daily.settle.__code__:
+                    raise OSError(code, os.strerror(code))
+                sync(number)
+            return mock.patch.object(os, 'fsync', refused)
+        with refuse(errno.ENOSPC):
+            self.assertIn('空間不夠', self.back_up()['problem'])
+        # And a drive that cannot do that is a place for backups all the same.
+        with refuse(errno.EINVAL):
+            self.assertEqual((self.back_up()['problem'], len(self.held('圖片'))), ('', 2))
+
+    def test_a_file_that_was_cut_short_is_stored_again(self):
+        self.filled()
+        self.back_up()
+        want, whole = tree(self.loras), self.held()
+        for name in ('LoRA/水彩-v1-600.safetensors', next(n for n in self.names('私人') if '圖片/' in ''.join(locked_in(self.there / n)))):
+            (self.there / name).write_bytes((self.there / name).read_bytes()[:-3])
+        self.assertEqual(self.back_up()['files'], 4, 'both of them, the list and its index')
+        damaged = [n for n in self.names('私人') if (self.there / n).stat().st_size and not zipfile.is_zipfile(self.there / n)]
+        for name in damaged:
+            (self.there / name).unlink()
+        self.assertEqual(self.held(), whole)
+        self.move_to('two')
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual((tree(self.loras), len(tree(self.out))), (want, 1))
+
+    def test_a_drive_that_tells_the_size_too_late(self):
+        self.filled()
+        self.back_up()
+        real = daily.listed
+        with mock.patch.object(daily, 'listed', lambda folder: {name: size - 1 for name, size in real(folder).items()}):
+            self.assertEqual(self.back_up()['files'], 0, 'the files themselves know better')
+
     def test_damage_on_the_way_is_noticed(self):
         self.filled()
         turns = []

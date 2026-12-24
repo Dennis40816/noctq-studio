@@ -174,6 +174,16 @@ def pieces_of(file):
         yield part
 
 
+def settle(file):
+    """Until this is on the disk, a power cut leaves the name with nothing in it, and every later backup would take it for done."""
+    file.flush()
+    try:
+        os.fsync(file.fileno())
+    except OSError as exc:  # Not every drive can do that.
+        if full(exc):
+            raise
+
+
 def carry(source, half, tick=lambda count: None):
     """Copy a file and read the copy again. Returns its SHA-256. The size says nothing: Google Drive tells an older one for a moment."""
     sha = hashlib.sha256()
@@ -186,6 +196,7 @@ def carry(source, half, tick=lambda count: None):
             tick(len(part))
             sha.update(part)
             b.write(part)
+        settle(b)
     with eased(), half.open('rb') as b:
         back = hashlib.sha256()
         while part := b.read(PART):
@@ -459,7 +470,7 @@ class Shelf:
         self.entries = book(self.name)
         if self.password and not any(e.get('lock') == self.lock and e['at'].startswith(SEALED + '/') for e in self.entries.values()):
             self.entries = {**self.locked_before(), **self.entries}
-        self.known = {e['at'].lower(): e['sha256'] for e in self.entries.values()}
+        self.known = {e['at'].lower(): e['sha256'] for e in self.entries.values() if self.whole(e)}
 
     def tick(self, count=0, **news):
         if self.stop.is_set():
@@ -482,10 +493,18 @@ class Shelf:
                 continue
         return {}
 
+    def whole(self, entry):
+        """Whether its file is still there, and as long as it was. Google Drive tells an older size for a moment, so the file itself is asked before that counts."""
+        at = entry['at'].lower()
+        if self.there.get(at, entry['size']) != entry['size']:
+            with contextlib.suppress(OSError):
+                self.there[at] = (self.path / entry['at']).stat().st_size
+        return self.there.get(at) == entry['size']
+
     def kept(self, piece):
         """What is stored for this piece and still there, or None. What was locked with another password does not count."""
         entry = self.entries.get(piece.key)
-        return entry if (entry and entry['at'].lower() in self.there and entry['at'].startswith(SEALED + '/') == piece.private
+        return entry if (entry and self.whole(entry) and entry['at'].startswith(SEALED + '/') == piece.private
                          and entry.get('lock') == (self.lock if piece.private else None)) else None
 
     def sure(self, piece):

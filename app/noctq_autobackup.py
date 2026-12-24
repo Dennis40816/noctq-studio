@@ -279,6 +279,8 @@ def deliver():
                     half = folder / f'.{name}.{uuid.uuid4().hex}.part'
                     try:
                         shutil.copyfile(copy, half)
+                        with half.open('r+b') as file:
+                            daily.settle(file)
                         if fingerprint(half) != fingerprint(copy):  # Its size says nothing: Google Drive tells an older one for a moment.
                             raise OSError('複製過去的檔案不完整')
                         with _writing:  # It may have been marked while it was copied. A mark is on the disk before this, or comes after it.
