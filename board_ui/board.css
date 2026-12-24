@@ -489,6 +489,13 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 /* Dialogs */
 dialog{border:0;border-radius:22px;background:var(--raised);color:var(--text);padding:26px 28px;width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;box-shadow:var(--lift);scrollbar-width:thin}
 dialog::backdrop{background:#050609d9}
+.queue-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+#queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}
+#queueList li>:first-child{width:48px;height:48px;border-radius:8px;object-fit:cover;display:grid;place-items:center;color:var(--dim);font-variant-numeric:tabular-nums}
+#queueList b,#queueList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#queueList b{font-weight:500}
+#queueList small{color:var(--dim)}
 dialog>form,dialog[open]:is(#styleDialog,#drawDialog,#trainDialog){display:grid;gap:14px}
 dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
 dialog label:has(>select){display:flex;align-items:center;justify-content:space-between;gap:16px}

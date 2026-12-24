@@ -113,7 +113,7 @@
   <div id="wayOn">
    <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
    <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
-   <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineLast">取消最後一件</button><button class="text-action" type="button" id="lineAll" hidden>全部取消</button></div>
+   <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button><button class="text-action" type="button" id="lineLast">取消最後一件</button></div>
   </div>
  </div>
 
@@ -275,7 +275,7 @@
     <div id="picDesk"></div>
     <div id="picDeeds" class="pic-deeds"><input type="text" id="picHint" aria-label="給模型的提示" autocomplete="off"><button type="button" id="picWrite" class="primary">重寫描述</button><button type="button" id="picCheck" class="button">檢查有沒有寫錯</button><button type="button" id="picClear" class="text-action">清空描述</button></div>
     <p id="picSaid" role="status" hidden></p>
-    <p id="picBusy" class="pic-deeds" hidden><i class="spin" aria-hidden="true"></i><span></span></p></section>
+    <p id="picBusy" class="pic-deeds" hidden><i class="spin" aria-hidden="true"></i><span></span></p><button type="button" id="picLeave" class="text-action" hidden>取消排隊</button></section>
    <section aria-labelledby="picUse"><h3 id="picUse">訓練時</h3>
     <div class="pic-choice"><label for="picOnly">去背，只學主體</label><button type="button" id="picRecut" class="text-action" hidden></button><input type="checkbox" role="switch" class="toggle" id="picOnly" aria-describedby="picOnlyNote"><small id="picOnlyNote" class="quiet"></small></div>
     <div class="pic-choice"><label for="picExam">留作考題</label><input type="checkbox" role="switch" class="toggle" id="picExam" aria-describedby="picExamNote"><small id="picExamNote" class="quiet">不拿去訓練。練完照描述畫一張，和它並排比。</small></div></section>
@@ -378,7 +378,13 @@
     </div></details>
   </section>
  </div>
- <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p></div><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button></div>
+ <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button></div>
+</dialog>
+<dialog id="queueDialog" aria-labelledby="queueTitle">
+ <div class="queue-head"><h2 id="queueTitle">排隊清單</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉排隊清單" title="關閉（Esc）" autofocus>×</button></form></div>
+ <p id="queueNote" class="quiet" role="status"></p>
+ <ol id="queueList"></ol>
+ <div class="actions"><button type="button" id="queueAll" class="text-action danger-outline" hidden>取消全部排隊</button></div>
 </dialog>
 <dialog id="packDialog" aria-labelledby="packTitle"><form id="packForm">
  <div class="answer-head"><h2 id="packTitle"></h2><button type="button" class="image-preview-close" id="packClose" aria-label="關閉匯出" title="關閉（Esc）">×</button></div>
