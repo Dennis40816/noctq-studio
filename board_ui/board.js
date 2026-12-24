@@ -2678,7 +2678,8 @@ function renderPromptHelp(busy=false){
 }
 // A window in layers: the list of its groups, one group, and in it what folds away. A wide window shows the list beside the group.
 // A narrow one shows either of them, with a way back. tell() puts what a group has to say beside its name, so nobody has to go there to find out.
-const narrow=matchMedia('(max-width:820px)');
+const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upright, or turned on its side. board.css asks the same.
+const narrow=matchMedia(PHONE);
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
  let at=goes[0];
@@ -3438,7 +3439,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
  // Three tabs in the order of the work: the pictures and how they are learned, the training itself, and what came of it.
- const tabs=el('trainTabs'),parts=el('trainParts'),narrow=matchMedia('(max-width: 820px)');
+ const tabs=el('trainTabs'),parts=el('trainParts');
  let placed=''; // The training whose tab was chosen for the person. From then on only the beginning and the end of a training turn it.
  const press=(box,value)=>{for(const b of box.children)b.setAttribute('aria-pressed',b.value===value);};
  const trains=()=>!el('trainLive').hidden,fitting=()=>trains()?'run':['pick','try'].includes(now.next)&&now.results.length?'pick':'prep';
