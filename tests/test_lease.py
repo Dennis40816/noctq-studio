@@ -1,7 +1,9 @@
 """Two environments, one card. The other environment is a real second process."""
 import asyncio
+import contextlib
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
@@ -491,6 +493,125 @@ class LeaseTest(unittest.TestCase):
         self.until(lambda: test.describe() == {'state': 'free', 'waiting': []})
         with test.hold('image', wait=2):
             pass
+
+    def together(self, lease, model='Fast'):
+        """A question that runs in a thread of its own until it is told to end. Returns what to call, with an error for one that goes wrong."""
+        ends, self.freed = queue.Queue(), getattr(self, 'freed', [])
+        group = self.__dict__.setdefault('group', noctq_lease.Together(lease))
+
+        async def question():
+            async with group.hold_async('vision', wait=20, model=model, keep=60, free=lambda: self.freed.append(model), tell=self.told.append) as held:
+                self.inside.append((model, held.warm))
+                try:
+                    if error := await asyncio.to_thread(ends.get):
+                        raise error
+                except BaseException:
+                    group.spoil()
+                    raise
+                finally:
+                    self.inside.remove((model, held.warm))
+
+        def work():
+            with contextlib.suppress(ValueError):
+                asyncio.run(question())
+        thread = threading.Thread(target=work)
+        thread.start()
+        self.addCleanup(lease.cool)  # The last of these three.
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(ends.put, None)
+
+        def end(error=None):
+            ends.put(error)
+            thread.join(10)
+        return end
+
+    def test_several_questions_to_one_model_share_the_card(self):
+        test, self.inside, self.told = Lease(self.folder, 'test'), [], []
+        first = self.together(test)
+        self.until(lambda: self.inside)
+        others = [self.together(test) for _ in range(3)]
+        time.sleep(.5)
+        self.assertEqual(self.inside, [('Fast', False)], 'the first one loads the model, and is alone until it has its answer')
+        first()
+        self.until(lambda: len(self.inside) == 3)
+        self.assertEqual((self.inside, test.describe()['state']), ([('Fast', True)] * 3, 'busy'))
+        others.pop()()
+        self.assertEqual((test.describe()['state'], self.freed), ('busy', []), 'two are still at it')
+        for end in others:
+            end()
+        self.assertEqual((test.describe()['state'], test.kept('model'), self.freed), ('warm', 'Fast', []), 'the last one leaves the model for the next question')
+        test.cool()
+        self.assertEqual(self.freed, ['Fast'])
+
+    def test_who_waits_for_the_card_gets_it_after_the_questions_that_run(self):
+        test, self.inside, self.told = Lease(self.folder, 'test'), [], []
+        self.together(test)()
+        running = [self.together(test) for _ in range(2)]
+        self.until(lambda: len(self.inside) == 2)
+        other = self.other('main', wait=20, ready=False)
+        self.until(lambda: test.describe()['waiting'])
+        late = self.together(test)
+        running.pop()()
+        time.sleep(.5)
+        self.assertEqual(self.inside, [('Fast', True)], 'nobody comes in any more, or the other one could wait for ever')
+        running.pop()()
+        self.assertEqual(other.stdout.readline().strip(), 'held')
+        self.assertEqual((self.inside, self.freed), ([], ['Fast']), 'and finds room')
+        self.until(lambda: self.told)
+        self.assertIn('main', self.told[-1])
+        self.finish(other)
+        self.until(lambda: self.inside)
+        late()
+
+    def test_a_question_that_goes_wrong_waits_for_the_others_before_the_model_goes(self):
+        test, self.inside, self.told = Lease(self.folder, 'test'), [], []
+        self.together(test)()
+        good, bad = self.together(test), self.together(test)
+        self.until(lambda: len(self.inside) == 2)
+        bad(ValueError())
+        self.assertEqual((self.inside, self.freed), ([('Fast', True)], []), 'the other one still gets its answer')
+        next_one = self.together(test)
+        time.sleep(.5)
+        self.assertEqual(len(self.inside), 1, 'nobody comes to an engine that may be broken')
+        good()
+        self.until(lambda: self.inside)
+        self.assertEqual((self.inside, self.freed), ([('Fast', False)], ['Fast']), 'the next one loads it anew')
+        next_one()
+
+    def test_two_models_are_never_there_at_the_same_time(self):
+        test, self.inside, self.told = Lease(self.folder, 'test'), [], []
+        self.together(test)()
+        fast = [self.together(test) for _ in range(2)]
+        self.until(lambda: len(self.inside) == 2)
+        slow = self.together(test, 'Slow')
+        time.sleep(.3)
+        waits = self.together(test)
+        fast.pop()()
+        time.sleep(.5)
+        self.assertEqual(self.inside, [('Fast', True)], 'the door is closed for the first model too, or the second one could wait for ever')
+        fast.pop()()
+        self.until(lambda: self.inside)
+        self.assertEqual(len({model for model, _ in self.inside}), 1)
+        for end in (slow, waits):
+            threading.Thread(target=end).start()
+        self.until(lambda: not self.inside and test.describe()['state'] == 'warm')
+
+    def test_a_question_that_is_given_up_in_line_leaves_nothing(self):
+        other, test = self.other('main'), Lease(self.folder, 'test')
+        group = noctq_lease.Together(test)
+
+        async def scenario():
+            async def work():
+                async with group.hold_async('vision', wait=20, model='Fast', keep=60, free=lambda: self.fail('nothing was loaded')):
+                    self.fail('must not get here')
+            tasks = [asyncio.create_task(work()) for _ in range(3)]
+            await asyncio.sleep(.6)
+            for task in tasks:
+                task.cancel()
+            self.assertEqual({type(end) for end in await asyncio.gather(*tasks, return_exceptions=True)}, {asyncio.CancelledError})
+        asyncio.run(scenario())
+        self.finish(other)
+        self.until(lambda: test.describe() == {'state': 'free', 'waiting': []})
 
     def test_a_reader_cannot_leave_a_stale_note(self):
         lease = Lease(self.folder, 'main')
