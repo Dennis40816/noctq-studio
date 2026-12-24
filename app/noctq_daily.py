@@ -369,6 +369,13 @@ def dates(folder):
         return sorted((file.name[:-4] for file in files if file.name.endswith('.zip') and DATE.fullmatch(file.name[:-4])), reverse=True)
 
 
+def within(folder, at):
+    """The file that a list names, or None when that is not a place in this folder. Anybody who can write to the cloud drive can change a list.
+
+    It looks at the words alone: asking Windows about \\\\host\\share would already go there."""
+    return far(folder).joinpath(*parts) if isinstance(at, str) and all(map(fair, parts := at.split('/'))) else None
+
+
 def list_of(folder, date):
     """The list of one backup. Trouble when it cannot be read."""
     try:
@@ -404,9 +411,9 @@ def index_of(folder, told, password, work, tick=lambda count: None):
     """{its place: {'size', 'sha256', 'files': [[kind, name, what tells its content]]}} of what is locked in the backup with this list. {} with another password."""
     goal = work / 'index.zip'
     try:
-        if not all(map(fair, (at := told['index']['at']).split('/'))):
-            raise ValueError(at)
-        if not opened(far(folder) / at, told['index'], goal, password, tick):
+        if not (source := within(folder, told['index']['at'])):
+            raise ValueError('不在備份的資料夾裡')
+        if not opened(source, told['index'], goal, password, tick):
             return {}
         with zipfile.ZipFile(goal) as z:
             return json.loads(z.read(INDEX))
@@ -468,7 +475,7 @@ class Shelf:
         for date in dates(self.name):
             try:
                 told = list_of(self.name, date)
-                if 'index' in told and secret.fits(self.path / told['index']['at'], self.password):
+                if 'index' in told and (source := within(self.name, told['index']['at'])) and secret.fits(source, self.password):
                     return {f'{kind}/{name}': {'kind': kind, 'name': name, 'same': same, 'stamp': '', 'at': at, 'size': about['size'], 'sha256': about['sha256'], 'lock': self.lock}
                             for at, about in index_of(self.name, told, self.password, self.work).items() for kind, name, same in about['files']}
             except (Trouble, Unreadable, OSError, KeyError, ValueError, zipfile.BadZipFile):  # An older one may be whole.
@@ -895,11 +902,13 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     """job: {'folder', 'date', 'wanted', 'password'}. Returns {'text', 'failed'}.
 
     keep(names, owners) writes down that these are private. It comes back when that is on the disk, and only then is anything of them put into its place."""
-    path, back, told, password = far(job['folder']), Return(say, stop or threading.Event(), keep), list_of(job['folder'], job['date']), job.get('password') or ''
-    files = [e for e in told['files'] if picked(e, job['wanted']) and all(map(fair, e['at'].split('/'))) and e.get('kind') != MODELS]
+    back, told, password = Return(say, stop or threading.Event(), keep), list_of(job['folder'], job['date']), job.get('password') or ''
+    chosen = [e for e in told['files'] if picked(e, job['wanted']) and e.get('kind') != MODELS]
+    places = {e['at']: place for e in chosen if (place := within(job['folder'], e['at']))}
+    files = [e for e in chosen if e['at'] in places]
     shutil.rmtree(back.work, ignore_errors=True)
     back.work.mkdir(parents=True)
-    broken, halted, ready = [], False, []
+    broken, halted, ready = ['清單上的位置不在備份的資料夾裡'] * (len(chosen) - len(files)), False, []
 
     def progress(n, total, text):
         back.tick()
@@ -912,13 +921,13 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     def look(entry):
         """Try the password before anything is changed. What is missing or damaged is told later."""
         with contextlib.suppress(OSError, ValueError, IndexError, struct.error, zipfile.BadZipFile):
-            if not secret.fits(path / entry['at'], password) and fingerprint(path / entry['at']) == entry['sha256']:
+            if not secret.fits(places[entry['at']], password) and fingerprint(places[entry['at']]) == entry['sha256']:
                 raise wrong
 
     def single(entry, n):
         """(kind, name, file, when it was made) of a file that is locked alone."""
         inside = back.work / f'{n}-inside.zip'
-        if not opened(path / entry['at'], entry, inside, password, back.tick):
+        if not opened(places[entry['at']], entry, inside, password, back.tick):
             raise wrong
         with zipfile.ZipFile(inside) as z:
             kind, _, file = (info := z.infolist()[0]).filename.partition('/')
@@ -932,7 +941,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     def unpacked(entry, names, n, total):
         """Bring back the pictures of one package. names: those that were there at this date, or None when nobody can tell."""
         inside = back.work / 'pack.zip'
-        if not opened(path / entry['at'], entry, inside, password, back.tick):
+        if not opened(places[entry['at']], entry, inside, password, back.tick):
             raise Unreadable('打不開')
         with zipfile.ZipFile(inside) as z:
             for info in z.infolist():
@@ -966,7 +975,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                 ready.append((KINDS.index(kind), kind, file, copy, fingerprint(copy), made, True))
             except (Unreadable, OSError) as exc:
                 broken.append(f"{entry['at']}：{reason(exc)}")
-        ready += [(KINDS.index(e['kind']), e['kind'], e['name'], path / e['at'], e['sha256'], e.get('made'), False) for e in files if not e.get('private') and e['kind'] in KINDS]
+        ready += [(KINDS.index(e['kind']), e['kind'], e['name'], places[e['at']], e['sha256'], e.get('made'), False) for e in files if not e.get('private') and e['kind'] in KINDS]
         ready.sort(key=lambda x: (x[0] != KINDS.index(WEIGHTS), x[0]))  # A style that comes later may have to name its LoRA anew.
         total = len(ready) + sum(e['files'] for e in packs)
         for n, (_, kind, name, source, sha, made, private) in enumerate(ready):

@@ -793,6 +793,45 @@ class Locked(Bench):
         self.assertIn('加密的目錄讀不到', out['text'])
         self.assertEqual([*tree(self.out)], [self.picture(2).name])
 
+    def test_a_list_that_names_files_outside_of_the_folder(self):
+        self.filled()
+        self.back_up()
+        good, held = daily.dates(self.there)[0], self.held()
+        told, want = daily.list_of(self.there, good), self.everything()
+        index, single = told['index']['at'], next(e['at'] for e in told['files'] if e.get('kind') == '歷史紀錄')
+        pack = next(e['at'] for e in told['files'] if e.get('kind') == '圖片')
+        (self.root / 'outside').mkdir()
+        opened = []
+        sys.addaudithook(lambda event, args: opened.append(str(args[0])) if event in ('open', 'os.scandir', 'os.listdir') and args else None)
+        for n, lead in enumerate(('../../outside/', '私人/../../../outside/', str(self.root / 'outside') + os.sep, '..\\..\\outside\\', '\\\\host.invalid\\share\\', '//host.invalid/share/')):
+            with self.subTest(lead):
+                # The files out there are real ones with the right password, so only their place can be the reason.
+                bad = json.loads(json.dumps(told))
+                for entry in (bad['index'], *bad['files']):
+                    name = entry['at'].rpartition('/')[2]
+                    if entry['at'] in (index, single, pack) or entry.get('kind') == 'LoRA':
+                        shutil.copyfile(self.there / entry['at'], self.root / 'outside' / name)
+                        entry['at'] = lead + name
+                date = f'2026-01-03 00000{n}'  # The newest of them, so it is looked at first.
+                with zipfile.ZipFile(self.there / '備份清單' / f'{date}.zip', 'w') as z:
+                    z.writestr('備份清單.json', json.dumps(bad))
+                self.move_to(f'bad {n}')
+                opened.clear()
+                out = self.restore(date=date)
+                self.assertIn('有 4 個沒有還原：清單上的位置不在備份的資料夾裡', out['text'], 'these three and the index')
+                self.assertEqual((tree(self.out), tree(self.loras), self.jobs(), len(tree(self.inbox))), ({}, {}, {}, 1), 'the rest comes back')
+                self.assertEqual(daily.dates(self.there)[0], date)
+                self.assertTrue(daily.inside(self.there, date)['kinds'])
+                self.assertFalse(self.restore(date=good)['failed'], 'and so does all of a backup that is whole')
+                self.assertEqual(self.everything(), want)
+                (daily.PLACE / daily.BOOK).unlink(missing_ok=True)
+                self.assertEqual(self.back_up()['problem'], '')
+                self.assertEqual(self.held(), held, 'the older index was found behind it')
+                self.assertEqual([path for path in opened if 'outside' in path or 'host.invalid' in path], [])
+                for path in self.names('備份清單'):
+                    if path != f'備份清單/{good}.zip':
+                        (self.there / path).unlink()
+
     def test_what_an_older_version_left_there_without_a_password(self):
         self.filled()
         date, files = '2026-01-01 040000', []
