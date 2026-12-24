@@ -3,6 +3,8 @@
 The first version is English with Chinese examples. The other one is Chinese all through, because the answers are."""
 import re
 
+import noctq_english
+
 ONE_PICTURE = 'You look closely at one picture and answer questions about it in Traditional Chinese as used in Taiwan.'
 SIDES = ('Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ')
 # Asked how many hands there are, a model likes to tell of a second one. Asked to point at them, it finds those that are there. The other names keep paws out.
@@ -190,11 +192,24 @@ CHINESE = {
     'The usual points:': '常用的項目：', 'What this person wants: ': '這個人的要求：', 'Checklist: ': '檢查清單：', 'Description:': '描述：',
 }
 _LONGEST_FIRST = sorted(CHINESE.items(), key=lambda pair: -len(pair[0]))
+_ENGLISH_FIRST = sorted(noctq_english.ENGLISH.items(), key=lambda pair: -len(pair[0]))
 _AMOUNT = re.compile(r'Answer with one line: 補充：, and then (\S+) to (\S+) short phrases with ， between them\. ')
+
+
+def in_english(chosen):
+    """Whether the descriptions are written in English too."""
+    return chosen.get('指示語言') == '英文'
 
 
 def speak(text, chosen):
     """The question in the language that the person chose for it."""
+    if in_english(chosen) and text != JUDGE:
+        if text == POINT:
+            return noctq_english.POINT
+        text = _AMOUNT.sub(lambda m: noctq_english.AMOUNT.format(m[1], m[2]), text)
+        for before, now in _ENGLISH_FIRST:
+            text = text.replace(before, now)
+        return text
     if chosen.get('指示語言') != '中文' or not text or text == JUDGE:  # What counts as wrong was measured with these very words. The Chinese ones wait for their own measurement.
         return text
     text = _AMOUNT.sub(lambda m: f'只回答一行：先寫「補充：」，後面接 {m[1].replace("eight", "8")} 到 {m[2].replace("twelve", "12")} 句短句，用「，」隔開。', text)

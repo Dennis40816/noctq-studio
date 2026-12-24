@@ -5,6 +5,7 @@ shows it after a restart too, and closing the page or the workbench never ends a
 """
 import asyncio
 import functools
+import glob
 import hashlib
 import io
 import json
@@ -62,7 +63,7 @@ def measured(helper):
     return any(family in tag for family in CORRECTED)
 
 
-CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '原本')}
+CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '英文', '原本')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
@@ -152,7 +153,7 @@ def phrases(words):
 def without(words, gone):
     """The description without these phrases. The others keep their commas, and the end its full stop."""
     left = ''.join(p for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words) if p.strip('，。；,;\n ') not in gone).strip()
-    return re.sub(r'[，；,;]$', '。', left)
+    return re.sub(r'[，；,;]$', '' if left.isascii() else '。', left)
 
 
 def noted(path):
@@ -248,14 +249,19 @@ def keep_hint(path, text):
         put(path.parent / HINTS, json.dumps({k: v for k, v in {**noted(path.parent / HINTS), path.name: text}.items() if v}, ensure_ascii=False, indent=1))
 
 
+def made_for(chosen):
+    """What the list of the model depends on."""
+    return [chosen['描述方向'].strip(), chosen['描述長度'], *(['英文'] if chosen['指示語言'] == '英文' else [])]
+
+
 def points(folder, chosen):
     """What every description has to tell, in one line with commas. The list of the person comes first. The one of the model counts as long as it was made for the same wish. '' when there is none."""
     made = noted(folder / POINTS)
-    return chosen['必寫項目'].strip() or (made.get('points', '') if made.get('for') == [chosen['描述方向'].strip(), chosen['描述長度']] else '')
+    return chosen['必寫項目'].strip() or (made.get('points', '') if made.get('for') == made_for(chosen) else '')
 
 
 def keep_points(folder, chosen, words):
-    put(folder / POINTS, json.dumps({'for': [chosen['描述方向'].strip(), chosen['描述長度']], 'points': words}, ensure_ascii=False, indent=1))
+    put(folder / POINTS, json.dumps({'for': made_for(chosen), 'points': words}, ensure_ascii=False, indent=1))
 
 
 def only_written(folder):
@@ -769,11 +775,30 @@ def add(folder, file, data):
     return target + kind
 
 
+def room_for(aside, file, folder):
+    """Another picture was removed under this name before. It gets a name of its own, so that neither is lost."""
+    there, words = aside / file, Path(file).stem + '.txt'
+    if not there.exists() or there.read_bytes() == (folder / file).read_bytes() and noted_text(aside / words) == noted_text(folder / words):
+        return
+    n = next(n for n in range(2, 10_000) if not any(aside.glob(f'{glob.escape(there.stem)} ({n}).*')))
+    for name in (file, words, f'{OLDER}/{file}.json'):
+        if (aside / name).exists():
+            os.replace(aside / name, aside / name.replace(there.stem, f'{there.stem} ({n})', 1))
+
+
+def noted_text(path):
+    return path.read_text('utf-8', errors='replace').strip() if path.exists() else ''
+
+
 def move(folder, file, back=False):
     """Take a picture and its words out of the training, or bring them back. Nothing is deleted."""
     aside = folder / REMOVED
     source, target = (aside, folder) if back else (folder, aside)
     (aside / OLDER).mkdir(parents=True, exist_ok=True)
+    if back and (folder / file).exists():
+        return  # A picture that came meanwhile has this name now.
+    if not back and (folder / file).exists():
+        room_for(aside, file, folder)
     for name in (file, Path(file).stem + '.txt', f'{OLDER}/{file}.json'):  # Another picture may get this name meanwhile.
         if (source / name).exists():
             os.replace(source / name, target / name)
@@ -781,16 +806,21 @@ def move(folder, file, back=False):
 
 
 def clear(folder, files, back=False):
-    """Empty these descriptions, so that they can be written from the beginning. The words stay as an older version, and back brings the last one of them, where nothing new stands yet."""
+    """Empty these descriptions and what they were before, so that they can be written from the beginning. Until something new is kept, back brings all of it. New words stay, and the old ones go behind them."""
     for file in files:
         path = folder / file
         words, before = words_of(path), older(path)
-        if back and not words and before:
-            path.with_suffix('.txt').write_text(before[-1], 'utf-8')
+        kept = path.parent / OLDER / f'{path.name}.json'
+        if back and (was := noted(kept).get('undo')):
+            old = [*was['before'], *([was['now']] if words and was['now'] else [])]
+            put(kept, json.dumps({'words': [w for w in old if w != words]}, ensure_ascii=False, indent=1))
+            if not words:
+                path.with_suffix('.txt').write_text(was['now'], 'utf-8')
         elif not back:
             keep_hint(path, '')
-            if words:
-                keep_old(path, words)
+            if words or before:
+                kept.parent.mkdir(exist_ok=True)
+                put(kept, json.dumps({'words': [], 'undo': {'before': before, 'now': words}}, ensure_ascii=False, indent=1))
                 path.with_suffix('.txt').write_text('', 'utf-8')
 
 
@@ -879,7 +909,8 @@ def mount_training(app, board):
         elif what == 'picture':
             add(folder, b.get('file'), data)
         elif what == 'remove':
-            move(folder, picked(folder, b.get('file'), gone=True), b.get('back') is True)
+            for file in [picked(folder, file, gone=True) for file in (b['files'] if isinstance(b.get('files'), list) else [b.get('file')])]:
+                move(folder, file, b.get('back') is True)
         elif what == 'words':
             file = picked(folder, b.get('file'))
             if not isinstance(b.get('words'), str):

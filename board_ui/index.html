@@ -343,7 +343,7 @@
   </section>
   <section id="trainPictures" class="recipe" aria-labelledby="trainPicturesTitle" hidden>
    <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
-   <div class="row between"><div class="with-tip"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button></div><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button></div>
+   <div class="row between"><div class="with-tip"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button></div><small id="trainCount" class="quiet"></small><button type="button" id="trainPick" class="text-action">選資料夾</button><button type="button" id="trainEmpty" class="text-action" hidden>全部移除</button></div>
    <div id="trainWriting">
     <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
     <div class="field" id="trainPointsRow"><div class="with-tip"><label for="trainPoints">每張都要寫到的項目</label><button type="button" class="tip" aria-label="說明：自動修正時，會照這份清單看每張漏寫了什麼，再補上。圖裡沒有的不會寫。&#10;模型會依照上面的要求和常用的項目，先整理一份。可以直接改，用逗號分開。&#10;清空就換回模型整理的那一份。"></button></div><textarea id="trainPoints" rows="1" placeholder="第一次寫描述時，模型會先整理一份。也可以自己寫，用逗號分開"></textarea></div>
@@ -355,7 +355,7 @@
     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
     <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
     <details id="trainHarness"><summary>模型收到的指示 <small id="trainOff" class="quiet"></small></summary>
-     <div class="field"><div class="with-tip"><label for="trainSpeak">指示的語言</label><button type="button" class="tip" aria-label="說明：描述是中文，指示也用中文時，比較不會混進別的語言。&#10;原本的指示是英文，夾著中文例子。改了之後，要重寫才會照新的寫。"></button></div><select id="trainSpeak" data-key="指示語言"><option value="中文">全部中文</option><option value="原本">原本的（英文夾中文例子）</option></select></div>
+     <div class="field"><div class="with-tip"><label for="trainSpeak">指示的語言</label><button type="button" class="tip" aria-label="說明：中文：指示和描述都用中文。&#10;英文：指示和描述都用英文，你的要求是英文時選這個。&#10;原本的：指示是英文，夾著中文例子，描述用中文。&#10;改了之後，要重寫才會照新的寫。"></button></div><select id="trainSpeak" data-key="指示語言"><option value="中文">全部中文</option><option value="英文">全部英文（描述也用英文）</option><option value="原本">原本的（英文夾中文例子）</option></select></div>
      <div id="trainAsked"></div>
     </details>
    </div>
