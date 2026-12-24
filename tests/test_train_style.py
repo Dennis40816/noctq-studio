@@ -1115,6 +1115,45 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual((training.state()['old'], training.state()['gave_up'], training.state()['failed']), ([], [], False))
                 self.assertEqual(training.words_of(self.folder / 'b.png'), '一位少年。')
 
+    def test_words_that_are_typed_while_all_are_written_anew_stay(self):
+        old = lambda: [self.add(f'{n}.png', words='舊的描述') for n in 'abcde']
+        words = lambda: [training.words_of(p) for p in training.pictures(self.folder)]
+        type_in = lambda name, text: training.put(self.folder / f'{name}.txt', text)
+        asked, new = [], '一位少年。'
+        old()
+
+        async def answer(system, request, helper, **how):
+            if system == tool.JUDGE:
+                return '1｜0.01', True
+            asked.append(file := training.running()['text'].split()[1])
+            if len(asked) == 1:  # The others wait. What is empty is written, and so is a picture that the person asks for after that.
+                type_in('b', '')
+                type_in('c', '我自己寫的')
+                type_in('d', '也是我寫的')
+                training.ask_for('describe', 'd.png')
+            if file == 'e.png' and asked.count(file) < 3:  # Asked in two ways it does not work, so it comes once more at the end.
+                type_in('e', '寫到一半時打的')
+                raise OSError('斷線')
+            return '人物：一位少年', True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'pause'):
+            tool.run('我的', 'describe', training.ALL)
+            self.assertEqual((asked, words()), (['a.png', 'd.png', 'b.png', 'e.png', 'e.png'], [new, new, '我自己寫的', new, '寫到一半時打的']))
+            self.assertEqual((training.state()['old'], training.state()['gave_up'], training.state()['failed']), ([], [], False))
+            self.assertEqual([p['checked'] for p in training.detail('我的')['pictures']], [True, True, False, True, False])
+            # The same when the run is cut off meanwhile. It had just written the first one, and it did not get to say so.
+            old()
+            training.begin('我的', 'describe', os.getpid(), files=(training.ALL,))
+            asked[:] = ['e.png'] * 2
+            type_in('a', '剛寫好的。')
+            training.keep_check(self.folder / 'a.png', '', [], '剛寫好的。')
+            type_in('c', '我自己寫的')
+            training.note(pid=4)
+            training.begin('我的', 'describe', os.getpid(), again=[0, 1], files=(training.ALL,))
+            with mock.patch.object(tool, 'compare', return_value=None) as compare:
+                tool.run('我的', 'describe', training.ALL)
+        self.assertEqual((words(), training.state()['old']), (['剛寫好的。', new, '我自己寫的', new, new], []))
+        self.assertEqual([c.args[0].name for c in compare.call_args_list], ['b.png', 'd.png', 'e.png', 'a.png'], 'what the run wrote is checked, and not what somebody typed')
+
     def test_what_changes_while_a_training_waits_for_the_card_counts(self):
         self.add(words='一位少年')
         self.add('b.png', words='一隻貓')
@@ -2400,6 +2439,48 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual([s['first'] for s in seen()], ['0.png', '3.png', 1], 'the second one goes on with the rest, and then trains')
         self.assertEqual([training.words_of(p) for p in training.pictures(self.folder)], [f'一位新的少年，坐著{pids[n > 2]}。' for n in range(6)], 'every description is new, and none was written twice')
         self.assertEqual((end['step'], end['failed'], end['text'], end['old']), ('train', False, tool.TRIED, []))
+
+    def test_a_run_that_was_cut_off_before_its_first_word_is_taken_up(self):
+        real = training.subprocess.Popen
+
+        def killed(*of, **how):
+            made = real(*of, **how)
+            made.kill()
+            made.wait()
+            return made
+        until, seen = self.processes('go on', 'go on')
+        for popen in (killed, real):
+            for n in range(2):
+                self.add(f'{n}.png', words=f'舊的描述{n}')
+            training.note(name='我的', ended=True, onward=True, gave_up=[['describe', '0.png', '上次的原因']], odd=['0.png'])  # The run before this one.
+            with self.subTest(popen=popen), mock.patch.object(training.subprocess, 'Popen', popen):
+                first = training.start('我的', 'describe', training.ALL)
+                first.kill()
+                first.wait()
+            self.assertIsNone(training.running())
+            self.assertEqual((training.last('我的')['going'], training.last('我的')['text']), (False, '上次沒有做完就中斷了。還有 2 張是原來的描述。'))
+            self.assertTrue(training.take_up())
+            end = until(lambda now: now.get('ended'))
+            self.assertEqual((end['failed'], end['odd'], [training.words_of(p)[:5] for p in training.pictures(self.folder)]), (False, [], ['一位新的少'] * 2))
+        with mock.patch.object(training.subprocess, 'Popen', killed):
+            training.start('我的', 'describe', '0.png')
+        self.assertEqual((training.last('我的')['going'], training.last('我的')['text'], training.take_up()), (False, '上次沒有做完就中斷了。再按一次會接著做。', False), 'one picture is asked for by somebody who is there')
+
+    def test_a_training_that_was_to_go_on_never_begins_anew(self):
+        self.add(words='一位少年')
+        for files, same, wanted in (((), True, ('train',)), ((training.ONWARD,), True, ('train', '+')), ((training.ONWARD,), False, None)):
+            self.broken_off()
+            if not same:
+                training.put(self.folder / training.RESTING, json.dumps({'step': 25, 'steps': 60, 'mark': 'older'}))
+            with self.subTest(files=files, same=same), mock.patch.object(training, 'process_key', return_value=None):
+                with mock.patch.object(training.subprocess, 'Popen', return_value=mock.Mock(pid=4)):
+                    training.start('我的', 'train', *files)
+                with mock.patch.object(training, 'start') as start:
+                    self.assertEqual(training.take_up(), wanted is not None)
+                if wanted:
+                    self.assertEqual(start.call_args.args[1:], wanted)
+                else:
+                    self.assertRegex(training.last('我的')['text'], '請重新訓練')
 
     def test_a_stop_tells_how_many_descriptions_are_the_old_ones(self):
         for n in range(3):

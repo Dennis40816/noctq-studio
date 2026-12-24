@@ -565,22 +565,28 @@ def note(**fields):
             _unsaved.update(fields)
 
 
-def begin(name, step, pid, again=None, phase=None):
-    """again: see take_up(). For the person it is still the same run then, so what is known about it stays."""
-    now = running()
+def begin(name, step, pid, again=None, phase=None, files=()):
+    """again: see take_up(). For the person it is still the same run then, so what is known about it stays.
+
+    All that take_up() needs is in this first note, because a run may be cut off before it says anything itself.
+    old, were: when all are done anew, those that still have what was there before, and a mark of their words."""
+    now, onward = running(), ONWARD in files
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
     if not again:
         for left in ('stop', 'asked'):
             (HOME / left).unlink(missing_ok=True)
+    old = pictures(HOME / name) if files == (ALL,) and not again else []
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
-         **({} if again else {'whole': False, 'joined': 0, 'mark': None, 'old': [], 'alone': step == 'describe'}), **({} if state().get('name') == name else {'gave_up': []}))
+         whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
+         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in old}, 'alone': step == 'describe'}),
+         **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
 
 
 def running():
     """The run that is going on, or None."""
     now = state()
-    return now if now.get('pid') and not now.get('ended') and process_key(now['pid']) == now.get('key') else None
+    return now if now.get('key') and not now.get('ended') and process_key(now['pid']) == now['key'] else None  # Without a key it was gone before anybody could note it.
 
 
 def ask_for(step, file):
@@ -646,7 +652,7 @@ def start(name, step, *files, **more):
     with (folder / LOG).open('ab') as log:
         made = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=ROOT,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
-    begin(name, step, made.pid, **more)
+    begin(name, step, made.pid, files=files, **more)
     return made
 
 

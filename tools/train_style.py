@@ -994,7 +994,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
-    had = {}  # {file: its words when it did not work}. Whoever writes them by hand meanwhile keeps them.
+    had = {**(training.state().get('were') or {})} if whole else {}  # {file: a mark of its words when the run began, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
 
@@ -1034,10 +1034,12 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
-        if what == 'describe' and not wishes and file in had and path.is_file() and words_of(path) != had[file]:
+        if what == 'describe' and not wishes and file in had and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file]:
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)
+            if path in training.only_written(folder):  # The run wrote these itself, and it was cut off right after that.
+                written.append(file)
         elif path.is_file():  # It may have been removed since.
             left, since, still = soon(ahead), time.time(), waited
             does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
@@ -1045,6 +1047,8 @@ def prepare(folder, step, files=(), joined=0, calm=False):
             now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what), 'joined': joined}
             tell(done, done + len(ahead), DOING[act].format(file), **now)
             kept = False
+            if what == 'describe':
+                had[file] = training.mark(words_of(path))
             try:
                 new = does[act](path)
                 if whole and file in old:
@@ -1084,7 +1088,6 @@ def prepare(folder, step, files=(), joined=0, calm=False):
                         gave_up(*pair, why)
                     else:
                         late.append(pair)
-                        had[file] = words_of(path)
                     if more or late:
                         pause(min(LONGEST, BREATH * 2 ** (row - 1)))
         tried.add((what, file))
@@ -1698,11 +1701,10 @@ def run(name, step, *files):
     other = training.running()
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
-    training.begin(name, step, os.getpid())
+    training.begin(name, step, os.getpid(), files=files)
     onward, folder = training.ONWARD in files, training.HOME / name
     now = training.state()
     joined = now.get('joined') or 0
-    training.note(whole=files in ((), (ALL,), (training.ONWARD,)), onward=onward, **({} if onward or now.get('again') else {'odd': [], 'missed': {}, 'gave_up': []}))  # What it had to do without is still true when it goes on.
     token = noctq_stop.current.set(Wish())
     try:
         if step in ONE_BY_ONE:
