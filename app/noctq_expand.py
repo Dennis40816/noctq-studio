@@ -83,7 +83,7 @@ Rules:
 - Text that must appear in the picture is copied exactly, inside double quotes.
 - With two pictures, pic1 is the picture to edit and pic2 only lends what the request asks for. Call them pic1 and pic2, and say what is taken from pic2 by its look.
 - Left and right of a person are that person's own left and right. Also say on which side of the picture it is.
-- When something is removed, say what is seen in its place, and do not describe the removed thing again. Look who holds it, leans on it, wears it or sits on it. That hand or body cannot stay as it was: say that the hand is open and empty now, and where this arm hangs or rests, or how the person stands instead. No piece of the thing is left, no handle, strap or shadow.
+- When something is removed, say what is seen in its place, and do not describe the removed thing again. Look who holds it, leans on it, wears it or sits on it. That hand or body cannot stay as it was: say that the hand is open and empty now, and where this arm hangs or rests, or how the person stands instead. No piece of the thing is left, no handle, strap or shadow, and it is not put down anywhere else in the picture.
 - Answer in the language of the request. Chinese is Traditional Chinese as used in Taiwan.
 - One paragraph of 60 to 100 words in English, or 90 to 160 characters in Chinese. No title, list or comment.
 
@@ -351,15 +351,18 @@ def _one_pose(text, answer):
 
 
 GONE = re.compile(r'拿掉|拿走|移除|去掉|去除|刪掉|刪除|\b(?:remove|erase|delete|take away|get rid of)\b', re.I)
-TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|(?:扶|握|抓)[^，。；]*[把柄架][^，。；]*(?:維持|保持|不變|依舊)|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留)'
+TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|(?:扶|握|抓)[^，。；]*[把柄架][^，。；]*(?:維持|保持|不變|依舊)'
+                   r'|手[^，。；]*(?:維持|保持)原?[^，。；]*(?:空無|空著|空的|空握)|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留|印痕|爪印)'
                    r'|\bstill (?:holds?|grips?|holding|gripping)\b[^,.;]*\b(?:handle|handlebars?|grip)\b', re.I)
 
 
 FROZEN = re.compile(r'(?:手|臂)[^，。；]*(?:維持|保持)[^，。；]*(?:姿勢|姿態|動作|位置|不變)')
-HELD = re.compile(r'扶|握|抓|把手|車把|\b(?:holds?|holding|grips?|gripping)\b', re.I)
+HELD = re.compile(r'扶|握|抓|把手|車把|空無|空著|空的|空握|\b(?:holds?|holding|grips?|gripping)\b', re.I)
+# The thing itself is put somewhere else. A hand, a leg or a person in front of the verb is what moves there, and that is right.
+PLACED = re.compile(r'^[^手臂腳腿身頭他她人男女]*(?:移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在)')
 ALONG = re.compile(r'(?:一同|一起|一併|隨之|跟著)消失')
 TOTAL = re.compile(r'全身只有兩條手臂、兩隻手|two arms and two hands in total', re.I)
-FREE = re.compile(r'鬆開|放開|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
+FREE = re.compile(r'鬆開|放開|張開|微張|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
 
 
 def _no_trace(text, answer):
@@ -371,15 +374,21 @@ def _no_trace(text, answer):
     kept = []
     for sentence in re.findall(r'[^。；]+[。；]?', answer):
         parts = re.split(r'(?<=[，,])', sentence)
+        for n, part in enumerate(parts):
+            if PLACED.search(part) and not (n and part.startswith(('移', '放', '擱', '自然', '輕', '垂', '並', '分別')) and re.search(r'(?<![把扶])手(?![把提])|臂|腿|腳', parts[n - 1])):
+                parts = parts[:n] + (['。'] if n else [])  # What follows describes the thing at its new place.
+                if n:
+                    parts = parts[:-2] + [parts[-2].rstrip('，,') + sentence[-1]]
+                break
         left = [p for p in parts if not TRACE.search(p)]
         if len(left) < len(parts):
             left = [p for p in left if not FROZEN.search(p)]
             if left:
                 left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
-            if any(HELD.search(p) for p in parts if TRACE.search(p)) and not FREE.search(answer):
+            if any(HELD.search(p) for p in parts if TRACE.search(p)) and not FREE.search(''.join(kept + left)):
                 left.append('原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。' if WIDE.search(answer) else ' The hand that held it is open and empty now, and this arm hangs down.')
         kept += left
-    if not re.search(r'手|臂|\b(?:hands?|arms?)\b', TOTAL.sub('', answer), re.I):
+    if not re.search(r'(?<![把扶])手(?![把提])|臂|\b(?:hands?|arms?)\b', TOTAL.sub('', answer), re.I):
         kept.append('如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。' if WIDE.search(answer) else ' If a hand held it, that hand has come down. Any other hand stays as it is.')
     return ''.join(kept) or answer
 
