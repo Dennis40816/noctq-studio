@@ -201,9 +201,9 @@ def keep_old(path, words):
         put(path.parent / OLDER / f'{path.name}.json', json.dumps({'words': [*(w for w in older(path) if w != words), words]}, ensure_ascii=False, indent=1))
 
 
-def keep_fix(path, before, after, changes=()):
-    """The model changed a description by itself. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back."""
-    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes]}}, ensure_ascii=False, indent=1))
+def keep_fix(path, before, after, changes=(), hint=''):
+    """The model changed a description by itself, or as a hint of the person told it. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back."""
+    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes], 'hint': hint}}, ensure_ascii=False, indent=1))
 
 
 def fixes(words, entry):
@@ -276,10 +276,36 @@ def edge_for(size, chosen):
     return math.prod(map(int, own.split('x'))) ** .5 if isinstance(own, str) else int(own) or min(OWN_EDGE[1], max(OWN_EDGE[0], (size[0] * size[1]) ** .5))
 
 
+def version(path):
+    """The file, and what tells it from another one that gets its name later. The page asks for every picture every two seconds, so what was read once is kept."""
+    about = path.stat()
+    return str(path), about.st_mtime_ns, about.st_size
+
+
+def late(path):
+    """Whether a PNG has notes behind its pixels, where its orientation may be."""
+    pixels = False
+    with open(path, 'rb') as file:
+        file.seek(8)
+        while len(head := file.read(8)) == 8:
+            if pixels and head[4:] in (b'eXIf', b'tEXt', b'zTXt', b'iTXt'):
+                return True
+            pixels = pixels or head[4:] == b'IDAT'
+            file.seek(int.from_bytes(head[:4], 'big') + 4, 1)
+    return False
+
+
+@functools.lru_cache(maxsize=8192)
+def _shape(path, *_version):
+    with Image.open(path, formats=list(KINDS)) as image:
+        # A PNG decodes all of itself to look behind its pixels too. Without notes there, the header is enough, as with the other kinds.
+        notes = image.getexif() if image.format != 'PNG' or late(path) else Image.Image.getexif(image)
+        return image.size[::-1] if notes.get(0x0112, 1) >= 5 else image.size
+
+
 def shape(path):
-    with Image.open(path, formats=list(KINDS)) as image:  # Only the header is read.
-        turned = image.getexif().get(0x0112, 1) >= 5
-        return image.size[::-1] if turned else image.size
+    """Width and height of the upright picture."""
+    return _shape(*version(path))
 
 
 _settings = threading.RLock()  # The page asks and writes at once. Another process is kept out by put() and got().
@@ -502,7 +528,7 @@ def last(name):
     if now.get('name') != name:
         return None
     going = running() is not None
-    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text')}
+    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'odd')}
     if not going and not now.get('ended'):
         again = '再按一次會接著做。'
         if now.get('step') == 'train' and now.get('phase') != 'try':
@@ -575,7 +601,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'said': better.get(path.name, {}).get('hint', ''), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -622,6 +648,8 @@ def move(folder, file, back=False):
 def forget(folder):
     """Delete all of a training or nothing. A run that just ended holds its log for a moment longer."""
     aside, patience = HOME / f'.removed-{uuid.uuid4().hex}', time.monotonic() + 15
+    for kept in (_cards, _large):
+        kept.cache_clear()
     while True:
         try:
             os.replace(folder, aside)
@@ -637,15 +665,23 @@ def forget(folder):
         raise
 
 
-def view(path, cut=False, edge=480):
-    """The picture as the training sees it, or only its subject."""
-    out, image, mask = io.BytesIO(), opened(path), mask_of(path) if cut else None
+def drawn(picture, mask, edge):
+    out, image = io.BytesIO(), opened(Path(picture[0]))
     if mask:
         with Image.open(mask[0]) as alpha:
             image.putalpha(alpha.convert('L').resize(image.size, Image.Resampling.BICUBIC))
     image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
     image.save(out, 'WEBP' if mask else 'JPEG', quality=88)
     return out.getvalue(), 'image/webp' if mask else 'image/jpeg'
+
+
+_cards, _large = functools.lru_cache(maxsize=1024)(drawn), functools.lru_cache(maxsize=8)(drawn)  # Only in memory. About 50 KB for a card, 1 MB for a large one.
+
+
+def view(path, cut=False, edge=480):
+    """The picture as the training sees it, or only its subject."""
+    mask = mask_of(path) if cut else None
+    return (_cards if edge <= 480 else _large)(version(path), mask and version(mask[0]), edge)
 
 
 def mount_training(app, board):

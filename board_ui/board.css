@@ -571,7 +571,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-head:has(#trainKeep[hidden]) select{margin-right:auto}
 #trainNew{display:grid;gap:6px;max-width:460px}
 .field{display:grid;align-content:start;gap:4px;min-width:0}
-#trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px 16px}
+#trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px 16px;align-items:start} /* Stretched to the height of the row, every card is laid out anew for each letter that somebody types: 0.1 seconds with 60 of them. */
 :is(.train-card,.train-desk){position:relative;display:grid;gap:8px;align-content:start}
 /* One training picture in large. Its words and what can be done with it move here from its card, and back. */
 .pic-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:22px;height:calc(94dvh - 96px);margin-top:10px}
@@ -598,6 +598,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .pic-panel h3{color:var(--text);font-size:15px}
 #picMark{font-size:13px;color:var(--dim)}#picMark.good{color:var(--good)}#picMark.warn{color:var(--warn)}
 #picTurn{margin-left:auto}
+#picSaid{margin:0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}#picSaid.warn{color:var(--warn)}
 .pic-panel textarea{width:100%;min-height:clamp(170px,38dvh,520px);padding:12px 14px;font-size:15px;line-height:1.75;resize:vertical}
 .pic-panel .train-desk>.row{display:none}
 .pic-deeds{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:40px}

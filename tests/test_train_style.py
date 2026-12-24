@@ -1,4 +1,5 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
+import asyncio
 import importlib.util
 import io
 import json
@@ -398,7 +399,7 @@ class TrainStyle(unittest.TestCase):
     def test_a_person_tells_what_to_change(self):
         path, asked = self.add('a.png', words='一位少年，看著鏡頭，坐著，藍色上衣。'), []
         training.change(self.folder, {'自動修正': True})
-        answers = ['一位少年，看著鏡頭，坐著，藍色上衣。', '描述：一位少年，看著畫面右側，坐著，藍色上衣。', '1｜對\n2｜對\n3｜對\n4｜錯', '4｜紅色上衣']
+        answers = ['一位少年，看著鏡頭，坐著，藍色上衣。', '描述：一位少年，看著畫面右側，坐著，藍色上衣。', '1｜有', '1｜對\n2｜對\n3｜對\n4｜錯', '4｜紅色上衣']
 
         async def answer(system, text, **options):
             asked.append((system, text))
@@ -409,9 +410,12 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual([s for s, _ in asked[:2]], [tool.REVISE] * 2, 'once more when nothing was changed')
         self.assertIn('他看的是右邊', asked[0][1])
+        self.assertTrue(asked[0][1].endswith(tool.CHANGED_SO[0]), 'what stands last counts most, and that is the change')
+        self.assertEqual((asked[2][0], '他看的是右邊' in asked[2][1]), (tool.OBEY, True), 'it looks whether the hint was followed')
         self.assertEqual(training.words_of(path), '一位少年，看著畫面右側，坐著，藍色上衣。', 'it is checked, but nothing is changed without the person')
         self.assertEqual((training.older(path), training.hint(path)), (['一位少年，看著鏡頭，坐著，藍色上衣。'], ''), 'the hint counts once')
         row = training.detail('我的')['pictures'][0]
+        self.assertEqual(row['said'], '他看的是右邊', 'the page can tell which hint made these changes')
         self.assertEqual(([tuple(x) for x in row['fixes']], [tuple(x) for x in row['doubts']]), ([('看著鏡頭', '看著畫面右側')], [('藍色上衣', '紅色上衣')]))
 
         asked.clear()
@@ -421,6 +425,24 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertIn('沒有寫成功：a.png', training.state()['text'], 'the person hears that nothing changed')
         self.assertEqual((training.words_of(path), len(asked)), ('一位少年，看著畫面右側，坐著，藍色上衣。', 2))
+        self.assertEqual((training.hint(path), training.last('我的')['odd']), ('再看一次手', ['a.png']), 'a hint that did nothing is not taken away')
+        self.assertIn('提示還留著', training.state()['text'])
+
+        asked.clear()  # It changed something else. Told what is still to be done, it does it.
+        answers[:] = ['一位少年，看著畫面右側，站著，藍色上衣。', '1｜手還沒有寫', '一位少年，看著畫面右側，坐著，雙手插在口袋裡，藍色上衣。', '1｜對\n2｜對', '1｜對\n2｜對\n3｜對\n4｜對\n5｜對']
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertIn('手還沒有寫', asked[2][1])
+        self.assertEqual((training.words_of(path), training.hint(path)), ('一位少年，看著畫面右側，坐著，雙手插在口袋裡，藍色上衣。', ''))
+
+        training.change(self.folder, {'描述方向': '開頭固定寫：NQ25D'})  # What every description has to have stays there.
+        asked.clear()
+        answers[:] = ['一位少年，看著畫面右側，坐著，雙手插在口袋裡，紅色上衣。', '1｜有', '1｜對\n2｜對\n3｜對\n4｜對\n5｜對\n6｜對']
+        training.keep_hint(path, '上衣是紅色的')
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual(training.words_of(path), 'NQ25D，一位少年，看著畫面右側，坐著，雙手插在口袋裡，紅色上衣。')
+        training.change(self.folder, {'描述方向': ''})
 
         empty = self.add('b.png')  # Without words yet the hint goes with the wish for all.
         asked.clear()
@@ -757,6 +779,38 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(len({seed for _, seed, _ in asked}), 3, 'after that every round is another one')
 
     @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_stop_does_not_wait_for_the_model(self):
+        self.add()
+        gone = []
+
+        async def thinks(*a, **k):
+            threading.Timer(.3, (training.HOME / 'stop').touch).start()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                gone.append(True)
+        began = time.monotonic()
+        with mock.patch.object(tool, 'ask', thinks):
+            tool.run('我的', 'describe')
+        self.assertLess(time.monotonic() - began, 8)
+        self.assertEqual((gone, training.words_of(self.folder / 'a.png')), ([True], ''), 'the question was taken back')
+        self.assertRegex(training.last('我的')['text'], '已停止')
+        self.assertFalse(training.last('我的')['failed'])
+        self.assertIsNone(tool.noctq_stop.current.get())
+
+    def test_a_stop_ends_the_process_while_the_models_load(self):
+        class Gone(BaseException):
+            pass
+        training.begin('我的', 'train', os.getpid())
+        left = threading.Event()
+        with mock.patch.object(os, '_exit', lambda code: left.set()):
+            with tool.nothing_to_lose('我的'):
+                self.assertFalse(left.wait(.6), 'nobody asked for it')
+                (training.HOME / 'stop').touch()
+                self.assertTrue(left.wait(5))
+            self.assertRegex(training.last('我的')['text'], '已停止')
+            self.assertFalse(training.last('我的')['going'])
+
     def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
         import torch
         from safetensors.torch import load_file
@@ -798,7 +852,7 @@ class TrainStyle(unittest.TestCase):
             return load_file(training.LORAS / f'我的-v{number}-60.safetensors')
 
         with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), \
-                mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}):
+                mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}, nothing_to_lose=nullcontext):
             learn()
             self.assertIsNone(training.rest(self.folder, chosen), 'a training that is complete leaves nothing to go on with')
             with self.assertRaises(tool.Stopped):
