@@ -262,10 +262,11 @@ class TrainStyle(unittest.TestCase):
 
     def test_one_picture_is_done_alone_and_others_can_join(self):
         first, second, third = self.add('a.png', words='舊的'), self.add('b.png'), self.add('c.png', words='不動')
-        done = []
+        done, seen = [], []
 
         async def answer(system, text, **options):
             done.append(training.running()['text'])
+            seen.append((training.last('我的')['file'], 0 <= training.last('我的')['spent'] < 5))
             if system == tool.JUDGE:
                 return '1｜對', True
             if len(done) == 1:  # While it writes, the person asks for more, and one of them is gone before its turn.
@@ -279,6 +280,8 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'cut_out', done.append):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual(done, ['正在替 a.png 寫描述', '正在檢查 a.png 的描述', '正在替 b.png 寫描述', third])
+        self.assertEqual(seen, [('a.png', True)] * 2 + [('b.png', True)], 'the page can show which one it is, and for how long already')
+        self.assertIsNone(training.state()['file'], 'nothing is being done after the last one')
         self.assertEqual([training.words_of(p) for p in (first, second, third)], ['新的', '我剛打的', '不動'], 'what was typed meanwhile stays')
         with mock.patch.object(tool, 'ask', answer):  # The next run starts with an empty line.
             tool.run('我的', 'describe', 'a.png')

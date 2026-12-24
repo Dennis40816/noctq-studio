@@ -462,7 +462,7 @@ def begin(name, step, pid):
         return  # The page wrote it already, and it may hold a wish to stop.
     for left in ('stop', 'asked'):
         (HOME / left).unlink(missing_ok=True)
-    note(name=name, step=step, pid=pid, key=process_key(pid), whole=False, began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], ended=False, failed=False, text='準備中')
+    note(name=name, step=step, pid=pid, key=process_key(pid), whole=False, began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], file=None, ended=False, failed=False, text='準備中')
 
 
 def running():
@@ -502,6 +502,8 @@ def last(name):
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
         view |= {'elapsed': (now.get('gone') or time.time()) - now['began'] - now.get('away', 0), **{k: now.get(k) for k in ('began', 'after', 'phase', 'curve')}}
+        if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
+            view |= {'file': now['file'], 'spent': time.time() - now['since'], 'usual': now.get('usual')}
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
