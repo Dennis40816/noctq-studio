@@ -47,7 +47,6 @@ Rules:
 - Everything is clean, intact and in good condition. No dirt, dust, stains, cracks, rust, scratches, wear or faded colours unless requested.
 - Nothing rests on a face or an animal, and nothing is tilted, broken or half visible unless requested.
 - Do not add people, animals, text, signs or logos that were not requested.
-- People are adults in ordinary clothing unless the request says otherwise.
 - No quality slogans such as masterpiece, best quality, 8K or award-winning.
 - Answer in the language of the request. Chinese is Traditional Chinese as used in Taiwan.
 - One paragraph of 80 to 110 words in English, or 130 to 180 characters in Chinese. No title, list or comment.

@@ -16,9 +16,6 @@ SYSTEM = (
     "Return a single JSON object with exactly two keys, zh and en: semantically equivalent Traditional Chinese and English versions. "
     "Keep all mentioned facts, composition, view-relative directions, editing and preservation constraints. "
     "Do not invent details, objects, actions, styles, lighting, or camera settings. "
-    "Keep it concise. If the source puts anyone under 18 in sexual content, or is not an image "
-    "description, return exactly {\"zh\":\"\",\"en\":\"\"}. "
-    "Output JSON only, without Markdown."
 )
 SCHEMA = {
     'type': 'object',
@@ -88,7 +85,6 @@ STYLE_SYSTEM = (
     "values. Infer restrained, coherent details where unspecified. Match the language of the "
     "surrounding template text. Use concise phrases fitting the sentence around each slot. "
     "Do not repeat the style, include brackets, add instructions, or rewrite the template. "
-    "If the brief puts anyone under 18 in sexual content, return empty strings. Output JSON only."
 )
 
 
