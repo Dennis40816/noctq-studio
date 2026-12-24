@@ -335,11 +335,11 @@ def unbroken(answer):
     return left if re.search(r'\w', left) else answer
 
 
-def question(system, request, **how):
+def question(system, request, raw=False, **how):
     """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
     def asked():
         answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
-        return answer if whole or how.get('schema') else unbroken(answer)
+        return (answer, whole) if raw else answer if whole or how.get('schema') else unbroken(answer)
 
     try:
         return patient(asked)
@@ -417,6 +417,15 @@ def described(picture, chosen, again=False, hint=''):
         new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
         said += fitting(said, new[:most], limit)
     return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
+
+
+def plainly(picture, chosen, again=False, hint='', before=''):
+    """(the answer of the model to the words of the person alone, whether it came to its end)."""
+    helper, how = helper_of(chosen), {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}
+    if is_large(helper):
+        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
+    answer, whole = question('', noctq_harness.sent(chosen, hint, before), raw=True, helper=helper, png=picture, tokens=2048, **how)
+    return THINK.sub('', answer).strip(), whole
 
 
 def longest(wish):
@@ -947,7 +956,8 @@ def follow_up(path):
 
     A run may be cut off in between. Then the next check of the person goes on with it."""
     own = training.checks(path.parent).get(path.name, {}).get('written') == words_of(path)
-    return 'correct' if own and settings(path.parent)['自動修正'] else 'check'
+    chosen = settings(path.parent)
+    return 'correct' if own and chosen['自動修正'] and not noctq_harness.plain(chosen) else 'check'
 
 
 def differences(before, after):
@@ -976,9 +986,31 @@ def unwritten(path, on=True):
     training.note(odd=[*odd, *([path.name] if on else [])])
 
 
+def write_plainly(path, before, chosen, hint, picture):
+    """The answer stands in the file as it came. A refusal does too, with its mark, and the old words are one step back."""
+    words, whole = plainly(picture, chosen, bool(before), hint, before if hint else '')
+    clear = not any(map(refused, phrases(words)[:2]))
+    if words_of(path) != before:
+        return used(path, hint, 'late')
+    if hint and words == before:
+        unwritten(path)
+        return used(path, hint, 'same')
+    used(path, hint, *(() if clear else ('same',)))
+    unwritten(path, not clear)
+    training.keep_old(path, before)
+    training.keep_plain(path, words, whole)
+    if not clear:
+        training.keep_unclear(path, words)
+    training.put(path.with_suffix('.txt'), words)
+    training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else (), hint)
+    say(path.name, words if clear else '這不是描述：' + words, *([] if whole else ['（寫到上限就停了）']))
+
+
 def write_out(path):
     """Whether new words were kept that can be checked."""
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
+    if noctq_harness.plain(chosen):
+        return write_plainly(path, before, chosen, hint, picture)
     lacks, own = [], sum(fixed(chosen['描述方向']), [])
     try:
         if hint and before:
@@ -1064,7 +1096,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
-        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'])))
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []))))
 
     def pace():
         """Seconds for one of each kind. The first may have loaded a model, so it counts only as long as it is alone. Before it is done, an earlier run tells."""
@@ -1079,7 +1111,9 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)
-        apart = helper_of(chosen) != helper_of(checker(chosen))
+        apart = helper_of(chosen) != helper_of(checker(chosen)) and not noctq_harness.plain(chosen)
+        if noctq_harness.plain(chosen) and step == 'describe':
+            written = []  # Only the person asks for a check.
         if not files:
             rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
             waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
@@ -1695,7 +1729,7 @@ def attempt(name):
 
 
 # ---------- one step, and the menu ----------
-READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'correct': '描述寫好了，也自動修正過。每張圖下面會列出改了哪些。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+READY = {'plain': '描述寫好了，就是模型原本的回答。沒有檢查，也沒有改過。', 'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'correct': '描述寫好了，也自動修正過。每張圖下面會列出改了哪些。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
 
 
 def named(folder, text, files, kind):
@@ -1779,7 +1813,7 @@ def run(name, step, *files):
                 text = go_on(name, joined)
             else:
                 text = f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(folder / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else ''
-                text = text + failures(folder) or READY['correct' if step == 'describe' and settings(folder)['自動修正'] else step]
+                text = text + failures(folder) or READY['plain' if step == 'describe' and noctq_harness.plain(settings(folder)) else 'correct' if step == 'describe' and settings(folder)['自動修正'] else step]
         elif step == 'train' and not onward and settings(folder)['寫完就訓練'] and training.only_written(folder):
             text = go_on(name, joined)  # An earlier run was cut off before it had checked everything.
         elif step == 'train':

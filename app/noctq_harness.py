@@ -236,6 +236,16 @@ OPTIONAL = tuple(key for key, _, _, optional, _ in STEPS if optional)
 _FIRST = {key: tuple(q[:140] for q in questions) for key, _, _, optional, questions in STEPS if optional and key != '邊緣'}
 
 
+def plain(chosen):
+    """Whether the model gets the picture and the words of the person, and nothing else. Its answer stays just as it came."""
+    return chosen.get('純提示') is True
+
+
+def sent(chosen, hint='', before=''):
+    """All that the model reads beside the picture then. before: the description that a hint is about."""
+    return '\n\n'.join(filter(None, (chosen['描述方向'].strip(), before, hint.strip()))) or ('Describe this picture.' if in_english(chosen) else '描述這張圖片。')
+
+
 def skipped(system, chosen):
     """Whether the person switched off the step that this question belongs to."""
     return any(system.startswith(_FIRST.get(key, ())) for key in chosen.get('略過的指示') or ())

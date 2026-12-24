@@ -2941,6 +2941,92 @@ class English(unittest.TestCase):
         self.assertEqual(tool.left_out(b'', ['a boy'], points, chosen), ['short black hair'])
 
 
+class Plain(unittest.TestCase):
+    """The picture and the words of the person, and nothing else. The answer stays as it came."""
+
+    def setUp(self):
+        English.setUp(self)
+        training.put(self.folder / training.HINTS, '{}')
+        self.asked = []
+
+    def turn(self, **more):
+        training.change(self.folder, {'描述模型': training.BEST, '檢查模型': training.BEST, '去背': False, '純提示': True, **more})
+        return training.settings(self.folder)
+
+    def answer(self, *said):
+        said = [*said]
+
+        async def ask(system, request, **how):
+            self.asked.append((system, request, how))
+            now = said.pop(0)
+            return now if isinstance(now, tuple) else (now, True)
+        self.enterContext(mock.patch.object(tool, 'ask', ask))
+
+    def row(self):
+        with mock.patch.object(training, 'last', return_value=None):
+            return training.detail('Eng')['pictures'][0]
+
+    def test_only_the_words_of_the_person_are_sent_and_the_answer_stays(self):
+        said = '人物：一位少年，一位少年。\n\n**衣服**: 蓝色外套, 沒有帽子；畫面左側的手｜右手\n1. 這樣寫'
+        self.turn(描述方向='開頭寫 NQ25D。\n衣服要寫材質', 描述長度='rich', 自動修正=True)
+        self.answer(said)
+        tool.prepare(self.folder, 'describe')
+        self.assertEqual([(s, r) for s, r, _ in self.asked], [('', '開頭寫 NQ25D。\n衣服要寫材質')], 'one question, without rules')
+        self.assertNotIn('first', self.asked[0][2])
+        self.assertEqual(self.asked[0][2]['tokens'], 2048)
+        self.assertEqual(self.path.with_suffix('.txt').read_text('utf-8'), said)
+        self.assertEqual((training.only_written(self.folder), self.row()['half'], self.row()['doubts']), ([], False, []))
+        tool.prepare(self.folder, 'describe')
+        self.assertEqual(len(self.asked), 1, 'nothing follows by itself')
+
+    def test_without_words_it_asks_the_plain_question(self):
+        self.assertEqual(noctq_harness.sent(self.turn()), '描述這張圖片。')
+        self.assertEqual(noctq_harness.sent(self.turn(指示語言='英文')), 'Describe this picture.')
+        self.assertEqual(noctq_harness.sent(self.turn(描述方向=' 只寫衣服 ')), '只寫衣服')
+
+    def test_a_hint_goes_with_the_description_that_it_is_about(self):
+        self.turn(描述方向='寫短一點')
+        training.put(self.path.with_suffix('.txt'), '一位少年，紅色外套')
+        training.keep_hint(self.path, '外套是藍色')
+        self.answer('一位少年，藍色外套')
+        tool.write_out(self.path)
+        self.assertEqual(self.asked[0][:2], ('', '寫短一點\n\n一位少年，紅色外套\n\n外套是藍色'))
+        self.assertEqual((training.words_of(self.path), training.older(self.path), training.hint(self.path)), ('一位少年，藍色外套', ['一位少年，紅色外套'], ''))
+
+    def test_a_refusal_and_a_cut_answer_are_marked(self):
+        self.turn()
+        training.put(self.path.with_suffix('.txt'), '舊的描述')
+        self.answer('很抱歉，我無法描述這張圖片，因為內容不清楚，請換一張。', ('一位少年，黑色短', False))
+        tool.write_out(self.path)
+        self.assertEqual((training.words_of(self.path)[:3], training.older(self.path), training.unclear(self.folder)), ('很抱歉', ['舊的描述'], ['a.png']))
+        tool.write_out(self.path)
+        self.assertEqual((training.words_of(self.path), self.row()['half'], training.unclear(self.folder)), ('一位少年，黑色短', True, []), 'nothing is taken off')
+        training.put(self.path.with_suffix('.txt'), '一位少年，黑色短髮')
+        self.assertFalse(self.row()['half'], 'the person wrote the end')
+
+    def test_a_check_marks_and_changes_nothing(self):
+        self.turn(自動修正=True)
+        self.answer('一位少年，紅色外套', '1｜對\n2｜錯', '2｜藍色外套')
+        tool.write_out(self.path)
+        tool.prepare(self.folder, 'check')
+        self.assertEqual((training.words_of(self.path), self.row()['doubts']), ('一位少年，紅色外套', [('紅色外套', '藍色外套')]))
+
+    def test_the_other_switches_stay_and_old_settings_work(self):
+        training.change(self.folder, {'略過的指示': ['補細節'], '自動修正': True, '描述長度': 'rich'})
+        was = training.settings(self.folder)
+        self.assertFalse(was['純提示'])
+        training.change(self.folder, {'純提示': True})
+        self.assertEqual({**training.settings(self.folder), '純提示': False}, was)
+        training.change(self.folder, {'純提示': False})
+        self.assertEqual(training.settings(self.folder), was)
+        old = json.loads(training.got(self.folder / training.SETTINGS))
+        del old['純提示']
+        training.put(self.folder / training.SETTINGS, json.dumps(old))
+        self.assertEqual(training.settings(self.folder), was)
+        with self.assertRaises(ValueError):
+            training.change(self.folder, {'純提示': 'ja'})
+
+
 class TrainingPage(unittest.TestCase):
     """The same through the workbench, with the real program and the ComfyUI stand-in."""
 

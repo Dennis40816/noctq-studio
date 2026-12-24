@@ -3224,8 +3224,8 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
    write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
-   about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.cut?.found===false?'找不到主體':p.small?'偏小':'';
-   weak.title=p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
+   about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
  grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
@@ -3404,8 +3404,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
+  const pure=now.settings['純提示'],all=el('trainSent');el('trainPlain').checked=pure;all.hidden=!pure;if(all.lastChild.textContent!==now.sent)all.lastChild.textContent=now.sent;
+  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';
   const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
-  el('trainOff').textContent=off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
+  el('trainOff').textContent=pure?'純 prompt':off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
   box.replaceChildren(...now.harness.map(s=>{
    const make=(tag,more,...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
@@ -3467,7 +3469,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
-  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace('{fix}',now.settings['自動修正']?'自動修正':'檢查一次'),own&&run.failed);
+  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace(/，(再?)\{fix\}/,(_,then)=>now.settings['純提示']?'':'，'+then+(now.settings['自動修正']?'自動修正':'檢查一次')),own&&run.failed);
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
  let clock=0,held=null,since=0,most=0,taken=0;
@@ -3623,6 +3625,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  for(const id of ['trainWriter','trainChecker']){
   el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(engineOf(v)==='ollama'?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
  }
+ el('trainPlain').onchange=()=>void act('settings',{'純提示':el('trainPlain').checked});
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
  el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});
  el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.

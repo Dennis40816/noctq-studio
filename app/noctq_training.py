@@ -41,6 +41,7 @@ TOLD = '題目.json'  # The words that every scene was drawn with, as the workbe
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
 LEFT = '略過.json'  # {'words': the pictures without a usable description, 'cut': those that could not be cut out}, for the training that comes next or was made last. Only the run writes it.
+HALF = '沒寫完.json'  # {file: its description}, when that one reached the most that one answer holds.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
@@ -67,7 +68,7 @@ CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('u
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
     '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
-    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '指示語言': '中文', '略過的指示': [],
+    '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [],
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
              '一位白髮老爺爺在院子裡替盆栽澆水，胸口以上的近景，戴眼鏡，穿灰色襯衫，微笑',
@@ -196,6 +197,16 @@ def keep_check(path, words, wrong, written=None, of=None, own=()):
     put(path.parent / CHECKS, json.dumps({**known, path.name: entry}, ensure_ascii=False, indent=1))
 
 
+def keep_plain(path, words, whole):
+    """This description stays as the model gave it: no check follows by itself, and nothing in it is the work of the program."""
+    if path.name in (known := checks(path.parent)):
+        del known[path.name]
+        put(path.parent / CHECKS, json.dumps(known, ensure_ascii=False, indent=1))
+    was = noted(path.parent / HALF)
+    if not whole or path.name in was:
+        put(path.parent / HALF, json.dumps({**{k: v for k, v in was.items() if k != path.name}, **({} if whole else {path.name: words})}, ensure_ascii=False, indent=1))
+
+
 def keep_unclear(path, words):
     """These words are no description, such as a refusal. All of them are shown to the person as wrong, and no training begins by itself with them."""
     entry = checks(path.parent).get(path.name) or {}
@@ -251,7 +262,7 @@ def keep_hint(path, text):
 
 def made_for(chosen):
     """What the list of the model depends on."""
-    return [chosen['描述方向'].strip(), chosen['描述長度'], *(['英文'] if chosen['指示語言'] == '英文' else [])]
+    return [chosen['描述方向'].strip(), chosen['描述長度'], *(['英文'] if chosen.get('指示語言') == '英文' else [])]
 
 
 def points(folder, chosen):
@@ -735,14 +746,14 @@ def detail(name):
     # Read the run first. When it says that it has ended, everything that it wrote is in what is read after it.
     run = last(name)
     folder, files = HOME / name, saved(name)
-    chosen, known, asked, better = settings(folder), checks(folder), told(folder), noted(folder / FIXES)
+    chosen, known, asked, better, half = settings(folder), checks(folder), told(folder), noted(folder / FIXES), noted(folder / HALF)
     rows = []
     for path in pictures(folder):
         size = seen(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -750,7 +761,7 @@ def detail(name):
     other, kept = running(), rest(folder, chosen)
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
-    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
+    return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'sent': noctq_harness.sent(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
