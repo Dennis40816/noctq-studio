@@ -502,7 +502,7 @@ dialog label:has(>select) select{width:auto}
 #backupBox input:is([type=time],[type=password]){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:7px 12px}
 #backupBox .more[open]::details-content{gap:10px}
 .backup-deeds{display:flex;flex-wrap:wrap;gap:8px}
-#backupBox .pack-row small{color:var(--dim)}
+#backupBox .pack-row small{flex:none;color:var(--dim)}
 #backupBox .pack-row.under{padding-left:26px}
 dialog details summary{cursor:pointer;color:var(--dim)}
 dialog details[open]::details-content{display:grid;gap:10px;padding-top:10px}

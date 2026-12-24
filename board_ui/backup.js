@@ -76,7 +76,7 @@ const backups=(()=>{
   }
   following=false;if(now.running)return;
   if(halted){halted=false;toast('已停止。做好的部分都留著。');}
-  if(dialog.open){await read().catch(()=>{});if(el('backupBack').open)await listDates().catch(()=>{});return;}
+  if(dialog.open){await read().catch(()=>{});if(el('backupBack').open)await listDates().catch(()=>{});if(what==='restore')el('backupDone').scrollIntoView({block:'nearest'});return;}
   const bad=what==='restore'?now.restored?.failed:now.failed,said=what==='restore'?now.restored?.text??'':now.failed?.text??'備份好了。';
   if(bad)toastError(said);else toast(said.split('\n')[0]);
  }

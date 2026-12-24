@@ -333,9 +333,10 @@ def mount_autobackup(app, board):
         """Begin a backup when it is time for one."""
         if going or board.maintenance.draining:
             return
-        if not (await asyncio.to_thread(state))['id']:
-            await asyncio.to_thread(remember, id='NoctQ-' + uuid.uuid4().hex[:8])
         now, ended = await asyncio.to_thread(state), await asyncio.to_thread(trained)
+        if now['folder'] and not now['id']:
+            now['id'] = 'NoctQ-' + uuid.uuid4().hex[:8]
+            await asyncio.to_thread(remember, id=now['id'])
         if going or not (items := due(now, time.time(), ended)):
             return
         kinds = [kind for item, kinds in daily.ITEMS.items() if item in items for kind in kinds]
