@@ -30,6 +30,8 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
+import urllib.request
 import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -1712,6 +1714,19 @@ def go_on(name, joined):
     return attempt(name) + went_without(folder)
 
 
+def hand_over(name, model):
+    """The next press on a picture probably needs the same model, and loading it takes longer than one picture. So the workbench keeps it for a while.
+
+    Without a workbench, or when somebody else waits for the card, it is unloaded as before."""
+    request = urllib.request.Request(f'http://{CONFIG.board_addr}/api/training/{urllib.parse.quote(name)}/keep', data=json.dumps({'model': model}).encode(),
+                                     headers={'Content-Type': 'application/json', 'Origin': 'http://' + CONFIG.board_addr, 'X-NoctQ-Board': '1'})
+    try:
+        with suppress(Exception):  # The run is over and everything is saved, so nothing in here is worth a message.
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15).close()
+    finally:
+        LEASE.cool()  # Nothing is left to unload when the workbench has it.
+
+
 def run(name, step, *files):
     """One step from the page or from the menu. What happens stands in the file that the page reads."""
     other = training.running()
@@ -1722,7 +1737,7 @@ def run(name, step, *files):
     now = training.state()
     joined = now.get('joined') or 0
     training.note(whole=files in ((), (ALL,), (training.ONWARD,)), onward=onward, **({} if onward or now.get('again') else {'odd': [], 'missed': {}, 'gave_up': []}))  # What it had to do without is still true when it goes on.
-    token = noctq_stop.current.set(Wish())
+    token, stays = noctq_stop.current.set(Wish()), None
     try:
         if step in ONE_BY_ONE:
             check(folder)
@@ -1733,6 +1748,7 @@ def run(name, step, *files):
             else:
                 text = f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(folder / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else ''
                 text = text + failures(folder) or READY['correct' if step == 'describe' and settings(folder)['自動修正'] else step]
+                stays = CONFIG.keep_model_seconds and LEASE.kept('model')
         elif step == 'train' and not onward and settings(folder)['寫完就訓練'] and training.only_written(folder):
             text = go_on(name, joined)  # An earlier run was cut off before it had checked everything.
         elif step == 'train':
@@ -1765,9 +1781,12 @@ def run(name, step, *files):
         raise SystemExit(text) from None
     finally:
         noctq_stop.current.reset(token)
-        LEASE.cool()
+        if not stays:
+            LEASE.cool()
     training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
     say(text)
+    if stays:  # After the end of the run, so nobody waits for it.
+        hand_over(name, stays)
 
 
 def menu():

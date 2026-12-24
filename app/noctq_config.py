@@ -50,6 +50,7 @@ DEFAULTS = {
     'gpu_lease_dir': '~/.noctq/gpu',
     'gpu_admission_mib': 6000,
     'keep_warm_seconds': 0,
+    'keep_model_seconds': 300,
     'sandbox': {'enabled': False, 'use_gpu': False, 'blocked_paths': [], 'allowed_files': [], 'extra_ports': []},
 }
 _NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,23}\Z')
@@ -174,6 +175,7 @@ class Config:
         self.gpu_lease_dir = _path(merged['gpu_lease_dir'], base)
         self.gpu_admission_mib = _integer('gpu_admission_mib', merged['gpu_admission_mib'], 0, 200000)
         self.keep_warm_seconds = _integer('keep_warm_seconds', merged['keep_warm_seconds'], 0, 3600)
+        self.keep_model_seconds = _integer('keep_model_seconds', merged['keep_model_seconds'], 0, 3600)
         box = merged['sandbox']
         if (type(box['enabled']) is not bool or type(box['use_gpu']) is not bool
                 or any(not isinstance(box[k], list) for k in ('blocked_paths', 'allowed_files', 'extra_ports'))

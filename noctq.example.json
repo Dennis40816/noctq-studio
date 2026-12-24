@@ -65,6 +65,8 @@
   "gpu_admission_mib": 6000,
   "_keep_warm_seconds": "0 unloads the models after every image. A larger value reuses them for the next image.",
   "keep_warm_seconds": 0,
+  "_keep_model_seconds": "A large model in Ollama or Basalt that wrote or checked the words of training pictures stays this long for the next press. Whatever else needs the card gets it at once. 0 unloads it right away.",
+  "keep_model_seconds": 300,
 
   "_sandbox": "For a test copy only. It refuses files in blocked_paths and other ports. use_gpu allows real pictures; allowed_files lists the model files it may read.",
   "sandbox": { "enabled": false, "use_gpu": false, "blocked_paths": [], "allowed_files": [], "extra_ports": [] }

@@ -22,7 +22,7 @@ MODEL = CONFIG.vision_model
 MODELS = CONFIG.large  # Every model that the person can choose, by the name of the helper.
 OWN = CONFIG.ollama_port != 11434  # That is where Ollama's own app listens, which other programs use too.
 PATIENCE = 340  # Seconds for one answer. The first one loads a model that is larger than the card, which alone took two minutes.
-KEPT = 120  # Seconds until Ollama gives a kept model back by itself, when the program that kept it is gone.
+KEPT = max(120, CONFIG.keep_model_seconds + 60)  # Seconds until Ollama gives a kept model back by itself, when the program that kept it is gone. So it has to be longer than anybody keeps one.
 log = logging.getLogger('noctq-board.ollama')
 
 
@@ -84,20 +84,36 @@ def unload(model=MODEL):
     asyncio.run(work())
 
 
+def _call(path, body=None, seconds=4):
+    request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
+        return json.load(reply)
+
+
+def _loaded():
+    return [m['name'] for m in _call('/api/ps', seconds=.5)['models']]  # A closed port says nothing for two seconds.
+
+
+def there(model):
+    """Whether whoever had the card before left exactly this model on it. The caller holds the card, so nobody else can take it away."""
+    if model in noctq_basalt.MODELS:
+        return noctq_basalt.there(model)
+    try:
+        return bool({model, model + ':latest'} & {*_loaded()})
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def clear():
     """Unload what a program of ours left behind when it was ended in the middle. True when there was something.
 
     The caller holds the card, so no program that waits in line uses these models. In an Ollama that others share, only our own models go."""
-    def call(path, body=None, seconds=4):
-        request = urllib.request.Request(HOST + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=seconds) as reply:
-            return json.load(reply)
     other = noctq_basalt.clear()
     try:
-        left = [m['name'] for m in call('/api/ps', seconds=.5)['models'] if OWN or m['name'] in (MODEL, *MODELS.values())]  # A closed port says nothing for two seconds.
+        left = [name for name in _loaded() if OWN or name in (MODEL, *MODELS.values())]
         for name in left:
             log.warning('%s was still loaded without a job. It is unloaded now.', name)
-            call('/api/generate', {'model': name, 'keep_alive': 0})
+            _call('/api/generate', {'model': name, 'keep_alive': 0})
         return bool(left) or other
     except (OSError, ValueError, KeyError, TypeError):
         return other

@@ -1662,6 +1662,21 @@ class TwoEnvironments(unittest.TestCase):
         draft.join(10)
         self.assertEqual(self.test.wait(jid)['status'], 'done')
 
+    def test_the_model_that_stays_for_the_descriptions_gives_way_to_the_other_environment(self):
+        self.test.control('ollama_url', answer='人物：一位少年，站著')
+        for what, body in (('create', {}), ('settings', {'描述長度': 'usual', '去背': False}), ('picture', {'file': 'a.png', 'data': png(picture())}), ('run', {'step': 'describe'})):
+            code, answer = self.test.call('/api/training/style/' + what, body)
+            self.assertEqual(code, 200, answer)
+        until = time.monotonic() + 30
+        while time.monotonic() < until and self.main.call('/api/gpu-status')[1]['lease'].get('use') != '留給訓練圖的描述':
+            time.sleep(.05)
+        self.assertEqual(self.seen(self.main, 'helper:test'), ('warm', False, '留給訓練圖的描述'), 'it says for whom')
+        self.assertTrue(self.test.control('ollama_url')['loaded'])
+        started = time.monotonic()
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertFalse(self.test.control('ollama_url')['loaded'])
+
     def test_kept_models_give_way_to_the_other_environment(self):
         self.main.wait(self.main.submit(keep_warm=300))
         self.assertEqual(self.main.control()['free'], 0)

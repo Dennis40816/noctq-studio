@@ -20,10 +20,14 @@ import sys, time
 sys.path.insert(0, sys.argv[1])
 from noctq_lease import Lease
 lease = Lease(sys.argv[2], sys.argv[3])
-with lease.hold(sys.argv[5], wait=float(sys.argv[4])) as held:
+with lease.hold(sys.argv[5], wait=float(sys.argv[4]), model=sys.argv[6] or None) as held:
     print('held', flush=True)
     sys.stdin.readline()
+    if len(sys.argv) > 7:
+        held.keep(60, lambda: print('unloaded', flush=True), sys.argv[7])
 print('released', flush=True)
+if len(sys.argv) > 7:
+    sys.stdin.readline()
 '''
 
 
@@ -41,8 +45,8 @@ class LeaseTest(unittest.TestCase):
             child.stdin.close()
             child.stdout.close()
 
-    def other(self, name='main', wait=0, ready=True, task='image'):
-        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task],
+    def other(self, name='main', wait=0, ready=True, task='image', model='', keeps=()):
+        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task, model, *keeps],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.children.append(child)
         if ready:
@@ -191,6 +195,46 @@ class LeaseTest(unittest.TestCase):
         with lease.hold('look') as held:
             self.assertFalse(held.warm)
         self.assertEqual(freed, ['reader'])
+
+    def test_a_model_is_passed_on_only_to_the_same_workbench_that_needs_it(self):
+        lease, freed = Lease(self.folder, 'main'), []
+        for name, task, model, passed in (('main', 'vision', 'big', True), ('main', 'vision', 'other', False), ('main', 'vision', '', False), ('main', 'train', '', False), ('test', 'vision', 'big', False), ('main', 'chat', 'big', False)):
+            with self.subTest(name=name, task=task, model=model):
+                freed.clear()
+                with lease.hold('vision', wait=2) as held:
+                    held.keep(60, lambda: freed.append(1), 'big', 'for the next one')
+                self.assertEqual((lease.describe()['use'], lease.kept('model')), ('for the next one', 'big'))
+                child = self.other(name, wait=10, task=task, model=model)
+                self.assertEqual((len(freed), lease.kept()), (0 if passed else 1, None), 'an older version names no model')
+                self.finish(child)
+                self.until(lambda: freed == [1])  # Whoever got it is gone, and has not told that the model stays.
+
+    def test_a_model_does_not_stay_when_the_one_who_wanted_it_is_gone(self):
+        self.folder.mkdir()
+        lease, freed = Lease(self.folder, 'main'), []
+        with lease.hold('vision') as held:
+            held.keep(60, lambda: freed.append(1), 'big')
+        ticket = self.folder / 'ticket-main-1-x.json'
+        ticket.write_text(json.dumps({'order': 1, 'environment': 'main', 'task': 'vision', 'pid': 1, 'model': 'big'}), 'utf-8')
+        self.until(lambda: lease.describe()['state'] == 'free')
+        self.assertEqual(freed, [], 'it was passed on')
+        ticket.unlink()  # Stopped, before it had the card.
+        self.until(lambda: freed == [1])
+        self.assertEqual(lease.describe(), {'state': 'free', 'waiting': []})
+        with lease.hold('image', wait=2) as held:
+            self.assertFalse(held.warm)
+
+    def test_who_takes_a_model_over_does_not_hear_that_it_waits(self):
+        child = self.other('main', task='vision', keeps=['big'])
+        self.finish(child)
+        lease, told = Lease(self.folder, 'main'), []
+        self.until(lambda: lease.describe()['state'] == 'warm')
+        with lease.hold('vision', wait=5, tell=told.append, model='big') as held:
+            self.assertFalse(held.warm, 'so the caller asks the engine')
+            self.assertEqual(told, [])
+            child.stdin.write('\n')
+            child.stdin.flush()
+        self.assertEqual(child.stdout.read(), '', 'it was not unloaded')
 
     def test_a_job_of_the_same_process_that_waits_does_not_wait_for_kept_models(self):
         lease, order = Lease(self.folder, 'main'), []

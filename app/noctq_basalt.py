@@ -27,7 +27,7 @@ MODELS = CONFIG.basalt_models  # {name: file}
 HOME = CONFIG.data_dir / 'basalt'
 TEMP = HOME / 'temp'  # The engine puts the pictures of a question here while it reads them.
 CONTEXT = 32768
-LEFT = 330  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone.
+LEFT = max(330, CONFIG.keep_model_seconds + 30)  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone. So it has to be longer than anybody keeps one.
 SLOW, READY = 15, 40  # Seconds for one word from our own engine, and until it is ready. A slow one is not gone.
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
@@ -148,16 +148,28 @@ async def unload(session, model):
         log.warning('Basalt did not unload its model. %s', 'It was ended.' if await asyncio.to_thread(end) else 'It still runs.')
 
 
+def says(*signs):
+    """What our engine answers to these, for a caller outside of the loop. None when it does not answer."""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(HOST + '/health', timeout=2) as reply:
+            state = json.load(reply)
+        return [state.get(sign) for sign in signs]
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def left_behind(*signs):
     """Whether our engine still has a model of a program that was ended in the middle. The caller holds the card, so nobody waits for that model. An engine that does not answer may have one."""
     if not ours():
         return False
-    try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(HOST + '/health', timeout=2) as reply:
-            state = json.load(reply)
-        return any(state.get(sign) for sign in signs)
-    except (OSError, ValueError, AttributeError):
-        return True
+    state = says(*signs)
+    return state is None or any(state)
+
+
+def there(model):
+    """Whether our engine has exactly this model, ready for a question."""
+    state = ours() and says('loaded', 'loading', 'model')
+    return bool(state and state[0] and not state[1]) and Path(str(state[2])).name.removesuffix('.basalt') == model
 
 
 def loading():
