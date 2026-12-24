@@ -2889,6 +2889,36 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(left('3｜4', 描述方向='最後一句固定寫「雙眼直視前方」').count('雙眼直視前方'), 1)
         self.assertEqual(left('1｜2', '一位少年，少年。'), '一位少年，少年。', 'a short one is not asked about')
 
+    def test_who_does_what_is_no_repetition(self):
+        """It took 一位女性, 正在做單手倒立 and 一隻手支撐全身重量 for the same, and the description told of nobody."""
+        words = '一位體型修長的女性，正在做單手倒立，全身鏡頭，深色的眼睛，身體呈倒立狀態，僅靠一隻手支撐全身的重量，綠色的長袖上衣，灰色長褲，木質地板，米白色牆面，光線明亮，光線非常明亮均勻。'
+
+        def left(answer, lead):
+            async def ask(system, request, **how):
+                return answer, True
+            with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+                return tool.unrepeated(TINY, words, self.LARGE, lead)
+        self.assertEqual(left('1｜2｜5｜6\n11｜12', 2), words.replace('光線明亮，', ''))
+        self.assertEqual(left('2｜6', 2), words, 'the beginning stays')
+        self.assertEqual(left('5｜6', 2), words.replace('身體呈倒立狀態，', ''), 'two that the model finds alike')
+
+    def test_a_phrase_about_a_hand_names_the_hand(self):
+        """Without the label, 插在口袋深處 is about nothing."""
+        for line, words in {'畫面左側的手：向畫面左下方張開，手指放鬆': ['畫面左側的手向畫面左下方張開', '手指放鬆'],
+                            '畫面右側的手：手掌平按在地板上': ['畫面右側的手掌平按在地板上'],
+                            '畫面右側的手：握著杯子的把手': ['畫面右側的手握著杯子的把手'],
+                            '畫面右側的手：五指張開': ['畫面右側的五指張開'],
+                            '畫面右側的手：畫面右側的手拿著書': ['畫面右側的手拿著書'],
+                            '別人的手：從畫面右側伸入，放在肩上': ['別人的手從畫面右側伸入', '放在肩上'],
+                            '別人的手：一隻別人的手放在肩上': ['一隻別人的手放在肩上'],
+                            '畫面左側的手：看不到': [], '畫面左側的手：無': [],
+                            'Hand on the left: rests on the table': ['the hand on the left side of the picture rests on the table'],
+                            'Hand on the left: fingers spread': ['fingers spread'],
+                            "Somebody else's hand: reaches in from the right": ["somebody else's hand reaches in from the right"],
+                            '手腳：畫面左側的手臂舉過頭': ['畫面左側的手臂舉過頭'], '人物：一位少年': ['一位少年']}.items():
+            with self.subTest(line=line):
+                self.assertEqual(tool.told(line), words)
+
     def test_what_belongs_to_somebody_else_leaves_the_description(self):
         seen, asked = {'左': 0, '右': 0, '別人': {'左': 1, '右': 0}}, []
 

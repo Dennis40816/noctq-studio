@@ -144,7 +144,7 @@ MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
-REPEATS, MOST_ALIKE = 12, 8  # A description with fewer phrases is short enough, and a line with more of them is no group.
+REPEATS, MOST_ALIKE, FEW_ALIKE = 12, 8, 3  # With more than three the model has mixed up things that belong together.
 WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手|(?i:\\b(?:look|gaz|star|light|sun|lit\\b|hold|grip|grasp|hand|finger|touch|press|rais))')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
@@ -1089,6 +1089,23 @@ def refused(phrase):
     return bool(REFUSED.search(phrase) and (not PRINTED.search(phrase) or BLIND.search(phrase)))
 
 
+def handed(label, line):
+    """The line about a hand with the hand that it is about. 畫面左側的手：向左下方伸展 would leave a phrase about nothing."""
+    m, first = re.search('((?:[別别]人|[畫画]面([左右])[側侧])的)手', label), next(iter(phrases(line)), '')
+    if not m or not first or NOTHING.search(first) or MISSING.fullmatch(first) or refused(first):
+        return line
+    if first.isascii():
+        return line if HAND_IN_ENGLISH.search(first) else (f'the hand on the {"left" if m[2] == "左" else "right"} side of the picture ' if m[2] else "somebody else's hand ") + line
+    if PART_OF_A_HAND.match(line):
+        return m[1] + line
+    return line if OF_A_HAND.search(first) else m[1] + '手' + line
+
+
+OF_A_HAND = re.compile('(?<![把扶])手(?![把機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
+PART_OF_A_HAND = re.compile('手[臂掌指腕背肘]|[五四三兩]指|拇指|大拇指|食指|指尖|掌心|前臂')
+HAND_IN_ENGLISH = re.compile(r'\b(?:hands?|palms?|fingers?|fists?|arms?|wrists?|thumbs?)\b', re.IGNORECASE)
+
+
 def told(answer, said=(), seen=None, wish=''):
     """The phrases of an answer behind those that are there already, each of them once.
 
@@ -1105,7 +1122,7 @@ def told(answer, said=(), seen=None, wish=''):
                 line = colour[0].rstrip('的系') + label[1] + line[colour.end():]
             elif label and (colour := ENGLISH_COLOUR.match(line)) and re.match('[，,、。；;]|$', line[colour.end():]):
                 line = f"{colour[0].strip()} {'eyes' if label[1] == '眼睛' else 'hair'}{line[colour.end():]}"
-            lines.append(line)
+            lines.append(handed(given[i][:given[i].find(m[1])] if m[1] else '', line))
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
@@ -1579,19 +1596,23 @@ def adds(p, q):
     return any(x - y for x, y in zip(kinds(p), kinds(q))) or bool({*POSES.findall(p)} - {*POSES.findall(q)}) or bool(aims(p) - aims(q)) or bool(opposed(p, q))
 
 
-def unrepeated(picture, words, chosen):
-    """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says."""
+def unrepeated(picture, words, chosen, lead=0):
+    """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says.
+
+    lead: so many phrases at the beginning tell who it is and what the person does. The model once took 一位女性, 正在做單手倒立 and 一隻手支撐全身重量 for the same."""
     said, own = phrases(words), own_words(chosen)
     if len(said) < REPEATS:
         return words
     listen()
     gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+    first = {*[p for p in said if p not in stays][:lead]}
     for line in extra(SAME, picture, chosen, listed(enumerate(said, 1)), tokens=400, temperature=.01).splitlines():
         group = [*dict.fromkeys(said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', line)) if 0 < n <= len(said))]
         group = [p for p in group if p not in gone]
         if 1 < len(group) <= MOST_ALIKE:
             best = max(group, key=lambda p: (p in stays or p in own, len({*marks(p)})))
-            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best)}
+            alike = lambda p: len({*marks(p)} & {*marks(best)}) * 2 >= len({*marks(p)})
+            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best) and (alike(p) or len(group) <= FEW_ALIKE and p not in first)}
     if gone:
         say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone))
     return '，'.join(p for p in said if p not in gone) + '。' if gone else words
@@ -1619,7 +1640,7 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     if after != words:
         after = filled(picture, after, words, chosen, check=True)
     after, note['lacks'], note['odd'] = minded(picture, after, chosen)
-    after = unrepeated(picture, unmixed(picture, after, seen, chosen), chosen)
+    after = unrepeated(picture, unmixed(picture, after, seen, chosen), chosen, max(2, len(told(next(filter(str.strip, lines), ''), seen=seen))))
     done('wish')
     return '，'.join(within(addressed(phrases(after), drafts, chosen), votes, chosen)) + '。', lines
 
