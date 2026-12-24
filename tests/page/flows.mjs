@@ -1626,6 +1626,18 @@ const flows = {
     await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);
   },
+  // Thin letters and weak grey were hard to read.
+  async letters() {
+    assert.equal(await p.run(`['h1','#submit','#prompt'].some(s=>/JhengHei/.test(getComputedStyle(document.querySelector(s)).fontFamily))`), false, 'that font has no weight between thin and bold, and Brave takes it before Noto Sans TC');
+    const weights = where => p.run(`[...new Set([...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e).fontWeight))].filter(w=>!['400','450','600'].includes(w))`).then(odd => assert.deepEqual(odd, [], 'three weights: ' + where));
+    const weight = id => p.run(`getComputedStyle(document.querySelector('${id}')).fontWeight`);
+    await p.type('#prompt', '一隻狐狸'); await p.click('#exampleMenu summary'); await p.run(`document.querySelector('#extraMore').open=true`); await weights('more');
+    assert.deepEqual([await weight('.foot'), await weight('#prompt'), await weight('#backdropTitle')], ['400', '450', '600'], 'what explains, what is read, what names');
+    await p.key('Escape', 27); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await weights('settings');
+    assert.deepEqual([await weight('.prompt-option'), await weight('#keepWarm')], ['600', '450'], 'a name and its value differ');
+    await p.run(`document.querySelector('#settingsDialog').close()`);
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await weights('own style'); await p.click('#styleClose');
+  },
   async phone() {
     await p.size(390, 844);
     await tidy('phone start');

@@ -6,9 +6,9 @@
  --text:#eceae4;--dim:#a9abb4;--faint:#8b8e99;
  --moon:#f2efe6;--on-moon:#16150f;--hue:#b3a6ff;--warn:#f3c37b;--error:#ffa3a3;--good:#8fd6b4;
  --bar:60px;--reel:92px;--lift:0 18px 60px #000a,0 2px 10px #0006;
- --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC","Microsoft JhengHei UI",sans-serif;
- --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC","Microsoft JhengHei UI",sans-serif;
- font:15px/1.55 var(--face);
+ --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC",sans-serif;
+ --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC",sans-serif;
+ font:450 15px/1.55 var(--face);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -20,6 +20,10 @@ h2{font:600 19px/1.3 var(--display)}
 h3{font:600 14px/1.4 var(--face);color:var(--dim)}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}
+/* Three weights: 400 explains, 450 is read or pressed, 600 names something. Noto Sans TC draws 500 and 550 like 450. */
+strong,b,.field label,.with-tip>:is(label,span),.recipe>label,.sheet>label,.counts label,.prompt-option,.pic-choice>label,:is(#trainWriting>.row,#trainCutRow .row,#artFields,#recipeFields,#recipeAssist) label{font-weight:600}
+input,select,textarea,output{font-weight:450}
+small,.quiet,.hello p,.foot,::placeholder{font-weight:400}
 button,summary,label,select{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
 button:disabled{cursor:default}
@@ -39,7 +43,7 @@ progress::-webkit-progress-bar{background:var(--press)}
 progress::-webkit-progress-value{background:var(--hue);transition:width .4s}
 
 /* Four kinds of control. Only .primary is filled, and a view never shows two. */
-.primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:650;min-height:40px;padding:0 22px;white-space:nowrap}
+.primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:600;min-height:40px;padding:0 22px;white-space:nowrap}
 .primary:hover:not(:disabled){background:#fff}
 .primary:disabled{background:var(--press);color:var(--dim)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;background:var(--hover);min-height:36px;padding:0 14px;text-decoration:none;white-space:nowrap;color:var(--text)}
@@ -124,7 +128,7 @@ option{background:var(--raised2);color:var(--text)}
 .topbar{position:fixed;inset:0 0 auto;z-index:40;height:var(--bar);padding:0 18px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;pointer-events:none}
 .topbar>*{pointer-events:auto}
 .brand-side{display:flex;align-items:center;gap:12px;justify-self:start}
-.brand{font:650 17px/1 var(--display);letter-spacing:-.01em;text-decoration:none;color:var(--text);padding:8px 4px}
+.brand{font:600 17px/1 var(--display);letter-spacing:-.01em;text-decoration:none;color:var(--text);padding:8px 4px}
 #environmentLabel{font-size:12px;font-weight:600;color:var(--warn);background:#f3c37b1c;border-radius:6px;padding:3px 8px}
 .top-nav{grid-column:3;justify-self:end;display:flex;align-items:center;gap:4px}
 .runtime{display:flex;align-items:center;gap:12px;min-height:38px;max-width:min(56vw,760px);padding:0 16px;border-radius:999px;background:var(--raised);font-size:14px}
@@ -184,7 +188,7 @@ option{background:var(--raised2);color:var(--text)}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
 .advice>*{pointer-events:auto;max-width:min(680px,94%);background:#16181ef2;border-radius:14px;padding:9px 16px}
 .checks{display:grid;gap:2px}
-.checks strong{font-weight:650}
+.checks strong{font-weight:600}
 .checks small,.checks .detail{color:var(--dim)}
 .checks p{line-height:1.5}
 .checks b{font-weight:600;color:var(--text)}
@@ -312,7 +316,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .arts{width:min(660px,calc(100vw - 32px));max-height:min(620px,62dvh)}
 [data-view=home] .arts{max-height:min(620px,49dvh)} /* the box stands in the middle there */
 .art-head #artNote{flex:1;margin:0}
-.arts h3{margin:10px 0 6px;font-size:13px;font-weight:500;color:var(--dim)}
+.arts h3{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
 .looks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .look{position:relative;display:grid;align-content:start;gap:6px;justify-items:center;font-size:13px;color:var(--dim);text-align:center;cursor:pointer}
 .look input{position:absolute;opacity:0;pointer-events:none}
@@ -403,7 +407,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #infoPoints{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
 #infoPoints li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
 #infoPoints .mark{color:var(--dim)}
-#infoPoints [data-verdict=no] .mark{color:var(--warn);font-weight:650}
+#infoPoints [data-verdict=no] .mark{color:var(--warn);font-weight:600}
 #infoPoints small{display:block;color:var(--dim);font-size:14px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
 .facts dt{color:var(--dim)}
@@ -445,7 +449,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job.selected .preview{box-shadow:0 0 0 3px var(--hue)}
 .job .prompt-preview{margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .job-meta{display:flex;gap:8px;font-size:13px;color:var(--dim)}
-.job-meta .state{font-weight:400}
+.job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
 .job-meta .state[data-state=failed]{color:var(--error)}
 .job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue)}
