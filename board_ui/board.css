@@ -773,7 +773,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-actions .button{min-height:32px;font-size:13px}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
-:is(.batch-dialog,#trainDialog) #toast{top:auto;bottom:24px}
+:is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
 #toast .text-action{color:inherit;text-decoration-color:currentColor}

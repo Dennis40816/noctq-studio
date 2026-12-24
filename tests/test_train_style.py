@@ -262,9 +262,10 @@ class TrainStyle(unittest.TestCase):
 
     def test_one_picture_is_done_alone_and_others_can_join(self):
         first, second, third = self.add('a.png', words='舊的'), self.add('b.png'), self.add('c.png', words='不動')
-        done, seen = [], []
+        done, seen, line = [], [], []
 
         async def answer(system, text, **options):
+            line.append(training.last('我的')['waits'])
             done.append(training.running()['text'])
             seen.append((training.last('我的')['file'], 0 <= training.last('我的')['spent'] < 5))
             if system == tool.JUDGE:
@@ -281,6 +282,7 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual(done, ['正在替 a.png 寫描述', '正在檢查 a.png 的描述', '正在替 b.png 寫描述', third])
         self.assertEqual(seen, [('a.png', True)] * 2 + [('b.png', True)], 'the page can show which one it is, and for how long already')
+        self.assertEqual(line, [[], ['b.png', 'gone.png', 'c.png'], ['gone.png', 'c.png']], 'the page can show which ones wait')
         self.assertIsNone(training.state()['file'], 'nothing is being done after the last one')
         self.assertEqual([training.words_of(p) for p in (first, second, third)], ['新的', '我剛打的', '不動'], 'what was typed meanwhile stays')
         with mock.patch.object(tool, 'ask', answer):  # The next run starts with an empty line.
