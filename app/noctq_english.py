@@ -90,7 +90,17 @@ ENGLISH = {
         'You look closely at one picture for the training of an image model. For each point of the request write one line: the point, ｜, and one short English phrase of three to ten words. ',
     'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ':
         'The phrase names its subject and says what is seen, such as brown eyes looking to the lower left. Write none when it is not in the picture. Never guess. Never write slightly, natural, soft or clear. ',
+    'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? ':
+        'another direction, side, colour, number, shape or object, such as eyes looking to the lower left and gazing at the viewer? ',
+    'with ｜ between them, such as 3｜17. When there is none answer only 無.': 'with ｜ between them, such as 3｜17. When there is none answer only none.',
+    'Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and short phrases with ， between them. ':
+        'Answer in English only, with the lines below: a label, a colon, and short phrases with commas between them. ',
+    'Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and one or two short phrases with ， between them. ':
+        'Answer in English only, with the lines below: a label, a colon, and one or two short phrases with commas between them. ',
+    'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.':
+        'Answer with one line: their numbers with commas between them. When the description tells all of them answer only none.',
     # What the program itself says in a request.
+    '事實：\n': 'Facts:\n',
     '每一張圖的描述都要照這個要求寫：': 'Every description has to follow this wish: ',
     '已經寫好的描述：': 'The description that is already there: ',
     '現在的描述：': 'The description now: ',

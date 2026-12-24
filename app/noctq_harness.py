@@ -90,6 +90,27 @@ ABSENT = ('The request holds a checklist and a description in numbered phrases. 
 SUPPLY = ('You look closely at one picture for the training of an image model. For each point of the request write one line: the point, ｜, and one short phrase of five to fifteen characters in Traditional Chinese as used in Taiwan. '
           'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ' + EDGE + SIDES +
           'Never mention that it is a drawing, its style, its quality, brush work or shading.')
+# Several descriptions of one picture become one. What is true is settled phrase by phrase, and the last question only puts it into words.
+CLASH = ('The request holds numbered phrases from several descriptions of one picture. Go by their words alone. Which of them tell of the same thing, but so that only one of them can be true: '
+         'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? '
+         'Phrases that can be true together do not count, and neither do phrases that say the same in other words. '
+         'Answer with one line for each case: the numbers of its phrases with ｜ between them, such as 3｜17. When there is none answer only 無.')
+FINAL = ('You look closely at one picture for the training of an image model. The request holds facts about it, by number. They come from several descriptions, and each of them was compared with the picture. '
+         'Write the finished description with these facts. %s'
+         'Facts that say the same become one phrase with the details of all of them. Where two facts cannot both be true, look at the picture and write the one that it shows. '
+         'Keep the words of the facts where you can, and add nothing that is not in them. '
+         'The phrases are joined without their labels later, so each one must be clear by itself, such as 額前的黑色短髮分成幾束 or 棕色眼睛看著畫面左下方. '
+         'A line with nothing to see gets the single word 無.\n%s' + SIDES)
+FORMS = {'rich': 'Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and short phrases with ， between them. Every fact belongs in one of the lines, and none of its details gets lost. ',
+         'usual': 'Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and one or two short phrases with ， between them. Take the facts that matter most for each line. '}
+LOST = ('The request holds numbered facts and a description of one picture. Go by the words alone, not by the picture. Which of the facts does the description not tell, not even in other words? '
+        'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.')
+
+
+def final(chosen):
+    """The question for the finished description. Its lines are those that every description is written with."""
+    look = ''.join(LOOKS) if chosen['描述長度'] == 'rich' else DESCRIBE
+    return FINAL % (FORMS[chosen['描述長度']], ''.join(re.findall('(?m)^[^：\n ]{2,8}：.+\n', look)))
 
 
 # ---------- the same in Chinese ----------
@@ -197,6 +218,24 @@ CHINESE = {
         '你要仔細看一張圖片，它會用來訓練生圖模型。問題裡的每個項目寫一行：項目、「｜」，再寫一句五到十五個字的台灣繁體中文短句。',
     'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ':
         '短句要說出是什麼東西、看起來怎樣，例如「棕色眼睛看著畫面左下方」。圖裡沒有時寫「無」。不要猜。不要用「微微」、「自然」、「柔和」或「清晰」。',
+    # CLASH, FINAL and LOST
+    'The request holds numbered phrases from several descriptions of one picture. Go by their words alone. Which of them tell of the same thing, but so that only one of them can be true: ':
+        '問題裡是同一張圖的幾段描述，拆成了有編號的短句。只看文字。哪些短句寫的是同一件事，但只有一句能成立：',
+    'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? ': '方向、左右、顏色、數量、形狀或東西不一樣，例如「雙眼看著畫面左下方」和「目光看向鏡頭」？',
+    'Phrases that can be true together do not count, and neither do phrases that say the same in other words. ': '可以同時成立的不算，換個說法但意思相同的也不算。',
+    'Answer with one line for each case: the numbers of its phrases with ｜ between them, such as 3｜17. When there is none answer only 無.':
+        '每一組回答一行：這幾句的編號，用「｜」隔開，例如 3｜17。一組都沒有時，只回答「無」。',
+    'You look closely at one picture for the training of an image model. The request holds facts about it, by number. They come from several descriptions, and each of them was compared with the picture. ':
+        '你要仔細看一張圖片，它會用來訓練生圖模型。問題裡是這張圖的事實，加上了編號。它們來自幾段描述，每一條都對照過圖片。',
+    'Write the finished description with these facts. ': '請用這些事實寫出定稿。',
+    FORMS['rich']: '用台灣的繁體中文回答下面每一行，每行是標籤、「：」和幾句短句，短句之間用「，」隔開。每一條事實都要寫進其中一行，細節不要漏掉。',
+    FORMS['usual']: '用台灣的繁體中文回答下面每一行，每行是標籤、「：」和一到兩句短句，短句之間用「，」隔開。每一行挑最重要的事實寫。',
+    'Facts that say the same become one phrase with the details of all of them. Where two facts cannot both be true, look at the picture and write the one that it shows. ':
+        '說同一件事的合成一句，細節都留著。兩條不可能同時成立時，看圖片，寫圖上的那一條。',
+    'Keep the words of the facts where you can, and add nothing that is not in them. ': '盡量沿用事實的用詞，不要加上事實裡沒有的內容。',
+    'The request holds numbered facts and a description of one picture. Go by the words alone, not by the picture. Which of the facts does the description not tell, not even in other words? ':
+        '問題裡有同一張圖的編號事實和一段描述。只看文字，不看圖片。哪些事實，描述裡完全沒有寫到，換個說法也沒有？',
+    'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.': '回答一行：這些事實的編號，用「，」隔開。全部都寫到時，只回答「無」。',
     # Parts of a request
     'The usual points:': '常用的項目：', 'What this person wants: ': '這個人的要求：', 'Checklist: ': '檢查清單：', 'Description:': '描述：',
 }
@@ -228,7 +267,7 @@ def speak(text, chosen):
 
 
 # ---------- the steps as the page shows them ----------
-# (key, name, when it is asked, whether it can be left out, its questions)
+# (key, name, when it is asked, whether it can be left out, its questions, or what makes them)
 HERE = '（你在「每張都要照做的要求」寫的話會接在這裡）'
 STEPS = (
     ('找手', '找出頭和手', '先數清楚看得到幾隻手，寫的時候才不會多一隻。只有大模型會做。', True, (POINT,)),
@@ -237,8 +276,11 @@ STEPS = (
     ('補細節', '不夠長時補細節', '「詳細」不到 400 字時才問，最多兩次。', True, (MORE,)),
     ('檢查', '逐句檢查', '每一句都對照圖片，回答對或錯。這一步固定用原文，判斷的標準是用它量出來的。', False, (JUDGE,)),
     ('換句', '換掉寫錯的句子', '只問檢查時覺得寫錯的句子。你的要求和那張圖的提示會放在問題最前面。', False, (INSTEAD + HEED,)),
-    ('補漏寫', '補上漏寫的項目', '自動修正時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。你的要求和那張圖的提示會放在問題最前面。', True, (ABSENT + HEED + COVERED, SUPPLY)),
+    ('補漏寫', '補上漏寫的項目', '自動修正或合成時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。你的要求和那張圖的提示會放在問題最前面。', True, (ABSENT + HEED + COVERED, SUPPLY)),
     ('核對要求', '核對你的要求', '一條一條看描述有沒有照「每張都要照做的要求」寫，沒做到的再改一次。', True, (OBEY,)),
+    ('找矛盾', '找出互相矛盾的句子', '寫兩份以上時才問。只看文字，找出各份裡不能同時成立的句子，例如一份寫看左下方、一份寫看鏡頭。留下哪一句，由「逐句檢查」的結果決定。', True, (CLASH,)),
+    ('定稿', '合成一份定稿', '寫兩份以上時才問。模型看著圖，用確認過的事實寫成一份。', False, final),
+    ('補回', '補回定稿漏掉的事實', '寫兩份以上，而且定稿看起來少了事實時才問。漏掉的由程式補回去。', True, (LOST,)),
     ('照提示改', '照你的提示改', '你在一張圖上打提示時才用，核對要求沒過時也用它改。', False, (REVISE,)),
 )
 OPTIONAL = tuple(key for key, _, _, optional, _ in STEPS if optional)
@@ -255,6 +297,12 @@ def sent(chosen, hint='', before=''):
     return '\n\n'.join(filter(None, (chosen['描述方向'].strip(), before, hint.strip()))) or ('Describe this picture.' if in_english(chosen) else '描述這張圖片。')
 
 
+def several(chosen):
+    """How many descriptions of a picture become one, or 0 when the first one stays."""
+    n = int(chosen.get('寫幾份') or 1)
+    return n if n > 1 and not plain(chosen) else 0
+
+
 def skipped(system, chosen):
     """Whether the person switched off the step that this question belongs to."""
     return any(system.startswith(_FIRST.get(key, ())) for key in chosen.get('略過的指示') or ())
@@ -269,5 +317,5 @@ def shown(chosen):
     """Every step with its words, for the page."""
     off, looks = chosen.get('略過的指示') or (), LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,)
     return [{'key': key, 'name': name, 'note': note, 'optional': optional, 'on': key not in off,
-             'text': '\n\n'.join(speak(q, chosen).strip() for q in questions or [look + WISH for look in looks]) + (HERE if questions is None else '')}
+             'text': '\n\n'.join(speak(q, chosen).strip() for q in ([questions(chosen) + WISH] if callable(questions) else questions or [look + WISH for look in looks])) + (HERE if questions is None or callable(questions) else '')}
             for key, name, note, optional, questions in STEPS]
