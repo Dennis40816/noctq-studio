@@ -760,8 +760,14 @@ def adopt(model):
     The process of the run does not stay for that, because it holds the log in the folder of the training. It passes the card on as soon as this stands first in line."""
     if not CONFIG.keep_model_seconds or model not in CONFIG.large.values():
         return False
+
+    def check():  # The model is gone when the card is with anybody else. To wait would only cost them what they have loaded, and the line would make a training lend the card.
+        now = LEASE.describe()
+        if LEASE.kept() or now['state'] != 'free' and (now['state'], now['mine'], now['kept']) != ('warm', True, 'vision'):
+            raise LeaseBusy()
     try:
-        with LEASE.hold('vision', wait=5, uses=noctq_names.asked(model), model=model) as held:
+        check()
+        with LEASE.hold('vision', wait=5, check=check, uses=noctq_names.asked(model), model=model) as held:
             if (HOME / 'stop').exists() or not noctq_ollama.there(model):  # The stop came in the last moment of the run.
                 noctq_ollama.unload(held.model or model)
                 return False
@@ -1086,7 +1092,7 @@ def mount_training(app, board):
                 now = running()
                 if now and now['name'] == name:
                     (HOME / 'stop').touch()
-                    if LEASE.kept('model'):  # The run has not come to the card yet. What an earlier one left goes too.
+                    if LEASE.kept() == 'vision':  # The run has not come to the card yet. What an earlier one left goes too. The model of a conversation stays.
                         await asyncio.to_thread(LEASE.cool)
             elif what == 'keep':  # Only a run asks for this, when it ends.
                 return board.reply({'kept': await asyncio.to_thread(adopt, b.get('model'))})

@@ -2495,6 +2495,29 @@ class TrainStyle(unittest.TestCase):
             tool.hand_over('我的', big)
         tool.LEASE.cool.assert_called_once_with()  # Nobody is there, so the run gives the card back by itself.
 
+    def test_a_model_is_not_taken_over_at_the_cost_of_others(self):
+        """Somebody was quicker than the workbench at the end of a run. The run has unloaded its model for them, so there is nothing to wait for."""
+        lease, big, gone = noctq_lease.Lease(self.root / 'lease', 'test'), 'big:35b', []
+
+        def adopted():
+            answers = []
+            work = threading.Thread(target=lambda: answers.append(training.adopt(big)), daemon=True)
+            work.start()
+            work.join(3)
+            return answers
+        with mock.patch.multiple(training, LEASE=lease, CONFIG=mock.Mock(keep_model_seconds=60, large={'ollama': big})), mock.patch.multiple(noctq_ollama, there=lambda model: False, unload=mock.DEFAULT) as engine:
+            for task, model in (('talk', big), ('chat', 'other'), ('image', None)):
+                with self.subTest(task=task, state='kept'):
+                    with lease.hold(task) as held:
+                        held.keep(60, lambda: gone.append(task), model)
+                    self.assertEqual((adopted(), lease.kept(), gone), ([False], task, []), 'what others keep stays')
+                    lease.cool()
+                    gone.clear()
+            for task in ('talk', 'train', 'image'):
+                with self.subTest(task=task, state='busy'), lease.hold(task):
+                    self.assertEqual((adopted(), lease.describe()['waiting']), ([False], []), 'nobody stands in the line for a model that is gone')
+            self.assertFalse(engine['unload'].called)
+
     def test_a_language_model_that_is_away_is_waited_for(self):
         """Both engines: the question was never asked, so it may be asked again."""
         for engine in (noctq_ollama, noctq_basalt):

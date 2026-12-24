@@ -2366,6 +2366,17 @@ class Talking(unittest.TestCase):
         self.until(lambda: self.main.call('/api/jobs')[1]['looking'] is None, 8)
         self.assertEqual((self.ollama()['unloads'], self.lease().get('kept')), (unloads + 1, None))
 
+    def test_the_stop_of_a_run_leaves_the_model_of_the_conversation(self):
+        folder = self.main.folder / 'data/style-training'
+        (folder / '我的').mkdir(parents=True, exist_ok=True)
+        self.addCleanup((folder / 'stop').unlink, missing_ok=True)
+        self.addCleanup((folder / 'run.json').unlink)
+        (folder / 'run.json').write_text(json.dumps({'name': '我的', 'step': 'train', 'pid': os.getpid(), 'key': process_key(os.getpid()), 'ended': False, 'began': time.time(), 'done': 0, 'total': 0}), 'utf-8')
+        self.ask()
+        self.assertEqual(self.main.call('/api/training/' + urllib.parse.quote('我的') + '/stop', {})[0], 200)
+        self.assertTrue((folder / 'stop').exists())
+        self.assertEqual((self.lease().get('kept'), self.counted()), ('talk', (1, 1, 0)))
+
     def test_a_check_that_somebody_asked_for_follows_the_answer(self):
         self.main.control(seen=[json.dumps({'points': [{'want': '狐狸', 'seen': '狐狸', 'verdict': 'yes'}]}, ensure_ascii=False)])
         first, second = (self.main.submit(prompt='一隻狐狸') for _ in range(2))
