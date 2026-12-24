@@ -604,7 +604,8 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     """again: see take_up(). For the person it is still the same run then, so what is known about it stays.
 
     All that take_up() needs is in this first note, because a run may be cut off before it says anything itself.
-    old, were: when all are done anew, those that still have what was there before, and a mark of their words."""
+    old: when all are done anew, those that still have what was there before.
+    were: a mark of the words of every picture that was asked for, so that what a person types until its turn comes is told apart."""
     now, onward = running(), ONWARD in files
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
@@ -612,9 +613,10 @@ def begin(name, step, pid, again=None, phase=None, files=()):
         for left in ('stop', 'asked', 'dropped'):
             (HOME / left).unlink(missing_ok=True)
     old = pictures(HOME / name) if files == (ALL,) and not again else []
+    named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
          whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
-         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in old}, 'alone': step == 'describe'}),
+         **({} if again else {'joined': 0, 'mark': None, 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
          **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
 
 
@@ -626,14 +628,15 @@ def running():
 
 def ask_for(step, file):
     """Add one picture to the run that is going on. Lines are only ever added, so the run counts how many it has done."""
+    stands = mark(words_of(HOME / state()['name'] / file))
     with (HOME / 'asked').open('a', encoding='utf-8') as line:
-        line.write(json.dumps([step, file], ensure_ascii=False) + '\n')
+        line.write(json.dumps([step, file, stands], ensure_ascii=False) + '\n')
 
 
 def asked():
-    """[(step, file)] that joined the run, in their order."""
+    """[(step, file, mark of its words)] that joined the run, in their order. An older workbench writes no mark."""
     try:
-        return [tuple(json.loads(line)) for line in (HOME / 'asked').read_text('utf-8').splitlines()]
+        return [(*json.loads(line), None)[:3] for line in (HOME / 'asked').read_text('utf-8').splitlines()]
     except (OSError, ValueError):  # Nothing joined, or a line is half written.
         return []
 
@@ -655,7 +658,7 @@ def dropped():
 def in_line(now):
     """[(place, step, file)] that joined the run and still wait."""
     gone, begun = dropped(), now.get('joined') or 0
-    return [(n, step, file) for n, (step, file) in enumerate(asked()) if n >= begun and n not in gone]
+    return [(n, step, file) for n, (step, file, _) in enumerate(asked()) if n >= begun and n not in gone]
 
 
 def last(name):

@@ -355,6 +355,62 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual(len(done), 6)
 
+    def test_words_that_are_typed_while_a_picture_waits_stay(self):
+        """What counts is how they were when the person asked. What the model wrote since then is no reason."""
+        for n in 'abcdef':
+            self.add(f'{n}.png', words='舊的描述')
+        type_in = lambda n, text='我自己寫的': training.put(self.folder / f'{n}.txt', text)
+        words = lambda: [training.words_of(p) for p in training.pictures(self.folder)]
+        done = []
+
+        async def answer(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            done.append(training.last('我的')['file'][0])
+            if len(done) == 1:
+                type_in('d', '先寫好的')
+                training.keep_hint(self.folder / 'c.png', '他坐著')
+                for n in 'abcdef':  # The first one is asked for once more while it is written.
+                    training.ask_for('describe', f'{n}.png')
+                type_in('b')
+                type_in('c')
+                type_in('e', '')
+                with (training.HOME / 'asked').open('a', encoding='utf-8') as line:
+                    line.write('["describe", "f.png"]\n')  # From a workbench that did not say it yet.
+            return f'新的{len(done)}', True
+
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual((''.join(done), words()), ('aadeff', ['新的2', '我自己寫的', '我自己寫的', '新的3', '新的4', '新的6']))
+        self.assertEqual((training.hint(self.folder / 'c.png'), training.state()['missed']), ('他坐著', {'c.png': ['他坐著', 'late', '']}), 'the page says why')
+        self.assertEqual((training.state()['odd'], training.state()['failed'], training.last('我的')['text']), ([], False, tool.READY['describe']))
+        # A check that was asked for after the typing does not say that the words may go.
+        training.keep_hint(self.folder / 'c.png', '')
+        done.clear()
+
+        async def anew(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            done.append(training.last('我的')['file'][0])
+            if len(done) == 1:
+                type_in('b', '這也是我寫的')
+                training.ask_for('check', 'b.png')
+            return '全部重寫的', True
+        with mock.patch.object(tool, 'ask', anew):
+            tool.run('我的', 'describe', training.ALL)
+        self.assertEqual((''.join(done), words()[1], training.state()['old']), ('acdef', '這也是我寫的', []))
+
+        async def again(system, text, **options):
+            return '1｜對' if system == tool.JUDGE else '再寫的', True
+        # The same between the press and the start of the process.
+        training.begin('我的', 'describe', os.getpid(), files=('b.png',))
+        type_in('b', '又改了')
+        with mock.patch.object(tool, 'ask', again):
+            tool.run('我的', 'describe', 'b.png')
+            self.assertEqual(words()[1], '又改了')
+            tool.run('我的', 'describe', 'b.png')
+        self.assertEqual((words()[1], training.older(self.folder / 'b.png')[-1]), ('再寫的', '又改了'), 'asked for after that, it is written')
+
     def test_a_picture_that_waits_can_be_taken_out(self):
         for n in 'abcde':
             self.add(f'{n}.png')

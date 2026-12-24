@@ -1221,7 +1221,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
-    had = {**(training.state().get('were') or {})} if whole else {}  # {file: a mark of its words when the run began, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
+    had = {**(training.state().get('were') or {})}  # {file: a mark of its words when the person asked for it, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
 
@@ -1241,7 +1241,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         everything, gone = training.asked(), training.dropped()
         while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
             joined += 1
-        wishes = [pair for n, pair in enumerate(everything) if n >= joined and n not in gone]
+        wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
         first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)
@@ -1260,13 +1260,16 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
         if wishes:
+            if what == 'describe':
+                had[file] = everything[joined][2]
             joined += 1
         elif first:
             first = first[1:]
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
-        if what == 'describe' and not wishes and file in had and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file]:
+        if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
+            used(path, training.hint(path), 'late')
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)

@@ -3382,7 +3382,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
   // Without this nobody could tell whether the hint, which is gone from its field by then, had been of any use.
   const [asked,why,what]=run?.missed?.[p.file]??[],missed=!!why&&asked===p.hint,told=el('picSaid');told.hidden=mine||waits||!missed&&!p.said;told.className=missed?'warn':'quiet';
-  told.textContent=!missed?'照「'+p.said+'」'+(p.fixes.length?'改了 '+p.fixes.length+' 處，列在描述下面。':'寫好了。'):why==='late'?'你剛才改了描述，所以沒有放上模型寫的那一份。提示還留著，要的話再按一次。':
+  told.textContent=!missed?'照「'+p.said+'」'+(p.fixes.length?'改了 '+p.fixes.length+' 處，列在描述下面。':'寫好了。'):why==='late'?'你剛才改了描述，所以留著你改的，沒有換成模型寫的。提示還留著，要的話再按一次。':
    why==='part'?'改過了，但可能還沒完全照提示：'+what+'。提示還留著，可以再按一次，或換個說法。':'模型看了提示，但沒有改出不一樣的描述。提示還留著：換個說法，或直接寫出要的詞，再試一次。';
   const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
   only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
