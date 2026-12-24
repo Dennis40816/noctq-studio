@@ -135,7 +135,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
-| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟，`noctq_secret.py` 管密碼和加密。備份只新增檔案，不佔住 `Maintenance` |
+| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。備份只新增檔案，不佔住 `Maintenance` |
+| 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。後者保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定 |
 | 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會顯示「模型未回報」 |
 
