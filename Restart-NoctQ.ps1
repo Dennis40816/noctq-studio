@@ -1,5 +1,5 @@
 # Restart the workbench and its ComfyUI. noctq.local.json decides whether this folder is a sandbox or a normal install.
-# Only processes of this folder are stopped, and the Ollama and the Basalt that it started. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
+# Only processes of this folder are stopped, and the Ollama and the Basalt that it started. A style that learns goes on meanwhile. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
 param([switch]$Force,[switch]$Stop)
 $ErrorActionPreference='Stop'
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
@@ -23,6 +23,17 @@ function Test-Ours($Process){
   }
   return $false
 }
+# What a restart would cut off. A style that learns needs neither ComfyUI nor a large model: it goes on, and the new workbench finds it.
+# An older workbench says no more than that it is busy, so its training is asked for. -All: a training counts as well.
+function Test-Busy([string]$Board,[switch]$All){
+  $health=try{Invoke-RestMethod "$Board/health" -TimeoutSec 5}catch{$null}
+  if(-not $health.busy){return $false}
+  if($All -or $health.working -or $health.active -or $health.analyzing){return $true}
+  if($null -ne $health.working){return $health.training -ne 'train'}
+  $name=try{(Invoke-RestMethod "$Board/api/training" -TimeoutSec 5).running}catch{$null}
+  $run=if($name){try{(Invoke-RestMethod "$Board/api/training/$([uri]::EscapeDataString($name))" -TimeoutSec 5).run}catch{$null}}
+  return $run.phase -ne 'train'
+}
 function Get-Listener([int]$Port){
   Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 }
@@ -36,9 +47,8 @@ foreach($name in $ports.Keys){
   }
 }
 if($ours -and -not $Force){
-  $health=try{Invoke-RestMethod "$board/health" -TimeoutSec 5}catch{$null}
   $queue=try{Invoke-RestMethod "http://127.0.0.1:$($config.comfy_port)/queue" -TimeoutSec 5}catch{$null}
-  if($health.busy -or $queue.queue_running -or $queue.queue_pending){
+  if((Test-Busy $board -All:$Stop) -or $queue.queue_running -or $queue.queue_pending){
     throw 'A job is running. Nothing was stopped. Wait for it, or use -Force.'
   }
 }

@@ -23,6 +23,17 @@ function Set-Files([string]$Commit){
   Get-Git update-ref --no-deref HEAD $Commit | Out-Null # A branch of a developer stays where it is.
   Get-Git reset --quiet --hard | Out-Null
 }
+# What a restart would cut off. A style that learns needs neither ComfyUI nor a large model: it goes on, and the new workbench finds it.
+# An older workbench says no more than that it is busy, so its training is asked for. -All: a training counts as well.
+function Test-Busy([string]$Board,[switch]$All){
+  $health=try{Invoke-RestMethod "$Board/health" -TimeoutSec 5}catch{$null}
+  if(-not $health.busy){return $false}
+  if($All -or $health.working -or $health.active -or $health.analyzing){return $true}
+  if($null -ne $health.working){return $health.training -ne 'train'}
+  $name=try{(Invoke-RestMethod "$Board/api/training" -TimeoutSec 5).running}catch{$null}
+  $run=if($name){try{(Invoke-RestMethod "$Board/api/training/$([uri]::EscapeDataString($name))" -TimeoutSec 5).run}catch{$null}}
+  return $run.phase -ne 'train'
+}
 
 # A folder that was unpacked or copied has no history yet.
 if(-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git'))){Get-Git init --quiet | Out-Null}
@@ -62,8 +73,7 @@ if($Check){return}
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
 if(Test-Path -LiteralPath $settings){
   $port=(Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json).board_port
-  $health=try{Invoke-RestMethod "http://127.0.0.1:$(if($port){$port}else{18189})/health" -TimeoutSec 5}catch{$null}
-  if($health.busy){throw 'A job is running. Nothing was changed. Wait for it, then run this again.'}
+  if(Test-Busy "http://127.0.0.1:$(if($port){$port}else{18189})"){throw 'A job is running. Nothing was changed. Wait for it, then run this again.'}
 }
 
 # Files that somebody changed here are kept beside the program. A new one that no version has stays where it is.

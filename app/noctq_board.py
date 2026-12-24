@@ -1046,6 +1046,7 @@ async def page(req):
 async def health(req):
     return reply({'service': 'noctq-board', 'version': 1, 'build': BUILD, 'pid': os.getpid(), 'maintenance': maintenance.key,
                   'busy': maintenance.unavailable(sys.modules[__name__]), 'active': active is not None,
+                  'working': maintenance.working(sys.modules[__name__]), 'training': maintenance.training(),
                   'analyzing': bool(vision_active)})
 
 
