@@ -52,6 +52,11 @@ async function tidy(where) {
     return out})()`);
   assert.deepEqual(bad, [], where);
 }
+// Three weights: 400 explains, 450 is read or pressed, 600 names something. Every letter on the screen has one of them, and none comes from the font without them.
+async function weights(where) {
+  const all = `[...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e))`;
+  assert.deepEqual(await p.run(`[...new Set(${all}.flatMap(s=>[s.fontWeight,...(/JhengHei/.test(s.fontFamily)?['JhengHei']:[])]))].filter(w=>!['400','450','600'].includes(w))`), [], 'three weights: ' + where);
+}
 async function send(words) {
   if (words) await p.type('#prompt', words);
   await p.until(`!document.querySelector('#submit').disabled`, 'the picture can be sent');
@@ -162,7 +167,7 @@ const flows = {
       window.fetch=(url,options)=>{if(url==='/api/training')return Promise.resolve(Response.json({styles:[],running:'水彩',run:{name:'水彩',step:'describe',file:'a.png',text:'',done:1,total:3,key:'k',stopping:false,waits:waits.filter(w=>!window.gone.includes(w.place))}}));
         if(url.endsWith('/unqueue')&&url.startsWith('/api/training/')){const b=JSON.parse(options.body);if(b.key==='k')window.gone.push(...b.places);return Promise.resolve(Response.json({}));}return real(url,options);};})()`);
     await p.until(`${rows}===JSON.stringify(['first harbour','a.png','b.png','c.png','second harbour','fourth harbour'])&&[...document.querySelectorAll('#queueList img')].every(x=>x.naturalWidth>0)`, 'the training is in the list too, with its pictures');
-    await tidy('the list with a training');
+    await tidy('the list with a training'); await weights('the list of what waits');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue-training.png'));
     await p.size(390, 844); await tidy('the list on a phone');
     if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'queue-phone.png')); }
@@ -1545,7 +1550,8 @@ const flows = {
     await p.until(`${needs}==='✗ 還缺 4 項：ComfyUI、生圖模型、文字模型、VAE。補好會自己變綠'&&${list}.checkVisibility()`, 'none of them is there'); assert.equal(await p.run(`${list}.open`), false, 'the pictures keep their room'); await look('needs-closed');
     await p.run(`(()=>{window.off=0;window.spots=new Set();window.eye=setInterval(()=>{const b=document.querySelector('#trainGo'),r=b.getBoundingClientRect();off+=b.disabled||!b.checkVisibility();spots.add([innerWidth,r.right,r.bottom].map(Math.round).join());},20);
       window.usual=window.setTimeout;window.setTimeout=(f,ms,...more)=>usual(f,ms===8000?300:ms,...more);})()`); // It looks every eight seconds, which is long for a test.
-    await p.click('#trainNeeds summary'); await p.until(`${list}.querySelector('li small').checkVisibility()`); await tidy('what the training needs'); await look('needs');
+    await p.click('#trainNeeds summary'); await p.until(`${list}.querySelector('li small').checkVisibility()`); await tidy('what the training needs'); await weights('what the training needs'); await look('needs');
+    assert.deepEqual(await p.run(`(s=>[s.color===getComputedStyle(document.querySelector('#trainPictures .text-action')).color,s.textDecorationLine])(getComputedStyle(document.querySelector('#trainNeeds a')))`), [true, 'none'], 'the link looks like all the words to press');
     await p.size(390, 844); await tidy('what the training needs, on a phone'); await look('needs-phone'); await p.click('#trainNeeds summary'); await sleep(80); await p.click('#trainNeeds summary'); await sleep(80); await p.size(1366, 768);
     fs.writeFileSync(path.join(folder, 'main', 'comfy', 'main.py'), ''); model('diffusion_models', 'NoctQ_V4_int8_convrot.safetensors'); model('text_encoders', 'qwen3vl_8b_int8_convrot.safetensors');
     await p.until(`${needs}==='✗ 還缺 1 項：VAE。補好會自己變綠'`, 'the others are found by themselves');
@@ -1850,7 +1856,8 @@ const flows = {
     assert.deepEqual([sent.stream, sent.messages.at(-1).images.length, sent.messages.at(-1).content], [true, 3, '這三張有什麼不同？']); assert.equal(sent.messages.some(m => m.content === '你好'), true, 'the conversation goes along');
     const picture = Buffer.from(sent.messages.at(-1).images[1], 'base64'); let at = 2; while (picture[at + 1] < 0xC0 || picture[at + 1] > 0xC3) at += 2 + picture.readUInt16BE(at + 2); // The head of a JPEG file names its size.
     assert.deepEqual([picture.readUInt16BE(at + 7), picture.readUInt16BE(at + 5)], [2048, 1024], 'a large picture is made smaller');
-    assert.deepEqual(await p.run(`[document.querySelectorAll('.answer img').length,window.bad??0,!!document.querySelector('.turn:last-child ol ul li'),!!document.querySelector('.turn:last-child table td')]`), [0, 0, true, true], 'an answer is words, never a part of the page');
+    assert.deepEqual(await p.run(`[document.querySelectorAll('.answer img').length,window.bad??0,!!document.querySelector('.turn:last-child ol ul li'),!!document.querySelector('.turn:last-child table td')]`), [0, 0, true, true], 'an answer is words, never a part of the page'); await weights('an answer');
+    assert.equal(await p.run(`getComputedStyle(document.querySelector('.turn:last-child .answer p')).fontWeight`), '400', 'a long text is light, so that what the model stresses stands out');
     for (const [w, h] of sizes) { await p.size(w, h); await tidy('a conversation at ' + w); await look('answer-' + w);
       assert.deepEqual(await p.run(`['th:nth-child(2)','td:nth-child(2)'].map(s=>{const r=document.createRange();r.selectNodeContents(document.querySelector('.turn:last-child '+s));return r.getClientRects().length;})`), [1, 1], 'a short value stays in one line at ' + w); }
     assert.equal(await p.run(`getComputedStyle(document.querySelector('.turn:last-child h4')).marginBottom`), '0px', 'a heading belongs to what is below it');
@@ -1873,7 +1880,7 @@ const flows = {
     await p.until(`${visible}&&${turns}===${before + 1}&&${last('.talk-note')}==='連線中斷，只收到一部分。'`, 'the conversation is back'); assert.equal(await p.run(`${last('.answer')}.startsWith('第一句。')&&${last('.answer')}.length>50`), true); assert.equal(await p.run(`document.querySelectorAll('.asked-pictures img').length`), 3); await look('after-reload');
     // Another conversation, the list of the earlier ones, and one that is deleted by mistake.
     await model({answer: '藍色。', pace: 0}); await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===1`); await ask('一種顏色'); await answered('藍色。'); assert.equal((await model({})).asked.messages.length, 2, 'the rules and the question, nothing of before');
-    await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===2`); for (const [w, h] of sizes) { await p.size(w, h); await tidy('earlier conversations at ' + w); await look('earlier-' + w); } await p.size(1366, 768);
+    await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===2`); for (const [w, h] of sizes) { await p.size(w, h); await tidy('earlier conversations at ' + w); await look('earlier-' + w); } await p.size(1366, 768); await weights('earlier conversations');
     // One conversation is answered while another one is looked at.
     await model({answer: '慢慢來。'.repeat(20), pace: .02}); await ask('慢的'); await p.click('#talkNew'); await p.until(`document.querySelector('.talk-row small')?.textContent==='回答中…'`, 'the list says so');
     await p.type('#talkText', '再一題'); await p.key('Enter', 13); assert.deepEqual([await p.run(text('#toastText')), await p.run(box)], ['上一段對話還在回答，答完再送。', '再一題']); await p.type('#talkText', '');
@@ -1965,7 +1972,6 @@ const flows = {
   // Thin letters and weak grey were hard to read.
   async letters() {
     assert.equal(await p.run(`['h1','#submit','#prompt'].some(s=>/JhengHei/.test(getComputedStyle(document.querySelector(s)).fontFamily))`), false, 'that font has no weight between thin and bold, and Brave takes it before Noto Sans TC');
-    const weights = where => p.run(`[...new Set([...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e).fontWeight))].filter(w=>!['400','450','600'].includes(w))`).then(odd => assert.deepEqual(odd, [], 'three weights: ' + where));
     const weight = id => p.run(`getComputedStyle(document.querySelector('${id}')).fontWeight`);
     await p.type('#prompt', '一隻狐狸'); await p.click('#exampleMenu summary'); await p.run(`document.querySelector('#extraMore').open=true`); await weights('more');
     assert.deepEqual([await weight('.foot'), await weight('#prompt'), await weight('#backdropTitle')], ['400', '450', '600'], 'what explains, what is read, what names');

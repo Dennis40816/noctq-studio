@@ -23,7 +23,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 /* Three weights: 400 explains, 450 is read or pressed, 600 names something. Noto Sans TC draws 500 and 550 like 450. */
 strong,b,.field label,.with-tip>:is(label,span),.recipe>label,.sheet>label,.counts label,.prompt-option,.pic-choice>label,:is(#trainWriting>.row,#trainCutRow .row,#artFields,#recipeFields,#recipeAssist) label{font-weight:600}
 input,select,textarea,output{font-weight:450}
-small,.quiet,.hello p,.foot,::placeholder{font-weight:400}
+small,.quiet,.hello p,.talk-hello p,#talkCardText,.talk-note,.talk-wait span,.foot,::placeholder{font-weight:400}
 button,summary,label,select{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
 button:disabled{cursor:default}
@@ -51,7 +51,7 @@ progress::-webkit-progress-value{background:var(--hue);transition:width .4s}
 .button:disabled{opacity:.45}
 .ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:36px;height:36px;padding:0 8px;border:0;border-radius:10px;background:none;color:var(--text);text-decoration:none;white-space:nowrap;cursor:pointer;list-style:none}
 .ghost.named{padding:0 11px}
-:is(#exampleMenu,#regionPanel,#insight,#deeds)>summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+:is(#exampleMenu,#regionPanel,#insight,#deeds,#talkRules)>summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
 .ghost:hover:not(:disabled),.ghost[aria-expanded=true],.ghost[aria-pressed=true],details[open]>.ghost{background:var(--hover);color:var(--text)}
 .ghost:disabled{opacity:.4}
 summary::-webkit-details-marker{display:none}
@@ -159,8 +159,8 @@ option{background:var(--raised2);color:var(--text)}
 :is(.news,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
 #machine.warned>summary::after{background:var(--warn)}
 #outsideLine{color:var(--warn)}
-#comfyHome{color:var(--hue);text-decoration:none}
-#comfyHome:hover{text-decoration:underline}
+:is(#comfyHome,#trainNeeds a){color:var(--hue);text-decoration:none}
+:is(#comfyHome,#trainNeeds a):hover{text-decoration:underline}
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
 /* Room for three lines: a longer time or another holder does not push the meters down. */
@@ -462,17 +462,17 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .asked-pictures img{display:block;max-width:min(240px,60cqw);max-height:132px}
 .asked-pictures:has(>:nth-child(2)) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
 .answer{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.answer :is(p,li,td,th){white-space:pre-wrap}
+.answer :is(p,li,td,th){white-space:pre-wrap;font-weight:400} /* it is long, and what the model stresses has to stand out */
 .answer :is(h3,h4){color:var(--text);font:600 18px/1.5 var(--display);margin:8px 0 0}
 .answer h4{font-size:16px}
 .answer>:first-child{margin-top:0}
-.answer :is(strong,em){font-style:normal;font-weight:650} /* slanted Chinese is hard to read */
+.answer :is(strong,em){font-style:normal;font-weight:600} /* slanted Chinese is hard to read */
 .answer :is(ul,ol){margin:0;padding-left:1.5em}
 .answer li+li,.answer li>:is(ul,ol){margin-top:4px}
 .answer li::marker{color:var(--dim)}
 .answer blockquote{display:grid;gap:8px;margin:0;padding-left:14px;border-left:3px solid var(--hair);color:var(--dim)}
 .answer hr{width:100%;height:1px;margin:6px 0;border:0;background:var(--hair)}
-.answer :not(pre)>code{font-weight:350;padding:2px 5px;border-radius:6px;background:var(--hover);color:var(--text);font-size:14px}
+.answer :not(pre)>code{font-weight:400;padding:2px 5px;border-radius:6px;background:var(--hover);color:var(--text);font-size:14px}
 .answer .table{overflow-x:auto;scrollbar-width:thin}
 .answer table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.55}
 .answer :is(td,th){min-width:3em;overflow-wrap:break-word;padding:7px 12px 7px 0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
@@ -481,7 +481,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .code{border-radius:14px;background:var(--night);padding:6px 16px 14px}
 .code-head{display:flex;align-items:center;gap:14px;min-height:34px;font-size:13px}
 .code-head span{margin-right:auto;color:var(--faint)}
-.code pre{margin:0;white-space:pre-wrap;font:350 14px/1.7 "Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei UI",monospace}
+.code pre{margin:0;white-space:pre-wrap;font:400 14px/1.7 "Cascadia Mono",Consolas,"Noto Sans TC",sans-serif}
 .talk-wait{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px;font-size:15px;font-variant-numeric:tabular-nums}
 .talk-wait strong{font-weight:600}
 .talk-wait span{color:var(--dim);font-size:14px}
@@ -502,7 +502,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .talk-hello h3{font:600 24px/1.3 var(--display);color:var(--text)}
 .talk-hello .quiet{font-size:14px}
 .talk-start section{display:grid;grid-template-columns:minmax(0,1fr)}
-.talk-start h4{margin:0 0 6px;font:500 14px/1.4 var(--face);color:var(--dim)}
+.talk-start h4{margin:0 0 6px;font:600 14px/1.4 var(--face);color:var(--dim)}
 .talk-row{display:flex;align-items:center;border-radius:12px;margin:0 -12px}
 .talk-row:is(:hover,:focus-within){background:var(--hover)}
 .talk-past{flex:1;min-width:0;display:flex;align-items:baseline;gap:14px;min-height:42px;padding:8px 12px;border:0;background:none;text-align:left;font-size:15px}
@@ -599,7 +599,7 @@ dialog::backdrop{background:#050609d9}
 #queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}
 #queueList li>:first-child{width:48px;height:48px;border-radius:8px;object-fit:cover;display:grid;place-items:center;color:var(--dim);font-variant-numeric:tabular-nums}
 #queueList b,#queueList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#queueList b{font-weight:500}
+#queueList b{font-weight:450}
 #queueList small{color:var(--dim)}
 dialog>form,dialog[open]:is(#styleDialog,#drawDialog,#trainDialog){display:grid;gap:14px}
 dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
