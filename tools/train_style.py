@@ -400,7 +400,7 @@ def lacking(picture, words, chosen):
     """[(rule of the person, what is still to be done)] for the words of one picture."""
     wish = chosen['描述方向']
     own, some = sum(fixed(wish), []), phrases(words)
-    lacks = [(f'不寫{w}', f'「{p}」裡的「{w}」要換掉') for w in forbidden(wish) for p in some if w in p and p not in own]  # The model says that they are not there.
+    lacks = [(rule, f'「{p}」裡的「{w}」要照這個要求換掉') for rule in rules_of(wish) for w in forbidden(rule) for p in some if w in p and p not in own]  # The model says that they are not there.
     if not (rules := [rule for rule in rules_of(wish) if not any(p in own for p in phrases(rule) + [LEAD.sub('', re.split('[：:]', p)[-1]) for p in phrases(rule)])]):
         return lacks
     listen()
