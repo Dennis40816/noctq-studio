@@ -1127,9 +1127,27 @@ def handed(label, line):
         return line
     if first.isascii():
         return line if HAND_IN_ENGLISH.search(first) else (f'the hand on the {"left" if m[2] == "左" else "right"} side of the picture ' if m[2] else "somebody else's hand ") + line
+    if not m[2]:  # Every phrase of it: 手臂穿著黑色長袖 behind the first one would be the arm of the person again.
+        line = '，'.join(re.sub('^(?=手|袖|前臂|指|拇指|食指)', m[1], p) if '別人' not in p else p for p in phrases(line))
+        first = next(iter(phrases(line)))
+        return line if '別人' in first else re.sub('(?=手)', m[1], line, count=1) if '手' in first else m[1] + '手' + line
     if PART_OF_A_HAND.match(line):
         return m[1] + line
     return line if OF_A_HAND.search(first) else m[1] + '手' + line
+
+
+def lent(phrase, seen):
+    """The phrase with the words that a hand is somebody else's, where the person has none that it could be: 畫面左側的手握著杯子 with only the hand of the viewer on that side."""
+    others, own = (seen or {}).get('別人'), ours(seen)
+    if not others or not any(others.values()) or re.search("別人|他人|旁人|觀看者|else's", phrase):
+        return phrase
+    for side, there in others.items():
+        if there and not own[side]:
+            phrase = re.sub(f'畫面{side}側的手(?![臂肘腕])', f'畫面{side}側別人的手', phrase)
+            phrase = re.sub(rf'\b(?:the|a|one) hand on the {"left" if side == "左" else "right"} side', f'somebody else\'s hand on the {"left" if side == "左" else "right"} side', phrase, flags=re.IGNORECASE)
+    if not any(own.values()) and not re.search('口袋|褲袋|衣袋|背後|身後|背在|交疊|抱胸', phrase):  # Those are where the person hides the own ones.
+        phrase = re.sub('(?<=[一二兩三四幾][隻雙])手(?![臂肘腕])', '別人的手', phrase, count=1)
+    return phrase
 
 
 OF_A_HAND = re.compile('(?<![把扶])手(?![把機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
@@ -1166,7 +1184,7 @@ def told(answer, said=(), seen=None, wish=''):
             line = '，'.join(p for p in phrases(line) if p not in gone)
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
-        for phrase in phrases(line):
+        for phrase in [lent(p, seen) for p in phrases(line)]:
             if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase) and not NOT_OURS.search(phrase):
                 continue
             if sum(p.endswith(' '.join(phrase.split()[-3:]) if phrase.isascii() else phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
@@ -1668,6 +1686,42 @@ def once_bare(said, stays):
     return said
 
 
+# What such a phrase is about stands in the one before it.
+LEANS = re.compile('佔據|占據|佔滿|占滿|位於|位在|是(?!否)|為(?!了)|屬於|延伸|連接|並|且|以及|而|也|還|像是|似乎|(?:and|is|are|which|that|covering|extending|occupying|filling|located|reaching)\\b', re.IGNORECASE)
+
+
+def attached(words, sources, stays):
+    """The description with every phrase that leans on another one behind that one, or behind one like it. 大片米白色的牆面 goes because another phrase tells it,
+    and 佔據了畫面上方 would then be about the shirt. Without anything like it such a phrase goes too."""
+    said, heads = phrases(words), {}
+    for sentence in (s for text in sources for s in re.split('[。\n]', text)):
+        head = None
+        for p in phrases(m[1] if (m := PART.fullmatch(sentence)) else sentence):
+            if not LEANS.match(p):
+                head = p
+            elif head:
+                heads.setdefault(p, []).append(head)
+
+    def akin(head, q):  # 木地板 is not what 地板上有影子 tells.
+        return len({*marks(head)} & {*marks(q)}) / max(1, len({*marks(head)}))
+    out, loose = [], []
+    for p in said:
+        head = next((q for q in reversed(out) if not LEANS.match(q)), None)
+        (loose if p in heads and p not in stays and head and not any(akin(h, head) > .5 for h in heads[p]) else out).append(p)
+    gone = []
+    for p in loose:
+        near, at = max(((max(akin(h, q) for h in heads[p]), n) for n, q in enumerate(out) if not LEANS.match(q)), key=lambda pair: (pair[0], -pair[1]), default=(0, 0))
+        if near <= .5:
+            gone.append(p)
+            continue
+        while at + 1 < len(out) and LEANS.match(out[at + 1]):
+            at += 1
+        out.insert(at + 1, p)
+    if gone:
+        say('看不出在說什麼的短句，拿掉：' + '；'.join(gone))
+    return '，'.join(out) + '。' if loose else words
+
+
 def unrepeated(picture, words, chosen, lead=0):
     """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says.
 
@@ -1677,6 +1731,11 @@ def unrepeated(picture, words, chosen, lead=0):
         return words
     listen()
     gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+
+    def inside(p, q):  # 是柔軟布料 behind 綠色的長袖上衣是柔軟布料. 手指彎曲 may be about the other hand.
+        return p != q and (f' {p} ' in f' {q} ' if p.isascii() else p in q) and not (OF_A_HAND.search(p) and re.search('[左右][側侧]', q) and not re.search('[左右][側侧]', p))
+    if len(once := [p for n, p in enumerate(said) if n < lead or p in stays or p in own or not any(inside(p, q) for q in said)]) < len(said):
+        said, words = once, '，'.join(once) + '。'
     if len(once := once_bare(said, stays | {*own})) < len(said):
         say('重複的背景和光線，拿掉：' + '；'.join(p for p in said if p not in once))
         said, words = once, '，'.join(once) + '。'
@@ -1715,7 +1774,8 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     if after != words:
         after = filled(picture, after, words, chosen, check=True)
     after, note['lacks'], note['odd'] = minded(picture, after, chosen)
-    after = unrepeated(picture, unmixed(picture, after, seen, chosen), chosen, max(2, len(told(next(filter(str.strip, lines), ''), seen=seen))))
+    after = unrepeated(picture, unmixed(picture, '，'.join(lent(p, seen) for p in phrases(after)) + '。', seen, chosen), chosen, max(2, len(told(next(filter(str.strip, lines), ''), seen=seen))))
+    after = attached(after, [*drafts, *lines], {*sum(fixed(wish), [])})
     done('wish')
     return '，'.join(within(addressed(phrases(after), drafts, chosen), votes, chosen)) + '。', lines
 

@@ -2911,6 +2911,34 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(left('2｜6', 2), words, 'the beginning stays')
         self.assertEqual(left('5｜6', 2), words.replace('身體呈倒立狀態，', ''), 'two that the model finds alike')
 
+    def test_a_hand_of_somebody_else_is_told_of_as_one(self):
+        """The model wrote 兩隻手從畫面左側伸入 under the label 別人的手. Without the label the hands and their black sleeves would be those of the woman."""
+        two, viewer = {'左': 0, '右': 0, '別人': {'左': 2, '右': 0}}, {'左': 0, '右': 1, '別人': {'左': 1, '右': 1}}
+        self.assertEqual(tool.told('別人的手：兩隻手從畫面左側伸入，手臂穿著黑色長袖，布料厚實', seen=two), ['兩隻別人的手從畫面左側伸入', '別人的手臂穿著黑色長袖', '布料厚實'])
+        for phrase, seen, now in (('畫面左側的手握著杯子', viewer, '畫面左側別人的手握著杯子'), ('畫面右側的手搭在手臂上', viewer, '畫面右側的手搭在手臂上'),
+                                  ('兩隻手拉著圍巾', two, '兩隻別人的手拉著圍巾'), ('兩隻手拉著圍巾', viewer, '兩隻手拉著圍巾'), ('兩隻手插在口袋裡', two, '兩隻手插在口袋裡'),
+                                  ('畫面左側的手臂自然下垂', two, '畫面左側的手臂自然下垂'), ('一雙別人的手', two, '一雙別人的手'), ('兩隻手拉著圍巾', None, '兩隻手拉著圍巾'),
+                                  ('兩隻手拉著圍巾', {'左': 1, '右': 1}, '兩隻手拉著圍巾'),
+                                  ('the hand on the left side of the picture holds a cup', viewer, "somebody else's hand on the left side of the picture holds a cup")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(tool.lent(phrase, seen), now)
+
+    def test_a_phrase_that_leans_on_another_stays_with_it(self):
+        """大片米白色的牆面 went as a repetition, and 佔據了畫面上方 was about the shirt then."""
+        draft = '一位少年，黑色短髮。\n背景：大片米白色的牆面，佔據了畫面上方。\n地板上有影子，位於手掌下方。'
+        words = '一位少年，黑色短髮，藍色襯衫，佔據了畫面上方，人物後方是米白色的牆面，木地板，位於手掌下方。'
+        self.assertEqual(tool.phrases(tool.attached(words, [draft], set())), ['一位少年', '黑色短髮', '藍色襯衫', '人物後方是米白色的牆面', '佔據了畫面上方', '木地板'])
+        self.assertIn('位於手掌下方', tool.attached(words, [draft], {'位於手掌下方'}), 'what the person wants stays')
+        for fine in ('一位少年，位於畫面中央。', '大片米白色的牆面，佔據了畫面上方。'):  # One without a known place, and one in its place.
+            self.assertEqual(tool.attached(fine, [draft], set()), fine)
+
+    def test_a_phrase_inside_another_goes(self):
+        async def ask(system, request, **how):
+            return '無', True
+        words = '一位女性，正在倒立，深色的眼睛，綠色的上衣是柔軟布料，是柔軟布料，灰色長褲，木質地板，手指張開，畫面左側的手指張開貼地，腰間有皺褶，領口寬鬆，銀色拉鍊。'
+        with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+            self.assertEqual(tool.unrepeated(TINY, words, self.LARGE, 2), words.replace('，是柔軟布料', ''))
+
     def test_a_phrase_about_a_hand_names_the_hand(self):
         """Without the label, 插在口袋深處 is about nothing."""
         for line, words in {'畫面左側的手：向畫面左下方張開，手指放鬆': ['畫面左側的手向畫面左下方張開', '手指放鬆'],
