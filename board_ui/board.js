@@ -3399,7 +3399,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
-  const box=el('trainSteps'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
+  const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
   el('trainOff').textContent=off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
   box.replaceChildren(...now.harness.map(s=>{

@@ -609,6 +609,8 @@ def last(name):
     if now.get('name') != name:
         return None
     going = running() is not None
+    if not going and not now.get('ended'):
+        now = state()  # It may have ended between the two looks. That is not a run that was cut off.
     view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'missed', 'tells')}
     if not going and not now.get('ended'):
         again = '再按一次會接著做。'

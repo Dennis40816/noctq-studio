@@ -1296,13 +1296,13 @@ const flows = {
     // What every description has to say, how long it is and who writes it belong to the training.
     const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
     // What the models are told: every step can be read, some can be left out, and the language can be chosen.
-    await p.eval(`document.querySelector('#trainHarness').open=true`);
-    await p.until(`document.querySelectorAll('#trainSteps .train-step').length===9`, 'every step is shown');
-    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.disabled).click()`);
-    await p.until(`[...document.querySelectorAll('#trainSteps input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
-    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-harness.png'));
-    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.checked&&!x.disabled).click()`);
-    await p.eval(`document.querySelector('#trainHarness').open=false`);
+    await p.run(`document.querySelector('#trainHarness').open=true`);
+    await p.until(`document.querySelectorAll('#trainAsked .train-step').length===9`, 'every step is shown');
+    await p.run(`[...document.querySelectorAll('#trainAsked input')].find(x=>!x.disabled).click()`);
+    await p.until(`[...document.querySelectorAll('#trainAsked input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
+    await look("harness");
+    await p.run(`[...document.querySelectorAll('#trainAsked input')].find(x=>!x.checked&&!x.disabled).click()`);
+    await p.run(`document.querySelector('#trainHarness').open=false`);
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(`document.querySelector('#trainLength')`, 'rich');
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
@@ -1352,16 +1352,16 @@ const flows = {
     await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
     await p.until(`document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'and checked');
     // To begin anew the words of one picture, or of all of them, can be emptied. One click brings them back.
-    const both = () => p.run(`[${words(0)}.value,${words(1)}.value]`), kept = await both(), undo = `document.querySelector('#undoArchive')`; assert.ok(kept.every(Boolean));
+    const wordsNow = () => p.run(`[${words(0)}.value,${words(1)}.value]`), kept = await wordsNow(), undo = `document.querySelector('#undoArchive')`; assert.ok(kept.every(Boolean));
     await p.click('.train-card .train-menu summary'); await p.run(`[...document.querySelectorAll('.train-card .deed')].find(b=>b.textContent==='清空描述').click()`);
     await p.until(`${words(0)}.value===''&&${words(1)}.value!==''&&/已清空這張的描述/.test(${text('#toastText')})`, 'only this one'); await look('one-emptied');
     await p.run(`${undo}.click()`); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'and back');
     await p.click('#trainClear'); assert.equal(await p.run(text('#trainClear')), '再按一次，2 張的描述都清空');
-    await p.click('#trainCount'); assert.equal(await p.run(text('#trainClear')), '全部清空', 'a click beside it takes it back'); assert.deepEqual(await both(), kept);
+    await p.click('#trainCount'); assert.equal(await p.run(text('#trainClear')), '全部清空', 'a click beside it takes it back'); assert.deepEqual(await wordsNow(), kept);
     await p.click('#trainClear'); await p.click('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
     await tidy('without words'); await look('all-emptied');
     await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'the older version is still there');
-    await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await both(), kept);
+    await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await wordsNow(), kept);
     // What the model put right by itself is listed under the picture. A click takes one of them back, ‹ all of them.
     const home = path.join(folder, 'main', 'data', 'style-training', '厚塗人物'), fixed = `document.querySelector('.train-fixes')`, list = `document.querySelector('#trainPoints')`;
     const put = (name, text) => fs.writeFileSync(path.join(home, name), typeof text === 'string' ? text : JSON.stringify(text));
@@ -1391,14 +1391,6 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#trainFix').closest('.row').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
     // The person may change the list. Without words it is the one of the model again.
     await change(list, '髮色，鞋子'); await change(`document.querySelector('#trainWish')`, '別的要求'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述方向']==='別的要求'&&x.points==='髮色，鞋子')`, 'it stays with another wish');
-    // What the models are told: every step can be read, some can be left out, and the language can be chosen.
-    await p.eval(`document.querySelector('#trainHarness').open=true`);
-    await p.until(`document.querySelectorAll('#trainSteps .train-step').length===9`, 'every step is shown');
-    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.disabled).click()`);
-    await p.until(`[...document.querySelectorAll('#trainSteps input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
-    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-harness.png'));
-    await p.eval(`[...document.querySelectorAll('#trainSteps input')].find(x=>!x.checked&&!x.disabled).click()`);
-    await p.eval(`document.querySelector('#trainHarness').open=false`);
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(list, ''); await p.until(`${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'the list of the model is back');
     const row = `document.querySelector('#trainPointsRow')`, untried = `document.querySelector('#trainFixNote')`;
     await p.until(`!${untried}.hidden`, 'it says that this model was not measured'); await tidy('a model that was not measured');
