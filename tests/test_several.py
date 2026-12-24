@@ -14,7 +14,7 @@ import noctq_harness as harness
 import noctq_training as training
 import train_style as tool
 
-KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT CLASH FINAL LOST MORE DESCRIBE'.split()
+KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT CLASH FINAL LOST MORE'.split()  # Everything else writes a draft.
 
 
 def lines(request):
@@ -65,8 +65,7 @@ class Several(unittest.TestCase):
         self.asked, self.requests = [], []
 
         async def ask(system, request, **how):
-            kind = next(k for k in KINDS if system.startswith(harness.speak(getattr(harness, k), {'指示語言': self.language})[:150].split('%s')[0]))
-            kind = 'WRITE' if kind == 'DESCRIBE' else kind
+            kind = next((k for k in KINDS if system.startswith(harness.speak(getattr(harness, k), {'指示語言': self.language})[:150].split('%s')[0])), 'WRITE')
             self.asked.append(kind)
             self.requests.append((kind, system, request, how))
             said = answers[kind]
@@ -125,6 +124,21 @@ class Several(unittest.TestCase):
             self.assertNotIn('站在', self.words(), 'the model named these two')
             self.assertNotIn('INSTEAD', self.asked, 'the most likely one needs no other words')
 
+    def test_no_second_way_to_look_comes_in(self):
+        self.add()
+        first = self.FIRST.replace('棕色眼睛看著畫面左下方', '棕色眼睛')
+        self.model(WRITE=[self.FIRST, first + '\n眼睛：睫毛濃密', self.FIRST], JUDGE=doubting(睫毛=.9), INSTEAD='7｜雙眼看著鏡頭', FINAL=lambda request: '人物：' + '，'.join(p for _, p in lines(request)))
+        tool.run('我的', 'describe')
+        self.assertEqual(self.asked.count('INSTEAD'), 1)
+        self.assertNotIn('鏡頭', self.words(), 'two drafts and the picture say something else')
+
+    def test_the_more_drafts_agree_the_more_doubt_they_may_have(self):
+        self.add()
+        for drafts, stays in (([self.FIRST] * 3, True), ([self.FIRST, self.FIRST, self.FIRST.replace('藍色外套', '外套')], False)):
+            self.model(WRITE=[*drafts], JUDGE=doubting(藍色外套=.45), INSTEAD=lambda request: ''.join(f'{n}｜看不到\n' for n, _ in lines(request)), FINAL=lambda request: '人物：' + '，'.join(p for _, p in lines(request)))
+            tool.run('我的', 'describe', training.ALL)
+            self.assertEqual('藍色外套' in self.words(), stays)
+
     def test_two_things_of_another_colour_may_both_be_there(self):
         self.add()
         cups = [self.FIRST + '\n補充：白色杯子', self.FIRST + '\n補充：藍色杯子']
@@ -155,7 +169,6 @@ class Several(unittest.TestCase):
         self.assertEqual(self.words(), '一位少年，坐著，短髮是黑色的，棕色眼睛看著畫面左下方，藍色外套，咖啡店', 'a short description only gets back what matters')
         self.settle(描述長度='rich', 必寫項目='髮色')
         details = '，'.join(f'畫面的角落裡看得到一件小東西{n}號' for n in range(100, 125))
-        self.enterContext(mock.patch.object(harness, 'DESCRIBE', harness.RICH[:60]))
         self.model(WRITE=[self.FIRST, '衣服：' + details, self.FIRST, '無', self.FIRST, '配件：遠處有一排路燈'], FINAL=self.FIRST.replace('眼睛：棕色眼睛看著畫面左下方\n', '') + '\n細節：' + details, LOST=naming(['眼睛', '路燈']))
         tool.run('我的', 'describe', training.ALL)
         self.assertEqual([w for w in self.words().split('，') if '東西' not in w], [*self.SAID.split('，')[:5], '遠處有一排路燈', '咖啡店'][:5] + [w for w in self.words().split('，') if w in ('遠處有一排路燈', '咖啡店')], 'a detailed one gets back all of it')
@@ -196,6 +209,20 @@ class Several(unittest.TestCase):
         tool.run('我的', 'describe')
         self.assertEqual(training.words_of(self.folder / 'a.png'), 'NQ25D, a boy, sitting\nshort black hair\nbrown eyes looking to the lower left\nblue jacket\na cafe')
         self.assertEqual(self.row()['merged'], {'of': 3, 'whole': True, 'waits': False})
+        for kind, system, request, _ in self.requests:
+            self.assertTrue(kind == 'JUDGE' or not re.search('[\u4e00-\u9fff]', system + request), (kind, request))
+
+    def test_a_detailed_one_in_english(self):
+        self.add()
+        self.settle(指示語言='英文', 描述長度='rich', 必寫項目='hair, light')
+        self.language = '英文'
+        person, place = 'Person: a boy, sitting\nHair: short black hair\nHand on the left: the hand on the left side holds a cup\nClothes: blue jacket', 'Background: a cafe\nLight: light from the left side'
+        self.model(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]}]}', WRITE=[person, place] * 3, MORE='none', CLASH='none', LOST='none', ABSENT='none', FINAL=person + '\n' + place)
+        tool.run('我的', 'describe')
+        self.assertEqual(training.words_of(self.folder / 'a.png').splitlines(), ['a boy, sitting', 'short black hair', 'the hand on the left side holds a cup', 'blue jacket', 'a cafe', 'light from the left side'])
+        self.assertEqual(self.row()['merged'], {'of': 3, 'whole': True, 'waits': False})
+        self.assertIn('Hands that are surely in sight: 1 on the left side of the picture.', self.asks('FINAL')[0])
+        self.assertNotIn('Hand on the right:', next(s for k, s, *_ in self.requests if k == 'FINAL'), 'no hand can be seen there')
         for kind, system, request, _ in self.requests:
             self.assertTrue(kind == 'JUDGE' or not re.search('[\u4e00-\u9fff]', system + request), (kind, request))
 
@@ -354,10 +381,11 @@ class Several(unittest.TestCase):
     def test_how_phrases_are_told_apart(self):
         for a, b, want in (('棕色眼睛看著畫面左下方', '棕色眼睛看著畫面右下方', 2), ('雙眼看著畫面左下方', '目光看向鏡頭', 2), ('目光向下看', '看著左下方', 0), ('棕色眼睛看著鏡頭', '看著手中的書', 0),
                            ('陽光從左側照進來', '光線從右上方照下來', 2), ('陽光照在畫面右側的臉上', '光線從左側照入', 0), ('紅色外套', '藍色外套', 1), ('深藍色外套', '藍色外套', 0), ('棕色頭髮', '褐色頭髮', 0),
-                           ('黑色外套', '白色襯衫', 0), ('一隻貓', '兩隻貓', 1), ('brown eyes looking to the left', 'eyes looking at the viewer', 2), ('red jacket', 'blue jacket', 1)):
+                           ('黑色外套', '白色襯衫', 0), ('黑色長髮', '黑色短髮', 1), ('杯子在桌上', '杯子在桌下', 1), ('光線柔和', '光線從左側照入', 0), ('一隻貓', '兩隻貓', 1), ('brown eyes looking to the left', 'eyes looking at the viewer', 2), ('red jacket', 'blue jacket', 1)):
             self.assertEqual((tool.exclude(a, b), tool.exclude(b, a)), (want, want), (a, b))
         for whole, part, want in (('額前的黑色短髮分成幾束', '黑色短髮', True), ('黑色短髮', '短黑髮', True), ('黑色短髮垂在外套的領口上', '黑色外套', False), ('坐在窗邊的少年', '一位少年坐在窗邊', True),
-                                  ('一隻貓', '兩隻貓', False), ('桌上有一本攤開的書', '看著桌上的書', False), ('坐在椅子上', '站在椅子上', False), ('坐在木製椅子上', '坐在椅子上', True), ('褐色眼睛', '棕色眼睛', True), ('short black hair', 'black hair', True), ('short black hair', 'black jacket', False)):
+                                  ('一隻貓', '兩隻貓', False), ('桌上有一本攤開的書', '看著桌上的書', False), ('坐在椅子上', '站在椅子上', False), ('視線看向畫面左下方', '雙眼看著畫面左下方', True), ('雙眼看著畫面左下方', '雙眼看著畫面左上方', False), ('棕色眼睛看著左下方', '目光朝左下方', True), ('視線看向左下方', '棕色眼睛看著左下方', False),
+                                  ('陽光從左側照入', '光線從畫面左側照進來', True), ('杯子在桌上', '杯子在桌下', False), ('eyes looking to the lower left', 'gazing towards the lower left', True), ('坐在木製椅子上', '坐在椅子上', True), ('褐色眼睛', '棕色眼睛', True), ('short black hair', 'black hair', True), ('short black hair', 'black jacket', False)):
             self.assertEqual(tool.says(whole, part), want, (whole, part))
 
 

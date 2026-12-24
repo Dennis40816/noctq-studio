@@ -531,7 +531,7 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
         if len(words := '，'.join(said)) >= min(enough(chosen), limit or enough(chosen)):
             break
         listen()
-        new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
+        new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen, noctq_harness.in_english(chosen))}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
         said += (more := fitting(said, new[:most], limit))
         lines.append('，'.join(more))
     return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
@@ -1029,19 +1029,19 @@ def left_out(picture, said, points, chosen, room=True):
     return fitting(said, [p for p in new if not ABSENCE.search(p)], limit if room else None)
 
 
-def corrected(picture, words, chosen, points=(), known=None, agreed=()):
+def corrected(picture, words, chosen, points=(), known=None, agreed=None):
     """(the phrases, [[before, now], ...], the phrases without an answer). It ends after two rounds, and no person looks at it in between.
 
     In the first round a doubted phrase becomes what can be seen there, or it goes. In the second one only the new phrases are checked, and a doubted one goes.
     When it is doubted much more than the phrase that it stands for, that one comes back. Then what is left out comes in, checked as well.
     points: what the description has to tell of. Without them nothing is added.
-    known: the answers of judged(), when these phrases were compared before. agreed: those of them that need more doubt before they change.
+    known: the answers of judged(), when these phrases were compared before. agreed: {phrase: how much doubt it may have without a change}.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
     said, new, missed, wish, own, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], own_words(chosen), {}
     english = noctq_harness.in_english(chosen)
     for some, likely, quiet in known or judged(picture, said, chosen):
         missed += quiet
-        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), own, english) and not (p in agreed and likely.get(n, 0) <= SOFT and not foreign(p, own, english))]
+        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), own, english) and not (likely.get(n, 0) <= (agreed or {}).get(p, 0) and not foreign(p, own, english))]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
             before[p] = likely.get(n, 0)
@@ -1075,7 +1075,7 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=()):
 # ---------- one description out of several ----------
 # The model writes a picture a few times, and no draft knows of the others. What they say becomes a list of facts: every phrase is compared with the picture, and of those that exclude one another
 # the most likely one stays. Then the model writes these facts as one description, and the facts put right what that one changed, added or left out. None of the numbers here is measured yet.
-VOTE = .15  # When two phrases exclude one another, every further draft that says the same counts like so much less doubt.
+VOTE = .15  # Every further draft that says the same counts like so much less doubt.
 CERTAIN = .1  # With less doubt about both of them, they only sound as if they did: two cups, one white and one blue.
 AT_A_TIME = 60  # Phrases in one question of the check. Nobody tried it with more.
 LEAST = .5  # A finished description with less than this of what can be expected is none.
@@ -1090,6 +1090,9 @@ GAZES = re.compile(r'目光|視線|眼神|[看望][向著]|注視|凝視|直視|
 LIGHTS = re.compile(r'光|照|\b(?:sun)?light', re.IGNORECASE)
 POSES = re.compile(r'[坐站躺跪趴蹲跑跳]|\b(?:sit|stand|lying|kneel|crouch|run|jump)', re.IGNORECASE)
 COMES = re.compile(r'(?:[從自由]|\bfrom\b)([^，。,;]{0,24})', re.IGNORECASE)  # What it falls on is another matter.
+TOWARDS = re.compile(r'目光|視線|眼神|[雙兩]?眼睛?|[看望]|注視|凝視|直視|盯|鏡頭|[陽日夕燈窗月]?光線?|[照射灑落進入來]|[從自由往朝向]|[左右上下前後方側]|'
+                     r'\b(?:eyes?|gaz\w+|look\w*|star(?:e|es|ing)|(?:sun)?light|com(?:es?|ing)|falls?|falling|shin\w+|from|towards?|left|right|upper|lower|up|down|side|viewer|camera)\b', re.IGNORECASE)  # Without these nothing is left of a phrase that only tells where somebody looks, or where the light comes from.
+OPPOSITE = [*'上下 前後 內外 長短 高低 大小 深淺 開閉 直捲'.split(), ('long', 'short'), ('upper', 'lower'), ('open', 'closed'), ('large', 'small'), ('straight', 'curly')]
 AIMS = {'左': r'左|\bleft\b', '右': r'右|\bright\b', '前': r'鏡頭|前方|正面|觀[者眾]|直視|\b(?:viewer|camera|ahead|forward|front)\b', '後': r'後|背|\b(?:behind|back)\b',
         '上': r'上[方側]|[左右]上|抬|仰|\b(?:up|upper|upwards?|above|top)\b', '下': r'下[方側]|[左右]下|低[頭垂]|垂[眼下]|[朝向]下|\b(?:down|lower|downwards?|below)\b'}
 
@@ -1113,15 +1116,27 @@ def aims(text):
     return {side for side, word in AIMS.items() if re.search(word, text, re.IGNORECASE)}
 
 
+def comes(phrase):
+    """The sides from which the light comes."""
+    return aims(' '.join(COMES.findall(phrase)))
+
+
+def opposed(a, b):
+    """[(a word of the one phrase, its opposite in the other one)]."""
+    return [(x, y) for pair in OPPOSITE for x, y in (pair, pair[::-1]) if x in a and y in b and x not in b and y not in a]
+
+
 def exclude(a, b):
-    """2 when the eyes look another way in these two phrases, or the light comes from another side. 1 when they are the same but for a colour, a side or a number. 0 when both may be true."""
+    """2 when the eyes look another way in these two phrases, or the light comes from another side. 1 when they are the same but for a colour, a side, a number or the opposite of a word. 0 when both may be true."""
     def apart(x, y, *lines):
         return any(x & line and y & line and not x & y & line for line in lines)
     if GAZES.search(a) and GAZES.search(b) and apart(aims(a), aims(b), {'左', '右', '前'}, {'上', '下'}):
         return 2
-    if LIGHTS.search(a) and LIGHTS.search(b) and apart(*(aims(' '.join(COMES.findall(p))) for p in (a, b)), {'左', '右'}, {'上', '下'}, {'前', '後'}):
+    if LIGHTS.search(a) and LIGHTS.search(b) and apart(comes(a), comes(b), {'左', '右'}, {'上', '下'}, {'前', '後'}):
         return 2
-    if any(x and y and not x & y for x, y in zip(kinds(a), kinds(b))):
+    if (other_way := opposed(a, b)) or any(x and y and not x & y for x, y in zip(kinds(a), kinds(b))):
+        for x, y in other_way:
+            a, b = a.replace(x, ''), b.replace(y, '')
         one, other = (marks(HOW_MANY.sub('', EITHER.sub('', HUE.sub('', p)))) for p in (a, b))
         return int(bool(one and other) and difflib.SequenceMatcher(None, one, other, autojunk=False).ratio() >= ALIKE)
     return 0
@@ -1133,8 +1148,14 @@ def says(whole, part):
     (hues, sides, count), (others, both, number) = kinds(part), kinds(whole)
     if not (hues <= others and sides <= both and (count <= number or count <= {'一', 'one'} and not number)):  # One boy is a boy.
         return False
-    if any(rule.search(part) and not rule.search(whole) for rule in (GAZES, LIGHTS)) or not {m.lower() for m in POSES.findall(part)} <= {m.lower() for m in POSES.findall(whole)}:
-        return False  # Somebody looks at the book on the table, and a book lies on the table.
+    if opposed(whole, part) or not {m.lower() for m in POSES.findall(part)} <= {m.lower() for m in POSES.findall(whole)}:
+        return False
+    for rule, where in ((GAZES, aims), (LIGHTS, comes)):
+        if rule.search(part):
+            if not rule.search(whole) or not where(part) <= where(whole):
+                return False  # Somebody looks at the book on the table, and a book lies on the table.
+            if where(part) and not marks(TOWARDS.sub('', HUE.sub('', part))):  # 目光朝左下方 and 雙眼看著畫面左下方.
+                return True
     if not a or len(b) <= 2 * len(a) and sum(x in b for x in a) >= ALIKE * len(a):
         return True
     pairs, there = [*zip(a, a[1:])], {*zip(b, b[1:])}  # In a long phrase nearly every character is there somewhere.
@@ -1204,8 +1225,8 @@ def settled(picture, drafts, chosen, points, note):
             likely.append(p)
         else:
             gone[p] = other
-    agreed = {p for p in likely if votes[p] > 1} | {*gone.values()}  # The most likely one of several stays, also when nobody is quite sure.
-    held = [p for p in likely if not unsure(p, doubt.get(p, 0), trust, english) or p in agreed and doubt.get(p, 0) <= SOFT and not foreign(p, trust, english)]
+    agreed = {p: min(SOFT, FIRM + VOTE * (votes[p] - 1)) for p in likely if votes[p] > 1} | {p: SOFT for p in gone.values()}  # The most likely one of several stays, also when nobody is quite sure.
+    held = [p for p in likely if not unsure(p, doubt.get(p, 0), trust, english) or doubt.get(p, 0) <= agreed.get(p, 0) and not foreign(p, trust, english)]
 
     def told_by(q, p):  # Another one tells all of it. One that the picture shows goes only when every word of it is there, or when both tell the same.
         if q == p or not says(q, p):
@@ -1214,6 +1235,9 @@ def settled(picture, drafts, chosen, points, note):
         return p not in held or more and ({*marks(p)} <= {*marks(q)} or says(p, q))
     known = [p for p in said if p in likely and not any(told_by(q, p) for q in held)]
     facts, changes, _ = corrected(picture, '，'.join(known), chosen, points, [([*enumerate(known, 1)], {n: doubt[p] for n, p in enumerate(known, 1) if p in doubt}, [])], agreed)
+    for fact in [f for f in facts if f not in known]:  # What took the place of another phrase may look another way than the one that stays.
+        if any(exclude(fact, f) > 1 for f in facts if f != fact):
+            facts.remove(fact)
     votes |= {now: 2 for was, now in changes if not was}  # It was missing from what every description has to tell.
     note.update(said=[[p, votes[p], doubt.get(p)] for p in said], excluded=[[p, q] for p, q in gone.items()], changes=changes, facts=facts)
     return facts, votes
