@@ -1794,7 +1794,11 @@ const flows = {
     await p.until(`${card}==='正在訓練畫風。送出後，訓練會先讓出顯卡。'`, 'it says who has the card'); await tidy('a training'); await look('training'); await ask('訓練時問的');
     await p.until(`${last('.talk-wait strong')}==='排隊中'&&${last('.talk-wait')}.includes('訓練畫風')`, 'the question waits'); await tidy('a question during a training'); await look('training-waits');
     await p.size(390, 844); await tidy('a question during a training on a phone'); await look('training-waits-phone'); await p.size(1366, 768);
-    await p.click('#talkSend'); await p.until(`${ready}&&${box}==='訓練時問的'`, 'it is taken back'); await p.run(`window.fetch=realFetch`); await p.type('#talkText', ''); await p.until(`!/訓練/.test(${card})`, 'the training is over');
+    // It stands in the list of what waits, and can be taken back there too.
+    const waits = `[...document.querySelectorAll('#queueList li')].find(x=>x.querySelector('b').textContent==='訓練時問的')`;
+    await p.run(`document.querySelector('#lineOpen').click()`); await p.until(`${waits}?.querySelector('small').textContent==='對話，等顯示卡'&&${waits}.querySelector('button').textContent==='取消'`, 'the list has the question'); await look('in-the-list');
+    await p.run(`${waits}.querySelector('button').click()`); await p.until(`!${waits}`, 'it leaves the list'); await p.click('#queueDialog .image-preview-close'); await p.until(`!document.querySelector('#queueDialog').open`);
+    await p.until(`${ready}&&${box}==='訓練時問的'`, 'it is taken back'); await p.run(`window.fetch=realFetch`); await p.type('#talkText', ''); await p.until(`!/訓練/.test(${card})`, 'the training is over');
     // The words of an error stand in the place of the answer, and the question can be sent again.
     await model({refuse: 'x'}); await ask('會壞掉的'); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。'`, 'the error'); await tidy('an error'); await look('error');
     await p.run(`hideToast()`); await repeat(); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。'`, 'it fails again');

@@ -490,6 +490,8 @@ function createTalk(){
  model.onkeydown=e=>{if(e.key==='Escape'&&e.target.localName==='option')e.stopPropagation();}; // It closes the list, and the panel stays.
  box.placeholder=hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';
  // The database takes nothing any more while the page goes. This does, and the next page puts it back.
+ // The question stands in the list of everything that is made or waits, too.
+ queue.join(()=>{if(!run)return [];const waits=!run.turn.answer&&(run.state?.state??'wait')==='wait';return [{id:'q'+run.turn.id,title:shorten(run.turn.question,60)||'附圖的問題',sub:waits?'對話，等顯示卡':'對話，正在回答',doing:!waits,word:waits?'取消':'停止',act:async()=>{run?.stop.abort();}}];});
  const PART='noctq.talkPart';addEventListener('pagehide',()=>{if(run?.turn.answer)write(sessionStorage,PART,{id:run.talk.id,turn:run.turn.id,answer:run.turn.answer});});
  opener.hidden=false;
  // A reload brings the conversation back. A new tab starts closed.
