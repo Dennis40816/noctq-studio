@@ -8,10 +8,16 @@ import re
 import sys
 
 QUOTED = re.compile('(「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*")')
+# These are in the traditional code page too, but nobody writes them there.
+SAFE = str.maketrans('体与价优坏听儿庄异怀惊挂据机极构气洁洒确种离网胜虫触赶适帘篱蜡荐岭扰扑宁墻', '體與價優壞聽兒莊異懷驚掛據機極構氣潔灑確種離網勝蟲觸趕適簾籬蠟薦嶺擾撲寧牆')
 # Words that are wrong in every traditional text, although each of their characters exists there.
 ALWAYS = tuple((re.compile(wrong), right) for wrong, right in (
     ('(?<=[放寬宽輕轻蓬疏鬆])松(?![樹树林木柏針针果鼠葉叶])|松(?=[散開开軟软垮弛緊紧動动])', '鬆'),
     ('(?<=[背身腦脑耳往向之前最以頸颈])后(?!妃)|后(?=[方面仰側侧腦脑背頸颈領领腿腳脚傾倾退景])', '後'),
+    ('(?<=[位由對对至在終终關关處处置屬属高低大小多少介基限急善便敢甘樂乐趨趋等])于|于(?=是)', '於'),
+    ('采(?=[用取樣样光納纳購购集訪访])|(?<=[開开])采', '採'),
+    ('(?<!茶)几(?=[根縷缕個个顆颗條条滴撮片道處处束張张本件位隻支把朵棵乎])|(?<=[好十])几', '幾'),
+    ('丰(?=[富滿满厚腴盛])', '豐'), ('朴(?=[素實实])', '樸'), ('复(?=[雜杂])|(?<=重)复', '複'),
     ('(?<=[軀躯樹树枝])干(?!燥)', '幹'),
     ('干(?=[淨净燥枯])', '乾'),
     ('(?<=[手懷怀袋屋房嘴眼水夜盒杯碗籃篮面景])里(?![程約约長长])', '裡'),
@@ -44,7 +50,7 @@ def _turned(text):
         text = ''.join(c if known(c) else by_table(c) for c in text)
     for wrong, right in ALWAYS:
         text = wrong.sub(right, text)
-    return text
+    return text.translate(SAFE)
 
 
 def traditional(text):

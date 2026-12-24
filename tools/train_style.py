@@ -1640,15 +1640,46 @@ def adds(p, q):
     return any(x - y for x, y in zip(kinds(p), kinds(q))) or bool({*POSES.findall(p)} - {*POSES.findall(q)}) or bool(aims(p) - aims(q)) or bool(opposed(p, q))
 
 
+def plain_ground(phrase):
+    """'wall' or 'light' for a phrase that only tells once more of a plain ground or of even light: 人物後方是大面積的米白色牆面. None for any other."""
+    left = re.sub(r'\W', '', HUE.sub('', phrase))
+    for kind, about, little in (('wall', '牆|壁|背景|後方|背後|身後|空間|平面|區域', PLAIN_WALL), ('light', '光|照亮', PLAIN_LIGHT)):
+        if re.search(about, phrase) and not little.sub('', left):
+            return kind
+
+
+SAYS_LITTLE = '畫面|圖片|人物|主體|整個|整體|整面|全部|呈現|顯得|看起來|非常|十分|[的了著在有是位個與和及並而呈為得一之於且至到都皆]'
+PLAIN_WALL = re.compile('牆壁|牆面|牆|壁|背景|後方|背後|身後|周圍|四周|空間|空白|平面|表面|區域|邊緣|大面積|大片|大部分|大部|佔據|占據|佔滿|填滿|充滿|環繞|延伸|平整|平坦|平滑|單一|單色|單調|純色|純淨|純|均勻|乾淨|整齊|簡潔|素雅|色調|色彩|顏色|'
+                        '沒有任何|沒有|無任何|任何|無|雜物|景物|物品|裝飾|紋理|花紋|其他|其餘|明顯|上方|兩側|遠處|依然|只有|僅|寬闊|空曠|米|奶油|象牙|色|' + SAYS_LITTLE)
+PLAIN_LIGHT = re.compile('光線|光照|光源|光影|光|照明|環境|柔和|均勻|明亮|充足|清晰|平穩|溫和|照亮|照射|籠罩|全身|空間|分佈|分布|散射|漫射|感|' + SAYS_LITTLE)
+
+
+def once_bare(said, stays):
+    """The phrases with one plain wall and one even light. In a description of 60 phrases seven told of the same wall, and the model that looks for repetitions saw only some of them."""
+    for kind in ('wall', 'light'):
+        alike = [p for p in dict.fromkeys(said) if p not in stays and plain_ground(p) == kind]
+        hues = [kinds(p)[0] for p in alike]
+        if len(alike) > 1:
+            fullest = lambda some: max(some, key=lambda p: (hues.count(kinds(p)[0]) if kinds(p)[0] else 0, '牆' in p, len({*marks(p)})))
+            keep = {best := fullest(alike)}
+            if '牆' not in best and (walls := [p for p in alike if '牆' in p]):  # 米白色的背景 does not tell that it is a wall.
+                keep.add(fullest(walls))
+            said = [p for p in said if p in keep or p not in alike]
+    return said
+
+
 def unrepeated(picture, words, chosen, lead=0):
     """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says.
 
     lead: so many phrases at the beginning tell who it is and what the person does. The model once took 一位女性, 正在做單手倒立 and 一隻手支撐全身重量 for the same."""
     said, own = phrases(words), own_words(chosen)
-    if len(said) < REPEATS:
+    if len(said) < REPEATS or noctq_harness.skipped(SAME, chosen):
         return words
     listen()
     gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+    if len(once := once_bare(said, stays | {*own})) < len(said):
+        say('重複的背景和光線，拿掉：' + '；'.join(p for p in said if p not in once))
+        said, words = once, '，'.join(once) + '。'
     first = {*[p for p in said if p not in stays][:lead]}
     for line in extra(SAME, picture, chosen, listed(enumerate(said, 1)), tokens=400, temperature=.01).splitlines():
         group = [*dict.fromkeys(said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', line)) if 0 < n <= len(said))]

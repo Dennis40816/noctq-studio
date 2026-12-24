@@ -2865,7 +2865,8 @@ class TrainStyle(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'the table is one of Windows')
     def test_simplified_characters_become_traditional_ones(self):
         for given, wanted in (('肩膀放松，头部微侧', '肩膀放鬆，頭部微側'), ('黑色短发，发丝垂在额前', '黑色短髮，髮絲垂在額前'), ('双手背在身后', '雙手背在身後'), ('一只手放在口袋里', '一隻手放在口袋裡'),
-                              ('松樹林的後方有一座城堡', '松樹林的後方有一座城堡'), ('招牌寫著「头发」', '招牌寫著「头发」'), ('皇后戴著王冠', '皇后戴著王冠'), ('', '')):
+                              ('松樹林的後方有一座城堡', '松樹林的後方有一座城堡'), ('招牌寫著「头发」', '招牌寫著「头发」'), ('皇后戴著王冠', '皇后戴著王冠'), ('', ''),
+                              ('采用俯視，人物位于中央，身体靠著墻壁，几縷髮絲', '採用俯視，人物位於中央，身體靠著牆壁，幾縷髮絲'), ('茶几上有丰富的水果，神采奕奕的于小姐', '茶几上有豐富的水果，神采奕奕的于小姐')):
             self.assertEqual(noctq_traditional.traditional(given), wanted)
 
         async def answer(system, request, **how):
@@ -2889,16 +2890,24 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(left('3｜4', 描述方向='最後一句固定寫「雙眼直視前方」').count('雙眼直視前方'), 1)
         self.assertEqual(left('1｜2', '一位少年，少年。'), '一位少年，少年。', 'a short one is not asked about')
 
+    def test_a_plain_wall_is_told_of_once(self):
+        """One description told seven times of the same wall."""
+        said = ['一位少年', '米白色的牆面位於人物後方', '黑色短髮', '背景是單一的米白色牆面', '人物後方是大面積米黃色單色牆壁', '牆上掛著時鐘', '身上沒有任何裝飾', '白色襯衫', '整體光線均勻明亮', '光線柔和', '陽光從畫面左側照進來']
+        self.assertEqual(tool.once_bare(said, set()), ['一位少年', '米白色的牆面位於人物後方', '黑色短髮', '牆上掛著時鐘', '身上沒有任何裝飾', '白色襯衫', '整體光線均勻明亮', '陽光從畫面左側照進來'])
+        self.assertEqual(tool.once_bare(said, {*said}), said, 'the words of a person stay')
+        self.assertEqual(tool.once_bare(['牆面平整沒有紋理', '背景是大面積的米白色', '單調的米白色背景'], set()), ['牆面平整沒有紋理', '背景是大面積的米白色'], 'its colour, and that it is a wall')
+        self.assertEqual([tool.plain_ground(p) for p in ('白色上衣', '素面無花紋', '背景與地面交接處有踢腳板', 'a white wall', '室內的白牆')], [None] * 5)
+
     def test_who_does_what_is_no_repetition(self):
         """It took 一位女性, 正在做單手倒立 and 一隻手支撐全身重量 for the same, and the description told of nobody."""
-        words = '一位體型修長的女性，正在做單手倒立，全身鏡頭，深色的眼睛，身體呈倒立狀態，僅靠一隻手支撐全身的重量，綠色的長袖上衣，灰色長褲，木質地板，米白色牆面，光線明亮，光線非常明亮均勻。'
+        words = '一位體型修長的女性，正在做單手倒立，全身鏡頭，深色的眼睛，身體呈倒立狀態，僅靠一隻手支撐全身的重量，綠色的長袖上衣，灰色長褲，木質地板，米白色牆面，地板上有影子，木地板上有淡淡的影子。'
 
         def left(answer, lead):
             async def ask(system, request, **how):
                 return answer, True
             with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
                 return tool.unrepeated(TINY, words, self.LARGE, lead)
-        self.assertEqual(left('1｜2｜5｜6\n11｜12', 2), words.replace('光線明亮，', ''))
+        self.assertEqual(left('1｜2｜5｜6\n11｜12', 2), words.replace('地板上有影子，', ''))
         self.assertEqual(left('2｜6', 2), words, 'the beginning stays')
         self.assertEqual(left('5｜6', 2), words.replace('身體呈倒立狀態，', ''), 'two that the model finds alike')
 
