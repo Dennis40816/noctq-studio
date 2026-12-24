@@ -292,7 +292,7 @@
    <div id="picStrip" role="group" aria-label="所有圖片"></div>
   </div>
   <div class="pic-panel" id="picPanel">
-   <section aria-labelledby="picWords"><div class="pic-head"><h3 id="picWords">描述</h3><span id="picMark"></span><span id="picTurn"></span></div>
+   <section aria-labelledby="picWords"><div class="pic-head"><h3 id="picWords">描述</h3><span id="picMark"></span><button type="button" id="picWhy" class="tip" aria-label="說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。" hidden></button><span id="picTurn"></span></div>
     <div id="picDesk"></div>
     <div id="picDeeds" class="pic-deeds"><input type="text" id="picHint" aria-label="給模型的提示" autocomplete="off"><button type="button" id="picWrite" class="primary">重寫描述</button><button type="button" id="picCheck" class="button">檢查有沒有寫錯</button><button type="button" id="picClear" class="text-action">清空描述</button></div>
     <p id="picSaid" role="status" hidden></p>
@@ -377,7 +377,7 @@
      <div class="field"><div class="with-tip"><label for="trainLook">一句話形容這個畫風</label><button type="button" class="tip" aria-label="說明：每張圖都會配上這句話一起學。&#10;之後選這個畫風時，會自動加上，不用自己寫。"></button></div><input type="text" id="trainLook" autocomplete="off"></div>
      <div class="field"><div class="with-tip"><label for="trainWish">每張都要照做的要求（選填）</label><button type="button" class="tip" aria-label="說明：模型替每張圖寫描述時，都會先看這段話。&#10;寫要多寫或不要寫什麼。畫法不用寫，寫在上面那句話就好。&#10;改了之後，已經寫好的要按「全部重寫」才會照新的寫。"></button></div><textarea id="trainWish" rows="1" data-key="描述方向" placeholder="例如 衣服要寫材質和花紋，每張都要寫眼睛看哪裡"></textarea></div>
      <div class="field"><div class="with-tip"><label for="trainLength">長度</label><button type="button" class="tip" aria-label="說明：一般約 120 字。詳細約 400 字以上，會把衣服、配件、雙手和背景都寫清楚，畫面簡單時會短一點。&#10;字越多，每張花的時間越長，也越要檢查。"></button></div><select id="trainLength" data-key="描述長度"><option value="usual">一般</option><option value="rich">詳細</option></select></div>
-     <div class="field" id="trainDraftsRow"><div class="with-tip"><label for="trainDrafts">寫幾份再合成一份</label><button type="button" class="tip" aria-label="說明：同一張圖各寫一份，互相不看。再對照圖片，留下最可能對的細節，合成一份。&#10;每一份都留著，按描述下面的 ‹ 可以翻回去。&#10;1 是只寫一份。份數越多，花的時間越長。"></button></div><input type="number" id="trainDrafts" min="1" step="1" data-key="寫幾份"><small id="trainDraftsNote" class="train-small" hidden>這個檢查模型沒測過，合成時可能選錯</small></div>
+     <div class="field" id="trainDraftsRow"><div class="with-tip"><label for="trainDrafts">寫幾份再合成一份</label><button type="button" class="tip" aria-label="說明：同一張圖各寫一份，互相不看。再對照圖片，留下最可能對的細節，合成一份。&#10;每一份都留著，按描述下面的 ‹ 可以翻回去。&#10;1 是只寫一份。份數越多，花的時間越長。"></button></div><input type="number" id="trainDrafts" min="1" step="1" data-key="寫幾份"><small id="trainDraftsNote" class="train-small" hidden></small></div>
      <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
      <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
      <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>

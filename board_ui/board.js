@@ -3416,7 +3416,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
  // One description out of several. It is ready as it is, so its card only says where it comes from.
  const several=(state=now)=>!state.settings['純提示']&&state.settings['寫幾份']>1;
- const origin=p=>!p.merged?'':p.merged.waits?'等著合成 '+p.merged.of+' 份':p.merged.whole?'由 '+p.merged.of+' 份合成':'沒有合成，改用第 1 份';
+ const corrected=p=>!!p.merged&&!p.merged.waits&&!p.merged.whole,origin=p=>!p.merged?'':p.merged.waits?'等著合成 '+p.merged.of+' 份':p.merged.whole?'由 '+p.merged.of+' 份合成':'沒有合成，改用第 1 份';
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const file=p.file,name=now.name;let unsent=null,tries=0,saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p;
@@ -3424,7 +3424,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
-  const about=node('small',{className:'quiet'}),weak=node('small',{className:'train-small'});
+  const about=node('small',{className:'quiet'}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'});
   // An answer to an earlier change still holds the words from before the last one.
   const send=(keep=false)=>{sending++;void act('words',{file,words:saved,keep},name).then(out=>{sending--;unsent=out?null:{keep};});};
   const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send(true);};
@@ -3434,7 +3434,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
   const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span'));
   const full=node('button',{type:'button',className:'icon train-full',title:'看大圖和全部的描述',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
-  const row=node('div',{className:'row'},line,about,weak,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
+  const row=node('div',{className:'row'},line,about,why,weak,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3493,7 +3493,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
    write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
-   about.textContent=[exam?'考題':cuts&&all?'不去背':'',origin(p)].filter(Boolean).join(' · ');about.title=p.merged&&!p.merged.waits&&!p.merged.whole?'模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。':'';weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   about.textContent=[exam?'考題':cuts&&all?'不去背':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
@@ -3545,7 +3545,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('picBack').disabled=!at;el('picNext').disabled=at===order.length-1;
   el('picSides').hidden=!cut;el('picWhole').setAttribute('aria-pressed',!on);el('picCut').setAttribute('aria-pressed',on);
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
-  mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':origin(p)||(p.checked?'檢查過了':'還沒檢查');mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
+  mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':origin(p)||(p.checked?'檢查過了':'還沒檢查');mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';el('picWhy').hidden=!p.words||!!wrong||!corrected(p);
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picLeave').hidden=!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
   if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
@@ -3743,7 +3743,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
   el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
-  el('trainFixRow').hidden=several();el('trainDraftsNote').hidden=!several()||now.measured; // Making one out of several puts them right anyway.
+  el('trainFixRow').hidden=several();const plain=now.settings['純提示'];el('trainDraftsNote').hidden=plain?!(now.settings['寫幾份']>1):!several()||now.measured;el('trainDraftsNote').textContent=plain?'用「純 prompt」時只寫一份':'這個檢查模型沒測過，合成時可能選錯'; // Making one out of several puts them right anyway.
   drawEfforts();const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
@@ -3759,7 +3759,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
   const pure=now.settings['純提示'],all=el('trainSent');el('trainPlain').checked=pure;all.hidden=!pure;if(all.lastChild.textContent!==now.sent)all.lastChild.textContent=now.sent;
-  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;el('trainDrafts').title=pure?'用「純 prompt」時只寫一份':'';
+  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;
   const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
   el('trainOff').textContent=pure?'純 prompt':off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
