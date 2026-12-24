@@ -23,7 +23,7 @@ LIMBS = '手腳：in two to six short phrases where the arms and legs that can b
 OTHERS = '別人的手：from which side of the picture it comes in, and what it does, such as 別人的手從畫面左側伸進來. Its sleeve belongs to it and not to the person\n'
 MIXED = ('The request holds numbered phrases from a description of this picture, and where hands of somebody else reach in from outside. '
          'Look at the picture for each phrase. Which of them give the hand, the arm, the sleeve or the movement of somebody else to the person in the picture? '
-         'One that tells of such a hand, arm or sleeve and does not say whose it is counts too, such as 左側的手臂穿著黑色長袖. '
+         'One that tells of such a hand, arm or sleeve and does not say whose it is counts too, such as an arm on the left in a black sleeve. '
          'Clothes that the person really wears do not count, and neither does a phrase that says itself that it is about somebody else. '
          'Answer with one line: the numbers of those phrases with ， between them. When there is none answer only 無.')
 # The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
@@ -148,7 +148,7 @@ CHINESE = {
     'The request holds numbered phrases from a description of this picture, and where hands of somebody else reach in from outside. ': '問題裡有這張圖的編號短句，也寫了別人的手從哪裡伸進來。',
     'Look at the picture for each phrase. Which of them give the hand, the arm, the sleeve or the movement of somebody else to the person in the picture? ':
         '每一句都對照圖片看。哪些短句把別人的手、手臂、袖子或動作，寫成圖中人物的？',
-    'One that tells of such a hand, arm or sleeve and does not say whose it is counts too, such as 左側的手臂穿著黑色長袖. ': '寫到這種手、手臂或袖子，卻沒說是誰的，也算，例如「左側的手臂穿著黑色長袖」。',
+    'One that tells of such a hand, arm or sleeve and does not say whose it is counts too, such as an arm on the left in a black sleeve. ': '寫到這種手、手臂或袖子，卻沒說是誰的，也算，例如「左側的手臂穿著黑色長袖」。',
     'Clothes that the person really wears do not count, and neither does a phrase that says itself that it is about somebody else. ': '人物身上真的穿著的衣服不算，已經寫明是別人的短句也不算。',
     'Answer with one line: the numbers of those phrases with ， between them. When there is none answer only 無.': '回答一行：這些短句的編號，用「，」隔開。沒有時只回答「無」。',
     EDGE: '圖片到邊緣就結束，東西也會互相遮住。被裁掉、被遮住或背對我們的部分，再怎麼可能存在也不要寫：不寫下襬、口袋、標籤、地板，也不寫看不到的另一隻手。',
