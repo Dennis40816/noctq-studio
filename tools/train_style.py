@@ -142,6 +142,7 @@ VERDICT = re.compile('[對对錯错]')
 LINE = re.compile(r'\s*(\d+)\s*[.、]*\s*[｜|]?\s*(.+?)\s*')
 DOUBT = .2  # Above this likelihood a phrase is shown to the person. Lower finds more mistakes, and more that are none.
 DOUBTS = {'qwen4': .55}  # The same for the models of a family that is less sure of everything. It is a part of their tag.
+UNSEEN = re.compile('(?:(?:因|由於|因為|被).*|(?:眼睛|雙眼|嘴巴|嘴唇|臉頰|眉毛|瞳孔|五官|表情|神情|和|與|及|、|均|皆|都|也|完全|全部)*)(?:不可見|看不[見到清].*|[無没沒]法看[見到清].*|遮[擋住蓋].*|擋住)')  # 因面向牆壁而無法看見 told of no eyes at all.
 MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情).*')  # It says so against the rule, and an image model draws what is named.
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
@@ -1133,7 +1134,17 @@ def handed(label, line):
         return line if '別人' in first else re.sub('(?=手)', m[1], line, count=1) if '手' in first else m[1] + '手' + line
     if PART_OF_A_HAND.match(line):
         return m[1] + line
-    return line if OF_A_HAND.search(first) else m[1] + '手' + line
+    return line if OF_A_HAND.search(re.sub('(?:握|捏|攥)[^手臂]{0,8}拳頭?', '', first)) else m[1] + '手' + line  # 握成拳頭 does not say which hand.
+
+
+def titled(label, line):
+    """The line with what it is about, where only the label told it: 光線：來自上方."""
+    first = next(iter(phrases(line)), '')
+    if not first or first.isascii() or NOTHING.search(first) or MISSING.fullmatch(first) or refused(first):
+        return line
+    if re.search('光[線线]', label) and not re.search('光|影|照|天|日|夜|燈|室', first):
+        return '光線' + line
+    return re.sub('^是(?!否)', '', line) if re.search('背景|近[處处]|[遠远][處处]', label) else line
 
 
 def lent(phrase, seen):
@@ -1171,7 +1182,8 @@ def told(answer, said=(), seen=None, wish=''):
                 line = colour[0].rstrip('的系') + label[1] + line[colour.end():]
             elif label and (colour := ENGLISH_COLOUR.match(line)) and re.match('[，,、。；;]|$', line[colour.end():]):
                 line = f"{colour[0].strip()} {'eyes' if label[1] == '眼睛' else 'hair'}{line[colour.end():]}"
-            lines.append(handed(given[i][:given[i].find(m[1])] if m[1] else '', line))
+            label = given[i][:given[i].find(m[1])] if m[1] else ''
+            lines.append(handed(label, titled(label, line)))
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
@@ -1185,7 +1197,7 @@ def told(answer, said=(), seen=None, wish=''):
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in [lent(p, seen) for p in phrases(line)]:
-            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase) and not NOT_OURS.search(phrase):
+            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or UNSEEN.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase) and not NOT_OURS.search(phrase):
                 continue
             if sum(p.endswith(' '.join(phrase.split()[-3:]) if phrase.isascii() else phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)
@@ -1428,14 +1440,23 @@ def opposed(a, b):
     return [(x, y) for pair in OPPOSITE for x, y in (pair, pair[::-1]) if x in a and y in b and x not in b and y not in a]
 
 
+IN_THE_AIR = re.compile('懸空|懸浮|離地|騰空|[未沒][有]?[碰觸著]到?[地及]')
+ON_THE_GROUND = re.compile('(?:貼|撐|按|壓|觸|踩|碰)[^未沒]{0,8}(?:地|墊)|支撐|[著着]地')
+LIMB = re.compile('[畫画]面([左右])[側侧方上下]*的?(?:一[隻只條])?(手|腿|腳|膝)')
+
+
 def exclude(a, b):
-    """2 when the eyes look another way in these two phrases, or the light comes from another side. 1 when they are the same but for a colour, a side, a number or the opposite of a word. 0 when both may be true."""
+    """2 when the eyes look another way in these two phrases, the light comes from another side, or the same hand is in the air and on the ground. 1 when they are the same but for a colour, a side, a number or the opposite of a word. 0 when both may be true."""
     def apart(x, y, *lines):
         return any(x & line and y & line and not x & y & line for line in lines)
     if GAZES.search(a) and GAZES.search(b) and apart(aims(a), aims(b), {'左', '右', '前'}, {'上', '下'}):
         return 2
     if LIGHTS.search(a) and LIGHTS.search(b) and apart(comes(a), comes(b), {'左', '右'}, {'上', '下'}, {'前', '後'}):
         return 2
+    if (one := LIMB.search(a)) and (other := LIMB.search(b)) and one.groups() == other.groups():
+        for x, y in ((a, b), (b, a)):
+            if IN_THE_AIR.search(x) and ON_THE_GROUND.search(y) and not IN_THE_AIR.search(y):
+                return 2
     if (other_way := opposed(a, b)) or any(x and y and not x & y for x, y in zip(kinds(a), kinds(b))):
         for x, y in other_way:
             a, b = a.replace(x, ''), b.replace(y, '')
@@ -1687,16 +1708,23 @@ def once_bare(said, stays):
 
 
 # What such a phrase is about stands in the one before it.
-LEANS = re.compile('佔據|占據|佔滿|占滿|位於|位在|是(?!否)|為(?!了)|屬於|延伸|連接|並|且|以及|而|也|還|像是|似乎|(?:and|is|are|which|that|covering|extending|occupying|filling|located|reaching)\\b', re.IGNORECASE)
+LEANS = re.compile('佔據|占據|佔滿|占滿|構成|環繞|籠罩|照亮|突顯|位於|位在|是(?!否)|為(?!了)|屬於|延伸|連接|並|且|以及|而|也|還|像是|似乎|(?:and|is|are|which|that|covering|extending|occupying|filling|located|reaching)\\b', re.IGNORECASE)
+
+
+OWNER = re.compile('[別别]人|[畫画]面[左右][側侧]')
 
 
 def attached(words, sources, stays):
     """The description with every phrase that leans on another one behind that one, or behind one like it. 大片米白色的牆面 goes because another phrase tells it,
     and 佔據了畫面上方 would then be about the shirt. Without anything like it such a phrase goes too."""
-    said, heads = phrases(words), {}
+    said, heads, owners = phrases(words), {}, {}
     for sentence in (s for text in sources for s in re.split('[。\n]', text)):
-        head = None
-        for p in phrases(m[1] if (m := PART.fullmatch(sentence)) else sentence):
+        m = PART.fullmatch(sentence)
+        head, whose = None, OWNER.search(sentence[:sentence.find(m[1])]) if m and m[1] else None
+        for p in phrases(m[1] if m else sentence):
+            whose = OWNER.search(p) or whose
+            if whose and PART_OF_A_HAND.match(p):
+                owners.setdefault(p, whose[0])
             if not LEANS.match(p):
                 head = p
             elif head:
@@ -1708,6 +1736,12 @@ def attached(words, sources, stays):
     for p in said:
         head = next((q for q in reversed(out) if not LEANS.match(q)), None)
         (loose if p in heads and p not in stays and head and not any(akin(h, head) > .5 for h in heads[p]) else out).append(p)
+    whose = None
+    for n, p in enumerate(out):  # 手肘向內彎曲 behind the other hand is about the wrong one.
+        if PART_OF_A_HAND.match(p) and p in owners and p not in stays and whose != owners[p]:
+            out[n], whose = f'{owners[p]}的{p}', owners[p]
+        elif not PART_OF_A_HAND.match(p):
+            whose = m[0] if (m := OWNER.search(p)) and OF_A_HAND.search(p) else None
     gone = []
     for p in loose:
         near, at = max(((max(akin(h, q) for h in heads[p]), n) for n, q in enumerate(out) if not LEANS.match(q)), key=lambda pair: (pair[0], -pair[1]), default=(0, 0))
@@ -1719,7 +1753,7 @@ def attached(words, sources, stays):
         out.insert(at + 1, p)
     if gone:
         say('看不出在說什麼的短句，拿掉：' + '；'.join(gone))
-    return '，'.join(out) + '。' if loose else words
+    return '，'.join(out) + '。' if out != said else words
 
 
 def unrepeated(picture, words, chosen, lead=0):

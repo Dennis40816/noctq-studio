@@ -2932,6 +2932,31 @@ class TrainStyle(unittest.TestCase):
         for fine in ('一位少年，位於畫面中央。', '大片米白色的牆面，佔據了畫面上方。'):  # One without a known place, and one in its place.
             self.assertEqual(tool.attached(fine, [draft], set()), fine)
 
+    def test_a_phrase_says_what_it_is_about_without_its_label(self):
+        """A description told 來自上方 of nothing, and 因面向牆壁而無法看見 of eyes that nobody can see."""
+        for line, words in {'光線：來自上方，均勻明亮': ['光線來自上方', '均勻明亮'], '光線：柔和的日光': ['柔和的日光'], '光線：明亮均勻': ['光線明亮均勻'],
+                            '背景：是大面積的米白色牆面': ['大面積的米白色牆面'], '背景：是否有窗看不出來': ['是否有窗看不出來'],
+                            '眼睛：因背對畫面而完全不可見，被頭髮和背影遮擋': [], '表情：嘴巴和臉頰均不可見': [], '表情：因面向牆壁而無法看見五官神態': [],
+                            '姿勢：背對鏡頭，頭髮被帽子蓋住': ['背對鏡頭', '頭髮被帽子蓋住'],
+                            '畫面左側的手：握成堅硬的拳頭': ['畫面左側的手握成堅硬的拳頭'], '畫面左側的手：緊握拳頭放在胸前': ['畫面左側的手緊握拳頭放在胸前']}.items():
+            with self.subTest(line=line):
+                self.assertEqual(tool.told(line), words)
+
+    def test_a_part_of_a_hand_stays_with_its_hand(self):
+        lines = ['畫面左側的手：向前伸直，手指張開', '畫面右側的手：貼在胸前，手肘向內彎曲']
+        self.assertEqual(tool.attached('一位少年，畫面左側的手向前伸直，手指張開，手肘向內彎曲，紅色外套。', lines, set()),
+                         '一位少年，畫面左側的手向前伸直，手指張開，畫面右側的手肘向內彎曲，紅色外套。')
+        self.assertEqual(tool.attached('一位少年，手指張開，紅色外套。', lines, set()), '一位少年，畫面左側的手指張開，紅色外套。')
+        fine = '一位少年，畫面右側的手貼在胸前，手肘向內彎曲，手腕有錶。'
+        self.assertEqual(tool.attached(fine, lines, set()), fine)
+
+    def test_a_hand_is_in_the_air_or_on_the_ground(self):
+        """One draft of three had the sides the wrong way round, and the description said both of the same hand."""
+        for a, b, sure in (('畫面右側的手懸空', '畫面右側的手掌平貼在淺棕色木地板上', 2), ('畫面右側的手懸空', '畫面左側的手掌平貼在木地板上', 0), ('畫面左側的手懸空未碰地', '畫面左側的手懸浮在地板上方', 0),
+                           ('畫面右側的手臂支撐身體', '畫面右側的手懸空', 2), ('畫面右側的腿懸空', '畫面右側的手撐在地上', 0), ('畫面左側的手握著杯子', '畫面左側的手貼在地上', 0)):
+            with self.subTest(a=a, b=b):
+                self.assertEqual((tool.exclude(a, b) > 1, tool.exclude(b, a) > 1), (sure > 1,) * 2)
+
     def test_a_phrase_inside_another_goes(self):
         async def ask(system, request, **how):
             return '無', True
