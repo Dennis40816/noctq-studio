@@ -51,7 +51,7 @@ let studio=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
-const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
+const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
 // A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
 // quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
@@ -3393,10 +3393,10 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  const HINTS={
   open:'加入同一種畫風的圖，可以選檔、選資料夾或拖進來。長寬可以不一樣，人物、角度和場景越不同越好。',
   describe:'模型會看圖，把空白的描述一次寫完，再{fix}。已經有字的不會動。只想改其中一張，按那張圖上的 ⋯。',
-  straight:'模型會把空白的描述寫完，{fix}，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  straight:'模型會把空白的描述寫完，{fix}，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
-  train:'先看過每一段描述，寫錯的改掉。改過之後可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
-  checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述改過之後，可以按「檢查有沒有寫錯」。訓練時工作台不能生圖，關掉網頁也會繼續。',
+  train:'先看過每一段描述，寫錯的改掉。改過之後可以按「檢查有沒有寫錯」。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
+  checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述改過之後，可以按「檢查有沒有寫錯」。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
   try:'每一份都用同樣的句子畫一次，才能比較。',
   pick:'挑畫法像、而且每個人還是不同人的那一份。',
  };
@@ -3408,7 +3408,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
    stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
-   if(!el('trainLive').hidden)return say('訓練時工作台不能生圖。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
+   if(!el('trainLive').hidden)return say('要生圖就照常送出，訓練會先讓你畫。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
    return say(run.text+(run.total?'，做完 '+run.done+' / '+run.total:'')+(run.step==='describe'&&run.whole&&!run.stopping&&straight()?'。寫完會接著訓練。':''));
   }
   go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
@@ -3449,8 +3449,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function showLive(){
   const run=now.run,box=el('trainLive'),on=!!run?.going&&['train','try'].includes(run.step),before=box.hidden;box.hidden=!on;
   if(!run?.going||!Number.isFinite(run.elapsed)){clearInterval(clock);clock=0;held=null;return false;}
-  if(held?.id!==run.began){most=0;since=Date.now()-run.elapsed*1000;} // Another run.
+  if(held?.id!==run.began)most=0; // Another run.
   if(run.file)taken=Date.now()-run.spent*1000;
+  since=Date.now()-run.elapsed*1000; // Without the time for which it let others draw.
   held=steadyLeft(held,run.began,Number.isFinite(run.left)?run.left+(run.after||0):NaN,Date.now());
   clock||=setInterval(()=>{if(dialog.open)tick();else{clearInterval(clock);clock=0;}},1000);
   if(!on)return false;

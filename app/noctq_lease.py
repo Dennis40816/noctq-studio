@@ -10,6 +10,8 @@ Rules
 - First come, first served. A ticket that stops being refreshed loses its place.
 - "warm" means the job is done but the models are still loaded for the next image.
   The holder gives them up as soon as somebody else asks.
+- A training may lend the card between two steps, for the work of its own environment.
+  Meanwhile no other training can take it, or a picture would cost the first one its place.
 """
 import asyncio
 import contextvars
@@ -27,6 +29,8 @@ from pathlib import Path
 
 TASKS = {'image': '生圖', 'vision': '讀圖', 'prompt': '整理提示詞', 'recover': '接回先前的工作', 'look': '看圖核對', 'ahead': '先補寫', 'warm': '保留模型', 'train': '訓練畫風', 'chat': '其他程式的對話'}
 SAME_MODELS = ('image', 'look', 'ahead')  # These use what the last picture left in memory.
+NO_REASON = ('chat', 'train', 'ahead')  # A training does not lend the card for these: a question may come all night, and the words that are made longer while somebody types help only after the picture that comes next.
+TYPING = 120  # seconds. So long somebody who types after a picture can hold the card that a training has lent.
 TICKET_TTL = 5.0
 POLL = .3
 log = logging.getLogger('noctq-board')
@@ -84,7 +88,7 @@ def _write(path, value):
             return
         except PermissionError:
             time.sleep(.01 * (attempt + 1))
-    temporary.unlink(missing_ok=True)
+    _remove(temporary)
 
 
 def _remove(path):
@@ -105,6 +109,11 @@ class Held:
         self._keep = 0
         self._free = self._model = None
 
+    @property
+    def owned(self):
+        """False once the card was given away, for example after a stop while it was lent."""
+        return self._handle is not None
+
     def keep(self, seconds, free, model=None):
         """After this job, hold the loaded models for a while. free() unloads them. model: the name of the one that stays, when there can be several."""
         self._keep, self._free, self._model = seconds, free, model
@@ -122,8 +131,15 @@ class Lease:
     def _note(self):
         return self.folder / 'holder.json'
 
+    @property
+    def _lent(self):
+        return self.folder / 'lent.json'
+
     def _try_lock(self):
-        handle = (self.folder / 'gpu.lock').open('a+b')
+        try:
+            handle = (self.folder / 'gpu.lock').open('a+b')
+        except PermissionError:  # Another program looks at the file, such as a virus scanner. A long job must not end for that.
+            return None
         try:
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -231,42 +247,57 @@ class Lease:
                 'label': TASKS.get(note.get('task'), '使用中'),
                 'seconds': max(0, round(now - note.get('since', now))), 'waiting': waiting}
 
-    def _busy_text(self):
+    def _busy_text(self, task=None):
         holder = self.describe()
         if holder['state'] == 'free':
             return '顯卡剛釋出，正在依序取得使用權'
         who = '本環境' if holder['mine'] else f"「{holder['environment']}」環境"
-        return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）"
+        then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
+        return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
     def acquire(self, task, *, wait=0, check=lambda: None, tell=None):
         tell = tell or notify.get()
         self.folder.mkdir(parents=True, exist_ok=True)
         if not self._tickets() and (held := self._resume(task)):
             return held
-        order = time.time_ns()
         ticket = self.folder / f'ticket-{self.environment}-{os.getpid()}-{uuid.uuid4().hex[:8]}.json'
-        _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
-        deadline = time.monotonic() + wait
+
+        def line_up(order):
+            _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
+            return order
+        order, deadline = line_up(time.time_ns()), time.monotonic() + wait
         try:
             while True:
                 check()
-                line = self._tickets()
-                if not line or line[0][1] == ticket.name or line[0][0] > order:
-                    if held := self._resume(task):  # Another job of this process kept its models in the meantime.
-                        return held
-                    handle = self._try_lock()
-                    if handle:
-                        self._announce(task)
-                        return Held(self, handle, task, False)
-                # A training holds the card for hours. A picture in line waits for its end instead of failing.
-                if time.monotonic() >= deadline and not (task == 'image' and self.describe().get('task') == 'train'):
-                    raise LeaseBusy(self._busy_text() + '。這次沒有送出，請稍後再試。')
-                tell(self._busy_text())
+                if task == 'train' and self._lent_by_another():
+                    # Out of the line, or it would stand before the picture for which the card was lent.
+                    _remove(ticket)
+                    order = None
+                else:
+                    order = order or line_up(time.time_ns())
+                    line = self._tickets()
+                    if not line or line[0][1] == ticket.name or line[0][0] > order:
+                        if held := self._resume(task):  # Another job of this process kept its models in the meantime.
+                            return held
+                        handle = self._try_lock()
+                        if handle and task == 'train' and self._lent_by_another():
+                            self._unlock(handle)  # It was lent in this very moment.
+                            continue
+                        if handle:
+                            self._announce(task)
+                            return Held(self, handle, task, False)
+                now = self.describe()
+                # A training holds the card for hours. A picture in line waits for its end, and a question for the end of the step.
+                patient = now.get('task') == 'train' and (task == 'image' or task == 'vision' and now['mine'])
+                if time.monotonic() >= deadline and not patient:
+                    raise LeaseBusy(self._busy_text(task) + '。這次沒有送出，請稍後再試。')
+                tell(self._busy_text(task))
                 time.sleep(POLL)
-                try:
-                    os.utime(ticket)
-                except OSError:
-                    _write(ticket, {'order': order, 'environment': self.environment, 'task': task, 'pid': os.getpid()})
+                if order:
+                    try:
+                        os.utime(ticket)
+                    except OSError:
+                        line_up(order)
         finally:
             # A ticket that stays behind runs out by itself. It must never cost the card that was just won.
             _remove(ticket)
@@ -284,6 +315,51 @@ class Lease:
             threading.Thread(target=self._guard_warm, args=(state,), daemon=True, name='NoctQ warm models').start()
         else:
             self._unlock(handle)
+
+    def lent(self):
+        """The note of a job that let others have the card in its middle and wants it back, or None."""
+        note = _read(self._lent)
+        return note if note and isinstance(note.get('pid'), int) and process_key(note['pid']) == note.get('process') else None
+
+    def _lent_by_another(self):
+        note = self.lent()
+        return bool(note) and note['pid'] != os.getpid()
+
+    def wished(self):
+        """The workbench of this environment waits for the card. Another environment and other programs wait until a long job is over."""
+        return any(n.get('pid') != os.getpid() and n.get('environment') == self.environment and n.get('task') not in NO_REASON for _, _, n in self._tickets())
+
+    def _taken(self):
+        """Does somebody really hold the card? The note about a job stays behind when another program reads it at the wrong moment."""
+        handle = self._try_lock()
+        if handle:
+            self._unlock(handle)
+        return not handle
+
+    def lend(self, held, *, quiet=20, check=lambda: None, tell=None):
+        """Let the workbench have the card in the middle of a long job, and stand in line again when it has not wanted it for a while.
+
+        The caller has unloaded its own models before. When check() raises, the card is not held any more.
+        Afterwards everybody who holds the lease has unloaded, but a program without one may be there: see noctq_gpu.roomy()."""
+        _write(self._lent, {'environment': self.environment, 'pid': os.getpid(), 'process': self._key})  # Before the card is free.
+        try:
+            handle, held._handle = held._handle, None
+            self._unlock(handle)
+            asked = calm = time.monotonic()  # The last job that somebody asked for, and the last one at all.
+            while time.monotonic() - calm < quiet and time.monotonic() - asked < quiet + TYPING:
+                check()
+                now = self.describe()
+                busy = now['state'] == 'busy' and now['mine'] and now['task'] != 'chat' and self._taken()  # The work of others may never end.
+                wanted = self.wished() or busy and now['task'] != 'ahead'
+                if wanted or busy:
+                    calm = time.monotonic()
+                if wanted:
+                    asked = calm
+                time.sleep(POLL)
+            again = self.acquire(held.task, wait=float('inf'), check=check, tell=tell)
+            held._handle, again._handle = again._handle, None
+        finally:
+            _remove(self._lent)
 
     @contextmanager
     def hold(self, task, **options):

@@ -131,6 +131,7 @@ test('the lease line names the holder, the time and who waits', () => {
     waiting: [{environment: 'test', task: 'vision', seconds: 5}]});
   assert.equal(busy.text, '顯卡由「main」環境使用中（生圖，已 1 分 12 秒） · 等候中：「test」讀圖（已等 5 秒）');
   assert.equal(busy.canRelease, false);
+  assert.match(ui.leaseView({state: 'busy', environment: 'main', mine: false, label: '生圖', waiting: [{environment: 'main', task: 'ahead'}]}).text, /「main」先補寫/);
   assert.equal(ui.leaseView({state: 'warm', environment: 'test', mine: true, seconds: 3, waiting: []}).canRelease, true);
   assert.equal(ui.leaseView({state: 'warm', environment: 'main', mine: false, seconds: 3, waiting: []}).canRelease, false);
   assert.equal(ui.leaseView({state: 'free', waiting: []}).idle, true);

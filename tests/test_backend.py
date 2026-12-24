@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 import urllib.error
 import uuid
@@ -386,6 +387,39 @@ class Memory(unittest.TestCase):
         used = [22000]
         self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: used[0], now=self.clock, sleep=self.clock.sleep, leftovers=lambda: used.__setitem__(0, 1500)), 1500)
         self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: 1500, leftovers=lambda: self.fail('nothing is in the way')), 1500)
+
+    def test_a_training_comes_back_only_to_a_card_with_room(self):
+        def silent(*of, **how):
+            raise gpu.GpuAdmissionError('closed') from None
+
+        def closed(path, body=None):
+            raise ConnectionRefusedError('closed')
+
+        def trips(path, body=None):
+            raise RuntimeError('HTTP 500')
+
+        def late(*of, **how):
+            raise TimeoutError('no answer to /free')
+        idle = lambda path, body=None: {'queue_running': [], 'queue_pending': []}
+        draws = lambda path, body=None: {'queue_running': [1], 'queue_pending': []}
+        for name, api, used, admit, room in (('empty', idle, [900], silent, True), ('a game', idle, [9000], silent, False), ('models that go when they are asked', idle, [9000], lambda *a, **k: 900, True),
+                                             ('it still draws', draws, [900], silent, False), ('no ComfyUI', closed, [900], silent, True), ('no ComfyUI and a game', closed, [9000, 9000], silent, False),
+                                             ('nothing can be measured', idle, [None], silent, True),
+                                             ('it answers with an error', trips, [900], silent, False), ('one answer is late', idle, [9000], late, False)):
+            with self.subTest(name), mock.patch.multiple(gpu, LIMIT_MIB=6000, used_vram_mib=lambda quiet=False: used.pop(0), admit_gpu=admit), mock.patch.object(gpu.noctq_ollama, 'clear'):
+                self.assertEqual(gpu.roomy(api), room)
+
+    def test_what_was_lent_and_never_came_back_is_left_alone(self):
+        held = types.SimpleNamespace(warm=False, owned=True, keep=mock.Mock())
+        with mock.patch.object(gpu.LEASE, 'hold', lambda *a, **k: nullcontext(held)), mock.patch.object(gpu, 'admit_gpu', return_value=900), mock.patch.object(gpu, 'release_memory') as release:
+            with self.assertRaises(KeyError), gpu.image_slot(None, 'train'):
+                held.owned = False
+                raise KeyError('stopped meanwhile')
+            release.assert_not_called()
+            held.owned = True
+            with self.assertRaises(KeyError), gpu.image_slot(None, 'train'):
+                raise KeyError('stopped')
+            release.assert_called_once()
 
 
 class Pictures(unittest.TestCase):

@@ -1614,6 +1614,20 @@ class TwoEnvironments(unittest.TestCase):
         self.assertEqual(self.main.wait(first)['status'], 'done')
         self.assertEqual(self.test.wait(second)['status'], 'done')
 
+    def test_a_changed_draft_does_not_pass_the_one_who_waits_for_the_card(self):
+        self.main.control(steps_delay=.3)  # Writing takes three seconds.
+        answers = {}
+        draft = threading.Thread(target=lambda: answers.update(old=self.main.call('/api/write-ahead', {'prompt': '一座風車', 'expand': True})))
+        draft.start()
+        until = time.monotonic() + 5
+        while self.main.call('/api/gpu-status')[1]['lease']['state'] != 'busy' and time.monotonic() < until:
+            time.sleep(.05)
+        jid = self.test.submit()
+        self.test.wait(jid, ('running',), where=lambda j: '等待顯卡' in j['stage'])
+        self.assertEqual(self.main.call('/api/write-ahead', {'prompt': '兩座風車', 'expand': True}), (200, {'ready': False}))
+        draft.join(10)
+        self.assertEqual(self.test.wait(jid)['status'], 'done')
+
     def test_kept_models_give_way_to_the_other_environment(self):
         self.main.wait(self.main.submit(keep_warm=300))
         self.assertEqual(self.main.control()['free'], 0)

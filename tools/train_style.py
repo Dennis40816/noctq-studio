@@ -42,7 +42,7 @@ import noctq_sizes as sizes
 import noctq_stop
 import noctq_training as training
 from noctq_config import CONFIG
-from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller, stoppable
@@ -157,16 +157,19 @@ MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
+WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
                    '中景|近景|特寫|視角|平視|角度|構圖|畫面中央|棉質|質地|材質|紋理|木紋|光澤|磨損|皺|褶|縫線')
 FOREIGN = re.compile('(?<![A-Za-z])(?<![Tt][- ])(?!(?:polo|logo|oversized?|tshirt|bob|cosplay|lolita)(?![A-Za-z]))[a-z]{3,}(?![A-Za-z])')  # Qwen4 lets an English word slip in, such as various 書籍. Capitals may be a print that is really there.
-PRINTED = re.compile('印(?![花象度表])|寫[著有了]|字樣|字母|文字|招牌|標[誌語]|商標|[「『“"]')  # The phrase tells of letters in the picture, such as 胸前印有adidas字樣.
+PRINTED = re.compile('印(?![花象度表])|寫[著有了]|字樣|字母|文字|招牌|標[誌語示]|商標|(?i:logo)|排成(?=[A-Za-z ])|[「『“"]')  # The phrase tells of letters in the picture, such as 胸前印有adidas字樣.
 AGREED = re.compile('(?:正確|對|没錯|沒錯|無誤|相符|符合|一致)的?')  # Asked what can be seen instead, it says that the phrase is right.
 OPENING = re.compile('^(?:應該是|應為|實際上?是|看到的是|是|為)(?=.)')
 ABSENCE = re.compile('沒有(?!袖|框|領|邊|表情)|看不[到見]|無法|[沒未][戴穿拿背配見看]')  # Such as 少年沒有戴眼鏡. An image model draws what is named.
 DENIED = re.compile('不算|並非|並不|不是|而非|沒有')  # What is not there teaches nothing: 肩膀線條柔和，不算纖薄.
 REFUSED = re.compile("^(?:[^：]{1,7}：)?(?:很|非常)?(?:抱歉|對不起|对不起)$|我[^，。]{0,4}(?:[無无]法|不能|沒辦法|没办法)|[無无]法(?:描述|協助|协助|提供|分析|回答|處理|处理)|I(?:'m| am) sorry|I can(?:not|'t|’t)|unable to")  # One phrase of a refusal. 眼睛無法看到 tells of a picture.
+BLIND = re.compile("我[^，。：]{0,4}(?:[無无]法|不能|沒辦法|没办法)[^，。：]{0,3}(?:看|辨|確認|确认|確定|确定|判斷|判断|讀|读|得知|描述|說明|说明|協助|协助|提供|分析|回答|處理|处理)"
+                   "|(?:can(?:not|'t|’t)|unable to) (?:read|see|make out|tell|identify|recogni[sz]e|describe|help)")  # The model cannot see something. 我不能停 may be a print.
 MORE_HANDS = re.compile('有[一兩]?[雙双隻只].*手$')  # Told like a thing of its own, a hand that was described already becomes one more hand.
 HAND, SIDE = re.compile('(?<![扶把選歌助水洗鼓射])手(?![錶表機套環提鍊鏈鐲帕杖腕臂肘推帳冊札電工寫稿繪])'), re.compile('([左右])[側邊手上下方]')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
@@ -185,6 +188,7 @@ AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
 SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how much noise the steps of a training have.
+SEED = int(os.environ.get('NOCTQ_TRAIN_SEED', 7))  # Only for comparing too: the same settings trained twice show how much is luck.
 
 
 Stopped = noctq_stop.Stopped
@@ -509,7 +513,8 @@ def heeded(picture, words, hint, chosen):
 
 
 def refused(phrase):
-    return REFUSED.search(phrase) and not PRINTED.search(phrase)
+    """Whether the model speaks of itself instead of the picture: 我無法辨識背包上的logo. A phrase that only tells of letters does not: 衣服上印著我不能停."""
+    return bool(REFUSED.search(phrase) and (not PRINTED.search(phrase) or BLIND.search(phrase)))
 
 
 def told(answer, said=(), seen=None, wish=''):
@@ -568,6 +573,19 @@ def judged(picture, said, chosen):
         yield some, likely, [] if first else quiet
 
 
+def joined(phrase, said, other):
+    """One phrase out of an answer in parts. 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the old one stays with it.
+
+    The new part stands where the old words are gone that are most like it, or else where the answer has it, or else where most of them are gone."""
+    kept = sorted({q for q in said if q in phrase and not any(q != r and q in r for r in said if r in phrase)}, key=phrase.find)
+    ends = [0, *(phrase.find(q) + len(q) for q in kept)]
+    gone = [phrase[end:start] for end, start in zip(ends, [*map(phrase.find, kept), len(phrase)])]
+    like = [len({*words} & {*other}) for words in gone]  # 右手抱書 and 雙手抱書 have three. One that is the same proves nothing.
+    told, ordered = sum(q in kept for q in said[:said.index(other)]), [q for q in said if q in kept] == kept
+    at = max(range(len(gone)), key=lambda i: (like[i] if max(like) > 1 else 0, ordered and i == told and gone[i] != '', len(gone[i]), i == told))
+    return ''.join([*kept[:at], other, *kept[at:]])
+
+
 def instead(picture, doubts, chosen):
     """{number: the phrases for what the picture shows}. None of them when it cannot be seen, and None when there was no answer."""
     listen()
@@ -580,7 +598,7 @@ def instead(picture, doubts, chosen):
             return [p]
         said = [q for q in said if not (MISSING.match(q) or DENIED.match(q) or ABSENCE.search(q))]
         if (other := next((q for q in said if q not in p), None)) and any(q in p for q in said) and not any(p in q for q in said):
-            return [''.join(q for q in said if q in p or q is other)]  # 藍色眼睛，看著畫面左下方 for 棕色眼睛看著畫面左下方: one part is new, and the other one stays with it.
+            return [joined(p, said, other)]
         return said
     return {n: shows(n, p) if n in seen else None for n, p in doubts}
 
@@ -606,11 +624,12 @@ def unsure(phrase, likely, wish=''):
 
 
 def confirmed(picture, new, chosen):
-    """Those of the new phrases that the picture shows. One without an answer is not kept: nobody would see it."""
+    """Those of the new phrases that the picture shows, and {phrase: how likely it is wrong}. One without an answer is not kept: nobody would see it."""
     if not new:
-        return set()
+        return set(), {}
     listen()
-    return {p for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely and not unsure(p, likely[n], chosen['描述方向'])}
+    found = {p: likely[n] for some, likely, _ in judged(picture, new, chosen) for n, p in some if n in likely}
+    return {p for p in found if not unsure(p, found[p], chosen['描述方向'])}, found
 
 
 def checklist(folder, chosen):
@@ -648,34 +667,40 @@ def left_out(picture, said, points, chosen):
 def corrected(picture, words, chosen, points=()):
     """(the phrases, [[before, now], ...], the phrases without an answer). It ends after two rounds, and no person looks at it in between.
 
-    In the first round a doubted phrase becomes what can be seen there, or it goes, and what was left out comes in. In the second one only the new phrases are checked, and a doubted one goes.
+    In the first round a doubted phrase becomes what can be seen there, or it goes. In the second one only the new phrases are checked, and a doubted one goes.
+    When it is doubted much more than the phrase that it stands for, that one comes back. Then what is left out comes in, checked as well.
     points: what the description has to tell of. Without them nothing is added.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
-    said, new, missed, wish = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向']
+    said, new, missed, wish, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], {}
     for some, likely, quiet in judged(picture, said, chosen):
         missed += quiet
         doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), wish)]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
+            before[p] = likely.get(n, 0)
             if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
                 if likely.get(n, 0) <= SOFT and not foreign(p, wish):
                     continue
                 other = []
             new[p] = next((q for q in other if q not in said and q not in new.values()), '')  # One phrase becomes one that is not there yet.
-    now = [p for p in dict.fromkeys(new.get(p, p) for p in said) if p]
+    stand_ins = [*dict.fromkeys(q for q in new.values() if q)]
+    tried = {*stand_ins}
+    good, after = confirmed(picture, stand_ins, chosen)
+    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, wish)]:
+        del new[p]
+    now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
         side = SIDE.search(p)
         if any(HAND.search(q) and not (side and (other := SIDE.search(q)) and other[1] != side[1]) for q in now if q != p):
             new[p] = ''
             now.remove(p)
-    added = [p for p in left_out(picture, now, points, chosen) if p not in new] if points else []  # What just went does not come back.
-    fresh = [p for p in dict.fromkeys([*new.values(), *added]) if p and p not in said]
-    good = confirmed(picture, fresh, chosen)
-    now = [p for p in dict.fromkeys([*now, *added]) if p not in fresh or p in good]
-    if points and len('，'.join(now)) < ENOUGH:  # Too much went. Only then more is asked for once again, and it is checked as well.
-        more = [p for p in left_out(picture, now, points, chosen) if p not in new and p not in fresh]
-        good = confirmed(picture, more, chosen)
-        now += [p for p in more if p in good]
+    for _ in range(2 if points else 0):  # What is left out is asked for when everything else is settled. Once more only when it is still too short.
+        added = [p for p in dict.fromkeys(left_out(picture, now, points, chosen)) if p not in new and p not in tried]  # What just went does not come back.
+        good, _ = confirmed(picture, added, chosen)
+        now += [p for p in added if p in good]
+        tried.update(added)
+        if len('，'.join(now)) >= ENOUGH:
+            break
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
 
@@ -1005,7 +1030,7 @@ def recipe(name, number, folder, chosen, find):
     return {
         '畫風': name, '版本': number, '開始時間': time.strftime('%Y-%m-%d %H:%M:%S'),
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
-                 '種子': 7, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
+                 '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
         '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
@@ -1032,7 +1057,8 @@ def rested(folder):
         raise SystemExit(f'接續用的檔案讀不出來，請重新訓練。（{type(exc).__name__}）') from None
 
 
-def learn(name, folder, chosen, onward=False):
+def learn(name, folder, chosen, onward=False, card=None):
+    """card: what this process holds. With it a picture that the person asks for meanwhile is drawn first."""
     training.note(text='正在載入模型，大約 1 分鐘')
     find = library()
     import comfy.model_management as memory
@@ -1049,8 +1075,8 @@ def learn(name, folder, chosen, onward=False):
         model.requires_grad_(False)
         memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
     rank, steps, rate = int(chosen['容量']), chosen['steps'], float(chosen['學習速度'])
-    dice = torch.Generator(device).manual_seed(7)
-    random.seed(7)
+    dice = torch.Generator(device).manual_seed(SEED)
+    random.seed(SEED)
     pairs = adapted(model.diffusion_model, rank, dice, device)
     values = [p for pair in pairs.values() for p in pair]
     number = kept['number'] if kept else max(versions(name), default=0) + 1
@@ -1087,6 +1113,44 @@ def learn(name, folder, chosen, onward=False):
         except (OSError, RuntimeError) as exc:  # The training itself is worth more than this copy. On a full disk torch has an error of its own.
             say(f'接續用的檔案沒有存成：{getattr(exc, "strerror", None) or exc}')
             fresh.unlink(missing_ok=True)
+
+    def stow(place):
+        """Move what is learned off the card, or back. The numbers stay exactly the same."""
+        for value in values:
+            value.data = value.data.to(place)
+        for kept in optimizer.state.values():
+            kept.update({k: v.to(place) for k, v in kept.items() if torch.is_tensor(v) and v.dim()})
+
+    def aside(step):
+        """Let the workbench have the card. Returns the seconds that it took."""
+        went, full = time.time(), 0
+        training.note(gone=went)  # The ring on the page stands still meanwhile.
+        say('有人要用顯示卡，先讓出來。')
+        memory.in_training = False
+        stow('cpu')
+        hold(step)  # Whatever goes wrong from here on costs no step.
+        leave_card()
+        while True:
+            LEASE.lend(card, check=listen)  # A stop in here ends the training, and what it learned is saved from where it is.
+            if not roomy(comfy_service.api):  # The card stays free for others meanwhile.
+                training.note(text='顯示卡還被別的程式用著，空下來就接著練')
+                continue
+            training.note(text='正在把訓練的模型載回來')
+            try:
+                memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
+                break
+            except torch.OutOfMemoryError:
+                leave_card()
+                full += 1
+                if full == 10:
+                    raise
+                training.note(text='顯示卡還沒有空位，等一下再試')
+        stow(device)
+        memory.in_training = True
+        say('接著訓練。')
+        gone = time.time() - went
+        training.note(gone=None, away=training.state().get('away', 0) + gone)
+        return gone
 
     def forget():
         for file in (training.REST, training.RESTING):
@@ -1144,7 +1208,12 @@ def learn(name, folder, chosen, onward=False):
             # The first two steps take longer than all others. The pictures differ in size, so one step alone says little.
             times, at = [*(times[-59:] if step - start != 3 else []), time.time() - at], time.time()
             try:
-                tell(step, steps, '正在訓練', left=sum(times) / len(times) * (steps - step), phase='train', curve=curve)
+                left = sum(times) / len(times) * (steps - step)
+                tell(step, steps, '正在訓練', left=left, phase='train', curve=curve)
+                if card and step < steps and LEASE.wished():
+                    tell(step, steps, '先讓出顯示卡，用完會自己接著練', left=left)
+                    gone = aside(step)  # No part of the pace.
+                    at, began, held = at + gone, began + gone, time.time()
             except Stopped:
                 if step % chosen['every'] and step < steps:
                     keep(step)  # What it learned so far can be tried too.
@@ -1168,14 +1237,14 @@ def train(name, onward=False, joined=0):
     kept = training.rest(folder, chosen) if onward else None
     if onward and not (kept and kept['same']):
         raise SystemExit(CHANGED)
-    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間工作台不能生圖。")
+    say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
-    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time())  # The clock of the page begins here, not with the cutouts.
+    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    with image_slot(comfy_service.api, 'train'):
+    with image_slot(comfy_service.api, 'train') as (card, _):
         release_memory(comfy_service.api)
-        learn(name, folder, chosen, onward)
+        learn(name, folder, chosen, onward, card)
         leave_card()
 
 
@@ -1276,7 +1345,7 @@ def go_on(name, joined):
     if odd := training.unclear(folder):
         raise SystemExit(f'訓練還沒開始，這幾張的描述沒有寫成功：{"、".join(odd)}。請自己寫，或按那張圖上的 ⋯ 重寫，再按「開始訓練」。')
     waits = len(training.only_written(folder))
-    training.note(began=time.time(), done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
+    training.note(began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
     kept = training.rest(folder, settings(folder))
     train(name, bool(kept and kept['same']), joined)  # A training that was cut off goes on when nothing of it changed, as the page says.
     return attempt(name) + (f'有 {waits} 張的描述沒有檢查到，請自己看一下。' if waits else '')

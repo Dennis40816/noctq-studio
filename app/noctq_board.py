@@ -1543,7 +1543,7 @@ async def write_ahead(req):
     # A larger model would push the image model out, and an edit has a picture to look at first.
     ready = bool(key and not opts.get('helper') and active is None and not line and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
     if ready:
-        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), idle, CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
+        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), lambda: idle() and noctq_ahead.card_is_ours(), CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
         looker.start()
     return reply({'ready': ready})
 

@@ -62,7 +62,7 @@ async def ollama(req):
             if path not in LOADS or asked.get('keep_alive') == 0 and not any(asked.get(k) for k in ('messages', 'prompt', 'input')):  # Without a question it only unloads.
                 await engine.ensure(session)
                 return await out.passed(session, data)
-            if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train':
+            if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train' or await asyncio.to_thread(LEASE.lent):  # Lent is for a picture, not for hours of questions.
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
             if going := await asyncio.to_thread(running):  # Every question would cost the run its model, which takes a while to load again.
                 raise Refused(503, f"NoctQ 正在{RUNS.get(going.get('step'), '寫訓練用的描述')}，做完就可以使用。")

@@ -7,9 +7,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
+import noctq_lease
 from noctq_lease import Lease, LeaseBusy, process_key
 
 OTHER = '''
@@ -17,7 +19,7 @@ import sys, time
 sys.path.insert(0, sys.argv[1])
 from noctq_lease import Lease
 lease = Lease(sys.argv[2], sys.argv[3])
-with lease.hold('image', wait=float(sys.argv[4])) as held:
+with lease.hold(sys.argv[5], wait=float(sys.argv[4])) as held:
     print('held', flush=True)
     sys.stdin.readline()
 print('released', flush=True)
@@ -27,6 +29,7 @@ print('released', flush=True)
 class LeaseTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)  # The last thing of all, after the threads that still write there have ended.
         self.folder = Path(self.temporary.name) / 'gpu'
         self.children = []
 
@@ -36,10 +39,9 @@ class LeaseTest(unittest.TestCase):
             child.wait()
             child.stdin.close()
             child.stdout.close()
-        self.temporary.cleanup()
 
-    def other(self, name='main', wait=0, ready=True):
-        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait)],
+    def other(self, name='main', wait=0, ready=True, task='image'):
+        child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.children.append(child)
         if ready:
@@ -166,6 +168,138 @@ class LeaseTest(unittest.TestCase):
         picture.join(6)
         question.join(6)
         self.assertEqual(order, ['unloaded', ('image', False), ('chat', False)], 'the picture came first')
+
+    def test_a_long_job_lends_the_card_and_takes_it_back(self):
+        lease, seen = Lease(self.folder, 'main'), []
+        with lease.hold('train') as held:
+            self.assertFalse(lease.wished())
+            other = self.other('main', wait=10, ready=False)
+            self.until(lease.wished)
+            lend = threading.Thread(target=lambda: (lease.lend(held, quiet=1), seen.append(lease.describe()['task'])))
+            lend.start()
+            self.assertEqual(other.stdout.readline().strip(), 'held')
+            time.sleep(1.5)
+            self.assertEqual(seen, [], 'it waits until the picture is done')
+            self.finish(other)
+            lend.join(10)
+            self.assertEqual(seen, ['train'])
+        self.assertEqual(lease.describe()['state'], 'free')
+
+    def test_a_job_of_another_environment_does_not_interrupt(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train'):
+            other = self.other('test', wait=10, ready=False)
+            self.until(lambda: lease.describe()['waiting'])
+            self.assertFalse(lease.wished())
+        self.assertEqual(other.stdout.readline().strip(), 'held')
+        self.finish(other)
+
+    def lending(self, held, quiet=.6):
+        lend = threading.Thread(target=held._lease.lend, args=(held,), kwargs={'quiet': quiet})
+        lend.start()
+        self.addCleanup(lend.join, 10)
+        return lend
+
+    def test_another_training_does_not_take_a_card_that_was_only_lent(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train') as held:
+            second = self.other('test', wait=60, ready=False, task='train')  # In line before the picture.
+            self.until(lambda: lease.describe()['waiting'])
+            picture = self.other('main', wait=10, ready=False)
+            self.until(lease.wished)
+            lend = self.lending(held)
+            self.assertEqual(picture.stdout.readline().strip(), 'held', 'the picture goes first')
+            self.assertEqual(lease.lent()['environment'], 'main')
+            self.assertEqual([w['task'] for w in lease.describe()['waiting']], [], 'the second training stands aside')
+            self.finish(picture)
+            lend.join(10)
+            self.assertEqual((held.owned, lease.describe()['environment'], lease.lent()), (True, 'main', None))
+            self.until(lambda: [w['task'] for w in lease.describe()['waiting']] == ['train'])
+        self.assertEqual(second.stdout.readline().strip(), 'held', 'and has its turn after the first')
+        self.finish(second)
+
+    def test_steady_work_of_others_does_not_keep_a_training_away(self):
+        lease = Lease(self.folder, 'main')
+        for name, task in (('test', 'image'), ('main', 'chat')):
+            with self.subTest(name=name, task=task), lease.hold('train') as held:
+                other = self.other(name, wait=10, ready=False, task=task)
+                self.until(lambda: lease.describe()['waiting'])
+                self.assertFalse(lease.wished())
+                lend = self.lending(held)
+                self.assertEqual(other.stdout.readline().strip(), 'held')
+                self.until(lambda: [w['task'] for w in lease.describe()['waiting']] == ['train'], 5)  # In line, while the other one still works.
+                self.finish(other)
+                lend.join(10)
+                self.assertTrue(held.owned)
+
+    def test_somebody_who_types_does_not_keep_a_training_away(self):
+        lease, typing, stop = Lease(self.folder, 'main'), Lease(self.folder, 'main'), threading.Event()
+
+        def words():  # Every pause in the typing asks for the longer words.
+            while not stop.is_set():
+                try:
+                    with typing.hold('ahead'):
+                        time.sleep(.2)
+                except LeaseBusy:
+                    time.sleep(.05)
+        writer = threading.Thread(target=words)
+        self.addCleanup(writer.join, 10)
+        self.addCleanup(stop.set)
+        with mock.patch.object(noctq_lease, 'TYPING', 1), lease.hold('train') as held:
+            began = time.monotonic()
+            lend = self.lending(held)
+            writer.start()
+            time.sleep(1.1)
+            self.assertFalse(held.owned, 'the words come first for a while')
+            lend.join(10)
+            self.assertTrue(held.owned)
+            self.assertLess(time.monotonic() - began, 6)
+
+    def test_a_note_that_stayed_behind_does_not_keep_a_training_away(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train') as held, mock.patch.object(lease, '_unlock', lambda handle, real=lease._unlock: (real(handle), lease._announce('image'))[0]):
+            lend = self.lending(held)
+            lend.join(8)
+            self.assertFalse(lend.is_alive(), 'nobody holds the card')
+            self.assertTrue(held.owned)
+
+    def test_a_program_that_looks_at_the_lock_file_does_not_end_a_job(self):
+        lease, real, looks = Lease(self.folder, 'main'), Path.open, iter(range(9))
+
+        def looked_at(path, *of, **how):
+            if path.name == 'gpu.lock' and next(looks) < 2:
+                raise PermissionError('somebody reads it')
+            return real(path, *of, **how)
+        with mock.patch.object(Path, 'open', looked_at), lease.hold('train', wait=5) as held:
+            self.assertTrue(held.owned)
+
+    def test_a_question_waits_for_the_step_of_its_own_training(self):
+        lease = Lease(self.folder, 'main')
+        with lease.hold('train'):
+            told = []
+            stop = iter(range(9))
+            for name, text in (('main', '做完這一步就會讓出來'), ('test', '要等那邊訓練完')):
+                with self.subTest(name=name), self.assertRaisesRegex(LeaseBusy, text):
+                    Lease(self.folder, name).acquire('prompt')
+
+            def check():
+                if next(stop) == 3:
+                    raise RuntimeError('waited')
+            with self.assertRaisesRegex(RuntimeError, 'waited'):
+                Lease(self.folder, 'main').acquire('vision', wait=0, check=check, tell=told.append)
+            self.assertEqual(len(told), 3)
+            self.assertRaises(LeaseBusy, Lease(self.folder, 'test').acquire, 'vision')
+            with self.assertRaisesRegex(LeaseBusy, '，要等訓練完'):  # It is not lent for a question from outside.
+                Lease(self.folder, 'main').acquire('chat')
+
+    def test_a_stop_while_the_card_is_lent_holds_nothing(self):
+        lease = Lease(self.folder, 'main')
+
+        def check():
+            raise RuntimeError('stop')
+        with self.assertRaisesRegex(RuntimeError, 'stop'), lease.hold('train') as held:
+            lease.lend(held, check=check)
+        self.assertEqual((lease.describe()['state'], held.owned, lease.lent()), ('free', False, None))
 
     def test_stopping_while_waiting_leaves_no_ticket(self):
         self.other('main')

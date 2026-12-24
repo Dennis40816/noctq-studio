@@ -114,6 +114,28 @@ def admit_gpu(api, *, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
     )
 
 
+def roomy(api):
+    """Is there room for a job that had lent the card? The caller owns the lease. Another program is never touched, so False means: wait."""
+    answers = True
+    try:
+        require_idle(api)
+    except (ValueError, RuntimeError) as exc:
+        if not isinstance(exc.__context__, OSError) or not isinstance(exc, GpuAdmissionError):
+            return False  # A workbench that ended in the middle leaves ComfyUI drawing without a lease. Or it answers with an error just now.
+        answers = False
+    used = used_vram_mib(quiet=True)
+    if not LIMIT_MIB or not used or used <= LIMIT_MIB:
+        return True
+    if not answers:
+        noctq_ollama.clear()
+        return (used_vram_mib(quiet=True) or 0) <= LIMIT_MIB
+    try:
+        admit_gpu(api, measured=used)
+        return True
+    except (OSError, ValueError, RuntimeError):  # One answer that did not come must not end the training of a night.
+        return False
+
+
 @contextmanager
 def image_slot(api, task='image'):
     """Queue for the card, check memory, and decide what happens to the models afterwards.
@@ -140,7 +162,9 @@ def image_slot(api, task='image'):
             asked = keep_warm.get()
             seconds = asked() if asked else None
             seconds = CONFIG.keep_warm_seconds if seconds is None else seconds
-            if usable and seconds:
+            if not held.owned:
+                pass  # It was lent and never came back. What is on the card belongs to somebody else.
+            elif usable and seconds:
                 held.keep(seconds, lambda: release_memory(api))
             elif not detached:
                 release_memory(api)

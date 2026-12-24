@@ -1066,7 +1066,7 @@ const flows = {
     await p.click('#recipeShots .shot button');
     await p.click('text=用這個畫風');
     assert.deepEqual(await p.run(`[art.key,artPictures().length,lookPictures.of('m:我的畫風').length]`), ['once', 1, 2]);
-    await p.run('save()'); await sleep(200); await p.go(`http://127.0.0.1:${board}/`);
+    await p.run('save()'); await p.until(`lookPictures.of('once').length===1`, 'the picture is stored'); await p.go(`http://127.0.0.1:${board}/`);
     await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
     // The settings of the first job bring the saved look back.
     await p.click('#canvasInfo').catch(() => {});
@@ -1527,9 +1527,13 @@ const flows = {
     assert.match(await read('#livePercent'), /^(39|40)%$/, 'the share of the time, with the pictures at the end');
     assert.match(await read('#liveEnd'), /^預計 (明天 )?\d\d:\d[05] 完成，含最後試畫約 5 分鐘$/);
     assert.deepEqual(await p.run(`[...document.querySelector('#livePhases').children].map(x=>x.className+(x.getAttribute('aria-current')??''))`), ['past', 'step', '']);
-    assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /不能生圖/);
+    assert.deepEqual(await p.run(`[${shown('#trainBar')},${shown('#trainStop')},${shown('#trainGo')}]`), [false, true, false]); assert.match(await read('#trainNote'), /先讓你畫/);
     assert.equal(await p.run(`document.querySelector('#liveRing svg').getBoundingClientRect().width`), 112, 'the ring goes around its number');
     await tidy('a run'); await look('train');
+    // An hour for which it let others draw is no part of the training. The workbench leaves it out, and the ring follows that.
+    await go({step: 'train', phase: 'train', done: 100, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 330, text: '先讓出顯示卡，用完會自己接著練', curve}); await said('#livePercent', '/^(9|10)%$/');
+    await go({step: 'train', phase: 'train', done: 300, total: 1000, left: 2700, after: 300, began: began - 1, elapsed: 1000, text: '正在訓練', curve}); await said('#livePercent', '/^2[45]%$/');
+    await go({step: 'train', phase: 'train', done: 420, total: 1000, left: 1500, after: 300, began, text: '正在訓練', curve}); await said('#livePercent', '/^(39|40)%$/');
     // The steps come unevenly. The time left does not jump, and the ring never goes back.
     await go({step: 'train', phase: 'train', done: 424, total: 1000, left: 1590, after: 300, began, text: '正在訓練', curve});
     await said('#liveTitle', '/第 424/'); await sleep(1200); assert.match(await read('#liveLeft'), /^還要約 (30|29) 分鐘$/); assert.match(await read('#livePercent'), /^(39|40)%$/);

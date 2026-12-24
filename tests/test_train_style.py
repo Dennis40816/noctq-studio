@@ -54,7 +54,7 @@ class TrainStyle(unittest.TestCase):
             (training.LORAS / f'{name}.safetensors').write_bytes(b'')
 
     def test_the_noise_of_a_training_changes_only_when_a_comparison_asks_for_it(self):
-        self.assertEqual(tool.SHIFT, 1)
+        self.assertEqual((tool.SHIFT, tool.SEED), (1, 7))
         for share in (.1, .5, .9):
             self.assertIs(tool.shifted(share, 1), share)
             self.assertGreater(tool.shifted(share, 1.83), share)
@@ -666,7 +666,7 @@ class TrainStyle(unittest.TestCase):
             cut.append(path.name)
             tool.keep_mask(path, Image.new('L', (800, 600), 255))
 
-        def learn(name, folder, chosen, onward):
+        def learn(name, folder, chosen, onward, held):
             now = training.running()
             self.assertEqual((training.uncut(folder, chosen), training.words_of(second), training.words_of(third)), ([], '我改過的', '新的'))
             self.assertEqual((now['done'], now['total'], now['phase']), (0, 0, 'ready'))
@@ -675,7 +675,7 @@ class TrainStyle(unittest.TestCase):
 
         learned = []
         tool.LEASE.cool.side_effect = lambda: second.with_suffix('.txt').write_text('我改過的', 'utf-8')  # Just before the training.
-        with mock.patch.multiple(tool, ask=answer, cut_out=cut_out, learn=learn, image_slot=lambda *of: nullcontext(), release_memory=mock.Mock(), attempt=lambda name: '試畫好了'):
+        with mock.patch.multiple(tool, ask=answer, cut_out=cut_out, learn=learn, image_slot=lambda *of: nullcontext(('held', 0)), release_memory=mock.Mock(), attempt=lambda name: '試畫好了'):
             tool.run('我的', 'describe')
         self.assertEqual((written, cut, learned, whole), (['a.png', 'b.png', 'c.png'], ['c.png', 'a.png', 'b.png'], ['我的'], [True] * 3))
         self.assertEqual(training.last('我的')['text'], '試畫好了')
@@ -783,6 +783,10 @@ class TrainStyle(unittest.TestCase):
                     self.assertRaises(tool.Unclear, tool.described, b'', chosen)
         with mock.patch.object(tool, 'ask', mock.AsyncMock(return_value=('人物：一位少年，坐著\n頭髮：黑色短髮\n表情：抱歉，我無法描述他的表情\n背景：公園', True))):
             self.assertEqual(tool.described(b'', chosen), '一位少年，坐著，黑色短髮，公園。', 'only the line that was refused is left out')
+        for phrase, wanted in (('我無法辨識背包上的logo', True), ('抱歉我無法辨識招牌上的文字', True), ("I can't read the logo", True), ('背包：我不能確認上面的字樣', True), ('招牌上的字無法辨識', False), ('招牌上的文字無法辨識', False),
+                               ("衣服上印有 I can't stop 字樣", False), ('衣服上寫著我不能停', False), ('胸前寫著：我不能停', False), ('招牌寫著：我們不能沒有你', False), ('書封文字：我不能說的秘密', False), ('眼睛無法看到', False),
+                               ('但我無法辨識背包上的logo', True), ('目前我無法確認標示的內容', True), ("Unfortunately I cannot read the logo", True), ('我字印在衣服上', False)):
+            self.assertIs(tool.refused(phrase), wanted, phrase)
         self.assertEqual(tool.told('補充：衣領有縫線，我無法確認顏色，地上有落葉', ['一位少年']), ['一位少年', '衣領有縫線', '地上有落葉'], 'nor does it come in with the details')
 
     def test_a_blank_answer_does_not_end_the_work_of_a_night(self):
@@ -941,7 +945,7 @@ class TrainStyle(unittest.TestCase):
             net.pair = torch.nn.Parameter(torch.randn(2, 8, generator=dice)), torch.nn.Parameter(torch.zeros(8, 2))
             return {'diffusion_model.x': net.pair}
 
-        memory = types.SimpleNamespace(get_torch_device=lambda: 'cpu', load_models_gpu=lambda *a, **k: None, in_training=False)
+        memory = types.SimpleNamespace(get_torch_device=lambda: 'cpu', load_models_gpu=lambda *a, **k: None, unload_all_models=lambda: None, soft_empty_cache=lambda: None, in_training=False)
         loader = types.SimpleNamespace(load_diffusion_model=lambda path: types.SimpleNamespace(model=Model()))
         comfy = types.SimpleNamespace(sd=loader, model_management=memory)
         rows = [(torch.randn(1, 4, 8, 8, generator=torch.Generator().manual_seed(n)), torch.zeros(1, 3, 4), None) for n in range(5)]
@@ -1002,6 +1006,30 @@ class TrainStyle(unittest.TestCase):
             self.assertFalse(training.rest(self.folder, chosen)['same'])
             with self.assertRaises(MemoryError):
                 learn(crash=40)
+            # A picture may go first in the middle. The training ends with the same numbers.
+            at.clear()
+            lent, stands, wishes, room, loads = [], [], iter(range(1, 99)), iter((True, False, True, True)), []
+
+            def load(models, **how):  # The first load is the beginning. After the second time the card is full once.
+                loads.append(len(lent))
+                if len(loads) == 3:
+                    raise torch.OutOfMemoryError('full')
+            with mock.patch.object(tool.LEASE, 'wished', lambda: next(wishes) in (20, 41)), mock.patch.object(tool, 'roomy', lambda api: next(room)), mock.patch.object(memory, 'load_models_gpu', load), \
+                    mock.patch.object(tool.LEASE, 'lend', lambda card, check: (time.sleep(.05), stands.append((training.state()['gone'], training.state().get('away', 0))), lent.append((card, memory.in_training, training.rest(self.folder, chosen)['step'])))):
+                tool.learn('我的', self.folder, chosen, False, 'card')
+            self.assertEqual((lent, memory.in_training), ([('card', False, 20)] + [('card', False, 41)] * 3, False), 'stored before it is lent, and lent again until there is room')
+            self.assertEqual(loads, [0, 1, 3, 4])
+            self.assertTrue(all(gone for gone, _ in stands), 'the page knows that it stands still')
+            self.assertEqual((stands[0][1], training.state()['gone']), (0, None))
+            self.assertGreater(training.state()['away'], .15)
+            aside = max(training.versions('我的'))
+            with mock.patch.object(tool.LEASE, 'wished', lambda: True), mock.patch.object(tool.LEASE, 'lend', side_effect=tool.Stopped), self.assertRaises(tool.Stopped):
+                tool.learn('我的', self.folder, chosen, False, 'card')
+            self.assertEqual(training.rest(self.folder, chosen)['step'], 1, 'a stop while the picture is drawn')
+            with self.assertRaises(MemoryError):
+                learn(crash=40)
+        for key, value in made(1).items():
+            self.assertTrue(torch.equal(value, made(aside)[key]), key)
         self.assertEqual(sorted(training.versions('我的'))[:4], [1, 2, 3, 4], 'going on belongs to the same training')
         self.assertTrue(any(v.abs().sum() > 0 for v in made(1).values()))
         for number in (2, 3):
@@ -1111,13 +1139,42 @@ class TrainStyle(unittest.TestCase):
     LOOK = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'usual', '描述方向': '', '必寫項目': ''}
 
     def test_what_is_doubted_is_put_right_in_two_rounds(self):
-        asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.4, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
+        asked = self.corrector(JUDGE=self.doubting(紅色外套=.9, 地板=.3, 左手拿書=.7, 眉毛微蹙=.5, 頭部微微傾斜=.6, 黑色短髮=.3, 右手拿著刀=.8),
                                INSTEAD=lambda request: '\n'.join(f'{n}｜{now}' for n, p in re.findall(r'(\d+)[.] (.*)', request) for word, now in {
                                    '紅色': '藍色外套', '地板': '看不到', '左手': '右手拿著刀', '傾斜': '頭部微微傾斜', '黑色': '黑色短髮'}.items() if word in p))
         now, changes, missed = tool.corrected(b'', '一位少年，紅色外套，地板為棕色，左手拿書，眉毛微蹙，頭部微微傾斜，黑色短髮。', self.LOOK)
         self.assertEqual(now, ['一位少年', '藍色外套', '眉毛微蹙', '黑色短髮'], 'a new phrase that is doubted goes, a vague one needs more doubt, and what is said twice stays unless the doubt is large')
         self.assertEqual(changes, [['紅色外套', '藍色外套'], ['地板為棕色', ''], ['左手拿書', ''], ['頭部微微傾斜', '']])
         self.assertEqual((asked, missed), (['JUDGE', 'INSTEAD', 'JUDGE'], []), 'no third round')
+
+    def test_the_first_phrase_comes_back_when_the_new_one_is_much_worse(self):
+        for first, then, back in ((.3, .8, True), (.3, .5, True), (.3, .49, False), (.55, .9, True), (.56, 1, False), (.3, .1, None)):
+            asked = self.corrector(JUDGE=self.doubting(左手抱書=first, 右手抱書=then), INSTEAD='2｜右手抱書')
+            now, changes, missed = tool.corrected(b'', '一位少年，左手抱書，黑色短髮', self.LOOK)
+            middle = ['右手抱書'] if back is None else ['左手抱書'] if back else []
+            self.assertEqual((now, changes), (['一位少年', *middle, '黑色短髮'], [] if back else [['左手抱書', ''.join(middle)]]), (first, then))
+            self.assertEqual((asked, missed), (['JUDGE', 'INSTEAD', 'JUDGE'], []), 'it costs no question')
+        self.corrector(JUDGE=self.doubting(various=.3, 一雙=.3, 木桌=.9, 兩隻=.9), INSTEAD='2｜木桌' + chr(10) + '4｜兩隻手')
+        self.assertEqual(tool.corrected(b'', '一位少年，various 書籍，雙手抱書，畫面下方有一雙抱著書的手', self.LOOK)[0], ['一位少年', '雙手抱書'], 'an English word and a hand that is told twice do not come back')
+
+    def test_what_is_left_out_is_asked_for_last(self):
+        long, asked = [f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(30)], []
+
+        def absent(request):
+            asked.append(request)
+            return '視線方向'
+        kinds = self.corrector(JUDGE=self.doubting(右下方=.3, 左下方=.4, 左手抱書=.3, 右手抱書=.9, 看著鏡頭=.1), ABSENT=absent, SUPPLY='視線方向｜雙眼看著鏡頭',
+                               INSTEAD=lambda request: chr(10).join(f'{n}｜' + ('視線看向左下方' if '視線' in p else '右手抱書') for n, p in re.findall(r'([0-9]+)[.] (.*)', request)))
+        now, changes, _ = tool.corrected(b'', '，'.join(['視線看向右下方', '左手抱書', *long]), self.LOOK, ['視線方向', '髮色'])
+        self.assertEqual((now[0], now[-1], len(now)), ('左手抱書', '雙眼看著鏡頭', 32))
+        self.assertEqual(changes, [['視線看向右下方', ''], ['', '雙眼看著鏡頭']])
+        self.assertNotRegex(asked[0], '視線看向|右手抱書', 'the question has the words that stay')
+        self.assertIn('左手抱書', asked[0])
+        self.assertEqual(kinds, ['JUDGE', 'INSTEAD', 'JUDGE', 'ABSENT', 'SUPPLY', 'JUDGE'])
+
+    def test_a_hand_that_comes_back_is_not_told_twice(self):
+        self.corrector(JUDGE=self.doubting(左手抱書=.3, 桌上=.9), INSTEAD='2｜書本放在桌上')
+        self.assertEqual(tool.corrected(b'', '一位少年，左手抱書，畫面左側有一隻抱著書的手', self.LOOK)[:2], (['一位少年', '左手抱書'], [['畫面左側有一隻抱著書的手', '']]))
 
     def test_a_right_description_stays_as_it_is(self):
         asked = self.corrector(JUDGE=self.doubting())
@@ -1143,7 +1200,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.corrected(b'', '右手把書抱在胸前，畫面中有一隻抱著書的手', self.LOOK)[0], ['右手把書抱在胸前'])
 
     def test_letters_in_the_picture_and_usual_loan_words_stay(self):
-        words = ['白色上衣胸前印有adidas字樣', '招牌上寫著open', '穿著白色T-shirt', '黑色oversize外套', '胸前有「love」']
+        words = ['白色上衣胸前印有adidas字樣', '招牌上寫著open', '穿著白色T-shirt', '黑色oversize外套', '胸前有「love」', '背包上有nike的logo', '瓶身標示milk', '霓虹燈排成cafe']
         asked = self.corrector(JUDGE=self.doubting())
         self.assertEqual((tool.corrected(b'', '，'.join(words), self.LOOK)[0], asked), (words, ['JUDGE']))
         self.corrector(JUDGE=self.doubting(), INSTEAD='1｜黑色shirt' + chr(10) + '2｜various 印花')
@@ -1154,6 +1211,15 @@ class TrainStyle(unittest.TestCase):
             self.corrector(JUDGE=self.doubting(棕色=doubt), INSTEAD='2｜藍色眼睛，看著畫面左下方')
             self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[:2], (['一位少年', '藍色眼睛看著畫面左下方'], [['棕色眼睛看著畫面左下方', '藍色眼睛看著畫面左下方']]), doubt)
             self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', '藍色眼睛看著畫面左下方')] if doubt > .55 else [])
+        for answer, now in (('看著畫面左下方，藍色眼睛', '藍色眼睛看著畫面左下方'), ('看著畫面右上方，棕色眼睛', '棕色眼睛看著畫面右上方')):
+            self.corrector(JUDGE=self.doubting(左下方=.7), INSTEAD='2｜' + answer)
+            self.assertEqual(tool.compared(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], [('棕色眼睛看著畫面左下方', now)], 'in the order of the old phrase')
+        for old, answer, now in (('少年的棕色眼睛看著畫面左下方', '棕色眼睛，看著畫面右上方', '棕色眼睛看著畫面右上方'), ('白色上衣搭配藍色長褲與紅色球鞋', '白色上衣，搭配黑色長褲，紅色球鞋', '白色上衣搭配黑色長褲紅色球鞋'),
+                                 ('黑色短髮額前有劉海', '黑色短髮，凌亂，額前有劉海', '黑色短髮凌亂額前有劉海'), ('黑色短髮額前有劉海', '凌亂，黑色短髮，額前有劉海', '凌亂黑色短髮額前有劉海'), ('棕色眼睛看著左邊', '眼睛，棕色眼睛，看著鏡頭', '棕色眼睛看著鏡頭'),
+                                 ('穿著白色短袖上衣的少年雙手抱書', '少年，右手抱書', '少年右手抱書'), ('畫面右側的書架上擺滿書籍', '書架上，放著盆栽', '書架上放著盆栽'), ('坐在長椅上的少年看著左方', '看著右方，少年', '少年看著右方')):
+            with self.subTest(old=old, answer=answer):
+                self.corrector(JUDGE=self.doubting(**{old: .7}), INSTEAD='2｜' + answer)
+                self.assertEqual(tool.compared(b'', f'一位少年，{old}', self.LOOK)[0], [(old, now)], 'it stands where the old words are gone')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色眼睛，看著畫面左下方')
         self.assertEqual(tool.corrected(b'', '一位少年，棕色眼睛看著畫面左下方', self.LOOK)[0], ['一位少年', '棕色眼睛看著畫面左下方'], 'all of it is the same again')
         self.corrector(JUDGE=self.doubting(棕色=.3), INSTEAD='2｜棕色短髮，髮尾外翹')
@@ -1499,10 +1565,10 @@ class TrainStyle(unittest.TestCase):
         @contextmanager
         def card(api, task):
             self.assertEqual(task, 'train')
-            yield
+            yield 'held', 0
 
-        def learn(name, folder, chosen, onward):
-            self.assertFalse(onward)
+        def learn(name, folder, chosen, onward, held):
+            self.assertEqual((onward, held), (False, 'held'))
             self.assertEqual(training.running()['step'], 'train')
             self.result('我的-v1-600')
             before = training.last('我的')
