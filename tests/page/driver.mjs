@@ -15,14 +15,20 @@ export function browserPath() {
   return ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file)) ?? null;
 }
 
-export async function launch(folder) {
-  const profile = path.join(folder, 'browser');
+// Node refuses to connect to these ports, as browsers do. The browser takes any free port, so once in a while it is one of them.
+const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+
+const stop = browser => process.platform === 'win32' ? spawnSync('taskkill', ['/T', '/F', '/PID', browser.pid]) : browser.kill('SIGKILL');
+
+export async function launch(folder, turn = 1) {
+  const profile = path.join(folder, 'browser' + (turn > 1 ? turn : ''));
   const browser = spawn(browserPath(), ['--headless=new', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
     '--disable-gpu', '--disable-breakpad', '--force-prefers-reduced-motion', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', 'about:blank'], {stdio: 'ignore'});
   const ready = path.join(profile, 'DevToolsActivePort');
   let lines = [];
   for (let i = 0; i < 300 && lines.length < 2; i++) { await sleep(50); try { lines = fs.readFileSync(ready, 'utf8').trim().split('\n'); } catch { } }
+  if (REFUSED.has(+lines[0])) { stop(browser); return launch(folder, turn + 1); }
   const socket = new WebSocket('ws://127.0.0.1:' + lines[0] + lines[1].trim());
   await new Promise((ok, bad) => { socket.onopen = ok; socket.onerror = bad; });
   let last = 0; const waiting = new Map(), listeners = [];
@@ -83,7 +89,7 @@ export async function launch(folder) {
   async function close() {
     await Promise.race([raw('Browser.close').catch(() => { }), sleep(2000)]);
     for (let i = 0; i < 20 && browser.exitCode === null; i++) await sleep(50);
-    if (browser.exitCode === null) process.platform === 'win32' ? spawnSync('taskkill', ['/T', '/F', '/PID', browser.pid]) : browser.kill('SIGKILL');
+    if (browser.exitCode === null) stop(browser);
   }
   return {page, close};
 }
