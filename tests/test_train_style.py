@@ -2632,6 +2632,26 @@ class TrainingPage(unittest.TestCase):
         self.assertIn(tool.JUDGE, second['content'][1]['text'])
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
+    def test_descriptions_can_be_emptied_and_come_back(self):
+        self.send('重來/create')
+        for name in 'abc':
+            self.send('重來/picture', {'file': f'{name}.png', 'data': png(picture((640, 480 + ord(name))))})
+        for name in 'ab':
+            self.send('重來/words', {'file': f'{name}.png', 'words': f'{name} 的描述'})
+        folder = self.home / '重來'
+        training.put(folder / training.HINTS, json.dumps({'a.png': '看左邊', 'b.png': '看右邊'}))
+
+        def words(body):
+            view = self.send('重來/clear', body)
+            return [p['words'] for p in view['pictures']], [p['hint'] for p in view['pictures']]
+        self.assertEqual(words({'files': ['a.png']}), (['', 'b 的描述', ''], ['', '看右邊', '']))
+        self.assertEqual(words({'files': ['a.png'], 'back': True})[0], ['a 的描述', 'b 的描述', ''])
+        self.assertEqual(words({}), ([''] * 3, [''] * 3), 'all of them')
+        self.assertEqual([p['older'] for p in self.send('重來/clear')['pictures']], [['a 的描述'], ['b 的描述'], []], 'a second time changes nothing')
+        self.send('重來/words', {'file': 'a.png', 'words': '新的'})
+        self.assertEqual(words({'files': ['a.png', 'b.png', 'c.png'], 'back': True})[0], ['新的', 'b 的描述', ''], 'new words stay')
+        self.send('重來/clear', {'files': ['../a.png']}, code=400)
+
     def test_a_run_hears_the_person_while_the_model_thinks(self):
         self.send('慢慢寫/create')
         self.send('慢慢寫/settings', {'去背': False, '描述模型': 'clip', '檢查模型': 'clip', '描述長度': 'usual'})

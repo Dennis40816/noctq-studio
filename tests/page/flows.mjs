@@ -1249,7 +1249,7 @@ const flows = {
     await p.until(`${go}==='讓模型寫描述 · 1 張'&&!${extra}.hidden&&${extra}.textContent==='先去背 · 2 張'`);
     await p.click('#trainCut'); await p.until(`${extra}.hidden`, 'nothing is cut out when all of the picture is learned');
     await p.click('#trainCut'); await p.until(`!${extra}.hidden`);
-    assert.deepEqual(await items(1), ['重寫描述', '檢查描述', '替這張去背', '這張不去背', '留作考題']);
+    assert.deepEqual(await items(1), ['重寫描述', '檢查描述', '清空描述', '替這張去背', '這張不去背', '留作考題']);
     await p.click(`${menu(2)} summary`); await tidy('the menu of a picture'); await look('menu');
     await p.key('Escape', 27); assert.deepEqual(await p.run(`[document.querySelector('#trainDialog').open,!!document.querySelector('.train-menu[open]')]`), [true, false], 'Escape closes the menu first');
     await deed(2, '這張不去背'); await p.until(`${extra}.textContent==='先去背 · 1 張'&&/不去背/.test(${text('.train-card:nth-child(2) .row')})`, 'one picture is learned whole');
@@ -1339,6 +1339,17 @@ const flows = {
     await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
     await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
     await p.until(`document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'and checked');
+    // To begin anew the words of one picture, or of all of them, can be emptied. One click brings them back.
+    const both = () => p.run(`[${words(0)}.value,${words(1)}.value]`), kept = await both(), undo = `document.querySelector('#undoArchive')`; assert.ok(kept.every(Boolean));
+    await p.click('.train-card .train-menu summary'); await p.run(`[...document.querySelectorAll('.train-card .deed')].find(b=>b.textContent==='清空描述').click()`);
+    await p.until(`${words(0)}.value===''&&${words(1)}.value!==''&&/已清空這張的描述/.test(${text('#toastText')})`, 'only this one'); await look('one-emptied');
+    await p.run(`${undo}.click()`); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'and back');
+    await p.click('#trainClear'); assert.equal(await p.run(text('#trainClear')), '再按一次，2 張的描述都清空');
+    await p.click('#trainCount'); assert.equal(await p.run(text('#trainClear')), '全部清空', 'a click beside it takes it back'); assert.deepEqual(await both(), kept);
+    await p.click('#trainClear'); await p.click('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
+    await tidy('without words'); await look('all-emptied');
+    await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'the older version is still there');
+    await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await both(), kept);
     // What the model put right by itself is listed under the picture. A click takes one of them back, ‹ all of them.
     const home = path.join(folder, 'main', 'data', 'style-training', '厚塗人物'), fixed = `document.querySelector('.train-fixes')`, list = `document.querySelector('#trainPoints')`;
     const put = (name, text) => fs.writeFileSync(path.join(home, name), typeof text === 'string' ? text : JSON.stringify(text));

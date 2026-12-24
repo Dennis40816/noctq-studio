@@ -756,6 +756,20 @@ def move(folder, file, back=False):
     keep_hint(folder / file, '')
 
 
+def clear(folder, files, back=False):
+    """Empty these descriptions, so that they can be written from the beginning. The words stay as an older version, and back brings the last one of them, where nothing new stands yet."""
+    for file in files:
+        path = folder / file
+        words, before = words_of(path), older(path)
+        if back and not words and before:
+            path.with_suffix('.txt').write_text(before[-1], 'utf-8')
+        elif not back:
+            keep_hint(path, '')
+            if words:
+                keep_old(path, words)
+                path.with_suffix('.txt').write_text('', 'utf-8')
+
+
 def forget(folder):
     """Delete all of a training or nothing. A run that just ended holds its log for a moment longer."""
     aside, patience = HOME / f'.removed-{uuid.uuid4().hex}', time.monotonic() + 15
@@ -851,10 +865,13 @@ def mount_training(app, board):
             (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
         elif what == 'drop':
             drop_doubts(folder)
+        elif what == 'clear':
+            files = b['files'] if isinstance(b.get('files'), list) else [p.name for p in pictures(folder)]
+            clear(folder, [picked(folder, file) for file in files], b.get('back') is True)
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'remove', 'run', 'stop', 'forget'):
+        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'stop', 'forget'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
