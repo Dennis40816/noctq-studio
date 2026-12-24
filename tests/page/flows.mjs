@@ -2825,6 +2825,15 @@ const flows = {
     await p.click('#drawClose');
     await p.click('#deeds summary').catch(() => { }); await tidy('phone deeds'); await p.run(`document.querySelector('#deeds').open=false`);
     await make('make the boat red'); await tidy('phone edited');
+    // The picture stays large enough to judge it, the tools for it share one row, and the button to start is on the screen.
+    for (const [width, height, least] of [[412, 780, 190], [390, 844, 200], [360, 740, 150], [360, 640, 110]]) {
+      await p.size(width, height); await sleep(200);
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `phone-edited-${width}x${height}.png`));
+      const [high, strip, tools, end] = await p.run(`[document.querySelector('#canvasSurface').getBoundingClientRect().height,document.querySelector('#reel').clientHeight,new Set([...document.querySelectorAll('.attach-tools>:not([hidden])')].map(e=>(r=>Math.round((r.top+r.bottom)/8))(e.getBoundingClientRect()))).size,document.querySelector('#submit').getBoundingClientRect().bottom]`);
+      assert.ok(high >= least, `the picture has ${high} of ${height}`); assert.ok(strip >= 56, `the strip has ${strip}`); assert.equal(tools, 1, 'one row at ' + width); assert.ok(end <= height, `the button ends at ${end} of ${height}`);
+      await tidy(`phone edited at ${width}x${height}`);
+    }
+    await p.size(390, 844);
     await p.click('#canvasCompare'); await p.until(`document.querySelector('#compareDialog').open`); await sleep(200); await tidy('phone compare');
   },
 };
