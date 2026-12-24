@@ -29,6 +29,7 @@ print('released', flush=True)
 class LeaseTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)  # The last thing of all, after the threads that still write there have ended.
         self.folder = Path(self.temporary.name) / 'gpu'
         self.children = []
 
@@ -38,7 +39,6 @@ class LeaseTest(unittest.TestCase):
             child.wait()
             child.stdin.close()
             child.stdout.close()
-        self.temporary.cleanup()
 
     def other(self, name='main', wait=0, ready=True, task='image'):
         child = subprocess.Popen([sys.executable, '-c', OTHER, str(ROOT / 'app'), str(self.folder), name, str(wait), task],
