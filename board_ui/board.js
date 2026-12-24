@@ -3163,7 +3163,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   };
   // While others are being done, this one joins the line.
   let asking=false,waits=false; // Asked for, and its turn has not come yet. From its first picture on, the run tells who waits.
-  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');unsent=null;asking=waits=true;void act('run',{step,file},name).then(out=>{asking=false;waits=waits&&!!out;}).then(()=>{if(now?.name===name)void look(name);});};
+  const single=(step,more={})=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');unsent=null;asking=waits=true;return act('run',{step,file,...more},name).then(out=>{asking=false;waits=waits&&!!out;if(now?.name===name)void look(name);return out;});};
   const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
@@ -3182,7 +3182,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   let bettered='';
   const fix=list=>{
    // The models are often unsure where somebody looks. Then it goes, and only a person can put the right words there.
-   better.firstChild.textContent='自動修正了 '+list.length+' 處'+(list.some(([was])=>GAZE.test(was))&&!GAZE.test(saved)?'。視線拿掉了，請自己補':'');
+   better.firstChild.textContent='模型改了 '+list.length+' 處'+(list.some(([was])=>GAZE.test(was))&&!GAZE.test(saved)?'。視線拿掉了，請自己補':'');
    if(bettered===JSON.stringify(list))return;bettered=JSON.stringify(list);better.hidden=!list.length;
    better.lastChild.replaceChildren(...list.map(([was,is])=>node('button',{type:'button',title:'按一下改回來',onclick:e=>{
     e.currentTarget.disabled=true;bettered=''; // One click is enough. The answer makes the list anew.
@@ -3194,7 +3194,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   // The same words serve the card and the large view, so that both always say the same.
   const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
   const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
-  const deeds={picWrite:()=>single('describe'),picCheck:()=>single('check'),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
+  const deeds={picWrite:hint=>single('describe',{hint}),picCheck:()=>single('check'),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
   return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
    seen=p;const run=now.run,going=!!run?.going,mine=going&&run.file===file;if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    item.classList.toggle('doing',mine);doing.classList.toggle('waits',waits);doing.hidden=!mine&&!waits;if(waits)doing.lastChild.textContent='排隊中';
@@ -3228,6 +3228,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  // One picture in large, with its words and buttons beside it. The arrows go through the pictures that the page lists.
  const pic=el('picDialog'),photo=el('picPhoto'),picZoom=wireCanvasZoom(photo.parentElement,photo,el('picZoom'));
+ const hint=el('picHint'),hints=new Map(); // What was typed for a picture and not sent yet.
  let shown=null,order=[],known=new Set(),cutToo=false,backdrop=false,warned='';
  const cardOf=file=>[...cards.values()].find(c=>c.file===file);
  function openPic(file){
@@ -3235,7 +3236,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(!pic.open)pic.showModal();if(!el('toast').hidden&&dialog.contains(el('toast')))pic.append(el('toast'));turnPic(file);
  }
  function turnPic(file){
-  shown?.home();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;picZoom.reset();fillPic();tick();
+  shown?.home();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;hint.value=hints.get(file)??'';picZoom.reset();fillPic();tick();
   const strip=el('picStrip'),b=strip.querySelector('[aria-current]');if(b)strip.scrollLeft=b.offsetLeft-strip.offsetLeft-(strip.clientWidth-b.offsetWidth)/2;
  }
  function fillPic(){
@@ -3251,7 +3252,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
   mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':p.checked?'檢查過了':'還沒檢查';mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
-  el('picWrite').textContent=p.words?'重寫描述':'讓模型寫描述';el('picCheck').hidden=!p.words;for(const id of ['picWrite','picCheck','picRecut'])el(id).disabled=busy;
+  el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=!p.words;for(const id of ['picWrite','picCheck','picRecut'])el(id).disabled=busy;
   const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
   only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
   el('picOnlyNote').textContent=!cuts?'整批的「去背，只學主體」沒有打開。':exam?'考題不拿去訓練，所以不用去背。':whole?'這張連背景一起學。':p.cut&&!cut?'找不到主體，這張會整張都學。':'背景不會學進畫風。';
@@ -3277,10 +3278,17 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  photo.onerror=()=>{if(pic.open){photo.hidden=true;el('picState').hidden=false;el('picState').textContent='無法載入圖片，檔案可能已移動。';}};
  el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
  for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;if(shown)fillPic();};
- for(const id of ['picWrite','picCheck','picRecut','picOnly','picExam','picDrop'])el(id).onclick=()=>shown?.deeds[id]();
+ hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);fillPic();}};
+ hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
+ el('picWrite').onclick=()=>{
+  const file=shown?.file,said=hint.value.trim();if(!file)return;
+  hints.delete(file);hint.value='';
+  shown.deeds.picWrite(said).then(out=>{if(!out&&said&&!hints.get(file)){hints.set(file,said);if(shown?.file===file){hint.value=said;fillPic();}}}); // Not to be typed again when it did not arrive.
+ };
+ for(const id of ['picCheck','picRecut','picOnly','picExam','picDrop'])el(id).onclick=()=>shown?.deeds[id]();
  // In a picture that is enlarged the arrow keys move it, as everywhere.
  pic.addEventListener('keydown',e=>{
-  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('textarea,select')||photo.parentElement.contains(e.target)&&el('picZoom').value!=='fit')return;
+  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('textarea,select,[type=text]')||photo.parentElement.contains(e.target)&&el('picZoom').value!=='fit')return;
   e.preventDefault();e.stopPropagation();stepPic(by);
  },true);
  pic.addEventListener('pointerdown',e=>{backdrop=e.target===pic;});

@@ -37,6 +37,7 @@ RECIPES = '訓練設定'  # One file for every training: the models, the setting
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
+HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
 REST, RESTING = '接續.pt', '接續.json'  # Where a training that was cut off goes on. The second one is for the page. Only the newest is kept.
@@ -211,6 +212,16 @@ def fixes(words, entry):
     if not entry or not said or sum(p in {*phrases(entry['from']), *phrases(entry['to'])} for p in said) * 2 < len(said):
         return []  # These are the words of a person, or of another picture under this name.
     return [(was, now) for was, now in entry['changes'] if (now in said if now else was not in said)]
+
+
+def hint(path):
+    return noted(path.parent / HINTS).get(path.name, '')
+
+
+def keep_hint(path, text):
+    """What the next writing of this picture has to change. '' for nothing."""
+    if text != hint(path):
+        put(path.parent / HINTS, json.dumps({k: v for k, v in {**noted(path.parent / HINTS), path.name: text}.items() if v}, ensure_ascii=False, indent=1))
 
 
 def points(folder, chosen):
@@ -722,6 +733,8 @@ def mount_training(app, board):
                 files = [ALL] if whole else [picked(HOME / name, b['file'])] if step in ONE_BY_ONE and 'file' in b else [ONWARD] if step == 'train' and b.get('onward') is True else []
                 if now and not (files and not whole and now['name'] == name and now['step'] in ONE_BY_ONE):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
+                if step == 'describe' and files and not whole:
+                    await asyncio.to_thread(keep_hint, HOME / name / files[0], b['hint'].strip() if isinstance(b.get('hint'), str) else '')
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
             else:
                 data = await board.decode(b.get('data'), '圖片') if what == 'picture' else None
