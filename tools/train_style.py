@@ -2113,7 +2113,7 @@ def measure(folder, files=()):
 
     It takes under a second for each. The others in the folder come along for a moment, because a person often asks for them next. Whatever goes wrong here costs only these lines."""
     chosen = settings(folder)
-    if not CONFIG.pose_model or not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
+    if not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
         return
     left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
     now = [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]
@@ -2121,6 +2121,9 @@ def measure(folder, files=()):
         return
 
     def work():
+        comfy_there()
+        if not (model := noctq_pose.reader()):
+            return
         with image_slot(comfy_service.api, uses=noctq_names.bones()):
             until = None
             for n, path in enumerate([*now, *(p for p in left if p not in now)], 1):
@@ -2132,7 +2135,7 @@ def measure(folder, files=()):
                     training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
                 if path.is_file() and training.bones(path) is None:
                     seen = shown(path)
-                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen))
+                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model))
     try:
         patient(work)
     except (Stopped, GpuAdmissionError, LeaseBusy):
@@ -2142,6 +2145,20 @@ def measure(folder, files=()):
 
 
 ALONG = 15  # Seconds for the pictures that nobody asked for yet.
+COMING = 20  # Seconds for a ComfyUI that just starts.
+
+
+def comfy_there():
+    """The language model does not need ComfyUI, so nobody waits for hours until it is back. See patient()."""
+    until = time.monotonic() + COMING
+    while True:
+        try:
+            return comfy_service.api('/queue')
+        except OSError:
+            if time.monotonic() >= until:
+                raise RuntimeError('ComfyUI 沒有開。') from None
+        training.note(text='正在等 ComfyUI 啟動，要用它量手腳的方向', file=None)
+        pause(1)
 
 
 class Work:

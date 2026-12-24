@@ -11,6 +11,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 import noctq_effort
 import noctq_needs
 import noctq_training as training

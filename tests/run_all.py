@@ -1,5 +1,4 @@
 """Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...]"""
-import json
 import os
 import subprocess
 import sys
@@ -10,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import alone  # noqa: E402
 WORKERS = min(8, max(4, (os.cpu_count() or 4) // 2))  # The tests mostly wait, so four of them fit on a small machine.
 LONG = ('page.PageTest.test_training', 'page.PageTest.test_trained', 'page.PageTest.test_redraw', 'page.PageTest.test_batch', 'board_flow', 'page.', 'train_style.TrainingPage')
 SHARED = 4  # tests of one class reuse its services, so they travel in small groups. A class may set GROUP.
@@ -36,17 +37,12 @@ def split(groups):
 
 
 def main():
-    # Without the settings of this computer, a test gives the same answer here and in CI.
     with tempfile.TemporaryDirectory() as folder:
-        plain = Path(folder) / 'settings.json'
-        # Never the ComfyUI, the Ollama or the Tailscale that is in use, and never the queue for the graphics card that is in use.
-        plain.write_text(json.dumps({'comfy_url': 'http://127.0.0.1:18298', 'ollama_url': 'http://127.0.0.1:18299', 'other_ollama_url': '', 'tailscale_exe': str(Path(folder) / 'no-tailscale.exe'), 'gpu_lease_dir': str(Path(folder) / 'lease')}), encoding='utf-8')
-        os.environ['NOCTQ_CONFIG'] = str(plain)
+        alone.settle(folder)
         run_tests(sys.argv[1:])
 
 
 def run_tests(wanted):
-    sys.path.insert(0, str(HERE))
     groups = {}
     for name, size in names(unittest.defaultTestLoader.discover(str(HERE))):
         if not wanted or any(w in name for w in wanted):

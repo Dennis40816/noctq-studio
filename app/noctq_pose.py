@@ -71,11 +71,19 @@ def _joints(names, boxes):
     return people
 
 
-def measured(picture):
-    """The joints of body, hands and feet in the bytes of a picture, as noctq_body has them, or None when nobody is there. The caller has the card."""
+def reader():
+    """The file of SDPose: the one in the settings, or else the one that ComfyUI has. '' when there is none."""
+    if CONFIG.pose_model:
+        return CONFIG.pose_model
+    found = [name for name in api('/models/checkpoints') if 'sdpose' in name.lower()]
+    return min(found, key=lambda name: ('wholebody' not in name.lower(), name), default='')  # The other kind reads no hands and no feet.
+
+
+def measured(picture, model):
+    """The joints of body, hands and feet in the bytes of a picture, as noctq_body has them, or None when nobody is there. The caller has the card. model: see reader()."""
     uid = uuid.uuid4().hex
     try:
-        record, *_ = finished({'1': node('CheckpointLoaderSimple', ckpt_name=CONFIG.pose_model), '11': node('LoadImage', image=upload(picture, uid)),
+        record, *_ = finished({'1': node('CheckpointLoaderSimple', ckpt_name=model), '11': node('LoadImage', image=upload(picture, uid)),
                                '21': node('SDPoseKeypointExtractor', model=['1', 0], vae=['1', 2], image=['11', 0], batch_size=1), '41': node('PreviewAny', source=['21', 0])})
     finally:
         clear_staged(uid)

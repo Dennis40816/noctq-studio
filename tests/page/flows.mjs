@@ -1966,7 +1966,7 @@ const flows = {
     const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
     // What the models are told: every step can be read, some can be left out, and the language can be chosen.
     await p.run(`document.querySelector('#trainHarness').open=true`);
-    await p.until(`document.querySelectorAll('#trainAsked .train-step').length===12`, 'every step is shown');
+    await p.until(`document.querySelectorAll('#trainAsked .train-step').length===15`, 'every step is shown');
     await p.run(`[...document.querySelectorAll('#trainAsked input')].find(x=>!x.disabled).click()`);
     await p.until(`[...document.querySelectorAll('#trainAsked input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
     await look("harness");

@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools'))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools')]
+import alone  # noqa: E402, F401
 import scan_private as scan  # noqa: E402
 
 AT = '@'
