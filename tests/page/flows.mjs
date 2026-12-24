@@ -1240,6 +1240,12 @@ const flows = {
     await p.until(`${go}==='加入圖片'`, 'it asks for pictures'); await tidy('no pictures'); await look('empty');
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
     await p.until(`document.querySelectorAll('.train-card').length===2&&/^讓模型寫描述 · 2 張/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'both pictures are there');
+    // To ask a service that does not run takes seconds. An answer about the model from before the last choice is no answer, and the new one does not wait for it.
+    const lacks = text('#trainNeeds summary'); await p.pick('#trainWriter', 'ollama'); await p.until(`/^✗ 還缺 5 項：寫描述和檢查的模型、ComfyUI/.test(${lacks})`, 'Ollama does not run');
+    await p.run(`(()=>{const real=window.fetch;window.held=[];window.fetch=async(u,...r)=>{const a=await real(u,...r);if(/needs$/.test(u)&&window.held)await new Promise(go=>held.push(go));return a;};})()`);
+    await p.pick('#trainWriter', 'clip'); await p.until(`held.length>0`); await p.run(`(window.late=held,window.held=null)`);
+    await p.pick('#trainWriter', 'builtin'); await p.until(`/^✗ 還缺 4 項：ComfyUI/.test(${lacks})`, 'the built-in one is the text model that every training needs', 6000);
+    await p.run(`late.forEach(go=>go())`); await sleep(200); assert.match(await p.run(lacks), /^✗ 還缺 4 項：ComfyUI/, 'the late answer changes nothing');
     // With the switch one press does all of it. It belongs to the training, and it is off at first.
     assert.equal(await p.run(`document.querySelector('#trainStraight').checked`), false);
     await p.click('#trainStraight'); await p.until(`${go}==='寫描述並訓練 · 2 張'&&/然後直接開始訓練，訓練約 \\d+ 分鐘/.test(${text('#trainNote')})`, 'it says what one press will do');
@@ -1506,6 +1512,25 @@ const flows = {
     await p.type('.train-card textarea', '我寫的描述'); const at = await p.run(`(()=>{const e=document.querySelector('#trainCut');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
     await p.press(...at, 400); await p.until(`!document.querySelector('#trainCut').checked`, 'the click counts', 3000);
     await change(words(1), '第二張的描述'); await p.until(`/^開始訓練/.test(${go})`, 'nothing is missing');
+    // Beside the button stands which models the training still needs. It only tells: the button works all the time, and it stays where it is.
+    const needs = text('#trainNeeds summary'), list = `document.querySelector('#trainNeeds')`, rows = `[...${list}.querySelectorAll('li')].map(li=>li.dataset.verdict+' '+li.lastChild.firstChild.textContent)`;
+    const model = (place, name) => {
+      const head = JSON.stringify({w: {dtype: 'U8', shape: [4], data_offsets: [0, 4]}}), size = Buffer.alloc(8), at = path.join(folder, 'main', 'comfy', 'models', place); size.writeUInt32LE(head.length);
+      fs.mkdirSync(at, {recursive: true}); fs.writeFileSync(path.join(at, name), Buffer.concat([size, Buffer.from(head + 'xxxx')]));
+    };
+    await p.until(`${needs}==='✗ 還缺 4 項：ComfyUI、生圖模型、文字模型、VAE。補好會自己變綠'&&${list}.checkVisibility()`, 'none of them is there'); assert.equal(await p.run(`${list}.open`), false, 'the pictures keep their room'); await look('needs-closed');
+    await p.run(`(()=>{window.off=0;window.spots=new Set();window.eye=setInterval(()=>{const b=document.querySelector('#trainGo'),r=b.getBoundingClientRect();off+=b.disabled||!b.checkVisibility();spots.add([innerWidth,r.right,r.bottom].map(Math.round).join());},20);
+      window.usual=window.setTimeout;window.setTimeout=(f,ms,...more)=>usual(f,ms===8000?300:ms,...more);})()`); // It looks every eight seconds, which is long for a test.
+    await p.click('#trainNeeds summary'); await p.until(`${list}.querySelector('li small').checkVisibility()`); await tidy('what the training needs'); await look('needs');
+    await p.size(390, 844); await tidy('what the training needs, on a phone'); await look('needs-phone'); await p.click('#trainNeeds summary'); await sleep(80); await p.click('#trainNeeds summary'); await sleep(80); await p.size(1366, 768);
+    fs.writeFileSync(path.join(folder, 'main', 'comfy', 'main.py'), ''); model('diffusion_models', 'NoctQ_V4_int8_convrot.safetensors'); model('text_encoders', 'qwen3vl_8b_int8_convrot.safetensors');
+    await p.until(`${needs}==='✗ 還缺 1 項：VAE。補好會自己變綠'`, 'the others are found by themselves');
+    assert.deepEqual(await p.run(rows), ['no VAE：qwen_image_2.1_vae_bf16.safetensors', 'yes ComfyUI', 'yes 生圖模型：NoctQ_V4_int8_convrot.safetensors', 'yes 文字模型：qwen3vl_8b_int8_convrot.safetensors'], 'what is missing comes first');
+    assert.match(await p.run(`${list}.querySelector('small').textContent`), /^找不到這個檔案。請放進 .+[\\/]vae 下載頁 ↗$/); assert.equal(await p.run(`${list}.querySelector('a').href`), 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1');
+    assert.equal(await p.run(`${list}.open`), true, 'it stays as the person left it'); await look('needs-one');
+    model('vae', 'qwen_image_2.1_vae_bf16.safetensors'); await p.until(`${needs}==='✓ 需要的模型都準備好了'&&${list}.dataset.verdict==='yes'`, 'it turns green by itself'); await tidy('all of it is there'); await look('needs-green');
+    await p.size(390, 844); await tidy('all of it is there, on a phone'); await look('needs-green-phone'); await p.size(1366, 768); await p.click('#trainNeeds summary');
+    assert.deepEqual(await p.run(`(clearInterval(eye),window.setTimeout=usual,[off,[...spots].filter(s=>s.startsWith('1366')).length,[...spots].filter(s=>s.startsWith('390')).length])`), [0, 1, 1], 'the button is always there, in one place');
     await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
     await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
     await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.run(`document.querySelector('#trainMore').open=true`);
@@ -1518,8 +1543,8 @@ const flows = {
     await p.click('#trainClose'); await open();
     await p.until(`${go}==='試畫比較'`, 'the results are found'); await look('waiting');
     await p.click('#trainGo');
-    await p.until(shown('#trainStop'), 'the run can be stopped'); await tidy('while it draws'); await look('drawing');
-    await p.until(`/^重新訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'every scene is drawn', 60000);
+    await p.until(shown('#trainStop'), 'the run can be stopped'); assert.equal(await p.run(shown('#trainNeeds')), false, 'it has begun, so nobody asks any more'); await tidy('while it draws'); await look('drawing');
+    await p.until(`/^重新訓練/.test(${go})&&!document.querySelector('#trainGo').hidden`, 'every scene is drawn', 60000); await p.until(shown('#trainNeeds'), 'and for the next training');
     await p.until(`document.querySelectorAll('#trainScenes img').length===4&&[...document.querySelectorAll('#trainScenes img')].every(i=>i.naturalWidth>0)`, 'the picture that was kept back stands beside its scene');
     assert.equal(await p.run(text('#trainUse')), '用 700 步這份');
     await tidy('the results'); await look('results');
@@ -1693,11 +1718,18 @@ const flows = {
     // A training that was cut off goes on from there. When something changed since, the page says why it cannot.
     await p.run(`(()=>{window.list=null;window.rest={step:420,steps:1000,same:true,minutes:31};const real=window.fetch;window.sent=[];window.fetch=async(u,...r)=>{
       const at=decodeURIComponent(u);if(at.endsWith('/厚塗人物/run')){sent.push(JSON.parse(r[0].body));return real('/api/training/'+encodeURIComponent('厚塗人物'));}
-      const a=await real(u,...r);if(!at.endsWith('/api/training/厚塗人物')||!a.ok)return a;return Response.json({...await a.json(),next:'train',rest:window.rest});};})()`);
+      if(window.lacks&&at.endsWith('/needs'))return Response.json({needs:window.lacks});
+      const a=await real(u,...r);if(!at.endsWith('/api/training/厚塗人物')||!a.ok)return a;return Response.json({...await a.json(),next:'train',rest:window.rest,...window.other});};})()`);
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainOnward'), 'it can go on');
     assert.deepEqual([await read('#trainOnward'), (await read('#trainGo')).slice(0, 4), await p.run(`document.querySelector('#trainGo').className`)], ['從第 420 步接著練 · 約 31 分鐘', '重新訓練', 'text-action']);
     assert.match(await read('#trainNote'), /^上次練到第 420 .+ 1000 步。接著練，前面的不用重來。$/); await tidy('a training that was cut off'); await look('rest');
     await p.size(390, 844); await tidy('going on, on a phone'); await look('rest-phone'); await p.size(1366, 768);
+    // Another training is going on. Nobody looks then, so nothing is promised here.
+    const missing = shown('#trainNeeds'); await p.until(missing); await p.run(`window.other={elsewhere:'別的'};trainingLook()`); await p.until(`!${missing}&&document.querySelector('#trainOnward').disabled`, 'the list waits too');
+    await p.run(`window.other={};trainingLook()`); await p.until(`${missing}&&!document.querySelector('#trainOnward').disabled`, 'it is back');
+    // Only the run can find out about an Ollama that it starts itself. That is neither green nor missing.
+    await p.run(`window.lacks=[['ComfyUI','','yes',''],['寫描述的模型','Qwen4','unsure','Ollama 還沒啟動。']].map(([what,name,verdict,todo])=>({what,name,verdict,todo,link:''}));trainingLook()`);
+    await said('#trainNeeds summary', '/^？ 有 1 項要開始之後才能確認$/'); assert.deepEqual(await p.run(`[document.querySelector('#trainNeeds').dataset.verdict,...[...document.querySelectorAll('#trainNeeds li')].map(li=>li.textContent)]`), ['unsure', '？寫描述的模型：Qwen4Ollama 還沒啟動。', '✓ComfyUI']);
     await p.click('#trainOnward'); await p.until(`sent.length===1`); assert.deepEqual(await p.run(`sent[0]`), {step: 'train', onward: true});
     await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);

@@ -3555,6 +3555,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
   stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file;go.hidden=going||!!adding;el('trainOnward').hidden=true;
   el('trainRestart').hidden=go.hidden||now.next==='open'||!el('trainRestart').textContent; // It only tells. The button works.
+  showNeeds();
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   const waits=going?run.waits?.length??0:0;el('trainLine').hidden=!waits;el('trainLine').textContent='排隊 '+waits+' 張';
   if(going){
@@ -3573,6 +3574,27 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace(/，(再?)\{fix\}/,(_,then)=>now.settings['純提示']?'':'，'+then+(now.settings['自動修正']?'自動修正':'檢查一次')),own&&run.failed);
+ }
+ // What the training needs, looked at again and again until it begins. It only tells: the button works with any of it missing.
+ let needs=null,seeking='';
+ const about=()=>JSON.stringify([now.name,now.next,...['描述模型','檢查模型','純提示','寫完就訓練'].map(k=>now.settings[k])]);
+ async function seek(){
+  const wanted=about();if(seeking===wanted)return;seeking=wanted;
+  try{const found=(await ask(address(now.name,'/needs'))).needs;if(now&&about()===wanted){needs=found;showNeeds();}}catch{/* The next look may do better. */} // It may take seconds, and by then another model may be chosen.
+  finally{if(seeking===wanted)seeking='';}
+ }
+ function showNeeds(){
+  if(now.run?.going||now.elsewhere)needs=null; // Nobody looks during a run, so this would be old at its end.
+  const box=el('trainNeeds'),next=JSON.stringify(needs);box.hidden=go.hidden||!needs;if(box.hidden||box.dataset.now===next)return;box.dataset.now=next;
+  const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
+  const some=v=>needs.filter(x=>x.verdict===v),bad=some('no'),later=some('unsure'),worst=bad.length?'no':later.length?'unsure':'yes';
+  box.dataset.verdict=worst; // Only the person opens it. By itself it would take the room of the pictures, on a phone nearly all of it.
+  box.firstChild.textContent=VERDICTS[worst][0]+' '+(bad.length?'還缺 '+bad.length+' 項：'+bad.map(x=>x.what).join('、')+'。補好會自己變綠':later.length?'有 '+later.length+' 項要開始之後才能確認':'需要的模型都準備好了');
+  box.lastChild.replaceChildren(...[...bad,...later,...some('yes')].map(x=>{
+   const said=node('small',{textContent:x.todo});if(x.link)said.append(' ',node('a',{href:x.link,target:'_blank',rel:'noopener noreferrer',textContent:'下載頁 ↗'}));
+   const li=node('li',{},node('span',{className:'mark',role:'img',ariaLabel:VERDICTS[x.verdict][1],textContent:VERDICTS[x.verdict][0]}),node('span',{},x.what+(x.name?'：'+x.name:''),...(x.todo?[said]:[])));
+   li.dataset.verdict=x.verdict;return li;
+  }));
  }
  // A run of an hour or more. Between two answers of the workbench its clock goes on here, once a second.
  let clock=0,held=null,since=0,most=0,taken=0;
@@ -3649,13 +3671,13 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();if(!state.run?.going&&!state.elsewhere&&!adding)void seek();
   if(state.run?.going)warned='';else if(shown&&state.run?.failed&&state.run.text!==read&&state.run.text!==warned)toastError(warned=state.run.text);
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
-  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=true;
+  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=el('trainNeeds').open=false;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
  }
