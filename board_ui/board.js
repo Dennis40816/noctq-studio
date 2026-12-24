@@ -3458,6 +3458,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // One description out of several. It is ready as it is, so its card only says where it comes from.
  const several=(state=now)=>!state.settings['純提示']&&state.settings['寫幾份']>1;
  const corrected=p=>!!p.merged&&!p.merged.waits&&!p.merged.whole,origin=p=>!p.merged?'':p.merged.waits?'等著合成 '+p.merged.of+' 份':p.merged.whole?'由 '+p.merged.of+' 份合成':'沒有合成，改用第 1 份';
+ // Words that follow the hint already are written anew, with that hint. Otherwise only what it asks for changes.
+ const anew=(p,said)=>!said||!!p.words&&said===p.said&&said!==p.hint;
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const file=p.file,name=now.name;let unsent=null,tries=0,saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p;
@@ -3491,7 +3493,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   };
   // With a hint that was typed for this picture, or that is still to be followed.
   const rewrite=said=>{hints.delete(file);return single('describe',{hint:said}).then(out=>{if(!out&&said&&now?.name===name&&!hints.get(file))hints.set(file,said);return out;});};
-  const write=deed(()=>rewrite((hints.get(file)??seen.hint).trim())),compare=deed(()=>single('check')),empty=deed(()=>void clearWords([file]));
+  const write=deed(()=>rewrite((hints.get(file)??seen.told).trim())),compare=deed(()=>single('check')),empty=deed(()=>void clearWords([file]));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
   words.onchange=()=>{saved=wordings[at]=words.value.trim();tries=0;send();};
   // What the check found. A click takes over what the picture shows, or takes out what is not there. The words can still be typed.
@@ -3523,7 +3525,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    seen=p;const run=now.run,going=!!run?.going,mine=going&&run.file===file;if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step);
    // Writing the same into a hundred cards every two seconds makes the page stutter. Words that are not kept yet are looked after below.
-   const said=(hints.get(file)??p.hint).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
+   const said=(hints.get(file)??p.told).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
    item.classList.toggle('doing',mine);doing.classList.toggle('waits',waits);doing.hidden=!mine&&!waits;if(waits)doing.lastChild.textContent='排隊中';
    const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
@@ -3532,10 +3534,10 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
     wordings=p.words||p.older.length?[...new Set([...wordings.filter(w=>w&&!p.older.includes(w)),...p.older,p.words])]:[''];at=wordings.indexOf(p.words);words.value=saved=p.words;which();
    }
    if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
-   write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
+   write(!anew(p,said)?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
-   about.textContent=[exam?'考題':cuts&&all?'不去背':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
-   weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
+   about.textContent=[exam?'考題':cuts&&all?'不去背':'',said?'有提示':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.odd?.length?'提示和圖不同':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.odd?.length?'你說「'+p.odd.join('、')+'」，模型看到的不一樣。描述照你的寫了。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
  grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
@@ -3545,7 +3547,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  const wayBack=(text,again)=>toast(text,async()=>{if(!await again())wayBack('還沒有全部復原。內容都還在，請再按一次。',again);});
  // To begin anew. For a moment one click brings back the words, and those that they were before.
  async function clearWords(files){
-  const name=now.name,n=files.length;for(const file of files)hints.delete(file);
+  const name=now.name,n=files.length;
   if(await act('clear',{files},name))wayBack(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>act('clear',{files,back:true},name));
  }
  function showPictures(){
@@ -3569,8 +3571,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const files=now.pictures.map(p=>p.file);order=files.filter(f=>cardOf(f)?.item.checkVisibility());known=new Set(files);warned=now.run?.failed?now.run.text:'';
   if(!pic.open)pic.showModal();if(!el('toast').hidden&&dialog.contains(el('toast')))pic.append(el('toast'));turnPic(file);
  }
+ // What is said about a picture is kept as it is typed, so that it holds when all of them are written.
+ function keepHint(){
+  const file=shown?.file,p=now?.pictures.find(p=>p.file===file);if(!p||!hints.has(file))return;
+  const text=hints.get(file).trim();if(text===p.told)return void hints.delete(file);
+  void act('tell',{file,text}).then(out=>{if(out&&hints.get(file)?.trim()===text){hints.delete(file);if(shown)fillPic();}});
+ }
  // The words go back to their card, and its menu tells of a hint that was typed here.
- function leaveCard(){const last=shown;if(!last)return;last.home();const p=now?.pictures.find(p=>p.file===last.file);if(p)last.fill(p);}
+ function leaveCard(){const last=shown;if(!last)return;keepHint();last.home();const p=now?.pictures.find(p=>p.file===last.file);if(p)last.fill(p);}
  function turnPic(file){
   leaveCard();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;hint.value=hints.get(file)??'';picZoom.reset();fillPic();tick();
   const strip=el('picStrip'),b=strip.querySelector('[aria-current]');if(b)strip.scrollLeft=b.offsetLeft-strip.offsetLeft-(strip.clientWidth-b.offsetWidth)/2;
@@ -3588,11 +3596,12 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
   mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':origin(p)||(p.checked?'檢查過了':'還沒檢查');mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';el('picWhy').hidden=!p.words||!!wrong||!corrected(p);
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picLeave').hidden=!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
-  if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
-  el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
-  // Without this nobody could tell whether the hint, which is gone from its field by then, had been of any use.
-  const [asked,why,what]=run?.missed?.[p.file]??[],missed=!!why&&asked===p.hint,told=el('picSaid');told.hidden=mine||waits||!missed&&!p.said;told.className=missed?'warn':'quiet';
-  told.textContent=!missed?'照「'+p.said+'」'+(p.fixes.length?'改了 '+p.fixes.length+' 處，列在描述下面。':'寫好了。'):why==='late'?'你剛才改了描述，所以留著你改的，沒有換成模型寫的。提示還留著，要的話再按一次。':
+  if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.told)hint.value=p.told;
+  const box=hint.value.trim();
+  el('picWrite').textContent=!anew(p,box)?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'哪裡寫錯或漏了？例如：她看的是右邊，不是鏡頭':'模型看不出來的事，例如：她叫小夜，手上是長笛。可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
+  // Without this nobody could tell whether the hint had been of any use.
+  const [asked,why,what]=run?.missed?.[p.file]??[],missed=!!why&&asked===box,odd=p.odd??[],told=el('picSaid');told.hidden=mine||waits||!missed&&!(p.said&&p.said===box);told.className=missed||odd.length?'warn':'quiet';
+  told.textContent=!missed?odd.length?'你說「'+odd.join('、')+'」，模型看到的不一樣。描述照你的寫了，說錯的話改掉提示再重寫。':p.asked&&p.fixes.length?'已照提示改了 '+p.fixes.length+' 處，列在描述下面。':'已照提示寫好。':why==='late'?'你剛才改了描述，所以留著你改的，沒有換成模型寫的。提示還留著，要的話再按一次。':
    why==='part'?'改過了，但可能還沒完全照提示：'+what+'。提示還留著，可以再按一次，或換個說法。':'模型看了提示，但沒有改出不一樣的描述。提示還留著：換個說法，或直接寫出要的詞，再試一次。';
   const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
   only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
@@ -3620,11 +3629,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
  for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;if(shown)fillPic();};
  hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);fillPic();}};
- hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.repeat&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
+ hint.onchange=keepHint;
+ hint.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
  el('picWrite').onclick=()=>{
   const file=shown?.file,name=now?.name,said=hint.value.trim();if(!file||shown.waits())return;
-  hint.value='';
-  shown.deeds.picWrite(said).then(out=>{if(!out&&now?.name===name&&shown?.file===file&&hints.get(file)===said){hint.value=said;fillPic();}}); // Not to be typed again when it did not arrive.
+  shown.deeds.picWrite(said).then(out=>{if(!out&&now?.name===name&&shown?.file===file)fillPic();}); // It stays in its field, also when it did not arrive.
  };
  for(const id of ['picCheck','picClear','picRecut','picOnly','picExam','picDrop'])el(id).onclick=()=>shown?.deeds[id]();
  // In a picture that is enlarged the arrow keys move it, as everywhere.

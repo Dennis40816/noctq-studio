@@ -36,6 +36,8 @@ class Several(unittest.TestCase):
     FIRST = '人物：一位少年，坐著\n頭髮：黑色短髮\n眼睛：棕色眼睛看著畫面左下方\n衣服：藍色外套\n背景：咖啡店'
     SAID = '一位少年，坐著，黑色短髮，棕色眼睛看著畫面左下方，藍色外套，咖啡店'
 
+    HINT = '她叫小夜，手上是長笛，目光看向右邊'
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras', CONFIG=mock.Mock(large={'ollama': 'own-qwen4:32k'}, vision_model='')))
@@ -354,6 +356,94 @@ class Several(unittest.TestCase):
         tool.run('我的', 'describe', 'a.png')
         self.assertEqual((self.asked, self.words()), (['REVISE', 'OBEY', 'JUDGE'], self.SAID.replace('坐著', '站著')))
         self.assertEqual((self.row()['fixes'], self.row()['merged']), ([('坐著', '站著')], None), 'what a hint changed is listed as before')
+
+    def test_what_is_said_about_a_picture_is_in_every_draft(self):
+        """Before the first writing, and again when all of them are written anew."""
+        path = self.add()
+        first = self.FIRST.replace('一位少年', '小夜') + '\n補充：手上拿著長笛'
+        training.ask_about(path, self.HINT)
+        right = first.replace('左下方', '右側')
+        for again in (False, True):
+            self.model(WRITE=[right, first, right], FINAL=right, OBEY=lambda request: ''.join(f'{n}｜有\n' for n, _ in lines(request.split('描述：')[0])))
+            tool.run('我的', 'describe', *([training.ALL] if again else []))
+            self.assertEqual((self.asked.count('WRITE'), self.asked.count('FINAL'), self.asked.count('REVISE')), (3, 1, 0), 'it is made of several, like any other')
+            self.assertTrue(all(self.HINT in request for request in (*self.asks('WRITE'), *self.asks('FINAL'), *self.asks('OBEY'))))
+            self.assertNotIn('左下方', '，'.join(p for _, p in lines(self.asks('FINAL')[0])), 'what the person knows better is no fact')
+            self.assertIn('棕色眼睛看著畫面右側', self.words())
+            row = self.row()
+            self.assertEqual((row['hint'], row['told'], row['said'], row['odd'], row['fixes'], row['merged']), ('', self.HINT, self.HINT, [], [], {'of': 3, 'whole': True, 'waits': False}), 'it stays in its field, and nothing is left to press')
+            training.settle_hints(self.folder)
+
+    def test_the_person_comes_first_where_the_picture_seems_to_show_something_else(self):
+        path = self.add()
+        training.ask_about(path, '手上是長笛')
+        kept = self.FIRST + '\n補充：手上是長笛'
+        self.model(WRITE=[self.FIRST] * 3, FINAL=self.FIRST, JUDGE=doubting(長笛=.9), OBEY=['1｜沒有提到長笛', '1｜有'], REVISE=self.SAID + '，手上是長笛')
+        tool.run('我的', 'describe')
+        self.assertIn('手上是長笛', self.words())
+        self.assertEqual((self.row()['odd'], self.row()['doubts']), (['手上是長笛'], []), 'it is told, and stops nothing')
+        self.assertEqual(training.last('我的')['missed'], {})
+        self.model(WRITE=[kept] * 3, FINAL=kept, JUDGE=doubting(長笛=.9), INSTEAD=lambda request: ''.join(f'{n}｜看不到\n' for n, _ in lines(request)))
+        tool.run('我的', 'describe', training.ALL)
+        self.assertIn('手上是長笛', self.words(), 'the check does not take it away again')
+        self.model(WRITE=[self.FIRST] * 3, FINAL=self.FIRST, OBEY='1｜沒有提到長笛', REVISE=self.SAID)
+        tool.run('我的', 'describe', training.ALL)
+        self.assertEqual(training.last('我的')['missed']['a.png'][:2], ['手上是長笛', 'part'], 'and when the model does not write it, the page says so')
+
+    def test_words_that_came_with_a_picture_are_shown_to_the_last_draft(self):
+        path = self.add(words='一位少年，手裡有一本書')
+        self.model(WRITE=[self.FIRST] * 3, FINAL=self.FIRST)
+        tool.run('我的', 'describe', training.ALL)
+        self.assertEqual(['手裡有一本書' in request for request in self.asks('WRITE')], [False, False, True], 'the others say what they see')
+        self.assertIn('一位少年，手裡有一本書', training.older(path))
+        self.model(WRITE=[self.FIRST] * 3, FINAL=self.FIRST)
+        tool.run('我的', 'describe', training.ALL)
+        self.assertFalse(any('只供參考' in request for request in self.asks('WRITE')), 'the model does not go by its own words')
+
+    def test_a_single_description_keeps_to_it_too(self):
+        path = self.add()
+        self.settle(寫幾份=1)
+        training.keep_said(path, '手上是長笛')
+        self.model(WRITE=self.FIRST, OBEY=['1｜沒有提到長笛', '1｜有'], REVISE=self.SAID + '，手上是長笛')
+        tool.run('我的', 'describe')
+        self.assertEqual((self.words(), self.row()['said'], self.row()['fixes']), (self.SAID + '，手上是長笛', '手上是長笛', [('', '手上是長笛')]))
+
+    def test_what_is_said_goes_with_its_picture(self):
+        path, other = self.add(), self.add('b.png')
+        training.keep_said(path, '手上是長笛')
+        training.remove(self.folder, ['a.png'])
+        self.add()
+        self.assertEqual(self.row()['told'], '', 'another picture under the same name begins with nothing')
+        path.unlink()
+        training.remove(self.folder, ['a.png'], back=True)
+        self.assertEqual([p['told'] for p in training.detail('我的')['pictures']], ['手上是長笛', ''])
+        training.clear(self.folder, ['a.png'])
+        self.assertEqual(self.row()['told'], '手上是長笛', 'it is about the picture and not about the words')
+        training.say_again(path, '')
+        self.assertEqual((self.row()['told'], training.said_of(path)), ('', ''))
+
+    def test_when_a_hint_changes_the_words_that_are_there(self):
+        path = self.add(words='一位少年，坐著。')
+        for text, waits in (('他站著', '他站著'), ('', '')):
+            training.ask_about(path, text)
+            self.assertEqual((training.hint(path), training.said_of(path)), (waits, text))
+        training.keep_fix(path, '', '一位少年，坐著。', (), '他坐著')
+        training.ask_about(path, '他坐著')
+        self.assertEqual((training.hint(path), training.said_of(path)), ('', '他坐著'), 'they follow it already, so all of them are written anew')
+        training.keep_hint(path, '他坐著')
+        training.ask_about(path, '他坐著')
+        self.assertEqual(training.hint(path), '他坐著', 'the last try did not do all of it')
+        (self.folder / training.SAID).unlink()
+        training.keep_hint(path, '')
+        self.assertEqual(self.row()['told'], '他坐著', 'a training from before knows only what its words follow')
+        training.settle_hints(self.folder)
+        path.with_suffix('.txt').write_text('', 'utf-8')
+        self.assertEqual(self.row()['told'], '他坐著', 'and keeps it when all are written anew')
+
+    def test_what_a_hint_tells_of_the_picture(self):
+        for hint, facts, names in ((self.HINT, ['手上是長笛', '目光看向右邊'], ['小夜']), ('多寫衣服的材質，再看一次手', [], []), ('她看的是右邊，不是鏡頭', ['她看的是右邊'], []), ('把毛帽刪掉，200 字以內', [], []), ('短一點。外套是藍色', ['外套是藍色'], [])):
+            chosen = {**training.settings(self.folder), '這張的提示': hint}
+            self.assertEqual((tool.facts_of(chosen), tool.names_of(chosen)), (facts, names), hint)
 
     def test_an_older_training_stays_what_it_was(self):
         self.add()
