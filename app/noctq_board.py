@@ -54,6 +54,7 @@ from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_tex
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
+from noctq_phone import mount_phone, phone
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
 from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
@@ -967,12 +968,13 @@ def collect_result(jid, opts, reference=None):
 # ---------- HTTP ----------
 @web.middleware
 async def guard(req, handler):
-    if req.host != ADDR:
+    origin = phone.origin(req)
+    if origin is None:
         if req.method == 'GET' and req.path == '/' and req.host == f'localhost:{CONFIG.board_port}':
             raise web.HTTPFound('http://' + ADDR + '/')
         return error(400, '僅限本機。請用 http://' + ADDR + '/ 開啟。')
     outside = req.path.startswith('/ollama/')  # Other programs, not pages. The gateway checks them itself.
-    if req.method == 'POST' and not outside and (req.headers.get('Origin') != 'http://' + ADDR or req.headers.get('X-NoctQ-Board') != '1'):
+    if req.method == 'POST' and not outside and (req.headers.get('Origin') != origin or req.headers.get('X-NoctQ-Board') != '1'):
         return error(403, '不接受從其他網站送來的任務。')
     if maintenance.draining and req.path != '/health':
         return error(503, '工作台正在升級，請保留草稿，稍後再送出。')
@@ -1020,7 +1022,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'board.js', 'talk.js', 'models.js', 'backup.js')
+ASSETS = ('board.css', 'board.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
 
 
 def asset_tag():
@@ -1967,7 +1969,7 @@ async def pose_from_photo(req):
 async def show_region_mask(req):
     """The mask of a region job, or the figure that its person followed."""
     if (req.remote != '127.0.0.1' or req.headers.get('Sec-Fetch-Site') != 'same-origin'
-            or req.headers.get('Origin') not in (None, 'http://' + ADDR)):
+            or req.headers.get('Origin') not in (None, phone.origin(req))):
         return error(403, '僅允許本機工作台同源請求。')
     jid = req.match_info['jid']
     job = get(jid) if ID.fullmatch(jid) else None
@@ -2028,6 +2030,7 @@ def create_app():
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
+    mount_phone(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     return app

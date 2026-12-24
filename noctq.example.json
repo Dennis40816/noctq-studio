@@ -24,6 +24,8 @@
   "comfy_args": [],
   "_python": "Interpreter that runs ComfyUI and the workbench. Empty means the one running the script.",
   "python": "",
+  "_tailscale_exe": "The tailscale.exe that lets your own phone open the page. Empty means the usual place, C:/Program Files/Tailscale, or the PATH. It is only used when somebody opens that part of the settings on the page or has switched it on there.",
+  "tailscale_exe": "",
 
   "_ollama_url": "Optional second helper. ollama_exe and ollama_models are needed only when the workbench should start Ollama.",
   "ollama_url": "http://127.0.0.1:18190",
