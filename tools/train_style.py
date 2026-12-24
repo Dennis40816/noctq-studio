@@ -615,7 +615,7 @@ def prepare(folder, step, files=(), joined=0):
             left, since = soon(ahead), time.time()
             does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
             act = follow_up(path) if what == 'check' else what
-            now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what)}
+            now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what), 'joined': joined}
             tell(done, done + len(ahead), DOING[act].format(file), **now)
             if does[act](path):
                 if apart:

@@ -1195,7 +1195,7 @@ const flows = {
     await tidy('a picture in large'); await look('picture');
     // The arrows and the arrow keys go through the pictures. In the words the keys move the caret.
     await p.click('#picNext'); await p.until(`${title}==='small.png'&&${large}.naturalWidth>0&&!${large}.hidden`, 'the next one');
-    assert.equal(await p.run(`document.querySelector('#picNext').disabled`), true); await p.click('#picDialog h2'); await p.key('ArrowLeft', 37); await p.until(`${title}==='base.png'`, 'and back with a key');
+    assert.equal(await p.run(`document.querySelector('#picNext').disabled`), true); await p.key('ArrowLeft', 37); await p.until(`${title}==='base.png'`, 'and back with a key, although the button that had the focus is off');
     await p.click('#picPanel textarea'); await p.key('ArrowRight', 39); assert.equal(await p.run(title), 'base.png');
     // The small pictures below lead to any of them, and say which one still needs something.
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.pic-thumb')].map(b=>[b.ariaLabel,b.ariaCurrent])`), [['base.png', 'true'], ['small.png，還沒有描述', null]]);
@@ -1208,7 +1208,15 @@ const flows = {
     // Words that are typed here are those of the card, also when the arrow comes right after them.
     await p.run(`(()=>{const e=document.querySelector('#picPanel textarea');e.value='在大圖旁邊改的';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await p.click('#picNext'); await p.until(`${title}==='small.png'`); assert.equal(await p.run(words(0) + '.value'), '在大圖旁邊改的'); await p.click('#picBack'); await p.until(`${title}==='base.png'`);
-    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述');
+    // Words that did not arrive: the reason shows here, they stay on the screen, and they are sent once more.
+    const said = `document.querySelector('#picDialog #toast')`;
+    await p.run(`window.realFetch=fetch;window.fetch=(u,o)=>/words$/.test(u)?Promise.reject(new TypeError('x')):realFetch(u,o)`);
+    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await p.click('#picNext'); await p.until(`${said}?.hidden===false&&${said}.classList.contains('failed')`, 'why it was not saved');
+    await p.run('window.fetch=realFetch'); await p.click('#toastClose'); await p.click('#picExam'); await p.until(`document.querySelector('#picExam').checked`); await p.click('#picExam');
+    await p.until(`fetch('/api/training/'+encodeURIComponent(document.querySelector('#trainChoice').value)).then(r=>r.json()).then(x=>x.pictures[0].words==='我寫的描述')`, 'saved after all'); assert.equal(await p.run(words(0) + '.value'), '我寫的描述');
+    // One that is taken out makes room for the next, and can be brought back from here.
+    await p.until(`${title}==='small.png'&&!document.querySelector('#picExam').checked`); await p.click('#picDrop'); await p.until(`${title}==='base.png'&&/1 張/.test(${text('#picAt')})&&document.querySelector('#picStrip').hidden`, 'the other one');
+    await p.click('#picDialog #undoArchive'); await p.until(`/2 張/.test(${text('#picAt')})&&!document.querySelector('#picStrip').hidden&&${cards}===2`, 'it is back');
     await p.key('Escape', 27); await p.until(`!${isOpen}&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
     const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
     const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
