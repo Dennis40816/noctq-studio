@@ -1268,6 +1268,8 @@ const flows = {
     await change(words(0), '我寫的描述');
     // A click shows a picture large, also before its subject is cut out.
     const large = `document.querySelector('#picPhoto')`, title = text('#picTitle'), isOpen = `document.querySelector('#picDialog').open`;
+    // Closed is not yet over: a moment later the page empties the picture and scrolls back to its card, and a click in between misses.
+    const isGone = `(!${isOpen}&&!${large}.hasAttribute('src'))`;
     await p.click('.train-pair'); await p.until(`${isOpen}&&${large}.naturalWidth===1280`, 'the picture, large');
     assert.deepEqual([await p.run(title), await p.run(text('#picAt')).then(t => t.slice(0, 9)), await p.run(`document.querySelector('#picBack').disabled`)], ['base.png', '第 1 / 2 張', true]);
     assert.equal(await p.run(`document.querySelector('#picPanel textarea').value`), '我寫的描述', 'its words stand beside it');
@@ -1296,7 +1298,7 @@ const flows = {
     // One that is taken out makes room for the next, and can be brought back from here.
     await p.until(`${title}==='small.png'&&!document.querySelector('#picExam').checked`); await p.click('#picDrop'); await p.until(`${title}==='base.png'&&/1 張/.test(${text('#picAt')})&&document.querySelector('#picStrip').hidden`, 'the other one');
     await p.click('#picDialog #undoArchive'); await p.until(`/2 張/.test(${text('#picAt')})&&!document.querySelector('#picStrip').hidden&&${cards}===2`, 'it is back');
-    await p.key('Escape', 27); await p.until(`!${isOpen}&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
+    await p.key('Escape', 27); await p.until(`${isGone}&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
     const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
     const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
     const deed = async (n, name) => {
@@ -1328,7 +1330,7 @@ const flows = {
     await tidy('a cutout in large'); await look('cutout');
     await p.size(390, 844); await tidy('a picture in large on a phone'); await look('picture-phone');
     await p.run(`document.querySelector('#picDialog').scrollTo(0,9999)`); await look('picture-phone-end'); await p.size(1366, 768); await p.click('#picWhole'); await p.until(`${large}.src===${JSON.stringify(plain)}`);
-    await p.key('Escape', 27); await p.until(`!${isOpen}`);
+    await p.key('Escape', 27); await p.until(isGone);
     const cutout = `document.querySelector('.train-card:nth-child(2) .clear').src`, wrong = await p.run(cutout);
     await deed(2, '重做去背'); await p.until(`${cutout}!==${JSON.stringify(wrong)}&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
     // Words can be written again too, and the old ones come back.
@@ -1350,7 +1352,7 @@ const flows = {
     await look('hinted'); assert.equal(await p.run(text('#picSaid')), '照「他看的是右邊」改了 1 處，列在描述下面。');
     await p.type('#picHint', '再看一次手'); await p.key('Enter', 13); await p.until(`/沒有改出不一樣的描述/.test(${text('#picSaid')})&&${shown('#picSaid')}`, 'the page says that the hint did nothing');
     assert.equal(await p.run(`document.querySelector('#picHint').value`), '再看一次手', 'and it can be put in other words'); await tidy('a hint that did nothing'); await look('hint-missed'); await p.type('#picHint', '');
-    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await control({writer: ''}); await p.key('Escape', 27); await p.until(`!${isOpen}`);
+    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述'); await control({writer: ''}); await p.key('Escape', 27); await p.until(isGone);
     // What every description has to say, how long it is and who writes it belong to the training.
     const writing = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['描述方向'],x.settings['描述長度'],x.settings['步數']].join('|'))`;
     // What the models are told: every step can be read, some can be left out, and the language can be chosen.
@@ -1645,7 +1647,7 @@ const flows = {
     assert.equal(await p.run(doing), 'base.png'); assert.match(await p.run(text('.doing .train-doing')), /^\d+ 秒$/);
     await p.click('.doing .train-pair'); await p.until(`/^正在寫描述 · \\d+ 秒$/.test(${text('#picBusy')})&&document.querySelector('#picDeeds').hidden`, 'the large view tells it too');
     await tidy('the large view while words are written'); await look('describing-large');
-    await p.click('#picNext'); await p.until(`document.querySelector('#picBusy').hidden&&!document.querySelector('#picDeeds').hidden`, 'another one can be asked for meanwhile'); await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open`);
+    await p.click('#picNext'); await p.until(`document.querySelector('#picBusy').hidden&&!document.querySelector('#picDeeds').hidden`, 'another one can be asked for meanwhile'); await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open&&!document.querySelector('#picPhoto').hasAttribute('src')`);
     const part = await p.run(`document.querySelector('#trainBar').value`); assert.ok(part > 1.4 && part < 2, 'the bar moves within one picture: ' + part);
     await tidy('one picture is being described'); await look('describing');
     await go({...writing, left: 400, file: 'base.png', since: Date.now() / 1000 - 400, usual: 60}); await p.until(`/這張比較久，還在等模型$/.test(${clock})`, 'it says so when one takes much longer');
