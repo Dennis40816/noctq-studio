@@ -2211,14 +2211,14 @@ const flows = {
     for (const [w, h] of sizes) { await p.size(w, h); await tidy('an empty conversation at ' + w); await look('empty-' + w); }
     await p.size(1366, 768);
     // An input method uses Enter for its own words. That one, and one that is still held down, sends nothing.
-    await model({answer: '你好，**今天**想畫什麼？', pace: 0, delay: 9});
+    await model({answer: '你好，**今天**想畫什麼？', pace: 0, delay: 9, leaving: 1}); // A model that leaves at once can be gone before the page looks.
     await p.send('Input.imeSetComposition', {text: '你好', selectionStart: 2, selectionEnd: 2}); await p.key('Enter', 13);
     await p.send('Input.insertText', {text: '你好'}); await p.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, autoRepeat: true}); await sleep(200);
     assert.deepEqual(await p.run(`[${turns},${box}]`), [0, '你好'], 'nothing was sent'); assert.equal((await model({})).chats, 0);
     await p.key('Enter', 13); await p.until(`${last('.talk-wait strong')}==='正在載入模型'&&document.querySelector('.talk-wait progress').checkVisibility()`, 'it loads the model'); await tidy('while the model is loaded'); await look('loading');
     // Taken back while it loads: the question is in the box again, and the line does not blame another one.
     await p.click('#talkSend'); await p.until(`${ready}&&${box}==='你好'&&${turns}===0`, 'the question is back'); await p.until(`${card}==='剛才那一題正在收尾，送出後排在它後面。'`, 'it is on its way out'); await look('loading-stopped');
-    await p.until(`/^要先載入模型/.test(${card})`, 'the card is free'); assert.equal((await model({delay: .5})).unloads, 1); await model({unloads: 0}); await p.key('Enter', 13);
+    await p.until(`/^要先載入模型/.test(${card})`, 'the card is free'); assert.equal((await model({delay: .5, leaving: 0})).unloads, 1); await model({unloads: 0}); await p.key('Enter', 13);
     await answered('你好，今天想畫什麼？'); assert.equal(await p.run(`document.querySelector('.answer strong').textContent`), '今天');
     await p.until(`/^模型已載入/.test(${card})&&${text('#talkFree')}==='放開顯示卡'`, 'the next answer comes at once');
     assert.equal(await p.run(`JSON.parse(localStorage.getItem('noctq.talkLoad'))['ollama']>1`), true, 'the time of the loading is kept');

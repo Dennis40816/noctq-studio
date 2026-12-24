@@ -3,7 +3,7 @@
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
 of an error behind the answer), "refuse" (the text of an error with status 400) and "num_ctx" (of the model file). "vram" is the
-memory on the card in bytes that a loaded model reports.
+memory on the card in bytes that a loaded model reports. "leaving" is how many seconds a model takes to leave the card.
 """
 import asyncio
 import json
@@ -13,7 +13,7 @@ import sys
 from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
-state = {'answer': '', 'delay': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
+state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
          'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None}
 
 
@@ -91,6 +91,7 @@ async def models(request):
 
 
 async def generate(request):
+    await asyncio.sleep(state['leaving'])
     state.update(loaded=False, unloads=state['unloads'] + 1)
     return web.json_response({'done': True})
 
