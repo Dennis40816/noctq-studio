@@ -1531,7 +1531,7 @@ const flows = {
     await p.click('text=套用同樣設定');
     await p.until(`${label}==='油畫'&&${shown('#thumb1')}`, 'the style comes back');
     assert.equal(await p.run(`prompt.value`), '');
-    if (await p.run(shown('#info'))) await p.click('#infoClose');
+    await p.run(`document.querySelector('#info').hidden||document.querySelector('#infoClose').click()`);
     // A selection takes the chosen style too.
     await p.run(`(()=>{regionFile=new File(['x'],'m.png');controls(true)})()`);
     assert.deepEqual(await p.run(`[${shown('#artMenu')},!!artNow()]`), [true, true]);
