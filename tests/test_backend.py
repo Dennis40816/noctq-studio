@@ -249,11 +249,17 @@ class ShortPrompts(unittest.TestCase):
                            ('眼鏡完全離開臉部，放置於他左手掌心，鏡片清晰可見。他的手不動。', '眼鏡完全離開臉部。他的手不動。'),
                            ('書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。', '書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。'),
                            ('貓移除，該處僅見人行道與貓爪印痕。他的手不動。', '貓移除。他的手不動。'),
+                           ('左手仍插在褲袋，右手扶著已不存在的車把。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
+                           ('左手仍插在褲袋，右手扶著空氣，手臂自然垂落。背景不變。', '左手仍插在褲袋，手臂自然垂落。' + free + '背景不變。'),
                            ('他的手鬆開，仍握著車把。背景不變。', '他的手鬆開。背景不變。'),
                            ('右腳仍站立於原地，左手仍插在褲袋。', '右腳仍站立於原地，左手仍插在褲袋。')):
             self.assertEqual(expand._no_trace('拿掉腳踏車', said), left)
             self.assertEqual(expand._no_trace('讓他笑', said), said, 'nothing goes away')
         self.assertIn('那隻手已經放下', expand._no_trace('拿掉腳踏車', '腳踏車的把手、前叉與輪胎皆被清除。'), 'a handle is no hand')
+        other = '花盆移除，該處只見石板路。他右手仍扶著腳踏車的把手。背景不變。'
+        self.assertEqual(expand._no_trace('把花盆拿掉', other), other, 'the hand holds another thing')
+        other = 'The flowerpot is gone. His hand still holds the handlebar of the bike.'
+        self.assertEqual(expand._no_trace('remove the flowerpot', other), other)
         self.assertEqual(expand._no_trace('讓他蹲下來摸貓', '他蹲下，右手摸貓，原握車把的手與腳踏車一同消失於畫面左側。背景不變。'), '他蹲下，右手摸貓。背景不變。')
         # Nothing about hands: the arm would stay in the air.
         self.assertEqual(expand._no_trace('拿掉腳踏車', '該處只見人行道。全身只有兩條手臂、兩隻手。'),

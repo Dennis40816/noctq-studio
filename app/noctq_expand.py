@@ -351,17 +351,24 @@ def _one_pose(text, answer):
 
 GONE = re.compile(r'拿掉|拿走|移除|去掉|去除|刪掉|刪除|\b(?:remove|erase|delete|take away|get rid of)\b', re.I)
 TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|(?:扶|握|抓)[^，。；]*[把柄架][^，。；]*(?:維持|保持|不變|依舊)'
+                   r'|(?:扶|握|抓)[^，。；]*(?:不存在|消失|空氣|空無)|^(?![^，。；]*(?:原|不再|放開|鬆開|移開))[^，。；]*(?:扶|握|抓)著[^，。；]*(?:車把|把手|握把|柄)'
                    r'|手[^，。；]*(?:維持|保持)原?[^，。；]*(?:空無|空著|空的|空握)|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留|印痕|爪印)'
                    r'|\bstill (?:holds?|grips?|holding|gripping)\b[^,.;]*\b(?:handle|handlebars?|grip)\b', re.I)
 
 
 FROZEN = re.compile(r'(?:手|臂)[^，。；]*(?:維持|保持)[^，。；]*(?:姿勢|姿態|動作|位置|不變)')
+WHEELS = re.compile(r'車|\b(?:bike|bicycle|scooter|cart)', re.I)
 HELD = re.compile(r'扶|握|抓|把手|車把|空無|空著|空的|空握|\b(?:holds?|holding|grips?|gripping)\b', re.I)
 # The thing itself is put somewhere else. A hand, a leg or a person in front of the verb is what moves there, and that is right.
 PLACED = re.compile(r'^[^手臂腳腿身頭他她人男女]*(?:移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在)')
 ALONG = re.compile(r'(?:一同|一起|一併|隨之|跟著)消失')
 TOTAL = re.compile(r'全身只有兩條手臂、兩隻手|two arms and two hands in total', re.I)
 FREE = re.compile(r'鬆開|放開|張開|微張|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
+
+
+def _is_trace(text, part):
+    """The flowerpot goes away and the hand still holds the bicycle: that is another thing, and it stays."""
+    return bool(TRACE.search(part)) and bool(WHEELS.search(text) or not WHEELS.search(part))
 
 
 def _no_trace(text, answer):
@@ -379,12 +386,12 @@ def _no_trace(text, answer):
                 if n:
                     parts = parts[:-2] + [parts[-2].rstrip('，,') + sentence[-1]]
                 break
-        left = [p for p in parts if not TRACE.search(p)]
+        left = [p for p in parts if not _is_trace(text, p)]
         if len(left) < len(parts):
             left = [p for p in left if not FROZEN.search(p)]
             if left:
                 left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
-            if any(HELD.search(p) for p in parts if TRACE.search(p)) and not FREE.search(''.join(kept + left)):
+            if any(HELD.search(p) for p in parts if _is_trace(text, p)) and not FREE.search(''.join(kept + left)):
                 left.append('原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。' if WIDE.search(answer) else ' The hand that held it is open and empty now, and this arm hangs down.')
         kept += left
     if not re.search(r'(?<![把扶])手(?![把提])|臂|\b(?:hands?|arms?)\b', TOTAL.sub('', answer), re.I):
