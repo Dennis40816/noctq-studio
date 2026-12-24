@@ -107,10 +107,15 @@ LOST = ('The request holds numbered facts and a description of one picture. Go b
         'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.')
 
 
-def final(chosen):
-    """The question for the finished description. Its lines are those that every description is written with."""
+def final(chosen, brief=False):
+    """The question for the finished description. Its lines are those that every description is written with. brief: the person wants it short, so it cannot hold every fact."""
     look = ''.join(LOOKS) if chosen['描述長度'] == 'rich' else DESCRIBE
-    return FINAL % (FORMS[chosen['描述長度']], ''.join(re.findall('(?m)^[^：\n ]{2,8}：.+\n', look)))
+    return FINAL % (FORMS['usual' if brief else chosen['描述長度']], ''.join(re.findall('(?m)^[^：\n ]{2,8}：.+\n', look)))
+
+
+def finals(chosen):
+    """The same for the page, with the sentence that stands there instead when the person wants it short."""
+    return (final(chosen) + WISH, *([FORMS['usual']] if chosen['描述長度'] == 'rich' else []))
 
 
 # ---------- the same in Chinese ----------
@@ -279,7 +284,7 @@ STEPS = (
     ('補漏寫', '補上漏寫的項目', '自動修正或合成時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。你的要求和那張圖的提示會放在問題最前面。', True, (ABSENT + HEED + COVERED, SUPPLY)),
     ('核對要求', '核對你的要求', '一條一條看描述有沒有照「每張都要照做的要求」寫，沒做到的再改一次。', True, (OBEY,)),
     ('找矛盾', '找出互相矛盾的句子', '寫兩份以上時才問。只看文字，找出各份裡不能同時成立的句子，例如一份寫看左下方、一份寫看鏡頭。留下哪一句，由「逐句檢查」的結果決定。', True, (CLASH,)),
-    ('定稿', '合成一份定稿', '寫兩份以上時才問。模型看著圖，用確認過的事實寫成一份。', False, final),
+    ('定稿', '合成一份定稿', '寫兩份以上時才問。模型看著圖，用確認過的事實寫成一份。你的要求有字數上限，或要寫短一點時，「詳細」也只挑重要的事實，那一句的寫法列在最後。', False, finals),
     ('補回', '補回定稿漏掉的事實', '寫兩份以上，而且定稿看起來少了事實時才問。漏掉的由程式補回去。', True, (LOST,)),
     ('照提示改', '照你的提示改', '你在一張圖上打提示時才用，核對要求沒過時也用它改。', False, (REVISE,)),
 )
@@ -317,5 +322,5 @@ def shown(chosen):
     """Every step with its words, for the page."""
     off, looks = chosen.get('略過的指示') or (), LOOKS if chosen['描述長度'] == 'rich' else (DESCRIBE,)
     return [{'key': key, 'name': name, 'note': note, 'optional': optional, 'on': key not in off,
-             'text': '\n\n'.join(speak(q, chosen).strip() for q in ([questions(chosen) + WISH] if callable(questions) else questions or [look + WISH for look in looks])) + (HERE if questions is None or callable(questions) else '')}
+             'text': '\n\n'.join(speak(q, chosen).strip() for q in (questions(chosen) if callable(questions) else questions or [look + WISH for look in looks])) + (HERE if questions is None or callable(questions) else '')}
             for key, name, note, optional, questions in STEPS]

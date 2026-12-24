@@ -720,7 +720,8 @@ def last(name):
         waits = in_line(now)
         view |= {'waits': [file for _, _, file in waits], 'places': [[n, file] for n, _, file in waits], 'key': now['key']}
         if now.get('file'):  # One picture after the other. It takes a while, so the page shows for how long already.
-            view |= {'file': now['file'], 'spent': time.time() - now['since'], 'usual': now.get('usual')}
+            spent, usual = time.time() - now['since'], now.get('usual')
+            view |= {'file': now['file'], 'spent': spent, 'usual': usual, 'left': now['left'] and now['left'] - min(spent, usual or 0)}  # With several descriptions a picture takes minutes.
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
