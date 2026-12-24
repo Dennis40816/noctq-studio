@@ -150,6 +150,11 @@ HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描�
 SHORTER = re.compile('[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
 LESS = re.compile('刪|去掉|拿掉|移除|不要')
 INTO = re.compile(LESS.pattern + '|改成|改為|換成')
+FULL = .8  # So much of a long description comes back when only a few phrases change. Less is asked for once more.
+# A clause that limits the whole description, such as 描述控制在 200 字以內. With any other word in it, it is about a part: 背景 50 字以內, 一句 20 字以內.
+AMOUNT = re.compile(r'(?:(?:每一?張圖?|圖片|整[段篇份個]|全部|全文|描述|總共|總?字數|長度|篇幅|內容|的|請|要|都|就|寫|用|控制在|限制在?|限|上限|大約|大概|約|最多|至多|不要?超過|別超過|不得超過|不可超過|不能超過|少於|小於|低於|不到|在|是|為|到|[：:~～\-–至])|\s'
+                    r'|(?<!\d)\d{2,4}(?!\d)|[一二兩三四五六七八九]百(?:[一二三四五六七八九]十)?|個|中文|字|以內|之內|以下|為限|上下|左右|內)+')
+DIGITS = {d: n for n, ds in enumerate(('', '一', '二兩', '三', '四', '五', '六', '七', '八', '九')) for d in ds}
 UNFIX = re.compile('代號|名字|名稱|稱呼|觸發詞|格式|開頭|第一句|最前|最後|結尾')
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
@@ -445,12 +450,68 @@ def described(picture, chosen, again=False, hint=''):
         return described(picture, chosen, True, hint)
     if not said:
         return words  # Some models write one paragraph without the labels. It does as well.
+    (look, most), limit = details(chosen), longest(wish)
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
-        if len(words := '，'.join(said)) >= ENOUGH:
+        if len(words := '，'.join(said)) >= min(ENOUGH, limit or ENOUGH):
             break
         listen()
-        said = told(extra(strict(MORE) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=700, **how), said, seen)
+        new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen)}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
+        said += fitting(said, new[:most], limit)
     return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
+
+
+def longest(wish):
+    """The most characters that the person wants in one description, or None: 200 字以內, 最多兩百字, 約 150 到 200 字. Not from 400 字以上, and not from what is about one phrase."""
+    found = []
+    for clause in re.split('[，。；;、,\n]', wish):
+        if AMOUNT.fullmatch(clause.strip()) and (given := re.findall(r'(\d{2,4}|[一二兩三四五六七八九]百(?:[一二三四五六七八九]十)?)\s*(?=個|中文|字)', clause)):
+            n = given[-1]
+            found.append(int(n) if n.isdigit() else DIGITS[n[0]] * 100 + (DIGITS[n[2]] * 10 if len(n) > 2 else 0))
+    return min((n for n in found if n >= 50), default=None)  # 每一句都要短，20 字以內 is about a phrase.
+
+
+def details(chosen):
+    """(the question for more details, how many phrases of one answer are taken). The person sets the number."""
+    most = int(chosen.get('補寫句數') or training.DEFAULTS['補寫句數'])
+    return MORE if most == 12 else MORE.replace('eight to twelve', f'{-(-most * 2 // 3)} to {most}'), most
+
+
+def fitting(said, new, limit):
+    """Those of the new phrases that still fit into the length that the person wants."""
+    if limit is None:
+        return [*new]
+    left, fit = limit - len('，'.join(said)), []
+    for p in new:
+        if len(p) + 1 <= left:
+            fit.append(p)
+            left -= len(p) + 1
+    return fit
+
+
+def filled(picture, words, before, chosen, hint='', check=False):
+    """The words after a change, with more details when the change made a detailed description too short. One that was short before only gets back what it lost.
+
+    Never when the person wants it short, and never what the change took away."""
+    wish = '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))
+    if words == before or chosen['描述長度'] != 'rich' or SHORTER.search(wish) or longest(wish):
+        return words
+    was = len('，'.join(phrases(before)))
+    goal = ENOUGH if was >= ENOUGH else .9 * was
+    now, gone, large = phrases(words), {*phrases(before)} - {*phrases(words)}, is_large(helper_of(chosen))
+    look, most = details(chosen)
+    for _ in range(2):
+        if len('，'.join(now)) >= goal:
+            break
+        listen()
+        new = told(extra(look + (EDGE if large else '') + (WISH if wish else ''), picture, chosen, (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + f'已經寫好的描述：{"，".join(now)}\n',
+                         tokens=max(700, 30 * most), temperature=.01), now)[len(now):]
+        new = [p for p in new if p not in gone and not ABSENCE.search(p) and not any(w in p for rule in rules_of(wish) for w in forbidden(rule))][:most]
+        gone.update(new)
+        if check:
+            good, _ = confirmed(picture, new, chosen)
+            new = [p for p in new if p in good]
+        now[len(now) - bool(BACK.search(wish)):len(now) - bool(BACK.search(wish))] = new  # What the person wants last stays last.
+    return words if now == phrases(words) else '，'.join(placed(now, chosen['描述方向'])) + '。'
 
 
 def revised(picture, words, hint, chosen, said=None):
@@ -458,7 +519,9 @@ def revised(picture, words, hint, chosen, said=None):
 
     said: the words of the person alone, when the hint holds more."""
     said = hint if said is None else said
-    least = 0 if SHORTER.search(said) else .3 if LESS.search(said) else .6
+    short, best = SHORTER.search(said) or longest(said), ''
+    least = 0 if short else .3 if LESS.search(said) else .6
+    full = 0 if short or LESS.search(said) or len(words) < ENOUGH else FULL
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
         listen()
         answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', CHANGED_SO, tokens=1500, **how)
@@ -467,7 +530,11 @@ def revised(picture, words, hint, chosen, said=None):
         new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
         whole = len(new) > least * len(words)  # Now and then only the phrase that changes comes back.
         if re.search('[\u4e00-\u9fff]{2}', new) and phrases(new) != phrases(words) and whole and not any(map(refused, phrases(new))):
-            return new
+            if len(new) >= full * len(words):
+                return new
+            best = max(best, new, key=len)  # It dropped more than what had to change.
+    if best:
+        return best
     raise Unclear(new)
 
 
@@ -735,10 +802,11 @@ def left_out(picture, said, points, chosen):
         answer = extra(SUPPLY + rule, picture, chosen, wished + '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
         new = [p for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m for p in phrases(m[1])]
         new = [p for p in dict.fromkeys(new) if p not in said and p != '無' and not MISSING.match(p)]
-    if len('，'.join([*said, *new])) < ENOUGH + 40:  # Some of it may go again.
+    (look, most), limit = details(chosen), longest(wish)
+    if len('，'.join([*said, *new])) < min(ENOUGH + 40, limit or math.inf):  # Some of it may go again.
         listen()
-        new = told(extra(MORE + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=700, temperature=.01), [*said, *new])[len(said):]
-    return [p for p in new if not ABSENCE.search(p)]
+        new += told(extra(look + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=max(700, 30 * most), temperature=.01), [*said, *new])[len(said) + len(new):][:most]
+    return fitting(said, [p for p in new if not ABSENCE.search(p)], limit)
 
 
 def corrected(picture, words, chosen, points=()):
@@ -776,7 +844,7 @@ def corrected(picture, words, chosen, points=()):
         good, _ = confirmed(picture, added, chosen)
         now += [p for p in added if p in good]
         tried.update(added)
-        if len('，'.join(now)) >= ENOUGH:
+        if len('，'.join(now)) >= min(ENOUGH, longest(wish) or ENOUGH):
             break
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
@@ -825,6 +893,8 @@ def correct(path):
         return training.keep_unclear(path, words)
     done = '，'.join(placed(now, chosen['描述方向'])) + '。' if changes else words  # Without any the words stay just as they are.
     after, wrong = obeyed(picture, done, look)
+    if after != done:
+        after = filled(picture, after, done, look, check=True)
     if words_of(path) != words:
         return
     if after != done:
@@ -881,10 +951,10 @@ def write_out(path):
         else:
             words = described(picture, chosen, bool(before), hint)
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
-                words = obeyed(picture, words, chosen)[0]
+                words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, hint)
         if hint:
             words, lacks = heeded(picture, words, hint, chosen)
-            words = kept(words, hint, chosen['描述方向'])
+            words = kept(filled(picture, words, before or words, chosen, hint), hint, chosen['描述方向'])
             if phrases(words) == phrases(before):
                 raise Unclear(words)
     except Unclear as exc:

@@ -1269,6 +1269,84 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(asked, ['JUDGE', 'ABSENT', 'MORE', 'JUDGE', 'ABSENT', 'MORE', 'JUDGE'], 'and then it is enough')
         self.assertEqual(len(now), 22)
 
+    def test_a_limit_of_characters_is_read_from_the_wish(self):
+        for wish, most in {'200 字以內': 200, '描述控制在200字以內': 200, '每張圖的描述最多 300 個字': 300, '不要超過兩百五十字': 250, '約 150 到 200 字': 200, '200字左右': 200, '衣服要寫材質，全部 180 字以下': 180,
+                           '至少 100 字，最多 200 字': 200, '400 字以上': None, '至少 400 字': None, '不少於 400 字': None, '一句 20 字以內': None, '每一句都要短，20 字以內': None, '背景 50 字以內': None,
+                           '開頭的代號 10 個字': None, '衣服要寫材質': None, '要寫出背號 100': None, '': None, '1' * 60 + ' 字以內': None}.items():
+            with self.subTest(wish=wish):
+                self.assertEqual(tool.longest(wish), most)
+
+    def test_the_person_sets_how_many_phrases_come_in_at_once(self):
+        numbers = iter(range(100, 999))
+        more = lambda request: '補充：' + '，'.join(f'角落裡的東西{next(numbers)}' for _ in range(40))
+        for most, wanted in ((None, 26), (3, 8), (30, 62)):
+            with self.subTest(most=most):
+                look = {**self.LOOK, **({'補寫句數': most} if most else {})}
+                question, n = tool.details(look)
+                self.corrector(JUDGE=self.doubting(), MORE=more)
+                with mock.patch.object(tool, 'extra', lambda system, picture, chosen, request, **how: more(request) if system.startswith(question) else '無'), mock.patch.object(tool, 'ENOUGH', 10 ** 6):
+                    self.assertEqual(len(tool.corrected(b'', '一位少年，黑色短髮', look, ['髮色'])[0]), wanted)
+        self.assertEqual(tool.details({}), (tool.MORE, 12), 'the question that was measured')
+        self.assertIn('then 20 to 30 short phrases', tool.details({'補寫句數': 30})[0])
+        for bad in (0, -1, 1.5, '12', True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                training.change(self.folder, {'補寫句數': bad})
+        training.change(self.folder, {'補寫句數': 20})
+        self.assertEqual(training.settings(self.folder)['補寫句數'], 20)
+
+    def test_nothing_comes_in_beyond_the_limit_of_the_person(self):
+        self.corrector(JUDGE=self.doubting(), ABSENT='無')
+        more = '補充：' + '，'.join(f'角落裡的東西{n}' for n in range(100, 140))
+        with mock.patch.object(tool, 'extra', lambda system, *of, **how: more if system.startswith(tool.MORE) else '無'):
+            now = tool.corrected(b'', '一位少年，黑色短髮', {**self.LOOK, '描述方向': '60 字以內'}, ['髮色'])[0]
+        self.assertTrue(50 < len('，'.join(now)) <= 60, now)
+        self.assertEqual(now[:2], ['一位少年', '黑色短髮'], 'what was there stays')
+
+    LONG = '，'.join(f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(10, 34))
+
+    def rewriting(self, *answers, more='補充：' + '，'.join(f'畫面的角落裡看得到一件小東西{n}號' for n in range(100, 140))):
+        """A model that changes a description. These are its answers, and what it tells when it is asked for more."""
+        answers, asked = iter(answers), []
+
+        async def answer(system, request, png=None, **how):
+            kind = 'REVISE' if system == tool.REVISE else 'MORE' if system.startswith(tool.MORE) else 'OTHER'
+            asked.append(kind)
+            return next(answers) if kind == 'REVISE' else more if kind == 'MORE' else '', True
+        self.enterContext(mock.patch.object(tool, 'ask', answer))
+        return asked
+
+    def test_a_change_that_drops_too_much_is_asked_for_once_more(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        self.assertGreater(len(self.LONG), tool.ENOUGH)
+        for hint, answers, wanted, times in (('外套是紅色', (parts[:16], parts[:23]), parts[:23], 2), ('外套是紅色', (parts[:16], parts[:15]), parts[:16], 2),
+                                             ('不要寫背景', (parts[:12],), parts[:12], 1), ('寫短一點', (parts[:3],), parts[:3], 1), ('200 字以內', (parts[:8],), parts[:8], 1)):
+            with self.subTest(hint=hint, times=times):
+                asked = self.rewriting(*('，'.join(a) + '。' for a in answers))
+                self.assertEqual(tool.phrases(tool.revised(b'', self.LONG, hint, look)), wanted)
+                self.assertEqual(asked, ['REVISE'] * times)
+
+    def test_a_description_that_a_change_made_short_is_filled_again(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        short = '，'.join(parts[:14]) + '。'
+        self.assertLess(len(short), tool.ENOUGH)
+        self.rewriting()
+        after = tool.filled(b'', short, self.LONG, look, '外套是紅色')
+        self.assertGreaterEqual(len(after), tool.ENOUGH)
+        self.assertEqual(tool.phrases(after)[:14], parts[:14], 'nothing that is there changes')
+        for why, words, before, chosen, hint in (('it is long enough', self.LONG, self.LONG, look, ''), ('the person wants it short', short, self.LONG, look, '寫短一點'), ('the person gave a limit', short, self.LONG, look, '300 字以內'),
+                                                 ('a limit for every picture', short, self.LONG, {**look, '描述方向': '最多 300 字'}, ''), ('a plain description', short, self.LONG, {**look, '描述長度': 'usual'}, ''),
+                                                 ('it was short before', '一位少年，黑色的短髮。', '一位少年，黑色短髮。', look, ''), ('nothing changed', '一位少年，坐著。', '一位少年，坐著。', look, '')):
+            with self.subTest(why=why):
+                asked = self.rewriting()
+                self.assertEqual((tool.filled(b'', words, before, chosen, hint), asked), (words, []))
+
+    def test_what_a_change_took_away_does_not_come_back(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich', '描述方向': '不要寫書包\n最後寫光線'}
+        words = '，'.join([*parts[:14], '陽光從左邊照進來']) + '。'
+        self.rewriting(more='補充：' + '，'.join([parts[20], '肩上背著書包', '沒有戴帽子', '領口有一圈細縫線']))
+        after = tool.phrases(tool.filled(b'', words, self.LONG, look))
+        self.assertEqual(after, [*parts[:14], '領口有一圈細縫線', '陽光從左邊照進來'], 'and what the person wants last stays last')
+
     def test_the_list_is_made_once_for_every_wish(self):
         asked = self.corrector(LIST=lambda request: ('衣服材質，' if '材質' in request else '') + '髮色，髮型、眼睛，視線方向，表情，姿勢，衣服，背景，背景，光線。')
         chosen = {**self.LOOK, '描述長度': 'rich'}
