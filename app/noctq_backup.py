@@ -5,11 +5,13 @@ it, the training with all its pictures. A .safetensors file alone can come in to
 """
 import asyncio
 import base64
+import errno
 import io
 import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -21,6 +23,7 @@ from urllib.parse import quote
 from aiohttp import web
 from PIL import Image
 
+import noctq_places as places
 import noctq_styles as styles
 from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SAID, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, trials
 
@@ -28,6 +31,9 @@ ABOUT, SHOTS, COVER, REFERENCE, RESULTS = '畫風.json', '畫風圖', '預覽', 
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
 PART = 1 << 20
 HEADER = 100_000_000  # The longest header that the safetensors format allows.
+STYLES = ('.zip', '.safetensors')
+REFUSED = (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, ValueError, OSError)
+AWAY = 0x1000 | 0x40000 | 0x400000  # Windows marks a file with one of these while its content lies only in the cloud.
 
 
 def style_of(value):
@@ -245,20 +251,95 @@ def bring_lora(source, stem):
     return {'kind': 'lora', 'file': path.name, 'name': str(about.get('noctq_name') or name)[:60], 'text': str(about.get('noctq_look') or '')}
 
 
-def bring_path(text):
-    """Keep a copy of the LoRA file at this path, so the style still works when the disk or the cloud drive is away."""
-    text = text.strip().strip('"').strip()  # Explorer copies a path with quotes.
+def bring(source, stem):
+    """A file that came from anywhere: an exported style or a LoRA alone. What it holds decides, not its name."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    source.seek(0)
+    zipped = source.read(2) == b'PK'
+    source.seek(0)
+    return (unpack if zipped else bring_lora)(source, stem)
+
+
+def path_of(text):
+    """The path that a person gave."""
+    text = (text or '').strip().strip('"“”').strip()  # Explorer copies a path with quotes, and a phone bends them.
     if re.match(r'https?://', text, re.I):
         raise ValueError('這是網址。請先下載檔案，或填雲端硬碟在這台電腦上的路徑。')
-    path = Path(text)
+    path = Path(text + '\\' if re.fullmatch('[a-z]:', text, re.I) else text)
     if not path.is_absolute():
         raise ValueError('請填完整的路徑，例如 D:\\LoRA\\水彩.safetensors。')
-    if path.is_dir():
-        raise ValueError('這是資料夾。請填檔案的完整路徑。')
-    with path.open('rb') as source:
-        if source.read(2) == b'PK':
-            raise ValueError('這是匯出的畫風。請按「匯入」選這個檔案。')
-        return {**bring_lora(source, stem_of(path)), 'path': str(path)}
+    return path
+
+
+def bring_path(text):
+    """Bring in the file at this path. A copy stays here, so the style still works when the disk or the cloud drive is away."""
+    path = path_of(text)
+    try:
+        if path.is_dir():
+            raise ValueError('這是資料夾。請填檔案的完整路徑。')
+        with path.open('rb') as source:
+            found = bring(source, stem_of(path))
+    except OSError as exc:
+        raise ValueError(unread(exc, path)) from None
+    return {**found, 'path': str(path)} if found['kind'] == 'lora' else found
+
+
+def look_into(text):
+    """What a person can pick at this path: {'path', 'up', 'files': [{'name', 'path', 'bytes', 'time', 'away'}], 'folders': [{'name', 'path'}]}.
+
+    '' is the folder for downloads. None is the computer itself: it has no path, and lies above every drive. A path to a file gives {'file'}."""
+    if text is None:
+        start = places.downloads()
+        disks = [{'name': f'{root.rstrip(os.sep)} {label}'.strip(), 'path': root} for root, label in places.drives(network=True)]
+        return {'path': None, 'up': None, 'files': [], 'folders': [{'name': '我的資料夾' if start == Path.home() else '下載', 'path': str(start)}, *disks]}
+    path, files, folders = path_of(text) if text.strip() else places.downloads(), [], []
+    try:
+        if not stat.S_ISDIR(path.stat().st_mode):
+            return {'file': str(path)}
+        with os.scandir(path) as found:
+            for entry in found:
+                try:
+                    about = entry.stat()  # Windows gave it along with the name. No file is opened, so none comes down from a cloud drive.
+                except OSError:  # A link that leads nowhere.
+                    continue
+                marks, one = getattr(about, 'st_file_attributes', 0), {'name': entry.name, 'path': entry.path}
+                if stat.S_ISDIR(about.st_mode):
+                    folders.append((bool(marks & stat.FILE_ATTRIBUTE_HIDDEN) or entry.name.startswith('.'), entry.name.lower(), one))
+                elif entry.name.lower().endswith(STYLES):
+                    files.append({**one, 'bytes': about.st_size, 'time': about.st_mtime, 'away': bool(marks & AWAY)})
+    except OSError as exc:
+        raise ValueError(unread(exc, path)) from None
+    return {'path': str(path), 'up': None if path.parent == path else str(path.parent),
+            'files': sorted(files, key=lambda f: -f['time']), 'folders': [one for *_, one in sorted(folders, key=lambda f: f[:2])]}  # What Windows hides comes last.
+
+
+def refusal(exc):
+    """Why nothing came in, and what a person can do about it."""
+    if isinstance(exc, (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError)):
+        return '這個檔案不完整，或不是一般的 .zip。請重新下載或匯出一次，再匯入。'
+    if isinstance(exc, OSError):
+        if exc.errno is None:  # Pillow, not the disk.
+            return '這個檔案裡有圖片打不開。請重新匯出一次，再匯入。'
+        return '磁碟空間不夠，放不下這個檔案。請先清出空間，再匯入一次。' if exc.errno == errno.ENOSPC else f'沒有匯入：{exc.strerror or exc}'
+    return str(exc)
+
+
+def unread(exc, path):
+    """The same for a file or folder of this computer."""
+    if exc.errno in (None, errno.ENOSPC):
+        return refusal(exc)
+    if isinstance(exc, FileNotFoundError) or getattr(exc, 'winerror', 0) in (21, 123):  # A drive with nothing in it, and a name that no file can have.
+        return '找不到這個檔案或資料夾。外接或雲端硬碟請先連上，再試一次。'
+    try:
+        about = path.stat()
+        folder, away = stat.S_ISDIR(about.st_mode), getattr(about, 'st_file_attributes', 0) & AWAY
+    except OSError:
+        folder = away = False
+    if away:
+        return '這個檔案還在雲端，現在拿不到。請確認電腦上的雲端硬碟程式開著、也連得上網路，再試一次。'
+    if isinstance(exc, PermissionError):
+        return 'Windows 不讓工作台看這個資料夾。請把檔案移到「下載」，或選別的資料夾。' if folder else '現在讀不到這個檔案，可能有別的程式正在用它。請等它下載完，或關掉那個程式，再試一次。'
+    return f'讀不到這個{"資料夾" if folder else "檔案"}：{(exc.strerror or str(exc)).rstrip("。.")}。請換一個試試。'
 
 
 def check(b, shots):
@@ -326,32 +407,24 @@ def mount_backup(app, board):
             await res.write_eof()
         return res
 
-    async def bring(req):
-        stem = stem_of(req.query.get('file', ''))
+    async def upload(req):
         try:
             HOME.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=HOME) as out:
                 async for part in req.content.iter_chunked(PART):
                     await asyncio.to_thread(out.write, part)
-                out.seek(0)
-                kind = unpack if out.read(2) == b'PK' else bring_lora
-                out.seek(0)
-                return board.reply(await asyncio.to_thread(kind, out, stem))
-        except (zipfile.BadZipFile, zlib.error, NotImplementedError):
-            return board.error(400, '這個檔案不完整，或不是一般的 .zip。')
-        except ValueError as exc:
-            return board.error(400, str(exc))
-        except OSError as exc:
-            return board.error(400, f'沒有匯入：{exc.strerror or exc}')
+                return board.reply(await asyncio.to_thread(bring, out, stem_of(req.query.get('file', ''))))
+        except REFUSED as exc:
+            return board.error(400, refusal(exc))
 
-    async def fetch(req):
-        try:
-            return board.reply(await asyncio.to_thread(bring_path, str((await board.body(req)).get('path', ''))))
-        except ValueError as exc:
-            return board.error(400, str(exc))
-        except FileNotFoundError:
-            return board.error(400, '找不到這個檔案。外接或雲端硬碟請先連上，再讀一次。')
-        except OSError as exc:
-            return board.error(400, f'讀不到這個檔案：{exc.strerror or exc}')
+    def on_this_computer(work):
+        async def answer(req):
+            try:
+                text = (await board.body(req)).get('path', '')
+                return board.reply(await asyncio.to_thread(work, text and str(text)))
+            except REFUSED as exc:
+                return board.error(400, refusal(exc))
+        return answer
 
-    app.add_routes([web.post('/api/style-pack', ask), web.get('/api/style-pack/{key}', give), web.post('/api/style-import', bring), web.post('/api/style-file', fetch)])
+    app.add_routes([web.post('/api/style-pack', ask), web.get('/api/style-pack/{key}', give), web.post('/api/style-import', upload),
+                    web.post('/api/style-file', on_this_computer(bring_path)), web.post('/api/style-folder', on_this_computer(look_into))])

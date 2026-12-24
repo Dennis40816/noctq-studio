@@ -3436,9 +3436,21 @@ controls(true);count();poll();
 
 // ---------- a style as one file ----------
 // Bring a file in. A LoRA alone is known from then on, also before ComfyUI lists it.
-async function sendStyle(file){
- const r=await fetch('/api/style-import?file='+encodeURIComponent(file.name),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-NoctQ-Board':'1'},body:file});
- const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有匯入，請再試一次。');
+// Only an XMLHttpRequest tells how much is on its way already. progress gets that part, from 0 to 1.
+function sendStyle(file,progress=()=>{},signal){
+ return new Promise((ok,bad)=>{
+  const x=new XMLHttpRequest();x.open('POST','/api/style-import?file='+encodeURIComponent(file.name));x.responseType='json';
+  x.setRequestHeader('Content-Type','application/octet-stream');x.setRequestHeader('X-NoctQ-Board','1');
+  x.upload.onprogress=e=>progress(e.loaded/e.total);x.upload.onload=()=>progress(1);
+  x.onload=()=>{const out=x.response??{};if(x.status!==200)return bad(Error(out.error||'沒有匯入，請再試一次。'));if(out.kind==='lora')knowLora(out);ok(out);};
+  x.onerror=()=>bad(new TypeError('network'));x.onabort=()=>bad(new DOMException('','AbortError'));
+  signal?.addEventListener('abort',()=>x.abort());x.send(file);
+ });
+}
+// The same for a file that lies on the computer of the workbench, and a look into its folders.
+async function onComputer(what,path){
+ const r=await fetch('/api/style-'+what,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({path})});
+ const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'沒有讀到，請再試一次。');
  if(out.kind==='lora')knowLora(out);
  return out;
 }
@@ -3450,6 +3462,81 @@ async function takeLook(out){
  if(had)return (await changeLook(had.name,look=>({...look,loras:[...(look.loras??[]),...out.loras.filter(x=>!look.loras?.some(y=>y.file===x.file))],lora:look.loras?look.lora:out.lora}))).name;
  return (await addLook({...out,taken:[GAME_LOOK,...looks].map(x=>x.name)})).name;
 }
+// The window that asked for a style is closed by now. The style is kept all the same, and a line says where.
+async function keepStyle(out){
+ if(out.kind==='training')return toast('已匯入「'+out.name+'」，在「畫風」選單的「訓練」裡。');
+ if(out.kind==='lora'&&!out.text)return toast('「'+loraName(out.file)+'」已存到本機。編輯畫風時，用「加入 LoRA」就能選。');
+ toast('已匯入「'+await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file))+'」，在「畫風」選單就能選。');
+}
+// One window to bring a style in, from this device or from the disks of the workbench. The work goes on when it is closed, and is there again when it opens.
+const importStyle=(()=>{
+ const dialog=el('importDialog'),list=el('importList'),place=el('importPath'),note=el('importNote'),bar=el('importBar'),part=el('importPart'),stop=el('importStop'),KEPT='noctq.importFolder';
+ let take=null,going=null,turn=0,above=null;
+ const say=(text,failed=false)=>{note.textContent=text;note.className=failed?'error':'quiet';};
+ const FOLDER='M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z',FILE='M7 3.5h6.5L19 9v9.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM13 4v5.5h5.5';
+ const when=time=>new Date(time*1000).toLocaleString('zh-TW',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+ function row(name,icon,told,press){
+  const line=document.createElement('li'),button=document.createElement('button'),said=document.createElement('span'),more=document.createElement('small');
+  button.type='button';setIcon(button,name,icon);button.removeAttribute('aria-label');button.removeAttribute('title');said.textContent=name;more.textContent=told;if(told)said.append(more);
+  button.append(said);button.onclick=press;line.append(button);return line;
+ }
+ // at: a path, '' for the downloads, or null for the computer itself. again: the folder of the last time, which may be gone. said: what the window has to say when the list is there.
+ async function look(at,again=false,said=null){
+  const mine=++turn;say('正在讀資料夾…');
+  let out;try{out=await onComputer('folder',at);}
+  catch(e){if(mine!==turn)return;if(again&&at)return look('',false,said??['上次的資料夾現在讀不到，先打開「下載」。']);return say(reason(e,'請再試一次。'),true);}
+  if(mine!==turn)return;
+  if(out.file)return read(out.file);
+  above=out.up;place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
+  if(out.path!==null)try{localStorage.setItem(KEPT,out.path)}catch{}
+  list.replaceChildren(...out.files.map(f=>row(f.name,FILE,weight(f.bytes)+' · '+when(f.time)+(f.away?' · 還在雲端':''),()=>{place.value='';void read(f.path);})),...out.folders.map(f=>row(f.name,FOLDER,'',()=>look(f.path))));
+  list.scrollTop=0;say(...said??[out.files.length||out.path===null?'':'這個資料夾裡沒有 .zip 或 .safetensors。']);
+ }
+ // One at a time, whichever window asked. The answer goes to the one that did.
+ async function run(words,work,hint='請再試一次。'){
+  if(going)return;
+  const done=take;going=new AbortController();turn++;say('');dialog.toggleAttribute('data-busy',true);el('importDoing').textContent=words;
+  let out;
+  try{out=await work(going.signal);}
+  catch(e){
+   const off=e.name==='AbortError',said=[off?'已取消，沒有匯入。':reason(e,hint),!off];
+   if(!dialog.open)toastError(said[0]);else if(list.childElementCount)say(...said);else void look(kept(),true,said);
+  }finally{going=null;dialog.toggleAttribute('data-busy',false);bar.hidden=stop.hidden=true;part.textContent='';}
+  if(!out)return;
+  dialog.close();
+  try{await done(out);}catch(e){toastError(reason(e,'請再試一次。'));}
+ }
+ const read=path=>run('正在從電腦讀「'+path.split(/[\\/]/).pop()+'」。雲端硬碟的檔案要等它下載。',()=>onComputer('file',path));
+ const send=file=>run('正在上傳「'+file.name+'」。螢幕請保持亮著。',signal=>{
+  bar.hidden=stop.hidden=false;bar.value=0;part.textContent='0%';
+  return sendStyle(file,n=>{
+   bar.value=n;part.textContent=Math.floor(n*100)+'%，'+weight(file.size*n)+'／'+weight(file.size);
+   if(n===1){stop.hidden=true;el('importDoing').textContent='「'+file.name+'」傳好了，正在放進工作台。';} // From here on it lands, also when nobody waits for it.
+  },signal);
+ },'請再試一次。從手機上傳時，螢幕要一直亮著。');
+ const kept=()=>{try{return localStorage.getItem(KEPT)??''}catch{return ''}};
+ stop.onclick=()=>going?.abort();
+ el('importPick').onclick=()=>el('importFile').click();
+ el('importFile').onchange=()=>{const [file]=el('importFile').files;el('importFile').value='';if(file)void send(file);};
+ el('importUp').onclick=()=>void look(above);el('importTop').onclick=()=>void look(null);
+ el('importForm').onsubmit=e=>{e.preventDefault();if(going)return;if(place.value.trim())void look(place.value);else place.focus();};
+ el('importClose').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{turn++;});
+ dialog.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
+ dialog.addEventListener('drop',e=>{const [file]=e.dataTransfer?.files??[];if(file){e.preventDefault();void send(file);}});
+ // done: what to do with the style. file: one that is here already.
+ return (done,file)=>{
+  dialog.showModal();if(going)return;
+  take=done;say('');place.value='';if(file)return void send(file);
+  void look(kept(),true);
+ };
+})();
+// From the list of styles the new one is chosen at once.
+el('artImport').onclick=()=>importStyle(async out=>{
+ if(out.kind==='training'||out.kind==='lora'&&!out.text)return keepStyle(out);
+ const name=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
+ setArt({key:'m:'+name,values:{}});artMenu.open=false;toast('已匯入並選用畫風「'+name+'」。');
+});
 // What goes into the file: always the words and the pictures of the look, then the LoRA files and the training that are ticked.
 const openPack=(()=>{
  const dialog=el('packDialog'),list=el('packLoras'),whole=el('packTraining'),go=el('packGo'),note=el('packNote');
@@ -4173,7 +4260,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   e.preventDefault();e.stopPropagation();
   const entries=[...e[data].items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
   const take=now?add:keep;
-  if(!entries.some(x=>x.isDirectory))return void(now||files.some(isPicture)?take(files):bring(files[0]));
+  if(!entries.some(x=>x.isDirectory))return void(now||files.some(isPicture)?take(files):importStyle(arrived,files[0]));
   Promise.all(entries.map(within)).then(found=>take(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
  });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
@@ -4210,20 +4297,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  el('trainUse').onclick=()=>{const row=now.results.find(r=>r.file===version),drawn=row.pictures.find(Boolean);void use(now.name,now.look,row.file,drawn&&pictureAt(drawn,true));};
  // A training comes back into this window. A style without one is chosen at once.
- async function bring(file){
-  if(!file||el('trainImport').disabled)return;
-  el('trainImport').disabled=true;say('正在匯入「'+file.name+'」…');
-  try{
-   const out=await sendStyle(file);if(!dialog.open)return;
-   if(out.kind==='training'){await list(out.name);toast('已匯入「'+out.name+'」。');return;}
-   if(out.kind==='lora'&&!out.text)return say('已存到本機。這個檔案沒有附畫風的說法，請在「畫風」選單選自己的畫風，按「編輯」，再用「加入 LoRA」把「'+loraName(out.file)+'」放進一個畫風。');
-   const name=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
-   if(out.training){await list(out.training);toast('已匯入畫風「'+name+'」和訓練用的圖片。');}else wear(name,'已匯入並選用畫風「'+name+'」。');
-  }catch(e){say(reason(e,'請再試一次。'),true);}
-  finally{el('trainImport').disabled=false;}
+ async function arrived(out){
+  if(!dialog.open)return keepStyle(out);
+  if(out.kind==='training'){await list(out.name);toast('已匯入「'+out.name+'」。');return;}
+  if(out.kind==='lora'&&!out.text)return say('已存到本機。這個檔案沒有附畫風的說法，請在「畫風」選單選自己的畫風，按「編輯」，再用「加入 LoRA」把「'+loraName(out.file)+'」放進一個畫風。');
+  const name=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
+  if(out.training){await list(out.training);toast('已匯入畫風「'+name+'」和訓練用的圖片。');}else wear(name,'已匯入並選用畫風「'+name+'」。');
  }
- el('trainImport').onclick=()=>el('trainImportFile').click();
- el('trainImportFile').onchange=()=>{const file=el('trainImportFile').files[0];void bring(file);el('trainImportFile').value='';};
+ el('trainImport').onclick=()=>importStyle(arrived);
  el('trainForget').onclick=async()=>{
   const name=now.name;if(armed!==name){armed=name;return showKeep();}
   armed='';turn++;
@@ -4284,7 +4365,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  loraFile.onchange=async()=>{
   const [file]=loraFile.files;loraFile.value='';if(!file)return;
   notify('正在存一份到本機…');
-  try{const out=await sendStyle(file);if(!dialog.open)return;if(out.kind!=='lora')return void await arrived(out);addLora(out.file);notify('已加入「'+loraName(out.file)+'」，儲存後生效。');}
+  try{const out=await sendStyle(file,n=>notify('正在存一份到本機… '+Math.floor(n*100)+'%'));if(!dialog.open)return void await keepStyle(out);if(out.kind!=='lora')return void await arrived(out);addLora(out.file);notify('已加入「'+loraName(out.file)+'」，儲存後生效。');}
   catch(e){notify(reason(e,'請再試一次。'),true);}
  };
  fetchFile.onclick=async()=>{
@@ -4292,11 +4373,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(!place.value.trim()){place.focus();return;}
   const turn=fetching=Symbol();showFile();notify('正在存一份到本機。雲端硬碟的檔案要等它下載。');
   try{
-   const r=await fetch('/api/style-file',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({path:place.value})}),out=await r.json();
-   if(turn!==fetching)return;
-   if(!r.ok)throw Error(out.error||'沒有讀入。');
-   knowLora(out);lora.value='';addLora(out.file,out.path);notify('已讀入「'+loraName(out.file)+'」，儲存後生效。');
-  }catch(e){if(turn===fetching)notify(e instanceof TypeError?'工作台沒有回應，請再試一次。':e.message,true);}
+   const out=await onComputer('file',place.value);
+   if(turn!==fetching)return void(out.kind==='lora'||await keepStyle(out));
+   lora.value='';if(out.kind!=='lora')return void await arrived(out);
+   addLora(out.file,out.path);notify('已讀入「'+loraName(out.file)+'」，儲存後生效。');
+  }catch(e){if(turn===fetching)notify(reason(e,'請再試一次。'),true);}
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
@@ -4480,18 +4561,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  source.oninput=()=>{stow();rebuild(true);};fields.oninput=name.oninput=mode.onchange=soft.onchange=refresh;
  // A style from a file is opened here, so the person sees what came.
  async function arrived(out){
+  if(!dialog.open)return keepStyle(out);
   if(out.kind==='training')return notify('已匯入「'+out.name+'」，在「訓練」裡。');
-  if(out.kind==='lora'&&!out.text){addLora(out.file);return notify('已加入「'+loraName(out.file)+'」，儲存後生效。');}
+  if(out.kind==='lora'&&!out.text){addLora(out.file,out.path);return notify('已加入「'+loraName(out.file)+'」，儲存後生效。');}
   const title=await (out.kind==='style'?takeLook(out):addTrained(out.name,out.text,out.file));
   entries=[...ownLooks];fillChoices(String(entries.findIndex(x=>x.name===title)));choose(selected);renderArt();
   notify('已匯入「'+title+'」'+(out.training?'和訓練用的圖片':'')+'。');
  }
- el('styleImport').onclick=()=>el('styleImportFile').click();
- el('styleImportFile').onchange=async()=>{
-  const [file]=el('styleImportFile').files;el('styleImportFile').value='';if(!file)return;
-  notify('正在匯入「'+file.name+'」…');
-  try{const out=await sendStyle(file);if(dialog.open)await arrived(out);}catch(e){notify(reason(e,'請再試一次。'),true);}
- };
+ el('styleImport').onclick=()=>importStyle(arrived);
  el('styleExport').onclick=()=>{const entry=entries[Number(selected)];if(entry)void openPack(entry);};
  saveButton.onclick=()=>void storing(async()=>{
   const item=styleTemplates.clean(look()),i=Number(selected),was=entries[i]?.name===item.name?entries[i]:null;

@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import zipfile
 import zlib
@@ -1203,6 +1204,28 @@ class When(Bench):
             self.assertEqual((places.places(), places.kind_of(str(self.there))), ([], 'disk'))
             with mock.patch.dict(os.environ, {places.STAND_IN: json.dumps([[str(self.root) + os.sep, 'mine']])}):
                 self.assertEqual(places.drives(), [(str(self.root) + os.sep, 'mine')])
+
+    def test_where_a_person_looks_for_a_file(self):
+        with mock.patch.dict(os.environ, {places.STAND_IN_DOWNLOADS: str(self.root)}):
+            self.assertEqual(places.downloads(), self.root)
+        with mock.patch.dict(os.environ, {places.STAND_IN_DOWNLOADS: str(self.root / 'none')}):
+            self.assertEqual(places.downloads(), Path.home(), 'a folder that is gone')
+        kinds = {'C:\\': 3, 'E:\\': 2, 'Z:\\': 4}  # A disk, a card reader without a card, and a network drive.
+        kernel = types.SimpleNamespace(GetLogicalDrives=lambda: sum(1 << ord(root[0]) - 65 for root in kinds), GetDriveTypeW=kinds.get,
+                                       GetVolumeInformationW=lambda root, label, *_: root == 'C:\\' and not setattr(label, 'value', '系統'))
+        with mock.patch.object(places, '_kernel', return_value=kernel), mock.patch.dict(os.environ):
+            del os.environ[places.STAND_IN]
+            self.assertEqual(places.drives(), [('C:\\', '系統')])
+            self.assertEqual(places.drives(network=True), [('C:\\', '系統'), ('Z:\\', '')], 'which is only named, and not asked')
+            with mock.patch.dict(os.environ, {places.STAND_IN_DOWNLOADS: str(self.root)}):
+                self.assertEqual(backup.look_into(None)['folders'], [{'name': '下載', 'path': str(self.root)}, {'name': 'C: 系統', 'path': 'C:\\'}, {'name': 'Z:', 'path': 'Z:\\'}])
+
+    @unittest.skipUnless(os.name == 'nt' and (Path.home() / 'Downloads').is_dir(), 'asks Windows')
+    def test_windows_knows_the_folder_for_downloads(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop(places.STAND_IN_DOWNLOADS, None)
+            self.assertTrue(places.downloads().is_absolute())
+            self.assertNotEqual(places.downloads(), Path.home())
 
     def test_where_it_could_go(self):
         for folder in ('g/My Drive', 'h/我的雲端硬碟', 'd', 'e', 'one/OneDrive - 公司'):

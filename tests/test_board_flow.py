@@ -661,7 +661,7 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual([sign['sizes'] for sign in signs], ['192x192', '512x512', '512x512'])
         for sign in signs:
             kind, body = fetch(sign['src'])
-            self.assertEqual((kind, body[:4]), ('image/png', b'\x89PNG'))
+            self.assertEqual((kind, body[:4]), ('image/png', bytes([137]) + b'PNG'))
             self.assertEqual('{}x{}'.format(*(int.from_bytes(body[at:at + 4], 'big') for at in (16, 20))), sign['sizes'])
 
     def test_a_bad_second_picture_is_called_what_the_page_calls_it(self):
