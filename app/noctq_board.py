@@ -37,6 +37,7 @@ import noctq_ahead
 import noctq_comfy
 import noctq_effort
 import noctq_extend as extension
+import noctq_family as family
 import noctq_followed as followed
 import noctq_looks
 import noctq_names
@@ -131,11 +132,13 @@ def boot():
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
         have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
-        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER')):
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT')):
             if name not in have:
                 c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
+        c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
+        family.gather(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
@@ -206,7 +209,7 @@ SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'see
 
 def state(row):
     r = {k: row[k] for k in ('id', 'created', 'prompt', 'status', 'stage', 'step', 'total', 'error', 'archived_at')}
-    r['starred'] = bool(row['starred'])
+    r['starred'], r['family'] = bool(row['starred']), row['family'] or row['id']
     if row['status'] in ('queued', 'running'):
         r.update(live.get(row['id'], {}))
     try:
@@ -1023,7 +1026,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'board.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
+ASSETS = ('board.css', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1183,8 +1186,8 @@ def read_jobs(before, query, trash=False, starred=False):
             return found
         history = read_trash_snapshot(c)
         gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
-        count = c.execute('SELECT COUNT(*) FROM jobs WHERE archived_at IS NULL').fetchone()[0]
-    return {**found, 'count': count, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
+        count, together = c.execute('SELECT COUNT(*) FROM jobs WHERE archived_at IS NULL').fetchone()[0], family.sizes(c)
+    return {**found, 'count': count, 'families': together, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
 def held(req):
@@ -1220,6 +1223,14 @@ async def listing(req):
     return reply({**now, **found, 'owned_png_purge': True}, headers={'ETag': tag})
 
 
+async def relatives(req):
+    """Every picture of one group, newest first. The page may have loaded only some of them."""
+    def read():
+        with db() as c:
+            return [dict(r) for r in c.execute('SELECT * FROM jobs WHERE family=? AND archived_at IS NULL ORDER BY created DESC, id DESC', (req.match_info['id'],))]
+    return reply({'jobs': [state(row) for row in await asyncio.to_thread(read)]})
+
+
 async def archive(req):
     try:
         b = await body(req)
@@ -1233,30 +1244,31 @@ async def archive(req):
 
     def write():
         with db() as c:
-            return sum(c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
-                                 (stamp() if hide else None, jid, 1 if hide else 0)).rowcount for jid in set(ids))
-    changed = await asyncio.to_thread(write)
+            return [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
+                                                                   (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
+    moved = await asyncio.to_thread(write)
     bump()
-    return reply({'changed': changed})
+    return reply({'changed': len(moved), 'ids': moved})
 
 
 async def star(req):
-    """Keep a picture among the favourites, or take it out."""
+    """Keep pictures among the favourites, or take them out: one by its id, or several by their ids."""
     try:
         b = await body(req)
-        jid, on = b.get('id'), b.get('on')
+        ids, on = b.get('ids', [b.get('id')]), b.get('on')
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要收藏的圖。')
-    if type(on) is not bool or not isinstance(jid, str) or not ID.fullmatch(jid):
+    if type(on) is not bool or not isinstance(ids, list) or not ids or any(not isinstance(v, str) or not ID.fullmatch(v) for v in ids):
         return error(400, '無法辨識要收藏的圖。')
 
     def write():
         with db() as c:
-            return c.execute('UPDATE jobs SET starred=? WHERE id=?', (int(on), jid)).rowcount
-    if not await asyncio.to_thread(write):
+            return sum(c.execute('UPDATE jobs SET starred=? WHERE id=?', (int(on), jid)).rowcount for jid in dict.fromkeys(ids))
+    changed = await asyncio.to_thread(write)
+    if not changed:
         return error(404, '找不到這張圖。')
     bump()
-    return reply({'id': jid, 'starred': on})
+    return reply({'changed': changed, 'starred': on} if 'ids' in b else {'id': ids[0], 'starred': on})
 
 
 async def purge(req):
@@ -1617,8 +1629,9 @@ async def write_ahead(req):
 
 def insert(token, prompt, reference, opts, waits=False):
     with db() as c:
-        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage) VALUES (?,?,?,?,?,?,?)',
-                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出'))))
+        c.execute('BEGIN IMMEDIATE')
+        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,family) VALUES (?,?,?,?,?,?,?,?)',
+                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出')), family.family_of(c, token, opts)))
     bump()
 
 
@@ -1792,6 +1805,7 @@ async def store_references(b, token, opts, made):
         old = json.loads(row['options'])
         opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous') if old.get(k)})
         opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
+        opts['base_key'] = row['family'] or row['id']
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
         if opts['region_mask'] and opts['size']:
             raise ValueError('選區改圖不能另外指定輸出尺寸。')
@@ -1803,6 +1817,7 @@ async def store_references(b, token, opts, made):
         return names['reference']
     if b.get('upload'):
         source = await decode(b['upload'], '底圖')
+        opts['base_key'] = family.key_of(source)
     elif previous:
         path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
         if path is None:
@@ -2014,9 +2029,14 @@ def create_app():
     app = web.Application(client_max_size=61 * 1024**2, middlewares=[guard])
     app.cleanup_ctx.append(lambda app: maintenance.install(app, sys.modules[__name__]))
 
+    async def put_together():
+        if await asyncio.to_thread(family.gather_added, db, INBOX, noctq_stop.closing.is_set):
+            bump()
+
     async def lifetime(app):
         if interrupted or line:
             launch(resume(interrupted))
+        launch(put_together())
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -2028,7 +2048,7 @@ def create_app():
     app.cleanup_ctx.append(lifetime)
     app.add_routes([
         web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/trained-styles', trained_styles),
-        web.get('/api/jobs', listing), web.post('/api/jobs', add), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
+        web.get('/api/jobs', listing), web.post('/api/jobs', add), web.get('/api/families/{id}', relatives), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),

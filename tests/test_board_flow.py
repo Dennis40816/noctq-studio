@@ -974,7 +974,7 @@ class BoardFlow(unittest.TestCase):
         output = self.main.folder / 'comfy/output'
         self.assertEqual(len(list(output.glob(f"*{job['id']}*"))), 2)
         ids = [job['id'], child['id']]
-        self.assertEqual(self.main.call('/api/archive', {'ids': ids, 'archive': True})[1], {'changed': 2})
+        self.assertEqual(self.main.call('/api/archive', {'ids': ids, 'archive': True})[1], {'changed': 2, 'ids': ids})
         listing = self.main.call('/api/jobs')[1]
         code, done = self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': listing['trash_revision'],
                                                          'confirm': True, 'delete_owned_png': True})
@@ -1568,6 +1568,44 @@ class Line(unittest.TestCase):
         self.assertEqual(len({5, *(j['options']['seed'] for j in made)}), 3)
         self.assertNotIn('redraw_of', made[0]['options'])
         self.assertEqual(self.main.call('/api/again', {'id': 'f' * 32})[0], 404)
+
+    def test_pictures_that_come_from_one_another_are_one_group(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            made = lambda **body: env.wait(env.submit(**body))
+            again = lambda jid: env.wait(env.call('/api/again', {'id': jid})[1]['id'])
+            listing = lambda: env.call('/api/jobs')[1]
+            first, other = made(), made(prompt='a green teapot')
+            self.assertEqual(([first['family'], other['family']], listing()['families']), ([first['id'], other['id']], {}))
+            blue = made(prompt='make it blue', previous=first['id'])
+            more = [again(first['id']), again(blue['id']), made(prompt='', previous=blue['id'], refine=True), made(prompt='', previous=first['id'], backdrop='none'),
+                    made(prompt='', previous=first['id'], extend='9:16'), made(prompt='make it red', reference_from=blue['id'])]
+            self.assertEqual({j['family'] for j in (blue, *more)}, {first['id']})
+            self.assertEqual((more[0]['options']['again_of'], 'redraw_of' in more[0]['options']), (first['id'], False))
+            self.assertEqual(listing()['families'], {first['id']: 8})
+            # Edits of one file belong together, however often it is added. Another file is another group.
+            file, second = png(picture()), png(picture(color=(10, 200, 30)))
+            one, two, three = made(prompt='add snow', upload=file), made(prompt='add rain', upload=file), made(prompt='add snow', upload=second)
+            kept = made(prompt='add hail', reference_from=one['id'])
+            self.assertEqual((one['family'], one['family'] == kept['family'], one['family'] == three['family']), (two['family'], True, False))
+            self.assertEqual(listing()['families'], {first['id']: 8, one['family']: 3})
+            code, group = env.call('/api/families/' + one['family'])
+            self.assertEqual((code, [j['id'] for j in group['jobs']]), (200, [kept['id'], two['id'], one['id']]))
+            self.assertEqual(env.call('/api/families/' + 'f' * 32), (200, {'jobs': []}))
+            # Several favourites at once, and what moved to the trash is told by name.
+            self.assertEqual(env.call('/api/star', {'ids': [two['id'], one['id']], 'on': True}), (200, {'changed': 2, 'starred': True}))
+            self.assertEqual({j['id'] for j in env.call('/api/jobs?starred=1')[1]['jobs']}, {two['id'], one['id']})
+            for wrong in ({'ids': [], 'on': True}, {'ids': ['x'], 'on': True}, {'ids': one['id'], 'on': True}, {'ids': [one['id']], 'on': 1}):
+                self.assertEqual(env.call('/api/star', wrong)[0], 400, wrong)
+            self.assertEqual(env.call('/api/archive', {'ids': [kept['id'], blue['id'], 'f' * 32], 'archive': True})[1], {'changed': 2, 'ids': [kept['id'], blue['id']]})
+            now = listing()
+            self.assertEqual(now['families'], {first['id']: 7, one['family']: 2})
+            # The picture between two others is deleted for good. They stay together, and so does what is made from them.
+            env.call('/api/trash/purge', {'mode': 'selected', 'ids': [blue['id']], 'revision': now['trash_revision'], 'confirm': True})
+            self.assertEqual(made(prompt='add a hat', previous=more[1]['id'])['family'], first['id'])
+            self.assertEqual(listing()['families'][first['id']], 8)
 
     def test_the_line_waits_for_comfyui_instead_of_failing(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
