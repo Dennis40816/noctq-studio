@@ -1,9 +1,10 @@
 """A stand-in for tailscale.exe, for the few commands that the workbench uses: python fake_tailscale.py FOLDER words...
 
-FOLDER/says.json is written by the test: {"state", "name", "https", "auth", "down", "fail", "hang", "waits"}.
+FOLDER/says.json is written by the test: {"state", "name", "https", "auth", "down", "fail", "hang", "waits", "empty"}.
 FOLDER/serves.json is what 'serve' keeps, in the form of the real one (ServeConfig in ipn/serve.go).
 FOLDER/asked.txt has one line of JSON for every call.
-The words, the output and the messages follow the source of Tailscale 1.106 (cmd/tailscale/cli/serve_v2.go and serve_legacy.go, status.go).
+The words, the output and the messages follow the source of Tailscale 1.106 (cmd/tailscale/cli/serve_v2.go and serve_legacy.go, status.go),
+and what 1.106.6 answered on a computer where nothing was served and HTTPS was not enabled yet: '{}', and null for CertDomains.
 """
 import json
 import sys
@@ -15,7 +16,7 @@ CONSENT = '\nServe is not enabled on your tailnet.\nTo enable, visit:\n\n       
 
 
 def says():
-    return {'state': 'Running', 'name': 'my-pc.yak-bebop.ts.net', 'https': True, 'auth': '', 'down': False, 'fail': '', 'hang': 0, 'waits': True,
+    return {'state': 'Running', 'name': 'my-pc.yak-bebop.ts.net', 'https': True, 'auth': '', 'down': False, 'fail': '', 'hang': 0, 'waits': True, 'empty': '{}',
             **json.loads((HOME / 'says.json').read_text('utf-8'))}
 
 
@@ -34,7 +35,7 @@ def fail(text):
 def status(now):
     ready, name = now['state'] == 'Running', now['name']
     print(json.dumps({
-        'Version': '1.106.7', 'TUN': True, 'BackendState': now['state'], 'HaveNodeKey': ready, 'AuthURL': now['auth'], 'TailscaleIPs': ['100.64.0.7'] if ready else None,
+        'Version': '1.106.6', 'TUN': True, 'BackendState': now['state'], 'HaveNodeKey': ready, 'AuthURL': now['auth'], 'TailscaleIPs': ['100.64.0.7'] if ready else None,
         'Self': {'HostName': 'MY-PC', 'DNSName': name + '.' if ready else '', 'OS': 'windows'}, 'Health': [], 'MagicDNSSuffix': name.partition('.')[2],
         'CurrentTailnet': {'Name': 'somebody@example.com', 'MagicDNSSuffix': name.partition('.')[2], 'MagicDNSEnabled': True} if ready else None,
         'CertDomains': [name] if ready and now['https'] else None, 'Peer': None, 'User': None}, indent=2))
@@ -64,7 +65,9 @@ def serve(now):
         print(CONSENT, flush=True)
         if not now['waits']:
             sys.exit(0)
-        time.sleep(4)  # The real one waits until the person has agreed. The workbench does not.
+        end = time.monotonic() + 60  # The real one waits until the person has agreed. The workbench does not, and has ended it by then.
+        while time.monotonic() < end and (HOME / 'says.json').is_file() and not says()['https']:
+            time.sleep(.2)
         return
     if now['fail']:
         fail(now['fail'])
@@ -87,7 +90,7 @@ if now['down']:
 if words == ['status', '--peers=false', '--json']:
     status(now)
 elif words == ['serve', 'status', '--json']:
-    print(json.dumps(serves() or None, indent=2))
+    print(json.dumps(serves(), indent=2) if serves() else now['empty'])
 elif words[0] == 'serve':
     serve(now)
 else:

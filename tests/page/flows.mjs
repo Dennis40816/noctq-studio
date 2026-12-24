@@ -2494,7 +2494,7 @@ const flows = {
 };
 
 const way = flow === 'away' ? await serve('my-pc.yak-bebop.ts.net', board) : null;
-const browser = await launch(folder, way?.flags);
+const browser = await launch(folder, 1, way?.flags);
 try {
   p = await browser.page(1366, 768);
   await p.go(`http://127.0.0.1:${board}/`);

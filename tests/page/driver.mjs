@@ -21,7 +21,7 @@ const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6
 const stop = browser => process.platform === 'win32' ? spawnSync('taskkill', ['/T', '/F', '/PID', browser.pid]) : browser.kill('SIGKILL');
 
 // more: further flags for the browser.
-export async function launch(folder, more = [], turn = 1) {
+export async function launch(folder, turn = 1, more = []) {
   const profile = path.join(folder, 'browser' + (turn > 1 ? turn : ''));
   const browser = spawn(browserPath(), ['--headless=new', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
@@ -29,7 +29,7 @@ export async function launch(folder, more = [], turn = 1) {
   const ready = path.join(profile, 'DevToolsActivePort');
   let lines = [];
   for (let i = 0; i < 300 && lines.length < 2; i++) { await sleep(50); try { lines = fs.readFileSync(ready, 'utf8').trim().split('\n'); } catch { } }
-  if (REFUSED.has(+lines[0])) { stop(browser); return launch(folder, more, turn + 1); }
+  if (REFUSED.has(+lines[0])) { stop(browser); return launch(folder, turn + 1, more); }
   const socket = new WebSocket('ws://127.0.0.1:' + lines[0] + lines[1].trim());
   await new Promise((ok, bad) => { socket.onopen = ok; socket.onerror = bad; });
   let last = 0; const waiting = new Map(), listeners = [];

@@ -121,9 +121,10 @@ class Switch(unittest.TestCase):
     def test_https_has_to_be_allowed_first(self):
         for waits in (True, False):  # The real program waits for the person, or ends at once. Tailscale decides which.
             self.tailscale.say(https=False, waits=waits)
+            self.assertEqual(self.look()['state'], 'ready', 'the switch is there, although there is no certificate yet')
             begun = time.monotonic()
             view = self.turn(True)
-            self.assertLess(time.monotonic() - begun, 15, 'it does not wait as long as the program would')
+            self.assertLess(time.monotonic() - begun, 20, 'the link is read while the program still waits, which it does for a minute')
             self.assertEqual((view['state'], view['link'], view['url'], view['on']), ('consent', 'https://login.tailscale.com/f/serve?node=nTEST00CNTRL', '', True))
             self.assertEqual(view['said'], 'Serve is not enabled on your tailnet.\nTo enable, visit:\nhttps://login.tailscale.com/f/serve?node=nTEST00CNTRL')
             self.assertIsNone(self.takes(NAME))
@@ -134,6 +135,11 @@ class Switch(unittest.TestCase):
             self.tailscale.say()
             self.assertEqual((self.look()['state'], self.takes(NAME)), ('on', 'https://' + NAME))
             self.assertEqual(self.turn(False)['state'], 'ready')
+
+    def test_nothing_served_yet(self):
+        for empty in ('{}', 'null'):  # The first is what 1.106.6 prints. The source allows the second.
+            self.tailscale.say(empty=empty)
+            self.assertEqual((self.turn(True)['state'], self.turn(False)['state'], self.tailscale.serves), ('on', 'ready', {}), empty)
 
     def test_nobody_is_asked_while_nobody_looks(self):
         self.tailscale.say(https=False)
