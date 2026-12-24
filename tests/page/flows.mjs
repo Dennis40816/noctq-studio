@@ -2840,7 +2840,7 @@ const flows = {
     await p.until(`${tiles}===1`); await p.type('#talkText', '這是什麼？'); await sleep(200); await go(p); await p.until(`${tiles}===1&&${box}==='這是什麼？'`, 'the draft is whole');
     await click(p, '#talkSend'); await p.until(`${ready}&&${last('.answer')}==='好'`); assert.equal((await model({})).asked.messages.at(-1).images.length, 1); await go(p); await p.until(`${last('.answer')}==='好'`); assert.equal(await p.run(tiles), 0, 'it was sent');
     // A model of the other engine.
-    await p.pick('#talkModel', 'basalt:Fast-35B-Uncensored'); await ask(p, '換你'); await p.until(`${ready}&&${last('.answer')}.includes('人物')`, 'Basalt answers'); await p.until(`${text('#talkCardText')}==='模型已載入，會馬上回答。'`, 'its model stays'); assert.match(await p.run(text('#leaseModel')), /Fast/);
+    await p.pick('#talkModel', 'basalt:Fast-35B-Uncensored'); await ask(p, '換你'); await p.until(`${ready}&&${last('.answer')}.includes('人物')`, 'Basalt answers'); await p.until(`${text('#talkCardText')}==='模型已載入，會馬上回答。'`, 'its model stays'); await p.until(`/Fast/.test(${text('#leaseModel')})`, 'the line about the card names it');
     await click(p, '#talkFree'); await p.until(`/^要先載入模型/.test(${text('#talkCardText')})`, 'and leaves'); assert.equal(await p.run(focus), 'talkText');
     // The report about a picture does not come over the box in the middle of a word. Without one it opens by itself.
     await click(p, '#talkNew'); await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(`!!slots[0]`);
