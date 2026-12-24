@@ -17,8 +17,10 @@ The ComfyUI service may run with an attention that cannot be trained. So the tra
 library of ComfyUI and plain attention, and it waits for the graphics card like every other job.
 """
 import asyncio
+import difflib
 import gc
 import io
+import itertools
 import json
 import math
 import os
@@ -101,6 +103,11 @@ ENOUGH, MORE = 400, ('You look closely at one picture for the training of an ima
                      'the shape of the face, ears, neck and shoulders, single strands and folds, materials, small things, what is at the edges of the picture, and where light and shadow fall. '
                      'Every phrase is clear by itself, such as 衣領的邊緣有一圈細縫線. Never repeat, never guess, and never tell what is missing or hidden. '
                      + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
+REVISE = ('You look closely at one picture for the training of an image model. The request holds its description in Traditional Chinese as used in Taiwan, and what a person wants changed in it. '
+          'Answer with the whole description, changed that way, in one paragraph of short phrases with ， between them. '
+          'What the person says about the picture is true, also when you see it in another way. A question or a doubt of the person means: look there again, and write what can really be seen. '
+          'Every phrase that has nothing to do with the change stays word for word and in its place. One that no longer fits is changed too. '
+          + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. Answer with the description alone.')
 # The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
 EDGE = ('The picture ends at its edges, and things cover one another. Say nothing of what is cut off, covered or turned away, however likely it is: '
         'no hem, no pocket, no label, no floor and no second hand that is not in sight. ')
@@ -109,6 +116,11 @@ ANYWHERE = 'What fits none of the lines goes into one more line at the end, 補�
 LATER = 'What fits none of the lines is asked for in another question, so leave it out here.'
 LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
 PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
+OWN_PART = re.compile(r'[\s*#>•·–—\-\d.、)）]*【?\s*([^\s：:，。、【】*]{2,8}?)\s*】?[\s*]*[：:][\s*]*(.+?)[\s*]*')  # What a person wants gets a line and a label of its own.
+OBEY = ('The request holds the rules of a person for every description, by number, and one description of this picture. Go through the rules one by one and look in the words of the description, word for word. '
+        'Answer with one line for each rule: its number, ｜, and 有 when the description does everything that the rule says, or when the rule cannot apply to this picture. A wish for the first or the last phrase, or for certain words, is only done when they stand exactly there. '
+        'Otherwise write in a few words of Traditional Chinese as used in Taiwan what the description still has to say, or what has to go from it.')
+KEPT = re.compile('有(?![缺漏待錯])|符合|都有|已|不適用|無')
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
 JUDGE = ('You compare a description with its picture. The description comes in numbered phrases, and some of them are wrong. Look at the picture for each phrase. '
@@ -219,6 +231,7 @@ def doubt_of(chosen):
     return next((limit for family, limit in DOUBTS.items() if family in tag), DOUBT)
 
 
+THINK = re.compile('</?think>')  # Qwen4 lets this mark slip in, and what follows it is a line of its own.
 ONE_PICTURE = 'You look closely at one picture and answer questions about it in Traditional Chinese as used in Taiwan.'
 
 
@@ -230,7 +243,7 @@ def answered(system, picture, chosen, before='', **how):
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': ONE_PICTURE}
     for request in ('請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'):
-        answer = question(system, before + request, helper=helper, png=picture, **how)
+        answer = THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how))
         if answer == answer.encode('cp950', 'ignore').decode('cp950'):
             break
     return answer
@@ -289,7 +302,7 @@ def described(picture, chosen, again=False):
             look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
         answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
                            wished + known(seen), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
-    said = told(answer, seen=seen)
+    said = told(answer, seen=seen, own=bool(wish))
     words = ' '.join(answer.split())
     if len(said) < 3 and any(map(refused, phrases(words))) or not re.search('[\u4e00-\u9fff]{2}', words):
         if again:
@@ -305,15 +318,62 @@ def described(picture, chosen, again=False):
     return '，'.join(said) + '。'
 
 
+def revised(picture, words, hint, chosen):
+    """The same description with what a person wants changed. The other phrases stay, so nothing that was right gets lost. Unclear when it is no description."""
+    for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
+        listen()
+        answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', tokens=1500, **how)
+        said, lines = told(answer), [line.strip() for line in answer.splitlines() if line.strip()]
+        new = '，'.join(said) + '。' if len(said) > 2 else '，'.join(line.strip('，。 ') for line in lines) + '。' if len(lines) > 1 else ''.join(lines)
+        new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
+        if re.search('[\u4e00-\u9fff]{2}', new) and new != words and not any(map(refused, phrases(new))):
+            return new
+    raise Unclear(new)
+
+
+def lacking(picture, words, chosen):
+    """[(rule of the person, what is still to be done)] for the words of one picture."""
+    rules = [r.strip() for r in re.split('[\n。；;]', chosen['描述方向']) if r.strip()]
+    if not rules:
+        return []
+    listen()
+    some = phrases(words)  # A rule may be about the first or the last phrase, and in a long description the model does not find them.
+    answer = extra(OBEY, picture, chosen, f'要求：\n{listed(enumerate(rules, 1))}\n描述：{words}\n第一句：{some[0]}\n最後一句：{some[-1]}\n', tokens=80 + 60 * len(rules), temperature=.01)
+    said = {int(m[1]): re.split('[｜|]', m[2])[-1].strip(' 。') for m in map(LINE.fullmatch, answer.splitlines()) if m}
+    return [(rule, said[n]) for n, rule in enumerate(rules, 1) if said.get(n) and not KEPT.match(said[n])]
+
+
+def obeyed(picture, words, chosen):
+    """(the words with everything that the person wants in every description, the new phrases that the picture may not show).
+
+    A name or a word that the person wants cannot be seen in a picture, so the check takes it for a mistake. That is why this comes last, and why its phrases stay."""
+    if not (lacks := lacking(picture, words, chosen)):
+        return words, []
+    say('沒有照要求寫：' + '；'.join(f'{rule} → {what}' for rule, what in lacks))
+    try:
+        new = revised(picture, words, '；'.join(f'{rule}（{what}）' for rule, what in lacks), chosen)
+    except Unclear:
+        return words, []
+    fresh = [p for p in phrases(new) if p not in phrases(words)]
+    return new, compared(picture, '，'.join(fresh), chosen)[0] if fresh else []
+
+
 def refused(phrase):
     """Whether the model speaks of itself instead of the picture: 我無法辨識背包上的logo. A phrase that only tells of letters does not: 衣服上印著我不能停."""
     return bool(REFUSED.search(phrase) and (not PRINTED.search(phrase) or BLIND.search(phrase)))
 
 
-def told(answer, said=(), seen=None):
-    """The phrases of an answer behind those that are there already, each of them once."""
-    said, single = [*said], seen and sum(seen.values()) == 1
-    for line in (m[1].strip(' 。') for m in map(PART.fullmatch, answer.splitlines()) if m):
+def told(answer, said=(), seen=None, own=False):
+    """The phrases of an answer behind those that are there already, each of them once.
+
+    own: a line with a label that nobody asked for counts too. The label stays, because 白色 alone does not tell that it is about 鞋子."""
+    said, single, lines = [*said], seen and sum(seen.values()) == 1, []
+    for line in answer.splitlines():
+        if m := PART.fullmatch(line):
+            lines.append(m[1].strip(' 。'))
+        elif own and (m := OWN_PART.fullmatch(line)):
+            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) else m[1] + m[2]).strip(' 。'))
+    for line in lines:
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
@@ -518,19 +578,24 @@ def correct(path):
     if not (words := words_of(path)):
         return
     folder, chosen = path.parent, settings(path.parent)
-    look = checker(chosen)
-    now, changes, missed = corrected(shown(path), words, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
+    look, picture = checker(chosen), shown(path)
+    now, changes, missed = corrected(picture, words, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
     if words_of(path) != words:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
         return
     if not now:  # A picture without words teaches the wrong thing, so a person decides.
         compare(path)
         return training.keep_unclear(path, words)
-    if changes:  # Without any the words stay just as they are.
-        after = '，'.join(now) + '。'
+    done = '，'.join(now) + '。' if changes else words  # Without any the words stay just as they are.
+    after, wrong = obeyed(picture, done, look)
+    if words_of(path) != words:
+        return
+    if after != done:
+        changes, now = differences(words, after), phrases(after)
+    if changes:
         training.keep_old(path, words)
         path.with_suffix('.txt').write_text(after, 'utf-8')
         training.keep_fix(path, words, after, changes)
-    keep_check(path, '，'.join(p for p in now if p not in missed), [])
+    keep_check(path, '，'.join(p for p in now if p not in missed), wrong)
     say(path.name, '自動修正：' + '；'.join(f'{a or "（漏寫）"} → {b or "拿掉"}' for a, b in changes) if changes else '沒有要修正的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
 
@@ -542,25 +607,44 @@ def follow_up(path):
     return 'correct' if own and settings(path.parent)['自動修正'] else 'check'
 
 
+def differences(before, after):
+    """[(phrase before, phrase now)] with '' for nothing, as the corrections are kept."""
+    a, b = phrases(before), phrases(after)
+    changes = []
+    for kind, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind != 'equal':
+            changes += itertools.zip_longest(a[i:j], b[k:m], fillvalue='')
+    return [list(c) for c in changes]
+
+
 def write_out(path):
     """Whether new words were kept that can be checked."""
-    before, clear = words_of(path), True
+    before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
     try:
-        words = described(shown(path), settings(path.parent), bool(before))
+        if hint and before:
+            words = revised(picture, before, hint, chosen)
+        else:
+            words = described(picture, {**chosen, '描述方向': '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))}, bool(before))
+            if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
+                words = obeyed(picture, words, chosen)[0]
     except Unclear as exc:
         words, clear = str(exc), False
         training.note(odd=[*training.state().get('odd', []), path.name])
         if before:  # The old words are better than none.
             say(path.name, '沒有重寫成功：' + words)
             return
+    finally:
+        if hint and training.hint(path) == hint:  # Another one may have come meanwhile, for the next time.
+            training.keep_hint(path, '')
     if words and words_of(path) == before:  # Words that somebody typed meanwhile stay.
         training.keep_old(path, before)
         path.with_suffix('.txt').write_text(words, 'utf-8')
-        training.keep_fix(path, words, words)  # What was put right in the words before is not in these.
+        # What was put right in the words before is not in these. After a hint the person sees what it changed.
+        training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else ())
         if not clear:
             say(path.name, '這不是描述：' + words)
             return training.keep_unclear(path, words)
-        keep_check(path, '', [], words)
+        keep_check(path, '', [], None if hint else words)  # What a person asked for is checked, and never corrected without them.
         say(path.name, words)
         return True
 
