@@ -291,19 +291,64 @@ for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu
  if(Object.values(HELPERS).includes(label))label=name; // Two of the same size are told apart by their full names.
  HELPERS[id]=label;
 }
+// BEGIN PURE
+// How much a large model thinks before it answers. Every model has levels of its own, the least first. An empty list: it has none to choose from. null: its engine has not told them yet.
+const THOUGHTS={off:'不思考',on:'思考',minimal:'思考：最低',low:'思考：低',medium:'思考：中',high:'思考：高',xhigh:'思考：很高',max:'思考：最高'};
+const levelName=level=>THOUGHTS[level]??'思考：'+level;
+// The level that counts now. Without a choice, or when the model has lost the one that was chosen, it thinks as little as it can.
+const levelNow=(levels,chosen)=>levels?.includes(chosen)?chosen:levels?.[0]??'';
+// The level to send, or undefined. Without a choice nothing is sent, and the workbench does what it did before there was one.
+const levelSent=(levels,chosen)=>chosen!=='off'&&levels?.includes(chosen)?chosen:undefined;
+// END PURE
+const LEVELS=Object.fromEntries(LARGE.map(([id,,,levels])=>[id,levels??null])),tagOf=id=>LARGE.find(row=>row[0]===id)?.[1],levelsOf=id=>Object.hasOwn(LEVELS,id)?LEVELS[id]:[];
+const effortDraws=[],drawEfforts=()=>{for(const draw of effortDraws)draw();};
+function learnLevels(rows){let news=false;for(const {id,levels} of rows)if(levels&&Object.hasOwn(LEVELS,id)&&JSON.stringify(levels)!==JSON.stringify(LEVELS[id])){LEVELS[id]=levels;news=true;}if(news)drawEfforts();}
+// What was chosen for one use, in this browser: {name of the model: level}. The other tabs follow.
+function levelsKept(key){
+ const read=()=>{try{const kept=JSON.parse(localStorage.getItem(key));return kept&&typeof kept==='object'?kept:{}}catch{return {}}};
+ const own={all:read(),of:id=>own.all[tagOf(id)],sent:id=>levelSent(levelsOf(id),own.of(id)),
+  only(id,level){own.all={...own.all,[tagOf(id)]:level};drawEfforts();}, // For this draft.
+  choose(id,level){try{localStorage.setItem(key,JSON.stringify({...read(),[tagOf(id)]:level}))}catch{}own.only(id,level);}};
+ addEventListener('storage',e=>{if(e.key===key){own.all=read();drawEfforts();}});
+ return own;
+}
+const helperLevels=levelsKept('noctq.helperThink'),talkLevels=levelsKept('noctq.talkThink');
+// The select for it, beside the one of the model. What a model cannot do is said in its place, so nobody chooses what changes nothing.
+// model(): the id of the model. chosen(id): what was chosen for it. say(text): where a failure is told.
+function effortChoice(select,{model,chosen,choose,say=toastError}){
+ const box=select.parentElement,none=document.createElement('small'),ask=btn('查思考強度',async()=>{
+  const id=model();ask.disabled=true;ask.textContent='正在查…';say('');
+  try{
+   const r=await fetch('/api/models',{method:'POST',signal:AbortSignal.timeout(180000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ask:tagOf(id)})}),out=await r.json();
+   if(!r.ok)throw Error(out.error);
+   learnLevels(out.models);if(levelsOf(id)===null)throw Error('請再試一次。');
+   if(model()===id&&!select.hidden)select.focus({preventScroll:true});
+  }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
+  ask.disabled=false;ask.textContent='查思考強度';
+ },'text-action');
+ none.textContent='這個模型沒有思考強度';ask.title='問這個模型有哪些思考強度可以選。不會載入模型。';box.append(none,ask);
+ let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
+ const draw=()=>{
+  const id=model(),levels=levelsOf(id);box.hidden=!LARGE.length;
+  select.hidden=!levels?.length;none.hidden=!levels||!!levels.length;ask.hidden=!!levels;if(select.hidden)return;
+  if([...select.options].map(o=>o.value).join()!==levels.join())select.replaceChildren(...levels.map(level=>new Option(levelName(level),level)));
+  const now=levelNow(levels,chosen(id));if(select.value!==now&&!saving)select.value=now;
+ };
+ select.onchange=async()=>{saving=true;try{await choose(model(),select.value);}finally{saving=false;draw();}};effortDraws.push(draw);draw();
+}
 const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name+(engineOf(id)==='ollama'?'（較慢）':''),id));
 // The main large model has a short name. What was kept while it was one of the others still finds it.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
  ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。',
  basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
-const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
+const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
 const explainHelper=()=>{setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
 const patience=ms=>{
- const late=new AbortController();let left=ms+(slowHelper()?260000:0),at=Date.now();
+ const late=new AbortController();let left=ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),at=Date.now();
  const clock=setInterval(()=>{
   const now=Date.now(),lease=hardware?.lease;if(!(lease?.mine&&lease.state==='busy'&&lease.task==='talk'))left-=now-at;at=now;
   if(left<=0){clearInterval(clock);late.abort(new DOMException('','TimeoutError'));}
@@ -315,10 +360,12 @@ if(Object.keys(HELPERS).length>1){
  el('helperRow').hidden=false;
  try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
  explainHelper();
- helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();refreshEdit();visionControls();setButton();planAhead();};
+ helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();drawEfforts();refreshEdit();visionControls();setButton();planAhead();};
+ effortChoice(el('helperThink'),{model:()=>helper.value,chosen:id=>helperLevels.of(id),choose(id,level){helperLevels.choose(id,level);visionControls();setButton();},say:text=>models.say(text)});
+ addEventListener('storage',e=>{const v=e.key==='noctq.helper'&&helperNamed(e.newValue);if(v){helper.value=v;helper.dispatchEvent(new Event('change'));}});
 }
 // Only this draft: the choice in the menu stays as the person left it for the next visit.
-function setHelper(name){helper.value=helperNamed(name)??'builtin';explainHelper();}
+function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';if(tagOf(helper.value))helperLevels.only(helper.value,level);else drawEfforts();explainHelper();}
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 function hideToast(){
@@ -1113,7 +1160,7 @@ const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&
 function snapshotDraft(){
  return {text:prompt.value,intent,adoptedStyle,previous,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
-  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,art};
+  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,think:helperLevels.of(helper.value),art};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
@@ -1121,7 +1168,7 @@ function putDraft(d){
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
- el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper);art=d.art;
+ el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper,d.think);art=d.art;
  controls(true);count();save();setButton();
 }
 async function restore(j,images=0){
@@ -1156,7 +1203,7 @@ async function restore(j,images=0){
   if(j.options?.expanded||j.options?.write_note||j.options?.expand){el('writeDetails').checked=true;writeLength.value=Object.hasOwn(WRITING,j.options.detail??'')?j.options.detail:'usual';}
   else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look};
   else if(wantsDetails())el('writeDetails').checked=false;
-  setHelper(j.options?.helper??'');
+  setHelper(j.options?.helper??'',j.options?.think);
   controls(true);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
@@ -1359,7 +1406,7 @@ function fillInfo(j){
 function fillParts(j,same){
  const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
- el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
+ el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
  el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
@@ -1703,7 +1750,7 @@ async function loadOlder(){
 let styleFillAvailable=false;
 let lastBoardRead=0,hardware=null,metricsBusy=false,metricsNext=0,translatingStyle=false;
 // Estimate only the operation measured. No countdown while the server is stale.
-const etaKey=kind=>'noctq.vision-seconds.v1.'+kind+(otherHelper()?'.'+helper.value:'');
+const etaKey=kind=>'noctq.vision-seconds.v1.'+kind+(otherHelper()?'.'+helper.value:'')+(helperThinks()?'.'+helperThinks():'');
 let sampleRun=null,visionKind='',visionTypical=null;
 // BEGIN PURE
 function medianDuration(values){
@@ -1770,7 +1817,7 @@ function recordVision(seconds){
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
@@ -1785,7 +1832,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -3602,7 +3649,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
   el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正'];
-  const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
+  drawEfforts();const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
   const clear=el('trainClear');clear.hidden=!full.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+full.length+' 張的描述都清空':'全部清空';
@@ -3897,9 +3944,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // It begins with the size that the pictures have now.
  edge.onchange=()=>edge.value!=='own'?void act('settings',{'圖片邊長':Number(edge.value)}):void act('settings',{'圖片邊長':(learned()[0]??[1024,1024]).join('x')}).then(()=>{ownSides[0].focus();ownSides[0].select();});
  for(const input of ownSides)input.onchange=()=>{if(input.reportValidity())void act('settings',{'圖片邊長':ownSides.map(i=>i.value).join('x')});};
- for(const id of ['trainWriter','trainChecker']){
-  el(id).replaceChildren(...helperOptions());el(id+'Row').hidden=el(id).length<2;
+ for(const [id,key,thinks] of [['trainWriter','描述模型','描述思考'],['trainChecker','檢查模型','檢查思考']]){
+  el(id).replaceChildren(...helperOptions());
+  effortChoice(el(id+'Think'),{model:()=>now?.settings[key]??'builtin',chosen:id=>now?.settings[thinks]?.[tagOf(id)],choose:(id,level)=>act('settings',{[thinks]:{[tagOf(id)]:level}}),say:text=>text&&toastError(text)});
  }
+ el('trainModels').hidden=Object.keys(HELPERS).length<2;
  el('trainPlain').onchange=()=>void act('settings',{'純提示':el('trainPlain').checked});
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
  el('trainFixOn').onclick=()=>{el('trainFix').focus({preventScroll:true});void act('settings',{'自動修正':true});}; // The button goes away with its line.

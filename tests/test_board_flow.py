@@ -4,6 +4,7 @@ import html
 import io
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -1084,7 +1085,8 @@ class Helpers(unittest.TestCase):
 
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
-        self.assertIn('[["ollama", "helper:test", ""], ["ollama:second:35b", "second:35b", "Second"]]', page)
+        listed = json.loads(re.search(r'data-large-models="(\[.*?\])" data-', page)[1])
+        self.assertEqual([row[:3] for row in listed], [['ollama', 'helper:test', ''], ['ollama:second:35b', 'second:35b', 'Second']])
         self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
         for helper, model in (('ollama:second:35b', 'second:35b'), ('ollama', 'helper:test')):
             self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': helper})[0], 200)
@@ -1761,10 +1763,10 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
-def put_question(env, messages, model='ollama', method='POST', plain=False, **headers):
+def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, **headers):
     """A question of the page in the conversation. The reply is still open, and has one JSON object per line."""
     address = f'http://127.0.0.1:{env.board_port}'
-    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), 'messages': messages}).encode() if method == 'POST' else None,
+    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), **({'think': think} if think else {}), 'messages': messages}).encode() if method == 'POST' else None,
                                      headers={'Origin': address, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json', **headers})
     return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
 
@@ -1803,7 +1805,7 @@ class Basalt(unittest.TestCase):
 
     def test_it_is_in_the_list_and_starts_with_the_settings_of_the_file(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
-        self.assertIn(f'["{self.HELPER}", "{self.NAME}", "Fast"]]', page)
+        self.assertIn(f'["{self.HELPER}", "{self.NAME}", "Fast", ["off", "low", "high", "xhigh"]]]', page, 'the engine has said how much it can think')
         config = self.fast()['config']
         self.assertEqual([(m['alias'], Path(m['model']).name) for m in config['models']], [(self.NAME, self.NAME + '.basalt')])
         self.assertEqual((config['server']['host'], config['server']['lazy'], config['server']['totals-file']), ('127.0.0.1', True, 'none'), 'for this computer only, and it counts nothing')
@@ -1950,6 +1952,26 @@ class Basalt(unittest.TestCase):
                     self.assertEqual(text, shown, (answer, pace))
                 else:
                     self.assertTrue(text.startswith('只有想'), 'better than nothing')
+
+    def test_it_thinks_as_much_as_somebody_chose(self):
+        self.fast(thought='先想一想', answer='好', pace=.01)
+        with put_question(self.main, [{'role': 'user', 'content': '在嗎'}], self.HELPER, think='xhigh') as reply:
+            parts = [json.loads(line) for line in reply]
+        self.assertEqual((''.join(p['text'] for p in parts if 'text' in p and 'state' not in p), parts[-1]['full']), ('好', round(3001 / 32768, 2)))
+        asked = self.fast()['asked']
+        self.assertEqual((asked['reasoning_effort'], 'enable_thinking' in asked, 'max_tokens' in asked), ('xhigh', False, False))
+        self.fast(answer=self.LONG, pace=0)
+        body = {'prompt': '一碗拉麵', 'helper': self.HELPER}
+        self.assertEqual(self.main.call('/api/write-preview', {**body, 'think': 'low'})[0], 200)
+        asked = self.fast()['asked']
+        self.assertEqual((asked['reasoning_effort'], asked['reasoning_budget_tokens'], asked['max_tokens']), ('low', 8192, 8192 + 640), 'the answer keeps its own room')
+        for level in ('off', 'gigantic', 7):  # A level that the model does not have counts for nothing.
+            self.assertEqual(self.main.call('/api/write-preview', {**body, 'think': level, 'more': True})[0], 200)
+            self.assertEqual((self.fast()['asked']['enable_thinking'], 'reasoning_effort' in self.fast()['asked']), (False, False), level)
+        self.fast(answer='', thought='想' * 9000)
+        code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER, 'think': 'high'})
+        self.assertEqual(code, 503)
+        self.assertIn('想得太久', out['error'])
 
     def test_a_question_to_it_can_be_taken_back(self):
         self.fast(delay=20)
@@ -2130,7 +2152,7 @@ class Talking(unittest.TestCase):
         self.ollama(answer='')
         self.until(lambda: self.lease()['state'] != 'busy')
         self.main.call('/api/gpu-release', {})
-        self.ollama(answer='你好嗎', delay=0, pace=.01, error_line='', refuse='', num_ctx=16384, vision=True, vram=0, loaded=False, unloads=0, loads=0, chats=0)
+        self.ollama(answer='你好嗎', delay=0, pace=.01, error_line='', refuse='', num_ctx=16384, vision=True, vram=0, loaded=False, unloads=0, loads=0, chats=0, levels={}, thought='')
 
     def ollama(self, **values):
         return self.main.control('ollama_url', **values)
@@ -2190,6 +2212,55 @@ class Talking(unittest.TestCase):
         self.ollama(num_ctx=0)
         self.ask()
         self.assertEqual(self.ollama()['asked']['options'], {'num_ctx': 32768}, 'the model file names none')
+
+    def test_it_thinks_as_much_as_somebody_chose(self):
+        first, second = {'values': ['low', 'medium', 'high'], 'default': 'medium'}, {'values': [True, False], 'default': True}
+        self.ollama(thought='先想一想', delay=.5, pace=.1, levels={'helper:test': first, 'second:35b': second})
+        rows = {row['id']: row.get('levels') for row in self.main.call('/api/models')[1]['models']}
+        self.assertEqual((rows['ollama'], rows['ollama:second:35b'], rows['ollama:gone:7b'], rows['builtin']), (['low', 'medium', 'high'], ['off', 'on'], None, None))
+        self.assertIn('["ollama", "helper:test", "", ["low", "medium", "high"]]', html.unescape(self.main.call('/', raw=True)[1].decode()))
+        states, text, last = self.ask(think='high')
+        self.assertEqual(([s['state'] for s in states if s['state'] != 'wait'], text), (['load', 'think'], '你好嗎'), 'the page hears that it thinks, and not what')
+        asked = self.ollama()['asked']
+        self.assertEqual((asked['think'], last['full']), ('high', round((sum(len(m['content']) for m in asked['messages']) + 3) / 16384, 2)), 'the next question does not have the thought in it')
+        for model, think, sent in (('ollama', None, False), ('ollama', 'max', False), ('ollama:second:35b', 'on', True), ('ollama:second:35b', 'off', False), ('ollama:second:35b', 'high', False)):
+            self.ask(model=model, **({'think': think} if think else {}))
+            self.assertEqual(self.ollama()['asked']['think'], sent, (model, think))
+        self.ollama(answer='', delay=0, pace=0)
+        self.assertEqual((self.ask(think='low')[1], self.ollama()['asked']['think']), ('', 'low'), 'a thought without an answer ends too')
+        # An older Ollama only says whether a model can think, and a model that is loaded anew can have lost it.
+        self.ollama(levels={'helper:test': True}, answer='你好嗎')
+        self.ask(think='high')
+        self.assertEqual((self.ollama()['asked']['think'], self.main.run('import noctq_effort as e; print(e.levels("helper:test"))')), (False, "['off', 'on']"))
+        self.ollama(levels={})
+        self.ask(think='on')
+        self.assertEqual((self.ollama()['asked']['think'], self.main.run('import noctq_effort as e; print(e.levels("helper:test"), e.levels("gone:7b"))')), (False, '[] None'))
+
+    def test_what_is_written_for_a_picture_is_thought_through(self):
+        self.ollama(levels={'helper:test': {'values': [False, 'low', 'max'], 'default': 'low'}}, thought='先想一想', answer='一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，暖色的燈光從左上方照下來。')
+        self.main.call('/api/models')
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', think='max'))
+        self.assertEqual((job['status'], job['options']['think'], job['options']['expanded']), ('done', 'max', True), job)
+        asked = self.ollama()['asked']
+        self.assertEqual((asked['think'], asked['options']['num_ctx'], asked['options']['num_predict']), ('max', 8192 * 2, 640 + 8192), 'the thought has room of its own')
+        for body in ({'helper': 'ollama'}, {'helper': 'ollama', 'think': 'off'}, {'think': 'max'}):
+            job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, **body))
+            self.assertEqual((job['status'], job['options'].get('think')), ('done', body.get('think') if 'helper' in body else None))
+        self.assertEqual((self.ollama()['asked']['think'], self.ollama()['asked']['options']['num_ctx']), (False, 8192), 'without a choice nothing changes')
+        # The other things that a helper does.
+        self.ollama(answer='{"zh": "草地上的狐狸", "en": "A fox on the grass"}')
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': 'ollama', 'think': 'low'})[0], 200)
+        self.assertEqual((self.ollama()['asked']['think'], self.ollama()['asked']['options']['num_predict']), ('low', 450 + 8192))
+        self.ollama(answer='{"slot_0": "陽光"}')
+        self.assertEqual(self.main.call('/api/style-preview', {'brief': '狐狸', 'template': '[light] 的畫面', 'values': {'light': ''}, 'helper': 'ollama', 'think': 'low'}), (200, {'values': {'light': '陽光'}}))
+        self.assertEqual(self.ollama()['asked']['think'], 'low')
+        self.ollama(answer='Soft light from the left, muted palette, fine film grain.')
+        self.assertEqual(self.main.call('/api/describe', {'upload': png(picture()), 'helper': 'ollama', 'think': 'max'})[0], 200)
+        self.assertEqual((self.ollama()['asked']['think'], self.lease()['state']), ('max', 'free'))
+        self.ollama(answer='')
+        code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'ollama', 'think': 'low'})
+        self.assertEqual(code, 503)
+        self.assertIn('想得太久', out['error'])
 
     def test_the_model_stays_for_the_next_question_and_for_other_programs(self):
         self.assertEqual(self.ask()[0][-1], {'state': 'load'})
