@@ -13,6 +13,12 @@ const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.saf
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('the browser can read every script of the page', () => {
+  const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
+  assert.ok(scripts.includes('board.js') && scripts.includes('backup.js'));
+  for (const name of scripts) new vm.Script(fs.readFileSync(path.join(folder, name), 'utf8'), {filename: name}); // It is read, and not run.
+});
+
 test('presets come from the server, best quality first', () => {
   const text = {'16:9': [1920, 1080], '1:1': [1440, 1440]};
   const out = ui.readPresets({presets: {draft: {label: '較快', text}, ultra: {label: '極致', note: '最慢', text, edit_side: 1024, edit_least: 768}, quality: {label: '品質優先', text}}});
@@ -145,6 +151,8 @@ test('the lease names the model, and its seconds go on between two answers', () 
   assert.equal(ui.leaseView(lease).model, '模型：Qwen4（看圖）');
   assert.equal(ui.leaseView(lease, 2).text, '顯卡由「test」環境使用中（讀圖，已 1 分 00 秒） · 等候中：「main」生圖（已等 5 秒）');
   assert.equal(ui.leaseView({...lease, state: 'warm', use: null}).model, '模型：Qwen4');
+  const stays = ui.leaseView({...lease, state: 'warm', mine: true, use: '留給訓練圖的描述', waiting: []});
+  assert.deepEqual([stays.text, stays.model, stays.canRelease], ['模型仍留在顯存（已 58 秒）', '模型：Qwen4（留給訓練圖的描述）', true]);
   assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '模型未回報', 'an older version does not say it');
 });
 

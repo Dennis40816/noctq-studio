@@ -31,6 +31,8 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
+import urllib.request
 import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -75,6 +77,7 @@ TRIED = '試畫好了。挑畫法像、而且每個人還是不同人的那一�
 BOXES = {'type': 'object', 'required': ['boxes'], 'properties': {'boxes': {'type': 'array', 'items': {'type': 'object', 'required': ['label', 'bbox_2d'], 'properties': {
     'label': {'type': 'string', 'enum': ['頭', '手', '動物的腳']}, 'bbox_2d': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4}}}}}}
 BOTH = re.compile('[雙双兩两][隻只]?手')
+NOTHING = re.compile('沒有(?:其他|任何|明顯|[戴穿配拿])|^除了.*外$')
 CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
 ENOUGH = 400  # Characters of a detailed description.
@@ -92,7 +95,7 @@ FRONT, BACK = re.compile('[開开][頭头始]|最前面?|第一(?:句|個詞)|�
 NAMED = re.compile('(?:稱呼[：:]|(?:每一?張圖?|[把將]|主角的?|人物|角色|[他她它]|一律|都|固定|統一|要|請)*(?:[稱称]呼(?:主角|人物|角色|[他她它]|一律|都|固定|統一)*(?:[為为作做是叫用]|(?=[「『"“]))|[稱称][為为作做]|叫)做?)(.+)')
 WHO = re.compile(r'^(?:主角|人物|角色|[他她它]|的|名[字稱為]|一律|固定|統一|請|使?用|叫做?|稱為|是|為|[：:=＝\s])+')
 LEAD = re.compile(r'(?:[：:\s]|一律|固定|必須|一定|統一|每一?張|一句(?!話)|觸發詞|代號|這個|這些|的|(?:[都要請先就]*(?:寫上?|使?用|加[上入]?|放[上在]?|是|為)|[都要請先]+有)(?![實真生字心力餐學]))*')  # 用心 is one word.
-ABOUT = re.compile('人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名|特徵|外觀|方向|圖中|圖裡|整體|[他她它]'
+ABOUT = re.compile('風景|標題|主體|年代|故事|食物|總評|人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名|特徵|外觀|方向|圖中|圖裡|整體|[他她它]'
                    '|地點|位置|時間|時段|天氣|季節|年齡|性別|人數|數量|身[分份]|職業|身材|臉部|五官|雙手|手勢|[站坐]姿|姿態|神情|情緒|心情|氣氛|氛圍|色調|陰影|服飾|飾品|打扮|物品|道具|景物|內容|重點|主題')
 TELLS = re.compile('(?<![特分個各差區性類])別|(?<!特)[寫写]|[請勿或接句詞用是要應改換刪掉叫稱如：:=＝＋+→|/「」『』"“”]|不(?!夜)|先(?!生)|再|然後|而[是非]?|一[樣致點些律]|固定|開頭|結尾|最前|總結|說明|描述|介紹|簡[短述]|什麼|哪|怎|只|直接|包含|出現|保持|自由'
                    '|隨[意便]|照[舊抄原]|依[序次照]|按[順照]|避免|禁止')  # It tells what to do.
@@ -114,13 +117,18 @@ CODE = re.compile(r'(?=[\w.+-]*(?:\d|_|[A-Z][\w.+-]*[A-Z]))[\w.+-]*\w')  # NQ25D
 COLOUR = re.compile('[淺深亮暗淡鮮]?(?:黑|白|灰|棕|褐|紅|藍|綠|黃|金|銀|橙|橘|紫|粉|米|咖啡|琥珀|青|茶)+色?[的系]?')
 ENGLISH_COLOUR = re.compile(r'(?:(?:light|dark|deep|pale|bright|warm|soft)[ -])*(?:(?:black|white|gr[ae]y|brown|red|blue|green|yellow|gold(?:en)?|silver|orange|purple|pink|amber|hazel|blond|blonde|teal|auburn|chestnut)(?:ish)?[ -]?)+', re.IGNORECASE)
 HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
-SHORTER = re.compile(r'[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫|(?i:\bshort(?:er|en)\b(?! hair)|\bless detail|\bconcise|\bbrief)')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
+SHORTER = re.compile('[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|(?<!至)少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫(?!了)|只要寫|(?:全部|整段|整個)重新?寫|簡潔一[點些]|(?:不要|不用|別|太|有[點些])寫?得?[太這那]?麼?囉嗦|字數太多'
+                     # What also tells of the picture counts only at the beginning of a clause or behind 描述: 不要太長, but not 睫毛不要太長, 房間很簡潔 or 招牌上的字太多.
+                     r'|(?:(?<![^，。；;、,\s])(?:[每這]一?張圖?|整[段體篇])?|(?<=描述)|(?<=文字)|(?<=內容))(?:請|要|都|再|更|可以|盡量|寫得?)*'
+                     r'(?:簡潔(?!的)|(?:不要|不用|別)寫?[得的]?(?:[太這那]麼?(?:長|多字|詳細))|字太多|刪掉?一(?:半(?!的)|[些點](?![^，。；;、,\s字句吧了])))'
+                     r'|(?i:\bshort(?:er|en)\b(?! hair)|\bless detail|\bconcise|\bbrief)')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
 LESS = re.compile('刪|去掉|拿掉|移除|不要|(?i:\\b(?:remove|delete|drop|without|do not|don.t)\\b)')
 INTO = re.compile(LESS.pattern + '|改成|改為|換成')
 FULL = .8  # So much of a long description comes back when only a few phrases change. Less is asked for once more.
 # A clause that limits the whole description, such as 描述控制在 200 字以內. With any other word in it, it is about a part: 背景 50 字以內, 一句 20 字以內.
-AMOUNT = re.compile(r'(?:(?:每一?張圖?|圖片|整[段篇份個]|全部|全文|描述|總共|總?字數|長度|篇幅|內容|的|請|要|都|就|寫|用|控制在|限制在?|限|上限|大約|大概|約|最多|至多|不要?超過|別超過|不得超過|不可超過|不能超過|少於|小於|低於|不到|在|是|為|到|[：:~～\-–至])|\s'
-                    r'|(?<!\d)\d{2,4}(?!\d)|[一二兩三四五六七八九]百(?:[一二三四五六七八九]十)?|個|中文|字|以內|之內|以下|為限|上下|左右|內)+')
+OF_A_PART = re.compile('^(?!.*(?:都|其他|其餘|以外|後面|從頭|全|整|為主|照舊描述)).*(?:背景|人物|衣|服裝|裙|褲|袖|鞋|配件|頭|髮|瀏海|眼|臉|表情|笑|手|姿勢|光線|[每一]一?[句項])')  # 背景簡單一點 takes nothing from the rest.
+AMOUNT = re.compile(r'(?:(?:[每這單]?一?張圖?(?!(?:的?描述)?不到)|圖片|整體|文字(?!內容)|敘述|盡量|儘量|最好|希望|麻煩|幫我|但|保持|維持|[縮減刪]成|[縮減刪]到|縮短[到成]|差不多|只要|只寫|頂多|最高|不要寫超過|不要寫?超出|勿超過|整[段篇份個]|全部|全文|描述|總共|總?字數|長度|篇幅|內容|的|請|要|都|就|寫|用|控制在|限制在?|限|上限|大約|大概|約|最多|至多|不要?超過|別超過|不得超過|不可超過|不能超過|少於|小於|低於|不到|在|是|為|到|[：:~～\-–至])|\s'
+                    r'|(?<!\d)\d{2,4}(?!\d)|[一二兩三四五六七八九]百(?:[一二三四五六七八九]十)?|個|中文|字|以[內内]|之[內内]|以下|為限|上下|左右|[內内]|之間|好|可以|即可|(?<=[字就])夠|(?<=[字好夠可以內])了|[喔哦啦吧]|[（）()！!？?.…])+')
 DIGITS = {d: n for n, ds in enumerate(('', '一', '二兩', '三', '四', '五', '六', '七', '八', '九')) for d in ds}
 UNFIX = re.compile('代號|名字|名稱|稱呼|觸發詞|格式|開頭|第一句|最前|最後|結尾')
 SURE = re.compile(r'\s*(\d+)\s*[.、｜|]?.*?([01]\.\d\d|對|对|錯|错)\s*(?:[。.，,、；;：:（(｜|\s].*)?')  # Some models copy the phrase before the word, or say why after it.
@@ -519,7 +527,7 @@ def described(picture, chosen, again=False, hint='', lines=None):
     if not said:
         return '，'.join(placed(phrases(words), chosen['描述方向'])) + '。' if any(fixed(chosen['描述方向'])) else words  # Some models write one paragraph without the labels. It does as well.
     (look, most), limit = details(chosen), longest(wish)
-    for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
+    for _ in range(2 if len(looks) > 1 and not (limit and chosen['自動修正'] and not hint) else 0):  # A plain picture may stay shorter. Below a limit, the correction asks for what has to be there first.
         if len(words := '，'.join(said)) >= min(enough(chosen), limit or enough(chosen)):
             break
         listen()
@@ -552,6 +560,11 @@ def enough(chosen):
     return ENOUGH_ENGLISH if noctq_harness.in_english(chosen) else ENOUGH
 
 
+def shorter(said):
+    """Whether all of the description is to be shorter, and not a part of it: 寫短一點, but not 背景簡單一點."""
+    return any('只' in m[0] or not OF_A_PART.search(re.split('[，。；;、,\n]|所以|因此|但是?|不過', said[:m.end()])[-1]) for m in SHORTER.finditer(said))
+
+
 def details(chosen):
     """(the question for more details, how many phrases of one answer are taken). The person sets the number."""
     most = int(chosen.get('補寫句數') or training.DEFAULTS['補寫句數'])
@@ -570,16 +583,16 @@ def fitting(said, new, limit):
     return fit
 
 
-def filled(picture, words, before, chosen, hint='', check=False):
+def filled(picture, words, before, chosen, hint='', check=False, never=()):
     """The words after a change, with more details when the change made a detailed description too short. One that was short before only gets back what it lost.
 
-    Never when the person wants it short, and never what the change took away."""
+    Never when the person wants it short, and never what the change took away. never: what an earlier change took away."""
     wish = '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))
-    if words == before or chosen['描述長度'] != 'rich' or SHORTER.search(wish) or longest(wish):
+    if words == before or chosen['描述長度'] != 'rich' or shorter(chosen['描述方向']) or SHORTER.search(hint) or longest(wish):
         return words
     was = len('，'.join(phrases(before)))
     goal = enough(chosen) if was >= enough(chosen) else .9 * was
-    now, gone, large = phrases(words), {*phrases(before)} - {*phrases(words)}, is_large(helper_of(chosen))
+    now, gone, large = phrases(words), {*phrases(before), *never} - {*phrases(words)}, is_large(helper_of(chosen))
     look, most = details(chosen)
     for _ in range(2):
         if len('，'.join(now)) >= goal:
@@ -587,13 +600,14 @@ def filled(picture, words, before, chosen, hint='', check=False):
         listen()
         new = told(extra(look + (EDGE if large else '') + (WISH if wish else ''), picture, chosen, (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + f'已經寫好的描述：{"，".join(now)}\n',
                          tokens=max(700, 30 * most), temperature=.01), now)[len(now):]
-        new = [p for p in new if p not in gone and not ABSENCE.search(p) and not any(w in p for rule in rules_of(wish) for w in forbidden(rule))][:most]
+        new = [p for p in new if not any(p in g for g in gone) and not ABSENCE.search(p) and not foreign(p, wish) and not any(w in p for rule in rules_of(wish) for w in forbidden(rule))][:most]
+        new = fitting(now, new, was if was < enough(chosen) else None)
         gone.update(new)
         if check:
             good, _ = confirmed(picture, new, chosen)
             new = [p for p in new if p in good]
         now[len(now) - bool(BACK.search(wish)):len(now) - bool(BACK.search(wish))] = new  # What the person wants last stays last.
-    return words if now == phrases(words) else '，'.join(placed(now, chosen['描述方向'])) + '。'
+    return words if now == phrases(words) else '，'.join(now if hint else placed(now, chosen['描述方向'])) + '。'  # A hint may have taken the opening away. kept() knows.
 
 
 def revised(picture, words, hint, chosen, said=None):
@@ -601,16 +615,17 @@ def revised(picture, words, hint, chosen, said=None):
 
     said: the words of the person alone, when the hint holds more."""
     said = hint if said is None else said
-    short, best = SHORTER.search(said) or longest(said), ''
-    least = 0 if short else .3 if LESS.search(said) else .6
-    full = 0 if short or LESS.search(said) or len(words) < enough(chosen) else FULL
+    most, best = longest(said), ''
+    # Now and then only the phrase that changes comes back. Told to stay below 200, the models wrote 112 and more.
+    least = min(.3 * most / len(words), .6) if most and words else .05 if shorter(said) else .3 if LESS.search(said) or SHORTER.search(said) else .6
+    full = 0 if most or SHORTER.search(said) or LESS.search(said) or len(words) < enough(chosen) else FULL
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):  # Once more when nothing changed, or when it said something else.
         listen()
         answer = answered(REVISE, picture, chosen, f'現在的描述：{words}\n這個人要改的：{hint}\n', CHANGED_SO, tokens=1500, **how)
         lines = [line.strip() for line in answer.splitlines() if line.strip()]
         new = '，'.join(told(answer)) + '。' if len(lines) > 2 and all(map(PART.fullmatch, lines)) else '，'.join(line.strip('，。 ') for line in lines) + '。' if len(lines) > 1 else ''.join(lines)
         new = re.sub(r'^[^，。：:]{0,8}描述[：:]\s*', '', new)
-        whole = len(new) > least * len(words)  # Now and then only the phrase that changes comes back.
+        whole = len(new) > least * len(words)
         if (WRITTEN if noctq_harness.in_english(chosen) else HAN).search(new) and phrases(new) != phrases(words) and whole and not any(map(refused, phrases(new))):
             if len(new) >= full * len(words):
                 return new
@@ -692,7 +707,7 @@ def standing(wish):
                 where = None if frame else where
             elif words is None:
                 others.append(part.strip())
-                if where and not marks and not re.search('^(?:然後|接著|再|才)|[不別]', part):  # NQ25D，下一刻，人物 lists what to write of.
+                if where and not marks and not longest(part) and not re.search('^(?:然後|接著|再|才)|[不別]', part):  # NQ25D，下一刻，人物 lists what to write of.
                     found[where] = [w for w in found[where] if w[1]]
                 where = where if frame else None
             if frame:  # The words may come next: 每張都這樣開頭, and then NQ25D.
@@ -871,10 +886,13 @@ def told(answer, said=(), seen=None, wish=''):
         elif not wish or REMARK.search(line) and not any(p in wish for p in phrases(line)):
             continue
         elif (m := OWN_PART.fullmatch(line)) and not re.search(r'\d\s*[：:]\s*\d', line):
-            lines.append((m[2] if m[1] in m[2] or MISSING.fullmatch(m[2].strip(' 。')) or re.fullmatch('[開开][頭头]|[結结]尾|格式', m[1]) else m[1] + ' ' * m[2].isascii() + m[2]).strip(' 。'))
+            lines.append((m[2] if m[1] in m[2] or FRONT.match(m[1]) or BACK.match(m[1]) or m[1] == '格式' or MISSING.fullmatch(m[2].strip(' 。')) else m[1] + ' ' * m[2].isascii() + m[2]).strip(' 。'))
         elif not asked[0] < i < asked[-1]:  # Between them it is the opening of the next answer once more.
             lines.append('，'.join(p for p in phrases(line.strip(' #*>-')) if not (p in wish and ORDER.search(p))))
     for line in lines:
+        said_no = '沒有' in line  # 除了衣領有白色滾邊外，全身都是黑色 tells what is there.
+        if gone := [p for p in phrases(line) if NOTHING.search(p) and (said_no if p.startswith('除了') else '、' in p)]:  # 沒有項鍊、耳環或帽子 would leave 耳環或帽子 behind.
+            line = '，'.join(p for p in phrases(line) if p not in gone)
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
@@ -991,6 +1009,8 @@ def checklist(folder, chosen):
 def left_out(picture, said, points, chosen):
     """New phrases for the points that nothing is said about, and for more details when the description is too short."""
     wish = chosen['描述方向'].strip()
+    if (limit := longest(wish)) and len('，'.join(said)) + 5 > limit:  # No phrase has room.
+        return []
     wished, rule = (f'每一張圖的描述都要照這個要求寫：{wish}\n', WISH) if wish else ('', '')
     listen()
     said_so = advice(chosen)
@@ -999,9 +1019,10 @@ def left_out(picture, said, points, chosen):
     if absent:
         listen()
         answer = extra(SUPPLY + rule, picture, chosen, wished + '\n'.join(absent) + '\n', tokens=60 + 40 * len(absent), temperature=.01)
-        new = [p for m in map(SUPPLIED.fullmatch, answer.splitlines()) if m for p in phrases(m[1])]
-        new = [p for p in dict.fromkeys(new) if p not in said and p != '無' and not MISSING.match(p)]
-    (look, most), limit = details(chosen), longest(wish)
+        cells = [[c.strip(' 。') for c in re.split('[｜|]', line.strip(' ｜|'))] for line in answer.splitlines() if SUPPLIED.fullmatch(line)]
+        new = [p for row in cells for c in (row[1:] if len(row) < 3 else row) if c not in points for p in phrases(c)]  # Now and then all of it stands in one line: 左手｜放在腦後｜配件無.
+        new = [p for p in dict.fromkeys(new) if p not in said and not MISSING.match(p) and not re.fullmatch('.{0,8}無', p)]
+    look, most = details(chosen)
     if len('，'.join([*said, *new])) < min(enough(chosen) + 40, limit or math.inf):  # Some of it may go again.
         listen()
         new += told(extra(look + EDGE + rule, picture, chosen, f'{wished}已經寫好的描述：{"，".join([*said, *new])}\n', tokens=max(700, 30 * most), temperature=.01), [*said, *new])[len(said) + len(new):][:most]
@@ -1181,11 +1202,13 @@ def write_out(path):
                 words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, hint)
         if hint:
             first = old or words
-            words, lacks = heeded(picture, words, hint, chosen)
+            asked = filled(picture, words, first, chosen, hint)  # Before anybody looks whether the hint was followed. What comes in may go against it.
+            came = [p for p in phrases(asked) if p not in phrases(words)]
+            words, lacks = heeded(picture, asked, hint, chosen)
             if words != first:
-                words = wished(picture, words, first, hint, chosen, not lacks)
+                words = wished(picture, words, '，'.join([*phrases(first), *came]), hint, chosen, not lacks)  # The details that came in are not what the hint changed.
             gone = {*phrases(first)} - {*phrases(words)}  # Such as a code at the beginning. More details bring it back.
-            words = kept(training.without(filled(picture, words, old or words, chosen, hint), gone), hint, chosen['描述方向'])
+            words = kept(training.without(filled(picture, words, asked, chosen, hint, never=phrases(first)), gone), hint, chosen['描述方向'])
             if phrases(words) == phrases(before):
                 raise Unclear(words)
     except Unclear as exc:
@@ -1252,7 +1275,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm
-    had = {**(training.state().get('were') or {})} if whole else {}  # {file: a mark of its words when the run began, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
+    had = {**(training.state().get('were') or {})}  # {file: a mark of its words when the person asked for it, or when it was tried last}. Whoever writes them by hand meanwhile keeps them.
     spans = training.state().get('spans', {})
     written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried and not (whole and p.name in old)] if step == 'describe' and (whole or not files) else []
 
@@ -1272,7 +1295,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         everything, gone = training.asked(), training.dropped()
         while joined < len(everything) and joined in gone:  # Taken out of the line by the person.
             joined += 1
-        wishes = [pair for n, pair in enumerate(everything) if n >= joined and n not in gone]
+        wishes = [(kind, file) for n, (kind, file, _) in enumerate(everything) if n >= joined and n not in gone]
         first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)
@@ -1291,13 +1314,16 @@ def prepare(folder, step, files=(), joined=0, calm=False):
         ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
         if wishes:
+            if what == 'describe':
+                had[file] = everything[joined][2]
             joined += 1
         elif first:
             first = first[1:]
         if what != 'cut':
             written = [f for f in written if f != file]
         path = folder / file
-        if what == 'describe' and not wishes and file in had and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file]:
+        if what == 'describe' and had.get(file) and path.is_file() and (words := words_of(path)) and training.mark(words) != had[file] and not (wishes and training.noted(folder / training.FIXES).get(file, {}).get('to') == words):
+            used(path, training.hint(path), 'late')
             if whole and file in old:
                 old = [f for f in old if f != file]
                 training.note(old=old)
@@ -2103,6 +2129,19 @@ def go_on(name, joined):
     return attempt(name) + went_without(folder)
 
 
+def hand_over(name, model):
+    """The next press on a picture probably needs the same model, and loading it takes longer than one picture. So the workbench keeps it for a while.
+
+    Without a workbench, or when somebody else waits for the card, it is unloaded as before."""
+    request = urllib.request.Request(f'http://{CONFIG.board_addr}/api/training/{urllib.parse.quote(name)}/keep', data=json.dumps({'model': model}).encode(),
+                                     headers={'Content-Type': 'application/json', 'Origin': 'http://' + CONFIG.board_addr, 'X-NoctQ-Board': '1'})
+    try:
+        with suppress(Exception):  # The run is over and everything is saved, so nothing in here is worth a message.
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15).close()
+    finally:
+        LEASE.cool()  # Nothing is left to unload when the workbench has it.
+
+
 def run(name, step, *files):
     """One step from the page or from the menu. What happens stands in the file that the page reads."""
     other = training.running()
@@ -2112,7 +2151,7 @@ def run(name, step, *files):
     onward, folder = training.ONWARD in files, training.HOME / name
     now = training.state()
     joined = now.get('joined') or 0
-    token = noctq_stop.current.set(Wish())
+    token, stays = noctq_stop.current.set(Wish()), None
     try:
         if step in ONE_BY_ONE:
             check(folder)
@@ -2123,6 +2162,7 @@ def run(name, step, *files):
             else:
                 text = f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(folder / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else ''
                 text = text + failures(folder) or READY['plain' if step == 'describe' and noctq_harness.plain(settings(folder)) else 'correct' if step == 'describe' and settings(folder)['自動修正'] else step]
+                stays = CONFIG.keep_model_seconds and LEASE.kept('model')
         elif step == 'train' and not onward and settings(folder)['寫完就訓練'] and training.only_written(folder):
             text = go_on(name, joined)  # An earlier run was cut off before it had checked everything.
         elif step == 'train':
@@ -2155,9 +2195,14 @@ def run(name, step, *files):
         raise SystemExit(text) from None
     finally:
         noctq_stop.current.reset(token)
-        LEASE.cool()
-    training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
-    say(text)
+        if not stays:
+            LEASE.cool()
+    try:
+        training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
+        say(text)
+    finally:
+        if stays:  # After the end of the run, so nobody waits for it.
+            hand_over(name, stays)
 
 
 def menu():

@@ -9,6 +9,7 @@ import msvcrt
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -356,6 +357,62 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe', 'a.png')
         self.assertEqual(len(done), 6)
 
+    def test_words_that_are_typed_while_a_picture_waits_stay(self):
+        """What counts is how they were when the person asked. What the model wrote since then is no reason."""
+        for n in 'abcdef':
+            self.add(f'{n}.png', words='舊的描述')
+        type_in = lambda n, text='我自己寫的': training.put(self.folder / f'{n}.txt', text)
+        words = lambda: [training.words_of(p) for p in training.pictures(self.folder)]
+        done = []
+
+        async def answer(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            done.append(training.last('我的')['file'][0])
+            if len(done) == 1:
+                type_in('d', '先寫好的')
+                training.keep_hint(self.folder / 'c.png', '他坐著')
+                for n in 'abcdef':  # The first one is asked for once more while it is written.
+                    training.ask_for('describe', f'{n}.png')
+                type_in('b')
+                type_in('c')
+                type_in('e', '')
+                with (training.HOME / 'asked').open('a', encoding='utf-8') as line:
+                    line.write('["describe", "f.png"]\n')  # From a workbench that did not say it yet.
+            return f'新的{len(done)}', True
+
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual((''.join(done), words()), ('aadeff', ['新的2', '我自己寫的', '我自己寫的', '新的3', '新的4', '新的6']))
+        self.assertEqual((training.hint(self.folder / 'c.png'), training.state()['missed']), ('他坐著', {'c.png': ['他坐著', 'late', '']}), 'the page says why')
+        self.assertEqual((training.state()['odd'], training.state()['failed'], training.last('我的')['text']), ([], False, tool.READY['describe']))
+        # A check that was asked for after the typing does not say that the words may go.
+        training.keep_hint(self.folder / 'c.png', '')
+        done.clear()
+
+        async def anew(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            done.append(training.last('我的')['file'][0])
+            if len(done) == 1:
+                type_in('b', '這也是我寫的')
+                training.ask_for('check', 'b.png')
+            return '全部重寫的', True
+        with mock.patch.object(tool, 'ask', anew):
+            tool.run('我的', 'describe', training.ALL)
+        self.assertEqual((''.join(done), words()[1], training.state()['old']), ('acdef', '這也是我寫的', []))
+
+        async def again(system, text, **options):
+            return '1｜對' if system == tool.JUDGE else '再寫的', True
+        # The same between the press and the start of the process.
+        training.begin('我的', 'describe', os.getpid(), files=('b.png',))
+        type_in('b', '又改了')
+        with mock.patch.object(tool, 'ask', again):
+            tool.run('我的', 'describe', 'b.png')
+            self.assertEqual(words()[1], '又改了')
+            tool.run('我的', 'describe', 'b.png')
+        self.assertEqual((words()[1], training.older(self.folder / 'b.png')[-1]), ('再寫的', '又改了'), 'asked for after that, it is written')
+
     def test_a_picture_that_waits_can_be_taken_out(self):
         for n in 'abcde':
             self.add(f'{n}.png')
@@ -580,6 +637,14 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
                          ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色頭髮'])
         self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
+        self.assertEqual(tool.told('人物：一位少年\n開頭：NQ25D\n最後一句：柔和的插畫光', wish='開頭：NQ25D\n最後一句：柔和的插畫光'), ['一位少年', 'NQ25D', '柔和的插畫光'], 'the label says where, not what')
+
+    def test_what_is_not_there_leaves_nothing_behind(self):
+        self.assertEqual(tool.told('人物：一位女性\n配件：除了圍裙之外，人物身上沒有其他明顯的項鍊、耳環或帽子等配件\n頭髮：黑色'), ['一位女性', '黑色頭髮'])
+        self.assertEqual(tool.told('衣服：白色襯衫，領口沒有扣上、袖子捲到手肘'), ['白色襯衫', '領口沒有扣上', '袖子捲到手肘'])
+        for line in ('除了衣領有白色滾邊外，全身都是黑色', '除了一盞檯燈外，房間一片昏暗', '除了左側的一棵樹以外，都是草地'):
+            with self.subTest(line=line):
+                self.assertEqual(tool.told('衣服：' + line), line.split('，'), 'this tells what is there')
 
     def test_only_a_quotation_a_code_and_a_name_are_put_there_by_the_program(self):
         """Every description began with 下一刻, a word out of a sentence that told what to write."""
@@ -2122,6 +2187,50 @@ class TrainStyle(unittest.TestCase):
             with self.subTest(wish=wish):
                 self.assertEqual(tool.longest(wish), most)
 
+    def test_a_limit_is_read_in_the_words_of_every_day(self):
+        for wish in ('200字內就好', '200字就好', '盡量200字以內', '200字以內！', '這張200字就好', '一張 200 字', '不要寫超過200字', '縮到200字', '200字以内', '150~200字之間', '不超過 200 字喔', '衣服要寫材質，頂多200字'):
+            with self.subTest(wish=wish):
+                self.assertEqual(tool.longest(wish), 200)
+        for wish in ('這張至少200字', '加到 600 字', '不要少於200字', '寫滿200字', '200字不夠', '人物和衣服都要寫，各100字', '每個 50 字以內'):
+            with self.subTest(wish=wish):
+                self.assertIsNone(tool.longest(wish))
+        self.assertEqual(tool.fixed('開頭：NQ25D，小夜，每張最多200字'), (['NQ25D', '小夜'], []), 'a limit behind a name does not turn it into a list of what to write')
+        for topic in ('風景', '標題', '主體', '年代', '故事', '食物', '總評'):
+            with self.subTest(topic=topic):
+                self.assertEqual(tool.fixed(f'開頭：NQ25D，{topic}，200 字以內'), (['NQ25D'], []), 'and this is what to write of')
+
+    def test_a_shorter_part_is_no_shorter_description(self):
+        for said in ('寫短一點', '簡潔一點', '不要太長', '不要這麼長', '字太多了', '太多了，刪掉一半', '不用這麼詳細', '描述太長', '只寫少年坐在長椅上'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+        for said in ('背景簡單一點', '頭髮再短一點', '頭髮寫錯了，太長', '頭髮不要太長', '人物寫短一點', '每一句短一點', '黑色短髮', ''):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+
+    def test_what_tells_of_the_picture_asks_for_no_shorter_description(self):
+        for said in ('房間很簡潔，沒有雜物', '背景是簡潔的白牆', '簡潔的白牆', '睫毛不要太長', '尾巴不要那麼長', '招牌上的字太多，不用寫出來', '刪掉一些背景的雜物', '桌上的書刪掉一些', '刪掉一半的書', '不怕囉嗦，越詳細越好'):
+            with self.subTest(said=said):
+                self.assertEqual((bool(tool.SHORTER.search(said)), tool.shorter(said)), (False, False))
+        for said in ('簡潔', '寫簡潔一點', '描述要簡潔', '文字簡潔', '整體簡潔一點', '每張都不要太長', '衣服要寫材質，不要太長', '描述不要這麼長', '字太多了', '刪掉一些', '描述刪掉一半', '刪掉一些字', '不要囉嗦', '寫得太囉嗦', '字數太多'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+
+    def test_a_reason_is_no_part_that_is_to_be_shorter(self):
+        for said in ('看手機的人比較多所以描述短一點', '新手也看得懂，描述短一點', '人物很多但寫短一點', '除了人物以外都寫短一點', '以人物為主精簡描述', '表情照舊描述短一點'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+        for said in ('人物詳細但背景短一點', '衣服很重要所以背景寫短一點', '人物的描述短一點'):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+
+    def test_a_wish_for_more_is_no_wish_for_less(self):
+        for said in ('至少寫 300 字', '每張至少寫三百字，衣服寫細一點', '只寫了 100 字，再多寫一點'):
+            with self.subTest(said=said):
+                self.assertFalse(tool.shorter(said))
+        for said in ('少寫一點', '少寫背景以外的東西', '只寫人物', '只要寫人物'):
+            with self.subTest(said=said):
+                self.assertTrue(tool.shorter(said))
+
     def test_the_person_sets_how_many_phrases_come_in_at_once(self):
         numbers = iter(range(100, 999))
         more = lambda request: '補充：' + '，'.join(f'角落裡的東西{next(numbers)}' for _ in range(40))
@@ -2147,6 +2256,30 @@ class TrainStyle(unittest.TestCase):
             now = tool.corrected(b'', '一位少年，黑色短髮', {**self.LOOK, '描述方向': '60 字以內'}, ['髮色'])[0]
         self.assertTrue(50 < len('，'.join(now)) <= 60, now)
         self.assertEqual(now[:2], ['一位少年', '黑色短髮'], 'what was there stays')
+        asked = self.corrector(JUDGE=self.doubting(), ABSENT='鞋子', SUPPLY='鞋子｜腳上是白色布鞋')
+        full = '，'.join(['一位少年坐在長椅上', *(f'角落裡的東西{n}號' for n in range(10, 16))])
+        self.assertEqual(('，'.join(tool.corrected(b'', full, {**self.LOOK, '描述方向': '60 字以內'}, ['鞋子'])[0]), asked), (full, ['JUDGE']), 'nobody asks when no phrase has room')
+
+    def test_the_points_of_the_person_come_in_before_the_details(self):
+        answer = lambda system, text, **options: '補充：多出來的細節' if system.startswith(tool.MORE) else '人物：一位少年站著\n頭髮：黑色短髮\n背景：操場'
+        asked = []
+
+        async def ask(system, text, png=None, **options):
+            asked.append(system)
+            return answer(system, text), True
+        look = {**self.LOOK, '描述長度': 'rich', '描述方向': '200 字以內', '自動修正': True}
+        for changes, hint, more in (({}, '', False), ({'自動修正': False}, '', True), ({}, '外套是紅色', True), ({'描述方向': ''}, '', True)):
+            with self.subTest(changes=changes, hint=hint), mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'hands', return_value={}):
+                asked.clear()
+                tool.described(b'', {**look, **changes}, hint=hint)
+                self.assertEqual(any(system.startswith(tool.MORE) for system in asked), more)
+
+    def test_several_points_in_one_line_are_told_apart(self):
+        for answer, wanted in (('畫面左側的手放在後腦勺｜畫面右側的手放在耳側｜配件無｜近處物件無', ['畫面左側的手放在後腦勺', '畫面右側的手放在耳側']),
+                               ('鞋子｜腳上是白色布鞋\n配件｜無', ['腳上是白色布鞋']), ('| 鞋子 | 腳上是白色布鞋 |', ['腳上是白色布鞋']), ('抱歉，我無法確認。', [])):
+            with self.subTest(answer=answer):
+                self.corrector(ABSENT='鞋子，配件', SUPPLY=answer)
+                self.assertEqual(tool.left_out(b'', ['一位少年'], ['鞋子', '配件'], self.LOOK), wanted)
 
     LONG = '，'.join(f'第{n}件東西放在畫面裡的第{n}個位置上面' for n in range(10, 34))
 
@@ -2171,6 +2304,66 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(tool.phrases(tool.revised(b'', self.LONG, hint, look)), wanted)
                 self.assertEqual(asked, ['REVISE'] * times)
 
+    def test_one_phrase_never_takes_the_place_of_a_description(self):
+        look, phrase = {**self.LOOK, '描述長度': 'rich'}, '衣服是白色棉質襯衫。'
+        for hint in ('衣服要寫材質，200字以內', '背景簡單一點', '頭髮再短一點', '笑容少一點', '裙子縮短', '寫短一點', '要寫鞋子的顏色，400 字以內'):
+            with self.subTest(hint=hint):
+                asked = self.rewriting(phrase, phrase)
+                with self.assertRaises(tool.Unclear):
+                    tool.revised(b'', self.LONG, hint, look)
+                self.assertEqual(asked, ['REVISE'] * 2)
+        parts = tool.phrases(self.LONG)
+        for hint, some in (('200字以內', parts[:4]), ('背景簡單一點', parts[:12]), ('簡潔一點', parts[:4])):
+            with self.subTest(hint=hint, some=len(some)):
+                self.rewriting('，'.join(some) + '。')
+                self.assertEqual(tool.phrases(tool.revised(b'', self.LONG, hint, look)), some, 'a description that is only shorter is taken')
+
+    def test_what_the_person_wants_shorter_is_not_filled_again(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        short = '，'.join(parts[:14]) + '。'
+        for wish, hint in (('', '簡潔一點'), ('', '不要這麼長'), ('', '字太多了'), ('', '人物寫短一點'), ('簡潔一點', ''), ('不要太長', '')):
+            with self.subTest(wish=wish, hint=hint):
+                self.assertEqual((tool.filled(b'', short, self.LONG, {**look, '描述方向': wish}, hint), self.rewriting()), (short, []))
+        self.rewriting()
+        self.assertGreaterEqual(len(tool.filled(b'', short, self.LONG, {**look, '描述方向': '背景簡單一點'})), tool.ENOUGH, 'a wish about one part takes nothing from the rest')
+
+    def test_what_a_hint_took_away_does_not_come_back_later(self):
+        """The second time that details came in, only what the last change took away was kept out."""
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        before = '，'.join(['頭上戴著紅色毛帽', *parts]) + '。'
+        self.rewriting(more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        after = tool.phrases(tool.filled(b'', '，'.join(parts[:12]) + '。', '，'.join(parts[:20]) + '。', look, '把毛帽刪掉', never=tool.phrases(before)))
+        self.assertEqual(after, [*parts[:12], '領口有一圈細縫線'])
+        training.change(self.folder, {'描述長度': 'rich'})
+        path, less, calls = self.add(words=before), '，'.join(parts[:12]) + '。', []
+        training.keep_hint(path, '把毛帽刪掉')
+
+        def heeded(picture, words, hint, chosen):  # The model looks once more, and gives fewer words back.
+            calls.append(words)
+            return less, []
+        self.rewriting('，'.join(parts) + '。', more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        with mock.patch.object(tool, 'heeded', heeded):
+            tool.write_out(path)
+        now = path.with_suffix('.txt').read_text('utf-8')
+        self.assertEqual(len(calls), 1)
+        self.assertIn('領口有一圈細縫線', now)
+        self.assertNotIn('毛帽', now)
+        path.with_suffix('.txt').write_text(before, 'utf-8')
+        training.keep_hint(path, '把毛帽刪掉')
+        self.rewriting('，'.join(parts[:14]) + '。', more='補充：頭上戴著紅色毛帽，領口有一圈細縫線')
+        firsts = []
+        with mock.patch.object(tool, 'heeded', lambda picture, words, *_: (words, [])), mock.patch.object(tool, 'wished', lambda picture, words, first, *_: firsts.append(first) or words):
+            tool.write_out(path)
+        self.assertIn('領口有一圈細縫線', path.with_suffix('.txt').read_text('utf-8'))
+        self.assertIn('領口有一圈細縫線', firsts[0], 'a detail that came in is not what the hint changed')
+
+    def test_a_short_description_gets_no_longer_by_a_change(self):
+        parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
+        before = '，'.join(parts[:6]) + '。'
+        self.rewriting()
+        after = tool.filled(b'', '，'.join(parts[:3]) + '。', before, look, '刪掉重複的')
+        self.assertTrue(len(before) - 25 < len(after) <= len(before), (len(before), len(after)))
+
     def test_a_description_that_a_change_made_short_is_filled_again(self):
         parts, look = tool.phrases(self.LONG), {**self.LOOK, '描述長度': 'rich'}
         short = '，'.join(parts[:14]) + '。'
@@ -2192,6 +2385,10 @@ class TrainStyle(unittest.TestCase):
         self.rewriting(more='補充：' + '，'.join([parts[20], '肩上背著書包', '沒有戴帽子', '領口有一圈細縫線']))
         after = tool.phrases(tool.filled(b'', words, self.LONG, look))
         self.assertEqual(after, [*parts[:14], '領口有一圈細縫線', '陽光從左邊照進來'], 'and what the person wants last stays last')
+        before, now = '，'.join(['NQ25D', '面帶笑容並戴著珍珠耳環', *parts[:14]]) + '。', '，'.join(['面帶笑容', *parts[:13]]) + '。'
+        self.rewriting(more='補充：戴著珍珠耳環，邊緣可 seeing 藍色袖子，領口有一圈細縫線')
+        look = {**look, '描述方向': '開頭：NQ25D'}
+        self.assertEqual(tool.phrases(tool.filled(b'', now, before, look, '開頭的代號拿掉')), ['面帶笑容', *parts[:13], '領口有一圈細縫線'], 'not a half of it, no English word, and not the opening')
 
     def test_the_list_is_made_once_for_every_wish(self):
         asked = self.corrector(LIST=lambda request: ('衣服材質，' if '材質' in request else '') + '髮色，髮型、眼睛，視線方向，表情，姿勢，衣服，背景，背景，光線。')
@@ -2825,6 +3022,60 @@ class TrainStyle(unittest.TestCase):
             time.sleep(1.8)
             self.assertEqual((training.state()['text'], training.state()['waiting']), ('正在載入模型，大約 1 分鐘', False))
         self.assertEqual(training.state()['text'], '正在載入模型，大約 1 分鐘')
+
+    def test_the_model_of_a_run_stays_only_when_the_workbench_can_look_after_it(self):
+        lease, big = noctq_lease.Lease(self.root / 'lease', 'test'), 'big:35b'
+        for name, seconds, there, stopped in ((big, 60, True, False), (big, 60, False, False), (big, 60, True, True), (big, 0, True, False), ('other', 60, True, False)):
+            stays = (name, seconds, there, stopped) == (big, 60, True, False)
+            with self.subTest(name=name, seconds=seconds, there=there, stopped=stopped), mock.patch.multiple(training, LEASE=lease, CONFIG=mock.Mock(keep_model_seconds=seconds, large={'ollama': big})), \
+                    mock.patch.multiple(noctq_ollama, there=lambda model: there, unload=mock.DEFAULT) as engine:
+                if stopped:  # In the last moment, when the run did not hear it any more.
+                    (training.HOME / 'stop').touch()
+                self.assertEqual((training.adopt(name), lease.kept('model'), engine['unload'].called), (stays, big if stays else None, there is False or stopped))
+                (training.HOME / 'stop').unlink(missing_ok=True)
+                lease.cool()
+                self.assertEqual(lease.describe()['state'], 'free')
+        with mock.patch.object(tool, 'CONFIG', mock.Mock(board_addr=f'127.0.0.1:{free_port()}')):
+            tool.hand_over('我的', big)
+        tool.LEASE.cool.assert_called_once_with()  # Nobody is there, so the run gives the card back by itself.
+
+    def test_the_model_leaves_also_when_the_log_takes_no_more_words(self):
+        self.add()
+        end = tool.READY
+
+        async def answer(*a, **k):
+            return '一位少年', True
+
+        def full(*words):
+            if words[0] in end.values():
+                raise OSError(28, 'No space left on device')
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'say', full), mock.patch.object(tool.LEASE, 'kept', return_value='big:35b'), mock.patch.object(tool, 'hand_over') as over:
+            self.assertRaises(OSError, tool.run, '我的', 'describe', 'a.png')
+        over.assert_called_once_with('我的', 'big:35b')
+        self.assertTrue(training.state()['ended'])
+
+    def test_a_model_is_not_taken_over_at_the_cost_of_others(self):
+        """Somebody was quicker than the workbench at the end of a run. The run has unloaded its model for them, so there is nothing to wait for."""
+        lease, big, gone = noctq_lease.Lease(self.root / 'lease', 'test'), 'big:35b', []
+
+        def adopted():
+            answers = []
+            work = threading.Thread(target=lambda: answers.append(training.adopt(big)), daemon=True)
+            work.start()
+            work.join(3)
+            return answers
+        with mock.patch.multiple(training, LEASE=lease, CONFIG=mock.Mock(keep_model_seconds=60, large={'ollama': big})), mock.patch.multiple(noctq_ollama, there=lambda model: False, unload=mock.DEFAULT) as engine:
+            for task, model in (('talk', big), ('chat', 'other'), ('image', None)):
+                with self.subTest(task=task, state='kept'):
+                    with lease.hold(task) as held:
+                        held.keep(60, lambda: gone.append(task), model)
+                    self.assertEqual((adopted(), lease.kept(), gone), ([False], task, []), 'what others keep stays')
+                    lease.cool()
+                    gone.clear()
+            for task in ('talk', 'train', 'image'):
+                with self.subTest(task=task, state='busy'), lease.hold(task):
+                    self.assertEqual((adopted(), lease.describe()['waiting']), ([False], []), 'nobody stands in the line for a model that is gone')
+            self.assertFalse(engine['unload'].called)
 
     def test_a_language_model_that_is_away_is_waited_for(self):
         """Both engines: the question was never asked, so it may be asked again."""
@@ -3717,19 +3968,40 @@ class TrainingPage(unittest.TestCase):
         cls.addClassCleanup(cls.main.stop)
         cls.home = cls.main.folder / 'data' / 'style-training'
 
-    def send(self, path, body=None, code=200):
-        got, answer = self.main.call('/api/training/' + training_path(path), body or {})
+    def send(self, path, body=None, code=200, env=None):
+        got, answer = (env or self.main).call('/api/training/' + training_path(path), body or {})
         self.assertEqual(got, code, answer)
         return answer
 
-    def wait(self, name):
+    def wait(self, name, env=None):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            view = self.main.call('/api/training/' + training_path(name))[1]
+            view = (env or self.main).call('/api/training/' + training_path(name))[1]
             if not view['run']['going']:
                 return view
             time.sleep(.2)
         self.fail('the run did not end: ' + (self.home / name / training.LOG).read_text('utf-8'))
+
+    def lease(self, env=None):
+        return (env or self.main).call('/api/gpu-status')[1]['lease']
+
+    def until(self, condition, seconds=10):
+        deadline = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+
+    def stays(self, env=None):
+        """Wait until the workbench has taken over the model of the run that has just ended. Between two questions of a run the note does not say for whom it is."""
+        self.until(lambda: self.lease(env).get('use') == '留給訓練圖的描述')
+        self.assertEqual([self.lease(env)[k] for k in ('state', 'mine')], ['warm', True])
+
+    def style(self, name, helper, env=None):
+        self.send(name + '/create', env=env)
+        self.send(name + '/settings', {'描述長度': 'usual', '去背': False, '描述模型': helper, '檢查模型': helper}, env=env)
+        self.send(name + '/picture', {'file': 'a.png', 'data': png(picture())}, env=env)
+        if not env:
+            self.addCleanup(self.send, name + '/forget')  # Another test compares the whole list.
 
     def test_the_list_tells_of_a_restart_that_waits(self):
         self.assertNotIn('restart', self.main.call('/api/training')[1])
@@ -3778,13 +4050,16 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)] * 3)
         seen = self.main.control('ollama_url')
         self.assertEqual(seen['asked']['model'], 'second:35b', 'the one that was chosen')
-        self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (9, 1, False), 'loaded once for three pictures: where the hands are, the words, and a check')
+        self.assertEqual((seen['chats'], seen['unloads'], seen['loaded']), (9, 0, True), 'loaded once for three pictures: where the hands are, the words, and a check')
         self.assertEqual((seen['asked']['options']['seed'], seen['asked']['keep_alive'] > 60), (7, True))
         # The picture comes before the rules, and what stands before it is the same in every question. So Ollama reads it once.
         first, shown, last = seen['asked']['messages']
         self.assertEqual((first['content'], shown['content'], len(shown['images']), 'images' in last), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), '', 1, False))
         self.assertIn(tool.JUDGE, last['content'])
+        self.stays()
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
+        seen = self.main.control('ollama_url')
+        self.assertEqual((seen['unloads'], seen['loaded']), (1, False), 'it left for the picture')
 
     def test_the_faster_engine_does_the_same(self):
         fast = 'basalt:Fast-35B-Uncensored'
@@ -3797,12 +4072,112 @@ class TrainingPage(unittest.TestCase):
         self.assertFalse(view['run']['failed'], view['run'])
         self.assertEqual([(p['words'], p['checked']) for p in view['pictures']], [('一位少年，站著。', True)] * 3)
         seen = self.main.control('basalt_url')
-        self.assertEqual((seen['chats'], seen['loads'], seen['unloads'], seen['loaded']), (9, 1, 1, None), 'loaded once for three pictures, and gone at the end')
+        self.assertEqual((seen['chats'], seen['loads'], seen['unloads'], bool(seen['loaded'])), (9, 1, 0, True), 'loaded once for three pictures')
         self.assertEqual((seen['asked']['logprobs'], seen['asked']['seed']), (True, 7))
         first, second = seen['asked']['messages']
         self.assertEqual((first['content'], [part['type'] for part in second['content']]), (noctq_harness.speak(tool.ONE_PICTURE, training.DEFAULTS), ['image_url', 'text']), 'the picture comes before the rules, so it is read once')
         self.assertIn(tool.JUDGE, second['content'][1]['text'])
+        self.stays()
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
+        seen = self.main.control('basalt_url')
+        self.assertEqual((seen['loads'], seen['unloads'], seen['loaded']), (1, 1, None), 'and gone for the picture')
+
+    def test_every_press_on_a_picture_finds_the_model_of_the_last_one(self):
+        self.main.control('ollama_url', answer='人物：一位少年，站著')
+        for name, helper, engine in (('一張一張', 'ollama', 'ollama_url'), ('一張一張快的', 'basalt:Fast-35B-Uncensored', 'basalt_url')):
+            with self.subTest(helper=helper):
+                self.style(name, helper)
+                self.send(name + '/run', {'step': 'describe', 'file': 'a.png'})
+                self.assertFalse(self.wait(name)['run']['failed'])
+                before = self.main.control(engine)
+                for body in ({'step': 'check'}, {'step': 'describe', 'hint': '他坐著'}, {'step': 'describe'}):  # The first comes at once, while the workbench may still take the model over.
+                    self.send(name + '/run', {**body, 'file': 'a.png'})
+                    self.assertFalse(self.wait(name)['run']['failed'])
+                    self.stays()
+                    self.until(lambda: not self.main.call('/health')[1]['busy'], 2)  # A model that stays is no job.
+                after = self.main.control(engine)
+                self.assertGreater(after['chats'], before['chats'] + 2)
+                self.assertEqual((after['loads'], after['unloads'], bool(after['loaded'])), (before['loads'], before['unloads'], True))
+                began = time.monotonic()
+                self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done')
+                self.assertLess(time.monotonic() - began, 8)
+                self.assertFalse(self.main.control(engine, chats=0, loads=0, unloads=0)['loaded'])  # The other tests count from zero.
+
+    def test_a_stop_and_the_button_free_the_card_at_once(self):
+        self.main.control('ollama_url', answer='人物：一位少年，站著', chats=0)
+        self.addCleanup(self.main.control, 'ollama_url', delay=0)
+        self.style('停下來', 'ollama')
+
+        def press():
+            self.send('停下來/run', {'step': 'describe', 'file': 'a.png'})
+
+        def freed():
+            self.until(lambda: self.lease()['state'] == 'free' and not self.main.control('ollama_url')['loaded'], 5)
+        press()
+        self.wait('停下來')
+        self.stays()
+        self.assertEqual(self.main.call('/api/gpu-release', {})[1]['lease']['state'], 'free')
+        freed()
+        press()
+        self.wait('停下來')
+        self.stays()
+        press()  # It is stopped before it has asked anything.
+        self.send('停下來/stop')
+        self.assertRegex(self.wait('停下來')['run']['text'], '已停止')
+        freed()
+        self.main.control('ollama_url', delay=8, chats=0)
+        press()
+        self.until(lambda: self.main.control('ollama_url')['chats'])
+        self.send('停下來/stop')
+        self.assertRegex(self.wait('停下來')['run']['text'], '已停止')
+        freed()
+
+    def test_a_stop_counts_also_for_a_run_that_has_just_broken_off(self):
+        """The page still shows it as going on, and the workbench would take it up within a minute."""
+        self.main.control('ollama_url', answer='人物：一位少年，站著', delay=5, chats=0)
+        self.addCleanup(self.main.control, 'ollama_url', delay=0)
+        self.style('斷掉', 'ollama')
+        self.send('斷掉/run', {'step': 'describe'})
+        self.until(lambda: self.main.control('ollama_url')['chats'])
+        pid = json.loads((self.home / 'run.json').read_text('utf-8'))['pid']
+        os.kill(pid, signal.SIGTERM)
+        self.until(lambda: noctq_lease.process_key(pid) is None)
+        self.send('斷掉/stop')
+        self.wait('斷掉')
+        self.assertEqual(self.main.run('import noctq_training; print(noctq_training.take_up())'), 'False', 'nothing goes on by itself after a stop')
+        self.main.control('ollama_url', delay=0)
+        self.assertFalse(self.send('斷掉/run', {'step': 'describe'})['run']['stopping'])
+        view = self.wait('斷掉')
+        self.assertEqual((view['run']['failed'], view['pictures'][0]['words']), (False, '一位少年，站著。'), 'the person can go on')
+        self.send('斷掉/stop')
+        self.assertFalse((self.home / 'stop').exists(), 'there is nothing to stop any more')
+
+    def test_how_long_a_model_stays_is_a_setting(self):
+        for seconds in (0, 3):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                env = Environment(folder, 'other', ollama=True, keep_model_seconds=seconds).start()
+                try:
+                    env.control('ollama_url', answer='人物：一位少年，站著')
+                    self.style('時間', 'ollama', env)
+                    self.send('時間/run', {'step': 'describe'}, env=env)
+                    self.wait('時間', env)
+                    seen, lease = env.control('ollama_url'), self.lease(env)
+                    if not seconds:
+                        self.assertEqual((seen['loaded'], seen['unloads'], lease['state']), (False, 1, 'free'), 'it is gone before the end of the run')
+                        continue
+                    self.stays(env)
+                    env.board.kill()  # What it kept is still there for whoever comes next.
+                    env.board.start()
+                    self.assertFalse(env.call('/health')[1]['busy'])
+                    self.send('時間/run', {'step': 'check', 'file': 'a.png'}, env=env)
+                    self.wait('時間', env)
+                    self.stays(env)
+                    self.assertEqual([env.control('ollama_url')[k] for k in ('loads', 'unloads')], [1, 0])
+                    self.until(lambda: self.lease(env)['state'] == 'free', 8)
+                    self.assertFalse(env.control('ollama_url')['loaded'])
+                finally:
+                    env.stop()
+        self.assertGreater(min(noctq_ollama.KEPT, noctq_basalt.LEFT), 300, 'the engines do not free it before the workbench does')
 
     def test_descriptions_can_be_emptied_and_come_back(self):
         self.send('重來/create')

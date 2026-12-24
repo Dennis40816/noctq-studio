@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
+<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
+<script defer src="/static/backup.js?v={{assets}}"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">跳到提示詞</a>
@@ -171,6 +172,7 @@
    <details id="artMenu" class="pop"><summary class="plain-select" title="畫風"><span id="artLabel">畫風</span></summary>
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風，或匯入別人的。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
+     <p id="artBroken" hidden></p>
      <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artLooks" class="looks"></div><h3 id="artOwnTitle">自訂</h3><div id="artOwn" class="looks own"></div></div>
      <div id="artFields" hidden></div>
      <div id="artOwnRow" hidden><strong id="artOwnName"></strong><div id="artLoraPick" class="with-tip"><label for="artLora">LoRA</label><button type="button" class="tip" aria-label="說明：訓練出來的檔案，選了就照它學到的畫法畫。&#10;打開後把滑鼠移到一份上面，會看到它畫出來的樣子。&#10;步數多的學得比較像，但太多時每個人會長得一樣。"></button><select id="artLora" class="plain-select"></select></div><button type="button" id="artEdit" class="text-action" aria-haspopup="dialog">編輯</button></div>
@@ -337,6 +339,7 @@
  <p id="recipeMissing" class="quiet" role="status"></p><details id="recipeReview" class="more recipe-review"><summary>看完整提示詞 <span id="recipeCount"></span></summary>
  <p id="recipePreview" tabindex="0" aria-label="完整提示詞預覽"></p></details>
  </div>
+ <p id="recipeUnsaved" class="quiet" role="status" hidden></p>
  <div class="recipe-footer"><span role="status" id="recipeNote" class="quiet"></span><select aria-label="套用方式" id="recipeMode"><option value="field">當成畫風</option><option value="append">把文字加在提示詞後</option><option value="replace">用文字取代提示詞</option></select><button type="button" class="tip" aria-label="說明：當成畫風：之後每張都照這個畫法，提示詞照平常寫。&#10;加在提示詞後、取代提示詞：只把文字放進輸入框，可以再改。"></button>
  <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
 </dialog>
@@ -373,6 +376,7 @@
     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
     <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
+    <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
     <details id="trainHarness"><summary>模型收到的指示 <small id="trainOff" class="quiet"></small></summary>
      <div class="field"><div class="with-tip"><label for="trainSpeak">指示的語言</label><button type="button" class="tip" aria-label="說明：中文：指示和描述都用中文。&#10;英文：指示和描述都用英文，你的要求是英文時選這個。&#10;原本的：指示是英文，夾著中文例子，描述用中文。&#10;改了之後，要重寫才會照新的寫。"></button></div><select id="trainSpeak" data-key="指示語言"><option value="中文">全部中文</option><option value="英文">全部英文（描述也用英文）</option><option value="原本">原本的（英文夾中文例子）</option></select></div>
      <div class="row"><label><input type="checkbox" id="trainPlain"> 純 prompt</label><button type="button" class="tip" aria-label="說明：只送圖片和你的要求。內建指示、自動檢查和自動刪改都關掉，模型怎麼回答就怎麼存。&#10;關掉之後，下面的勾選會和原來一樣。&#10;改了之後，要重寫才會照新的寫。"></button></div>
@@ -413,7 +417,43 @@
  <p class="quiet">自己備份就全部勾。要給別人時，不要勾訓練用的圖片。用私人圖片練的 LoRA 也不要給，它可能畫出很像原圖的東西。</p>
  <div class="actions"><p id="packNote" role="status" class="quiet"></p><button type="submit" id="packGo" class="primary">匯出</button></div>
 </form></dialog>
-<dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog"><h2 id="settingsTitle">工作台設定</h2><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div><label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label><details id="settingsMore" class="more"><summary>進階</summary><div class="with-tip" id="helperRow" hidden><label class="prompt-option" for="helper">寫描述與看圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、寫描述和看圖核對都用它。"></button></div><div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div><div class="with-tip"><label class="prompt-option backup-row" for="backupFolder">訓練好的畫風自動備份到<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label><button type="button" class="tip" aria-label="說明：在訓練頁選用一份之後，把畫風、預覽圖和那份 LoRA 存成一個檔案。&#10;訓練用的圖片和描述不會放進去。空白就不備份。"></button></div><p id="backupNote" class="quiet" role="status" hidden></p><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div><details><summary>開發用：檢查回放封裝</summary><p>僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details></details><div class="actions"><button class="button" autofocus>完成</button></div></form></dialog><dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog"><h2 id="settingsTitle">工作台設定</h2><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div><label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label>
+<section id="backupBox" aria-labelledby="backupTitle">
+ <div class="with-tip"><h3 id="backupTitle">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只會增加檔案，不會改掉或刪除舊的備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
+ <label class="backup-row" for="backupPlace">位置<select id="backupPlace"></select></label>
+ <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
+ <p id="backupWhere" class="quiet" hidden></p>
+ <p id="backupNote" class="quiet" role="status" hidden></p>
+ <p id="backupExposed" class="error" role="status" hidden></p>
+ <p id="backupStyles" class="quiet" role="status" hidden></p>
+ <div class="backup-deeds"><button type="button" class="button" id="backupNow">現在備份</button><button type="button" class="button" id="backupStop" hidden>停止</button></div>
+ <details class="more" id="backupMore"><summary>要備份什麼、什麼時候</summary>
+  <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
+  <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
+  <div id="backupItems"></div>
+  <p class="quiet">歷史紀錄、參考圖和畫好的圖會先加密，所以要先在下面設密碼。</p>
+  <p class="quiet">模型檔太大，不會放進去。備份裡有一份「重新安裝清單」，寫了要下載哪些。</p>
+ </details>
+ <details class="more" id="backupPrivate"><summary>密碼與私人的內容</summary>
+  <p class="quiet">歷史紀錄、參考圖和畫好的圖，一律先用密碼加密再放過去，檔名也看不出內容。沒有密碼就不會備份這些。</p>
+  <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
+  <div class="backup-deeds"><button type="button" class="button" id="backupMake">產生密碼</button><button type="button" class="button" id="backupKeep">存下密碼</button></div>
+  <p id="backupSecret" class="quiet" role="status"></p>
+  <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
+  <p class="quiet">私人的畫風和訓練請在這裡勾起來，也會用同一個密碼加密。沒勾的不加密，雲端硬碟的公司讀得到。</p>
+  <div id="backupNames"></div>
+  <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
+ </details>
+ <details class="more" id="backupBack"><summary>還原</summary>
+  <label class="backup-row" for="backupDate">日期<select id="backupDate"></select></label>
+  <div id="backupPick"></div>
+  <label class="backup-row" for="backupOpen" id="backupOpenRow" hidden>密碼<input id="backupOpen" type="password" autocomplete="off"></label>
+  <p class="quiet">只補回現在沒有的。名稱相同但內容不同的，會存成「名稱-2」，不會蓋掉現在的。</p>
+  <div class="backup-deeds"><button type="button" class="button" id="backupRestore">還原勾選的</button></div>
+  <p id="backupDone" class="quiet" role="status" hidden></p>
+ </details>
+</section>
+<details id="settingsMore" class="more"><summary>進階</summary><div class="with-tip" id="helperRow" hidden><label class="prompt-option" for="helper">寫描述與看圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div><div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div><details><summary>開發用：檢查回放封裝</summary><p>僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details></details><div class="actions"><button class="button" autofocus>完成</button></div></form></dialog><dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">
 <div class="draw-head"><h2 id="drawTitle">畫選要修改的區域</h2><button id="drawClose" type="button" class="button">取消</button></div>
 <p id="drawHelp" class="quiet">塗出要改的地方，大概就好，邊緣漏掉的會自動補齊。</p>
@@ -427,4 +467,4 @@
 <div id="maskViewport"><div class="draw-work"><span id="maskBox" hidden></span><img id="drawBase" alt="所選底圖"><canvas id="drawCanvas" tabindex="0" aria-label="選區畫布：方向鍵移動，空白鍵畫點"></canvas><span id="drawCursor" hidden aria-hidden="true"></span></div>
 </div><p id="maskStats" class="quiet"></p><p id="drawMessage" class="quiet" role="status" aria-live="polite"></p><div class="actions"><button id="drawApply" type="button" class="primary" disabled>套用選區</button></div>
 </dialog>
-<div id="toast" hidden><span id="toastText" role="status"></span><button id="undoArchive" class="text-action" type="button" hidden>復原 <kbd id="undoKey">Ctrl+Z</kbd></button><button id="toastClose" class="icon" type="button" aria-label="關閉這則訊息" hidden>×</button></div></body></html>
+<div id="toast" hidden><span id="toastText" role="status"></span><button id="undoArchive" class="text-action" type="button" hidden><span id="undoLabel">復原</span> <kbd id="undoKey">Ctrl+Z</kbd></button><button id="toastClose" class="icon" type="button" aria-label="關閉這則訊息" hidden>×</button></div></body></html>
