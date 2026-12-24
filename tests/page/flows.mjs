@@ -7,7 +7,11 @@ import {launch, sleep} from './driver.mjs';
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 const control = (values, port = comfy) => fetch(`http://127.0.0.1:${port}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
-const shut = async () => { await p.click('#trainClose'); await p.until(`!document.querySelector('#trainDialog').open`, 'the window of the training closes', 5000); };
+const shut = async () => {
+  await p.run(`(()=>{window.hits=[];for(const type of ['pointerdown','pointerup','click','close'])addEventListener(type,e=>hits.push(type+' '+(e.target.id||e.target.className||e.target.nodeName)),true);})()`); // It stayed open three times on a busy computer. So a failure tells what the press reached.
+  await p.click('#trainClose');
+  await p.until(`!document.querySelector('#trainDialog').open`, 'the window of the training closes', 5000).catch(async e => { throw new Error(`${e.message}. The press reached ${await p.run('hits.join()')}`); });
+};
 const side = async tab => { await p.click(`#trainTabs [value=${tab}]`); await p.until(`document.querySelector('#trainDialog').dataset.tab==='${tab}'`); }; // The training window: its pictures, its run, and what it kept.
 const text = id => `document.querySelector('${id}').textContent`;
 // What the export window sends to the disk: the click on the link is caught, and the file is fetched instead.
