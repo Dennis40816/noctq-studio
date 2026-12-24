@@ -131,6 +131,7 @@ PLAIN = re.compile('[：:「『"]|固定|觸發詞|一律')  # Only then the wor
 NEXT = re.compile('然後|接著|依序|依次|之後|其餘|其他|總結|概述|簡述|介紹|說明|描述|^再|^才|^不|寫出|什麼|哪[裡裏]|如何|怎[麼樣]')
 SUBJECT = re.compile('(?:(?:人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名稱|名字|名|特徵|外觀|方向)[的和與及跟、或]?)+')
 BANNED = re.compile('(?:不要?|別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
+HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
 SHORTER = re.compile('短|少|簡|濃縮|刪|去掉|拿掉|只留|只寫|只要|重寫|重新')
 # Told to say what they see before they judge, the models went past most mistakes: the built-in one found 8 of 40, the one in Ollama 2.
 # Asked for one word, the built-in one finds 23. The one in Ollama is weighed by how sure it is of that word, and finds half of them.
@@ -449,7 +450,7 @@ def told(answer, said=(), seen=None, wish=''):
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
-            if not re.search(r'\w', phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
+            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
                 continue
             if sum(p.endswith(phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)

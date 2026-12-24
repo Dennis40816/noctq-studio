@@ -341,6 +341,8 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(tool.fixed(wish), words)
         self.assertEqual(tool.placed(['小夜', '黑色短髮', 'NQ25D、小夜', '白色上衣'], '開頭：NQ25D，小夜。結尾：插畫光'), ['NQ25D', '小夜', '黑色短髮', '白色上衣', '插畫光'])
         self.assertEqual(tool.forbidden('主角稱呼為小夜，不寫少年、少女或老人。不要提到背景'), ['少年', '少女', '老人', '背景'])
+        for heading in ('NQ25D，小夜，畫面描述', 'NQ25D，小夜，畫面描述如下：', 'NQ25D，小夜\n畫面：'):
+            self.assertEqual(tool.told(heading + '\n人物：小夜坐在長椅上\n背景：操場', wish='開頭：NQ25D，小夜'), ['NQ25D', '小夜', '小夜坐在長椅上', '操場'], heading)
         stray = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面'  # A real answer: a line of its own for a colon, and a label for all of it.
         self.assertEqual(tool.placed(tool.told('NQ25D，小夜，站在軌道旁。\n標籤：一位短髮女性與軌道背景\n：\n人物：小夜站在軌道旁\n頭髮：深棕色', wish=stray), stray),
                          ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色'])
