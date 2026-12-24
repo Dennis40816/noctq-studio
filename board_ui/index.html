@@ -10,6 +10,7 @@
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
+<script defer src="/static/phone.js?v={{assets}}"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">跳到提示詞</a>
@@ -273,7 +274,7 @@
  <form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉工作流設定" autofocus>×</button></form></div>
  <p id="graphStatus" role="status"></p><dl id="graphFields" hidden></dl>
  <div class="graph-handoff"><strong>在 ComfyUI 編輯</strong><p>先儲存手上的工作流，再將下載的 JSON 拖入 ComfyUI 畫布。打開首頁本身不會載入檔案。JSON 包含本次提示詞，請留在本機。</p>
- <div class="row"><a id="graphDownload" class="button" hidden download>下載 JSON</a><button type="button" class="primary" id="graphOpen" hidden>下載並開啟 ComfyUI ↗</button></div></div>
+ <div class="row"><a id="graphDownload" class="button" hidden download>下載 JSON</a><button type="button" class="primary" id="graphOpen" hidden>下載並開啟 ComfyUI ↗</button></div><p id="graphAway" class="quiet" hidden>ComfyUI 只在執行工作台的那台電腦上打得開。在手機上請按「下載 JSON」。</p></div>
 </dialog>
 <dialog id="imagePreview" aria-labelledby="imagePreviewTitle">
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
@@ -335,7 +336,7 @@
     <small class="quiet" id="loraFrom" hidden></small>
     <div id="strengthRow" class="with-tip" hidden><label class="prompt-option" for="recipeStrength">套用強度 <input type="range" id="recipeStrength" min="0.2" max="1.6" step="0.1" value="1"> <output id="strengthValue" for="recipeStrength">1.0</output></label><button type="button" class="tip" aria-label="說明：越高越像訓練用的圖。&#10;太強時每個人會長得一樣，太弱就不像。先用 1。"></button></div>
     <select id="recipeLora" aria-label="加入 LoRA"></select><input type="file" id="loraFile" accept=".safetensors" hidden aria-label="選擇 LoRA 檔案">
-    <div id="loraPath" class="recipe" hidden><div class="with-tip"><label for="recipePath">檔案的路徑</label><button type="button" class="tip" aria-label="說明：填 .safetensors 檔的位置，再按「讀入」。&#10;會存一份到本機，之後來源不在也能畫。"></button></div>
+    <div id="loraPath" class="recipe" hidden><div class="with-tip"><label for="recipePath">檔案在電腦上的路徑</label><button type="button" class="tip" aria-label="說明：填 .safetensors 檔的位置，再按「讀入」。&#10;會存一份到本機，之後來源不在也能畫。"></button></div>
      <div class="fill-row"><input id="recipePath" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\LoRA\水彩.safetensors"><button type="button" class="button" id="recipeFetch">讀入</button></div></div></div>
    <div class="with-tip"><label for="recipeSource">畫風的內容</label><button type="button" class="tip" aria-label="說明：寫這種畫風的樣子，例如筆觸、上色和光線。&#10;不要寫髮色和衣服，會蓋過提示詞。寫成 [髮色] 就能使用時再填。&#10;有 LoRA 時寫短短一句就夠。"></button><small id="sourceFor" class="quiet"></small></div><textarea id="recipeSource" rows="7" maxlength="4000" placeholder="例如 水彩插畫，[角色] 在 [場景]，柔和的 [光線]。"></textarea>
    <div role="group" aria-labelledby="shotTitle"><div class="with-tip"><span id="shotTitle">參考圖</span><button type="button" class="tip" aria-label="說明：畫新圖時附上，模型會照它的畫法畫。"></button></div>
@@ -458,6 +459,7 @@
   <button type="button" class="layer-go" aria-controls="drawBox"><span>畫圖時</span><small>核對、補寫、中英對照</small></button>
   <button type="button" class="layer-go" aria-controls="modelBox"><span>模型</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="backupBox"><span>備份</span><small></small></button>
+  <button type="button" class="layer-go" aria-controls="phoneBox"><span>從手機連線</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="settingsMore"><span>其他</span><small>動畫、開發用</small></button>
  </nav>
  <section id="drawBox" class="layer" aria-labelledby="drawBoxTitle">
@@ -498,7 +500,7 @@
   <div class="with-tip"><h3 id="backupTitle" class="layer-name">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只會增加檔案，不會改掉或刪除舊的備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
   <div class="layer-part">
    <label class="backup-row" for="backupPlace">位置<select id="backupPlace"></select></label>
-   <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
+   <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="電腦上資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
    <p id="backupWhere" class="quiet" hidden></p>
    <p id="backupNote" class="quiet" role="status" hidden></p>
    <p id="backupExposed" class="error" role="status" hidden></p>
@@ -531,6 +533,27 @@
     <div class="backup-deeds"><button type="button" class="button" id="backupRestore">還原勾選的</button></div>
     <p id="backupDone" class="quiet" role="status" hidden></p>
    </details>
+  </div>
+ </section>
+ <section id="phoneBox" class="layer" aria-labelledby="phoneTitle" hidden>
+  <div class="with-tip"><h3 id="phoneTitle" class="layer-name">從手機連線</h3><button type="button" class="tip" aria-label="說明：用手機的瀏覽器操作這個工作台，不在家也可以。&#10;連線走 Tailscale 的私人網路，網際網路上的人打不開。&#10;電腦要開著，畫圖還是在電腦上。"></button></div>
+  <div class="layer-part">
+   <div class="phone-switch" id="phoneRow" hidden><label for="phoneOn">讓我的手機連進來</label><input type="checkbox" role="switch" class="toggle" id="phoneOn" aria-describedby="phoneState"></div>
+   <p id="phoneState" role="status"></p>
+   <p id="phoneSaid" class="quiet" hidden></p>
+   <div class="backup-deeds"><a id="phoneGo" class="button" target="_blank" rel="noopener noreferrer" hidden></a><button type="button" class="button" id="phoneAgain" hidden>再試一次</button></div>
+   <div id="phoneCard" hidden><svg id="phoneCode" role="img" aria-label="手機掃了就會打開工作台的圖"><path/></svg>
+    <div><p id="phoneUrl"></p><button type="button" class="button" id="phoneCopy">複製網址</button><p class="quiet">這個網址不會變，打開後可以加到手機的主畫面。第一次打開要等一下。</p></div></div>
+   <p id="phoneHere" class="quiet" hidden>關掉之後，要到電腦上用原本的網址才能再打開。</p>
+  </div>
+  <div class="folds">
+   <details class="fold"><summary><span>怎麼設定</span><small>三個步驟，只做一次</small></summary>
+    <ol class="quiet"><li>電腦裝 <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener noreferrer">Tailscale ↗</a>，用自己的帳號登入。</li><li>手機也裝（<a href="https://tailscale.com/download/ios" target="_blank" rel="noopener noreferrer">iPhone ↗</a>、<a href="https://tailscale.com/download/android" target="_blank" rel="noopener noreferrer">Android ↗</a>），登入同一個帳號。</li><li>回到這裡打開開關，用手機的相機掃圖。</li></ol></details>
+   <details class="fold"><summary><span>誰連得進來</span><small>你的 Tailscale 網路</small></summary>
+    <p class="quiet">只有你的 Tailscale 網路裡的裝置連得進來。網際網路上的人打不開這個網址。</p>
+    <p class="quiet"><strong>工作台沒有登入密碼，請只加自己的裝置。</strong>進得了這個網路，就能看圖庫、畫圖和改設定。</p>
+    <p class="quiet">這台電腦在 Tailscale 裡的名稱會寫進公開的憑證紀錄，圖片和文字不會。不想公開這個名稱，請先到裝置頁改掉。</p>
+    <div class="backup-deeds"><a class="button" href="https://console.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer">Tailscale 的裝置頁 ↗</a></div></details>
   </div>
  </section>
  <section id="settingsMore" class="layer" aria-labelledby="settingsMoreTitle" hidden>

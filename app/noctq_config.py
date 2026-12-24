@@ -27,6 +27,7 @@ DEFAULTS = {
     'comfy_input': '',
     'comfy_args': [],
     'python': '',
+    'tailscale_exe': '',
     'ollama_url': 'http://127.0.0.1:18190',
     'ollama_exe': '',
     'ollama_models': '',
@@ -140,6 +141,7 @@ class Config:
             raise ConfigError('comfy_args must be a list of strings.')
         self.comfy_args = list(merged['comfy_args'])
         self.python = _path(merged['python'], base) if merged['python'] else Path(sys.executable)
+        self.tailscale_exe = _path(merged['tailscale_exe'], base) if merged['tailscale_exe'] else None
         self.ollama_exe = _path(merged['ollama_exe'], base) if merged['ollama_exe'] else None
         self.ollama_models = _path(merged['ollama_models'], base) if merged['ollama_models'] else None
         self.ollama_autostart = merged['ollama_autostart']

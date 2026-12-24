@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {launch, sleep} from './driver.mjs';
+import {serve} from './serve.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
+// With NOCTQ_PAGE_AWAY a flow opens the page as a phone does: through the address of the private network, see serve.mjs. The computer itself uses HERE.
+const HERE = `http://127.0.0.1:${board}/`, away = !!process.env.NOCTQ_PAGE_AWAY, way = away || flow === 'away' ? await serve('my-pc.yak-bebop.ts.net', board) : null, HOME = away ? way.url : HERE;
 const control = (values, port = comfy) => fetch(`http://127.0.0.1:${port}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
 const shut = async () => {
@@ -456,7 +459,7 @@ const flows = {
     const row = `document.querySelector('#refGrid').getBoundingClientRect().height`, high = await p.run(row);
     for (const [width, height] of sizes) { await p.size(width, height); await tidy('a base picture that is kept, ' + width); }
     // A reload keeps the choice.
-    await p.go(`http://127.0.0.1:${board}/`); await p.until(shown('#thumb1')); assert.deepEqual([await pin(), await p.run(on)], [kept, 0]);
+    await p.go(HOME); await p.until(shown('#thumb1')); assert.deepEqual([await pin(), await p.run(on)], [kept, 0]);
     await tile(1); await differs(0, '和畫面的圖不同');
     await p.click('#basePin'); assert.deepEqual(await pin(), free); await same(1, 'let go, it is the picture on the canvas at once');
     assert.equal(await p.run(row), high, 'the row is as high as before'); await tile(0); await same(0, 'and goes along again');
@@ -961,12 +964,12 @@ const flows = {
   },
   // The settings in layers: the list of the groups, one group, and what folds away in it. All of it with the keyboard too.
   async settings() {
-    const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'settingsMore'];
+    const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'phoneBox', 'settingsMore'];
     const seen = `[...document.querySelectorAll('#settingsDialog .layer')].filter(e=>e.checkVisibility()).map(e=>e.id).join()`, chosen = `[...document.querySelectorAll('[aria-current]')].map(e=>e.getAttribute('aria-controls')).join()`, list = shown('.layer-list');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layers details details')].length`), 0, 'nothing folds away inside something that folds away');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layer')].filter(e=>e.querySelectorAll('.primary').length).length`), 0, 'the one filled button of the window is below its groups');
     await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), ['drawBox', 'drawBox', 'drawBox'], 'what is used most comes first');
-    for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
+    for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'phoneBox'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
     await p.key('Tab', 9); assert.equal(await p.run(at), 'motionOff', 'from the list into the group'); await p.key('Escape', 27); await p.until(`!${open}`);
     await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen}]`), ['settingsMore', 'settingsMore'], 'it opens where it was left'); await p.key('Escape', 27);
     // A phone shows the list first, and leaves one layer at a time.
@@ -1060,12 +1063,96 @@ const flows = {
     await model({answer: 'A small wooden boat on a calm lake at dawn, thin fog above the water, soft light from the left, muted colours and fine grain.'}); await make('a small wooden boat'); assert.deepEqual(await p.run(`[data.jobs[0].options.helper,data.jobs[0].options.think]`), ['ollama', 'high']); assert.equal((await model({})).asked.think, 'high');
     await p.run(`document.querySelector('#helperThink').value='low';document.querySelector('#helperThink').dispatchEvent(new Event('change'))`); await p.run(`restore(data.jobs[0])`); await p.until(`helperThinks()==='high'&&!restoring`, 'as it was made'); assert.deepEqual(await p.run(`JSON.parse(localStorage['noctq.helperThink'])`), {'helper:test': 'low'});
     // Another tab follows at once, and a new visit finds everything. The page knows the levels before anybody asks the engines.
-    const q = await browser.page(1366, 768); await q.go(`http://127.0.0.1:${board}/`); assert.deepEqual([await q.run(`[helper.value,helperThinks(),${value('talkModel')},${value('talkThink')},LEVELS]`)], [['ollama', 'low', fast, 'xhigh', {ollama: ['off', 'low', 'high'], 'ollama:second:35b': [], [fast]: ['off', 'low', 'high', 'xhigh']}]]);
+    const q = await browser.page(1366, 768); await q.go(HOME); assert.deepEqual([await q.run(`[helper.value,helperThinks(),${value('talkModel')},${value('talkThink')},LEVELS]`)], [['ollama', 'low', fast, 'xhigh', {ollama: ['off', 'low', 'high'], 'ollama:second:35b': [], [fast]: ['off', 'low', 'high', 'xhigh']}]]);
     await q.run(`(()=>{for(const [id,v] of [['talkModel','ollama'],['talkThink','high'],['helperThink','high'],['helper','builtin']]){const s=document.querySelector('#'+id);s.value=v;s.dispatchEvent(new Event('change'));}})()`);
     await p.until(`${value('talkModel')}==='ollama'&&${value('modelTalk')}==='ollama'&&${value('talkThink')}==='high'&&${value('modelTalkThink')}==='high'&&helper.value==='builtin'&&helperLevels.of('ollama')==='high'`, 'the first tab has it too'); assert.deepEqual(q.problems, []);
     // The window of the training.
     await p.send('Page.bringToFront'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainName')&&${value('trainChecker')}==='ollama'&&${value('trainCheckerThink')}==='high'`, 'the same as in the settings');
     await p.type('#trainLook', '柔和的水彩'); await p.run(`document.querySelector('#trainModels').scrollIntoView({block:'center'})`).catch(() => {}); await look('training');
+  },
+  // The switch that lets the phone in, with every answer that Tailscale may give. A stand-in answers, see fake_tailscale.py.
+  async connect() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `connect-${name}.png`)); } };
+    const home = path.join(folder, 'main', 'tailscale'), say = said => fs.writeFileSync(path.join(home, 'says.json'), JSON.stringify(said)), asked = () => fs.existsSync(path.join(home, 'asked.txt')) ? fs.readFileSync(path.join(home, 'asked.txt'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) : [];
+    const state = text('#phoneState'), how = text('[aria-controls=phoneBox] small'), warned = `document.querySelector('[aria-controls=phoneBox]').classList.contains('warned')`, power = shown('#phoneRow'), link = `document.querySelector('#phoneGo').checkVisibility()&&document.querySelector('#phoneGo').href`, URL = 'https://my-pc.yak-bebop.ts.net/';
+    const now = said => { say(said); return p.run('phone.look()'); }, both = async (name, what) => { for (const [w, h, size] of [[390, 844, '-phone'], [360, 740, '-small'], [1366, 768, '']]) { await p.size(w, h); if (w < 800 && !await p.run(shown('#phoneBox'))) await group('phoneBox'); await tidy(what + ' at ' + w); await look(name + size); } };
+    // Neither the page nor the settings run Tailscale. Only a look at this group does.
+    await p.click('#settingsOpen'); await p.until(`${how}==='還沒打開'`); await sleep(300); assert.deepEqual(asked(), []);
+    await group('phoneBox'); await p.until(`/^要先登入 Tailscale。/.test(${state})`, 'not logged in'); assert.deepEqual(await p.run(`[${power},${link},${warned}]`), [false, false, false]); await both('login', 'not logged in');
+    // What the person does in the other program is seen without a click.
+    say({state: 'NeedsLogin', auth: 'https://login.tailscale.com/a/123'}); await p.until(`${link}==='https://login.tailscale.com/a/123'`, 'the way to log in');
+    for (const [name, words] of [['NeedsMachineAuth', '這台電腦要等你核准'], ['Stopped', 'Tailscale 現在沒有連線'], ['Starting', 'Tailscale 正在連線'], ['InUseOtherUser', '別的 Windows 帳號正在用']]) { await now({state: name}); await p.until(`${state}.startsWith('${words}')`, name); assert.equal(await p.run(power), false); await tidy(name); }
+    await look('starting'); await now({down: true}); await p.until(`/^連不上 Tailscale。/.test(${state})&&/Failed to connect/.test(${text('#phoneSaid')})`, 'it does not run'); await both('not-running', 'it does not run');
+    await now({https: false}); await p.until(power, 'ready'); assert.match(await p.run(state), /^還沒有打開。/); assert.equal(await p.run(`document.querySelector('#phoneOn').checked`), false); await both('off', 'switched off');
+    const quiet = asked().length; await sleep(4500); assert.equal(asked().length, quiet, 'as long as nothing has to change, nobody asks'); assert.equal(asked().some(words => words[0] === 'serve'), false);
+    // Tailscale wants the person to agree first: its words, its link, and it goes on by itself afterwards.
+    await p.click('#phoneOn'); await p.until(`/^還差一步/.test(${state})`, 'one more step'); assert.equal(await p.run(link), 'https://login.tailscale.com/f/serve?node=nTEST00CNTRL'); assert.match(await p.run(text('#phoneSaid')), /^Serve is not enabled on your tailnet\.\nTo enable, visit:\n/);
+    assert.deepEqual(await p.run(`[${how},${warned},document.querySelector('#settingsOpen').title.split('\\n').at(-1),${shown('#phoneCard')}]`), ['還差一步', true, '從手機連線：還差一步', false], 'seen from outside'); await both('consent', 'one more step');
+    say({}); await p.until(shown('#phoneCard'), 'it goes on by itself'); assert.deepEqual(await p.run(`[${text('#phoneUrl')},${how},${warned},${shown('#phoneSaid')},${shown('#phoneHere')},document.querySelector('#phoneOn').checked]`), [URL, '已打開', false, false, false, true]);
+    assert.equal(await p.run(`(p=>p.getAttribute('d').split('M').length-1)(document.querySelector('#phoneCode path'))===qrCode('${URL}').flat().filter(Boolean).length`), true, 'the code is the one of this address'); await both('on', 'switched on'); await weights('switched on');
+    await p.run(`navigator.clipboard.writeText=async t=>{window.copied=t}`); await p.click('#phoneCopy'); await p.until(`window.copied==='${URL}'`);
+    for (const fold of ['怎麼設定', '誰連得進來']) { await p.run(`[...document.querySelectorAll('#phoneBox .fold')].find(f=>f.textContent.includes('${fold}')).open=true`); } await both('folds', 'the notes'); await p.run(`document.querySelectorAll('#phoneBox .fold').forEach(f=>f.open=false)`);
+    // It is on, and Tailscale is not: the group says so, and the gear as well.
+    await p.key('Escape', 27); say({state: 'Stopped'}); await p.click('#settingsOpen'); await p.until(`${how}==='Tailscale 沒有連線'&&${warned}`, 'told beside the name'); assert.deepEqual(await p.run(`[${power},${shown('#phoneCard')}]`), [true, false]); await both('stopped', 'on without a connection');
+    // Off counts at once. What is left in Tailscale is cleared as soon as that can be done.
+    await p.click('#phoneOn'); await p.until(`/^已經關掉，手機連不進來了。Tailscale 裡還留著一條設定/.test(${state})`, 'off'); await tidy('something is left'); await look('left'); await now({}); await p.until(`/^還沒有打開。/.test(${state})`, 'cleared'); assert.equal(fs.readFileSync(path.join(home, 'serves.json'), 'utf8'), '{}');
+    say({fail: 'error: Access denied: serve config denied'}); await p.click('#phoneOn'); await p.until(`/^沒有打開。/.test(${state})&&/Access denied/.test(${text('#phoneSaid')})`, 'refused'); await both('failed', 'refused');
+    say({}); await p.click('#phoneAgain'); await p.until(shown('#phoneCard'), 'once more'); await p.click('#phoneOn'); await p.until(`/^還沒有打開。/.test(${state})`);
+    // A press while the page is just looking is not lost.
+    say({hang: 1}); await p.run('phone.look()'); await sleep(200); say({}); await p.click('#phoneOn'); assert.equal(await p.run(state), '正在打開…'); await p.until(shown('#phoneCard'), 'pressed during a look'); await p.click('#phoneOn'); await p.until(`/^還沒有打開。/.test(${state})`);
+    // The program is gone, or was never there. And the workbench does not answer.
+    fs.renameSync(path.join(folder, 'main', 'tailscale.cmd'), path.join(folder, 'main', 'gone.cmd')); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.until(`/^這台電腦還沒有 Tailscale。/.test(${state})`, 'not installed'); assert.deepEqual(await p.run(`[${power},${link}]`), [false, 'https://tailscale.com/download/windows']); await both('missing', 'not installed');
+    fs.renameSync(path.join(folder, 'main', 'gone.cmd'), path.join(folder, 'main', 'tailscale.cmd')); await p.until(power, 'installed a moment ago');
+    await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/phone'?Promise.reject(new TypeError('gone')):real(u,...r)})()`); await p.click('#phoneOn'); await p.until(`/^連不上工作台。/.test(${state})&&!document.querySelector('#phoneOn').checked&&${shown('#phoneAgain')}`, 'no answer'); await tidy('no answer');
+  },
+  // The whole page through the address of the private network, on a phone.
+  async away() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `away-${name}.png`)); } };
+    const {url} = way, turned = on => p.until(`phoneState.textContent.startsWith('${on ? '已經打開' : '已經關掉'}')`);
+    await p.click('#settingsOpen'); await group('phoneBox'); await p.until(shown('#phoneRow')); await p.click('#phoneOn'); await turned(true); await p.size(390, 844); await p.touch(true);
+    await p.go(url); assert.deepEqual(await p.run(`[location.origin,isSecureContext,location.hostname]`), ['https://my-pc.yak-bebop.ts.net', true, 'my-pc.yak-bebop.ts.net']); await tidy('the start on a phone'); await look('start'); await p.touch(false);
+    await make('a small wooden boat'); await tidy('a picture on a phone'); await look('picture'); assert.equal(await p.run(`document.querySelector('#canvasPhoto').src.startsWith('${url}')`), true);
+    // What asks for the address by itself: the figures of the card, the picture of the library, a selection with its mask, and the package.
+    assert.equal(await p.run(`fetch('/api/gpu-status').then(r=>r.status)`), 200); await p.click('#historyToggle'); await p.until(`[...document.querySelectorAll('#jobs img')].some(i=>i.naturalWidth>0)`, 'the library has its pictures'); await tidy('the library on a phone'); await look('library'); await p.click('#historyClose');
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1')); await p.click('#regionPanel summary'); await p.click('#drawOpen'); await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawPaint').disabled`); await sleep(300);
+    const [left, top, wide, high] = await p.run(`(r=>[r.left,r.top,r.width,r.height])(document.querySelector('#drawCanvas').getBoundingClientRect())`); await p.drag([left + wide * .4, top + high * .4], [left + wide * .6, top + high * .6]); await p.until(`/可修改/.test(${text('#maskStats')})`); await p.click('#drawApply'); await p.until(`!document.querySelector('#drawDialog').open`);
+    await make('Change the middle to a red ball'); await look('selection'); assert.deepEqual(await p.run(`Promise.all([fetch('/api/jobs/'+data.jobs[0].id+'/mask'),fetch('/api/jobs/'+data.jobs[0].id+'/replay-package',{method:'POST',headers:{'X-NoctQ-Board':'1','X-NoctQ-Replay':'1'}})]).then(all=>all.map(r=>r.status))`), [200, 200], 'the mask and the package');
+    // What only the computer can do stays, and says so.
+    await p.click('#machine summary'); assert.match(await p.run(text('#comfyHome')), /只在電腦上打得開/); await tidy('the card on a phone'); await look('card'); await p.key('Escape', 27); await p.run(`document.querySelector('#machine').open=false`);
+    await p.run(`workflowInspector.show(data.jobs[0])`); await p.until(shown('#graphOpen'), 'the workflow is there'); assert.equal(await p.run(shown('#graphAway')), true); await tidy('the workflow on a phone'); await look('workflow'); await p.run(`document.querySelector('#workflowInspector').close()`);
+    for (const [w, h] of [[360, 740], [390, 844]]) { await p.size(w, h); await p.click('#settingsOpen'); await p.until(`${text('[aria-controls=phoneBox] small')}==='已打開'`, 'told beside the name'); await tidy('the list at ' + w); await look('settings-' + w); await group('phoneBox'); await p.until(`${shown('#phoneCard')}&&${shown('#phoneHere')}`); await tidy('the switch at ' + w); await look('switch-' + w); if (w === 360) await p.run(`document.querySelector('#settingsDialog').close()`); }
+    // Off from here: it closes the way that the page has come.
+    assert.deepEqual(p.problems, [], 'nothing went wrong until here'); await p.click('#phoneOn'); await turned(false); assert.match(await p.run(text('#phoneState')), /要到電腦上用原本的網址才能再打開/); await look('closed');
+    assert.equal(await p.run(`fetch('/api/jobs').then(r=>r.status)`), 400); await p.size(1366, 768); await p.go(HERE); assert.equal(await p.run(`data.jobs.length`), 2, 'and the computer goes on'); p.problems.length = 0;
+  },
+  // A phone in the middle of something: its network goes, or its screen. The computer works on, and the page finds out by itself.
+  async gone() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `gone-${name}.png`)); } };
+    const says = text('#runtimeState'), done = async (n, what) => { for (const end = Date.now() + 30000; Date.now() < end; await sleep(100)) if ((await (await fetch(HERE + 'api/jobs')).json()).jobs.filter(j => j.status === 'done').length >= n) return; throw Error(what); };
+    const back = async (n, what) => { await p.until(`${finished(n)}&&${shown('#canvasPhoto')}&&document.querySelector('#canvasPhoto').src.includes(data.jobs[0].id)&&document.querySelector('#canvasPhoto').naturalWidth>0`, what, 8000); };
+    const model = values => control(values, ollama).then(r => r.json()); await p.size(390, 844);
+    // No network while a picture is drawn.
+    await control({steps_delay: .15}); await send('a small wooden boat'); await p.until(`!!data.active`); way.cut(); await p.until(`${says}==='連不上工作台，正在重連'`, 'it says what is the matter'); await tidy('without a network'); await look('lost');
+    await done(1, 'the computer goes on without the phone'); await sleep(1500); way.join(); await back(1, 'the picture is there without a click'); await p.until(`${says}==='工作台閒置'`); await tidy('back again'); await look('back');
+    // The screen goes off: the page stands still, and its connections are gone when it wakes up.
+    await send('a red kite over the sea'); await p.until(`!!data.active`); await p.send('Page.setWebLifecycleState', {state: 'frozen'}); way.cut(); await done(2, 'also while the page sleeps'); way.join(); await p.send('Page.setWebLifecycleState', {state: 'active'});
+    assert.equal(await p.run(`document.visibilityState`), 'hidden'); const other = await browser.page(390, 844); await other.send('Page.bringToFront'); await p.send('Page.bringToFront'); await p.until(`document.visibilityState==='visible'`); await back(2, 'it wakes up with the picture');
+    // The answer to the sending is lost, and the picture is not. The page does not claim that nothing was sent, and the words are still there.
+    await control({steps_delay: .01}); way.lose('POST /api/jobs'); await send('a quiet harbour'); await p.until(`/^連不上工作台。無法確認是否已送出，請先看歷史/.test(${text('#error')})`, 'it is not sure'); await look('unsure'); assert.equal(await p.run(`prompt.value`), 'a quiet harbour');
+    await done(3, 'it had arrived'); await p.until(`data.jobs.length===3&&data.jobs[0].status==='done'`, 'and is found in the list', 8000);
+    // A photo as the camera of a phone stores it: lying on its side, with a note that says so.
+    await p.file('#file1', [path.join(folder, 'camera.jpg')]); await p.until(shown('#thumb1'), 'the photo of the phone'); await p.type('#prompt', 'make it an evening'); await make('', 1); await tidy('an edited photo'); await look('photo');
+    assert.equal(await p.run(`document.querySelector('#canvasPhoto').naturalHeight>document.querySelector('#canvasPhoto').naturalWidth`), true, 'it stands as it was taken');
+    // A conversation: what has come stays and says that it is not all. One press asks again.
+    const turn = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`; await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02, delay: 0}); await p.click('#talkOpen'); await p.until(shown('.talk-hello'));
+    await p.type('#talkText', '說長一點'); await p.click('#talkSend'); await p.until(`${turn('.answer')}.length>40`, 'it comes word by word'); way.cut(); await p.until(`/連線中斷，只收到一部分。/.test(${turn('')})`, 'it is cut off, and says so'); assert.equal(await p.run(`${turn('.answer')}.length>40`), true); await tidy('a part of an answer'); await look('talk');
+    await model({answer: '這次說完了。', pace: 0}); way.join(); await p.until(`!pollingError`); await p.click('text=再問一次'); await p.until(`${turn('.answer')}.includes('這次說完了')&&!/連線中斷/.test(${turn('')})`, 'the whole answer'); await p.key('Escape', 27); await p.run(`document.querySelector('#talkClose')?.click()`);
+    // A backup is followed to its end, however long the phone was away.
+    await p.run(`(()=>{const real=window.fetch,wait=window.setTimeout;window.ended=false;window.followed=0;window.setTimeout=(f,ms,...r)=>wait(f,ms===1000||ms===5000?30:ms,...r);window.fetch=async(u,...r)=>{const a=await real(u,...r);if(!String(u).startsWith('/api/backup')||window.ended)return a;window.followed++;return Response.json({...await a.json(),folder:'D:/there',running:{do:'backup',done:3,total:9,text:'圖片'}});};})()`);
+    await p.click('#settingsOpen'); await group('backupBox'); await p.until(`/^正在備份/.test(${text('#backupNote')})`); await p.run(`document.querySelector('#backupNow').onclick()`); await p.until('window.followed>4'); way.cut(); await sleep(1500); const before = await p.run('window.followed'); way.join(); await p.until(`window.followed>${before}`, 'it is looked after again', 8000); await p.run('window.ended=true'); await p.until(`!/^正在備份/.test(${text('#backupNote')})`, 'the end is told', 8000);
+    // The switch itself.
+    await p.run(`document.querySelector('#settingsDialog').close()`); await p.click('#settingsOpen'); await group('phoneBox'); await p.until(shown('#phoneCard')); way.cut(); await p.run('phone.look()'); await p.until(`/^連不上工作台。/.test(${text('#phoneState')})`); way.join(); await p.until(`/^已經打開/.test(${text('#phoneState')})&&${shown('#phoneCard')}`, 'it looks again by itself', 9000);
+    p.problems.length = 0; // The lost requests.
   },
   // The i beside a function says what it is for: under the mouse, with the keyboard and on a tap.
   async tips() {
@@ -1412,7 +1499,7 @@ const flows = {
     await p.until(`${text('#submit')}==='先填畫風欄位'`, 'the button names what is missing');
     assert.deepEqual(await p.run(`[document.querySelector('#submit').disabled,/季節/.test(${text('#artNote')})]`), [true, true]);
     // It is still there after a reload.
-    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`);
+    await p.run('save()'); await p.go(HOME);
     await p.until(`${label}==='季節卡片'`, 'the draft keeps the style');
     assert.equal(await p.run(`art.values['畫風']`), '水彩');
   },
@@ -1461,7 +1548,7 @@ const flows = {
     assert.equal(await p.run(`ownNamed('我的畫風').pictures.length`), 2);
     await p.key('Escape', 27);
     // The pictures are still there after a reload, and an edit leaves them out.
-    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`);
+    await p.run('save()'); await p.go(HOME);
     await p.until(`${label}==='我的畫風'&&artPictures().length===2`, 'the pictures outlive the page');
     await p.file('#file1', [files[1]]); await p.until(shown('#thumb1'));
     await open(); assert.match(await p.run(text('#artNote')), /不附參考圖/); await p.key('Escape', 27);
@@ -1473,7 +1560,7 @@ const flows = {
     await p.click('#recipeShots .shot button');
     await p.click('text=用這個畫風');
     assert.deepEqual(await p.run(`[art.key,artPictures().length,ownNamed('我的畫風').pictures.length]`), ['once', 1, 2]);
-    await p.run('save()'); await p.until(`lookPictures.read('once').then(x=>x.length===1&&x[0] instanceof Blob)`, 'the picture is stored'); await p.go(`http://127.0.0.1:${board}/`);
+    await p.run('save()'); await p.until(`lookPictures.read('once').then(x=>x.length===1&&x[0] instanceof Blob)`, 'the picture is stored'); await p.go(HOME);
     await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
     // A look that was changed and not saved says so, and one press saves it as it is used.
     const said = text('#toastText'), offer = `${shown('#undoArchive')}&&${text('#undoLabel')}==='存起來'`;
@@ -1558,7 +1645,7 @@ const flows = {
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'style-pick.png'));
     await p.key('Escape', 27); await p.run(`setArt(NO_ART);restore(${last})`);
     await p.until(`art.key==='m:練過的'&&artNow().lora==='雲端.safetensors'`); assert.deepEqual([...await p.run(now), await p.run(chosen)], ['雲端.safetensors', 'NQO wash', 1, 'mine-600.safetensors']);
-    await p.run('save()'); await p.go(`http://127.0.0.1:${board}/`); await p.until(`artNow()?.lora==='雲端.safetensors'`, 'that choice outlives the page');
+    await p.run('save()'); await p.go(HOME); await p.until(`artNow()?.lora==='雲端.safetensors'`, 'that choice outlives the page');
     await open(); await take(3); assert.deepEqual([...await p.run(now), await p.run(chosen)], ['', 'NQ thick paint', 1, '']);
     await take(2); await p.run(`document.querySelector('#artMenu').open=false`);
     await edit(); await p.until(`/不見了/.test(${from})`, 'the stand-in does not list the copy, so the look says where to get it again');
@@ -1580,7 +1667,7 @@ const flows = {
   },
   // A look of one's own is a folder on this computer: every change of it, also from two tabs, and a disk that says no.
   async folders() {
-    const files = ['base.png', 'small.png'].map(x => path.join(folder, x)), said = text('#recipeNote'), unsaved = text('#recipeUnsaved'), url = `http://127.0.0.1:${board}/`;
+    const files = ['base.png', 'small.png'].map(x => path.join(folder, x)), said = text('#recipeNote'), unsaved = text('#recipeUnsaved'), url = HOME;
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `folders-${name}.png`)); };
     const menu = async q => { await q.send('Page.bringToFront'); await q.run(`document.querySelector('#artMenu').open=true`); }, open = async (q, button = '#artEdit') => { await menu(q); await q.until(shown(button)); await q.click(button); await q.until(`document.querySelector('#styleDialog').open`); };
     const pick = async (q, name) => { await menu(q); await q.until(`!!document.querySelector('[name=art-look][value="m:${name}"]')`); await q.run(`document.querySelector('[name=art-look][value="m:${name}"]').click()`); await q.until(`artEntry()?.name===${JSON.stringify(name)}`); };
@@ -1656,7 +1743,7 @@ const flows = {
   async broken() {
     const put = (name, content) => { fs.mkdirSync(path.join(styles, name), {recursive: true}); fs.writeFileSync(path.join(styles, name, '畫風.json'), typeof content === 'string' ? content : JSON.stringify(content)); };
     const names = `ownLooks.map(x=>x.name).join()`, note = text('#artBroken'), good = {name: '好的', text: '用水彩畫', soft: false, lora: null, loras: []};
-    const open = async () => { await p.go(`http://127.0.0.1:${board}/`); await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
+    const open = async () => { await p.go(HOME); await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
     put('好的', good); await open(); assert.deepEqual(await p.run(`[${names},document.querySelector('#artBroken').hidden]`), ['好的', true]);
     const bad = {'只有記號': {...good, text: '\ufeff'}, '斷掉': '{"name": "斷掉", ', '錯的種類': {...good, name: '錯的種類', loras: [{file: 5}]}, '數字': {...good, name: 5}, '無限': '{"name":"無限","text":"a","loras":[{"file":"a.safetensors","strength":1e999}]}'};
     for (const [name, content] of Object.entries(bad)) { // Each of them alone.
@@ -1676,7 +1763,7 @@ const flows = {
   },
   // What a browser kept before the looks had folders goes there once, and nothing on the way may get lost.
   async moved() {
-    const url = `http://127.0.0.1:${board}/`, OLD = 'noctq.styleTemplates.v1', NOTE = 'noctq.styleTemplates.moved', PINS = 'noctq-style-pins-v154';
+    const url = HOME, OLD = 'noctq.styleTemplates.v1', NOTE = 'noctq.styleTemplates.moved', PINS = 'noctq-style-pins-v154';
     const small = fs.readFileSync(path.join(folder, 'small.png')).toString('base64'), base = fs.readFileSync(path.join(folder, 'base.png')).toString('base64');
     // Written the way the page before wrote it, on a page that has nothing to move yet.
     const keep = (q, list, pictures, more = '') => q.run(`(async()=>{localStorage.setItem('${OLD}',${JSON.stringify(JSON.stringify(list))});
@@ -1722,7 +1809,7 @@ const flows = {
     await keep(p, [...mine.map(x => x.name === '舊的' ? {...x, text: '厚的油彩'} : x), {name: '\u001c記號', text: '\u0085'}], {}); await go(p);
     assert.deepEqual(await names(p), ['日/夜: 誰?', '結尾.', '舊的', '舊的-2', '\u001c記號'], 'also one whose words are only a sign that nobody sees'); assert.equal(says('記號').text, '\u0085'); assert.deepEqual([says('舊的').text, says('舊的-2').text, shot('舊的-2', '預覽.png') === base], ['油彩', '厚的油彩', true]);
     // 6. Another browser with two tabs at once. One look is the same, one has the name of another, and several wait. A picture that nobody can read stays behind, its look does not.
-    const other = await launch(folder, 2);
+    const other = await launch(folder, 2, way?.flags);
     try {
       const q = await other.page(1366, 768), more = [1, 2, 3].map(n => ({name: '同時 ' + n, text: 'text ' + n}));
       await q.go(url); const r = await other.page(1366, 768);
@@ -2659,7 +2746,7 @@ const flows = {
     await model({answer: '換一個說法。', delay: 0}); const before = await p.run(turns); const repeat = async () => { await p.hover('.turn:last-child'); await p.click('.turn:last-child .talk-deeds button:last-child'); }; await repeat(); await answered('換一個說法。'); assert.equal(await p.run(focus), 'talkText'); assert.equal(await p.run(turns), before);
     await model({refuse: 'x'}); await repeat(); await p.until(`${ready}&&${text('#toastText')}==='Ollama 沒有完成這次回答。'`, 'it did not work'); assert.equal(await p.run(last('.answer')), '換一個說法。', 'the earlier answer is still there'); await model({refuse: ''}); await p.click('#toastClose');
     // A reload brings everything back, also what was written until then.
-    await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02}); await ask('長一點'); await p.until(`${last('.answer')}.length>70`, 'a part is there'); await p.go(`http://127.0.0.1:${board}/`);
+    await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02}); await ask('長一點'); await p.until(`${last('.answer')}.length>70`, 'a part is there'); await p.go(HOME);
     await p.until(`${visible}&&${turns}===${before + 1}&&${last('.talk-note')}==='連線中斷，只收到一部分。'`, 'the conversation is back'); assert.equal(await p.run(`${last('.answer')}.startsWith('第一句。')&&${last('.answer')}.length>50`), true); assert.equal(await p.run(`document.querySelectorAll('.asked-pictures img').length`), 3); await look('after-reload');
     // Another conversation, the list of the earlier ones, and one that is deleted by mistake.
     await model({answer: '藍色。', pace: 0}); await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===1`); await ask('一種顏色'); await answered('藍色。'); assert.equal((await model({})).asked.messages.length, 2, 'the rules and the question, nothing of before');
@@ -2703,7 +2790,7 @@ const flows = {
   },
   // Two tabs with one conversation, and what else a person does beside the canvas while an answer comes.
   async tabs() {
-    const url = `http://127.0.0.1:${board}/`, model = values => control(values, ollama).then(r => r.json());
+    const url = HOME, model = values => control(values, ollama).then(r => r.json());
     const all = `[...document.querySelectorAll('.turn')].map(t=>t.querySelector('.asked').textContent+'>'+t.querySelector('.answer').textContent+'|'+t.querySelector('.talk-note').textContent)`;
     const box = `document.querySelector('#talkText').value`, focus = `document.activeElement.id`, tiles = `document.querySelectorAll('#talkPictures .ref').length`, rows = `document.querySelectorAll('.talk-row').length`;
     const last = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`, ready = `${text('#talkSend')}==='送出'&&!!document.querySelector('.turn')`, note = text('#toastText');
@@ -2842,10 +2929,10 @@ const flows = {
   },
 };
 
-const browser = await launch(folder);
+const browser = await launch(folder, 1, way?.flags);
 try {
   p = await browser.page(1366, 768);
-  await p.go(`http://127.0.0.1:${board}/`);
+  await p.go(HOME);
   await flows[flow]();
   assert.deepEqual(p.problems, [], 'console');
   console.log(flow + ' ok');
