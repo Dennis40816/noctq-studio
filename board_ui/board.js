@@ -2735,29 +2735,35 @@ for(const [id,label,d] of [
 ]){
  const action=el(id);action.replaceChildren();action.classList.add('inline-icon');setIcon(action,label,d);
 }
+// A finger that moves here scrolls nothing. Without this the browser waits for the end of a scroll, and for half a second it hears no press on a button.
+function noScroll(e){if(e.cancelable)e.preventDefault();}
 // Each pane uses normalized image coordinates. A wheel event keeps the point
 // underneath the cursor fixed unless the frame reaches an image edge.
-function wireCanvasZoom(frame,image,select,mirrors=[]){
- const panes=[[frame,image],...mirrors];
+function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false}={}){ // alike: every picture fills its frame as the first one does, whatever its own size is.
+ const panes=[[frame,image],...mirrors],fingers=new Map(); // fingers: whatever is down on a picture, {x, y, pane}.
  // A picture and its larger version move together, so both count in the pixels of the larger one.
  function natural(picture){
+  if(alike)return [picture.naturalWidth,picture.naturalHeight];
   const shape=picture.naturalWidth/picture.naturalHeight;
   return panes.map(([,p])=>[p.naturalWidth,p.naturalHeight]).filter(([a,b])=>Math.abs(a/b/shape-1)<.01).sort((a,b)=>b[0]-a[0])[0]??[0,0];
  }
- let x=0,y=0,drag=null,manual=null;
- function geometry([box,picture]){
+ let x=0,y=0,manual=null,first=null; // first: how the first picture fits, also while the next one is on its way.
+ function geometry(pane){
+  const [box,picture]=pane;
   const w=box.clientWidth,h=box.clientHeight,[nw,nh]=natural(picture);
   if(!w||!h||!nw||!nh)return null;
   const fit=Math.min(w/nw,h/nh);
-  const ratio=manual??(select.value==='fit'?fit:Number(select.value)/100);
-  return {w,h,fit,ratio,dw:nw*ratio,dh:nh*ratio};
+  if(picture===image)first=fit;
+  const of=alike&&first||fit,ratio=(manual??(select.value==='fit'?of:Number(select.value)/100))*fit/of;
+  return {w,h,fit,ratio,of,dw:nw*ratio,dh:nh*ratio};
  }
  function bound(v,draw,side){
   const limit=Math.max(0,(draw-side)/(2*draw));
   return Math.max(-limit,Math.min(limit,v));
  }
  function refresh(active=panes[0]){
-  const g=geometry(active);
+  if(image.naturalWidth)geometry(panes[0]);
+  const g=geometry(active)??panes.map(geometry).find(Boolean);
   if(!g)return;
   x=bound(x,g.dw,g.w);y=bound(y,g.dh,g.h);
   for(const pane of panes){
@@ -2767,7 +2773,7 @@ function wireCanvasZoom(frame,image,select,mirrors=[]){
   }
  }
  function reset(){
-  x=y=0;manual=null;drag=null;select.value='fit';
+  x=y=0;manual=null;fingers.clear();select.value='fit';
   select.querySelector('[data-wheel]')?.remove();refresh();
  }
  function setRatio(next){
@@ -2777,6 +2783,16 @@ function wireCanvasZoom(frame,image,select,mirrors=[]){
   if(!opt){opt=new Option('','wheel');opt.dataset.wheel='';opt.hidden=true;select.add(opt)}
   opt.textContent=(next<0.1?(next*100).toFixed(1):Math.round(next*100))+'%';select.value='wheel';
  }
+ // The place below this point of the window stays where it is.
+ function zoomAt(pane,ratio,at){
+  const g=geometry(pane),r=pane[0].getBoundingClientRect();
+  if(Math.abs(ratio-g.fit)<.00001||(g.ratio-g.fit)*(ratio-g.fit)<0)ratio=g.fit;
+  const factor=g.ratio/ratio-1;
+  x+=(at.x-r.left-g.w/2)*factor/g.dw;
+  y+=(at.y-r.top-g.h/2)*factor/g.dh;
+  setRatio(ratio===g.fit?null:ratio*g.of/g.fit);refresh(pane);
+ }
+ const most=g=>Math.max(g.fit*2,8),middle=([a,b])=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,wide:Math.hypot(a.x-b.x,a.y-b.y)});
  select.addEventListener('change',()=>{manual=null;select.querySelector('[data-wheel]')?.remove();refresh()});
  const observer=new ResizeObserver(()=>refresh());
  for(const pane of panes){
@@ -2789,27 +2805,23 @@ function wireCanvasZoom(frame,image,select,mirrors=[]){
    const g=geometry(pane);if(!g)return;
    e.preventDefault();
    const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?g.h:1);
-   let ratio=g.ratio*Math.exp(-Math.max(-160,Math.min(160,delta))*.002);
-   ratio=Math.max(Math.min(g.fit/4,0.1),Math.min(Math.max(g.fit*2,8),ratio));
-   if(Math.abs(ratio-g.fit)<.00001||(g.ratio-g.fit)*(ratio-g.fit)<0)ratio=g.fit;
-   const r=box.getBoundingClientRect();
-   const factor=g.ratio/ratio-1;
-   x+=(e.clientX-r.left-g.w/2)*factor/g.dw;
-   y+=(e.clientY-r.top-g.h/2)*factor/g.dh;
-   setRatio(ratio===g.fit?null:ratio);refresh(pane);
+   const ratio=g.ratio*Math.exp(-Math.max(-160,Math.min(160,delta))*.002);
+   zoomAt(pane,Math.max(Math.min(g.fit/4,0.1),Math.min(most(g),ratio)),{x:e.clientX,y:e.clientY});
   },{passive:false});
   box.addEventListener('pointerdown',e=>{
    if(e.button!==0||picture.hidden||!geometry(pane))return;
-   drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+   if(fingers.size<2)fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,pane});
    box.setPointerCapture(e.pointerId);box.focus({preventScroll:true});e.preventDefault();
   });
   box.addEventListener('pointermove',e=>{
-   if(!drag||drag.id!==e.pointerId)return;
-   const g=geometry(pane);
-   if(g){x+=(e.clientX-drag.x)/g.dw;y+=(e.clientY-drag.y)/g.dh}
-   drag.x=e.clientX;drag.y=e.clientY;refresh(pane);
+   const finger=fingers.get(e.pointerId);if(!finger)return;
+   const both=[...fingers.values()],before=middle([both[0],both.at(-1)]),on=both[0].pane;finger.x=e.clientX;finger.y=e.clientY;
+   const after=middle([both[0],both.at(-1)]),g=geometry(on);if(!g)return; // One finger is its own middle.
+   x+=(after.x-before.x)/g.dw;y+=(after.y-before.y)/g.dh;refresh(on);
+   if(both.length>1&&before.wide)zoomAt(on,Math.max(g.fit,Math.min(most(g),g.ratio*after.wide/before.wide)),after);
   });
-  box.addEventListener('lostpointercapture',()=>{drag=null});
+  box.addEventListener('lostpointercapture',e=>{fingers.delete(e.pointerId)});
+  box.addEventListener('touchmove',noScroll,{passive:false});
   box.addEventListener('keydown',e=>{
    const v={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
    const g=geometry(pane);if(!v||!g)return;
@@ -3569,6 +3581,85 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   return last;
  }
  pic.addEventListener('close',()=>{const last=leavePic();if(last?.item.isConnected){last.pair.focus({preventScroll:true});last.item.scrollIntoView({block:'nearest'});}});
+ // One trial picture in the whole window. The keys, the buttons and a finger go to another scene or to another result. The place and the scale stay, so only the difference moves.
+ const trial=el('trialDialog'),trialPhoto=el('trialPhoto'),trialOwn=el('trialOwn'),trialCut=el('trialCut'),trialZoom=wireCanvasZoom(trialPhoto.parentElement,trialPhoto,el('trialZoom'),[[trialOwn.parentElement,trialOwn]],{alike:true});
+ const stepsOf=r=>r.file?r.steps+' 步':'沒有訓練',loaded=new Map();
+ let viewed=null; // {from: what was pressed, scene: its place, row: the result, way: how it is compared}
+ // Pictures that were seen or may be next stay in the page while the view is open. Between two of them nothing flickers.
+ function load(src){
+  if(!loaded.has(src)){
+   const here=fetch(src).then(async r=>{if(!r.ok)throw Error();const url=URL.createObjectURL(await r.blob()),image=new Image();image.src=url;await image.decode();return {url,image};});
+   loaded.set(src,here);here.catch(()=>loaded.delete(src));
+  }
+  return loaded.get(src);
+ }
+ function showLarge(img,src,tell=()=>{}){
+  if(img.dataset.of===src)return;
+  img.dataset.of=src;let here=false;
+  if(!src){img.hidden=true;return img.removeAttribute('src');}
+  const gone=text=>{img.hidden=true;tell(text);};
+  load(src).then(({url})=>{here=true;if(img.dataset.of!==src)return;img.src=url;img.hidden=false;trialZoom.refresh();tell('');},()=>{here=true;if(img.dataset.of!==src)return;delete img.dataset.of;gone('無法載入圖片，檔案可能已移動。');}); // The next look tries again.
+  setTimeout(()=>{if(!here&&img.dataset.of===src)gone('正在載入圖片…');},120);
+ }
+ const setCut=share=>{const n=Math.max(0,Math.min(100,share));el('trialStage').style.setProperty('--cut',n.toFixed(2)+'%');trialCut.setAttribute('aria-valuenow',Math.round(n));};
+ function openTrial(from,scene,row,way){
+  if(trial.open||!row)return;
+  viewed={from,scene,row,way};trialZoom.reset();setCut(50);trial.showModal();turnTrial({});trialPhoto.parentElement.focus({preventScroll:true});
+ }
+ function turnTrial(next){
+  Object.assign(viewed,next);fillTrial();el('trialSteps').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  // First the other results of this scene, then what the arrows lead to.
+  const {row,scene}=viewed,others=[...now.results.map(r=>r.pictures[scene]),row.pictures[scene+1],row.pictures[scene-1]].filter(Boolean),mine=row.pictures[scene];
+  void Promise.resolve(mine&&load(pictureAt(mine,true))).catch(()=>{}).then(()=>{if(viewed?.row.file===row.file&&viewed.scene===scene)for(const file of others)load(pictureAt(file,true)).catch(()=>{});});
+ }
+ const stepScene=by=>{if(now.scenes[viewed.scene+by])turnTrial({scene:viewed.scene+by});};
+ const stepResult=by=>{const row=now.results[now.results.findIndex(r=>r.file===viewed.row.file)+by];if(row)turnTrial({row});};
+ // Also at every look of the page. A new result joins the line, and what somebody looks at stays, even when its training is no longer listed.
+ function fillTrial(){
+  const {results,scenes,run}=now;if(!scenes.length)return trial.close();
+  const row=viewed.row=results.find(r=>r.file===viewed.row.file)??viewed.row,n=viewed.scene=Math.min(viewed.scene,scenes.length-1),scene=scenes[n],file=row.pictures[n],name=stepsOf(row);
+  const way=!scene.file?'one':viewed.way==='cut'&&!file?'pair':viewed.way,note=r=>r.pictures[n]?'':trialNote(run,now.next,r),state=el('trialState'),put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text;};
+  put('trialTitle','第 '+(n+1)+' 題 · '+name);put('trialWords',(scene.file?'考題：':'')+scene.words);el('trialWords').title=scene.words;put('trialName',name);put('trialAt',(n+1)+' / '+scenes.length);
+  el('trialStage').dataset.way=way;el('trialWays').hidden=!scene.file;for(const b of el('trialWays').children)b.setAttribute('aria-pressed',b.value===viewed.way);
+  el('trialBack').disabled=!n;el('trialNext').disabled=n===scenes.length-1;
+  const box=el('trialSteps'),listed=JSON.stringify(results.map(r=>r.file));
+  if(box.dataset.now!==listed){
+   const held=box.contains(document.activeElement)?document.activeElement.value:null;box.dataset.now=listed;
+   box.replaceChildren(...results.map(r=>{const b=document.createElement('button');b.type='button';b.value=r.file??'';b.textContent=stepsOf(r);b.onclick=()=>turnTrial({row:now.results.find(x=>x.file===r.file)??r});return b;}));
+   if(held!==null)[...box.children].find(b=>b.value===held)?.focus({preventScroll:true});
+  }
+  results.forEach((r,i)=>{const b=box.children[i],why=note(r);b.setAttribute('aria-pressed',r.file===row.file);b.classList.toggle('waits',!!why);b.title=why;b.setAttribute('aria-label',stepsOf(r)+(why&&'（'+why+'）'));});
+  trialPhoto.alt=name+'：'+scene.words;showLarge(trialOwn,scene.file?pictureAt(scene.file)+'?large=1':'');
+  showLarge(trialPhoto,file?pictureAt(file,true):'',text=>{state.textContent=text;});if(!file)put('trialState',note(row));
+  const focus=document.activeElement;if(!trial.contains(focus)||focus.disabled||!focus.checkVisibility())trialPhoto.parentElement.focus({preventScroll:true}); // Or the keys would go nowhere.
+ }
+ el('trialBack').onclick=()=>stepScene(-1);el('trialNext').onclick=()=>stepScene(1);
+ for(const b of el('trialWays').children)b.onclick=()=>turnTrial({way:b.value});
+ // With Shift the arrows move a picture that is enlarged.
+ trial.addEventListener('keydown',e=>{
+  const side={ArrowLeft:-1,ArrowRight:1}[e.key],up={ArrowUp:-1,ArrowDown:1}[e.key];
+  if(!side&&!up||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('select'))return;
+  e.preventDefault();e.stopPropagation();
+  if(up)stepResult(up);else if(e.target===trialCut)setCut(Number(trialCut.getAttribute('aria-valuenow'))+2*side);else stepScene(side);
+ },true);
+ trialCut.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();trialCut.setPointerCapture(e.pointerId);trialCut.focus({preventScroll:true});};
+ trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId))return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
+ trialCut.addEventListener('touchmove',noScroll,{passive:false});
+ // A finger that wipes over a picture that is not enlarged turns to the next one.
+ let wipe=null;
+ el('trialStage').addEventListener('pointerdown',e=>{wipe=e.isPrimary&&e.pointerType!=='mouse'&&e.target!==trialCut&&el('trialZoom').value==='fit'?{x:e.clientX,y:e.clientY}:null;});
+ el('trialStage').addEventListener('pointerup',e=>{
+  const from=wipe;wipe=null;if(!from||!e.isPrimary||el('trialZoom').value!=='fit')return;
+  const x=e.clientX-from.x,y=e.clientY-from.y;if(Math.max(Math.abs(x),Math.abs(y))<48)return;
+  if(Math.abs(x)>Math.abs(y))stepScene(x<0?1:-1);else stepResult(y<0?1:-1);
+ });
+ trial.addEventListener('close',()=>{
+  if(trial.open)return; // Opened again before this was heard.
+  const from=viewed?.from;viewed=null;
+  for(const img of [trialPhoto,trialOwn]){delete img.dataset.of;img.hidden=true;img.removeAttribute('src');}
+  for(const here of loaded.values())here.then(({url})=>URL.revokeObjectURL(url),()=>{});
+  loaded.clear();el('trialState').textContent='';(from?.isConnected?from:el('liveTrials').querySelector('button')??el('trainClose')).focus({preventScroll:true});
+ });
  const edge=el('trainEdge'),ownSides=[el('trainWide'),el('trainHigh')],ownEdge=()=>typeof now.settings['圖片邊長']==='string'?now.settings['圖片邊長'].split('x'):null;
  const learned=()=>now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.learned);
  function showSettings(){
@@ -3593,7 +3684,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    versionsShown=listed;
    el('trainVersions').replaceChildren(...rows.map(r=>{
     const label=document.createElement('label'),radio=document.createElement('input'),text=document.createElement('span');
-    radio.type='radio';radio.name='train-version';radio.value=r.file??'';text.textContent=r.file?r.steps+' 步':'沒有訓練';
+    radio.type='radio';radio.name='train-version';radio.value=r.file??'';text.textContent=stepsOf(r);
     radio.onchange=()=>{version=r.file;showResults();showKeep();};label.append(radio,text);return label;
    }));
   }
@@ -3601,12 +3692,12 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const asked=JSON.stringify([now.name,now.scenes]);
   if(scenesShown!==asked){
    scenesShown=asked;
-   el('trainScenes').replaceChildren(...now.scenes.map(scene=>{
+   el('trainScenes').replaceChildren(...now.scenes.map((scene,n)=>{
     const item=document.createElement('figure'),view=document.createElement('button'),said=document.createElement('figcaption');
-    view.type='button';view.setAttribute('aria-expanded','false');
+    view.type='button';view.setAttribute('aria-haspopup','dialog');
     if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
     const drawn=document.createElement('img'),note=document.createElement('span');drawn.className='drawn';drawn.alt='畫出來的';note.className='not-drawn';view.append(drawn,note);
-    view.onclick=()=>{const large=item.classList.toggle('large');view.setAttribute('aria-expanded',large);if(large)item.scrollIntoView({block:'nearest'});};
+    view.onclick=()=>openTrial(view,n,now.results.find(r=>r.file===version),'pair');
     said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,said);return item;
    }));
   }
@@ -3806,8 +3897,10 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    if(strip.children[i]?.dataset.file===file)return;
    let item=[...strip.children].find(x=>x.dataset.file===file);
    if(!item){
-    const img=document.createElement('img'),name=document.createElement('figcaption');item=document.createElement('figure');item.dataset.file=file;
-    name.textContent=steps?steps+' 步':'沒有訓練';img.src=pictureAt(file,true);img.alt=img.title=name.textContent+'：'+(now.scenes[scene]?.words??'');item.append(img,name);
+    const img=document.createElement('img'),view=document.createElement('button'),name=document.createElement('figcaption');item=document.createElement('figure');item.dataset.file=file;
+    name.textContent=steps?steps+' 步':'沒有訓練';img.src=pictureAt(file,true);img.alt=view.title=name.textContent+'：'+(now.scenes[scene]?.words??'');
+    view.type='button';view.setAttribute('aria-haspopup','dialog');view.append(img);item.append(view,name);
+    view.onclick=()=>openTrial(view,scene,now.results.find(r=>r.pictures[scene]===file),'one');
    }
    strip.insertBefore(item,strip.children[i]??null);
   });
@@ -3839,12 +3932,12 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();if(!state.run?.going&&!state.elsewhere&&!adding)void seek();
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();if(viewed)fillTrial();tick();if(!state.run?.going&&!state.elsewhere&&!adding)void seek();
   if(state.run?.going)warned='';else if(shown&&state.run?.failed&&state.run.text!==read&&state.run.text!==warned)toastError(warned=state.run.text);
-  if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
+  if(began&&!grid.contains(document.activeElement)&&!pic.open&&!viewed)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=el('trainNeeds').open=false;
+  leavePic();pic.close();trial.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=el('trainNeeds').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
@@ -3969,7 +4062,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   try{await ask(address(name,'/forget'),{});await list();toast('已刪除「'+name+'」的訓練資料。');}catch(e){showKeep();say(reason(e,'請再試一次。'),true);}
  };
  el('trainClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{leavePic();pic.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
+ dialog.addEventListener('close',()=>{leavePic();pic.close();trial.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
 })();
 
 (()=>{

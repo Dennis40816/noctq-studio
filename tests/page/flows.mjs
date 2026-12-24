@@ -50,7 +50,7 @@ async function tidy(where) {
       if(hit?.closest('#trainCutRow')&&e.closest('#trainGrid'))continue; // the slider stays on top while its pictures scroll by
       const panel=hit?.closest('.side,.history,.sheet,#styleAnswer');
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
-        let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom))clipped=true;q=q.parentElement;}
+        let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom||x<b.left||x>b.right))clipped=true;q=q.parentElement;}
         if(!clipped)out.push(name+' is under '+hit.tagName+'#'+hit.id+'.'+hit.className);
       }
     }
@@ -61,6 +61,17 @@ async function tidy(where) {
 async function weights(where) {
   const all = `[...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e))`;
   assert.deepEqual(await p.run(`[...new Set(${all}.flatMap(s=>[s.fontWeight,...(/JhengHei/.test(s.fontFamily)?['JhengHei']:[])]))].filter(w=>!['400','450','600'].includes(w))`), [], 'three weights: ' + where);
+}
+// A new training with these pictures. From then on it runs as window.run says, and nothing is really trained. Returns the folder of its trial pictures.
+async function training(...files) {
+  await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName'));
+  await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${text('#trainGo')}==='加入圖片'`);
+  await p.file('#trainFile', files.map(name => path.join(folder, name))); await p.until(`document.querySelectorAll('.train-card').length===${files.length}`);
+  await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
+    const real=window.fetch;window.fetch=async(u,...r)=>{
+    const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
+    const x=await a.json(),{results,scenes,next,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began,...(run.since?{spent:Date.now()/1000-run.since}:{})},...(results?{results}:{}),...(scenes?{scenes}:{}),...(next?{next}:{})});};})()`);
+  const trials = path.join(folder, 'main', 'data', 'style-training', '厚塗人物', '試畫'); fs.mkdirSync(trials, {recursive: true}); return trials;
 }
 async function send(words) {
   if (words) await p.type('#prompt', words);
@@ -1965,7 +1976,8 @@ const flows = {
     await p.until(`document.querySelectorAll('#trainScenes img').length===4&&[...document.querySelectorAll('#trainScenes img')].every(i=>i.naturalWidth>0)`, 'the picture that was kept back stands beside its scene');
     assert.equal(await p.run(text('#trainUse')), '用 700 步這份');
     await tidy('the results'); await look('results');
-    await p.click('#trainScenes button'); assert.equal(await p.run(`document.querySelectorAll('#trainScenes .large').length`), 1); await look('large');
+    await p.click('#trainScenes button'); await p.until(`document.querySelector('#trialDialog').open&&${shown('#trialPhoto')}&&document.querySelector('#trialPhoto').naturalWidth>0&&document.querySelector('#trialOwn').naturalWidth>0`, 'both of them in the whole window');
+    await tidy('a result in large'); await look('large'); await p.key('Escape', 27); await p.until(`!document.querySelector('#trialDialog').open`);
     const drawn = `document.querySelector('#trainScenes .drawn').src`, before = await p.run(drawn);
     await p.click('text=350 步'); await p.until(`${drawn}!==${JSON.stringify(before)}`, 'another result shows its own pictures');
     // A result that is taken into use is copied to the folder that the settings name.
@@ -2065,16 +2077,8 @@ const flows = {
   async live() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(1100); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `live-${name}.png`)); } };
     const read = id => p.run(text(id)), said = (id, words) => p.until(`${words}.test(${text(id)})`, `${id} says ${words}`);
-    await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName'));
-    await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${text('#trainGo')}==='加入圖片'`);
-    await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
-    await p.until(`document.querySelectorAll('.train-card').length===2`);
-    const trials = path.join(folder, 'main', 'data', 'style-training', '厚塗人物', '試畫'); fs.mkdirSync(trials, {recursive: true});
+    const trials = await training('base.png', 'small.png');
     for (const n of [1, 2, 3, 4, 5]) fs.copyFileSync(path.join(folder, n % 2 ? 'base.png' : 'photo.png'), path.join(trials, `${n}.png`));
-    await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
-      const real=window.fetch;window.fetch=async(u,...r)=>{
-      const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
-      const x=await a.json(),{results,scenes,next,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began,...(run.since?{spent:Date.now()/1000-run.since}:{})},...(results?{results}:{}),...(scenes?{scenes}:{}),...(next?{next}:{})});};})()`);
     const began = Date.now() / 1000 - 1200, curve = Array.from({length: 42}, (_, i) => [i * 10 + 1, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]);
     const go = run => p.run(`window.run=${JSON.stringify(run)}`);
     // It writes first and trains after that. Every page says so, also one that did not begin it, and only while that is true.
@@ -2151,11 +2155,10 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#liveTrials img').alt`), '500 步：一隻貓'); assert.deepEqual(await p.run(notes), ['', now, now], 'the others are on their way');
     await tidy('it draws between two steps'); await look('between'); await p.run(`document.querySelector('#trainResults').scrollIntoView()`); await look('empty');
     // The words stand where the picture will be, in the large view as well, and whoever does not see the page hears them.
-    await p.click('text=沒有訓練'); await p.until(`${notes}.join()==='${[soon, soon, soon]}'`, 'its turn comes'); await p.click('#trainScenes figure:nth-child(3) button'); assert.equal(await p.run(`document.querySelector('#trainScenes .large .not-drawn').checkVisibility()`), true);
-    assert.equal(await p.run(`document.querySelector('#trainScenes .large button').getAttribute('aria-label')`), `放大：下雨的街道（${soon}）`); await tidy('a large one without a picture'); await look('empty-large');
+    await p.click('text=沒有訓練'); await p.until(`${notes}.join()==='${[soon, soon, soon]}'`, 'its turn comes'); 
+    assert.equal(await p.run(`document.querySelector('#trainScenes figure:nth-child(3) button').getAttribute('aria-label')`), `放大：下雨的街道（${soon}）`);
     await p.size(390, 844); await tidy('places without pictures on a phone'); await p.run(`document.querySelector('#trainResults').scrollIntoView()`); await look('empty-phone');
-    await p.run(`document.querySelector('#trainScenes figure').classList.add('large');document.querySelector('#trainScenes figure').scrollIntoView()`); await tidy('a large one with its own picture on a phone'); await look('empty-large-phone');
-    await p.run(`document.querySelectorAll('#trainScenes .large').forEach(x=>x.classList.remove('large'));document.querySelector('#trainLive').scrollIntoView()`); await look('between-phone'); await p.size(1366, 768);
+    await p.run(`document.querySelector('#trainLive').scrollIntoView()`); await look('between-phone'); await p.size(1366, 768);
     // After that the training goes on. What did not come at its turn is drawn in the end. A picture that is there already does not appear anew.
     await p.run(`document.querySelector('#liveTrials figure').kept=true`);
     const longer = [...curve, ...Array.from({length: 19}, (_, i) => [421 + i * 10, .09 + .004 * Math.sin(i * 2.3)])];
@@ -2220,6 +2223,111 @@ const flows = {
     await p.click('#trainOnward'); await p.until(`sent.length===1`); assert.deepEqual(await p.run(`sent[0]`), {step: 'train', onward: true});
     await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);
+  },
+  // A trial picture in the whole window: to another scene, to another result and beside the picture of the person, always at the same place.
+  async trials() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(350); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `trials-${name}.png`)); } };
+    const trials = await training('base.png', 'photo.png'), made = path.join(folder, 'trials'); for (const file of fs.readdirSync(made)) fs.copyFileSync(path.join(made, file), path.join(trials, file));
+    const go = run => p.run(`window.run=${JSON.stringify(run)}`), pic = (steps, scene) => `${steps}-${scene}.jpg`, result = (steps, ...drawn) => ({file: steps ? `厚塗人物-v1-${steps}.safetensors` : null, steps, pictures: [0, 1, 2].map(n => drawn.includes(n) ? pic(steps, n) : null)});
+    const scenes = ['一位少年，站在窗邊，光從左邊來', '一位老人在市場裡挑橘子，' + '後面的攤子掛著很多燈籠，'.repeat(12), '下雨的街道'].map((words, n) => ({words, text: null, file: n ? null : 'photo.png'}));
+    const curve = Array.from({length: 100}, (_, i) => [(i + 1) * 10, .09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)]), all = [0, 1, 2];
+    const drawn = (...list) => list.map(([steps, scene]) => [pic(steps, scene), steps, scene]);
+    const run = {step: 'train', phase: 'train', version: 1, trying: 1000, done: 1000, total: 2000, left: 1300, after: 420, began: Date.now() / 1000 - 1200, text: '正在試畫第 1000 步這一份（2 / 3），畫完會接著練', curve, scenes, next: 'try',
+      results: [result(0, ...all), result(500, ...all), result(1000, 0)], trials: drawn([1000, 0], [0, 2], [0, 1], [0, 0], [500, 2], [500, 1], [500, 0])};
+    const photo = `document.querySelector('#trialPhoto')`, own = `document.querySelector('#trialOwn')`, frame = `document.querySelector('#trialFrame')`, title = text('#trialTitle'), isOpen = `document.querySelector('#trialDialog').open`, scrolled = `document.querySelector('#trainDialog .style-editor').scrollTop`;
+    const box = element => p.run(`(()=>{const r=${element}.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)})()`), placed = `getComputedStyle(${photo}).transform`, steps = `[...document.querySelectorAll('#trialSteps button')].map(b=>(b.ariaPressed==='true'?'*':'')+b.textContent).join()`;
+    // How many pixels of the window one pixel of a picture takes, and where the middle of the window lies on the picture, from 0 to 1.
+    const seen = (img = photo) => p.run(`(()=>{const i=${img},f=i.parentElement,m=new DOMMatrix(getComputedStyle(i).transform),fit=Math.min(f.clientWidth/i.naturalWidth,f.clientHeight/i.naturalHeight),s=m.a*fit;return {scale:+s.toFixed(4),over:+m.a.toFixed(3),x:+(.5-m.e/(s*i.naturalWidth)).toFixed(3),y:+(.5-m.f/(s*i.naturalHeight)).toFixed(3)}})()`);
+    const there = (name, file) => p.until(`${title}===${JSON.stringify(name)}&&!${photo}.hidden&&${photo}.naturalWidth>0&&${photo}.dataset.of.includes(${JSON.stringify(file)})&&${text('#trialState')}===''`, name);
+    await go(run); await p.until(`document.querySelectorAll('#liveTrials img').length===7&&[...document.querySelectorAll('#liveTrials img')].every(i=>i.naturalWidth>0)`, 'what was drawn so far');
+    // Nothing is cut off, whatever its shape is, and it is large enough to tell what is on it.
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#liveTrials img')].filter(i=>i.clientHeight<140||Math.abs(i.clientWidth/i.clientHeight/(i.naturalWidth/i.naturalHeight)-1)>.02).map(i=>i.alt)`), []);
+    await tidy('the strip of a run'); await look('strip');
+    // A press shows it in the whole window.
+    await p.run(`${scrolled}=60`); const was = await p.run(scrolled), thumb = n => `#liveTrials figure:nth-child(${n}) button`;
+    await p.click(thumb(1)); await there('第 1 題 · 1000 步', pic(1000, 0)); assert.deepEqual(await box(`document.querySelector('#trialDialog')`), [0, 0, 1366, 768]);
+    const [x, y, w, h] = await box(frame); assert.ok(w > 1300 && h > 600, 'the picture has nearly all of it: ' + [w, h]); assert.deepEqual([(await seen()).over, await p.run(`document.querySelector('#trialZoom').value`)], [1, 'fit'], 'all of it can be seen');
+    assert.deepEqual([await p.run(steps), await p.run(text('#trialAt')), await p.run(text('#trialWords')), await p.run(`document.activeElement.id`)], ['沒有訓練,500 步,*1000 步', '1 / 3', '考題：' + scenes[0].words, 'trialFrame']);
+    await tidy('a trial picture in the whole window'); await weights('a trial picture'); await look('view');
+    // Enlarged at one place, the other results show the same place.
+    const wheel = (dx, dy, by) => p.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: x + w * dx, y: y + h * dy, deltaX: 0, deltaY: by}); for (let i = 0; i < 5; i++) await wheel(.55, .3, -160);
+    await p.until(`document.querySelector('#trialZoom').value==='wheel'`); const near = await seen(), place = await p.run(placed); assert.ok(near.over > 2 && near.y < .45, 'it grows around the mouse: ' + JSON.stringify(near)); await look('near');
+    await p.key('ArrowUp', 38); await there('第 1 題 · 500 步', pic(500, 0)); assert.equal(await p.run(placed), place, 'the same place'); await look('near-500'); await p.click('#trialSteps button'); await there('第 1 題 · 沒有訓練', pic(0, 0)); assert.equal(await p.run(placed), place);
+    await p.key('ArrowUp', 38); assert.equal(await p.run(title), '第 1 題 · 沒有訓練', 'that was the first'); await p.key('ArrowDown', 40); await there('第 1 題 · 500 步', pic(500, 0)); assert.equal(await p.run(placed), place);
+    // Between two that were loaded the old one stays until the new one is there. There is never an empty window.
+    await p.run(`(()=>{window.empty=0;window.eye=setInterval(()=>{empty+=${photo}.hidden||!!${text('#trialState')};},4);})()`); for (let i = 0; i < 6; i++) { await p.key(i % 2 ? 'ArrowDown' : 'ArrowUp', i % 2 ? 40 : 38); await sleep(60); } assert.equal(await p.run(`(clearInterval(eye),empty)`), 0, 'nothing flickers');
+    // Its own size, moved with the mouse and with Shift and the arrows. Another scene has another shape, but the scale stays.
+    await p.pick('#trialZoom', '100'); assert.equal((await seen()).scale, 1, 'one pixel is one pixel'); const middle = [x + w / 2, y + h / 2], [before] = [await seen()];
+    await p.drag(middle, [middle[0], middle[1] + 150]); const moved = await seen(); assert.ok(Math.abs((before.y - moved.y) * 1584 - 150) < 6, 'the picture follows the mouse: ' + JSON.stringify([before, moved]));
+    await p.key('ArrowDown', 40, 8); assert.ok(Math.abs((moved.y - (await seen()).y) * 1584 - 24) < 6, 'and the keys'); assert.equal(await p.run(title), '第 1 題 · 500 步');
+    await p.key('ArrowRight', 39); await there('第 2 題 · 500 步', pic(500, 1)); assert.equal((await seen()).scale, 1); assert.equal(await p.run(shown('#trialWays')), false, 'nobody has a picture of this one'); await tidy('a long description'); await look('own-size');
+    await p.click('#trialNext'); await there('第 3 題 · 500 步', pic(500, 2)); assert.equal(await p.run(`document.querySelector('#trialNext').disabled`), true); await p.key('ArrowLeft', 37); await there('第 2 題 · 500 步', pic(500, 1)); // The button that had the focus is off, and the keys still work.
+    // One that is not there yet says when it comes, and it comes by itself. A new result joins the line. What somebody looks at stays, with its place.
+    await p.key('ArrowDown', 40); await p.until(`${title}==='第 2 題 · 1000 步'&&${photo}.hidden&&${text('#trialState')}==='正在畫這一份'`, 'not yet'); assert.equal(await p.run(`document.querySelectorAll('#trialSteps button')[2].getAttribute('aria-label')`), '1000 步（正在畫這一份）'); await tidy('a place without a picture'); await look('not-yet');
+    await p.key('ArrowRight', 39); await p.until(`${title}==='第 3 題 · 1000 步'&&${text('#trialState')}==='正在畫這一份'`); await p.key('ArrowLeft', 37); await p.until(`${title}==='第 2 題 · 1000 步'`); await p.click('#trialSteps button:nth-child(3)');
+    await go({...run, trying: null, results: [result(0, ...all), result(500, ...all), result(1000, 0, 1)]}); await there('第 2 題 · 1000 步', pic(1000, 1)); assert.equal((await seen()).scale, 1, 'at the scale of the others');
+    const held = await p.run(placed); await go({...run, done: 1500, trying: 1500, results: [result(0, ...all), result(500, ...all), result(1000, 0, 1), result(1500)]}); await p.until(`${steps}==='沒有訓練,500 步,*1000 步,1500 步'`, 'one more');
+    assert.deepEqual([await p.run(title), await p.run(placed), await p.run(`document.activeElement.textContent`), await p.run(`${photo}.dataset.of.endsWith('1000-1.jpg?of=trial')`)], ['第 2 題 · 1000 步', held, '1000 步', true], 'and nothing else changes');
+    await p.key('ArrowRight', 39); await p.until(`${text('#trialState')}==='還沒畫，訓練完會自動補畫'`); await p.key('ArrowDown', 40); await p.until(`${text('#trialState')}==='正在畫這一份'`); await p.key('ArrowUp', 38); await p.key('ArrowLeft', 37); await there('第 2 題 · 1000 步', pic(1000, 1));
+    // Beside the picture of the person. Their sizes differ, but the same thing is at the same place of both.
+    await p.key('ArrowLeft', 37); await there('第 1 題 · 1000 步', pic(1000, 0)); await p.run(`document.querySelector('#trialZoom').value='fit';document.querySelector('#trialZoom').dispatchEvent(new Event('change'))`);
+    await p.click('text=並排'); await p.until(`${own}.checkVisibility()&&${own}.naturalWidth===900`, 'both'); await sleep(100); const [left, right] = [await box(own + '.parentElement'), await box(frame)]; assert.ok(left[0] + left[2] <= right[0] && left[1] === right[1] && Math.abs(left[2] - right[2]) < 2, 'side by side: ' + [left, right]);
+    await tidy('both of them'); await look('pair'); for (let i = 0; i < 4; i++) await p.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: left[0] + left[2] * .5, y: left[1] + left[3] * .25, deltaX: 0, deltaY: -160});
+    const same = async why => { const [a, b] = [await seen(own), await seen()]; assert.ok(Math.abs(a.over / b.over - 1) < .01 && Math.abs(a.x - b.x) < .01 && Math.abs(a.y - b.y) < .01 && a.over > 1.5, why + ': ' + JSON.stringify([a, b])); };
+    await same('both follow the mouse'); await look('pair-near'); await p.key('ArrowUp', 38); await there('第 1 題 · 500 步', pic(500, 0)); await same('and stay for another result');
+    // One over the other, with a line between them that can be moved.
+    await p.click('text=拉動比較'); await sleep(100); const area = await box(frame), at = share => [area[0] + area[2] * share, area[1] + area[3] / 2], over = share => p.run(`document.elementFromPoint(${at(share)}).closest('.image-preview-frame')?.id`);
+    assert.deepEqual([await box(own + '.parentElement'), await over(.4), await over(.6)], [area, 'trialOwnFrame', 'trialFrame'], 'the picture of the person is on the left of it'); await same('at the same place');
+    await tidy('one over the other'); await look('cut'); await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: at(.5)[0], y: at(.5)[1]}); await p.drag(at(.5), at(.3));
+    const line = `Number(document.querySelector('#trialCut').ariaValueNow)`; assert.equal(await p.run(line), 30); assert.deepEqual([await over(.25), await over(.4)], ['trialOwnFrame', 'trialFrame']); await p.key('ArrowRight', 39); assert.deepEqual([await p.run(line), await p.run(title)], [32, '第 1 題 · 500 步'], 'on the line the keys move the line');
+    await p.key('ArrowDown', 40); await there('第 1 題 · 1000 步', pic(1000, 0)); await p.click('#trialNext'); await there('第 2 題 · 1000 步', pic(1000, 1)); assert.equal(await p.run(`document.querySelector('#trialStage').dataset.way`), 'one'); await p.key('ArrowLeft', 37); await there('第 1 題 · 1000 步', pic(1000, 0)); assert.deepEqual([await p.run(`document.querySelector('#trialStage').dataset.way`), await p.run(line)], ['cut', 32], 'as it was before');
+    await p.key('ArrowDown', 40); await p.until(`${text('#trialState')}==='正在畫這一份'&&document.querySelector('#trialStage').dataset.way==='pair'&&${own}.checkVisibility()`, 'nothing to lay over it yet'); await p.key('ArrowUp', 38);
+    // Escape closes the view alone. The page is where it was, and so is the focus.
+    await p.key('Escape', 27); await p.until(`!${isOpen}`); assert.deepEqual([await p.run(`document.querySelector('#trainDialog').open`), await p.run(`document.activeElement===document.querySelector('${thumb(1)}')`), await p.run(scrolled)], [true, true, was]);
+    await p.until(`!${photo}.hasAttribute('src')&&!${own}.hasAttribute('src')`, 'it holds no picture any more');
+    // The pictures below open the same view, beside the picture of the person, at the result that is shown there.
+    await p.click('#trainVersions label:nth-child(2)'); await p.click('#trainScenes figure:nth-child(1) button'); await there('第 1 題 · 500 步', pic(500, 0)); assert.deepEqual([await p.run(`document.querySelector('#trialStage').dataset.way`), (await seen()).over], ['pair', 1], 'from the beginning again');
+    const lower = await p.run(scrolled); await p.key('ArrowDown', 40); await there('第 1 題 · 1000 步', pic(1000, 0)); await p.click('#trialDialog .image-preview-close'); await p.until(`!${isOpen}`);
+    assert.deepEqual([await p.run(`document.activeElement===document.querySelector('#trainScenes button')`), await p.run(scrolled), await p.run(text('#trainUse'))], [true, lower, '用 500 步這份'], 'looking chooses nothing');
+    for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? {text: '\r'} : {})}); await p.until(isOpen, 'with the keys'); await p.key('Escape', 27); await p.until(`!${isOpen}`);
+    // While somebody looks, the picture that they pressed leaves the strip, and another training begins with a list of its own.
+    await p.click(thumb(7)); await there('第 1 題 · 500 步', pic(500, 0)); await go({...run, version: 2, done: 500, trying: 500, results: [result(0, ...all), {...result(700, 0), file: '厚塗人物-v2-700.safetensors'}], trials: drawn([700, 0])});
+    await p.until(`${steps}==='沒有訓練,700 步'`); assert.deepEqual([await p.run(title), await p.run(shown('#trialPhoto'))], ['第 1 題 · 500 步', true], 'the picture stays'); await p.key('ArrowDown', 40); await there('第 1 題 · 沒有訓練', pic(0, 0));
+    await p.key('Escape', 27); await p.until(`!${isOpen}&&document.activeElement===document.querySelector('${thumb(1)}')`, 'the focus has somewhere to go');
+    // One that cannot be read says so, and comes when it is there after all.
+    fs.renameSync(path.join(trials, pic(700, 0)), path.join(trials, 'away')); await p.run(`document.querySelector('${thumb(1)}').click()`); await p.until(`/^無法載入圖片/.test(${text('#trialState')})&&${photo}.hidden`); await look('missing'); fs.renameSync(path.join(trials, 'away'), path.join(trials, pic(700, 0))); await there('第 1 題 · 700 步', pic(700, 0));
+    assert.ok(p.problems.splice(0).every(line => /404/.test(line)), 'the browser logs nothing else'); await p.key('Escape', 27); await p.until(`!${isOpen}`);
+  },
+  // The same on a phone, with fingers.
+  async fingers() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(350); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `trials-${name}.png`)); } };
+    const trials = await training('base.png', 'photo.png'), made = path.join(folder, 'trials'); for (const file of fs.readdirSync(made)) fs.copyFileSync(path.join(made, file), path.join(trials, file));
+    const result = steps => ({file: steps ? `厚塗人物-v1-${steps}.safetensors` : null, steps, pictures: [0, 1, 2].map(n => `${steps}-${n}.jpg`)}), title = text('#trialTitle'), photo = `document.querySelector('#trialPhoto')`, zoom = `document.querySelector('#trialZoom').value`, isOpen = `document.querySelector('#trialDialog').open`;
+    const scenes = ['一位少年，站在窗邊，光從左邊來', '一位老人在市場裡挑橘子，' + '後面的攤子掛著很多燈籠，'.repeat(12), '下雨的街道'].map((words, n) => ({words, text: null, file: n ? null : 'photo.png'}));
+    await p.run(`window.run=${JSON.stringify({step: 'train', phase: 'train', version: 1, trying: null, done: 1100, total: 2000, left: 1300, after: 420, began: Date.now() / 1000 - 1200, text: '正在訓練', curve: [], scenes, next: 'try', results: [0, 500, 1000].map(result), trials: [1000, 500].flatMap(steps => [2, 1, 0].map(n => [`${steps}-${n}.jpg`, steps, n]))})}`);
+    await p.size(390, 844); await p.touch(true); await p.until(`document.querySelectorAll('#liveTrials img').length===6&&[...document.querySelectorAll('#liveTrials img')].every(i=>i.naturalWidth>0)`); await tidy('the strip on a phone'); await look('strip-phone');
+    const touch = (type, ...points) => p.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))});
+    const tap = at => Promise.all([touch('touchStart', at), touch('touchEnd')]); // At once, or it is a long press on a busy computer.
+    const wipe = async (from, to) => { await touch('touchStart', from); for (let i = 1; i <= 6; i++) await touch('touchMove', from.map((v, k) => v + (to[k] - v) * i / 6)); await touch('touchEnd'); };
+    const there = name => p.until(`${title}===${JSON.stringify(name)}&&!${photo}.hidden&&${photo}.naturalWidth>0`, name), placed = `getComputedStyle(${photo}).transform`, grown = () => p.run(`new DOMMatrix(${placed}).a`);
+    const thumb = await p.run(`(()=>{const e=document.querySelector('#liveTrials figure:nth-child(3) button');e.scrollIntoView({inline:'center',block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await tap(thumb); await there('第 1 題 · 1000 步'); assert.deepEqual(await p.run(`(r=>[r.width,r.height])(document.querySelector('#trialDialog').getBoundingClientRect())`), [390, 844]); await tidy('a trial picture on a phone'); await look('view-phone');
+    // To the side is another scene, up and down another result.
+    await wipe([300, 400], [120, 410]); await there('第 2 題 · 1000 步'); await tidy('a long description on a phone'); await look('scene-phone'); await wipe([200, 300], [190, 480]); await there('第 2 題 · 500 步'); await wipe([200, 480], [190, 300]); await there('第 2 題 · 1000 步'); await wipe([120, 400], [300, 410]); await there('第 1 題 · 1000 步');
+    await wipe([200, 400], [215, 410]); assert.equal(await p.run(title), '第 1 題 · 1000 步', 'a finger that hardly moves turns nothing');
+    const middle = e => p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('${e}').getBoundingClientRect())`), next = await middle('#trialNext'); await wipe([200, 300], [190, 480]); await tap(next); await there('第 2 題 · 500 步'); await wipe([120, 400], [300, 410]); await tap(await middle('#trialSteps button:nth-child(3)')); await there('第 1 題 · 1000 步'); // A button hears a press right after it.
+    for (const want of ['100', 'fit']) { await sleep(400); await tap([195, 400]); await sleep(60); await tap([195, 400]); await p.until(`${zoom}==='${want}'`, 'two presses: ' + want); } assert.equal(await p.run(title), '第 1 題 · 1000 步');
+    // Two fingers enlarge it where they are. After that one finger moves it, and the buttons keep the place.
+    await touch('touchStart', [180, 400], [220, 400]); for (let i = 1; i <= 8; i++) await touch('touchMove', [180 - i * 8, 400 - i * 5], [220 + i * 8, 400 + i * 5]); await touch('touchEnd'); const large = await grown(); assert.ok(large > 3 && large < 5, 'as far as the fingers went apart: ' + large); assert.equal(await p.run(title), '第 1 題 · 1000 步');
+    const before = await p.run(placed); await wipe([200, 400], [120, 380]); const place = await p.run(placed), [a, b] = await p.run(`${JSON.stringify([before, place])}.map(t=>new DOMMatrix(t)).map(m=>[m.e,m.f])`); assert.ok(Math.abs(b[0] - a[0] + 80) < 3 && Math.abs(b[1] - a[1] + 20) < 3, 'it follows the finger: ' + [a, b]); assert.equal(await p.run(title), '第 1 題 · 1000 步', 'and nothing is turned'); await look('near-phone');
+    await p.click('#trialSteps button:nth-child(2)'); await there('第 1 題 · 500 步'); assert.equal(await p.run(placed), place, 'the same place'); await look('near-500-phone');
+    await touch('touchStart', [100, 300], [300, 500]); for (let i = 1; i <= 8; i++) await touch('touchMove', [100 + i * 11, 300 + i * 11], [300 - i * 11, 500 - i * 11]); await touch('touchEnd'); assert.deepEqual([await grown(), await p.run(zoom)], [1, 'fit'], 'and back to all of it'); await wipe([300, 400], [120, 410]); await there('第 2 題 · 500 步'); await wipe([120, 400], [300, 410]); await there('第 1 題 · 500 步');
+    // Beside the picture of the person: one above the other here, and beside it when the phone is turned.
+    const boxes = () => p.run(`['#trialOwnFrame','#trialFrame'].map(id=>document.querySelector(id).getBoundingClientRect()).map(r=>[r.x,r.y,r.right,r.bottom].map(Math.round))`);
+    await p.click('text=並排'); await sleep(100); let [mine, theirs] = await boxes(); assert.ok(mine[3] <= theirs[1] && mine[0] === theirs[0], 'one above the other: ' + [mine, theirs]); await tidy('both on a phone'); await look('pair-phone');
+    await p.size(844, 390); await sleep(100); [mine, theirs] = await boxes(); assert.ok(mine[2] <= theirs[0] && mine[1] === theirs[1] && mine[3] - mine[1] > 200, 'side by side: ' + [mine, theirs]); await tidy('both on a phone that is turned'); await look('pair-turned'); await p.size(390, 844);
+    await p.click('text=拉動比較'); await sleep(100); [mine] = await boxes(); const line = `Number(document.querySelector('#trialCut').ariaValueNow)`; await tidy('one over the other on a phone'); await wipe([195, 400], [100, 420]); assert.ok(Math.abs(await p.run(line) - (100 - mine[0]) / (mine[2] - mine[0]) * 100) < 2, 'the line follows the finger'); assert.equal(await p.run(title), '第 1 題 · 500 步', 'without turning'); await look('cut-phone');
+    await wipe([100, 420], [195, 400]); await tap(await middle('#trialDialog .image-preview-close')); await p.until(`!${isOpen}&&document.querySelector('#trainDialog').open`);
   },
   async talk() {
     const model = values => control(values, ollama).then(r => r.json()), other = values => control(values, guest).then(r => r.json()); // The Ollama of the workbench, and the one of another program.
