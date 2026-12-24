@@ -122,7 +122,7 @@ OBEY = ('The request holds the rules of a person for every description, by numbe
         'Otherwise write in a few words of Traditional Chinese as used in Taiwan what the description still has to say, or what has to go from it.')
 KEPT = re.compile('(?:描述)?(?:都|皆|均|已經|已)?(?:有|符合|做到|遵守)(?:要求|規則)?|對|是|不適用|無|沒有違反|沒有提到|未提及背景')
 STILL = re.compile('但|不過|缺|漏|需|應|改|刪|移|拿掉|補')
-REMARK = re.compile('^(?:以下|以上|好的|注意|備註|說明|註|提醒|根據|依照|依據|這是)|要求|描述如下')  # The model speaks of its work.
+REMARK = re.compile('^(?:以下|以上|好的|注意|備註|說明|註|提醒|根據|依照|依據|這是|標籤)|要求|描述如下')  # The model speaks of its work.
 ORDER = re.compile('寫|格式|稱呼|描述|要求|不要|必須|一律|固定|開頭|結尾|每一?[張句]')  # A part of the wish that tells what to do. The model repeats it now and then.
 FRONT, BACK = re.compile('開頭|開始|最前|第一句|格式'), re.compile('最後|結尾|結束|末尾')
 SHORTER = re.compile('短|少|簡|濃縮|刪|去掉|拿掉|只留|只寫|只要|重寫|重新')
@@ -405,7 +405,7 @@ def told(answer, said=(), seen=None, wish=''):
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
-            if MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
+            if not re.search(r'\w', phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
                 continue
             if sum(p.endswith(phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)
