@@ -522,12 +522,14 @@ def real(picture, heads, box, chosen):
         return True
     (x, y), half = (v * side / 1000 for v, side in zip(middle(box), image.size)), max(size(box) * 1.6, 40)
     part = io.BytesIO()
+    half = min(half, image.width / 2, image.height / 2)
+    x, y = (min(max(v, half), side - half) for v, side in zip((x, y), image.size))  # No black edge beside the picture.
     image.convert('RGB').crop([round(v) for v in (x - half, y - half, x + half, y + half)]).resize((448, 448), Image.Resampling.LANCZOS).save(part, 'PNG')
     listen()
     return not re.search(r'看不|\bno\b', answered(THERE, part.getvalue(), chosen, tokens=8, temperature=.01).lower())
 
 
-TINY = .25  # Of a head. At a third there are hands that are seen from the side.
+TINY = .17  # Of a head. An elbow behind the back was .12, and the part of a hand that shows above a pocket or a bandage .21.
 
 
 def pointing(bones, head, hands, english=False):
