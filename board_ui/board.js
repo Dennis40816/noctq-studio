@@ -3252,6 +3252,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
   mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':p.checked?'檢查過了':'還沒檢查';mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
+  if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=!p.words;for(const id of ['picWrite','picCheck','picRecut'])el(id).disabled=busy;
   const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
   only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
@@ -3279,11 +3280,11 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
  for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;if(shown)fillPic();};
  hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);fillPic();}};
- hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
+ hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.repeat&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
  el('picWrite').onclick=()=>{
-  const file=shown?.file,said=hint.value.trim();if(!file)return;
+  const file=shown?.file,name=now?.name,said=hint.value.trim();if(!file||shown.waits())return;
   hints.delete(file);hint.value='';
-  shown.deeds.picWrite(said).then(out=>{if(!out&&said&&!hints.get(file)){hints.set(file,said);if(shown?.file===file){hint.value=said;fillPic();}}}); // Not to be typed again when it did not arrive.
+  shown.deeds.picWrite(said).then(out=>{if(!out&&said&&now?.name===name&&!hints.get(file)){hints.set(file,said);if(shown?.file===file){hint.value=said;fillPic();}}}); // Not to be typed again when it did not arrive.
  };
  for(const id of ['picCheck','picRecut','picOnly','picExam','picDrop'])el(id).onclick=()=>shown?.deeds[id]();
  // In a picture that is enlarged the arrow keys move it, as everywhere.
@@ -3489,7 +3490,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
+  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);

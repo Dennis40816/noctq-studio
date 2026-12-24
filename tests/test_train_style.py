@@ -328,7 +328,56 @@ class TrainStyle(unittest.TestCase):
     def test_a_label_that_nobody_asked_for_counts_only_with_a_wish(self):
         answer = '人物：一位少年\n視線：看著畫面左側\n**鞋子**：白色\n配色：無\n以下是描述'
         self.assertEqual(tool.told(answer), ['一位少年'])
-        self.assertEqual(tool.told(answer, own=True), ['一位少年', '視線看著畫面左側', '鞋子白色'])
+        self.assertEqual(tool.told(answer, wish='寫出視線'), ['一位少年', '視線看著畫面左側', '鞋子白色'])
+        self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色'])
+        self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
+
+    def test_words_that_every_description_begins_or_ends_with_are_kept(self):
+        """The model wrote them in a line without a label, and that line was thrown away."""
+        wish = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。最後一句固定寫柔和的插畫光'
+        training.change(self.folder, {'描述方向': wish, '描述長度': 'rich', '自動修正': False})
+        path = self.add('a.png')
+
+        async def answer(system, text, **options):
+            if system == tool.JUDGE:
+                return '1｜錯\n2｜錯\n' + '\n'.join(f'{n}｜對' for n in range(3, 20)), True
+            if system == tool.OBEY:
+                return '1｜有（NQ25D，小夜）\n2｜有', True
+            if system.startswith(tool.MORE):
+                return '補充：領口有縫線', True
+            self.assertNotEqual(system, tool.INSTEAD, 'a name that the person gave is not doubted')
+            body = '衣服：白色襯衫' if system.startswith(tool.LOOKS[1]) else '人物：小夜坐著\n頭髮：黑色短髮'
+            return f'NQ25D，小夜，然後才寫畫面\n{body}\n柔和的插畫光', True
+        with mock.patch.object(tool, 'ask', answer):
+            tool.run('我的', 'describe')
+        self.assertEqual(training.words_of(path), 'NQ25D，小夜，小夜坐著，黑色短髮，白色襯衫，領口有縫線，柔和的插畫光。')
+        self.assertEqual(training.detail('我的')['pictures'][0]['doubts'], [])
+
+    def test_what_counts_as_a_rule_that_is_followed(self):
+        for said in ('有', '：有', '「有」', '有。', '有（目光直視前方）', '描述已符合', '不適用', '沒有違反', '已做到'):
+            self.assertTrue(tool.followed(said), said)
+        for said in ('有提到背景，要拿掉', '已提到背景，要拿掉', '無鞋子描述', '無稱呼小夜', '有，但不是最後一句', '沒有稱呼他為小夜', '最後一句不是柔和的插畫光'):
+            self.assertFalse(tool.followed(said), said)
+
+    def test_a_change_that_loses_the_rest_is_not_taken(self):
+        words = '一位少女站在窗邊，黑色短髮，看著鏡頭，藍色上衣，手握杯把，陽光從左邊來。'
+        for bad in ('她看著畫面右側。', '人物：一位少女\n頭髮：黑色'):
+            with self.subTest(bad=bad), mock.patch.object(tool, 'answered', return_value=bad), self.assertRaises(tool.Unclear):
+                tool.revised(None, words, '她看的是右邊', {})
+        good = words.replace('看著鏡頭', '看著畫面右側').rstrip('。')
+        with mock.patch.object(tool, 'answered', return_value=good + '\n補充：白色運動鞋，鞋帶鬆開，腳踝有襪子'):
+            self.assertIn('黑色短髮，看著畫面右側，藍色上衣', tool.revised(None, words, '她看的是右邊', {}))
+        with mock.patch.object(tool, 'answered', return_value='一位少女看著鏡頭。'):
+            self.assertEqual(tool.revised(None, words, '寫短一點', {}), '一位少女看著鏡頭。')
+
+    def test_a_hint_waits_until_it_was_used(self):
+        path = self.add('a.png', words='一位少年，看著鏡頭，坐著。')
+        training.keep_hint(path, '他看的是右邊')
+        with mock.patch.object(tool, 'answered', side_effect=tool.Stopped):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertEqual(training.detail('我的')['pictures'][0]['hint'], '他看的是右邊')
+        training.move(self.folder, 'a.png')
+        self.assertEqual(training.hint(path), '', 'another picture may get this name')
 
     def test_a_person_tells_what_to_change(self):
         path, asked = self.add('a.png', words='一位少年，看著鏡頭，坐著，藍色上衣。'), []

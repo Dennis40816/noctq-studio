@@ -575,7 +575,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'older': older(path), 'hint': hint(path), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -616,6 +616,7 @@ def move(folder, file, back=False):
     for name in (file, Path(file).stem + '.txt', f'{OLDER}/{file}.json'):  # Another picture may get this name meanwhile.
         if (source / name).exists():
             os.replace(source / name, target / name)
+    keep_hint(folder / file, '')
 
 
 def forget(folder):
@@ -734,7 +735,11 @@ def mount_training(app, board):
                 if now and not (files and not whole and now['name'] == name and now['step'] in ONE_BY_ONE):
                     return board.error(409, f"「{now['name']}」正在處理，請等它做完。")
                 if step == 'describe' and files and not whole:
-                    await asyncio.to_thread(keep_hint, HOME / name / files[0], b['hint'].strip() if isinstance(b.get('hint'), str) else '')
+                    hint = b['hint'].strip() if isinstance(b.get('hint'), str) else ''
+                    if hint or not now:  # Asked for twice, the picture still waits with its hint.
+                        await asyncio.to_thread(keep_hint, HOME / name / files[0], hint)
+                elif step == 'describe' and whole:
+                    await asyncio.to_thread((HOME / name / HINTS).unlink, missing_ok=True)
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
             else:
                 data = await board.decode(b.get('data'), '圖片') if what == 'picture' else None
