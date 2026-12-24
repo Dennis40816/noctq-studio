@@ -690,6 +690,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainHarness{flex:1 1 100%;font-size:14px}
 #trainHarness>summary{cursor:pointer;min-height:36px;align-content:center}
 #trainHarness>.field{max-width:280px;margin:4px 0 12px}
+#trainAsked[inert]{opacity:.45}
 #trainAsked{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px 24px}
 .train-step{display:grid;gap:4px;align-content:start;min-width:0}
 .train-step label{display:flex;align-items:center;gap:8px}

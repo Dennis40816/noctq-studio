@@ -1302,6 +1302,14 @@ const flows = {
     await p.until(`[...document.querySelectorAll('#trainAsked input')].filter(x=>!x.checked&&!x.disabled).length===1`, 'a step is left out');
     await look("harness");
     await p.run(`[...document.querySelectorAll('#trainAsked input')].find(x=>!x.checked&&!x.disabled).click()`);
+    // Without any of them the model reads only what the person wrote. The other switches come back as they were.
+    const stepsBox = `document.querySelector("#trainAsked")`, sentBox = `document.querySelector('#trainSent')`;
+    assert.deepEqual(await p.run(`[${sentBox}.checkVisibility(),${stepsBox}.inert]`), [false, false]);
+    const fixes = await p.run(`document.querySelector('#trainFix').checked`);
+    await p.click('#trainPlain'); await p.until(`${sentBox}.checkVisibility()&&${stepsBox}.inert&&${sentBox}.lastChild.textContent==='描述這張圖片。'&&document.querySelector('#trainFix').disabled&&document.querySelector('#trainOff').textContent==='純 prompt'`, 'all that is sent can be read');
+    await tidy('nothing but the words of the person'); await look('plain');
+    await p.click('#trainPlain'); await p.until(`!${sentBox}.checkVisibility()&&!${stepsBox}.inert&&!document.querySelector('#trainFix').disabled`, 'and back');
+    assert.equal(await p.run(`document.querySelector('#trainFix').checked`), fixes);
     await p.run(`document.querySelector('#trainHarness').open=false`);
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(`document.querySelector('#trainLength')`, 'rich');
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
