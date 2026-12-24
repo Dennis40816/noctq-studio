@@ -291,7 +291,7 @@ const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
+const explainHelper=()=>{setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
 const patience=ms=>{
  const late=new AbortController();let left=ms+(slowHelper()?260000:0),at=Date.now();
@@ -315,11 +315,11 @@ let undoAction=null;
 function hideToast(){
  const host=document.querySelector('#picDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
-// undo: true restores the last archived rows, a function undoes something else.
-function toast(t,undo=false){
+// undo: true restores the last archived rows, a function undoes something else, or does what label says.
+function toast(t,undo=false,label='復原'){
  hideToast();undoAction=typeof undo==='function'?undo:null;
  el('toast').classList.remove('failed');el('toastText').setAttribute('role','status');el('toastClose').hidden=true;
- el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
+ el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
  toastTimer=setTimeout(hideToast,undo?12000:2600);
 }
 // Failures stay until somebody closes them.
@@ -502,7 +502,7 @@ function renderIntent(){
  el('intentChooser').hidden=!refs&&!style;
  el('intentEdit').checked=!style;el('intentStyle').checked=style;
  el('intentHint').hidden=!style;
- el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':'先在下方分析參考圖，然後採用分析結果。';
+ el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':slots[0]?'先按上面的「分析圖片」，選「底圖風格」。讀完再按「採用英文風格」。':'先加入一張圖，用它的畫風。';
  el('adoptedStyle').hidden=!(style&&adoptedStyle);
  if(document.activeElement!==el('adoptedText'))el('adoptedText').value=adoptedStyle;
  el('adoptedCount').textContent=adoptedStyle.length.toLocaleString()+' 字';
@@ -3212,7 +3212,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',told=null; // told: how adding or checking went, until the person does something else.
+ let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
  let sweep='';try{sweep=sessionStorage.getItem('noctq.sweep')??'';}catch{} // The style whose pictures are all being described or checked, not one of them alone.
  const setSweep=name=>{sweep=name;try{sessionStorage.setItem('noctq.sweep',name)}catch{}};
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
@@ -3233,7 +3233,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  }
  async function look(name){
   clearTimeout(timer);const at=turn;
-  try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name)show(next);}
+  try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name){show(next);if(kept){const {files,folder}=kept;kept=null;void add(files,folder);}}}
   catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
@@ -3480,7 +3480,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正'];
   const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
@@ -3642,7 +3642,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
-  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
+  leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
@@ -3660,7 +3660,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  const split=el('trainSplit'),slide=()=>grid.style.setProperty('--cut',split.value+'%');split.oninput=slide;slide();
  el('trainNew').onsubmit=async e=>{
   e.preventDefault();const name=el('trainName').value.trim();
-  try{await ask(address(name,'/create'),{});el('trainName').value='';await list(name);}catch(e){say(reason(e,'請再試一次。'),true);}
+  try{await ask(address(name,'/create'),{});el('trainName').value='';const held=kept;await list(name);if(held&&choice.value===name)kept=held;}catch(e){say(reason(e,'請再試一次。'),true);}
  };
 // A folder may hold anything, and two folders may hold the same name, so every file keeps the place it came from.
  const place=f=>f.place||f.webkitRelativePath||f.name,stem=f=>place(f).replace(/\.[^./]+$/,'');
@@ -3695,6 +3695,14 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   if(news.length)told={text:news.join(''),failed:!!failed.length};
   showFoot();
  }
+ // Pictures for a training that has no name yet wait here, and go in as soon as it is there.
+ function keep(files,folder=false){
+  if(now)return add(files,folder); // It opened meanwhile.
+  const all=[...kept?.files??[],...files],n=all.filter(isPicture).length;
+  if(!n)return say('這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',true);
+  kept={files:all,folder:folder||!!kept?.folder};if(el('trainNew').hidden)return;
+  say('先收著 '+n+' 張圖片。取好名稱，按「建立」就會加進去。');el('trainName').focus({preventScroll:true});
+ }
  el('trainAdd').onclick=()=>el('trainFile').click();
  el('trainPick').onclick=()=>el('trainFolder').click();
  for(const id of ['trainFile','trainFolder'])el(id).onchange=()=>{const files=[...el(id).files];el(id).value='';void add(files,id==='trainFolder');};
@@ -3702,9 +3710,9 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   const files=[...e[data]?.files??[]];if(!files.length)return;
   e.preventDefault();e.stopPropagation();
   const entries=[...e[data].items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
-  if(!entries.some(x=>x.isDirectory))return void(now?add(files):bring(files[0]));
-  if(!now)return say('先替畫風取名，再放資料夾。',true);
-  Promise.all(entries.map(within)).then(found=>add(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
+  const take=now?add:keep;
+  if(!entries.some(x=>x.isDirectory))return void(now||files.some(isPicture)?take(files):bring(files[0]));
+  Promise.all(entries.map(within)).then(found=>take(found.flat(),true),()=>say('讀不到這個資料夾。請改按「選資料夾」。',true));
  });
  lookInput.onchange=()=>void act('settings',{'畫風說明':lookInput.value});
  for(const input of fields)input.onchange=()=>{
@@ -3719,6 +3727,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  }
  el('trainPlain').onchange=()=>void act('settings',{'純提示':el('trainPlain').checked});
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
+ el('trainFixOn').onclick=()=>{el('trainFix').focus({preventScroll:true});void act('settings',{'自動修正':true});}; // The button goes away with its line.
  el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});
  el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')||armed==='**'&&e.target!==el('trainClear')||armed==='***'&&e.target!==el('trainEmpty')){armed='';if(now)showWriting();}});
@@ -4042,7 +4051,9 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
    const entry=chosen(),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
    const same=known&&known.text===now.text&&sameWays(known,now)&&!shotsChanged;
    setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...now,text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，尚未送出。');return;
+   const made={item:look(),from:shipped(selected)?'':entry?.name??'',filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
+   dialog.close();scrollCompose();const said='已選畫風「'+artNow().name+'」';
+   if(same)toast(said+'，尚未送出。');else toast(said+'。只用這一次，還沒存。',()=>void keepMade(made),'存起來');return;
   }
   if(prompt.value!==before){notify('原稿已變更，請關閉後重新預覽。',true);return;}
   if(result!==before)originalPrompt={before,applied:result};
@@ -4050,6 +4061,23 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   prompt.value=result;prompt.dispatchEvent(new Event('input',{bubbles:true}));
   dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
  };
+ // A look that was used without being saved. It is saved as the window would have done it, and what is chosen for the next picture is then the saved one.
+ async function keepMade({item,from,filled,files,newFiles,cover:face,newCover,worn}){
+  let update=false;
+  try{
+   entries=styleTemplates.load(localStorage);const i=entries.findIndex(x=>x.name===item.name),ours=[GAME_LOOK,...looks].some(x=>x.name===item.name);update=i>=0&&item.name===from;
+   if(!item.name||ours||i>=0&&!update){ // It needs a name of its own, so the window opens again with everything in it.
+    el('styleOpen').click();choose('new');open(item);name.value=item.name;setShots(files);setCover(face,!!face);rebuild(false);
+    for(const input of inputs())input.value=filled[input.dataset.key]??'';refresh();updateFill();name.focus();
+    return notify(!item.name?'取個名稱，按「另存範本」。':ours?'這是內建畫風的名稱，請換一個。':'已經有同名的畫風，請換一個名稱。');
+   }
+   storageOK=true;persist(update?entries.map((x,n)=>n===i?item:x):[...entries,item]);
+  }catch(e){return toastError(e instanceof DOMException?'瀏覽器沒有空間存這個畫風。':e.message);}
+  const key='m:'+item.name;
+  try{if(!update||newFiles)await lookPictures.put(key,files);if(!update||newCover)await lookPictures.put(coverKey(key),face?[face]:[]);}
+  catch{return toastError('文字已儲存，圖片沒有存進瀏覽器。');}
+  if(art===worn)setArt({key,values:filled});else renderArt();toast('已儲存畫風「'+item.name+'」。');
+ }
  el('keepStyle').onclick=()=>{
   el('styleOpen').click();choice.value='new';choice.dispatchEvent(new Event('change'));
   source.value=adoptedStyle;source.dispatchEvent(new Event('input',{bubbles:true}));name.focus();notify('取個名稱，按「另存範本」。');
