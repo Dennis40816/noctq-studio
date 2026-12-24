@@ -3636,16 +3636,16 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  };
  el('trainClear').onclick=()=>{
   if(armed!=='**'){armed='**';return showWriting();}
-  armed='';void clearWords(withWords().map(p=>p.file));
+  armed='';el('trainAll').open=false;void clearWords(withWords().map(p=>p.file));
  };
  el('trainEmpty').onclick=async()=>{
   if(armed!=='***'){armed='***';return showWriting();}
-  armed='';const name=now.name,files=now.pictures.map(p=>p.file);
+  armed='';el('trainAll').open=false;const name=now.name,files=now.pictures.map(p=>p.file);
   if(await act('remove',{files},name)){wayBack('已移除 '+files.length+' 張圖。',()=>act('remove',{files,back:true},name));el('trainPick').focus({preventScroll:true});}
  };
  el('trainCheck').onclick=()=>run('check');
  el('trainOnward').onclick=()=>run('train',{onward:true});
- el('trainDrop').onclick=async()=>{if(await act('drop',{},now.name))toast('拿掉了。按描述下面的 ‹ 可以拿回來。');};
+ el('trainDrop').onclick=async()=>{el('trainAll').open=false;if(await act('drop',{},now.name))toast('拿掉了。按描述下面的 ‹ 可以拿回來。');};
  el('trainDoubts').onclick=()=>{grid.classList.toggle('doubted');showWriting();};
  function showKeep(){
   el('trainKeep').hidden=false;el('trainForget').firstChild.textContent=armed===now.name?'再按一次就永久刪除':'刪除這個訓練';

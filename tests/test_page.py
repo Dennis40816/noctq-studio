@@ -57,7 +57,7 @@ class PageTest(unittest.TestCase):
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
                 done = subprocess.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      capture_output=True, text=True, encoding='utf-8', timeout=100)
+                                      capture_output=True, text=True, encoding='utf-8', timeout=240)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()

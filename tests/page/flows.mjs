@@ -1535,6 +1535,7 @@ const flows = {
   },
   // From a few pictures to a style in the list. The training itself needs the real card, so its files are put here.
   async training() {
+    const all = async deed => { if (!await p.run(`document.querySelector('#trainAll').open`)) await p.click('#trainAll>summary'); await p.click(deed); }; // What can be done to all pictures hangs from one button.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };
     const go = text('#trainGo'), words = n => `document.querySelectorAll('.train-card textarea')[${n}]`, loras = path.join(folder, 'main', 'comfy', 'output', 'loras');
     const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`); };
@@ -1721,21 +1722,21 @@ const flows = {
     await p.until(`document.querySelector('#trainGrid').classList.contains('doubted')&&/2 張有可能寫錯的句子。下面先只列出這幾張/.test(${text('#trainNote')})`, 'what needs a look is listed by itself');
     await tidy('phrases to take out'); await look('drop');
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='一位少年，坐著。'&&${drop}.textContent==='可能寫錯的都拿掉 · 1 句'`, 'one phrase less');
-    await p.click('#trainDrop'); await p.until(`${words(1)}.value===''&&${drop}.hidden`, 'all of them at once');
+    await all('#trainDrop'); await p.until(`${words(1)}.value===''&&${drop}.hidden`, 'all of them at once');
     await p.click('.train-card:nth-of-type(2) .train-turn button'); await p.until(`${words(1)}.value==='第二張的描述'`, 'and back');
     await change(words(0), '我寫的描述'); await control({verdicts: '1｜對'}); await p.until(`document.querySelector('#trainCheck').textContent.startsWith('檢查有沒有寫錯')`, 'the typed words are kept');
     // All of them can be written again, after a second click. The old words come back as before.
-    await p.click('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
-    await p.click('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
+    await all('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
+    await all('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
     await p.until(`document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'and checked');
     // To begin anew the words of one picture, or of all of them, can be emptied. One click brings them back.
     const wordsNow = () => p.run(`[${words(0)}.value,${words(1)}.value]`), kept = await wordsNow(), undo = `document.querySelector('#undoArchive')`; assert.ok(kept.every(Boolean));
     await p.click('.train-card .train-menu summary'); await p.run(`[...document.querySelectorAll('.train-card .deed')].find(b=>b.textContent==='清空描述').click()`);
     await p.until(`${words(0)}.value===''&&${words(1)}.value!==''&&/已清空這張的描述/.test(${text('#toastText')})`, 'only this one'); await look('one-emptied');
     await p.run(`${undo}.click()`); await p.until(`${words(0)}.value===${JSON.stringify(kept[0])}`, 'and back');
-    await p.click('#trainClear'); assert.equal(await p.run(text('#trainClear')), '再按一次，2 張的描述都清空');
+    await all('#trainClear'); assert.equal(await p.run(text('#trainClear')), '再按一次，2 張的描述都清空');
     await p.click('#trainCount'); assert.equal(await p.run(text('#trainClear')), '全部清空', 'a click beside it takes it back'); assert.deepEqual(await wordsNow(), kept);
-    await p.click('#trainClear'); await p.click('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
+    await all('#trainClear'); await all('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
     await tidy('without words'); await look('all-emptied');
     assert.equal(await p.run(`[...document.querySelectorAll('.train-card .train-turn')].every(x=>x.hidden)`), true, 'nothing stands behind them');
     // A file is in use, so the first try fails. The offer to undo stays, and the second one brings everything back.
@@ -1744,9 +1745,9 @@ const flows = {
     await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await wordsNow(), kept);
     const back = `document.querySelector('.train-card .train-turn')`; assert.equal(await p.run(`${back}.hidden`), false, 'and what they were before');
     // The same for the pictures.
-    await p.click('#trainEmpty'); assert.equal(await p.run(text('#trainEmpty')), '再按一次，2 張都移除'); await look('empty-armed');
+    await all('#trainEmpty'); assert.equal(await p.run(text('#trainEmpty')), '再按一次，2 張都移除'); await look('empty-armed');
     await p.click('#trainCount'); assert.equal(await p.run(text('#trainEmpty')), '全部移除');
-    await p.click('#trainEmpty'); await p.click('#trainEmpty'); await p.until(`!document.querySelector('.train-card')&&document.querySelector('#trainEmpty').hidden&&/已移除 2 張圖/.test(${text('#toastText')})`, 'no picture is left');
+    await all('#trainEmpty'); await all('#trainEmpty'); await p.until(`!document.querySelector('.train-card')&&document.querySelector('#trainEmpty').hidden&&/已移除 2 張圖/.test(${text('#toastText')})`, 'no picture is left');
     await tidy('without pictures'); await look('no-pictures');
     await p.run(`${undo}.click()`); await p.until(`document.querySelectorAll('.train-card').length===2`, 'both come back'); assert.deepEqual(await wordsNow(), kept);
     // What the model put right by itself is listed under the picture. A click takes one of them back, ‹ all of them.
@@ -1789,7 +1790,7 @@ const flows = {
     await p.click('.train-card .icon'); await p.until(`document.querySelectorAll('.train-card').length===1`);
     await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.train-card').length===2&&${words(0)}.value==='我寫的描述'`, 'back with its words');
     await deed(1, '留作考題'); await p.until(`/1 張留作考題/.test(${text('#trainCount')})`);
-    await p.run(`document.querySelector('#trainMore').open=true`);
+    await p.click('#trainParts [value=learn]'); await p.until(shown('#trainSteps'), 'how it trains has a side of its own');
     await change(`document.querySelector('#trainSteps')`, '700'); await change(`document.querySelector('#trainAsks')`, '一隻貓\n\n一位老人');
     const settings = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['步數'],x.settings['試畫'].join(),x.settings['考題'].join()].join('|'))`;
     for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人|base.png'; n++) await sleep(100);
@@ -1909,7 +1910,7 @@ const flows = {
     assert.deepEqual(await p.run(`(clearInterval(eye),window.setTimeout=usual,[off,[...spots].filter(s=>s.startsWith('1366')).length,[...spots].filter(s=>s.startsWith('390')).length])`), [0, 1, 1], 'the button is always there, in one place');
     await p.click('.train-card:nth-child(1) .train-menu summary'); await sleep(150);
     await p.click(`.train-card:nth-child(1) .train-menu .deed:nth-of-type(${1 + await p.run(`[...document.querySelectorAll('.train-card:nth-child(1) .train-menu .deed')].findIndex(b=>b.querySelector('span').textContent==='留作考題')`)})`);
-    await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.run(`document.querySelector('#trainMore').open=true`);
+    await p.until(`/1 張留作考題/.test(${text('#trainCount')})`); await p.click('#trainParts [value=learn]'); await p.until(shown('#trainSteps'), 'how it trains has a side of its own');
     await change(`document.querySelector('#trainSteps')`, '700'); await change(`document.querySelector('#trainAsks')`, '一隻貓\n\n一位老人');
     const settings = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>[x.settings['步數'],x.settings['試畫'].join()].join('|'))`;
     for (let n = 0; n < 50 && await p.run(settings) !== '700|一隻貓,一位老人'; n++) await sleep(100);
