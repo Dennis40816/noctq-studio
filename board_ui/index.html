@@ -305,6 +305,20 @@
   </div>
  </div>
 </dialog>
+<dialog id="trialDialog" aria-labelledby="trialTitle">
+ <div class="image-preview-head"><div class="trial-told"><h2 id="trialTitle" aria-live="polite"></h2><p id="trialWords" class="quiet"></p></div>
+ <div class="image-preview-actions"><select id="trialZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
+ <form method="dialog"><button class="image-preview-close" aria-label="關閉，回到訓練" title="關閉（Esc）">×</button></form></div></div>
+ <div id="trialStage" data-way="one"><span class="trial-name">你的圖</span><span id="trialName" class="trial-name"></span>
+  <div id="trialOwnFrame" class="image-preview-frame" role="region" aria-label="你的圖，滾輪縮放，拖曳平移"><img id="trialOwn" alt="你的圖" hidden></div>
+  <div id="trialFrame" class="image-preview-frame" role="region" aria-label="試畫的圖，滾輪縮放，拖曳平移"><p id="trialState" role="status"></p><img id="trialPhoto" alt="" hidden></div>
+  <div id="trialCut" role="slider" tabindex="0" aria-label="左右拉動，左邊是你的圖" aria-valuemin="0" aria-valuemax="100"></div></div>
+ <div class="trial-foot">
+  <div class="trial-scene" role="group" aria-label="第幾題"><button type="button" class="icon" id="trialBack" aria-label="上一題" title="上一題（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><span id="trialAt"></span><button type="button" class="icon" id="trialNext" aria-label="下一題" title="下一題（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+  <div id="trialSteps" class="switch" role="group" aria-label="第幾步，也可以按 ↑ ↓"></div>
+  <div id="trialWays" class="switch" role="group" aria-label="怎麼和你的圖比較"><button type="button" value="one">只看試畫</button><button type="button" value="pair">並排</button><button type="button" value="cut">拉動比較</button></div>
+ </div>
+</dialog>
 <dialog id="compareDialog" aria-labelledby="compareTitle">
  <div class="image-preview-head"><div><h2 id="compareTitle">左右對照</h2><p id="compareStatus" class="quiet" role="status">載入圖片中…</p></div><form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉左右對照" autofocus>×</button></form></div>
  <div class="row compare-tools"><label for="compareZoom">同步縮放</label><select id="compareZoom"><option value="fit">符合視窗</option><option value="100">100%</option><option value="200">200%</option></select></div>
@@ -360,7 +374,7 @@
   </section>
   <section id="trainResults" class="recipe" aria-labelledby="trainResultsTitle" hidden>
    <div class="row between"><h3 id="trainResultsTitle">挑一份</h3><button type="button" id="trainUse" class="button"></button></div>
-   <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖可以放大。"></button></div>
+   <div class="row"><div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖，就用整個畫面看，也可以在那裡切換。"></button></div>
    <div id="trainScenes"></div>
    <details><summary>怎麼判斷好不好</summary>
     <ul class="judge"><li><b>畫法像：</b>和你的圖比皮膚、陰影、頭髮和臉型。切換步數時看同一個位置。</li><li><b>人不一樣：</b>每一題的臉、髮型和姿勢都不同。全都長同一張臉就是學過頭，選步數少的。</li><li><b>聽得懂：</b>描述寫的東西都畫出來了。少了很多也是學過頭。</li><li><b>和「沒有訓練」差不多：</b>學得不夠。選步數多的，或把步數加多再訓練。</li><li><b>整張偏糊：</b>原圖太小。換大圖比加步數有用。</li></ul></details>

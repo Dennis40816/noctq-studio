@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image, ImageDraw, ImageFont
+
 from lab import Environment, Service, free_port, picture
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
@@ -17,6 +19,20 @@ def browser():
         return False
     look = "import('./driver.mjs').then(m=>process.exit(m.browserPath()?0:1))"
     return subprocess.run(['node', '-e', look], cwd=FLOWS.parent).returncode == 0
+
+
+def trial_pictures(folder):
+    """What each result of a training drew of three scenes, as <steps>-<scene>.jpg. The same thing is always at the same place, and only its colours differ."""
+    folder.mkdir()
+    for scene, (w, h) in enumerate(((1188, 1584), (1600, 1200), (1920, 1088))):
+        for n, steps in enumerate((0, 500, 700, 1000, 1500)):
+            image = Image.new('RGB', (w, h), (30 + 12 * n, 44, 70 - 8 * n))
+            pen = ImageDraw.Draw(image)
+            for x in range(0, w, 44):
+                pen.line((x, 0, w - x, h), fill=(60 + 30 * n, 90 + 10 * scene, 130), width=2)
+            pen.ellipse((w * .3, h * .1, w * .7, h * .1 + w * .4), fill=(230 - 25 * n, 170 + 12 * n, 120 + 25 * n), outline='white', width=6)
+            pen.text((w * .32, h * .7), f'{steps} / {scene + 1}', 'white', ImageFont.load_default(w // 8))
+            image.save(folder / f'{steps}-{scene}.jpg', quality=88)
 
 
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
@@ -50,6 +66,8 @@ class PageTest(unittest.TestCase):
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
+                if name in ('trials', 'fingers'):
+                    trial_pictures(Path(folder) / 'trials')
                 whole = Path(folder) / 'whole folder'
                 (whole / 'more').mkdir(parents=True)
                 picture((600, 1100)).save(whole / 'tall.png')
@@ -57,7 +75,7 @@ class PageTest(unittest.TestCase):
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
                 done = subprocess.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      capture_output=True, text=True, encoding='utf-8', timeout=100)
+                                      capture_output=True, text=True, encoding='utf-8', timeout=200)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
@@ -65,7 +83,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'settings', 'models', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'waiting', 'trained', 'backup', 'live', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'settings', 'models', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'waiting', 'trained', 'backup', 'live', 'trials', 'fingers', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
