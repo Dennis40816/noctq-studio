@@ -73,6 +73,13 @@ JUDGE = ('You compare a description with its picture. The description comes in n
          'or when it cannot be seen because it is cut off, covered or not there.')
 INSTEAD = ('Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, '
            'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.')
+# What the person said about all pictures and about this one stands at the beginning of a request then.
+HEED = ('\nThe request begins with what this person says about the pictures. It is true, also when you see it in another way, and it comes before the rules above.')
+COVERED = ' A point that this person does not want in the description counts as covered.'
+# The same for JUDGE. It only takes doubts away. Off until its limits are measured with these words, because they were measured without them.
+JUDGE_HEARS = False
+JUDGE_HEED = ('\nThe request begins with what this person says about the pictures. It is true, also when you see it in another way: a phrase that says the same gets 對, and so does a name or a word that this person gave. '
+              'It is no reason to call a phrase wrong that the picture shows.')
 LIST = ('You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. '
         'Merge them into one line in Traditional Chinese as used in Taiwan: short points of two to eight characters with ， between them, such as 髮色，髮型，視線方向，衣服材質. '
         'What the person wants comes first, every thing on its own. What the person does not want is left out. Each point is one thing that can be seen, and none is there twice. '
@@ -170,6 +177,8 @@ CHINESE = {
     'Each numbered phrase comes from a description of this picture and is probably wrong. For each of them answer with one line: its number, ｜, and what can really be seen there, ':
         '每一句有編號的短句都來自這張圖的描述，而且很可能寫錯了。每一句回答一行：編號、「｜」，再寫出那裡真正看到的，',
     'in a few words of Traditional Chinese as used in Taiwan. Write 看不到 when it is cut off, covered or not there.': '用幾個字的台灣繁體中文。被裁掉、被遮住或根本沒有時，寫「看不到」。',
+    HEED: '\n問題的開頭是這個人對圖片的說法。這些說法是對的，就算你看到的不一樣，也優先於上面的規則。',
+    COVERED: '這個人不要寫進描述的項目，算是有寫到。',
     # LIST, ABSENT and SUPPLY
     'You prepare a checklist for people who describe pictures. The request holds the usual points, and maybe what this person wants in every description. ':
         '你要替描述圖片的人準備一份檢查清單。問題裡有常用的項目，可能還有這個人對每段描述的要求。',
@@ -203,14 +212,14 @@ def in_english(chosen):
 
 def speak(text, chosen):
     """The question in the language that the person chose for it."""
-    if in_english(chosen) and text != JUDGE:
+    if in_english(chosen) and not text.startswith(JUDGE):
         if text == POINT:
             return noctq_english.POINT
         text = _AMOUNT.sub(lambda m: noctq_english.AMOUNT.format(m[1], m[2]), text)
         for before, now in _ENGLISH_FIRST:
             text = text.replace(before, now)
         return text
-    if chosen.get('指示語言') != '中文' or not text or text == JUDGE:  # What counts as wrong was measured with these very words. The Chinese ones wait for their own measurement.
+    if chosen.get('指示語言') != '中文' or not text or text.startswith(JUDGE):  # What counts as wrong was measured with these very words. The Chinese ones wait for their own measurement.
         return text
     text = _AMOUNT.sub(lambda m: f'只回答一行：先寫「補充：」，後面接 {m[1].replace("eight", "8")} 到 {m[2].replace("twelve", "12")} 句短句，用「，」隔開。', text)
     for english, chinese in _LONGEST_FIRST:
@@ -227,8 +236,8 @@ STEPS = (
     ('邊緣', '不寫看不到的東西', '接在寫描述和補細節的指示裡。只有大模型會收到。', True, (EDGE,)),
     ('補細節', '不夠長時補細節', '「詳細」不到 400 字時才問，最多兩次。', True, (MORE,)),
     ('檢查', '逐句檢查', '每一句都對照圖片，回答對或錯。這一步固定用原文，判斷的標準是用它量出來的。', False, (JUDGE,)),
-    ('換句', '換掉寫錯的句子', '只問檢查時覺得寫錯的句子。', False, (INSTEAD,)),
-    ('補漏寫', '補上漏寫的項目', '自動修正時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。', True, (ABSENT, SUPPLY)),
+    ('換句', '換掉寫錯的句子', '只問檢查時覺得寫錯的句子。你的要求和那張圖的提示會放在問題最前面。', False, (INSTEAD + HEED,)),
+    ('補漏寫', '補上漏寫的項目', '自動修正時，照「每張都要寫到的項目」找出沒寫到的，再看圖補上。你的要求和那張圖的提示會放在問題最前面。', True, (ABSENT + HEED + COVERED, SUPPLY)),
     ('核對要求', '核對你的要求', '一條一條看描述有沒有照「每張都要照做的要求」寫，沒做到的再改一次。', True, (OBEY,)),
     ('照提示改', '照你的提示改', '你在一張圖上打提示時才用，核對要求沒過時也用它改。', False, (REVISE,)),
 )

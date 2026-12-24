@@ -95,6 +95,8 @@ ENGLISH = {
     '已經寫好的描述：': 'The description that is already there: ',
     '現在的描述：': 'The description now: ',
     '這個人要改的：': 'What this person wants changed: ',
+    '這個人對每一張圖的要求：': 'What this person wants in every description: ',
+    '這個人對這張圖說過：': 'About this picture the person said: ',
     '這個人對這張圖另外說過：': 'About this picture the person also said: ',
     '。這一句最優先，和要求不同的地方照這一句。': '. This comes first. Where the rules differ from it, follow this.',
     '這幾句一字不改：': 'Keep these phrases word for word: ',
