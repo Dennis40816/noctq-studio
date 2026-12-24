@@ -388,6 +388,18 @@ class Memory(unittest.TestCase):
         self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: used[0], now=self.clock, sleep=self.clock.sleep, leftovers=lambda: used.__setitem__(0, 1500)), 1500)
         self.assertEqual(gpu.admit_gpu(self.api, threshold=3000, read_gpu=lambda: 1500, leftovers=lambda: self.fail('nothing is in the way')), 1500)
 
+    def test_a_training_needs_no_comfyui(self):
+        def closed(path, body=None):
+            raise urllib.error.URLError(ConnectionRefusedError('closed'))
+
+        def silent(path, body=None):
+            raise TimeoutError
+        used = [22000]
+        self.assertEqual(gpu.admit_gpu(closed, needed=False, threshold=3000, read_gpu=lambda: used[0], now=self.clock, sleep=self.clock.sleep, leftovers=lambda: used.__setitem__(0, 1500)), 1500)
+        for api, needed in ((closed, True), (silent, False)):  # One that only does not answer may hold memory.
+            with self.assertRaises(gpu.GpuAdmissionError):
+                gpu.admit_gpu(api, needed=needed, threshold=3000, read_gpu=lambda: 1500)
+
     def test_a_training_comes_back_only_to_a_card_with_room(self):
         def silent(*of, **how):
             raise gpu.GpuAdmissionError('closed') from None

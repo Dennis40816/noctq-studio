@@ -248,7 +248,8 @@ def only_written(folder):
 def left_over(folder):
     """How to go on with the descriptions that a run left behind before it checked them. '' when there are none."""
     waits = len(only_written(folder))
-    return f'有 {waits} 張寫好了，還沒有檢查。按「檢查有沒有寫錯」會接著做。' if waits else ''
+    go = '按「開始訓練」會接著檢查，然後訓練。' if settings(folder)['寫完就訓練'] and all(map(words_of, pictures(folder))) else '按「檢查有沒有寫錯」會接著做。'
+    return f'有 {waits} 張寫好了，還沒有檢查。{go}' if waits else ''
 
 
 def drop_doubts(folder):
@@ -446,9 +447,9 @@ def next_step(name):
     chosen = settings(folder)
     if any(not words_of(p) for p in found):
         return 'describe'
-    if uncut(folder, chosen):
+    if uncut(folder, chosen) and not chosen['寫完就訓練']:  # Then the training makes them itself, and the person wants no stop before it.
         return 'cut'
-    masks = [mask_of(p)[0] for p in taught(folder, chosen) if is_cut(p, chosen)]
+    masks = [m[0] for p in taught(folder, chosen) if is_cut(p, chosen) and (m := mask_of(p))]
     newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found), *masks))
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'

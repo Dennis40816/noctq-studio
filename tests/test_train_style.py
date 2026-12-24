@@ -142,6 +142,10 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training.next_step('我的'), 'describe')
         path.with_suffix('.txt').write_text('一位學生', 'utf-8')
         self.assertEqual(training.next_step('我的'), 'train')
+        for straight, step in ((False, 'cut'), (True, 'train')):  # The training finds the missing backgrounds by itself, so who wants no stop gets none.
+            training.change(training.HOME / '我的', {'去背': True, '寫完就訓練': straight})
+            self.assertEqual(training.next_step('我的'), step)
+        training.change(training.HOME / '我的', {'去背': False, '寫完就訓練': False})
         self.result('我的-v1-1000', '我的-v2-1000', '我的-v2-200', '我的二-v9-5')
         self.assertEqual(training.saved('我的'), [(200, '我的-v2-200.safetensors'), (1000, '我的-v2-1000.safetensors')])
         os.utime(path, (1, 1))

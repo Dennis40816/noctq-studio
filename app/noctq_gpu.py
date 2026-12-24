@@ -42,15 +42,19 @@ def used_vram_mib(quiet=False):
         raise GpuAdmissionError('讀不到顯存用量，這次未送出。請確認 NVIDIA 驅動程式是否正常。') from None
 
 
-def require_idle(api):
+def require_idle(api, needed=True):
+    """needed: whether ComfyUI has a part in what follows. When nothing listens on its port, it holds no memory either."""
     try:
         queue = api('/queue')
-    except OSError:
+    except OSError as exc:
+        if not needed and isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+            return False
         raise GpuAdmissionError('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。') from None
     if not isinstance(queue, dict) or 'queue_running' not in queue or 'queue_pending' not in queue:
         raise GpuAdmissionError('無法確認 Noct-Q 的工作佇列，這次未送出。')
     if queue['queue_running'] or queue['queue_pending']:
         raise GpuAdmissionError('Noct‑Q ComfyUI 已有任務在跑或排隊，請等它完成。')
+    return True
 
 
 def free_when_idle(api):
@@ -89,22 +93,23 @@ def release_memory(api, *, wait_seconds=RELEASE_WAIT, read_gpu=used_vram_mib, no
         sleep(.2)
 
 
-def admit_gpu(api, *, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
+def admit_gpu(api, *, needed=True, measured=None, threshold=LIMIT_MIB, wait_seconds=9,
               read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep, leftovers=noctq_ollama.clear):
     """The caller owns the GPU lease. Never unload a different server."""
-    require_idle(api)
+    there = require_idle(api, needed)
     if not threshold:
         return used_vram_mib(quiet=True) or 0
     initial = read_gpu() if measured is None else measured
     if initial <= threshold:
         return initial
-    free_when_idle(api)
+    if there:
+        free_when_idle(api)
     leftovers()
     deadline = now() + wait_seconds
     used = initial
     while now() < deadline:
         sleep(min(.6, max(0, deadline - now())))
-        require_idle(api)
+        require_idle(api, needed)
         used = read_gpu()
         if used <= threshold:
             return used
@@ -150,7 +155,7 @@ def image_slot(api, task='image'):
             require_idle(api)
             baseline = used_vram_mib(quiet=True) or 0
         else:
-            baseline = _idle_mib = admit_gpu(api)
+            baseline = _idle_mib = admit_gpu(api, needed=task != 'train')
         usable = detached = False
         try:
             yield held, baseline
