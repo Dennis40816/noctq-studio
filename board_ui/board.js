@@ -3386,7 +3386,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正'];
   const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
@@ -3622,6 +3622,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   el(id).replaceChildren(...Object.entries(HELPERS).map(([v,name])=>new Option(name+(engineOf(v)==='ollama'?'（較慢）':''),v)));el(id+'Row').hidden=el(id).length<2;
  }
  el('trainFix').onchange=()=>void act('settings',{'自動修正':el('trainFix').checked});
+ el('trainFixOn').onclick=()=>{el('trainFix').focus({preventScroll:true});void act('settings',{'自動修正':true});}; // The button goes away with its line.
  el('trainPoints').onchange=()=>void act('settings',{'必寫項目':el('trainPoints').value.trim()});
  el('trainStraight').onchange=()=>{const on=el('trainStraight').checked;if(on)askToTell();void act('settings',{'寫完就訓練':on});}; // It may be switched on during the writing, and then no other click follows.
  dialog.addEventListener('pointerdown',e=>{const keep=el('trainKeep');if(!keep.contains(e.target))keep.open=false;if(armed==='*'&&e.target!==el('trainAgain')||armed==='**'&&e.target!==el('trainClear')){armed='';if(now)showWriting();}});

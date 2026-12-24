@@ -1541,6 +1541,13 @@ const flows = {
     await p.until(`${cards}.length===4&&/跳過 1 個/.test(${said})`, 'all of them go in by themselves');
     assert.deepEqual(await p.run(cards), ['base.png', 'small.png', 'tall-2.png', 'tall.png']);
     assert.equal(await p.run(`document.querySelectorAll('.train-card textarea')[2].value`), '直的圖，旁邊有描述', 'with the words beside them');
+    // With the built-in model nothing is corrected at first. When the training also begins by itself, nobody sees the wrong phrases, so the page says what that means.
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };
+    assert.deepEqual(await p.run(`[document.querySelector('#trainFix').checked,${shown('#trainUnfixed')}]`), [false, false]);
+    await p.click('#trainStraight'); await p.until(shown('#trainUnfixed'), 'wrong phrases are only marked'); assert.match(await p.run(text('#trainUnfixed')), /也會一起拿去訓練/);
+    await tidy('wrong phrases are trained too'); await look('unfixed');
+    await p.size(390, 844); await tidy('the same on a phone'); await p.run(`document.querySelector('#trainUnfixed').scrollIntoView({block:'center'})`); await look('unfixed-phone'); await p.size(1366, 768);
+    await p.click('#trainFixOn'); await p.until(`document.querySelector('#trainFix').checked&&!${shown('#trainUnfixed')}`, 'one press turns it on');
     // They belong to the new one only.
     await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(folder, 'photo.png')]); await p.until(`/先收著 1 張圖片/.test(${said})`);
     await p.pick('#trainChoice', '先放圖'); await p.until(`${cards}.length===4`); await sleep(500); assert.equal(await p.run(`${cards}.length`), 4, 'another training does not get them');

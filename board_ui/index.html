@@ -354,6 +354,7 @@
     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
     <div class="row"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
     <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
+    <div id="trainUnfixed" class="row train-small" hidden><span>自動修正沒有打開：可能寫錯的句子只會標出來，也會一起拿去訓練。</span><button type="button" id="trainFixOn" class="text-action">打開自動修正</button></div>
     <details id="trainHarness"><summary>模型收到的指示 <small id="trainOff" class="quiet"></small></summary>
      <div class="field"><div class="with-tip"><label for="trainSpeak">指示的語言</label><button type="button" class="tip" aria-label="說明：描述是中文，指示也用中文時，比較不會混進別的語言。&#10;原本的指示是英文，夾著中文例子。改了之後，要重寫才會照新的寫。"></button></div><select id="trainSpeak" data-key="指示語言"><option value="中文">全部中文</option><option value="原本">原本的（英文夾中文例子）</option></select></div>
      <div id="trainAsked"></div>
