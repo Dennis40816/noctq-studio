@@ -2271,7 +2271,7 @@ const flows = {
     const last = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`, ready = `${text('#talkSend')}==='送出'&&!!document.querySelector('.turn')`, note = text('#toastText');
     const click = async (page, what) => { await page.send('Page.bringToFront'); await page.click(what); }; // A tab behind another one draws nothing.
     const go = async page => { await page.send('Page.bringToFront'); await page.go(url); await page.until(`performance.getEntriesByType('paint').length>0`, 'the page is drawn'); await page.run(`new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)))`); }; // The browser drops keys that come earlier.
-    const ask = async (page, words) => { await page.type('#talkText', words); await page.key('Enter', 13); await page.until(`${box}===''`, 'the question leaves the box'); };
+    const ask = async (page, words) => { await page.send('Page.bringToFront'); await page.type('#talkText', words); await page.key('Enter', 13); await page.until(`${box}===''`, 'the question leaves the box'); };
     const says = (page, wanted, what) => page.until(`${ready}&&JSON.stringify(${all})===${JSON.stringify(JSON.stringify(wanted))}`, what);
     const history = async () => (await model({})).asked.messages.slice(1).map(m => m.content);
     const q = await browser.page(1366, 768); await go(q); // The second tab.
