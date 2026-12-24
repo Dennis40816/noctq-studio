@@ -725,6 +725,19 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(#canvasSurface,.image-preview-frame){background-position:center;background-size:contain;background-repeat:no-repeat} /* the small picture, until the large one is there */
 :is(#imagePreviewState,#picState,#trialState){position:absolute;inset:0;display:grid;place-items:center}
 :is(#imagePreviewPhoto,#picPhoto,.compare-track img,#trialStage img){position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:center;cursor:grab}
+/* How large a picture is, and the way back to all of it. Only a finger needs it, there is a list for the mouse. */
+.zoom-sign{display:none}
+@media(pointer:coarse){
+ .zoom-sign:not([hidden]){position:absolute;z-index:3;left:50%;bottom:12px;translate:-50%;display:flex;align-items:center;justify-content:center;gap:8px;width:104px;height:40px;padding:0;border:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;contain:strict}
+ .zoom-sign svg{width:18px;height:18px}
+ #trialStage .zoom-sign{left:auto;right:12px;translate:none} /* the knob of the line is in the middle */
+ img{touch-action:pan-x pan-y} /* Two fingers on a picture make the picture large, see pair in board.js. On the page around it they make the page large. */
+ :is(.image-preview-frame,.compare-track,#canvasFrame) img{touch-action:none}
+ .page-large img{touch-action:pan-x pan-y pinch-zoom} /* The page itself is large. Two fingers make it small again, also on a picture. */
+ .page-large :is(#canvasFrame,.image-preview-frame,.compare-track,#drawCanvas,#trialCut,.pic-turn,:is(.image-preview-frame,.compare-track,#canvasFrame) img){touch-action:pinch-zoom}
+}
+#maskWhole:not([hidden]){display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-variant-numeric:tabular-nums}
+#maskWhole svg{width:18px;height:18px}
 .compare-tools{margin:8px 0}
 .compare-tools select{width:auto}
 .compare-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -744,7 +757,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trialDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;overflow:hidden}
 .trial-told{min-width:0}
 #trialWords{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#trialStage{--cut:50%;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:4px 8px;min-height:0}
+#trialStage{--cut:50%;position:relative;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:4px 8px;min-height:0}
 #trialStage .image-preview-frame{height:auto;margin:0}
 #trialStage>#trialOwnFrame{grid-area:2/1}
 #trialStage>#trialFrame{grid-area:2/2}
@@ -867,7 +880,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .pic-view{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-width:0;min-height:0}
 .pic-stage{position:relative;min-height:0}
 .pic-stage .image-preview-frame{height:100%;margin:0}
-.pic-turn{position:absolute;top:50%;left:12px;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#0b0c10c4;color:var(--text)}
+.pic-turn{touch-action:none;position:absolute;top:50%;left:12px;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#0b0c10c4;color:var(--text)}
 #picNext{left:auto;right:12px}
 .pic-turn:hover:not(:disabled){background:var(--night)}
 .pic-turn:disabled{opacity:.25}
@@ -1015,7 +1028,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .phases [aria-current]{color:var(--hue)}
 .curve-row{display:flex;gap:8px;margin-top:6px}
 .curve-ends{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:17px;color:var(--dim);font-variant-numeric:tabular-nums}
-.curve{position:relative;flex:1;min-width:0;height:150px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
+.curve{position:relative;flex:1;min-width:0;height:150px;cursor:crosshair;touch-action:pan-y pinch-zoom;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
 .curve svg{width:100%;height:100%;overflow:visible}
 .curve .line{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .curve .under{fill:var(--hue);stroke:none;opacity:.1}
@@ -1186,7 +1199,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #imagePreview>.image-preview-head{padding:6px 6px 6px 16px}
  #imagePreviewTitle{position:absolute;clip-path:inset(50%)}
  #previewZoom{display:none} /* two fingers, or two taps, do the same */
- #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0}
+ #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0;overflow:visible} /* An enlarged picture goes on below what lies over it. */
+ #imagePreview{overflow:clip}
+ #imagePreview>:is(.image-preview-head,#previewChecks,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
  #previewChecks{padding:8px 16px 0}
  #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:space-around;gap:8px;padding:8px 16px 12px}
  #previewDeeds>*{min-width:52px;height:48px}
@@ -1399,7 +1414,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #drawDialog>#maskStats{grid-row:3}
  #drawDialog>#drawMessage{grid-row:4/6}
  #drawDialog>.draw-head{grid-area:6/2/7/3}
- #drawDialog>.draw-head>.button{flex:1;min-height:46px}
+ #drawDialog>.draw-head>.button:not(#maskWhole){flex:1;min-height:46px}
+ #maskWhole{position:absolute;z-index:3;left:20px;bottom:18px;margin:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff}
  #drawDialog>.actions{grid-area:6/3/7/4}
  #compareDialog[open]{gap:4px 14px;padding:4px 12px 8px;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto}
  #compareDialog>:is(.image-preview-head,.compare-pair){grid-column:1/3}

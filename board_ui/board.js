@@ -2466,18 +2466,34 @@ function initCompare(){
 }
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
-const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('previewZoom'));
+// Shows a picture as well as it is known, and better as soon as more of it has come. sources go from the smallest to the largest. Only when the largest cannot be read is the picture missing.
+function bringIn(photo,sources,shown=-1){
+ const turn=photo.turn=(photo.turn??0)+1,all=[...new Set(sources.filter(Boolean))],coming=[];
+ for(const old of photo.coming??[])old.src=''; // Nobody waits for those any more.
+ photo.coming=coming;
+ const show=(src,n)=>{if(photo.turn!==turn||n<=shown)return;shown=n;photo.last=n===all.length-1;photo.src=src;if(photo.complete&&photo.naturalWidth)photo.onload?.();};
+ all.forEach((src,n)=>{
+  if(!n&&shown<0){const image=new Image();image.src=src;if(image.complete&&image.naturalWidth||all.length===1)return show(src,n);} // It is on the page already, or it is the only one.
+  const image=new Image();coming.push(image);image.src=src;
+  image.decode().then(()=>show(src,n),()=>{if(image.naturalWidth)show(src,n);else if(photo.turn===turn&&n===all.length-1)photo.onerror?.();});
+ });
+}
+const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('previewZoom'),[],{size:()=>previewJob?.result.size,grown:n=>{ // A picture of a training comes smaller than it is.
+ const {whole,size}=previewJob?.result??{};if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
+}});
 let previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewLeads=true;
 // list: the pictures one can go on to from here, in their order. leads: the canvas goes along. The library stays as it is instead.
-function openImagePreview(job,trigger,list=()=>[],leads=true){
+// here: the same picture where it stands on the page. It is seen until the large one has come.
+function openImagePreview(job,trigger,list=()=>[],leads=true,here=trigger?.querySelector?.('img')){
  if(imagePreview.open)return;
- previewTrigger=trigger;previewList=list;previewLeads=leads;backdropDown=false;fillPreview(job,()=>imagePreview.showModal());
+ previewTrigger=trigger;previewList=list;previewLeads=leads;backdropDown=false;fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth?here.currentSrc:'');
 }
+const previewAt=all=>all.findIndex(j=>previewJob?.id?j.id===previewJob.id:!!previewJob&&j.result.url===previewJob.result.url); // Not every picture belongs to a job.
 function previewPlace(){
- const all=previewList(),at=all.findIndex(j=>j.id===previewJob?.id);
- el('imagePreviewSize').textContent=previewJob.result.size.join(' × ')+(at>=0&&all.length>1?' · '+(at+1)+' / '+all.length:'');
+ const all=previewList(),at=previewAt(all),{size}=previewJob.result;
+ el('imagePreviewSize').textContent=[size?.join(' × '),at>=0&&all.length>1?(at+1)+' / '+all.length:''].filter(Boolean).join(' · ');
 }
-function fillPreview(job,open=()=>{}){
+function fillPreview(job,open=()=>{},here=''){
  const result=job.result,compare=el('imageCompare');previewJob=job;previewPlace();
  compare.hidden=!job.reference_url||!!job.archived_at;
  compare.onclick=compare.hidden?null:()=>{const trigger=previewTrigger;imagePreview.close();openCompare(job,trigger);};
@@ -2485,13 +2501,13 @@ function fillPreview(job,open=()=>{}){
  if(!el('previewDeeds').hidden){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';el('previewDrop').disabled=!eligible(job);}
  el('imagePreviewMenu').open=false;showChecks(el('previewChecks'),job);
  el('imagePreviewOriginal').href=result.url;
- const quick=job.id&&result.thumb_url?'url("'+result.thumb_url+'?w=640")':'';previewPhoto.parentElement.style.backgroundImage=quick; // The small one stands there until the large one has come, which takes a while on a phone.
- previewState.textContent=quick?'':'正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
+ previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
- showClear(previewPhoto,result);previewZoom.reset();open();previewPhoto.src=result.url;
+ if(result.size)showClear(previewPhoto,result);else previewPhoto.classList.remove('clear');
+ previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open(); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
 }
 function turnPreview(by){
- const all=previewList(),at=all.findIndex(j=>j.id===previewJob?.id),next=at<0?null:all[at+by];if(!next)return;
+ const all=previewList(),at=previewAt(all),next=at<0?null:all[at+by];if(!next)return;
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
 wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true});
@@ -2503,25 +2519,90 @@ el('previewStar').onclick=async()=>{const {id}=previewJob;await toggleStar(previ
 el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();asPrevious(job);};
 el('previewDrop').onclick=e=>{
  if(e.detail>1||archiving)return;
- const {id}=previewJob,all=previewList(),at=all.findIndex(j=>j.id===id),next=all[at+1]??all[at-1];
+ const {id}=previewJob,all=previewList(),at=previewAt(all),next=all[at+1]??all[at-1];
  if(next){fillPreview(next);if(previewLeads)studio.show(next);}else imagePreview.close();
  void archiveNow([id],true);
 };
 el('previewInfo').onclick=()=>{const job=previewJob;imagePreview.close();studio.show(job);studio.info(true);};
 setIcon(el('previewInfo'),'這張圖的提示詞與設定','M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18m0-10v6m0-9.5v.5');
 setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
-previewPhoto.onload=()=>{if(imagePreview.open&&previewPhoto.naturalWidth){previewPhoto.parentElement.style.backgroundImage='';previewState.hidden=true;previewPhoto.hidden=false;previewZoom.refresh();}};
+previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
 previewPhoto.onerror=()=>{if(imagePreview.open){previewPhoto.hidden=true;previewState.hidden=false;previewState.textContent='無法載入原圖，檔案可能已移動。';}};
 imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePreview;});
 imagePreview.addEventListener('click',e=>{if(backdropDown&&e.target===imagePreview)imagePreview.close();backdropDown=false;});
 imagePreview.addEventListener('close',()=>{
  if(imagePreview.open)return;
- previewPhoto.removeAttribute('src');previewPhoto.hidden=true;el('imagePreviewOriginal').removeAttribute('href');
+ bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;el('imagePreviewOriginal').removeAttribute('href');
  const trigger=previewTrigger;previewTrigger=null;
  el('imageCompare').onclick=null;
  if(el('compareDialog').open)return;
  (trigger?.isConnected?trigger:el(finger.matches?'historyToggle':'search')).focus({preventScroll:true});
 });
+// Two fingers on any picture of the page take it from there to the whole screen, whatever a press on it does. It never leaves the fingers.
+// Where the picture stands only says which one it is, so a list may draw itself anew meanwhile.
+const LARGE_ONES='.image-preview-frame,.compare-track,.draw-work',LAYERS='dialog,.side,.history,.sheet,.topbar,#toast'; // The first ones do it themselves. What lies below one of the others is not meant.
+function pictureUnder(x,y){
+ for(const e of document.elementsFromPoint(x,y)){
+  if(e.localName==='img')return e.closest(LARGE_ONES)||e.id==='canvasVeil'?null:e.naturalWidth?e:null;
+  if(e.matches(LAYERS))return null;
+ }
+ return null;
+}
+// The same picture for the large view: what openImagePreview asks for.
+function largeOf(img){
+ if(img.id==='canvasPhoto')return studio.large();
+ const at=new URL(img.currentSrc,location.href),trigger=img.closest('button')??img,of=at.searchParams.get('of'),id=/^\/(?:image|reference|api\/thumb)\/([^/]+)$/.exec(at.pathname)?.[1];
+ const job=id&&everyJob().find(j=>j.id===id);
+ if(job?.result&&!of&&!at.pathname.startsWith('/reference/'))return img.closest('.history')?[job,trigger,()=>visibleJobs.filter(j=>j.result),false,img]:[job,trigger,img.closest('#reel')?studio.pictures:()=>[],true,img];
+ // Any other picture, with those beside it.
+ const full=i=>{
+  const url=new URL(i.currentSrc||i.src,location.href),own=url.pathname.split('/').pop(),known=url.pathname.startsWith('/api/thumb/')&&everyJob().find(j=>j.id===own)?.reference_url;
+  const less=/^\/api\/training\/.+\/picture\//.test(url.pathname)&&url.searchParams.get('of')!=='trial',more=what=>{const to=new URL(url);to.searchParams.set(what,'1');return to.href;};
+  return {title:i.alt||i.closest('[title]')?.title||'圖片',result:{url:known||(less?more('large'):url.href),...(less?{whole:more('whole')}:{}),...(i.naturalWidth&&!known&&!less?{size:[i.naturalWidth,i.naturalHeight]}:{})}};
+ };
+ const row=img.closest('#trainGrid,#picStrip,#liveTrials,#trainScenes,#infoRefs,.asked-pictures'),all=[...(row?.querySelectorAll('img')??[])].filter(i=>i.checkVisibility()&&i.currentSrc),mine=full(img),list=all.map(i=>i===img?mine:full(i));
+ return [mine,trigger,()=>list,false,img];
+}
+let pair=null;
+const pressed=new Set(),spent=new Set(); // The fingers that are down, and those of them that held a picture. Their end is no press.
+document.addEventListener('pointerdown',e=>{if(e.isPrimary){pressed.clear();spent.clear();}pressed.add(e.pointerId);},true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>pressed.delete(e.pointerId),true);
+document.addEventListener('click',e=>{
+ if(spent.has(e.pointerId)){e.preventDefault();e.stopImmediatePropagation();return;}
+ const img=e.pointerType==='touch'?pictureUnder(e.clientX,e.clientY):null;if(!img)return;
+ const r=lies(img);lastPress={t:e.timeStamp,x:e.clientX,y:e.clientY,u:(e.clientX-r.x)/r.w,v:(e.clientY-r.y)/r.h};
+},true);
+document.addEventListener('contextmenu',e=>{if(pair)e.preventDefault();},true);
+document.addEventListener('touchstart',e=>{
+ if(pair||e.touches.length!==2||imagePreview.open||pageLarge())return;
+ const [a,b]=[...e.touches].map(t=>({id:'t'+t.identifier,x:t.clientX,y:t.clientY})),m=between(a,b),img=pictureUnder(m.x,m.y)??pictureUnder(a.x,a.y)??pictureUnder(b.x,b.y);
+ if(!img||img.id==='canvasPhoto'&&!narrow.matches)return;
+ pair={img,a:{...a},b:{...b},from:[a,b],wide:m.wide,large:false};for(const id of pressed)spent.add(id);
+ // The fingers belong to what they came down on, also when that has left the page.
+ const nodes=new Set([...e.touches].map(t=>t.target)),types=['touchmove','touchend','touchcancel'];
+ pair.end=()=>{for(const n of nodes)for(const type of types)n.removeEventListener(type,onPair);pair=null;};
+ for(const n of nodes)for(const type of types)n.addEventListener(type,onPair,{passive:false});
+},{capture:true,passive:false});
+function onPair(e){
+ const mine=pair,ends=e.type!=='touchmove';if(!mine)return;
+ for(const t of e.changedTouches){
+  const f=[mine.a,mine.b].find(f=>f.id==='t'+t.identifier);if(!f)continue;
+  if(ends){f.up=true;if(mine.large)previewZoom.lift(f.id,e.timeStamp);}
+  else{f.x=t.clientX;f.y=t.clientY;if(mine.large)previewZoom.move(f.id,f.x,f.y,e.timeStamp);}
+ }
+ if(ends){if(mine.a.up&&mine.b.up||!e.touches.length)mine.end();return;}
+ if(!mine.large){
+  const by=between(mine.a,mine.b).wide-mine.wide;
+  if(by>6&&!mine.a.up&&!mine.b.up)bringLarge(mine);
+ }
+ if(e.cancelable)e.preventDefault();
+}
+function bringLarge(mine){
+ const {img}=mine;mine.large=true;if(!img.isConnected)return; // It went away under the fingers.
+ const at=lies(img);openImagePreview(...largeOf(img));if(!imagePreview.open)return;
+ previewZoom.take(at,mine.from,()=>imagePreview.close());
+ for(const f of [mine.a,mine.b])previewZoom.move(f.id,f.x,f.y,performance.now());
+}
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
 document.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]:not(.batch-dialog)'))return;
@@ -2800,104 +2881,253 @@ for(const [id,label,d] of [
  const action=el(id);action.replaceChildren();action.classList.add('inline-icon');setIcon(action,label,d);
 }
 // A finger that moves here scrolls nothing. Without this the browser waits for the end of a scroll, and for half a second it hears no press on a button.
-function noScroll(e){if(e.cancelable)e.preventDefault();}
-// Each pane uses normalized image coordinates. A wheel event keeps the point
-// underneath the cursor fixed unless the frame reaches an image edge.
-function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false}={}){ // alike: every picture fills its frame as the first one does, whatever its own size is.
- const panes=[[frame,image],...mirrors],fingers=new Map(); // fingers: whatever is down on a picture, {x, y, pane}.
+function noScroll(e){if(e.cancelable&&!(e.touches.length>1&&pageLarge()))e.preventDefault();}
+// Somebody has enlarged the page itself. Then two fingers belong to the browser, wherever they are, or there would be no way back.
+const pageLarge=()=>(window.visualViewport?.scale??1)>1.01;
+window.visualViewport?.addEventListener('resize',()=>document.documentElement.classList.toggle('page-large',pageLarge()));
+const calmly=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('motion-off');
+// The middle between two fingers, and how far they are apart. One finger is its own middle.
+const between=(a,b=a)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,wide:Math.hypot(a.x-b.x,a.y-b.y)});
+// Past its edge a picture gives way less and less. side: how long the window is there. The second one finds the way that the finger went.
+const SOFT=.55,fine=n=>+n.toFixed(4);
+const soften=(d,far,side)=>{const o=Math.abs(d)-far;return o<=0?d:Math.sign(d)*(far+side*(1-1/(o*SOFT/side+1)));};
+const harden=(d,far,side)=>{const o=Math.min(Math.abs(d)-far,side*.95);return o<=0?d:Math.sign(d)*(far+side*(1/(1-o/side)-1)/SOFT);};
+// The last press on a small picture. When the second of two presses reaches the large one that the first has opened, it still counts.
+let lastPress=null;
+// Every picture that can be enlarged: with the wheel, the mouse, the keys, one finger or two. x and y say how far the middle of the picture
+// lies from the middle of its frame, in parts of the size it is drawn with, and times how many times larger than all of it it is. null: as the list says.
+// A finger only leaves its place behind. Once in a frame all of it is drawn with one transform, and meanwhile nothing on the page is measured.
+// alike: every picture fills its frame as the first one does, whatever its own size is. size: how large the picture really is, while a smaller one stands there.
+// away: a second finger is somebody else's here. stage: where the sign with the scale stands. grown: hears when it was enlarged, with the pixels of the screen that one of its own takes.
+function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null,away=()=>false,stage=frame,grown=()=>{}}={}){
+ const panes=[[frame,image],...mirrors],fingers=new Map(),boxes=new Map(); // fingers: whatever is down on a picture, {x, y, pane}.
+ let x=0,y=0,times=null,first=null; // first: how the first picture fits, also while the next one is on its way.
+ let held=null,two=false,taken=null,trail=[],tap=null,touched=-1e9,due=0,ride=0,rest=0;
+ function boxOf(box){
+  if(!boxes.has(box)){const r=box.getBoundingClientRect(),w=box.clientWidth,h=box.clientHeight;boxes.set(box,{w,h,x:r.left+w/2,y:r.top+h/2});}
+  return boxes.get(box);
+ }
+ function sizeOf(picture){
+  const own=[picture.naturalWidth,picture.naturalHeight],told=picture===image?size():null;
+  return told&&(!own[0]||Math.abs(own[0]/own[1]/(told[0]/told[1])-1)<.02)?told:own;
+ }
  // A picture and its larger version move together, so both count in the pixels of the larger one.
  function natural(picture){
-  if(alike)return [picture.naturalWidth,picture.naturalHeight];
-  const shape=picture.naturalWidth/picture.naturalHeight;
-  return panes.map(([,p])=>[p.naturalWidth,p.naturalHeight]).filter(([a,b])=>Math.abs(a/b/shape-1)<.01).sort((a,b)=>b[0]-a[0])[0]??[0,0];
+  const own=sizeOf(picture);if(alike)return own;
+  const shape=own[0]/own[1];
+  return panes.map(([,p])=>sizeOf(p)).filter(([a,b])=>Math.abs(a/b/shape-1)<.01).sort((a,b)=>b[0]-a[0])[0]??[0,0];
  }
- let x=0,y=0,manual=null,first=null; // first: how the first picture fits, also while the next one is on its way.
  function geometry(pane){
-  const [box,picture]=pane;
-  const w=box.clientWidth,h=box.clientHeight,[nw,nh]=natural(picture);
+  const [box,picture]=pane,{w,h}=boxOf(box),[nw,nh]=natural(picture);
   if(!w||!h||!nw||!nh)return null;
   const fit=Math.min(w/nw,h/nh);
   if(picture===image)first=fit;
-  const of=alike&&first||fit,ratio=(manual??(select.value==='fit'?of:Number(select.value)/100))*fit/of;
-  return {w,h,fit,ratio,of,dw:nw*ratio,dh:nh*ratio};
+  const lead=alike?fit:first??fit; // what times counts from
+  const ratio=times!==null?times*lead:select.value==='fit'?fit:Number(select.value)/100*(alike?fit/(first??fit):1);
+  return {w,h,nw,nh,fit,lead,ratio,most:Math.max(fit*2,8),dw:nw*ratio,dh:nh*ratio};
  }
- function bound(v,draw,side){
-  const limit=Math.max(0,(draw-side)/(2*draw));
-  return Math.max(-limit,Math.min(limit,v));
- }
- function refresh(active=panes[0]){
-  if(image.naturalWidth)geometry(panes[0]);
-  const g=geometry(active)??panes.map(geometry).find(Boolean);
-  if(!g)return;
-  x=bound(x,g.dw,g.w);y=bound(y,g.dh,g.h);
+ const room=(long,side)=>Math.max(0,(long-side)/2);
+ function bound(v,draw,side){const limit=room(draw,side)/draw;return Math.max(-limit,Math.min(limit,v));}
+ const larger=g=>g.ratio>g.fit*1.001;
+ function paint(active=panes[0]){
+  const g=geometry(active);if(!g)return;
+  const ox=(x-bound(x,g.dw,g.w))*g.dw,oy=(y-bound(y,g.dh,g.h))*g.dh; // how far it was pulled past its edge
   for(const pane of panes){
-   const v=geometry(pane);if(!v)continue;
-   const dx=bound(x,v.dw,v.w)*v.dw,dy=bound(y,v.dh,v.h)*v.dh;
-   pane[1].style.transform='translate('+dx+'px,'+dy+'px) scale('+v.ratio/v.fit+')';
+   const v=pane===active?g:geometry(pane);if(!v)continue;
+   const to='translate('+fine(bound(x,v.dw,v.w)*v.dw+ox)+'px,'+fine(bound(y,v.dh,v.h)*v.dh+oy)+'px) scale('+fine(v.ratio/v.fit)+')';
+   if(pane[1].style.transform!==to)pane[1].style.transform=to;
   }
  }
- function reset(){
-  x=y=0;manual=null;fingers.clear();select.value='fit';
-  select.querySelector('[data-wheel]')?.remove();refresh();
- }
- function setRatio(next){
-  manual=next;
-  if(next===null){select.value='fit';return}
+ // The scale for a finger, which has no list. A press on it shows all of the picture again.
+ const sign=document.createElement('button'),says=document.createElement('span'),word=new Text(' ');says.append(word);sign.type='button';sign.className='zoom-sign';sign.hidden=true;sign.append(says);
+ sign.insertAdjacentHTML('beforeend','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/></svg>');stage.append(sign);
+ sign.onclick=()=>{go(null);frame.focus({preventScroll:true});};
+ // moving: the fingers still hold it. Then only the words on the sign follow, for a change in the list makes the browser look at the whole page again.
+ function tell(next,value='wheel',moving=false){
+  const large=next!==null&&next>1.005,text=large?(next<9.95?next.toFixed(1):Math.round(next))+' 倍':'';
+  if(large&&word.data!==text)word.data=text;
+  if(moving&&sign.hidden!==large&&select.value==='wheel')return;
+  if(sign.hidden===large)sign.hidden=!large;
+  if(large)sign.setAttribute('aria-label','放大 '+text+'，按一下看整張');
+  if(next===null||value!=='wheel'){select.value=next===null?'fit':value;return;}
   let opt=select.querySelector('[data-wheel]');
-  if(!opt){opt=new Option('','wheel');opt.dataset.wheel='';opt.hidden=true;select.add(opt)}
-  opt.textContent=(next<0.1?(next*100).toFixed(1):Math.round(next*100))+'%';select.value='wheel';
+  if(!opt){opt=new Option('','wheel');opt.dataset.wheel='';opt.hidden=true;select.add(opt);}
+  const share=next*first*100,percent=(share<10?share.toFixed(1):Math.round(share))+'%';
+  if(opt.textContent!==percent)opt.textContent=percent;if(select.value!=='wheel')select.value='wheel';
+ }
+ // large: as times. Never a scale of the pixels, because a better picture with more of them can come while this one moves.
+ // A scale out of the list stays what it is while the picture is only moved.
+ function put(pane,large,px,py){let g=geometry(pane);if(!g)return;if(times!==null||Math.abs(large*g.lead/g.ratio-1)>1e-9){times=large;g=geometry(pane);}x=px/g.dw;y=py/g.dh;paint(pane);}
+ function halt(){if(ride)cancelAnimationFrame(ride);ride=0;}
+ // Somewhere else: the frame has another size, or there is another picture. What moves goes on.
+ function refresh(pane=panes[0]){
+  boxes.clear();if(image.naturalWidth||size())geometry(panes[0]);
+  if(held||ride)return paint(held?.pane??pane);
+  const g=geometry(pane)??panes.map(geometry).find(Boolean);if(!g)return;
+  x=bound(x,g.dw,g.w);y=bound(y,g.dh,g.h);paint(geometry(pane)?pane:panes.find(geometry));
+ }
+ function reset(){
+  halt();fingers.clear();held=taken=tap=null;two=false;x=y=0;times=null;
+  select.querySelector('[data-wheel]')?.remove();tell(null);boxes.clear();for(const [,p] of panes)p.style.transform='translate(0px,0px) scale(1)'; // Nothing is measured here, for the frame often opens only after this.
+ }
+ // It goes to its place in a quarter of a second, or at once for somebody who wants no motion. to: {times, px, py}, or null for all of it.
+ function go(to,{value,pane=panes[0],then=()=>{}}={}){
+  halt();held=null;boxes.clear();const g=geometry(pane);if(!g)return;
+  const from={times:g.ratio/g.lead,px:x*g.dw,py:y*g.dh},end=to??{times:g.fit/g.lead,px:0,py:0};tell(to&&end.times,value);
+  const land=()=>{
+   put(pane,end.times,end.px,end.py);if(!to){times=null;x=y=0;}else if(value)times=null;
+   ride=0;refresh(pane);settled(pane);then();
+  };
+  if(calmly())return land();
+  float();const began=performance.now(),step=now=>{
+   const t=Math.min(1,Math.max(0,now-began)/240),e=1-(1-t)**3,at=k=>from[k]+(end[k]-from[k])*e;
+   if(t===1)return land();
+   put(pane,at('times'),at('px'),at('py'));ride=requestAnimationFrame(step);
+  };
+  ride=requestAnimationFrame(step);
+ }
+ // A picture that was pushed goes on for a while, and comes back when it was pulled past its edge.
+ function glide(pane,vx,vy){
+  const g=geometry(pane);if(!g)return;
+  if(calmly()){refresh(pane);return settled(pane);}
+  const large=g.ratio/g.lead,px={at:x*g.dw,v:vx,far:room(g.dw,g.w)},py={at:y*g.dh,v:vy,far:room(g.dh,g.h)};
+  const over=a=>a.at-Math.max(-a.far,Math.min(a.far,a.at)),still=()=>[px,py].every(a=>Math.abs(a.v)<.02&&Math.abs(over(a))<.4);
+  if(still()){refresh(pane);return settled(pane);}
+  let last=performance.now();
+  const step=now=>{
+   for(let left=Math.min(48,Math.max(1,now-last));left>0;left-=4)for(const a of [px,py]){
+    const d=Math.min(4,left),o=over(a);
+    if(o)a.v+=(-o*.000256-a.v*.032)*d;else a.v*=Math.exp(-d/325); // a spring at the edge, and a slow end in between
+    a.at+=a.v*d;
+   }
+   last=now;
+   if(still()){ride=0;refresh(pane);return settled(pane);}
+   put(pane,large,px.at,py.at);ride=requestAnimationFrame(step);
+  };
+  ride=requestAnimationFrame(step);
+ }
+ // While it moves, the graphics card holds it. After that it is drawn anew, as sharp as it is.
+ function float(){clearTimeout(rest);for(const [,p] of panes)p.style.willChange='transform';}
+ function settled(pane){
+  clearTimeout(rest);rest=setTimeout(()=>{for(const [,p] of panes)p.style.willChange='';},160);
+  const g=geometry(pane);if(g&&larger(g))grown(g.ratio*devicePixelRatio);
  }
  // The place below this point of the window stays where it is.
  function zoomAt(pane,ratio,at){
-  const g=geometry(pane),r=pane[0].getBoundingClientRect();
-  if(Math.abs(ratio-g.fit)<.00001||(g.ratio-g.fit)*(ratio-g.fit)<0)ratio=g.fit;
-  const factor=g.ratio/ratio-1;
-  x+=(at.x-r.left-g.w/2)*factor/g.dw;
-  y+=(at.y-r.top-g.h/2)*factor/g.dh;
-  setRatio(ratio===g.fit?null:ratio*g.of/g.fit);refresh(pane);
+  halt();boxes.clear();const g=geometry(pane),b=boxOf(pane[0]);
+  if(Math.abs(ratio/g.fit-1)<.00001||(g.ratio/g.fit-1)*(ratio/g.fit-1)<-1e-12)ratio=g.fit; // It stops at all of it. A scale that only differs in its last digit is all of it too.
+  const px=at.x-b.x-(at.x-b.x-x*g.dw)*ratio/g.ratio,py=at.y-b.y-(at.y-b.y-y*g.dh)*ratio/g.ratio;
+  put(pane,ratio/g.lead,px,py);if(ratio===g.fit)times=null;tell(times);refresh(pane);
  }
- const most=g=>Math.max(g.fit*2,8),middle=([a,b])=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,wide:Math.hypot(a.x-b.x,a.y-b.y)});
- select.addEventListener('change',()=>{manual=null;select.querySelector('[data-wheel]')?.remove();refresh()});
+ // Two presses: all of it, or large around the place that was pressed. For a finger that is its own size too, unless that is hardly larger or very much. spot: the place on the picture, when the first press was elsewhere.
+ function toggle(pane,at,touch,spot){
+  boxes.clear();const g=geometry(pane),b=boxOf(pane[0]);if(!g)return;
+  if(select.value!=='fit')return go(null,{pane});
+  const own=1/first,next=touch?Math.max(2,Math.min(5,own)):own,ratio=next*g.lead,on=v=>Math.max(-.5,Math.min(.5,v));
+  const u=on(spot?.u??(at.x-b.x)/g.dw-x),v=on(spot?.v??(at.y-b.y)/g.dh-y),w=g.nw*ratio,h=g.nh*ratio;
+  go({times:ratio/g.lead,px:bound((at.x-b.x)/w-u,w,g.w)*w,py:bound((at.y-b.y)/h-v,h,g.h)*h},{pane,value:next===own?'100':undefined});
+ }
+ // Two fingers count wherever they are. One alone moves nothing when it lies on something that has a use of its own.
+ const active=()=>fingers.size>1?[...fingers.values()]:[...fingers.values()].filter(f=>!f.idle),middle=list=>between(list[0],list.at(-1));
+ const gives=(r,g)=>r<g.fit?g.fit*(r/g.fit)**.4:r>g.most?g.most*(r/g.most)**.3:r,gave=(r,g)=>r<g.fit?g.fit*(r/g.fit)**2.5:r>g.most?g.most*(r/g.most)**(1/.3):r;
+ // From here on the fingers hold these places of the picture. It is asked again whenever one comes or goes.
+ function hold(){
+  halt();held=null;trail=[];const list=active(),pane=list[0]?.pane,g=pane&&geometry(pane);
+  if(!g||list.length===1&&!larger(g)&&!taken)return;
+  const b=boxOf(pane[0]),m=middle(list),free=!!taken,px=x*g.dw,py=y*g.dh;
+  held={pane,free,m,times:(free?g.ratio:gave(g.ratio,g))/g.lead,wide:m.wide,u:(m.x-b.x-(free?px:harden(px,room(g.dw,g.w),g.w)))/g.dw,v:(m.y-b.y-(free?py:harden(py,room(g.dh,g.h),g.h)))/g.dh};float();
+ }
+ function follow(){
+  if(due)cancelAnimationFrame(due);due=0;if(!held)return;
+  const {pane,free}=held,list=active(),g=geometry(pane);if(!g||!list.length)return;
+  const b=boxOf(pane[0]),m=held.m=middle(list),raw=held.times*g.lead*(list.length>1&&held.wide?m.wide/held.wide:1);
+  const ratio=free?Math.min(raw,g.most):gives(raw,g),w=g.nw*ratio,h=g.nh*ratio,px=m.x-b.x-held.u*w,py=m.y-b.y-held.v*h;
+  put(pane,ratio/g.lead,free?px:soften(px,room(w,g.w),g.w),free?py:soften(py,room(h,g.h),g.h));if(list.length>1)tell(times,'wheel',true);
+ }
+ function down(id,at){fingers.set(id,at);if(fingers.size>1)two=true;hold();}
+ function move(id,px,py,t){
+  const f=fingers.get(id);if(!f||f.x===px&&f.y===py)return; // The end of a push says once more where the finger was.
+  f.x=px;f.y=py;if(f.from&&Math.hypot(px-f.from[0],py-f.from[1])>12)f.gone=true;if(!held)return;
+  trail.push({t,...middle(active())});while(trail.length>3&&t-trail[0].t>90)trail.shift();
+  if(!due)due=requestAnimationFrame(follow);
+ }
+ function lift(id,t=performance.now()){
+  if(!fingers.has(id))return;
+  follow();const was=held,path=trail,pane=held?.pane??panes[0];fingers.delete(id);
+  if(active().length)return hold();
+  held=null;const g=geometry(pane),start=taken,both=two;if(!fingers.size)two=false;taken=null;
+  if(!g||!was&&!both)return;
+  if(both)tell(times);
+  if(start&&(times??1)<start.times*1.12)return go(start,{pane,then:start.leave});
+  if(both&&g.ratio<g.fit*1.02)return go(null,{pane});
+  if(both&&g.ratio>g.most*1.0001){const b=boxOf(pane[0]),w=g.nw*g.most,h=g.nh*g.most;return go({times:g.most/g.lead,px:bound(was?(was.m.x-b.x)/w-was.u:x,w,g.w)*w,py:bound(was?(was.m.y-b.y)/h-was.v:y,h,g.h)*h},{pane});}
+  const z=path.at(-1),a=path.find(p=>z.t-p.t<130),ms=z?z.t-a.t:0,fast=ms>5&&t-z.t<80,cap=v=>Math.max(-4,Math.min(4,v));
+  glide(pane,fast?cap((z.x-a.x)/ms):0,fast?cap((z.y-a.y)/ms):0);
+ }
+ function drop(){halt();fingers.clear();held=null;two=false;refresh();}
+ // The fingers bring a picture along that they hold elsewhere on the page. at: where its middle lies and how wide it is there. leave: what follows when they put it back.
+ function take(at,points,leave){
+  reset();boxes.clear();const g=geometry(panes[0]),b=boxOf(frame);if(!g)return;
+  taken={times:at.w/g.nw/g.lead,px:at.x-b.x,py:at.y-b.y,leave};
+  put(panes[0],taken.times,taken.px,taken.py);for(const p of points)down(p.id,{x:p.x,y:p.y,pane:panes[0]});
+ }
+ select.addEventListener('change',()=>{halt();select.querySelector('[data-wheel]')?.remove();times=null;boxes.clear();const g=geometry(panes[0]);if(g)tell(select.value==='fit'?null:g.ratio/g.lead,select.value);refresh();});
  const observer=new ResizeObserver(()=>refresh());
+ // idle: something that lies on the picture and has a use of its own. A second finger makes the two of them hold the picture.
+ function listen(node,pane,idle=false){
+  node.addEventListener('pointerdown',e=>{
+   if(e.button!==0||pane[1].hidden||!idle&&e.target.closest('button'))return;
+   if(e.isPrimary){fingers.clear();two=false;}
+   if(!fingers.size)boxes.clear();
+   if(!geometry(pane))return;
+   if(fingers.size&&(away()||pageLarge()))return drop();
+   if(!idle||fingers.size)node.setPointerCapture(e.pointerId);
+   if(!idle){node.focus({preventScroll:true});e.preventDefault();}
+   if(fingers.size<2)down(e.pointerId,{x:e.clientX,y:e.clientY,from:[e.clientX,e.clientY],t:e.timeStamp,pane,idle});
+  });
+  node.addEventListener('pointermove',e=>move(e.pointerId,e.clientX,e.clientY,e.timeStamp));
+  node.addEventListener('pointerup',e=>{
+   const f=fingers.get(e.pointerId);if(!f)return;
+   const press=e.pointerType==='touch'&&!two&&!idle&&!f.gone&&e.timeStamp-f.t<300&&Math.hypot(e.clientX-f.from[0],e.clientY-f.from[1])<12;
+   move(e.pointerId,e.clientX,e.clientY,e.timeStamp);lift(e.pointerId,e.timeStamp);
+   if(e.pointerType==='touch')touched=e.timeStamp;
+   if(!press){tap=null;return;}
+   const now={t:e.timeStamp,x:e.clientX,y:e.clientY},before=[tap,lastPress].find(p=>p&&now.t-p.t<320&&Math.hypot(p.x-now.x,p.y-now.y)<40);
+   tap=before?null:now;lastPress=null;if(before)toggle(pane,now,true,before);
+  });
+  for(const type of ['pointercancel','lostpointercapture'])node.addEventListener(type,e=>lift(e.pointerId));
+  node.addEventListener('touchmove',noScroll,{passive:false});
+ }
  for(const pane of panes){
   const [box,picture]=pane;
   picture.draggable=false;box.tabIndex=0;
   box.title='滾輪縮放 · 拖曳移動 · 按兩下切換原尺寸與適合畫面';
-  picture.addEventListener('load',()=>refresh());observer.observe(box);
+  picture.addEventListener('load',()=>refresh());observer.observe(box);listen(box,pane);
   box.addEventListener('wheel',e=>{
    if(e.ctrlKey||e.metaKey||!e.deltaY||picture.hidden||select.disabled)return;
-   const g=geometry(pane);if(!g)return;
+   boxes.clear();const g=geometry(pane);if(!g)return;
    e.preventDefault();
    const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?g.h:1);
    const ratio=g.ratio*Math.exp(-Math.max(-160,Math.min(160,delta))*.002);
-   zoomAt(pane,Math.max(Math.min(g.fit/4,0.1),Math.min(most(g),ratio)),{x:e.clientX,y:e.clientY});
+   zoomAt(pane,Math.max(Math.min(g.fit/4,0.1),Math.min(g.most,ratio)),{x:e.clientX,y:e.clientY});
   },{passive:false});
-  box.addEventListener('pointerdown',e=>{
-   if(e.button!==0||picture.hidden||!geometry(pane))return;
-   if(fingers.size<2)fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,pane});
-   box.setPointerCapture(e.pointerId);box.focus({preventScroll:true});e.preventDefault();
-  });
-  box.addEventListener('pointermove',e=>{
-   const finger=fingers.get(e.pointerId);if(!finger)return;
-   const both=[...fingers.values()],before=middle([both[0],both.at(-1)]),on=both[0].pane;finger.x=e.clientX;finger.y=e.clientY;
-   const after=middle([both[0],both.at(-1)]),g=geometry(on);if(!g)return; // One finger is its own middle.
-   x+=(after.x-before.x)/g.dw;y+=(after.y-before.y)/g.dh;refresh(on);
-   if(both.length>1&&before.wide)zoomAt(on,Math.max(g.fit,Math.min(most(g),g.ratio*after.wide/before.wide)),after);
-  });
-  box.addEventListener('lostpointercapture',e=>{fingers.delete(e.pointerId)});
-  box.addEventListener('touchmove',noScroll,{passive:false});
   box.addEventListener('keydown',e=>{
    const v={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-   const g=geometry(pane);if(!v||!g)return;
-   x+=v[0]*24/g.dw;y+=v[1]*24/g.dh;refresh(pane);e.preventDefault();
+   const g=geometry(pane);if(!v||!g||e.target!==box)return;
+   halt();x+=v[0]*24/g.dw;y+=v[1]*24/g.dh;refresh(pane);e.preventDefault();
   });
   box.addEventListener('dblclick',e=>{
-   if(picture.hidden||!geometry(pane))return;
-   const fit=select.value==='fit';reset();if(fit)select.value='100';
-   refresh(pane);e.preventDefault();
+   if(picture.hidden||e.target.closest('button')||e.timeStamp-touched<700)return; // A finger was heard above.
+   toggle(pane,{x:e.clientX,y:e.clientY},false);e.preventDefault();
   });
  }
- return {reset,refresh};
+ return {reset,refresh,take,move,lift,join:node=>listen(node,panes[0],true),both:()=>fingers.size>1};
+}
+// Where a whole picture lies in the window, with what its frame cuts off.
+function lies(img){
+ const r=img.getBoundingClientRect(),style=getComputedStyle(img),k=(style.objectFit==='cover'?Math.max:Math.min)(r.width/img.naturalWidth,r.height/img.naturalHeight);
+ const w=style.objectFit==='fill'?r.width:img.naturalWidth*k,h=style.objectFit==='fill'?r.height:img.naturalHeight*k,[px,py]=style.objectPosition.split(' ').map(v=>/%$/.test(v)?parseFloat(v)/100:.5);
+ return {x:r.left+(r.width-w)*px+w/2,y:r.top+(r.height-h)*py+h/2,w,h};
 }
 // What one finger does on a picture that is not enlarged: a wipe turns to the next one, and a touch opens it. A second finger enlarges, so it ends both.
 function wireWipe(box,free,turn,{image=null,down=false,touch=null}={}){
@@ -2939,7 +3169,7 @@ async function compareVisible(base,output,stillSelected){
 }
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),info=el('info'),glow=el('glowImage');
- const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'));
+ const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'),[],{away:()=>narrow.matches});
  const report=el('styleAnswer'),reader=el('reader'),toggle=el('viewReport'),reveal=el('canvasInfo');
  let job=null,resultView=false,checkedPair=null,landed=null;
  const pictures=()=>data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at); // in the order of the strip
@@ -3143,7 +3373,9 @@ function createStudio(){
  el('backToDraft').onclick=source;
  el('canvasCompare').onclick=()=>openCompare(job,el('canvasCompare'));
  el('canvasVersions').onclick=()=>window.noctqBatchView.openVersions(job.id,el('canvasVersions'));el('canvasStar').onclick=()=>void toggleStar(job);
- el('canvasLarge').onclick=()=>openImagePreview(resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'),pictures);
+ // What the large view needs to show the same as the canvas.
+ const large=()=>[resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'),pictures,true,photo];
+ el('canvasLarge').onclick=()=>openImagePreview(...large());
  el('canvasEdit').onclick=()=>asPrevious(job);el('baseUse').onclick=()=>asPrevious(job,true);
  el('basePin').onclick=()=>{pin=!pinned();if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
@@ -3157,7 +3389,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,source,sync,refreshReport,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ return {show,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
 // On a phone the box is small while nobody writes, and the picture has the room. It waits a moment, or what a finger touches next would move away from it.
@@ -3261,19 +3493,31 @@ controls(true);count();poll();
  el('maskUndo').onclick=()=>travel(back,forward);
  el('maskRedo').onclick=()=>travel(forward,back);
  el('maskOpacity').oninput=()=>view.style.opacity=el('maskOpacity').value/100;
- const wrap=el('maskViewport');let wide=1; // wide: how many times larger than the whole picture in its window
+ const wrap=el('maskViewport'),work=wrap.querySelector('.draw-work'),whole=el('maskWhole');let wide=1; // wide: how many times larger than the whole picture in its window
  function enlarge(factor){
   wide=factor;base.style.maxWidth='none';base.style.maxHeight='none';
   base.style.width=Math.round(Math.min(wrap.clientWidth/view.width,(narrow.matches?wrap.clientHeight:innerHeight*.5)/view.height,1)*view.width*factor)+'px';
+  whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
  }
  el('maskZoom').onchange=()=>enlarge(Number(el('maskZoom').value));
+ whole.onclick=()=>{el('maskZoom').value='1';enlarge(1);};
  // Two fingers move and enlarge it, as on every other picture. What the first one drew until the second came is taken back.
- const touches=new Map(),between=()=>{const [a,b]=[...touches.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,apart:Math.hypot(a.x-b.x,a.y-b.y)};};
- let pinched=null;
+ // While they hold it, it only looks larger. The page is laid out once, when one of them leaves.
+ const touches=new Map();let pinched=null,due=0;
  function pinch(){
-  const now=between(),r=view.getBoundingClientRect(),at=[(pinched.x-r.left)/r.width,(pinched.y-r.top)/r.height];
-  if(pinched.apart)enlarge(Math.max(1,Math.min(8,wide*now.apart/pinched.apart)));
-  const n=view.getBoundingClientRect();wrap.scrollLeft+=n.left+at[0]*n.width-now.x;wrap.scrollTop+=n.top+at[1]*n.height-now.y;pinched=now;
+  const m=between(...touches.values()),r=work.getBoundingClientRect(),w=wrap.getBoundingClientRect();
+  pinched={m,r,w,wide,at:[(m.x-r.left)/r.width,(m.y-r.top)/r.height],by:1,left:r.left,top:r.top};work.style.transformOrigin='0 0';work.style.willChange='transform';
+ }
+ function spread(){
+  due=0;if(!pinched||touches.size!==2)return;
+  const {m,r,w,at}=pinched,now=between(...touches.values()),by=pinched.by=m.wide?Math.max(1,Math.min(8,pinched.wide*now.wide/m.wide))/pinched.wide:1;
+  const place=(middle,share,long,from,side)=>long<=side?from+(side-long)/2:Math.max(from+side-long,Math.min(from,middle-share*long));
+  pinched.left=place(now.x,at[0],r.width*by,w.left,w.width);pinched.top=place(now.y,at[1],r.height*by,w.top,w.height);
+  work.style.transform='translate('+(pinched.left-r.left)+'px,'+(pinched.top-r.top)+'px) scale('+by+')';
+ }
+ function lay(){
+  if(due)cancelAnimationFrame(due);if(!pinched)return;spread();
+  const {w,by,left,top}=pinched;work.style.transform=work.style.willChange='';enlarge(pinched.wide*by);wrap.scrollLeft=w.left-left;wrap.scrollTop=w.top-top;
  }
  dialog.addEventListener('keydown',e=>{
   if(!ready||encoding||drawing||e.repeat||e.isComposing)return;
@@ -3371,16 +3615,22 @@ controls(true);count();poll();
  let sized=false;el('drawSize').oninput=e=>{sized||=!!e;el('drawSizeValue').textContent=el('drawSize').value};
  el('drawClear').onclick=()=>{if(!ready||encoding)return;remember();pc.clearRect(0,0,paint.width,paint.height);redraw();showBounds();say('已清除畫布選區，尚未套用。');};
  el('drawClose').onclick=()=>dialog.close();
+ // A finger draws as soon as it moves or has lain there for a moment. Until then it may be the first of two.
+ let coming=null;
+ const forget=()=>{clearTimeout(coming?.timer);coming=null;};
+ function takeBack(){if(!drawing)return;stop();travel(back,forward);forward.pop();historyButtons();}
+ function begin(){const from=coming?.at;forget();if(!from||!ready||encoding)return;remember();drawing=true;last=from;mark(from,from);}
  view.onpointerdown=e=>{if(!ready||encoding||e.button!==0)return;e.preventDefault();cursor.hidden=true;
   if(e.pointerType==='touch'){
    if(e.isPrimary)touches.clear();if(touches.size<2)touches.set(e.pointerId,{x:e.clientX,y:e.clientY});view.setPointerCapture(e.pointerId);
-   if(touches.size===2){if(drawing){stop();travel(back,forward);forward.pop();historyButtons();}pinched=between();return;}
+   if(touches.size===2){forget();takeBack();if(pageLarge())touches.clear();else pinch();return;}
    if(mode==='color')return; // It picks when the finger leaves, for a second one may still come.
+   coming={at:position(e),x:e.clientX,y:e.clientY,timer:setTimeout(begin,90)};return;
   }
   if(mode==='color'){pickColor(position(e));return}remember();drawing=true;view.setPointerCapture(e.pointerId);last=position(e);mark(last,last);};
- view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){pinch();return;}}if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
+ view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){if(!due)due=requestAnimationFrame(spread);return;}}if(coming&&Math.hypot(e.clientX-coming.x,e.clientY-coming.y)>8)begin();if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
  const stop=()=>{if(drawing)showBounds();drawing=false;last=null};
- const lift=e=>{stop();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
+ const lift=e=>{if(coming&&e.type==='pointerup')begin();forget();if(e.type==='pointercancel'&&pageLarge())takeBack();stop();if(touches.size===2&&touches.has(e.pointerId))lay();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
  view.onpointerup=lift;view.onpointercancel=lift;view.onlostpointercapture=lift;
  view.onkeydown=e=>{if(!ready||encoding)return;const step=e.ctrlKey?1:10,delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
   if(delta){e.preventDefault();keypoint.x=Math.max(0,Math.min(view.width-1,keypoint.x+delta[0]));keypoint.y=Math.max(0,Math.min(view.height-1,keypoint.y+delta[1]));keyCursor();}
@@ -3740,7 +3990,10 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('trainCount').textContent=[n+' 張'+(kept?'，'+kept+' 張留作考題':''),n<10?'建議 10 到 30 張':'',small?small+' 張偏小':''].filter(Boolean).join(' · ');
  }
  // One picture in large, with its words and buttons beside it. The arrows go through the pictures that the page lists.
- const pic=el('picDialog'),photo=el('picPhoto'),picZoom=wireCanvasZoom(photo.parentElement,photo,el('picZoom'));
+ const pic=el('picDialog'),photo=el('picPhoto'),picZoom=wireCanvasZoom(photo.parentElement,photo,el('picZoom'),[],{size:()=>sizeOfPic(),grown:n=>{ // It comes with 2048 pixels at most. Somebody who looks closer gets all of them.
+  const size=sizeOfPic(),src=photo.dataset.of;if(size&&src&&photo.naturalWidth<size[0]&&n*size[0]>photo.naturalWidth&&photo.dataset.whole!==src){photo.dataset.whole=src;bringIn(photo,[photo.currentSrc,src.replace('large=1','whole=1')]);}
+ }}),sizeOfPic=()=>now?.pictures.find(p=>p.file===shown?.file)?.size;
+ for(const id of ['picBack','picNext'])picZoom.join(el(id));
  const hint=el('picHint'),hints=new Map(); // What was typed for a picture and not sent yet.
  let shown=null,order=[],known=new Set(),cutToo=false,backdrop=false,warned='';
  const cardOf=file=>[...cards.values()].find(c=>c.file===file);
@@ -3785,8 +4038,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('picOnlyNote').textContent=!cuts?'整批的「去背，只學主體」沒有打開。':exam?'考題不拿去訓練，所以不用去背。':whole?'這張連背景一起學。':p.cut&&!cut?'找不到主體，這張會整張都學。':'背景不會學進畫風。';
   fillStrip();
   const focus=document.activeElement;if(!pic.contains(focus)||focus.disabled||!focus.checkVisibility())photo.parentElement.focus({preventScroll:true}); // Or the arrow keys would go nowhere.
-  if(photo.getAttribute('src')===src)return;
-  el('picState').textContent='正在載入圖片…';el('picState').hidden=false;photo.hidden=true;showClear(photo,{alpha:on,size:p.size});photo.src=src;
+  if(photo.dataset.of===src)return;
+  const small=on?cutAt(p):pictureAt(p.file);photo.dataset.of=src;delete photo.dataset.whole;
+  el('picState').textContent='正在載入圖片…';el('picState').hidden=false;photo.hidden=true;showClear(photo,{alpha:on,size:p.size});bringIn(photo,[small,src]);
  }
  function fillStrip(){
   const strip=el('picStrip'),files=JSON.stringify(order);strip.hidden=order.length<2;
@@ -3823,13 +4077,13 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // The words go back to their card, and what can still be undone stays in reach.
  function leavePic(){
   const last=shown;if(!last)return null;
-  leaveCard();shown=null;photo.removeAttribute('src');photo.hidden=true;el('picStrip').replaceChildren();delete el('picStrip').dataset.files;
+  leaveCard();shown=null;bringIn(photo,[]);delete photo.dataset.of;photo.removeAttribute('src');photo.hidden=true;el('picStrip').replaceChildren();delete el('picStrip').dataset.files;
   if(pic.contains(el('toast')))(dialog.open?dialog:document.body).append(el('toast'));
   return last;
  }
  pic.addEventListener('close',()=>{const last=leavePic();if(last?.item.isConnected){last.pair.focus({preventScroll:true});last.item.scrollIntoView({block:'nearest'});}});
  // One trial picture in the whole window. The keys, the buttons and a finger go to another scene or to another result. The place and the scale stay, so only the difference moves.
- const trial=el('trialDialog'),trialPhoto=el('trialPhoto'),trialOwn=el('trialOwn'),trialCut=el('trialCut'),trialZoom=wireCanvasZoom(trialPhoto.parentElement,trialPhoto,el('trialZoom'),[[trialOwn.parentElement,trialOwn]],{alike:true});
+ const trial=el('trialDialog'),trialPhoto=el('trialPhoto'),trialOwn=el('trialOwn'),trialCut=el('trialCut'),trialZoom=wireCanvasZoom(trialPhoto.parentElement,trialPhoto,el('trialZoom'),[[trialOwn.parentElement,trialOwn]],{alike:true,stage:el('trialStage')});
  const stepsOf=r=>r.file?r.steps+' 步':'沒有訓練',loaded=new Map();
  let viewed=null; // {from: what was pressed, scene: its place, row: the result, way: how it is compared}
  // Pictures that were seen or may be next stay in the page while the view is open. Between two of them nothing flickers.
@@ -3890,8 +4144,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(up)stepResult(up);else if(e.target===trialCut)setCut(Number(trialCut.getAttribute('aria-valuenow'))+2*side);else stepScene(side);
  },true);
  trialCut.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();trialCut.setPointerCapture(e.pointerId);trialCut.focus({preventScroll:true});};
- trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId))return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
- trialCut.addEventListener('touchmove',noScroll,{passive:false});
+ trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId)||trialZoom.both())return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
+ trialZoom.join(trialCut); // The line lies over the middle, where one of two fingers often comes down.
  wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(x<0?1:-1);else stepResult(y<0?1:-1);});
  trial.addEventListener('close',()=>{
   if(trial.open)return; // Opened again before this was heard.
@@ -4884,7 +5138,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   hold.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();release();}});
   window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
   compare.addEventListener('close',()=>{release();slider.value='0';sync();});
-  for(const img of [before,after]){img.addEventListener('load',sync);img.addEventListener('error',sync);new MutationObserver(sync).observe(img,{attributes:true,attributeFilter:['src','hidden','style']});}
+  for(const img of [before,after]){img.addEventListener('load',sync);img.addEventListener('error',sync);new MutationObserver(all=>{if(all.every(m=>m.attributeName==='style'))image.style.transform=after.style.transform;else sync();}).observe(img,{attributes:true,attributeFilter:['src','hidden','style']});}
   new MutationObserver(sync).observe(compare,{attributes:true,attributeFilter:['open']});sync();
  }
 })();

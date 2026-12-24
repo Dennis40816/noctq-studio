@@ -1136,6 +1136,16 @@ class TrainStyle(unittest.TestCase):
                 tool.run('我的', step)
             self.assertTrue(training.last('我的')['text'].startswith(text), training.last('我的')['text'])
 
+    def test_somebody_who_looks_closely_gets_all_the_pixels(self):
+        path = self.add('large.png', (3000, 1200))
+        training.keep_mask(path, Image.new('L', (3000, 1200), 255))
+        kept = training._cards.cache_info().currsize + training._large.cache_info().currsize
+        for cut, form in ((False, 'JPEG'), (True, 'WEBP')):
+            for edge, size in ((None, (3000, 1200)), (2048, (2048, 819)), (480, (480, 192))):
+                with self.subTest(cut=cut, edge=edge), Image.open(io.BytesIO(training.view(path, cut, edge)[0])) as image:
+                    self.assertEqual((image.format, image.size), (form, size))
+        self.assertEqual(training._cards.cache_info().currsize + training._large.cache_info().currsize - kept, 4, 'the whole one is not kept in memory')
+
     def test_every_picture_is_learned_at_the_size_it_has(self):
         self.add('large.png', (1500, 1000), words='x')
         self.add('small.png', (900, 700), words='x')
@@ -4814,6 +4824,9 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual([p['cut']['found'] for p in view['pictures']], [True, True])
         code, data = self.main.call('/api/training/' + training_path('厚塗/picture/男孩.png?of=cutout'), raw=True)
         self.assertEqual((code, data[8:12]), (200, b'WEBP'))
+        code, data = self.main.call('/api/training/' + training_path('厚塗/picture/男孩.png?whole=1'), raw=True)
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual((code, list(image.size)), (200, view['pictures'][1]['size']))
         for file in ('男孩.png', '男孩-2.png'):  # The second one joins the run of the first.
             self.send('厚塗/run', {'step': 'cut', 'file': file})
         again = self.wait('厚塗')
