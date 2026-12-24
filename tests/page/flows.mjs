@@ -1188,9 +1188,28 @@ const flows = {
     await p.until(`${cards}===3`, 'a folder can be dropped'); await p.click('.train-card:nth-child(3) .icon'); await p.until(`${cards}===2`);
     await change(words(0), '我寫的描述');
     // A click shows a picture large, also before its subject is cut out.
-    await p.click('.train-pair'); await p.until(`document.querySelector('#imagePreview').open&&document.querySelector('#imagePreviewPhoto').naturalWidth===1280`, 'the picture, large');
-    assert.equal(await p.run(text('#imagePreviewTitle')), 'base.png'); await tidy('a picture in large'); await look('picture');
-    await p.key('Escape', 27); await p.until(`!document.querySelector('#imagePreview').open&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
+    const large = `document.querySelector('#picPhoto')`, title = text('#picTitle'), isOpen = `document.querySelector('#picDialog').open`;
+    await p.click('.train-pair'); await p.until(`${isOpen}&&${large}.naturalWidth===1280`, 'the picture, large');
+    assert.deepEqual([await p.run(title), await p.run(text('#picAt')).then(t => t.slice(0, 9)), await p.run(`document.querySelector('#picBack').disabled`)], ['base.png', '第 1 / 2 張', true]);
+    assert.equal(await p.run(`document.querySelector('#picPanel textarea').value`), '我寫的描述', 'its words stand beside it');
+    await tidy('a picture in large'); await look('picture');
+    // The arrows and the arrow keys go through the pictures. In the words the keys move the caret.
+    await p.click('#picNext'); await p.until(`${title}==='small.png'&&${large}.naturalWidth>0&&!${large}.hidden`, 'the next one');
+    assert.equal(await p.run(`document.querySelector('#picNext').disabled`), true); await p.click('#picDialog h2'); await p.key('ArrowLeft', 37); await p.until(`${title}==='base.png'`, 'and back with a key');
+    await p.click('#picPanel textarea'); await p.key('ArrowRight', 39); assert.equal(await p.run(title), 'base.png');
+    // The small pictures below lead to any of them, and say which one still needs something.
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.pic-thumb')].map(b=>[b.ariaLabel,b.ariaCurrent])`), [['base.png', 'true'], ['small.png，還沒有描述', null]]);
+    await p.click('.pic-thumb:nth-child(2)'); await p.until(`${title}==='small.png'&&${text('#picWrite')}==='讓模型寫描述'&&document.querySelector('#picCheck').hidden`, 'one without words has only the writing');
+    await p.click('.pic-thumb:nth-child(1)'); await p.until(`${title}==='base.png'&&${text('#picWrite')}==='重寫描述'`);
+    // What holds for the training is a switch, and the card says the same.
+    await p.click('#picExam'); await p.until(`document.querySelector('#picExam').checked&&document.querySelector('#picOnly').disabled&&/考題/.test(document.querySelector('#picDesk .row').textContent)`, 'kept for the test');
+    await p.click('#picExam'); await p.until(`!document.querySelector('#picExam').checked&&!document.querySelector('#picOnly').disabled`);
+    await p.click('#picOnly'); await p.until(`!document.querySelector('#picOnly').checked&&/連背景一起學/.test(${text('#picOnlyNote')})`); await p.click('#picOnly'); await p.until(`document.querySelector('#picOnly').checked`);
+    // Words that are typed here are those of the card, also when the arrow comes right after them.
+    await p.run(`(()=>{const e=document.querySelector('#picPanel textarea');e.value='在大圖旁邊改的';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await p.click('#picNext'); await p.until(`${title}==='small.png'`); assert.equal(await p.run(words(0) + '.value'), '在大圖旁邊改的'); await p.click('#picBack'); await p.until(`${title}==='base.png'`);
+    await change(`document.querySelector('#picPanel textarea')`, '我寫的描述');
+    await p.key('Escape', 27); await p.until(`!${isOpen}&&document.querySelector('#trainDialog').open&&document.activeElement.className==='train-pair'`, 'back to the pictures');
     const extra = `document.querySelector('#trainCutNow')`, menu = n => `.train-card:nth-child(${n}) .train-menu`;
     const items = n => p.run(`[...document.querySelectorAll('${menu(n)} .deed')].filter(b=>!b.hidden).map(b=>b.querySelector('span').textContent)`);
     const deed = async (n, name) => {
@@ -1217,8 +1236,12 @@ const flows = {
     await p.run(`(()=>{const e=document.querySelector('#trainSplit');e.value=80;e.dispatchEvent(new Event('input'));})()`);
     assert.notEqual(await p.run(line), half, 'the slider moves the line in the pictures');
     await tidy('pictures with words'); await look('pictures');
-    await p.click('.train-pair'); await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`, 'the picture before and after, large');
-    await tidy('a cutout in large'); await look('cutout'); await p.key('Escape', 27); await p.until(`!document.querySelector('#compareDialog').open`);
+    await p.click('.train-pair'); await p.until(`${isOpen}&&!${large}.hidden&&!document.querySelector('#picCut').hidden`, 'the picture, large');
+    const plain = await p.run(`${large}.src`); await p.click('#picCut'); await p.until(`${large}.src!==${JSON.stringify(plain)}&&!${large}.hidden&&document.querySelector('#picCut').ariaPressed==='true'`, 'only its subject, in the same place');
+    await tidy('a cutout in large'); await look('cutout');
+    await p.size(390, 844); await tidy('a picture in large on a phone'); await look('picture-phone');
+    await p.run(`document.querySelector('#picDialog').scrollTo(0,9999)`); await look('picture-phone-end'); await p.size(1366, 768); await p.click('#picWhole'); await p.until(`${large}.src===${JSON.stringify(plain)}`);
+    await p.key('Escape', 27); await p.until(`!${isOpen}`);
     const cutout = `document.querySelector('.train-card:nth-child(2) .clear').src`, wrong = await p.run(cutout);
     await deed(2, '重做去背'); await p.until(`${cutout}!==${JSON.stringify(wrong)}&&!document.querySelector('#trainGo').hidden`, 'it is cut out again');
     // Words can be written again too, and the old ones come back.
@@ -1461,6 +1484,9 @@ const flows = {
     assert.equal(await p.run(doing), 'small.png'); const second = await p.run(clock); await p.until(`${clock}!==${JSON.stringify(second)}`, 'the seconds go on');
     await go({...writing, left: 400, file: 'base.png', since: Date.now() / 1000 - 30, usual: 60}); await p.until(`/^這張 \\d+ 秒 · 全部還要約 \\d+ 分 \\d\\d 秒，預計 .*\\d\\d:\\d\\d 完成$/.test(${clock})`, 'how long it takes and when it ends');
     assert.equal(await p.run(doing), 'base.png'); assert.match(await p.run(text('.doing .train-doing')), /^\d+ 秒$/);
+    await p.click('.doing .train-pair'); await p.until(`/^正在寫描述 · \\d+ 秒$/.test(${text('#picBusy')})&&document.querySelector('#picDeeds').hidden`, 'the large view tells it too');
+    await tidy('the large view while words are written'); await look('describing-large');
+    await p.click('#picNext'); await p.until(`document.querySelector('#picBusy').hidden&&!document.querySelector('#picDeeds').hidden`, 'another one can be asked for meanwhile'); await p.key('Escape', 27); await p.until(`!document.querySelector('#picDialog').open`);
     const part = await p.run(`document.querySelector('#trainBar').value`); assert.ok(part > 1.4 && part < 2, 'the bar moves within one picture: ' + part);
     await tidy('one picture is being described'); await look('describing');
     await go({...writing, left: 400, file: 'base.png', since: Date.now() / 1000 - 400, usual: 60}); await p.until(`/這張比較久，還在等模型$/.test(${clock})`, 'it says so when one takes much longer');

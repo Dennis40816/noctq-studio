@@ -260,6 +260,28 @@
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden></div>
  <div id="previewChecks" class="checks" hidden></div>
 </dialog>
+<dialog id="picDialog" aria-labelledby="picTitle">
+ <div class="image-preview-head"><div><h2 id="picTitle"></h2><p id="picAt" class="quiet"></p></div>
+ <div class="image-preview-actions"><div id="picSides" class="switch" role="group" aria-label="看哪一種" hidden><button type="button" id="picWhole">原圖</button><button type="button" id="picCut">去背後</button></div><select id="picZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
+ <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
+ <div class="pic-body">
+  <div class="pic-view">
+   <div class="pic-stage"><div class="image-preview-frame" role="region" aria-label="訓練圖，滾輪縮放，拖曳平移"><p id="picState" role="status"></p><img id="picPhoto" alt="" hidden></div>
+    <button type="button" class="pic-turn" id="picBack" aria-label="上一張" title="上一張（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button type="button" class="pic-turn" id="picNext" aria-label="下一張" title="下一張（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+   <div id="picStrip" role="group" aria-label="所有圖片"></div>
+  </div>
+  <div class="pic-panel" id="picPanel">
+   <section aria-labelledby="picWords"><div class="pic-head"><h3 id="picWords">描述</h3><span id="picMark"></span><span id="picTurn"></span></div>
+    <div id="picDesk"></div>
+    <div id="picDeeds" class="pic-deeds"><button type="button" id="picWrite" class="primary">重寫描述</button><button type="button" id="picCheck" class="button">檢查有沒有寫錯</button></div>
+    <p id="picBusy" class="pic-deeds" hidden><i class="spin" aria-hidden="true"></i><span></span></p></section>
+   <section aria-labelledby="picUse"><h3 id="picUse">訓練時</h3>
+    <div class="pic-choice"><label for="picOnly">去背，只學主體</label><button type="button" id="picRecut" class="text-action" hidden></button><input type="checkbox" role="switch" class="toggle" id="picOnly" aria-describedby="picOnlyNote"><small id="picOnlyNote" class="quiet"></small></div>
+    <div class="pic-choice"><label for="picExam">留作考題</label><input type="checkbox" role="switch" class="toggle" id="picExam" aria-describedby="picExamNote"><small id="picExamNote" class="quiet">不拿去訓練。練完照描述畫一張，和它並排比。</small></div></section>
+   <button type="button" id="picDrop" class="text-action danger-outline">移除這張圖</button>
+  </div>
+ </div>
+</dialog>
 <dialog id="compareDialog" aria-labelledby="compareTitle">
  <div class="image-preview-head"><div><h2 id="compareTitle">左右對照</h2><p id="compareStatus" class="quiet" role="status">載入圖片中…</p></div><form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉左右對照" autofocus>×</button></form></div>
  <div class="row compare-tools"><label for="compareZoom">同步縮放</label><select id="compareZoom"><option value="fit">符合視窗</option><option value="100">100%</option><option value="200">200%</option></select></div>

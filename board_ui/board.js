@@ -3153,22 +3153,24 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
   const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
-  const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span')),item=node('div',{className:'train-card'},shot,away,menu,doing,words,node('div',{className:'row'},line,about,weak),wrong,better);
+  const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span'));
+  const row=node('div',{className:'row'},line,about,weak),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
-   b.onclick=()=>{menu.open=false;menu.firstChild.focus({preventScroll:true});run();};sheet.append(b);
+   b.onclick=()=>{if(menu.contains(b)){menu.open=false;menu.firstChild.focus({preventScroll:true});}run();};sheet.append(b);
    return (text,off=false)=>{b.hidden=!text;b.disabled=off;title.textContent=text;};
   };
   // While others are being done, this one joins the line.
-  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');void act('run',{step,file},name).then(()=>{if(now?.name===name)void look(name);});};
+  let waits=false; // Asked for, and its turn has not come yet.
+  const single=step=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');waits=true;void act('run',{step,file},name).then(out=>{if(!out)waits=false;}).then(()=>{if(now?.name===name)void look(name);});};
   const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
    const was=list(key),on=!was.includes(file);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
   };
   const write=deed(()=>single('describe')),compare=deed(()=>single('check'));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
-  words.onchange=()=>{saved=wordings[at]=words.value.trim();send();};
+    words.onchange=()=>{saved=wordings[at]=words.value.trim();send();};
   // What the check found. A click takes over what the picture shows, or takes out what is not there. The words can still be typed.
   let doubted='';
   const doubt=list=>{
@@ -3188,13 +3190,14 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
     ...(was?[node('del',{textContent:was}),' → '+(is||'拿掉')]:['補上 '+is]))));
   };
   away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
-  pair.onclick=()=>{
-   const whole=pictureAt(file)+'?large=1';
-   if(cut.hidden)openImagePreview({title:file,result:{url:whole,size:p.size}},pair);
-   else openCompare({reference_url:whole,result:{url:cutAt(seen,'&large=1'),alpha:true,size:p.size}},pair,['原圖','去背後']);
-  };
-  return {item,fill(p){
-   seen=p;const mine=!!now.run?.going&&now.run.file===file;item.classList.toggle('doing',mine);doing.hidden=!mine;
+  pair.onclick=()=>openPic(file);
+  // The same words serve the card and the large view, so that both always say the same.
+  const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
+  const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
+  const deeds={picWrite:()=>single('describe'),picCheck:()=>single('check'),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
+  return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
+   seen=p;const going=!!now.run?.going,mine=going&&now.run.file===file;if(mine||!going)waits=false;
+   item.classList.toggle('doing',mine);doing.classList.toggle('waits',waits);doing.hidden=!mine&&!waits;if(waits)doing.lastChild.textContent='排隊中';
    const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
    if(p.words!==saved&&!sending&&document.activeElement!==words){ // Written by the model meanwhile.
@@ -3222,6 +3225,67 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const small=now.pictures.filter(p=>p.small).length,kept=now.pictures.filter(p=>now.settings['考題'].includes(p.file)).length,n=now.pictures.length;
   el('trainCount').textContent=[n+' 張'+(kept?'，'+kept+' 張留作考題':''),n<10?'建議 10 到 30 張':'',small?small+' 張偏小':''].filter(Boolean).join(' · ');
  }
+ // One picture in large, with its words and buttons beside it. The arrows go through the pictures that the page lists.
+ const pic=el('picDialog'),photo=el('picPhoto'),picZoom=wireCanvasZoom(photo.parentElement,photo,el('picZoom'));
+ let shown=null,order=[],cutToo=false,backdrop=false;
+ const cardOf=file=>[...cards.values()].find(c=>c.file===file);
+ function openPic(file){
+  order=now.pictures.map(p=>p.file).filter(f=>cardOf(f)?.item.checkVisibility());if(!pic.open)pic.showModal();turnPic(file);
+ }
+ function turnPic(file){
+  shown?.home();shown=cardOf(file);shown.lend();el('picPanel').scrollTop=0;picZoom.reset();fillPic();tick();
+  const strip=el('picStrip'),b=strip.querySelector('[aria-current]');if(b)strip.scrollLeft=b.offsetLeft-strip.offsetLeft-(strip.clientWidth-b.offsetWidth)/2;
+ }
+ function fillPic(){
+  const at=order.indexOf(shown.file),there=file=>now.pictures.find(p=>p.file===file),p=there(shown.file);
+  if(!p){ // It was taken out of the training. The next one takes its place.
+   const next=[...order.slice(at+1),...order.slice(0,at).reverse()].find(there);order=order.filter(there);
+   return next?turnPic(next):pic.close();
+  }
+  const cut=!!p.cut?.found,on=cut&&cutToo,src=on?cutAt(p,'&large=1'):pictureAt(p.file)+'?large=1';
+  el('picTitle').textContent=photo.alt=p.file;el('picAt').textContent='第 '+(at+1)+' / '+order.length+' 張 · '+p.size.join(' × ');
+  el('picBack').disabled=!at;el('picNext').disabled=at===order.length-1;
+  el('picSides').hidden=!cut;el('picWhole').setAttribute('aria-pressed',!on);el('picCut').setAttribute('aria-pressed',on);
+  const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
+  mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':p.checked?'檢查過了':'還沒檢查';mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
+  el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
+  el('picWrite').textContent=p.words?'重寫描述':'讓模型寫描述';el('picCheck').hidden=!p.words;for(const id of ['picWrite','picCheck','picRecut'])el(id).disabled=busy;
+  const cuts=now.settings['去背'],whole=now.settings['不去背'].includes(p.file),exam=now.settings['考題'].includes(p.file),only=el('picOnly'),recut=el('picRecut');
+  only.checked=cuts&&!whole&&!exam;only.disabled=!cuts||exam;el('picExam').checked=exam;recut.hidden=!only.checked||mine||waits;recut.textContent=p.cut?'重做去背':'現在就去背';
+  el('picOnlyNote').textContent=!cuts?'整批的「去背，只學主體」沒有打開。':exam?'考題不拿去訓練，所以不用去背。':whole?'這張連背景一起學。':p.cut&&!cut?'找不到主體，這張會整張都學。':'背景不會學進畫風。';
+  fillStrip();
+  if(photo.getAttribute('src')===src)return;
+  el('picState').textContent='正在載入圖片…';el('picState').hidden=false;photo.hidden=true;showClear(photo,{alpha:on,size:p.size});photo.src=src;
+ }
+ function fillStrip(){
+  const strip=el('picStrip'),files=JSON.stringify(order);strip.hidden=order.length<2;
+  if(strip.dataset.files!==files){
+   strip.dataset.files=files;strip.replaceChildren(...order.map(file=>{
+    const b=document.createElement('button');b.type='button';b.className='pic-thumb';b.onclick=()=>turnPic(file);b.append(Object.assign(document.createElement('img'),{src:pictureAt(file),alt:''}));return b;}));
+  }
+  order.forEach((file,i)=>{
+   const b=strip.children[i],p=now.pictures.find(p=>p.file===file),n=p?.doubts.length,state=now.run?.going&&now.run.file===file?'doing':!p?.words?'empty':n?'doubt':'';
+   b.dataset.state=state;b.dataset.count=n;b.title=file;b.setAttribute('aria-label',file+{doing:'，正在處理',empty:'，還沒有描述',doubt:'，'+n+' 句可能寫錯','':''}[state]);
+   if(file===shown.file)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
+  });
+ }
+ const stepPic=by=>{const next=order[order.indexOf(shown.file)+by];if(next)turnPic(next);};
+ photo.onload=()=>{el('picState').hidden=true;photo.hidden=false;picZoom.refresh();};
+ photo.onerror=()=>{if(pic.open){photo.hidden=true;el('picState').hidden=false;el('picState').textContent='無法載入圖片，檔案可能已移動。';}};
+ el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
+ for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;fillPic();};
+ for(const id of ['picWrite','picCheck','picRecut','picOnly','picExam','picDrop'])el(id).onclick=()=>shown.deeds[id]();
+ // In a picture that is enlarged the arrow keys move it, as everywhere.
+ pic.addEventListener('keydown',e=>{
+  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('textarea,select')||photo.parentElement.contains(e.target)&&el('picZoom').value!=='fit')return;
+  e.preventDefault();e.stopPropagation();stepPic(by);
+ },true);
+ pic.addEventListener('pointerdown',e=>{backdrop=e.target===pic;});
+ pic.addEventListener('click',e=>{if(backdrop&&e.target===pic)pic.close();backdrop=false;});
+ pic.addEventListener('close',()=>{
+  const last=shown;shown=null;last.home();photo.removeAttribute('src');photo.hidden=true;
+  if(last.item.isConnected){last.pair.focus({preventScroll:true});last.item.scrollIntoView({block:'nearest'});}
+ });
  const edge=el('trainEdge'),ownSides=[el('trainWide'),el('trainHigh')],ownEdge=()=>typeof now.settings['圖片邊長']==='string'?now.settings['圖片邊長'].split('x'):null;
  const learned=()=>now.pictures.filter(p=>!now.settings['考題'].includes(p.file)).map(p=>p.learned);
  function showSettings(){
@@ -3344,6 +3408,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const at=Date.now();if(held)held=steadyLeft(held,held.id,NaN,at);
   if(run.file){
    const spent=working(),own=formatDuration(spent),long=spent>Math.max(90,3*(run.usual||60)),chip=grid.querySelector('.doing .train-doing>span');if(chip)chip.textContent=own;
+   if(shown?.file===run.file)el('picBusy').lastChild.textContent='正在'+(/寫描述|檢查|修正|去背/.exec(run.text)?.[0]??'處理')+' · '+own;
    el('trainClock').textContent='這張 '+own+' · '+(long?'這張比較久，還在等模型':held?held.left<1.5?'快好了':'全部還要約 '+longLeft(held.left)+'，預計 '+ending(held.left)+' 完成':'第一張要先載入模型，做完才知道還要多久');
    if(run.total)bar.value=run.done+portion();
   }
@@ -3398,13 +3463,13 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
   const more=left?'有 '+left+' 張沒有檢查完，可以再按一次「檢查有沒有寫錯」。':'';if(state.run?.failed||!bad&&!left)return;
   if(!bad)return void(told={text:more});
-  const only=!grid.contains(document.activeElement);if(only)grid.classList.add('doubted');
+  const only=!grid.contains(document.activeElement)&&!pic.open;if(only)grid.classList.add('doubted');
   told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'+more};
  }
  function show(state){
   sift(state);now=state;if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
-  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();tick();
-  if(began&&!grid.contains(document.activeElement))el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
+  let began=false;still(()=>{began=showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showFoot();if(shown)fillPic();tick();
+  if(began&&!grid.contains(document.activeElement)&&!pic.open)el('trainLive').scrollIntoView({block:'nearest'}); // Not away from the words that somebody is typing.
  }
  function choose(name){
   clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
