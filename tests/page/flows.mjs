@@ -318,6 +318,11 @@ const flows = {
     await p.click('text=只借風格');
     await p.until(`document.querySelector('#intentStyle').checked`);
     await tidy('style only');
+    // The hint names the buttons as they are written, in the place where they are.
+    const steps = await p.run(`(()=>{const hint=document.querySelector('#intentHint'),summary=document.querySelector('#insight>summary');return [hint.textContent,summary.textContent,document.querySelector('#describe1').textContent,document.querySelector('#applyStyle').textContent,summary.getBoundingClientRect().bottom<=hint.getBoundingClientRect().top]})()`);
+    assert.deepEqual([steps[0].match(/「[^」]+」/g), steps[4]], [steps.slice(1, 4).map(x => '「' + x + '」'), true], 'above the hint'); assert.match(steps[0], /上面/);
+    await p.click('#rm1'); await p.until(`/先加入一張圖/.test(${text('#intentHint')})`, 'without a picture it asks for one'); await tidy('style only, no picture');
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
     await p.click('text=改原圖');
     await p.click('#rm1');
     await p.until(`document.querySelector('#refGrid').hidden`, 'the attachment row goes away');
@@ -1083,7 +1088,7 @@ const flows = {
     assert.equal(await p.run(`art.values['畫風']`), '水彩');
   },
   async looks() {
-    const label = text('#artLabel'), last = 'data.jobs[0]', shots = `document.querySelectorAll('#recipeShots .shot').length`;
+    const label = text('#artLabel'), last = 'data.jobs[0]', shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, name + '.png')); } }, shots = `document.querySelectorAll('#recipeShots .shot').length`;
     const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
     const change = async button => { await open(); await p.click(button); await p.until(`document.querySelector('#styleDialog').open`); }, edit = () => change('#artEdit');
@@ -1141,10 +1146,29 @@ const flows = {
     assert.deepEqual(await p.run(`[art.key,artPictures().length,lookPictures.of('m:我的畫風').length]`), ['once', 1, 2]);
     await p.run('save()'); await p.until(`lookPictures.of('once').length===1`, 'the picture is stored'); await p.go(`http://127.0.0.1:${board}/`);
     await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
+    // A look that was changed and not saved says so, and one press saves it as it is used.
+    const said = text('#toastText'), offer = `${shown('#undoArchive')}&&${text('#undoLabel')}==='存起來'`;
+    await p.run(`setArt({key:'m:我的畫風',values:{}})`); await edit(); await p.type('#recipeSource', '粗黑線條'); await p.click('text=用這個畫風');
+    await p.until(offer); assert.equal(await p.run(said), '已選畫風「我的畫風」。只用這一次，還沒存。'); await tidy('a look that is not saved'); await shot('style-unsaved');
+    assert.deepEqual(await p.run(`[art.key,ownLooks.find(x=>x.name==='我的畫風').text==='粗黑線條']`), ['once', false]);
+    await p.click('#undoArchive'); await p.until(`art.key==='m:我的畫風'&&/已儲存/.test(${said})`, 'it is saved and in use');
+    assert.deepEqual(await p.run(`[ownLooks.filter(x=>x.name==='我的畫風').map(x=>x.text),artPictures().length]`), [['粗黑線條'], 2], 'the look that was open has the new words and its pictures');
+    // Unchanged, it is only chosen.
+    await edit(); await p.click('text=用這個畫風'); await p.until(`/尚未送出/.test(${said})`); assert.equal(await p.run(shown('#undoArchive')), false);
+    // Without a name the window comes back with everything in it.
+    await change('#styleOpen'); await p.pick('#styleChoice', 'new'); await p.type('#recipeSource', '水彩，[天氣]的光線'); await p.type('#recipeFields input', '雨天'); await p.click('text=用這個畫風');
+    await p.until(offer); await p.click('#undoArchive'); await p.until(`document.querySelector('#styleDialog').open`);
+    assert.deepEqual(await p.run(`[document.querySelector('#recipeSource').value,document.querySelector('#recipeFields input').value,document.activeElement.id,${text('#recipeNote')}]`), ['水彩，[天氣]的光線', '雨天', 'recipeName', '取個名稱，按「另存範本」。']);
+    // The name of another look is not taken over.
+    await p.type('#recipeName', '我的畫風'); await p.click('text=用這個畫風'); await p.until(offer); await p.click('#undoArchive'); await p.until(`/已經有同名的畫風/.test(${text('#recipeNote')})`);
+    assert.equal(await p.run(`ownLooks.find(x=>x.name==='我的畫風').text`), '粗黑線條');
+    await p.type('#recipeName', '雨天水彩'); await p.click('text=用這個畫風'); await p.until(offer); await p.click('#undoArchive');
+    await p.until(`art.key==='m:雨天水彩'&&artNow().text==='水彩，雨天的光線'`, 'a new look keeps its field, and what was filled in stays');
+    assert.equal(await p.run(`ownLooks.find(x=>x.name==='雨天水彩').text`), '水彩，[天氣]的光線');
     // The settings of the first job bring the saved look back.
     await p.click('#canvasInfo').catch(() => {});
     await p.run(`restore(data.jobs.find(j=>j.style_urls?.length===2))`);
-    await p.until(`art.key==='m:我的畫風'`);
+    await p.until(`art.once?.name==='我的畫風'`, 'with the words it had then'); await p.run(`setArt({key:'m:我的畫風',values:{}})`);
     // Deleting the look deletes its pictures.
     await edit();
     await p.run(`document.querySelector('#recipeEdit').open=true`);
@@ -1615,6 +1639,35 @@ const flows = {
     await p.file('#trainImportFile', [alone]);
     await p.until(`!document.querySelector('#trainDialog').open&&artNow()?.lora==='別人的.safetensors'&&artNow().name==='水墨'&&artNow().text==='NQI，水墨插畫'`, 'a style file is chosen right away');
   },
+  // Pictures that come before the new training has a name wait for it.
+  async waiting() {
+    const cards = `[...document.querySelectorAll('.train-card img:not(.clear)')].map(i=>i.alt)`, said = text('#trainNote'), whole = path.join(folder, 'whole folder'), at = [683, 400];
+    const drop = async files => { for (const type of ['dragEnter', 'dragOver', 'drop']) await p.send('Input.dispatchDragEvent', {type, x: at[0], y: at[1], data: {items: [], files, dragOperationsMask: 1}}); };
+    const open = async () => { await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName')); };
+    await open(); await p.until(`/給它一個名字/.test(${said})`);
+    await p.run(`(()=>{const real=window.fetch;window.imported=0;window.fetch=(u,...r)=>{if(u.startsWith('/api/style-import'))imported++;return real(u,...r);};})()`);
+    await drop([path.join(folder, 'base.png'), path.join(folder, 'small.png')]);
+    await p.until(`/先收著 2 張圖片/.test(${said})`, 'they wait'); await tidy('pictures wait for a name');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'training-waiting.png'));
+    await drop([whole]); await p.until(`/先收著 4 張圖片/.test(${said})`, 'a folder joins them');
+    assert.equal(await p.run('imported'), 0, 'pictures are no file to import');
+    await p.type('#trainName', '先放圖'); await p.click('text=建立');
+    await p.until(`${cards}.length===4&&/跳過 1 個/.test(${said})`, 'all of them go in by themselves');
+    assert.deepEqual(await p.run(cards), ['base.png', 'small.png', 'tall-2.png', 'tall.png']);
+    assert.equal(await p.run(`document.querySelectorAll('.train-card textarea')[2].value`), '直的圖，旁邊有描述', 'with the words beside them');
+    // With the built-in model nothing is corrected at first. When the training also begins by itself, nobody sees the wrong phrases, so the page says what that means.
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };
+    assert.deepEqual(await p.run(`[document.querySelector('#trainFix').checked,${shown('#trainUnfixed')}]`), [false, false]);
+    await p.click('#trainStraight'); await p.until(shown('#trainUnfixed'), 'wrong phrases are only marked'); assert.match(await p.run(text('#trainUnfixed')), /也會一起拿去訓練/);
+    await tidy('wrong phrases are trained too'); await look('unfixed');
+    await p.size(390, 844); await tidy('the same on a phone'); await p.run(`document.querySelector('#trainUnfixed').scrollIntoView({block:'center'})`); await look('unfixed-phone'); await p.size(1366, 768);
+    await p.click('#trainFixOn'); await p.until(`document.querySelector('#trainFix').checked&&!${shown('#trainUnfixed')}`, 'one press turns it on');
+    // They belong to the new one only.
+    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(folder, 'photo.png')]); await p.until(`/先收著 1 張圖片/.test(${said})`);
+    await p.pick('#trainChoice', '先放圖'); await p.until(`${cards}.length===4`); await sleep(500); assert.equal(await p.run(`${cards}.length`), 4, 'another training does not get them');
+    // What is no picture is still read as a file to import.
+    await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); await drop([path.join(whole, 'notes.pdf')]); await p.until('imported===1'); await p.until(`!/正在匯入/.test(${said})`); p.problems.length = 0;
+  },
   // A training takes an hour or more. The answers of the workbench are made up here, the page and its clock are real.
   async live() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(1100); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `live-${name}.png`)); } };
@@ -1909,6 +1962,33 @@ const flows = {
     assert.deepEqual(q.problems, [], 'the console of the second tab');
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/api\/talk/.test(x))); // The reload cut its connection.
   },
+  // Thin letters and weak grey were hard to read.
+  async letters() {
+    assert.equal(await p.run(`['h1','#submit','#prompt'].some(s=>/JhengHei/.test(getComputedStyle(document.querySelector(s)).fontFamily))`), false, 'that font has no weight between thin and bold, and Brave takes it before Noto Sans TC');
+    const weights = where => p.run(`[...new Set([...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e).fontWeight))].filter(w=>!['400','450','600'].includes(w))`).then(odd => assert.deepEqual(odd, [], 'three weights: ' + where));
+    const weight = id => p.run(`getComputedStyle(document.querySelector('${id}')).fontWeight`);
+    await p.type('#prompt', '一隻狐狸'); await p.click('#exampleMenu summary'); await p.run(`document.querySelector('#extraMore').open=true`); await weights('more');
+    assert.deepEqual([await weight('.foot'), await weight('#prompt'), await weight('#backdropTitle')], ['400', '450', '600'], 'what explains, what is read, what names');
+    await p.key('Escape', 27); await p.key('Escape', 27); await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await weights('settings');
+    assert.deepEqual([await weight('.prompt-option'), await weight('#keepWarm')], ['600', '450'], 'a name and its value differ');
+    await p.run(`document.querySelector('#settingsDialog').close()`);
+    // How much brighter than what lies behind it. The panel is the darkest one that explanations stand on, after the page itself.
+    const contrast = (color, behind) => p.run(`((...both)=>{const [a,b]=both.map(c=>{const n=document.createElement('i');n.style.color=c;document.body.append(n);const rgb=getComputedStyle(n).color.match(/[0-9]+/g).slice(0,3).map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4);n.remove();return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]+.05}).sort((x,y)=>y-x);return a/b})('${color}','${behind}')`);
+    const color = id => p.run(`getComputedStyle(document.querySelector('${id}')).color`), named = name => p.run(`(()=>{const n=document.createElement('i');n.style.color='var(--${name})';document.body.append(n);const c=getComputedStyle(n).color;n.remove();return c})()`);
+    const [dim, hue, plain] = [await named('dim'), await named('hue'), await named('text')];
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await weights('own style');
+    assert.ok(await contrast(await color('#recipeMissing'), 'var(--raised)') >= 9.9, 'an explanation can be read'); assert.equal(await color('.foot'), dim);
+    assert.ok(await contrast(await p.run(`getComputedStyle(document.querySelector('#recipeName'),'::placeholder').color`), 'var(--raised)') >= 7.2, 'and so can the hint in an empty field');
+    assert.deepEqual([await color('#styleImport'), await p.run(`getComputedStyle(document.querySelector('#styleImport')).textDecorationLine`)], [hue, 'none'], 'words to press are violet'); await p.click('#styleClose');
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#insight')); await p.type('#prompt', '生成一張類似的圖'); await p.until(shown('#editHint'));
+    assert.equal(await color('#editHint'), dim, 'a hint that cannot be pressed is not violet');
+    const menus = ['#exampleMenu', '#regionPanel', '#insight', '#deeds'], arrows = () => p.run(`${JSON.stringify(menus)}.map(m=>getComputedStyle(document.querySelector(m+'>summary'),'::after')).map(s=>s.content!=='none'&&s.display!=='none')`);
+    for (const menu of menus) assert.equal(await color(menu + '>summary'), plain, menu); assert.deepEqual(await arrows(), [true, true, true, true], 'a menu shows its arrow'); await tidy('arrows');
+    for (const width of [360, 390]) {
+      await p.size(width, 844); await sleep(100); assert.deepEqual(await arrows(), [false, false, false, true], 'there is no room for them on a phone');
+      if (width === 390) assert.equal(await p.run(`Math.abs(document.querySelector('#regionPanel').getBoundingClientRect().top-document.querySelector('#insight').getBoundingClientRect().top)<3`), true, 'the menus of the picture stay in one row');
+    }
+  },
   async phone() {
     await p.size(390, 844);
     await tidy('phone start');
@@ -1919,7 +1999,14 @@ const flows = {
     for (const width of [360, 390]) {
       await p.size(width, 844);
       assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, `the options share one row at ${width}`);
+      await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await p.until(shown('#helper'));
+      // The note names the model that really looks at the pictures: a large one leaves that to the built-in one.
+      for (const [value, said] of [['ollama', /看圖核對仍用內建模型/], ['builtin', /看圖核對都用它/]]) { await p.pick('#helper', value); assert.equal(await p.run(`withFollow({}).follow`), 'builtin'); assert.match(await p.run(`document.querySelector('#helperNote').ariaLabel`), said); }
+      await tidy('phone settings at ' + width); await p.run(`document.querySelector('#settingsDialog').close()`);
     }
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await tidy('phone own style with large letters');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#styleDialog :is(button,select,input,textarea)')].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().right>document.querySelector('#styleDialog').getBoundingClientRect().right).map(e=>e.id||e.textContent)`), [], 'nothing is cut off on the right');
+    await p.click('#styleClose');
     await p.touch(false);
     await make('a small wooden boat');
     await tidy('phone result');

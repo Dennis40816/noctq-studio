@@ -3,12 +3,12 @@
 :root{
  color-scheme:dark;
  --night:#0b0c10;--raised:#16181e;--raised2:#1f2229;--hover:#ffffff12;--press:#ffffff1f;--hair:#ffffff17;
- --text:#eceae4;--dim:#a9abb4;--faint:#8b8e99;
+ --text:#eceae4;--dim:#c0c2cb;--faint:#a2a5b0;
  --moon:#f2efe6;--on-moon:#16150f;--hue:#b3a6ff;--warn:#f3c37b;--error:#ffa3a3;--good:#8fd6b4;
  --bar:60px;--reel:92px;--lift:0 18px 60px #000a,0 2px 10px #0006;
- --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC","Microsoft JhengHei UI",sans-serif;
- --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC","Microsoft JhengHei UI",sans-serif;
- font:15px/1.55 var(--face);
+ --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC",sans-serif;
+ --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC",sans-serif;
+ font:450 15px/1.55 var(--face);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -20,6 +20,10 @@ h2{font:600 19px/1.3 var(--display)}
 h3{font:600 14px/1.4 var(--face);color:var(--dim)}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}
+/* Three weights: 400 explains, 450 is read or pressed, 600 names something. Noto Sans TC draws 500 and 550 like 450. */
+strong,b,.field label,.with-tip>:is(label,span),.recipe>label,.sheet>label,.counts label,.prompt-option,.pic-choice>label,:is(#trainWriting>.row,#trainCutRow .row,#artFields,#recipeFields,#recipeAssist) label{font-weight:600}
+input,select,textarea,output{font-weight:450}
+small,.quiet,.hello p,.foot,::placeholder{font-weight:400}
 button,summary,label,select{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
 button:disabled{cursor:default}
@@ -39,19 +43,22 @@ progress::-webkit-progress-bar{background:var(--press)}
 progress::-webkit-progress-value{background:var(--hue);transition:width .4s}
 
 /* Four kinds of control. Only .primary is filled, and a view never shows two. */
-.primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:650;min-height:40px;padding:0 22px;white-space:nowrap}
+.primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:600;min-height:40px;padding:0 22px;white-space:nowrap}
 .primary:hover:not(:disabled){background:#fff}
 .primary:disabled{background:var(--press);color:var(--dim)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;background:var(--hover);min-height:36px;padding:0 14px;text-decoration:none;white-space:nowrap;color:var(--text)}
 .button:hover:not(:disabled){background:var(--press)}
 .button:disabled{opacity:.45}
-.ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:36px;height:36px;padding:0 8px;border:0;border-radius:10px;background:none;color:var(--dim);text-decoration:none;white-space:nowrap;cursor:pointer;list-style:none}
+.ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:36px;height:36px;padding:0 8px;border:0;border-radius:10px;background:none;color:var(--text);text-decoration:none;white-space:nowrap;cursor:pointer;list-style:none}
 .ghost.named{padding:0 11px}
+:is(#exampleMenu,#regionPanel,#insight,#deeds)>summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
 .ghost:hover:not(:disabled),.ghost[aria-expanded=true],.ghost[aria-pressed=true],details[open]>.ghost{background:var(--hover);color:var(--text)}
 .ghost:disabled{opacity:.4}
 summary::-webkit-details-marker{display:none}
-.text-action{white-space:nowrap;border:0;background:none;padding:4px 2px;color:var(--dim);text-decoration:underline;text-decoration-color:#ffffff38;text-underline-offset:4px}
-.text-action:hover:not(:disabled){color:var(--text);text-decoration-color:currentColor}
+/* Words to press are violet, a button that opens a menu is white with an arrow, and grey only explains. */
+.text-action{white-space:nowrap;border:0;background:none;padding:4px 2px;color:var(--hue);text-decoration:none;text-underline-offset:4px}
+.text-action:hover:not(:disabled){text-decoration:underline}
+.text-action:disabled{color:var(--dim)}
 .icon,.inline-icon,.image-preview-close{display:inline-grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:none;color:var(--dim);font-size:22px;line-height:1;text-decoration:none}
 :is(.icon,.inline-icon,.image-preview-close):hover{background:var(--hover);color:var(--text)}
 .danger-outline{color:var(--error)}
@@ -124,7 +131,7 @@ option{background:var(--raised2);color:var(--text)}
 .topbar{position:fixed;inset:0 0 auto;z-index:40;height:var(--bar);padding:0 18px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;pointer-events:none}
 .topbar>*{pointer-events:auto}
 .brand-side{display:flex;align-items:center;gap:12px;justify-self:start}
-.brand{font:650 17px/1 var(--display);letter-spacing:-.01em;text-decoration:none;color:var(--text);padding:8px 4px}
+.brand{font:600 17px/1 var(--display);letter-spacing:-.01em;text-decoration:none;color:var(--text);padding:8px 4px}
 #environmentLabel{font-size:12px;font-weight:600;color:var(--warn);background:#f3c37b1c;border-radius:6px;padding:3px 8px}
 .top-nav{grid-column:3;justify-self:end;display:flex;align-items:center;gap:4px}
 .runtime{position:relative;display:flex;align-items:center;gap:12px;min-height:38px;max-width:min(56vw,760px);padding:0 16px;border-radius:999px;background:var(--raised);font-size:14px}
@@ -152,6 +159,8 @@ option{background:var(--raised2);color:var(--text)}
 :is(.news,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
 #machine.warned>summary::after{background:var(--warn)}
 #outsideLine{color:var(--warn)}
+#comfyHome{color:var(--hue);text-decoration:none}
+#comfyHome:hover{text-decoration:underline}
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
 /* Room for three lines: a longer time or another holder does not push the meters down. */
@@ -194,7 +203,7 @@ option{background:var(--raised2);color:var(--text)}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
 .advice>*{pointer-events:auto;max-width:min(680px,94%);background:#16181ef2;border-radius:14px;padding:9px 16px}
 .checks{display:grid;gap:2px}
-.checks strong{font-weight:650}
+.checks strong{font-weight:600}
 .checks small,.checks .detail{color:var(--dim)}
 .checks p{line-height:1.5}
 .checks b{font-weight:600;color:var(--text)}
@@ -292,7 +301,6 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .drag .box{outline:2px dashed var(--hue);outline-offset:4px}
 #prompt{display:block;border:0;outline:0;background:none;resize:none;padding:8px 10px 4px;font-size:17px;line-height:1.6;min-height:62px;max-height:min(30dvh,280px);field-sizing:content;scrollbar-width:thin}
 .box>:is(#intentHint,#editHint,#shortText,.prompt-help,.style-adopted){padding:0 10px;font-size:14px}
-#editHint{color:var(--hue)}
 #shortText{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
 #infoTyped{margin:0;font-weight:600}
 #shortText label{display:flex;align-items:center;gap:8px;color:var(--text);white-space:nowrap}
@@ -322,7 +330,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .arts{width:min(660px,calc(100vw - 32px));max-height:min(620px,62dvh)}
 [data-view=home] .arts{max-height:min(620px,49dvh)} /* the box stands in the middle there */
 .art-head #artNote{flex:1;margin:0}
-.arts h3{margin:10px 0 6px;font-size:13px;font-weight:500;color:var(--dim)}
+.arts h3{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
 .looks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .look{position:relative;display:grid;align-content:start;gap:6px;justify-items:center;font-size:13px;color:var(--dim);text-align:center;cursor:pointer}
 .look input{position:absolute;opacity:0;pointer-events:none}
@@ -355,8 +363,8 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #counter.over{color:var(--error)}
 #submit{margin-left:auto}
 #counter:not([hidden])+#submit{margin-left:12px}
-#exampleMenu.changed>summary::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--hue)}
-.foot{display:flex;justify-content:center;gap:14px;min-height:22px;margin-top:10px;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+#exampleMenu.changed>summary::before{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--hue)}
+.foot{display:flex;justify-content:center;gap:14px;min-height:22px;margin-top:10px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 
 /* Pictures the instruction works on */
@@ -414,7 +422,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 :is(#infoPoints,#trainNeeds ul){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
 :is(#infoPoints,#trainNeeds) li{display:grid;grid-template-columns:1.4em 1fr;overflow-wrap:anywhere}
 :is(#infoPoints,#trainNeeds) .mark{color:var(--dim)}
-:is(#infoPoints,#trainNeeds) [data-verdict=no] .mark{color:var(--warn);font-weight:650}
+:is(#infoPoints,#trainNeeds) [data-verdict=no] .mark{color:var(--warn);font-weight:600}
 :is(#infoPoints,#trainNeeds) small{display:block;color:var(--dim);font-size:14px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;font-variant-numeric:tabular-nums}
 .facts dt{color:var(--dim)}
@@ -542,7 +550,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job.selected .preview{box-shadow:0 0 0 3px var(--hue)}
 .job .prompt-preview{margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .job-meta{display:flex;gap:8px;font-size:13px;color:var(--dim)}
-.job-meta .state{font-weight:400}
+.job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
 .job-meta .state[data-state=failed]{color:var(--error)}
 .job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue)}
@@ -789,7 +797,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainWriting{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}
 #trainWriting .field:has(textarea){flex:1 1 max(340px,50% - 8px);align-self:flex-start}
 #trainWriting>.row{min-height:42px;font-size:14px}
-#trainPairNote{flex:0 0 100%}
+:is(#trainPairNote,#trainWriting>#trainUnfixed){flex:0 0 100%}
+#trainWriting>#trainUnfixed{min-height:0;gap:2px 10px}
 #trainWriting>.row label{display:flex;align-items:center;gap:8px}
 #trainHarness{flex:1 1 100%;font-size:14px}
 #trainHarness>summary{cursor:pointer;min-height:36px;align-content:center}
@@ -901,7 +910,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 @media(max-width:820px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
-#toast .text-action{color:inherit;text-decoration-color:currentColor}
+#toast .text-action{color:inherit;text-decoration:underline}
 #toast .icon{color:inherit}
 #toast kbd{background:#0000001c}
 
@@ -933,6 +942,12 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .composer{padding:0 10px 8px}
  .box{border-radius:20px;padding:8px}
  .tools{flex-wrap:wrap;justify-content:space-between}
+ .prompt-option{white-space:normal;min-width:0}
+ #styleDialog[open]{grid-template-columns:minmax(0,1fr)}
+ .recipe-footer{flex-wrap:wrap}
+ #recipeNote:not(:empty){flex:1 0 100%}
+ .prompt-option:has(>:is(select,[type=range])){flex:1;flex-wrap:wrap;gap:4px 10px}
+ .prompt-option select{min-width:0;max-width:100%}
  #submit,#counter:not([hidden])+#submit{flex-basis:100%;margin:6px 0 0;min-height:46px}
  .ghost,.icon,.image-preview-close,.plain-select{min-width:40px;height:40px}
  .shot button{width:30px;height:30px}
@@ -941,7 +956,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools #ratioMark{display:none}
  .tools .ghost.named{padding:0 8px}
  .tools :is(#countMenu,#artMenu)>summary{padding-inline:8px 6px}
- .tools :is(#countMenu,#artMenu)>summary::after{display:none} /* seven controls share one row */
+ :is(.tools,.attach-tools) .pop>summary::after{display:none} /* seven controls share one row, and four the one above it */
  .tools .plain-select::picker-icon{display:none}
  .tools #artMenu>summary{max-width:5.6em}
  .tools :is(#aspectRow,#sizeRow){flex:1 1 4em;min-width:0;max-width:max-content} /* it gives way, so that the row stays one row */
