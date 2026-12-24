@@ -382,12 +382,20 @@ def put(path, text):
     """Write a small file in one go: who reads it meanwhile gets the old one or the new one, never half of it."""
     fresh = path.with_name(f'{path.name}.{uuid.uuid4().hex[:8]}.tmp')
     fresh.write_text(text, 'utf-8')
+    try:
+        shift(fresh, path)
+    except PermissionError:
+        fresh.unlink(missing_ok=True)
+        raise
+
+
+def shift(source, target):
+    """Rename a file. Somebody may read it at this moment, so this is tried for a second."""
     for last in [False] * 40 + [True]:
         try:
-            return os.replace(fresh, path)
-        except PermissionError:  # Somebody reads it at this moment.
+            return os.replace(source, target)
+        except PermissionError:
             if last:
-                fresh.unlink(missing_ok=True)
                 raise
             time.sleep(.025)
 
@@ -837,7 +845,7 @@ def room_for(aside, file, folder):
     n = next(n for n in range(2, 10_000) if not any(aside.glob(f'{glob.escape(stem)} ({n}).*')))
     for name in (words, *(kept for f in (file, *others) for kept in (f, f'{OLDER}/{f}.json'))):
         if (aside / name).exists():
-            os.replace(aside / name, aside / name.replace(Path(name).name, f'{stem} ({n})' + Path(name).name[len(stem):]))
+            shift(aside / name, aside / name.replace(Path(name).name, f'{stem} ({n})' + Path(name).name[len(stem):]))
 
 
 def noted_text(path):
@@ -845,7 +853,7 @@ def noted_text(path):
 
 
 def move(folder, file, back=False):
-    """Take a picture and its words out of the training, or bring them back. Nothing is deleted."""
+    """Take a picture and its words out of the training, or bring them back. Nothing is deleted. While the picture is in use it stays, and its words stay with it."""
     aside = folder / REMOVED
     source, target = (aside, folder) if back else (folder, aside)
     (aside / OLDER).mkdir(parents=True, exist_ok=True)
@@ -858,22 +866,48 @@ def move(folder, file, back=False):
         room_for(aside, file, folder)
     elif namesakes(folder, file) and noted_text(folder / words) != noted_text(aside / words):  # The words of a.jpg, which came meanwhile, stay. So a.png comes back as a-2.png.
         new = free_stem(folder, Path(file).stem) + Path(file).suffix
-    if (source / words).exists():
-        if namesakes(source, file):  # They are the words of the picture that stays, too.
-            put(target / (Path(new).stem + '.txt'), got(source / words))
-        else:
-            os.replace(source / words, target / (Path(new).stem + '.txt'))
-    for name, now in ((f'{OLDER}/{file}.json', f'{OLDER}/{new}.json'), (file, new)):  # The picture goes last: until then all of it can be asked for once more.
-        if (source / name).exists():
-            os.replace(source / name, target / now)
+    said, older_said = Path(new).stem + '.txt', (f'{OLDER}/{file}.json', f'{OLDER}/{new}.json')
+    was = {p: p.read_bytes() if p.exists() else None for p in (source / words, target / said, source / older_said[0], target / older_said[1])}
+    try:
+        if (source / words).exists():
+            if namesakes(source, file):  # They are the words of the picture that stays, too.
+                put(target / said, got(source / words))
+            else:
+                shift(source / words, target / said)
+        for name, now in (older_said, (file, new)):  # The picture goes last: until then all of it can be asked for once more.
+            if (source / name).exists():
+                shift(source / name, target / now)
+    except OSError:
+        for path, data in was.items():
+            if data is None:
+                path.unlink(missing_ok=True)
+            elif not path.exists() or path.read_bytes() != data:
+                path.write_bytes(data)
+        raise
     keep_hint(folder / file, '')
+
+
+def remove(folder, files, back=False):
+    """Take these pictures out, or bring them back. Where one of them cannot leave, all of them stay: the page then offers no way back."""
+    gone = {}
+    for file in files:
+        there, asked = (folder / file).exists(), hint(folder / file)
+        try:
+            move(folder, file, back)
+        except OSError:
+            for other, text in reversed(gone.items()):
+                move(folder, other, True)
+                keep_hint(folder / other, text)
+            raise
+        if there and not back:
+            gone[file] = asked
 
 
 def clear(folder, files, back=False):
     """Empty these descriptions and what they were before, so that they can be written from the beginning. Until something new is kept, back brings all of it. New words stay, and the old ones go behind them.
 
     Where one of them cannot be emptied, none is: the page then offers no way back."""
-    emptied = []
+    emptied, asked = [], {file: hint(folder / file) for file in files}
     for file in files:
         path = folder / file
         words, before = words_of(path), older(path)
@@ -893,6 +927,8 @@ def clear(folder, files, back=False):
                 except OSError:  # Nothing was emptied. Emptied once more, the older versions would be gone for good.
                     put(kept, json.dumps({'words': before}, ensure_ascii=False, indent=1))
                     clear(folder, emptied, True)
+                    for name in (*emptied, file):
+                        keep_hint(folder / name, asked[name])
                     raise
                 emptied.append(file)
 
@@ -982,8 +1018,7 @@ def mount_training(app, board):
         elif what == 'picture':
             add(folder, b.get('file'), data)
         elif what == 'remove':
-            for file in [picked(folder, file, gone=True) for file in (b['files'] if isinstance(b.get('files'), list) else [b.get('file')])]:
-                move(folder, file, b.get('back') is True)
+            remove(folder, [picked(folder, file, gone=True) for file in (b['files'] if isinstance(b.get('files'), list) else [b.get('file')])], b.get('back') is True)
         elif what == 'words':
             file = picked(folder, b.get('file'))
             if not isinstance(b.get('words'), str):

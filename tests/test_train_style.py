@@ -480,6 +480,46 @@ class TrainStyle(unittest.TestCase):
         training.clear(folder, files, back=True)
         self.assertEqual(state(), was, 'a second try brings back what the first one could not')
 
+    @unittest.skipUnless(os.name == 'nt', 'elsewhere an open file can be renamed')
+    def test_a_picture_in_use_stays_with_its_words(self):
+        folder = self.root / '圖被占用'
+        folder.mkdir()
+        files = ['a.png', 'b.png', 'c.png']
+        for file in files:
+            (folder / file).write_bytes(file.encode())
+            training.keep_old(folder / file, f'{file} 第一版')
+            (folder / file).with_suffix('.txt').write_text(f'{file} 第二版', 'utf-8')
+            training.keep_hint(folder / file, f'{file} 的要求')
+
+        def state(place=folder):
+            return {p.name: (training.words_of(p), training.older(p), training.hint(p)) for p in training.pictures(place)}
+        was = state()
+        with open(folder / 'b.png', 'rb'):
+            with self.assertRaises(PermissionError):
+                training.remove(folder, ['b.png'])
+            self.assertEqual(state(), was, 'one picture')
+            with self.assertRaises(PermissionError):
+                training.remove(folder, files)
+            self.assertEqual(state(), was, 'all of them stay, because one cannot leave')
+            aside = folder / training.REMOVED
+            self.assertEqual([p.name for p in aside.rglob('*') if p.is_file()], [], 'and nothing is left behind')
+        training.remove(folder, files)
+        self.assertEqual(state(), {})
+        with open(folder / training.REMOVED / 'b.png', 'rb'), self.assertRaises(PermissionError):
+            training.remove(folder, files, back=True)
+        training.remove(folder, files, back=True)
+        self.assertEqual({name: said[:2] for name, said in state().items()}, {name: said[:2] for name, said in was.items()}, 'a second try brings back the rest')
+
+        def busy(path, text, whole=training.put):
+            if path.name == 'b.txt':
+                raise PermissionError(13, 'in use')
+            whole(path, text)
+        for file in files:
+            training.keep_hint(folder / file, f'{file} 的要求')
+        with mock.patch.object(training, 'put', busy), self.assertRaises(PermissionError):
+            training.clear(folder, files)
+        self.assertEqual(state(), was, 'what was asked for stays as well when the descriptions cannot be emptied')
+
     def test_a_mark_of_the_model_is_not_a_part_of_the_words(self):
         path = self.add('a.png')
 
