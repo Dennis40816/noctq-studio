@@ -3869,8 +3869,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  };
  setIcon(remove,'刪除這個範本','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
  // Whether it would be used as it was saved, in every field. Otherwise it is only for this time, and the window says so beside the button.
+ // Another tab may have changed or deleted the look since this window opened, so it is the look of now that counts.
  function asSaved(){
-  const entry=chosen(),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
+  const entry=shipped(selected)??ownNamed(chosen()?.name),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
   return !!known&&known.text===now.text&&sameWays(known,now)&&!shotsChanged;
  }
  function refresh(){

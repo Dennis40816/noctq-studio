@@ -197,6 +197,64 @@ class Folders(unittest.TestCase):
         self.assertEqual(looks.save({'name': '水彩', 'text': 'b', 'version': now['version'], 'pictures': [GREEN]})['text'], 'b')
         self.assertEqual(looks.shots('水彩'), [('參考圖-1', data(GREEN))])
 
+    def test_pictures_that_cannot_be_seen_for_a_moment_stay_with_the_style(self):
+        looks.save({'name': '水彩', 'text': 'a', 'cover': GREEN, 'pictures': [RED, BLUE]})
+        listed = json.loads((self.home / '水彩' / '畫風.json').read_bytes())['pictures']
+        self.assertEqual(len(listed), 2)
+        shots, away = self.home / '水彩' / '畫風圖', self.home / '水彩' / 'away'
+
+        def everything_back(text):
+            about = json.loads((self.home / '水彩' / '畫風.json').read_bytes())
+            self.assertEqual((about['text'], about['pictures']), (text, listed))
+            self.assertEqual([d for _, d in looks.shots('水彩')], [data(GREEN), data(RED), data(BLUE)])
+
+        # The folder of the pictures is away while only the words change.
+        os.rename(shots, away)
+        looks.save({'name': '水彩', 'text': 'b', 'version': looks.listed()['styles'][0]['version']})
+        shutil.rmtree(shots)
+        os.rename(away, shots)
+        everything_back('b')
+        # It is there and tells nothing: glob() has no word about that, it only finds nothing.
+        with mock.patch.object(Path, 'glob', lambda *_: iter(())):
+            looks.save({'name': '水彩', 'text': 'c', 'version': looks.listed()['styles'][0]['version']})
+        everything_back('c')
+        with mock.patch.object(Path, 'glob', lambda *_: iter(())):  # A number that seems to be free must not cost the picture that has it.
+            before = looks.listed()['styles'][0]
+            with mock.patch.object(looks, 'move', side_effect=FULL), self.assertRaises(OSError):
+                looks.save({'name': '水彩', 'version': before['version'], 'pictures': [GREEN]})
+        everything_back('c')
+        # It cannot be read at all. Then nothing is written.
+        real = Path.iterdir
+
+        def refused(path):
+            if path.name == '畫風圖':
+                raise PermissionError(13, 'in use')
+            return real(path)
+        version = looks.listed()['styles'][0]['version']
+        with mock.patch.object(Path, 'iterdir', refused), self.assertLogs(looks.log, 'WARNING'):
+            self.assertEqual(looks.listed()['broken'], ['水彩'])
+            self.assertRaises(looks.Changed, looks.save, {'name': '水彩', 'text': 'd', 'version': version})
+        everything_back('c')
+
+    def test_a_folder_without_a_list_does_not_get_an_empty_one(self):
+        looks.save({'name': '水彩', 'text': 'a', 'pictures': [RED]})
+        file, shots, away = (self.home / '水彩' / x for x in ('畫風.json', '畫風圖', 'away'))
+        about = json.loads(file.read_bytes())
+        del about['pictures']  # As in the file of an export.
+        file.write_text(json.dumps(about), 'utf-8')
+        os.rename(shots, away)
+        looks.save({'name': '水彩', 'text': 'b', 'version': looks.listed()['styles'][0]['version']})
+        shutil.rmtree(shots)
+        os.rename(away, shots)
+        self.assertEqual(looks.shots('水彩'), [('參考圖-1', data(RED))])
+
+    def test_a_folder_that_seemed_to_be_free_is_not_taken(self):
+        looks.save({'name': '水彩', 'text': 'a', 'pictures': [RED]})
+        before = self.files()
+        with mock.patch.object(looks, 'first_free', lambda name, free: name), mock.patch.object(looks, 'everything', dict), self.assertRaises(OSError):
+            looks.save({'name': '水彩', 'text': 'b'})
+        self.assertEqual(self.files(), before)
+
     def test_a_file_that_is_held_for_a_moment_is_waited_for(self):
         first = looks.save({'name': '水彩', 'text': 'a'})
         real, refused = os.replace, []
@@ -303,6 +361,9 @@ class Service(unittest.TestCase):
             self.assertEqual((reply.read(), reply.headers['Content-Type'], reply.headers['Cache-Control']), (data(GREEN), 'image/png', 'private, max-age=31536000, immutable'))
         for path in ('/api/styles/%E5%A4%9C%E9%9B%A8/none.png', '/api/styles/%E5%A4%9C%E9%9B%A8/..%2F%E7%95%AB%E9%A2%A8.json', '/api/styles/..%2Fstyles/a.png'):
             self.assertEqual(self.board.call(path)[0], 404, path)
+        braces = self.send('/save', name='{厚塗} 人物', text='a', cover=GREEN, pictures=[RED])
+        self.assertEqual([self.board.call(path, raw=True) for path in (braces['cover'], *braces['pictures'])], [(200, data(GREEN)), (200, data(RED))])
+        self.send('/delete', name='{厚塗} 人物', version=braces['version'])
         # The page only names the style and what was ticked.
         code, answer = self.board.call('/api/style-pack', {'name': '夜/雨', 'text': '<b>"NQY"</b>', 'soft': False, 'lora': None, 'loras': [], 'training': None})
         self.assertEqual(code, 200, answer)

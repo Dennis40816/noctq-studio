@@ -1221,6 +1221,15 @@ const flows = {
     await pick(p, '晨'); await open(p); for (const n of [1, 2]) await p.click('#recipeShots .shot button'); await save(p, '更新範本'); assert.deepEqual(disk()['晨'][1], []);
     await p.run(`(async()=>{const i=new Image();i.src='/static/style-ink.jpg';await i.decode();await firstCover('晨',i);})()`); assert.deepEqual(disk()['晨'][1], ['預覽.jpg']);
     await p.type('#recipeSource', '清晨'); await save(p, '更新範本'); assert.deepEqual([disk()['晨'][0].text, disk()['晨'][1]], ['清晨', ['預覽.jpg']]);
+    // A name with braces keeps its pictures, also after a reload.
+    await p.click('#styleClose'); await open(p, '#styleOpen'); await p.file('#shotFile', files); await p.until(`document.querySelectorAll('#recipeShots .shot').length===2`);
+    await p.type('#recipeName', '{厚塗} 人物'); await save(p, '另存範本'); await p.click('#styleClose'); await p.go(url); await pick(p, '{厚塗} 人物');
+    await p.until(`document.querySelector('#artOwn .look:has([value="m:{厚塗} 人物"]) img')?.naturalWidth>0`, 'the picture of the name with braces');
+    // Another tab deletes it, or changes it, while the window is open. What the window shows can still be used, for this time.
+    await open(p); await q.run(`readOwnLooks().then(()=>deleteLook(ownNamed('{厚塗} 人物')))`); await p.until(`!ownNamed('{厚塗} 人物')`);
+    await p.click('text=用這個畫風'); assert.deepEqual(await p.run(`[art.key,artNow()?.name,/只用這一次/.test(${text('#toastText')})]`), ['once', '{厚塗} 人物', true]); assert.deepEqual(p.problems, []);
+    await pick(p, '晨'); await open(p); await q.run(`changeLook('晨',x=>({...x,text:'別的分頁'}))`); await p.until(`ownNamed('晨').text==='別的分頁'`);
+    await p.click('text=用這個畫風'); assert.deepEqual(await p.run(`[art.key,artNow().text]`), ['once', '清晨'], 'the words that the window showed'); await pick(p, '晨'); await open(p);
     // Another program gives it another name. The draft that means the old name lets go of it.
     await p.click('#styleClose'); await p.run(`askLooks('/save',{was:'晨',name:'黃昏',version:ownNamed('晨').version})`); assert.deepEqual(Object.keys(disk()).sort(), ['夜雨 誰', '黃昏']);
     await menu(p); await p.until(`!!document.querySelector('[value="m:黃昏"]')&&!document.querySelector('[value="m:晨"]')&&${text('#artLabel')}==='畫風'`);

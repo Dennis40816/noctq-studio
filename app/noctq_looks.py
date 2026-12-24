@@ -58,14 +58,24 @@ def told(value):
     return {'name': name, 'text': text, 'soft': has(value, 'soft', bool, False), 'lora': has(value, 'lora', str, '') or None, 'loras': loras}
 
 
+def inside(place):
+    """The files in there. An error when they cannot be seen right now. glob() would say that there are none."""
+    try:
+        return sorted(place.iterdir())
+    except FileNotFoundError:
+        return []
+
+
 def read(folder):
-    """{'folder', 'about': what 畫風.json says, 'cover': a path or None, 'pictures': paths, 'version'}. The version changes with everything in it."""
+    """{'folder', 'about': what 畫風.json says, 'cover': a path or None, 'pictures': paths, 'version'}. The version changes with everything in it.
+
+    The list of pictures in about stays as it was written, also when one of them is not there. What is seen at one moment never takes its place."""
     raw = (folder / ABOUT).read_bytes()
-    about, found = json.loads(raw), {p.name: p for p in sorted((folder / SHOTS).glob('*')) if p.suffix.lower() in SUFFIXES}
+    about, found = json.loads(raw), {p.name: p for p in inside(folder / SHOTS) if p.suffix.lower() in SUFFIXES}
     cover = next((p for p in found.values() if p.stem == COVER), None)
     shown = [found[file] for file in about.get('pictures', found) if file in found and found[file] != cover]
     times = [(p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in (cover, *shown) if p]
-    return {'folder': folder, 'about': {**about, **told(about), 'pictures': [p.name for p in shown]}, 'cover': cover, 'pictures': shown,
+    return {'folder': folder, 'about': {**about, **told(about)}, 'cover': cover, 'pictures': shown,
             'version': hashlib.sha256(raw + repr(times).encode()).hexdigest()[:16]}
 
 
@@ -161,7 +171,8 @@ def write(folder, about, was=None, cover=None, pictures=None):
     place.mkdir(parents=True, exist_ok=True)
     try:
         if pictures is not None:
-            free = (n for n in itertools.count(1) if not any(place.glob(f'{REFERENCE}-{n}.*')))
+            used = {Path(name).stem for name in (*(p.name for p in inside(place)), *about.get('pictures', ()))}
+            free = (n for n in itertools.count(1) if f'{REFERENCE}-{n}' not in used)
             fresh = [place / f'{REFERENCE}-{n}{suffix(data)}' for n, data in zip(free, pictures)]
             for path, data in zip(fresh, pictures):
                 beside(path, data)
@@ -195,6 +206,8 @@ def write(folder, about, was=None, cover=None, pictures=None):
 
 def create(about, cover, pictures):
     folder = STYLES / first_free(plain(about['name']), lambda name: not (STYLES / name).exists())
+    STYLES.mkdir(parents=True, exist_ok=True)
+    folder.mkdir()  # An error when it is there after all. Nothing in it is touched then.
     try:
         write(folder, {**about, 'made': datetime.datetime.now(datetime.timezone.utc).isoformat()}, cover=cover, pictures=pictures or [])
     except BaseException:
@@ -285,5 +298,6 @@ def mount_looks(app, board):
         kind = {'.png': 'image/png', '.webp': 'image/webp'}.get(Path(req.match_info['file']).suffix.lower(), 'image/jpeg')
         return web.Response(body=data, content_type=kind, headers={'Cache-Control': 'private, max-age=31536000, immutable'})
 
-    app.add_routes([web.get('/api/styles', show), web.get('/api/styles/{folder}/{file}', show_picture),
+    # A name may have braces, which a plain {folder} does not take.
+    app.add_routes([web.get('/api/styles', show), web.get('/api/styles/{folder:[^/]+}/{file:[^/]+}', show_picture),
                     web.post('/api/styles/add', writes(add)), web.post('/api/styles/save', writes(save)), web.post('/api/styles/delete', writes(throw_away))])
