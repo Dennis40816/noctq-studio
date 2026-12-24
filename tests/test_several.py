@@ -345,7 +345,7 @@ class Several(unittest.TestCase):
                            ('黑色外套', '白色襯衫', 0), ('一隻貓', '兩隻貓', 1), ('brown eyes looking to the left', 'eyes looking at the viewer', 2), ('red jacket', 'blue jacket', 1)):
             self.assertEqual((tool.exclude(a, b), tool.exclude(b, a)), (want, want), (a, b))
         for whole, part, want in (('額前的黑色短髮分成幾束', '黑色短髮', True), ('黑色短髮', '短黑髮', True), ('黑色短髮垂在外套的領口上', '黑色外套', False), ('坐在窗邊的少年', '一位少年坐在窗邊', True),
-                                  ('一隻貓', '兩隻貓', False), ('short black hair', 'black hair', True), ('short black hair', 'black jacket', False)):
+                                  ('一隻貓', '兩隻貓', False), ('桌上有一本攤開的書', '看著桌上的書', False), ('坐在椅子上', '站在椅子上', False), ('坐在木製椅子上', '坐在椅子上', True), ('褐色眼睛', '棕色眼睛', True), ('short black hair', 'black hair', True), ('short black hair', 'black jacket', False)):
             self.assertEqual(tool.says(whole, part), want, (whole, part))
 
 

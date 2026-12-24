@@ -1055,6 +1055,7 @@ EITHER = re.compile(r'[左右]|\b(?:left|right)\b', re.IGNORECASE)
 HOW_MANY = re.compile(r'(?:[一兩二三四五六七八九十]|\d+)(?=[個位隻張本件條顆排扇盞朵棵把支杯])|\b(?:one|two|three|four|five|six)\b', re.IGNORECASE)
 GAZES = re.compile(r'目光|視線|眼神|[看望][向著]|注視|凝視|直視|盯|\b(?:look|gaz|star)(?:e|s|es|ing|ed)?\b', re.IGNORECASE)
 LIGHTS = re.compile(r'光|照|\b(?:sun)?light', re.IGNORECASE)
+POSES = re.compile(r'[坐站躺跪趴蹲跑跳]|\b(?:sit|stand|lying|kneel|crouch|run|jump)', re.IGNORECASE)
 COMES = re.compile(r'(?:[從自由]|\bfrom\b)([^，。,;]{0,24})', re.IGNORECASE)  # What it falls on is another matter.
 AIMS = {'左': r'左|\bleft\b', '右': r'右|\bright\b', '前': r'鏡頭|前方|正面|觀[者眾]|直視|\b(?:viewer|camera|ahead|forward|front)\b', '後': r'後|背|\b(?:behind|back)\b',
         '上': r'上[方側]|[左右]上|抬|仰|\b(?:up|upper|upwards?|above|top)\b', '下': r'下[方側]|[左右]下|低[頭垂]|垂[眼下]|[朝向]下|\b(?:down|lower|downwards?|below)\b'}
@@ -1064,7 +1065,7 @@ AIMS = {'左': r'左|\bleft\b', '右': r'右|\bright\b', '前': r'鏡頭|前方|
 def marks(phrase):
     """What a phrase is known by: its characters in Chinese and its words in English, without those that say little."""
     if re.search('[\u4e00-\u9fff]', phrase):
-        return [*EMPTY.sub('', phrase)]
+        return [*EMPTY.sub('', HUE.sub(lambda m: m[0].replace(m[1], SAME_HUE.get(m[1], m[1])) if m[1] else m[0], phrase))]
     return [w.rstrip('s') for w in re.findall('[a-z0-9]+', phrase.lower()) if w not in SMALL_WORDS]
 
 
@@ -1099,6 +1100,8 @@ def says(whole, part):
     (hues, sides, count), (others, both, number) = kinds(part), kinds(whole)
     if not (hues <= others and sides <= both and (count <= number or count <= {'一', 'one'} and not number)):  # One boy is a boy.
         return False
+    if any(rule.search(part) and not rule.search(whole) for rule in (GAZES, LIGHTS)) or not {m.lower() for m in POSES.findall(part)} <= {m.lower() for m in POSES.findall(whole)}:
+        return False  # Somebody looks at the book on the table, and a book lies on the table.
     if not a or len(b) <= 2 * len(a) and sum(x in b for x in a) >= ALIKE * len(a):
         return True
     pairs, there = [*zip(a, a[1:])], {*zip(b, b[1:])}  # In a long phrase nearly every character is there somewhere.
@@ -1171,9 +1174,11 @@ def settled(picture, drafts, chosen, points, note):
     agreed = {p for p in likely if votes[p] > 1} | {*gone.values()}  # The most likely one of several stays, also when nobody is quite sure.
     held = [p for p in likely if not unsure(p, doubt.get(p, 0), trust, english) or p in agreed and doubt.get(p, 0) <= SOFT and not foreign(p, trust, english)]
 
-    def told_by(q, p):  # Another one tells all of it. One that the picture shows goes only when it stands in the other one as it is.
-        same = sorted(marks(q)) == sorted(marks(p)) and said.index(q) < said.index(p)  # Only the words are in another order.
-        return q != p and says(q, p) and (p not in held or same or ''.join(marks(p)) in ''.join(marks(q)))
+    def told_by(q, p):  # Another one tells all of it. One that the picture shows goes only when every word of it is there, or when both tell the same.
+        if q == p or not says(q, p):
+            return False
+        more = (len(marks(q)), -said.index(q)) > (len(marks(p)), -said.index(p))  # Of two that tell the same, one has to stay.
+        return p not in held or more and ({*marks(p)} <= {*marks(q)} or says(p, q))
     known = [p for p in said if p in likely and not any(told_by(q, p) for q in held)]
     facts, changes, _ = corrected(picture, '，'.join(known), chosen, points, [([*enumerate(known, 1)], {n: doubt[p] for n, p in enumerate(known, 1) if p in doubt}, [])], agreed)
     votes |= {now: 2 for was, now in changes if not was}  # It was missing from what every description has to tell.
