@@ -201,7 +201,7 @@ class Several(unittest.TestCase):
 
     def test_without_a_finished_description_the_first_draft_is_corrected(self):
         wrong = self.FIRST.replace('藍色', '紅色')
-        for name, final in {'a refusal': '很抱歉，我無法描述這張圖片。', 'nothing': RuntimeError('本機模型的回覆是空白的'), 'too little': '人物：少年', 'no words': '1 2 3'}.items():
+        for name, final in {'a refusal': '很抱歉，我無法描述這張圖片。', 'nothing': RuntimeError('本機模型的回覆是空白的'), 'too little': '人物：少年', 'no words': '1 2 3', 'a fault of the program': KeyError('x')}.items():
             with self.subTest(name=name):
                 self.add()
                 (self.folder / 'a.txt').unlink(missing_ok=True)
@@ -210,8 +210,20 @@ class Several(unittest.TestCase):
                 row = self.row()
                 self.assertEqual((self.words(), row['merged'], row['fixes'], row['doubts']), (self.SAID, {'of': 3, 'whole': False, 'waits': False}, [], []))
                 self.assertIn('一位少年，坐著。\n黑色短髮。\n棕色眼睛看著畫面左下方。\n紅色外套。\n咖啡店。', row['older'], 'the draft is one step back')
-                self.assertEqual(self.asked.count('FINAL'), 2, 'it is asked once more')
+                self.assertEqual(self.asked.count('FINAL'), 1 if isinstance(final, KeyError) else 2, 'it is asked once more')
                 self.assertFalse(training.last('我的')['failed'])
+
+    def test_one_draft_is_wanted_while_three_wait(self):
+        self.add()
+        self.model(WRITE=[self.FIRST] * 3, JUDGE=[tool.Stopped()])
+        tool.run('我的', 'describe')
+        self.assertTrue(self.row()['merged']['waits'])
+        self.settle(寫幾份=1)
+        self.assertIsNone(self.row()['merged'], 'nothing waits any more')
+        self.model()
+        tool.run('我的', 'check')
+        self.settle(寫幾份=3)
+        self.assertEqual((self.asked, self.words(), self.row()['merged'], self.row()['checked']), (['JUDGE'], self.SAID, None, True), 'it is corrected as a single one, and that is the end of it')
 
     def test_a_draft_that_does_not_work_is_done_without(self):
         self.add()

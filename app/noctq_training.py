@@ -857,7 +857,7 @@ def detail(name):
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'merged': merged_from(words, made.get(path.name), drafts(path) if path.name in waiting else {}), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'merged': merged_from(words, made.get(path.name), drafts(path) if path.name in waiting and not checked and noctq_harness.several(chosen) else {}), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}

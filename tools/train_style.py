@@ -1366,9 +1366,9 @@ def merge(path):
     try:
         if len(drafts) > 1:
             made, lines = merged(picture, [*map(flat, drafts)], look, checklist(folder, look) if chosen['描述長度'] == 'rich' else (), kept.get('seen'), note)
-    except (GpuAdmissionError, LeaseBusy):
+    except (Stopped, GpuAdmissionError, LeaseBusy):
         raise
-    except (Unclear, RuntimeError, OSError) as exc:
+    except Exception as exc:  # Whatever it is, the first draft is still there.
         say(path.name, f'這次沒有合成，改用第 1 份修正：{exc or type(exc).__name__}')
     if words_of(path) != stood:  # Somebody typed meanwhile. Those words stay.
         return training.drop_drafts(path)
@@ -1673,7 +1673,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
                 if whole and file in old:
                     old = [f for f in old if f != file]
                     training.note(old=old)
-                if new:
+                if new and what == 'describe':
                     kept = True
                     if apart:
                         written.append(file)
