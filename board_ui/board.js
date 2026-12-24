@@ -2418,23 +2418,7 @@ function renderPromptHelp(busy=false){
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
-el('settingsOpen').onclick=()=>{el('settingsDialog').showModal();void readBackup();};
-// The folder belongs to the workbench and not to this browser. The copies are made there.
-const backupFolder=el('backupFolder'),backupNote=el('backupNote');
-async function askBackup(path='',body){
- const r=await fetch('/api/backup'+path,{cache:'no-store',signal:AbortSignal.timeout(600000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
- const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'請再試一次。');
- if(document.activeElement!==backupFolder)backupFolder.value=backupFolder.title=out.folder;
- noteBackup(!out.folder?'':out.waiting?'還有 '+out.waiting+' 份沒有存過去'+(out.problem?'：'+out.problem:'')+'。連得上之後會自動補存。':out.last?'最近一份：'+out.last.file+'，'+out.last.time+'。':'下次在訓練頁選用一份時開始。');
- return out;
-}
-function noteBackup(text,failed=false){backupNote.textContent=text;backupNote.hidden=!text;backupNote.className=failed?'error':'quiet';}
-const readBackup=()=>askBackup().catch(e=>noteBackup(reason(e,'請稍後再開一次設定。'),true));
-backupFolder.onchange=async()=>{
- noteBackup('正在存…');
- try{await askBackup('',{folder:backupFolder.value});}
- catch(e){const said='沒有存下備份資料夾。'+reason(e,'請再試一次。');noteBackup(said,true);if(!el('settingsDialog').open)toastError(said);}
-};
+el('settingsOpen').onclick=()=>{el('settingsDialog').showModal();void backups.open();}; // In backup.js, as is askBackup.
 // Only what was trained: the words of the style, its preview and this one LoRA. Its reference pictures stay here.
 async function backUp(name,file){
  const look=ownLooks.find(x=>x.name===name),row=look?.loras?.find(x=>x.file===file);if(!row)return;

@@ -495,8 +495,15 @@ dialog label:has(>select){display:flex;align-items:center;justify-content:space-
 dialog label:has(>select) select{width:auto}
 .prompt-option{display:flex;align-items:center;gap:10px;white-space:nowrap}
 .prompt-option select{flex:none;width:auto;min-width:140px}
-.backup-row{flex:1;flex-wrap:wrap;gap:4px 10px;min-width:0}.backup-row input{flex:1 1 220px;min-width:0}
-#backupNote{margin:0;overflow-wrap:anywhere}
+#backupBox{display:grid;gap:10px;min-width:0;padding:12px 0;border-block:1px solid var(--hair)}
+#backupBox :is(h3,p){margin:0;overflow-wrap:anywhere;white-space:pre-line}
+#backupBox .backup-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;min-width:0}
+#backupBox .backup-row>:is(select,input[type=text],input[type=password]){flex:1 1 220px;width:auto;min-width:0;max-width:100%}
+#backupBox input:is([type=time],[type=password]){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:7px 12px}
+#backupBox .more[open]::details-content{gap:10px}
+.backup-deeds{display:flex;flex-wrap:wrap;gap:8px}
+#backupBox .pack-row small{color:var(--dim)}
+#backupBox .pack-row.under{padding-left:26px}
 dialog details summary{cursor:pointer;color:var(--dim)}
 dialog details[open]::details-content{display:grid;gap:10px;padding-top:10px}
 code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}

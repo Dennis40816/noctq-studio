@@ -1011,7 +1011,7 @@ async def decode(text, what):
 
 def asset_tag():
     """Browsers reload CSS and JS only when a file really changed."""
-    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ('board.css', 'board.js'))).hexdigest()[:12]
+    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ('board.css', 'board.js', 'backup.js'))).hexdigest()[:12]
 
 
 def render_page():
@@ -1022,7 +1022,7 @@ def render_page():
 
 async def page(req):
     name = req.match_info.get('name', 'index.html')
-    if name not in ('index.html', 'board.css', 'board.js', 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
+    if name not in ('index.html', 'board.css', 'board.js', 'backup.js', 'icon.svg') and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=render_page(), content_type='text/html')

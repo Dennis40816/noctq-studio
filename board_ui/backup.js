@@ -1,0 +1,142 @@
+'use strict';
+// The backup part of the settings, and one sentence on the page when backups stop working. The workbench does the work, so the page may be closed.
+async function askBackup(path='',body){
+ const r=await fetch('/api/backup'+path,{cache:'no-store',signal:AbortSignal.timeout(600000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
+ const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.error||'請再試一次。');
+ return out;
+}
+const backups=(()=>{
+ const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄和參考圖',pictures:'畫好的圖',settings:'工作台設定'};
+ const KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
+ const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
+ let now={},all={},following=false,typing=false,halted=false;
+ const weight=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.ceil(n/1e3)+' KB',count=n=>n.toLocaleString();
+ const say=(id,text,failed=false)=>{const e=el(id);e.textContent=text;e.hidden=!text;e.className=failed?'error':'quiet';};
+ const fail=(id,e,what)=>{const said=what+reason(e,'請再試一次。');say(id,said,true);if(!dialog.open)toastError(said);};
+ function row(name,{on=false,note='',under=false,off=false}={}){
+  const label=document.createElement('label'),box=document.createElement('input'),text=document.createElement('span'),small=document.createElement('small');
+  label.className='pack-row'+(under?' under':'');box.type='checkbox';box.checked=on;box.disabled=off;text.textContent=name;small.textContent=note;label.append(box,text,small);
+  return {label,box};
+ }
+ function told(){
+  const {running:r,done,failed}=now,where=now.where in CLOUD?'已放進 '+CLOUD[now.where]+' 的資料夾':'已存進備份資料夾';
+  if(r?.do==='backup')return '正在備份'+(r.total?'：'+(r.text||'')+'，'+count(r.done)+'／'+count(r.total)+' 個':'，先看有什麼變動')+(r.bytes?'，已複製 '+weight(r.bytes):'')+'。';
+  if(!now.folder)return '還沒有備份。選一個位置就會開始，每天一次。';
+  const said=[];
+  if(failed)said.push('上次沒有成功（'+failed.time+'）：'+failed.text.replace(/。?$/,'。')+(now.daily?'大約一小時後會再試。':''));
+  if(done){
+   said.push('上次備份：'+done.time+'。'+(done.files?'多了 '+count(done.files)+' 個檔案（'+weight(done.bytes)+'），'+where+'。':'沒有新的東西要存。')+'備份一共 '+weight(done.used)+'。');
+   if(done.missed.length)said.push('有 '+done.missed.length+' 個沒有存成，下次會再試：'+done.missed.slice(0,5).join('、')+'。');
+   if(done.busy)said.push('「'+done.busy+'」正在處理，做完會補上。');
+  }else if(!failed)said.push('還沒有備份過。'+(now.daily?'每天 '+now.at+' 會自動做，也可以現在就按「現在備份」。':'')+(all.items?'勾選的一共 '+weight(all.items.reduce((n,x)=>n+(x.on?x.bytes:0),0))+'。':''));
+  if(!now.daily)said.push('每天自動備份沒有打開。');
+  const waits=all.waits??done?.waits;if(waits)said.push('還有 '+waits+' 份私人的內容在等密碼，所以沒有放過去。');
+  return said.join('\n');
+ }
+ function show(){
+  const busy=!!now.running;
+  say('backupNote',told(),!!now.failed&&!busy);
+  say('backupStyles',!now.folder?'':now.waiting?'還有 '+now.waiting+' 份選用的畫風沒有存過去'+(now.problem?'：'+now.problem:'')+'。連得上之後會自動補存。':now.last?'最近選用的畫風：'+now.last.file+'，'+now.last.time+'。':'');
+  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupRestore').disabled=busy||!pick.querySelector('input');
+  el('backupDaily').checked=now.daily;if(document.activeElement!==el('backupAt'))el('backupAt').value=now.at;
+  const back=now.running?.do==='restore'?now.running:null;
+  if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.restored)say('backupDone',now.restored.text,now.restored.failed);
+ }
+ function showAll(){
+  const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:!now.folder?'':at?at.path:OWN;
+  place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),new Option('自己填路徑…',OWN));
+  place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=folder.title=now.folder;
+  say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。沒有加密的檔案，'+(now.where==='google'?'Google':'Microsoft')+' 讀得到。'+(now.done||!all.names.length?'':'私人的畫風請先在下面勾起來。')
+   :at?'檔案放在 '+now.folder+'。'+(at.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':''):'');
+  el('backupItems').replaceChildren(...all.items.map(item=>{
+   const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+' 個 · '+weight(item.bytes):'沒有'});
+   box.onchange=()=>void change({skip:all.items.filter(x=>x===item?!box.checked:!x.on).map(x=>x.id)});return label;}));
+  names.replaceChildren(...all.names.map(name=>{
+   const {label,box}=row(name.name,{on:name.private,off:name.follows,note:name.follows?'用私人的訓練練的':name.what.join('、')||'現在沒有'});
+   box.onchange=()=>void change({private:all.names.filter(x=>!x.follows&&(x===name?box.checked:x.private)).map(x=>x.name)});return label;}));
+  if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
+  const locked=all.names.some(x=>x.private),left=all.exposed;
+  say('backupSecret',now.cannot?now.cannot+'所以私人的內容不會備份。':[now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，舊的備份還是要用舊密碼打開。':locked?'還沒有密碼。設好之後，私人的內容才會放過去。':'還沒有密碼。',
+   left.length?'標成私人之前就放過去的 '+left.length+' 個檔案沒有加密。工作台不會刪備份，請自己到備份資料夾刪除：'+left.slice(0,5).join('、')+(left.length>5?'…':''):''].filter(Boolean).join('\n'),!!left.length);
+ }
+ async function read(){
+  const out=await askBackup('?all=1');now=out;all=out;show();showAll();follow();
+ }
+ async function change(what,id='backupNote'){
+  try{now=await askBackup('',what);await read();}
+  catch(e){await read().catch(()=>{});fail(id,e,'沒有存下設定。');}
+ }
+ // Until it has ended, also when the window was closed meanwhile.
+ async function follow(){
+  if(following||!now.running)return;
+  following=true;const what=now.running.do;let misses=0;
+  while(now.running&&misses<10){
+   await new Promise(done=>setTimeout(done,1000));
+   try{now=await askBackup();misses=0;show();}catch{misses++;}
+  }
+  following=false;if(now.running)return;
+  if(halted){halted=false;toast('已停止。做好的部分都留著。');}
+  if(dialog.open){await read().catch(()=>{});if(el('backupBack').open)await listDates().catch(()=>{});return;}
+  const bad=what==='restore'?now.restored?.failed:now.failed,said=what==='restore'?now.restored?.text??'':now.failed?.text??'備份好了。';
+  if(bad)toastError(said);else toast(said.split('\n')[0]);
+ }
+ async function act(path,body={},id='backupNote',what='沒有開始。'){
+  try{now=await askBackup(path,body);show();void follow();return true;}catch(e){fail(id,e,what);return false;}
+ }
+ place.onchange=()=>{typing=place.value===OWN;if(!typing)return void change({folder:place.value});el('backupPath').hidden=false;folder.focus();};
+ folder.onchange=()=>{typing=false;void change({folder:folder.value});};
+ for(const [input,go] of [[folder,()=>folder.blur()],[secret,()=>el('backupKeep').click()],[el('backupOpen'),()=>el('backupRestore').click()]])input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go();}}; // Enter would close the window.
+ el('backupNow').onclick=()=>void act('/now');
+ el('backupStop').onclick=()=>{halted=true;void act('/stop',{},'backupNote','沒有停止。');};
+ el('backupDaily').onchange=()=>void change({daily:el('backupDaily').checked});
+ el('backupAt').onchange=()=>{if(el('backupAt').value)void change({at:el('backupAt').value});else el('backupAt').value=now.at;};
+ // 120 random bits. No letter looks like another one.
+ el('backupMake').onclick=async()=>{
+  const letters='0123456789abcdefghjkmnpqrstvwxyz',made=[...crypto.getRandomValues(new Uint8Array(24))].map(n=>letters[n%32]).join('').replace(/.{4}(?=.)/g,'$&-');
+  secret.value=made;let copied=true;try{await navigator.clipboard.writeText(made);}catch{copied=false;secret.select();}
+  say('backupSecret','密碼產生好了'+(copied?'，也複製好了':'，請先複製')+'。先貼進密碼管理器，再按「存下密碼」。');
+ };
+ el('backupKeep').onclick=async()=>{
+  if(!secret.value)return say('backupSecret','請先填密碼，或按「產生密碼」。',true);
+  if(await act('/password',{password:secret.value},'backupSecret','密碼沒有存下。')){secret.value='';await read().catch(()=>{});}
+ };
+ // ---------- the way back ----------
+ async function listDates(){
+  const {dates}=await askBackup('/dates'),was=date.value;
+  date.replaceChildren(...dates.map(d=>new Option(d.replace(/ (\d\d)(\d\d)(\d\d).*/,' $1:$2:$3'),d)));if(dates.includes(was))date.value=was;
+  if(!dates.length){pick.replaceChildren();if(!now.restored)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
+  show();
+ }
+ async function listItems(){
+  const chosen=date.value,out=await askBackup('/dates/'+encodeURIComponent(chosen));if(date.value!==chosen)return;
+  const rows=[],add=(value,...told)=>{const {label,box}=row(...told);box.dataset.wanted=JSON.stringify(value);rows.push(label);return box;};
+  for(const g of out.kinds){
+   const top=add(g.names.length?[]:[g.kind],KINDS[g.kind]??g.kind,{on:true,note:count(g.files)+' 個 · '+weight(g.bytes)});
+   const under=g.names.map(name=>add([g.kind+'/'+name],name,{on:true,under:true}));
+   top.onchange=()=>under.forEach(box=>{box.checked=top.checked;});for(const box of under)box.onchange=()=>{top.checked=under.some(x=>x.checked);};
+  }
+  const named=out.private.filter(x=>x.name),rest=out.private.filter(x=>!x.name),sum=list=>weight(list.reduce((n,x)=>n+x.bytes,0));
+  for(const x of named)add([x.at],x.name.replace('/','「')+'」',{on:true,note:'私人 · '+weight(x.bytes)});
+  if(rest.length)add(rest.map(x=>x.at),'私人的內容',{on:true,note:rest.length+' 份 · '+sum(rest)});
+  pick.replaceChildren(...rows);el('backupOpenRow').hidden=!out.private.length;el('backupOpen').placeholder=now.password?'這台電腦有存，可以空白':'備份時設的密碼';
+  if(out.missing)say('backupDone','這次備份沒有做完，少了 '+out.missing+' 個。');else if(!now.restored)say('backupDone','');
+  show();
+ }
+ const tryTo=what=>what().catch(e=>fail('backupDone',e,'讀不到備份。'));
+ el('backupBack').ontoggle=()=>{if(el('backupBack').open)void tryTo(listDates);};
+ date.onchange=()=>void tryTo(listItems);
+ el('backupRestore').onclick=async()=>{
+  const wanted=[...pick.querySelectorAll('input:checked')].flatMap(box=>JSON.parse(box.dataset.wanted));
+  if(!wanted.length)return say('backupDone','請先勾選要還原的項目。',true);
+  if(await act('/restore',{date:date.value,wanted,password:el('backupOpen').value},'backupDone','沒有還原。'))el('backupOpen').value='';
+ };
+ // ---------- one word on the page ----------
+ async function watch(){
+  try{
+   const out=await askBackup(),key=out.done?.time??out.folder;
+   if(out.warning&&localStorage.getItem(TOLD)!==key&&el('notice').hidden){localStorage.setItem(TOLD,key);showNotice(out.warning,'看備份設定',()=>el('settingsOpen').click(),true);}
+  }catch{/* The page tells by itself when the workbench is away. */}
+ }
+ setTimeout(watch,8000);setInterval(watch,1800000);
+ return {watch,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
+})();
