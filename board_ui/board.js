@@ -2575,7 +2575,39 @@ function renderPromptHelp(busy=false){
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
-el('settingsOpen').onclick=()=>{el('settingsDialog').showModal();void backups.open();}; // In backup.js, as is askBackup.
+// A window in layers: the list of its groups, one group, and in it what folds away. A wide window shows the list beside the group.
+// A narrow one shows either of them, with a way back. tell() puts what a group has to say beside its name, so nobody has to go there to find out.
+const narrow=matchMedia('(max-width:820px)');
+function layered(box,opener,seen=()=>{}){
+ const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
+ let at=goes[0];
+ for(const go of goes)groupOf(go).querySelector('.layer-name').tabIndex=-1;
+ const inside=()=>narrow.matches&&box.classList.contains('inside');
+ function show(go){
+  at=go;for(const g of goes){if(g===go)g.setAttribute('aria-current','true');else g.removeAttribute('aria-current');groupOf(g).hidden=g!==go;}
+  groupOf(go).scrollTop=0;seen(groupOf(go).id);
+ }
+ function enter(go){show(go);box.classList.add('inside');if(narrow.matches)groupOf(go).querySelector('.layer-name').focus({preventScroll:true});else go.focus({preventScroll:true});}
+ function leave(){box.classList.remove('inside');at.focus({preventScroll:true});}
+ goes.forEach((go,n)=>{
+  go.onclick=()=>enter(go);
+  go.onkeydown=e=>{const to={ArrowDown:goes[n+1],ArrowUp:goes[n-1],Home:goes[0],End:goes.at(-1)}[e.key];if(!to)return;e.preventDefault();to.focus();if(!narrow.matches)show(to);};
+ });
+ box.querySelector('.layer-back').onclick=leave;
+ // Escape, and the way back of a phone, leave one layer at a time.
+ dialog.addEventListener('cancel',e=>{if(e.target===dialog&&inside()){e.preventDefault();leave();}});
+ return {
+  open(id){dialog.showModal();if(id)enter(goTo(id));else{show(at);leave();}},
+  tell(id,text,bad=false){
+   const go=goTo(id),said=go.querySelector('small');if(said.textContent!==text)said.textContent=text;go.classList.toggle('warned',bad);
+   const wrong=goes.filter(g=>g.classList.contains('warned')).map(g=>g.querySelector('span').textContent+'：'+g.querySelector('small').textContent);
+   opener.classList.toggle('warned',!!wrong.length);opener.title=[named,...wrong].join('\n');
+  }
+ };
+}
+const settingsWindow=layered(el('settingsLayers'),el('settingsOpen'));
+function openSettings(id){settingsWindow.open(id);void backups.open();} // In backup.js, as is askBackup.
+el('settingsOpen').onclick=()=>openSettings();
 // Only what was trained: the words of the style, its preview and this one LoRA. Its reference pictures stay here.
 async function backUp(name,file){
  const look=ownLooks.find(x=>x.name===name),row=look?.loras?.find(x=>x.file===file);if(!row)return;

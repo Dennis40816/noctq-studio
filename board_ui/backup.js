@@ -38,8 +38,20 @@ const backups=(()=>{
   const there=id=>all.items?.some(x=>x.id===id&&x.on&&x.files),waits=all.waits??now.done?.waits;
   return [there('history')&&'歷史紀錄和參考圖',there('pictures')&&'畫好的圖',waits&&waits+' 份私人的畫風或訓練'].filter(Boolean).join('、');
  }
+ // The same in a few words, beside the name of the group and of what is folded away.
+ function how(){
+  const left=all.exposed??now.done?.exposed,bare=Array.isArray(left)?left.length:left; // An older version kept the names.
+  const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
+   :now.warning?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
+  settingsWindow.tell('backupBox',text,bad);
+  const fold=(id,said,failed=false)=>{el(id+'Now').textContent=said;el(id).classList.toggle('warned',failed);};
+  fold('backupMore',(!now.folder?'選好位置就會做':now.daily?'每天 '+now.at:'不會自動做')+(all.items?' · '+all.items.filter(x=>x.on).length+' 項':''));
+  const hidden=all.names?.filter(x=>x.private).length;
+  fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(hidden?' · '+hidden+' 份私人':''),!!now.lost);
+  fold('backupBack',now.done?'最近一次 '+now.done.time:'還沒有備份過');
+ }
  function show(){
-  const busy=!!now.running;
+  const busy=!!now.running;how();
   say('backupNote',told(),!!now.failed&&!busy);
   say('backupStyles',!now.folder?'':now.waiting?'還有 '+now.waiting+' 份選用的畫風沒有存過去'+(now.problem?'：'+now.problem:'')+'。連得上之後會自動補存。':now.last?'最近選用的畫風：'+now.last.file+'，'+now.last.time+'。':'');
   el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupRestore').disabled=busy||!pick.querySelector('input');
@@ -144,8 +156,8 @@ const backups=(()=>{
  // ---------- one word on the page ----------
  async function watch(){
   try{
-   const {warning}=await askBackup();
-   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>el('settingsOpen').click(),true);}
+   now=await askBackup();how();const {warning}=now;
+   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>openSettings('backupBox'),true);}
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);

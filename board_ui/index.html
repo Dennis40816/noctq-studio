@@ -417,43 +417,85 @@
  <p class="quiet">自己備份就全部勾。要給別人時，不要勾訓練用的圖片。用私人圖片練的 LoRA 也不要給，它可能畫出很像原圖的東西。</p>
  <div class="actions"><p id="packNote" role="status" class="quiet"></p><button type="submit" id="packGo" class="primary">匯出</button></div>
 </form></dialog>
-<dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog"><h2 id="settingsTitle">工作台設定</h2><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div><label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label>
-<section id="backupBox" aria-labelledby="backupTitle">
- <div class="with-tip"><h3 id="backupTitle">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只會增加檔案，不會改掉或刪除舊的備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
- <label class="backup-row" for="backupPlace">位置<select id="backupPlace"></select></label>
- <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
- <p id="backupWhere" class="quiet" hidden></p>
- <p id="backupNote" class="quiet" role="status" hidden></p>
- <p id="backupExposed" class="error" role="status" hidden></p>
- <p id="backupStyles" class="quiet" role="status" hidden></p>
- <div class="backup-deeds"><button type="button" class="button" id="backupNow">現在備份</button><button type="button" class="button" id="backupStop" hidden>停止</button></div>
- <details class="more" id="backupMore"><summary>要備份什麼、什麼時候</summary>
-  <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
-  <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
-  <div id="backupItems"></div>
-  <p class="quiet">歷史紀錄、參考圖和畫好的圖會先加密，所以要先在下面設密碼。</p>
-  <p class="quiet">模型檔太大，不會放進去。備份裡有一份「重新安裝清單」，寫了要下載哪些。</p>
- </details>
- <details class="more" id="backupPrivate"><summary>密碼與私人的內容</summary>
-  <p class="quiet">歷史紀錄、參考圖和畫好的圖，一律先用密碼加密再放過去，檔名也看不出內容。沒有密碼就不會備份這些。</p>
-  <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
-  <div class="backup-deeds"><button type="button" class="button" id="backupMake">產生密碼</button><button type="button" class="button" id="backupKeep">存下密碼</button></div>
-  <p id="backupSecret" class="quiet" role="status"></p>
-  <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
-  <p class="quiet">私人的畫風和訓練請在這裡勾起來，也會用同一個密碼加密。沒勾的不加密，雲端硬碟的公司讀得到。</p>
-  <div id="backupNames"></div>
-  <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
- </details>
- <details class="more" id="backupBack"><summary>還原</summary>
-  <label class="backup-row" for="backupDate">日期<select id="backupDate"></select></label>
-  <div id="backupPick"></div>
-  <label class="backup-row" for="backupOpen" id="backupOpenRow" hidden>密碼<input id="backupOpen" type="password" autocomplete="off"></label>
-  <p class="quiet">只補回現在沒有的。名稱相同但內容不同的，會存成「名稱-2」，不會蓋掉現在的。</p>
-  <div class="backup-deeds"><button type="button" class="button" id="backupRestore">還原勾選的</button></div>
-  <p id="backupDone" class="quiet" role="status" hidden></p>
- </details>
-</section>
-<details id="settingsMore" class="more"><summary>進階</summary><div class="with-tip" id="helperRow" hidden><label class="prompt-option" for="helper">寫描述與看圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div><div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div><div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div><details><summary>開發用：檢查回放封裝</summary><p>僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details></details><div class="actions"><button class="button" autofocus>完成</button></div></form></dialog><dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog" id="settingsLayers" class="layers">
+ <nav class="layer-list" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">工作台設定</h2>
+  <button type="button" class="layer-go" aria-controls="drawBox"><span>畫圖時</span><small>核對、補寫、中英對照</small></button>
+  <button type="button" class="layer-go" aria-controls="modelBox"><span>模型</span><small>用哪一個、顯示卡</small></button>
+  <button type="button" class="layer-go" aria-controls="backupBox"><span>備份</span><small></small></button>
+  <button type="button" class="layer-go" aria-controls="settingsMore"><span>其他</span><small>動畫、開發用</small></button>
+ </nav>
+ <section id="drawBox" class="layer" aria-labelledby="drawBoxTitle">
+  <h3 id="drawBoxTitle" class="layer-name">畫圖時</h3>
+  <div class="layer-part" role="group" aria-labelledby="afterTitle"><h4 id="afterTitle" class="layer-title">畫完之後</h4>
+   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div>
+   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div>
+  </div>
+  <div class="layer-part" role="group" aria-labelledby="typingTitle"><h4 id="typingTitle" class="layer-title">打字的時候</h4>
+   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div>
+   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div>
+  </div>
+ </section>
+ <section id="modelBox" class="layer" aria-labelledby="modelBoxTitle" hidden>
+  <h3 id="modelBoxTitle" class="layer-name">模型</h3>
+  <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden><h4 id="helperTitle" class="layer-title">用哪一個</h4>
+   <div class="with-tip"><label class="prompt-option" for="helper">補寫和讀圖的助手<select id="helper"><option value="builtin">內建模型</option></select></label><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
+  </div>
+  <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
+   <div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div>
+  </div>
+ </section>
+ <section id="backupBox" class="layer" aria-labelledby="backupTitle" hidden>
+  <div class="with-tip"><h3 id="backupTitle" class="layer-name">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只會增加檔案，不會改掉或刪除舊的備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
+  <div class="layer-part">
+   <label class="backup-row" for="backupPlace">位置<select id="backupPlace"></select></label>
+   <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
+   <p id="backupWhere" class="quiet" hidden></p>
+   <p id="backupNote" class="quiet" role="status" hidden></p>
+   <p id="backupExposed" class="error" role="status" hidden></p>
+   <p id="backupStyles" class="quiet" role="status" hidden></p>
+   <div class="backup-deeds"><button type="button" class="button" id="backupNow">現在備份</button><button type="button" class="button" id="backupStop" hidden>停止</button></div>
+  </div>
+  <div class="folds">
+   <details class="fold" id="backupMore"><summary><span>要備份什麼、什麼時候</span><small id="backupMoreNow"></small></summary>
+    <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
+    <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
+    <div id="backupItems"></div>
+    <p class="quiet">歷史紀錄、參考圖和畫好的圖會先加密，所以要先在下面設密碼。</p>
+    <p class="quiet">模型檔太大，不會放進去。備份裡有一份「重新安裝清單」，寫了要下載哪些。</p>
+   </details>
+   <details class="fold" id="backupPrivate"><summary><span>密碼與私人的內容</span><small id="backupPrivateNow"></small></summary>
+    <p class="quiet">歷史紀錄、參考圖和畫好的圖，一律先用密碼加密再放過去，檔名也看不出內容。沒有密碼就不會備份這些。</p>
+    <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
+    <div class="backup-deeds"><button type="button" class="button" id="backupKeep">存下密碼</button><button type="button" class="text-action" id="backupMake">產生密碼</button></div>
+    <p id="backupSecret" class="quiet" role="status"></p>
+    <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
+    <p class="quiet">私人的畫風和訓練請在這裡勾起來，也會用同一個密碼加密。沒勾的不加密，雲端硬碟的公司讀得到。</p>
+    <div id="backupNames"></div>
+    <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
+   </details>
+   <details class="fold" id="backupBack"><summary><span>還原</span><small id="backupBackNow"></small></summary>
+    <label class="backup-row" for="backupDate">日期<select id="backupDate"></select></label>
+    <div id="backupPick"></div>
+    <label class="backup-row" for="backupOpen" id="backupOpenRow" hidden>密碼<input id="backupOpen" type="password" autocomplete="off"></label>
+    <p class="quiet">只補回現在沒有的。名稱相同但內容不同的，會存成「名稱-2」，不會蓋掉現在的。</p>
+    <div class="backup-deeds"><button type="button" class="button" id="backupRestore">還原勾選的</button></div>
+    <p id="backupDone" class="quiet" role="status" hidden></p>
+   </details>
+  </div>
+ </section>
+ <section id="settingsMore" class="layer" aria-labelledby="settingsMoreTitle" hidden>
+  <h3 id="settingsMoreTitle" class="layer-name">其他</h3>
+  <div class="layer-part" role="group" aria-labelledby="motionTitle"><h4 id="motionTitle" class="layer-title">畫面</h4>
+   <label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label>
+  </div>
+  <div class="folds">
+   <details class="fold"><summary><span>開發用：檢查回放封裝</span><small>核對一個 ZIP</small></summary><p class="quiet">僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details>
+  </div>
+ </section>
+ <div class="actions"><button type="button" class="button layer-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>全部設定</button><button class="primary">完成</button></div>
+</form></dialog>
+<dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">
 <div class="draw-head"><h2 id="drawTitle">畫選要修改的區域</h2><button id="drawClose" type="button" class="button">取消</button></div>
 <p id="drawHelp" class="quiet">塗出要改的地方，大概就好，邊緣漏掉的會自動補齊。</p>
