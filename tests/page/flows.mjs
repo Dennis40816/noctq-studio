@@ -1409,6 +1409,9 @@ const flows = {
     await p.click('#trainClear'); await p.click('#trainClear'); await p.until(`${words(0)}.value===''&&${words(1)}.value===''&&document.querySelector('#trainClear').hidden&&document.querySelector('#trainAgain').hidden`, 'all of them');
     await tidy('without words'); await look('all-emptied');
     assert.equal(await p.run(`[...document.querySelectorAll('.train-card .train-turn')].every(x=>x.hidden)`), true, 'nothing stands behind them');
+    // A file is in use, so the first try fails. The offer to undo stays, and the second one brings everything back.
+    await p.run(`(()=>{const real=window.fetch;window.fetch=(url,more)=>String(url).endsWith('/clear')?(window.fetch=real,Promise.resolve(new Response('{"error":"檔案寫不進去"}',{status:500}))):real(url,more);})()`);
+    await p.run(`${undo}.click()`); await p.until(`!${undo}.hidden&&/還沒有全部復原/.test(${text('#toastText')})`, 'the offer stays'); assert.deepEqual(await wordsNow(), ['', '']); await look('undo-failed');
     await p.run(`${undo}.click()`); await p.until(`${words(1)}.value===${JSON.stringify(kept[1])}`, 'the others come back too'); assert.deepEqual(await wordsNow(), kept);
     const back = `document.querySelector('.train-card .train-turn')`; assert.equal(await p.run(`${back}.hidden`), false, 'and what they were before');
     // The same for the pictures.
