@@ -302,11 +302,11 @@ let undoAction=null;
 function hideToast(){
  const host=document.querySelector('#picDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
-// undo: true restores the last archived rows, a function undoes something else.
-function toast(t,undo=false){
+// undo: true restores the last archived rows, a function undoes something else, or does what label says.
+function toast(t,undo=false,label='復原'){
  hideToast();undoAction=typeof undo==='function'?undo:null;
  el('toast').classList.remove('failed');el('toastText').setAttribute('role','status');el('toastClose').hidden=true;
- el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
+ el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
  toastTimer=setTimeout(hideToast,undo?12000:2600);
 }
 // Failures stay until somebody closes them.
@@ -3945,7 +3945,9 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
    const entry=chosen(),now=styleTemplates.drawn(look()),known=entry&&(!used||entry.loras?.some(x=>x.file===used))&&styleTemplates.drawn(entry,used);
    const same=known&&known.text===now.text&&sameWays(known,now)&&!shotsChanged;
    setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...now,text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   dialog.close();scrollCompose();toast('已選畫風「'+artNow().name+'」，尚未送出。');return;
+   const made={item:look(),from:shipped(selected)?'':entry?.name??'',filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
+   dialog.close();scrollCompose();const said='已選畫風「'+artNow().name+'」';
+   if(same)toast(said+'，尚未送出。');else toast(said+'。只用這一次，還沒存。',()=>void keepMade(made),'存起來');return;
   }
   if(prompt.value!==before){notify('原稿已變更，請關閉後重新預覽。',true);return;}
   if(result!==before)originalPrompt={before,applied:result};
@@ -3953,6 +3955,23 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   prompt.value=result;prompt.dispatchEvent(new Event('input',{bubbles:true}));
   dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
  };
+ // A look that was used without being saved. It is saved as the window would have done it, and what is chosen for the next picture is then the saved one.
+ async function keepMade({item,from,filled,files,newFiles,cover:face,newCover,worn}){
+  let update=false;
+  try{
+   entries=styleTemplates.load(localStorage);const i=entries.findIndex(x=>x.name===item.name),ours=[GAME_LOOK,...looks].some(x=>x.name===item.name);update=i>=0&&item.name===from;
+   if(!item.name||ours||i>=0&&!update){ // It needs a name of its own, so the window opens again with everything in it.
+    el('styleOpen').click();choose('new');open(item);name.value=item.name;setShots(files);setCover(face,!!face);rebuild(false);
+    for(const input of inputs())input.value=filled[input.dataset.key]??'';refresh();updateFill();name.focus();
+    return notify(!item.name?'取個名稱，按「另存範本」。':ours?'這是內建畫風的名稱，請換一個。':'已經有同名的畫風，請換一個名稱。');
+   }
+   storageOK=true;persist(update?entries.map((x,n)=>n===i?item:x):[...entries,item]);
+  }catch(e){return toastError(e instanceof DOMException?'瀏覽器沒有空間存這個畫風。':e.message);}
+  const key='m:'+item.name;
+  try{if(!update||newFiles)await lookPictures.put(key,files);if(!update||newCover)await lookPictures.put(coverKey(key),face?[face]:[]);}
+  catch{return toastError('文字已儲存，圖片沒有存進瀏覽器。');}
+  if(art===worn)setArt({key,values:filled});else renderArt();toast('已儲存畫風「'+item.name+'」。');
+ }
  el('keepStyle').onclick=()=>{
   el('styleOpen').click();choice.value='new';choice.dispatchEvent(new Event('change'));
   source.value=adoptedStyle;source.dispatchEvent(new Event('input',{bubbles:true}));name.focus();notify('取個名稱，按「另存範本」。');

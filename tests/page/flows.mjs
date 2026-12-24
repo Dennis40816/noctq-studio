@@ -1036,7 +1036,7 @@ const flows = {
     assert.equal(await p.run(`art.values['畫風']`), '水彩');
   },
   async looks() {
-    const label = text('#artLabel'), last = 'data.jobs[0]', shots = `document.querySelectorAll('#recipeShots .shot').length`;
+    const label = text('#artLabel'), last = 'data.jobs[0]', shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, name + '.png')); } }, shots = `document.querySelectorAll('#recipeShots .shot').length`;
     const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
     const change = async button => { await open(); await p.click(button); await p.until(`document.querySelector('#styleDialog').open`); }, edit = () => change('#artEdit');
@@ -1094,10 +1094,29 @@ const flows = {
     assert.deepEqual(await p.run(`[art.key,artPictures().length,lookPictures.of('m:我的畫風').length]`), ['once', 1, 2]);
     await p.run('save()'); await p.until(`lookPictures.of('once').length===1`, 'the picture is stored'); await p.go(`http://127.0.0.1:${board}/`);
     await p.until(`art.key==='once'&&artPictures().length===1`, 'a look for one time keeps its picture too');
+    // A look that was changed and not saved says so, and one press saves it as it is used.
+    const said = text('#toastText'), offer = `${shown('#undoArchive')}&&${text('#undoLabel')}==='存起來'`;
+    await p.run(`setArt({key:'m:我的畫風',values:{}})`); await edit(); await p.type('#recipeSource', '粗黑線條'); await p.click('text=用這個畫風');
+    await p.until(offer); assert.equal(await p.run(said), '已選畫風「我的畫風」。只用這一次，還沒存。'); await tidy('a look that is not saved'); await shot('style-unsaved');
+    assert.deepEqual(await p.run(`[art.key,ownLooks.find(x=>x.name==='我的畫風').text==='粗黑線條']`), ['once', false]);
+    await p.click('#undoArchive'); await p.until(`art.key==='m:我的畫風'&&/已儲存/.test(${said})`, 'it is saved and in use');
+    assert.deepEqual(await p.run(`[ownLooks.filter(x=>x.name==='我的畫風').map(x=>x.text),artPictures().length]`), [['粗黑線條'], 2], 'the look that was open has the new words and its pictures');
+    // Unchanged, it is only chosen.
+    await edit(); await p.click('text=用這個畫風'); await p.until(`/尚未送出/.test(${said})`); assert.equal(await p.run(shown('#undoArchive')), false);
+    // Without a name the window comes back with everything in it.
+    await change('#styleOpen'); await p.pick('#styleChoice', 'new'); await p.type('#recipeSource', '水彩，[天氣]的光線'); await p.type('#recipeFields input', '雨天'); await p.click('text=用這個畫風');
+    await p.until(offer); await p.click('#undoArchive'); await p.until(`document.querySelector('#styleDialog').open`);
+    assert.deepEqual(await p.run(`[document.querySelector('#recipeSource').value,document.querySelector('#recipeFields input').value,document.activeElement.id,${text('#recipeNote')}]`), ['水彩，[天氣]的光線', '雨天', 'recipeName', '取個名稱，按「另存範本」。']);
+    // The name of another look is not taken over.
+    await p.type('#recipeName', '我的畫風'); await p.click('text=用這個畫風'); await p.until(offer); await p.click('#undoArchive'); await p.until(`/已經有同名的畫風/.test(${text('#recipeNote')})`);
+    assert.equal(await p.run(`ownLooks.find(x=>x.name==='我的畫風').text`), '粗黑線條');
+    await p.type('#recipeName', '雨天水彩'); await p.click('text=用這個畫風'); await p.until(offer); await p.click('#undoArchive');
+    await p.until(`art.key==='m:雨天水彩'&&artNow().text==='水彩，雨天的光線'`, 'a new look keeps its field, and what was filled in stays');
+    assert.equal(await p.run(`ownLooks.find(x=>x.name==='雨天水彩').text`), '水彩，[天氣]的光線');
     // The settings of the first job bring the saved look back.
     await p.click('#canvasInfo').catch(() => {});
     await p.run(`restore(data.jobs.find(j=>j.style_urls?.length===2))`);
-    await p.until(`art.key==='m:我的畫風'`);
+    await p.until(`art.once?.name==='我的畫風'`, 'with the words it had then'); await p.run(`setArt({key:'m:我的畫風',values:{}})`);
     // Deleting the look deletes its pictures.
     await edit();
     await p.run(`document.querySelector('#recipeEdit').open=true`);
