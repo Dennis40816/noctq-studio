@@ -910,7 +910,7 @@ def lately(folder, run, columns):
     if not run or not run['going'] or run.get('step') not in ('train', 'try') or run['phase'] != 'try' and run['version'] != max(versions(folder.name), default=0):
         return []
     found = [(p, c['steps'], n) for c in columns for n, p in enumerate(c['pictures']) if p]
-    return sorted(found, key=lambda one: (folder / TRIALS / one[0]).stat().st_mtime_ns, reverse=True)[:8]
+    return sorted(found, key=lambda one: (folder / TRIALS / one[0]).stat().st_mtime_ns, reverse=True)
 
 
 def detail(name):
