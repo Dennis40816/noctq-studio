@@ -3292,7 +3292,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
     words.value=was&&is?swapped(words.value,is,was):is?without(words.value,is):words.value.trim().replace(/[，。；,;]*$/,latin(was)?', ':'，')+was+(latin(was)?'':'。');words.onchange();better.firstChild.focus({preventScroll:true});}},
     ...(was?[node('del',{textContent:was}),' → '+(is||'拿掉')]:['補上 '+is]))));
   };
-  away.onclick=async()=>{if(await act('remove',{file},name))toast('已移除這張圖。',()=>void act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
+  away.onclick=async()=>{if(await act('remove',{file},name))wayBack('已移除這張圖。',()=>act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>openPic(file);
   // The same words serve the card and the large view, so that both always say the same.
   const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
@@ -3321,10 +3321,12 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
  grid.addEventListener('keydown',e=>{const m=e.key==='Escape'&&e.target.closest('.train-menu[open]');if(m){e.preventDefault();m.open=false;m.firstChild.focus();}});
  dialog.addEventListener('pointerdown',e=>{for(const m of grid.querySelectorAll('.train-menu[open]'))if(!m.contains(e.target))m.open=false;});
+ // What was taken away comes back with one click. When a file was in use, nothing is lost, and the offer stays.
+ const wayBack=(text,again)=>toast(text,async()=>{if(!await again())wayBack('還沒有全部復原。內容都還在，請再按一次。',again);});
  // To begin anew. For a moment one click brings back the words, and those that they were before.
  async function clearWords(files){
   const name=now.name,n=files.length;for(const file of files)hints.delete(file);
-  if(await act('clear',{files},name))toast(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>void act('clear',{files,back:true},name));
+  if(await act('clear',{files},name))wayBack(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>act('clear',{files,back:true},name));
  }
  function showPictures(){
   const keys=now.pictures.map(p=>JSON.stringify([now.name,p.file,p.size]));
@@ -3519,7 +3521,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
  el('trainEmpty').onclick=async()=>{
   if(armed!=='***'){armed='***';return showWriting();}
   armed='';const name=now.name,files=now.pictures.map(p=>p.file);
-  if(await act('remove',{files},name)){toast('已移除 '+files.length+' 張圖。',()=>void act('remove',{files,back:true},name));el('trainPick').focus({preventScroll:true});}
+  if(await act('remove',{files},name)){wayBack('已移除 '+files.length+' 張圖。',()=>act('remove',{files,back:true},name));el('trainPick').focus({preventScroll:true});}
  };
  el('trainCheck').onclick=()=>run('check');
  el('trainOnward').onclick=()=>run('train',{onward:true});

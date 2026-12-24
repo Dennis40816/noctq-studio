@@ -101,6 +101,14 @@ AND_SO_ON = re.compile('^任何|(?<=..)(?:等|之類|這[些類個]|的[字詞]|
 BANNED = re.compile('(?:不要?|(?<![特分個各差區性類])別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
 OPENS = re.compile(r'\b(?:(?:start|begin|open)(?:s|ing)?\s+(?:with|by)|(?:first|opening)\s+(?:word|phrase|line|sentence|tag)s?(?:\s+(?:must|should|has\s+to))?(?:\s+(?:be|is|are))?|at\s+the\s+(?:start|beginning|front))\b(\s*[:：]?)\s*([^\n。；;]+)', re.IGNORECASE)
 CLOSES = re.compile(r'\b(?:(?:end|close|finish)(?:e?s|ing)?\s+with|(?:last|closing|final)\s+(?:word|phrase|line|sentence|tag)s?(?:\s+(?:must|should|has\s+to))?(?:\s+(?:be|is|are))?|at\s+the\s+end)\b(\s*[:：]?)\s*([^\n。；;]+)', re.IGNORECASE)
+# Behind such an opening an English sentence often goes on with what to do, or names what to write of. That is for the model: Begin with: describe the pose. Start with: pose, clothes.
+DEEDS = re.compile(r"(?:describe|write|mention|say|tell|use|keep|list|name|include|add|put|give|make|show|explain|state|specify|note|avoid|focus|introduce|identify|summari[sz]e|repeat|follow|provide|ensure|leave|call|refer|answer|output"
+                   r"|do|don't|never|always|please|(?:start|begin|open|end|close|finish)(?:ing)? (?:with|by))(?![\w'-])", re.IGNORECASE)
+GOES_ON = re.compile(r"(?:no|not|without|only|just|then|and|after|before|followed|first|next|finally|the|what|how|who|where|which|if|when|each|every)(?![\w'-])", re.IGNORECASE)
+TOPICS = re.compile(r"(?:(?:in|a|an|of|and|or|with|one|short|brief|simple|plain|capital|uppercase|lowercase|\d+|main|subjects?|persons?|people|characters?|poses?|actions?|hair|hairstyle|eyes?|face|gaze|expressions?|clothes|clothing|outfit|accessories|background"
+                    r"|setting|place|scene|lights?|lighting|camera|framing|angle|composition|colou?rs?|mood|style|details?|summary|sentences?|words?|letters?|phrases?|paragraphs?|text|descriptions?|english|chinese)(?:\s+|$))+", re.IGNORECASE)
+GIVES = re.compile(r'(?:(?:always|only|just|please|use|write|put|add|(?:start|begin|open|end|close|finish) with|(?:the |this |a )?(?:trigger |fixed )?(?:code|word|tag|token|phrase|name))[\s:：]+)+', re.IGNORECASE)  # Start with the trigger word NQ25D.
+AND_DO = re.compile(rf'\s+(?:then\s|and\s+(?=then\b|the\b|{DEEDS.pattern}))|[:：]\s', re.IGNORECASE)  # NQ25D and describe the pose.
 CODE = re.compile(r'(?=[\w.+-]*(?:\d|_|[A-Z][\w.+-]*[A-Z]))[\w.+-]*\w')  # NQ25D, 1boy and my_char are words to copy. In: start with the pose, pose is not.
 COLOUR = re.compile('[淺深亮暗淡鮮]?(?:黑|白|灰|棕|褐|紅|藍|綠|黃|金|銀|橙|橘|紫|粉|米|咖啡|琥珀|青|茶)+色?[的系]?')
 ENGLISH_COLOUR = re.compile(r'(?:(?:light|dark|deep|pale|bright|warm|soft)[ -])*(?:(?:black|white|gr[ae]y|brown|red|blue|green|yellow|gold(?:en)?|silver|orange|purple|pink|amber|hazel|blond|blonde|teal|auburn|chestnut)(?:ish)?[ -]?)+', re.IGNORECASE)
@@ -599,6 +607,17 @@ def names_in(rule):
     return names
 
 
+def bare(text):
+    """The code behind the words that only tell to write it: always NQ25D. Anything else stays as it is."""
+    word = GIVES.sub('', text, count=1) if GIVES.match(text) else text
+    return word if CODE.fullmatch(word) else text
+
+
+def is_task(text):
+    """Whether these English words tell what to do or what to write of. Such words are not copied into a description."""
+    return bool(DEEDS.match(text) or GOES_ON.match(text) or TOPICS.fullmatch(text) or AND_DO.search(text))
+
+
 def given(text, names, signed):
     """[(word, whether that is certain)] when a part of an opening gives words just as they stand, or None. A short word behind a sign may be a name: 開頭：小夜."""
     word = AND_SO_ON.sub('', text.strip())
@@ -607,8 +626,11 @@ def given(text, names, signed):
     word = word.strip(' 「」『』"“”[]［］【】{}<>')
     code = re.match('[ -~]*[A-Za-z][ -~]*', word)
     rest = word[code.end():] if code else word
-    if not rest or rest in names:
-        return [(word, True)] * bool(word)
+    if not rest:
+        word = bare(word)
+        return None if word and is_task(word) else [(word, True)] * bool(word)
+    if rest in names:
+        return [(word, True)]
     return [(word, False)] if signed and len(rest) < 5 and '的' not in rest and not TELLS.search(rest) and not ABOUT.search(rest) else None
 
 
@@ -667,7 +689,13 @@ def copied(order, wish):
             continue
         for i, part in enumerate(re.split('[，,、]', re.split(r'\.(?:\s|$)', m[2])[0])):
             part = part.strip(' \'"[]{}<>')
-            if not part or re.match('(?:and|then|after|before|followed|the|an?|what|how|who)\\b', part, re.IGNORECASE) or not (CODE.fullmatch(part) or m[1].strip() and len(part.split()) < 5 or found and i and len(part.split()) == 1):
+            first, *more = AND_DO.split(part, maxsplit=1)
+            if CODE.fullmatch(word := bare(first)):  # Start with NQ25D and describe the pose.
+                found.append(word)
+                if more:
+                    break
+                continue
+            if not part or is_task(part) or re.match('an?\\b', part, re.IGNORECASE) or not (CODE.fullmatch(part) or m[1].strip() and len(part.split()) < 5 or found and i and len(part.split()) == 1):
                 break
             found.append(part)
     return found
@@ -681,7 +709,9 @@ def forbidden(wish):
 def placed(said, wish):
     """Words that the person wants at the beginning or at the end stand there. What is added later would come behind them."""
     front, back = fixed(wish)
+    said = [p for p in said if not (DEEDS.match(p) and p.lower() in wish.lower())]  # The model copies what it was told to do.
     if own := '|'.join(map(re.escape, sorted([*front, *back], key=len, reverse=True))):  # The model copies the rule too: 開頭NQ25D.
+        said = [p for p in said if bare(p) not in (*front, *back)]
         said = [q for p in said if (q := re.sub(rf'^(?:{ORDER.pattern}|是|為|[：:\s])+(?=[「『"“]?(?:{own}))', '', p)) not in (*front, *back) and re.sub(rf'{own}|{ORDER.pattern}', '', q).strip(' 、：:「」『』"“”')]
     return [*front, *said, *back]
 

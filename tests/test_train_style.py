@@ -409,6 +409,77 @@ class TrainStyle(unittest.TestCase):
         row = training.detail('我的')['pictures'][0]
         self.assertEqual([tuple(x) for x in row['doubts']], [('小夜站著', '一位少年')], 'the person can still see what the check thinks of it')
 
+    def test_pictures_with_the_same_name_and_another_ending_keep_their_own_words(self):
+        folder = self.root / '同名'
+        folder.mkdir()
+
+        def put(file, words, before=()):
+            (folder / file).write_bytes(file.encode())
+            (folder / file).with_suffix('.txt').write_text(words, 'utf-8')
+            for old in before:
+                training.keep_old(folder / file, old)
+
+        def has(place=folder):
+            return {p.name: (training.words_of(p), training.older(p)) for p in place.iterdir() if p.suffix in training.SUFFIXES}
+        put('a.png', 'png 的描述', ['png 第一版'])
+        training.move(folder, 'a.png')
+        put('a.jpg', 'jpg 的描述', ['jpg 第一版'])
+        put('a.b.png', '另一個名字')
+        training.move(folder, 'a.jpg')
+        self.assertEqual(has(folder / training.REMOVED), {'a (2).png': ('png 的描述', ['png 第一版']), 'a.jpg': ('jpg 的描述', ['jpg 第一版'])})
+        training.move(folder, 'a.jpg', back=True)
+        self.assertEqual(has(), {'a.jpg': ('jpg 的描述', ['jpg 第一版']), 'a.b.png': ('另一個名字', [])})
+        put('c.png', 'png 的描述', ['png 第一版'])
+        training.move(folder, 'c.png')
+        put('c.jpg', 'jpg 的描述', ['jpg 第一版'])
+        training.move(folder, 'c.png', back=True)
+        self.assertEqual({name: said for name, said in has().items() if name[0] == 'c'}, {'c.jpg': ('jpg 的描述', ['jpg 第一版']), 'c-2.png': ('png 的描述', ['png 第一版'])},
+                         'brought back beside the other one, it gets a name of its own')
+
+    def test_two_pictures_that_share_their_words_leave_and_come_back_with_them(self):
+        """Copied into the folder by hand, a.png and a.jpg have one file of words."""
+        for files in (['a.jpg', 'a.png'], ['a.png', 'a.jpg']):
+            with self.subTest(files):
+                folder = self.root / ('共用' + files[0][-3:])
+                folder.mkdir()
+                for file in files:
+                    (folder / file).write_bytes(file.encode())
+                (folder / 'a.txt').write_text('兩張一起的描述', 'utf-8')
+                training.move(folder, files[0])
+                self.assertEqual(training.words_of(folder / files[1]), '兩張一起的描述', 'the one that stays keeps them')
+                training.move(folder, files[1])
+                self.assertEqual(training.pictures(folder), [])
+                for file in files:
+                    training.move(folder, file, back=True)
+                self.assertEqual({p.name: training.words_of(p) for p in training.pictures(folder)}, {file: '兩張一起的描述' for file in files})
+
+    def test_a_file_in_use_costs_no_description(self):
+        folder = self.root / '占用'
+        folder.mkdir()
+        for name in 'ab':
+            (folder / f'{name}.png').write_bytes(name.encode())
+            training.keep_old(folder / f'{name}.png', f'{name} 第一版')
+            (folder / f'{name}.txt').write_text(f'{name} 第二版', 'utf-8')
+        files, whole = ['a.png', 'b.png'], training.put
+
+        def state():
+            return [(training.words_of(folder / file), training.older(folder / file)) for file in files]
+
+        def busy(path, text):
+            if path.name == 'b.txt':
+                raise PermissionError(13, 'in use')
+            whole(path, text)
+        was = state()
+        with mock.patch.object(training, 'put', busy), self.assertRaises(PermissionError):
+            training.clear(folder, files)
+        self.assertEqual(state(), was, 'all of them or none')
+        training.clear(folder, files)
+        self.assertEqual(state(), [('', [])] * 2)
+        with mock.patch.object(training, 'put', busy), self.assertRaises(PermissionError):
+            training.clear(folder, files, back=True)
+        training.clear(folder, files, back=True)
+        self.assertEqual(state(), was, 'a second try brings back what the first one could not')
+
     def test_a_mark_of_the_model_is_not_a_part_of_the_words(self):
         path = self.add('a.png')
 
@@ -426,6 +497,23 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.fixed('End with "soft light"'), ([], ['soft light']))
         self.assertEqual(tool.told('開頭：NQ25D\n人物：一位少年\n頭髮：深褐色，短髮\n眼睛：棕色', wish='Start with NQ25D'), ['NQ25D', '一位少年', '深褐色頭髮', '短髮', '棕色眼睛'])
         self.assertEqual(tool.told('Person: A young man, sitting\n頭髮：dark brown, short\n背景：a field', wish='用英文寫'), ['A young man', 'sitting', 'dark brown hair', 'short', 'a field'])
+
+    def test_what_an_english_wish_tells_to_do_is_never_copied(self):
+        """Begin with: describe the pose stood at the beginning of every description."""
+        for wish, words in {
+            **{wish: [] for wish in ('Begin with: describe the pose', 'First line: describe the subject', 'Start with: subject, pose, clothes', 'Start with: write in English', 'Opening line: short summary', 'Start with: 20 words',
+                                     'At the beginning: say who it is', '開頭：describe the pose', '開頭 describe the pose first', '每張開頭寫 the pose', '格式：describe the person, then the clothes', '格式：plain text', '開頭用 English')},
+            **{wish: ['NQ25D'] for wish in ('Start with: NQ25D, keep it short', 'Start with NQ25D and describe the pose', 'Start with NQ25D: describe the pose', 'Start with the trigger word NQ25D', 'Start with: always NQ25D',
+                                            'Start with: NQ25D, clothes, background', '開頭：NQ25D, describe the clothes', '開頭：Start with NQ25D')},
+            # These are words to copy.
+            '開頭：1girl, solo, looking at viewer': ['1girl', 'solo', 'looking at viewer'], '開頭 a photo of': ['a photo of'], 'Start with: full body shot': ['full body shot'], 'Start with "describe the pose"': ['describe the pose'],
+        }.items():
+            with self.subTest(wish):
+                self.assertEqual(tool.fixed(wish), (words, []))
+        self.assertEqual(tool.fixed('End with: mention the light'), ([], []))
+        self.assertEqual(tool.fixed('結尾寫 high quality'), ([], ['high quality']))
+        wish = 'Start with NQ25D, describe the clothes'  # The model copies the rule itself, too.
+        self.assertEqual(tool.placed(['Start with NQ25D', 'describe the clothes', 'a boy', 'blue jacket'], wish), ['NQ25D', 'a boy', 'blue jacket'])
 
     def test_a_label_that_nobody_asked_for_counts_only_with_a_wish(self):
         answer = '人物：一位少年\n視線：看著畫面左側\n**鞋子**：白色\n配色：無\n以下是描述'

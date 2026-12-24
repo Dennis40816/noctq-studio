@@ -808,22 +808,36 @@ def add(folder, file, data):
     if any(p.stat().st_size == len(data) and p.read_bytes() == data for p in pictures(folder)):
         return None
     stem = FORBIDDEN.sub('', Path(str(file)).stem).strip('. ')[:80] or 'picture'
-    taken, target, n = {p.stem.lower() for p in folder.iterdir()}, stem, 2  # The words have the same stem, so no two pictures may share one.
-    while target.lower() in taken:
-        target, n = f'{stem}-{n}', n + 1
+    target = free_stem(folder, stem)
     (folder / (target + kind)).write_bytes(data)
     return target + kind
 
 
+def free_stem(folder, stem):
+    """The words have the same stem as their picture, so no two pictures may share one."""
+    taken, target, n = {p.stem.lower() for p in folder.iterdir()}, stem, 2
+    while target.lower() in taken:
+        target, n = f'{stem}-{n}', n + 1
+    return target
+
+
+def namesakes(folder, file):
+    """The other pictures here that have their words in the same file: a.jpg beside a.png."""
+    return [p.name for p in folder.glob(glob.escape(Path(file).stem) + '.*') if p.suffix.lower() in SUFFIXES and p.name.lower() != file.lower() and p.stem.lower() == Path(file).stem.lower()]
+
+
 def room_for(aside, file, folder):
-    """Another picture was removed under this name before. It gets a name of its own, so that neither is lost."""
-    there, words = aside / file, Path(file).stem + '.txt'
-    if not there.exists() or there.read_bytes() == (folder / file).read_bytes() and noted_text(aside / words) == noted_text(folder / words):
+    """Another picture was removed under this name before, or under this name with another ending. It gets a name of its own, so that neither loses its words."""
+    stem = Path(file).stem
+    words, there = stem + '.txt', aside / file
+    same = noted_text(aside / words) == noted_text(folder / words)
+    others = namesakes(aside, file)
+    if same and (not there.exists() or there.read_bytes() == (folder / file).read_bytes()) or not there.exists() and not others:
         return
-    n = next(n for n in range(2, 10_000) if not any(aside.glob(f'{glob.escape(there.stem)} ({n}).*')))
-    for name in (file, words, f'{OLDER}/{file}.json'):
+    n = next(n for n in range(2, 10_000) if not any(aside.glob(f'{glob.escape(stem)} ({n}).*')))
+    for name in (words, *(kept for f in (file, *others) for kept in (f, f'{OLDER}/{f}.json'))):
         if (aside / name).exists():
-            os.replace(aside / name, aside / name.replace(there.stem, f'{there.stem} ({n})', 1))
+            os.replace(aside / name, aside / name.replace(Path(name).name, f'{stem} ({n})' + Path(name).name[len(stem):]))
 
 
 def noted_text(path):
@@ -837,31 +851,50 @@ def move(folder, file, back=False):
     (aside / OLDER).mkdir(parents=True, exist_ok=True)
     if back and (folder / file).exists():
         return  # A picture that came meanwhile has this name now.
-    if not back and (folder / file).exists():
+    if not (source / file).exists():
+        return
+    words, new = Path(file).stem + '.txt', file
+    if not back:
         room_for(aside, file, folder)
-    for name in (file, Path(file).stem + '.txt', f'{OLDER}/{file}.json'):  # Another picture may get this name meanwhile.
+    elif namesakes(folder, file) and noted_text(folder / words) != noted_text(aside / words):  # The words of a.jpg, which came meanwhile, stay. So a.png comes back as a-2.png.
+        new = free_stem(folder, Path(file).stem) + Path(file).suffix
+    if (source / words).exists():
+        if namesakes(source, file):  # They are the words of the picture that stays, too.
+            put(target / (Path(new).stem + '.txt'), got(source / words))
+        else:
+            os.replace(source / words, target / (Path(new).stem + '.txt'))
+    for name, now in ((f'{OLDER}/{file}.json', f'{OLDER}/{new}.json'), (file, new)):  # The picture goes last: until then all of it can be asked for once more.
         if (source / name).exists():
-            os.replace(source / name, target / name)
+            os.replace(source / name, target / now)
     keep_hint(folder / file, '')
 
 
 def clear(folder, files, back=False):
-    """Empty these descriptions and what they were before, so that they can be written from the beginning. Until something new is kept, back brings all of it. New words stay, and the old ones go behind them."""
+    """Empty these descriptions and what they were before, so that they can be written from the beginning. Until something new is kept, back brings all of it. New words stay, and the old ones go behind them.
+
+    Where one of them cannot be emptied, none is: the page then offers no way back."""
+    emptied = []
     for file in files:
         path = folder / file
         words, before = words_of(path), older(path)
         kept = path.parent / OLDER / f'{path.name}.json'
         if back and (was := noted(kept).get('undo')):
             old = [*was['before'], *([was['now']] if words and was['now'] else [])]
+            if not words:  # First of all. While another program holds the file, this fails, and the words must still be there for the next try.
+                put(path.with_suffix('.txt'), was['now'])
             put(kept, json.dumps({'words': [w for w in old if w != words]}, ensure_ascii=False, indent=1))
-            if not words:
-                path.with_suffix('.txt').write_text(was['now'], 'utf-8')
         elif not back:
             keep_hint(path, '')
             if words or before:
                 kept.parent.mkdir(exist_ok=True)
                 put(kept, json.dumps({'words': [], 'undo': {'before': before, 'now': words}}, ensure_ascii=False, indent=1))
-                path.with_suffix('.txt').write_text('', 'utf-8')
+                try:
+                    put(path.with_suffix('.txt'), '')
+                except OSError:  # Nothing was emptied. Emptied once more, the older versions would be gone for good.
+                    put(kept, json.dumps({'words': before}, ensure_ascii=False, indent=1))
+                    clear(folder, emptied, True)
+                    raise
+                emptied.append(file)
 
 
 def forget(folder):
