@@ -1427,12 +1427,11 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(pointer:coarse){html,body{overscroll-behavior:none}}
 /* A finger needs 40 pixels. What looks smaller answers around itself as well. */
 @media(pointer:coarse){
- :is(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,#trainTabs button,#trainParts button,.batch-dialog .button){position:relative}
- :is(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.layer a,.sheet>a,.v154-compare-controls button,#trainTabs button,#trainParts button,.batch-dialog .button)::after{content:"";position:absolute;inset:-7px 0}
+ :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button){position:relative}
+ :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button)::after{content:"";position:absolute;inset:-7px 0}
  .tip::after{inset:-6px}
  .text-action::after{inset:-7px -4px}
  .layer a::after,.sheet>a::after{inset:-10px 0}
- .job-family{position:absolute}
  .sheet .switch>*{min-height:40px;display:grid;place-items:center}
  .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
  :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}

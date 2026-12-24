@@ -55,7 +55,7 @@ async function tidy(where) {
       if(r.width<2)continue;
       if(y<0||y>h)continue;                       // further down a scrolling list
       if(r.left<-1||r.right>w+1){let q=e.parentElement;while(q&&q.scrollWidth<=q.clientWidth+1)q=q.parentElement;if(!q||q===document.documentElement||q===document.body){out.push(name+' leaves the page');}continue;}
-      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2)out.push(name+' text is cut');
+      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().width>e.getBoundingClientRect().width+2)out.push(name+' text is cut');} // The room for a finger is wider too, and shows nothing.
       const hit=document.elementFromPoint(x,y);
       if(hit?.closest('#toast')&&e.closest('#jobs,.batch-grid,.tip'))continue; // a message may pass over the pictures and the notes
       if(hit?.closest('#tipBubble'))continue; // it is there while the mouse points at something
@@ -806,6 +806,7 @@ const flows = {
     await p.until(`document.querySelectorAll('#jobs .job').length===2`, 'two families');
     assert.equal(await p.run(text('#jobs .job-family')), '3 個版本');
     await tidy('library in families'); await phones('library');
+    await p.phone(390, 844); await sleep(100); assert.equal(await p.run(`(()=>{const j=document.querySelector('#jobs .job:has(.job-family:not([hidden]))'),a=j.querySelector('.job-family').getBoundingClientRect(),b=j.querySelector('.preview').getBoundingClientRect();return a.top>=b.top&&a.bottom<=b.bottom+1})()`), true, 'how many there are stands on the picture'); await p.touch(false); await p.size(1366, 768); await sleep(100);
     // On a phone the buttons are always there, on a card half as wide. The number of versions lies on none of them.
     await p.touch(true);
     for (const width of [360, 390]) {
