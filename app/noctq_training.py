@@ -173,10 +173,13 @@ def doubts(words, entry):
     return set(said) <= known, [w for w in wrong if w[0] in said]
 
 
-def keep_check(path, words, wrong, written=None):
-    """No words at all stand for a description that a model wrote and that nobody compared with the picture yet. written: that description, so that words which a person changed since are told apart."""
-    folder = path.parent
-    put(folder / CHECKS, json.dumps({**checks(folder), path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {})}}, ensure_ascii=False, indent=1))
+def keep_check(path, words, wrong, written=None, own=()):
+    """No words at all stand for a description that a model wrote and that nobody compared with the picture yet. written: that description, so that words which a person changed since are told apart.
+
+    own: what the program put at the beginning and the end for the wish. Another wish takes it out again."""
+    folder, known = path.parent, checks(path.parent)
+    own = [*dict.fromkeys([*(known.get(path.name) or {}).get('own', ()), *own])]
+    put(folder / CHECKS, json.dumps({**known, path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {}), **({'own': own} if own else {})}}, ensure_ascii=False, indent=1))
 
 
 def keep_unclear(path, words):

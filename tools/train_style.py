@@ -139,12 +139,19 @@ KEPT = re.compile('(?:描述)?(?:都|皆|均|已經|已)?(?:有|符合|做到|�
 STILL = re.compile('但|不過|缺|漏|需|應|改|刪|移|拿掉|補')
 REMARK = re.compile('^(?:以下|以上|好的|注意|備註|說明|註|提醒|根據|依照|依據|這是|標籤)|要求|描述如下')  # The model speaks of its work.
 ORDER = re.compile('寫|格式|稱呼|描述|要求|不要|必須|一律|固定|開頭|結尾|每一?[張句]')  # A part of the wish that tells what to do. The model repeats it now and then.
-FRONT, BACK = re.compile('開頭|開始|最前|第一句|格式'), re.compile('最後|結尾|結束|末尾')
-# What a wish says about the words themselves: these come now, that is only the subject of a phrase, and these must never stand there.
-LEAD = re.compile(r'^(?:[：:\s「『"\[【]|一律|固定|必須|都|要|請|先|是|為|用|放|加上?|寫上?|一句|觸發詞|這個|這些|的)+')
-PLAIN = re.compile('[：:「『"]|固定|觸發詞|一律')  # Only then the words are meant as they stand. 最後寫光線 names a subject.
-NEXT = re.compile('然後|接著|依序|依次|之後|其餘|其他|總結|概述|簡述|介紹|說明|描述|^再|^才|^不|寫出|什麼|哪[裡裏]|如何|怎[麼樣]')
-SUBJECT = re.compile('(?:(?:人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名稱|名字|名|特徵|外觀|方向)[的和與及跟、或]?)+')
+# Only three kinds of words are put there by the program: those in quotation marks, a code such as NQ25D, and a name that is given as one. All the rest of such a sentence tells
+# what to write, and that is for the model. A miss costs little, because the model knows the rule too. A wrong word spoils every picture.
+FRONT, BACK = re.compile('[開开][頭头始]|最前面?|第一(?:句|個詞)|格式'), re.compile('最後|[結结]尾|結束|末尾|收尾')
+NAMED = re.compile('(?:稱呼[：:]|(?:每一?張圖?|[把將]|主角的?|人物|角色|[他她它]|一律|都|固定|統一|要|請)*(?:[稱称]呼(?:主角|人物|角色|[他她它]|一律|都|固定|統一)*(?:[為为作做是叫用]|(?=[「『"“]))|[稱称][為为作做]|叫)做?)(.+)')
+WHO = re.compile(r'^(?:主角|人物|角色|[他她它]|的|名[字稱為]|一律|固定|統一|請|使?用|叫做?|稱為|是|為|[：:=＝\s])+')
+LEAD = re.compile(r'(?:[：:\s]|一律|固定|必須|一定|統一|每一?張|一句(?!話)|觸發詞|代號|這個|這些|的|(?:[都要請先就]*(?:寫上?|使?用|加[上入]?|放[上在]?|是|為)|[都要請先]+有)(?![實真生字心力餐學]))*')  # 用心 is one word.
+ABOUT = re.compile('人物|主角|角色|動作|姿勢|髮型|髮色|頭髮|眼睛|視線|表情|衣服|服裝|衣著|穿著|鞋子|配件|背景|場景|環境|光線|光影|顏色|材質|景別|鏡頭|視角|構圖|畫面|細節|名|特徵|外觀|方向|圖中|圖裡|整體|[他她它]'
+                   '|地點|位置|時間|時段|天氣|季節|年齡|性別|人數|數量|身[分份]|職業|身材|臉部|五官|雙手|手勢|[站坐]姿|姿態|神情|情緒|心情|氣氛|氛圍|色調|陰影|服飾|飾品|打扮|物品|道具|景物|內容|重點|主題')
+TELLS = re.compile('(?<![特分個各差區性類])別|(?<!特)[寫写]|[請勿或接句詞用是要應改換刪掉叫稱如：:=＝＋+→|/「」『』"“”]|不(?!夜)|先(?!生)|再|然後|而[是非]?|一[樣致點些律]|固定|開頭|結尾|最前|總結|說明|描述|介紹|簡[短述]|什麼|哪|怎|只|直接|包含|出現|保持|自由'
+                   '|隨[意便]|照[舊抄原]|依[序次照]|按[順照]|避免|禁止')  # It tells what to do.
+QUOTED = re.compile('[「『"“]([^「」『』"“”]+)[」』"”]')
+ASIDE = re.compile('[（(][^（）()]*[)）]?')
+AND_SO_ON = re.compile('^任何|(?<=..)(?:等|之類|這[些類個]|的[字詞]|字眼|兩個字|就好|即可).*$')
 BANNED = re.compile('(?:不要?|(?<![特分個各差區性類])別|勿|禁止)再?(?:寫|提|出現|說)[到出]?([^，。；,;：:]+)')
 HEADING = re.compile('(?:以下是?|這是)?(?:畫面|圖片|圖像)?的?(?:描述|內容|畫面)(?:如下|為)?[：:]*')  # Told to write the picture behind the fixed words, the model writes a heading there.
 SHORTER = re.compile('[短少]一?[點些]|[簡縮變寫]短|(?:^|描述|寫得?)太長|少寫|寫少|減少|精簡|簡單一?[點些]|濃縮|只留|只寫|只要寫|(?:全部|整段|整個)重新?寫')  # 短髮, 少女, 頭髮太長 and 重寫手的部分 want no shorter text.
@@ -449,7 +456,7 @@ def described(picture, chosen, again=False, hint=''):
             raise Unclear(words)
         return described(picture, chosen, True, hint)
     if not said:
-        return words  # Some models write one paragraph without the labels. It does as well.
+        return '，'.join(placed(phrases(words), chosen['描述方向'])) + '。' if any(fixed(chosen['描述方向'])) else words  # Some models write one paragraph without the labels. It does as well.
     (look, most), limit = details(chosen), longest(wish)
     for _ in range(2 if len(looks) > 1 else 0):  # A plain picture may stay shorter.
         if len(words := '，'.join(said)) >= min(ENOUGH, limit or ENOUGH):
@@ -548,30 +555,72 @@ def rules_of(wish):
     return [r.strip() for r in re.split('[\n。；;]', wish) if r.strip()]
 
 
+def names_in(rule):
+    """What the main person is called by a rule. Any one of the names will do. 貓一律稱呼為小黑 names nobody."""
+    first, *others = phrases(ASIDE.sub('', rule)) or ['']
+    m = NAMED.match(first)
+    names = [WHO.sub('', AND_SO_ON.sub('', n.strip())).strip(' 「」『』"“”') for n in re.split('、|或', m[1])] if m else []
+    if any(not n or '的' in n or TELLS.search(n) or ABOUT.search(n) for n in names) or others and not (TELLS.search(others[0]) or ABOUT.match(others[0])):  # 小夜，阿哲 tells of two.
+        return []
+    return names
+
+
+def given(text, names, signed):
+    """[(word, whether that is certain)] when a part of an opening gives words just as they stand, or None. A short word behind a sign may be a name: 開頭：小夜."""
+    word = AND_SO_ON.sub('', text.strip())
+    if re.fullmatch(rf'(?:{QUOTED.pattern}\s*)+', word):
+        return [(w.strip(), True) for quoted in QUOTED.findall(word) for w in re.split('[，,、]', quoted) if w.strip()]
+    word = word.strip(' 「」『』"“”[]［］【】{}<>')
+    code = re.match('[ -~]*[A-Za-z][ -~]*', word)
+    rest = word[code.end():] if code else word
+    if not rest or rest in names:
+        return [(word, True)] * bool(word)
+    return [(word, False)] if signed and len(rest) < 5 and '的' not in rest and not TELLS.search(rest) and not ABOUT.search(rest) else None
+
+
+def standing(wish):
+    """[(rule, the words that open every description by it, those that close it, what else it says)]. 先寫人物，再寫動作 has no such words, and 下一刻的動作 behind a code is no word either."""
+    names, where, signed, loose, rules = [n for rule in rules_of(wish) for n in names_in(rule)], None, False, False, []
+    for rule in rules_of(wish):
+        found, others = {FRONT: [], BACK: []}, []
+        for part in re.split('[，,、](?![^「『“]*[」』”])', ASIDE.sub('', rule)):
+            text, frame = part, False
+            if marks := sorted(((m.start(), m.end(), kind) for kind in found for m in kind.finditer(part)), key=lambda mark: mark[0]):
+                (first, first_end, _), (last, last_end, where) = marks[0], marks[-1]
+                lead = LEAD.match(part, last_end)
+                text, frame, sign = part[lead.end():], last_end == len(part), part[first_end:lead.end()]
+                firm = re.search('固定|一律|觸發詞', sign) and not re.search('[用放加]', sign)
+                signed = bool(firm or re.search('[：:]', sign) and not re.search('[寫用放加是為有]', lead[0]))
+                loose = not firm and not re.search('[頭头尾]|第一|最前', part[first:last_end])  # 格式：純文字 is about all of it.
+                if frame:  # 都以小夜開頭, or 把 NQ25D 放在最前面.
+                    text = re.sub('(?:[都要請]*[放在]+|當作?|作為?|做為?|為)$', '', part[first_end if len(marks) > 1 else 0:last].strip())
+                    text, signed = LEAD.sub('', re.split('[以把]', text)[-1], count=1), '以' in text
+                if re.search('[不別勿]|禁止|避免', part[:first]):
+                    where = None
+            words = given(text, names, signed) if where else None
+            if words:
+                found[where] += words
+                where = None if frame else where
+            elif words is None:
+                others.append(part.strip())
+                if where and not marks and not re.search('^(?:然後|接著|再|才)|[不別]', part):  # NQ25D，下一刻，人物 lists what to write of.
+                    found[where] = [w for w in found[where] if w[1]]
+                where = where if frame else None
+            if frame:  # The words may come next: 每張都這樣開頭, and then NQ25D.
+                signed = False
+        if loose:
+            found = {kind: some if any(sure for _, sure in some) else [] for kind, some in found.items()}
+        rules.append((rule, [w for w, _ in found[FRONT]], [w for w, _ in found[BACK]], [p for p in others if not re.match('然後|接著|再|才', p)]))
+        where = where if where and not found[where] else None  # The words may stand in the line below: 格式：, and then NQ25D，小夜.
+    return rules
+
+
 def fixed(wish):
     """([words that open every description], [words that close it]), when the wish gives them as they stand: 用這個格式開頭：NQ25D，小夜，然後才寫畫面.
 
     The model leaves them out now and then, and asked whether they are there it says yes. So they are put there without it."""
-    found, where = {FRONT: [], BACK: []}, None
-    for rule in rules_of(wish):
-        where = where if where and not found[where] else None  # The words may stand in the line below: 格式：, and then NQ25D，小夜.
-        for part in phrases(rule):
-            if marks := [(m.end(), kind) for kind in found for m in kind.finditer(part)]:
-                end, where = max(marks, key=lambda mark: mark[0])
-                before, part = part[:end], part[end:]
-                if not part.strip(' ：:') and (m := re.search(r'(?:以|[「『"\[])\s*([^以「」『』"\[\]]+?)\s*[」』"\]]?\s*(?:當|為|作為?|做為?)?\s*(?:開頭|開始|結尾|結束)$', before)):
-                    part = '：' + m[1]  # 以 NQ25D 開頭
-                elif not PLAIN.search(part) and not re.search('[A-Za-z]', part):
-                    where = None if part.strip() else where
-                    continue
-            if not where:
-                continue
-            text = LEAD.sub('', part).strip(' ：:」』"[]【】')
-            if NEXT.search(part) or SUBJECT.fullmatch(text):
-                where = None
-            elif text:
-                found[where].append(text)
-    return found[FRONT], found[BACK]
+    rules = standing(wish)
+    return [*dict.fromkeys(w for _, front, _, _ in rules for w in front)], [*dict.fromkeys(w for _, _, back, _ in rules for w in back)]
 
 
 def forbidden(wish):
@@ -582,13 +631,15 @@ def forbidden(wish):
 def placed(said, wish):
     """Words that the person wants at the beginning or at the end stand there. What is added later would come behind them."""
     front, back = fixed(wish)
-    for rule in rules_of(wish):
-        if (at_front := FRONT.search(rule)) or BACK.search(rule):
-            moved = sorted((p for p in said if p in rule and not ORDER.search(p)), key=rule.find)
-            rest = [p for p in said if p not in moved]
-            said = [*moved, *rest] if at_front else [*rest, *moved]
-    own = [*front, *back]
-    return [*front, *(p for p in said if p not in own and (not own or re.sub('|'.join(map(re.escape, sorted(own, key=len, reverse=True))), '', p).strip(' 、'))), *back]
+    if own := '|'.join(map(re.escape, sorted([*front, *back], key=len, reverse=True))):  # The model copies the rule too: 開頭NQ25D.
+        said = [q for p in said if (q := re.sub(rf'^(?:{ORDER.pattern}|是|為|[：:\s])+(?=[「『"“]?(?:{own}))', '', p)) not in (*front, *back) and re.sub(rf'{own}|{ORDER.pattern}', '', q).strip(' 、：:「」『』"“”')]
+    return [*front, *said, *back]
+
+
+def renewed(path, words, wish):
+    """The words without what the program put at the beginning or the end of them for an earlier wish."""
+    gone = {*(training.checks(path.parent).get(path.name) or {}).get('own', ())} - {*sum(fixed(wish), [])}
+    return '，'.join(p for p in phrases(words) if p not in gone) + '。' if gone & {*phrases(words)} else words
 
 
 def kept(words, hint, wish):
@@ -607,7 +658,7 @@ def lacking(picture, words, chosen):
     wish = chosen['描述方向']
     own, some = sum(fixed(wish), []), phrases(words)
     lacks = [(rule, f'「{p}」裡的「{w}」要照這個要求換掉') for rule in rules_of(wish) for w in forbidden(rule) for p in some if w in p and p not in own]  # The model says that they are not there.
-    if not (rules := [rule for rule in rules_of(wish) if not any(p in own for p in phrases(rule) + [LEAD.sub('', re.split('[：:]', p)[-1]) for p in phrases(rule)])]):
+    if not (rules := [rule for rule, front, back, others in standing(wish) if others or not (front or back)]):  # The program has seen to those.
         return lacks
     return lacks + unmet(picture, words, rules, chosen)
 
@@ -884,26 +935,26 @@ def correct(path):
     if not (words := words_of(path)):
         return
     folder, chosen = path.parent, settings(path.parent)
-    look, picture = checker(chosen), shown(path)
-    now, changes, missed = corrected(picture, words, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
+    look, picture, first = checker(chosen), shown(path), renewed(path, words, chosen['描述方向'])
+    now, changes, missed = corrected(picture, first, look, checklist(folder, chosen) if chosen['描述長度'] == 'rich' else ())
     if words_of(path) != words:  # Somebody typed meanwhile. Those words stay, and they are not checked yet.
         return
     if not now:  # A picture without words teaches the wrong thing, so a person decides.
         compare(path)
         return training.keep_unclear(path, words)
-    done = '，'.join(placed(now, chosen['描述方向'])) + '。' if changes else words  # Without any the words stay just as they are.
+    done = '，'.join(placed(now, chosen['描述方向'])) + '。' if changes else first  # Without any the words stay just as they are.
     after, wrong = obeyed(picture, done, look)
     if after != done:
         after = filled(picture, after, done, look, check=True)
     if words_of(path) != words:
         return
-    if after != done:
+    if after != done or first != words:
         changes, now = differences(words, after), phrases(after)
     if changes:
         training.keep_old(path, words)
         training.put(path.with_suffix('.txt'), after)
         training.keep_fix(path, words, after, changes)
-    keep_check(path, '，'.join(p for p in now if p not in missed), wrong)
+    keep_check(path, '，'.join(p for p in now if p not in missed), wrong, own=sum(fixed(chosen['描述方向']), []))
     say(path.name, '自動修正：' + '；'.join(f'{a or "（漏寫）"} → {b or "拿掉"}' for a, b in changes) if changes else '沒有要修正的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
 
@@ -947,7 +998,7 @@ def write_out(path):
     lacks = []
     try:
         if hint and before:
-            words = revised(picture, before, hint, chosen)
+            words = revised(picture, renewed(path, before, chosen['描述方向']), hint, chosen)
         else:
             words = described(picture, chosen, bool(before), hint)
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
@@ -977,7 +1028,7 @@ def write_out(path):
         if not clear:
             say(path.name, '這不是描述：' + words)
             return training.keep_unclear(path, words)
-        keep_check(path, '', [], None if hint else words)  # What a person asked for is checked, and never corrected without them.
+        keep_check(path, '', [], None if hint else words, sum(fixed(chosen['描述方向']), []))  # What a person asked for is checked, and never corrected without them.
         say(path.name, words)
         return True
 

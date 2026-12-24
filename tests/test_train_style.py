@@ -380,7 +380,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(tool.told(answer, wish='寫出視線'), ['一位少年', '視線看著畫面左側', '鞋子白色'])
         self.assertEqual(tool.told('人物：一位少年\n注意：已依要求不提到背景\n時鐘顯示12:30\n頭髮：黑色', wish='不要提到背景'), ['一位少年', '黑色'])
         for wish, words in {
-            '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。主角一律稱呼為小夜，不寫少年': (['NQ25D', '小夜'], []), '最後一句固定寫柔和的插畫光。不要提到背景': ([], ['柔和的插畫光']),
+            '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。主角一律稱呼為小夜，不寫少年': (['NQ25D', '小夜'], []), '最後一句固定寫「柔和的插畫光」。不要提到背景': ([], ['柔和的插畫光']),
             '開頭：1girl, solo, 然後寫衣服顏色和表情': (['1girl', 'solo'], []), '每張開頭寫觸發詞 mychar，結尾寫 high quality': (['mychar'], ['high quality']),
             '第一句固定是 nq25d style': (['nq25d style'], []), '[mychar] 開頭，依序描述：髮色、眼睛': (['mychar'], []), '都以小夜開頭': (['小夜'], []), '格式：\nNQ25D，小夜\n人物的動作': (['NQ25D', '小夜'], []),
             '格式：NQ25D，[人物]，[衣服]，[背景]': (['NQ25D'], []),
@@ -398,9 +398,63 @@ class TrainStyle(unittest.TestCase):
                          ['NQ25D', '小夜', '站在軌道旁', '小夜站在軌道旁', '深棕色'])
         self.assertEqual(tool.told('一位少女站在窗邊，黑色短髮。\n稱呼：小夜', wish='稱呼她為小夜'), [], 'a paragraph stays as it is')
 
+    def test_only_a_quotation_a_code_and_a_name_are_put_there_by_the_program(self):
+        """Every description began with 下一刻, a word out of a sentence that told what to write."""
+        name = '\n主角一律稱呼為小夜'
+        for wish, words in {
+            '開頭NQ25D，下一刻的動作，光線': ['NQ25D'], '格式：NQ25D，下一刻，人物': ['NQ25D'], '開頭用「NQ25D」，下一刻的動作也要寫': ['NQ25D'], '開頭：NQ25D，描寫人物下一刻的動作': ['NQ25D'],
+            '格式：NQ25D，小夜，然後才寫畫面': ['NQ25D', '小夜'], '開頭：NQ25D，小夜': ['NQ25D', '小夜'], '開頭：小夜': ['小夜'], '開頭：小夜，放在最前面': ['小夜'], '開頭：以小夜開頭': ['小夜'], '開頭固定是小夜': ['小夜'], '開頭「柔和的光，小夜」': ['柔和的光', '小夜'], '把 NQ25D 放在最前面': ['NQ25D'],
+            # Without a colon a name has to be given somewhere, and so it has in a list of what to write.
+            '開頭小夜': [], '開頭小夜' + name: ['小夜'], '開頭NQ25D，小夜': ['NQ25D'], '開頭NQ25D，小夜' + name: ['NQ25D', '小夜'], '開頭：小夜，動作，光線': [], '開頭：小夜，動作，光線' + name: ['小夜'],
+            **{wish: [] for wish in ('開頭：下一刻的動作', '開頭：下一刻，人物，背景', '第一句固定寫下一刻的動作', '每張都以下一刻的動作開頭', '格式：純文字', '開頭：寫天氣', '開頭一律用中文', '開頭：避免使用「這張圖」', '不要以 NQ25D 開頭', '不要在開頭寫「小夜」', '開頭的 NQ25D 拿掉', '開頭：夜裡的少年', '結尾：柔和的光線',
+                                    '最後一句固定寫柔和的插畫光', '貓一律稱呼為小黑\n開頭小黑')}}.items():
+            with self.subTest(wish=wish):
+                self.assertEqual(tool.fixed(wish), (words, []))
+        for wish in ('開頭NQ25D', '開頭NQ25D，下一刻的動作，光線'):  # The model says after the person, and what it writes itself stays in its place.
+            self.assertEqual(tool.placed(['開頭NQ25D', '一位少年站著', '開頭固定寫：NQ25D', '光線'], wish), ['NQ25D', '一位少年站著', '光線'])
+        with mock.patch.object(tool, 'answered', return_value='開頭NQ25D，一位少年站著，黑色短髮。'):
+            self.assertEqual(tool.described(b'', {'描述模型': 'builtin', '描述長度': 'usual', '描述方向': '開頭NQ25D'}), 'NQ25D，一位少年站著，黑色短髮。', 'also in a paragraph')
+        asked = []
+        with mock.patch.object(tool, 'extra', lambda system, picture, chosen, request, **how: asked.append(request) or ''):
+            tool.lacking(b'', 'NQ25D，一位少年站著。', {'描述方向': '開頭：NQ25D，描寫人物下一刻的動作'})
+            tool.lacking(b'', 'NQ25D，小夜，一位少年站著。', {'描述方向': '格式：NQ25D，小夜，然後才寫畫面'})
+        self.assertEqual(len(asked), 1, 'the rest of the sentence is a task for the model, and nobody asks for what is there')
+        self.assertIn('1. 開頭：NQ25D，描寫人物下一刻的動作\n', asked[0])
+
+    def test_no_opening_of_an_earlier_wish_stays(self):
+        def answer(system, text, **options):
+            if system == tool.REVISE:
+                return text.split('現在的描述：')[1].split('\n')[0].replace('黑色', '棕色')
+            return '\n'.join(f'{n}｜{"有" if system == tool.OBEY else "對"}' for n in range(1, 20)) if system in (tool.OBEY, tool.JUDGE) else '人物：一位少年站著\n頭髮：黑色短髮'
+
+        async def ask(system, text, **options):
+            return answer(system, text), True
+        path = self.add('a.png')
+        with mock.patch.object(tool, 'ask', ask):
+            for corrects in (True, False):
+                for how, hair in ((('describe', 'a.png'), '黑色'), (('describe', '*'), '黑色'), (('describe', 'a.png'), '棕色')):
+                    with self.subTest(how=how, hair=hair, corrects=corrects):
+                        training.change(self.folder, {'描述方向': '開頭：AB12，小花\n結尾：「晚安」', '描述長度': 'usual', '自動修正': corrects})
+                        tool.run('我的', 'describe', 'a.png')
+                        self.assertEqual(training.words_of(path), 'AB12，小花，一位少年站著，黑色短髮，晚安。')
+                        training.change(self.folder, {'描述方向': '開頭NQ25D，下一刻的動作'})
+                        training.keep_hint(path, '頭髮是棕色' if hair == '棕色' else '')
+                        tool.run('我的', *how)
+                        self.assertEqual(training.words_of(path), f'NQ25D，一位少年站著，{hair}短髮。')
+            # The wish changed after the writing, and before the correction.
+            training.change(self.folder, {'描述方向': '開頭：AB12', '自動修正': True})
+            with mock.patch.object(tool, 'follow_up', return_value='check'):
+                tool.run('我的', 'describe', 'a.png')
+            self.assertEqual(training.words_of(path), 'AB12，一位少年站著，黑色短髮。')
+            training.change(self.folder, {'描述方向': ''})
+            tool.correct(path)
+            self.assertEqual(training.words_of(path), '一位少年站著，黑色短髮。')
+        words = '小花，一位少年站著。'
+        self.assertEqual(tool.renewed(self.add('b.png', words=words), words, '開頭：NQ25D'), words, 'what a person typed is theirs')
+
     def test_words_that_every_description_begins_or_ends_with_are_kept(self):
         """The model wrote them in a line without a label, and that line was thrown away."""
-        wish = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。最後一句固定寫柔和的插畫光'
+        wish = '每一張都用這個格式開頭：NQ25D，小夜，然後才寫畫面。最後一句固定寫「柔和的插畫光」'
         training.change(self.folder, {'描述方向': wish, '描述長度': 'rich', '自動修正': False})
         path = self.add('a.png')
 
