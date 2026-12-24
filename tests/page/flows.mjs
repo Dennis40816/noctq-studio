@@ -718,6 +718,16 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#machine').open`), false, 'a click outside closes the menu');
     await sleep(1100); const [, closed] = await watched(5);
     assert.ok(closed <= 1, `${closed} readings in 5 s while it is closed`);
+    // The pill in the top line opens what it tells about: the training, or else the panel of the card.
+    const pill = async (value, words) => { await card(value); await p.until(`(metricsNext=0,void refreshHardware(),${shown('#runtimeOpen')}&&${text('#runtimeState')}.includes(${JSON.stringify(words)}))`, 'the pill says ' + words); };
+    const panel = `document.querySelector('#machine').open&&document.activeElement===document.querySelector('#machine summary')`;
+    await pill(other, '「test」環境使用中（讀圖'); await tidy('the pill');
+    assert.deepEqual(await p.run(`(b=>[b.title,b.getAttribute('aria-label')])(document.querySelector('#runtimeOpen'))`), ['看顯卡在做什麼', '看顯卡在做什麼']);
+    await p.click('#runtimeOpen'); await p.until(panel, 'the panel of the card'); await p.key('Escape', 27); assert.equal(await p.run(`document.querySelector('#machine').open`), false);
+    await pill({...other, mine: true, label: '讀圖'}, '本工作台使用中（讀圖'); await p.click('#runtimeOpen'); await p.until(panel, 'no training runs, so the panel'); await p.key('Escape', 27);
+    await pill({...other, mine: true, task: 'train', label: '訓練畫風'}, '本工作台使用中（訓練畫風'); assert.equal(await p.run(`document.querySelector('#runtimeOpen').title`), '打開訓練視窗');
+    await p.click('#runtimeOpen'); await p.until(`document.querySelector('#trainDialog').open`, 'the window of the training'); await p.click('#trainClose');
+    await card(null); await p.until(`(metricsNext=0,void refreshHardware(),!${shown('#runtimeOpen')})`, 'the pill goes when nothing works');
     await p.click('#historyToggle');
     await p.click('#keys');
     await tidy('keys');
@@ -898,6 +908,8 @@ const flows = {
     await send('小孩放風箏');
     await p.until(`!!data.redrawing&&data.jobs.length===4&&/補畫中/.test(${text('#runtimeState')})`, 'the page says that it repeats', 40000);
     await tidy('repeating');
+    assert.equal(await p.run(`document.querySelector('#runtimeOpen').getAttribute('aria-label')`), '看正在畫的圖');
+    await p.click('#runtimeOpen'); await p.until(`!!data.active&&studio.current()===data.active`, 'the pill leads to the picture that is drawn');
     await p.click('#home');
     await control({steps_delay: .01});
     await make('a green teapot');
@@ -1661,6 +1673,12 @@ const flows = {
     await p.click('#trainClose'); await p.run(`window.list=${JSON.stringify({running: null, last: null, restart})}`); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(shown('#trainRestart'), 'a restart waits'); assert.equal(await read('#trainRestart'), restart); assert.equal(await p.run(`document.querySelector('#trainGo').disabled`), false);
     await tidy('a restart waits'); await look('restart'); await p.size(390, 844); await tidy('a restart waits, on a phone'); await look('restart-phone'); await p.size(1366, 768);
+    // The pill leads back to the training, also while it only writes and the card says no more than that.
+    await p.click('#trainClose');
+    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{const a=await real(u,...r);return u==='/api/gpu-status'&&window.card?Response.json({...await a.json(),lease:window.card}):a;};window.list={running:'厚塗人物',last:null};window.card={state:'busy',mine:true,environment:'main',task:'vision',label:'讀圖',seconds:57,waiting:[]};})()`);
+    await p.until(`(metricsNext=0,void refreshHardware(),${shown('#runtimeOpen')})`, 'the pill says that the card works'); await tidy('the pill of a training'); await look('pill');
+    await p.click('#runtimeOpen'); await p.until(`document.querySelector('#trainDialog').open&&document.querySelector('#trainChoice').value==='厚塗人物'`, 'the training that runs');
+    await p.run(`window.card=null`);
     const ends = async last => {
       await p.run(`window.list={running:'厚塗人物',last:null};trainingRuns()`); await sleep(200);
       await p.run(`window.list={running:null,last:${JSON.stringify({name: '厚塗人物', step: 'train', failed: false, stopped: false, ...last})}}`); await sleep(250);

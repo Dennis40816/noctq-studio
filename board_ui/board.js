@@ -1874,7 +1874,8 @@ function showRuntime(){
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
  put('runtimeModel',stale?'':target);
- el('runtimeModel').title=stale?'':target;
+ const opens=el('runtimeOpen'),label=stale?'看顯卡狀態':data.active?'看正在畫的圖':hardware?.lease?.mine&&hardware.lease.task==='train'?'打開訓練視窗':'看顯卡在做什麼',hint=[label,stale?'':target].filter(Boolean).join('\n');
+ if(opens.title!==hint){opens.title=hint;opens.setAttribute('aria-label',label);}
  put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
@@ -1935,6 +1936,15 @@ async function refreshHardware(){
  }catch{hardware=null;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();}
 }
+// The pill opens what it tells about: the picture that is drawn, the training, or else the panel of the card.
+el('runtimeOpen').onclick=async()=>{
+ const job=pollingError?null:data.jobs.find(j=>j.id===data.active),lease=hardware?.lease;
+ if(job)return studio.show(job);
+ // A training also writes, checks and cuts out. The card then names only that step.
+ const ours=!pollingError&&!data.analyzing&&!data.looking?.now&&!reading&&!assisting&&lease?.mine&&lease.state==='busy'&&lease.task!=='chat';
+ if(ours&&(lease.task==='train'||await trainingRuns())){if(!document.querySelector('dialog[open]'))el('trainOpen').click();return;}
+ el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});
+};
 // The open panel has a clock of its own. It reads the card every second, and its seconds go on while an answer is late.
 let machineClock=0;
 function watchMachine(){
@@ -3207,7 +3217,7 @@ const openPack=(()=>{
 })();
 
 // ---------- training a style ----------
-let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics card trains, also when the window of the training is closed.
+let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the training that runs. Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
@@ -3626,7 +3636,7 @@ let trainingLook=()=>{};let trainingRuns=()=>{}; // Called while the graphics ca
   tellAway(title,body,()=>{if(!dialog.open)el('trainOpen').click();});
  }
  trainingLook=()=>{if(dialog.open&&now)void look(now.name);};
- trainingRuns=()=>{if(!watched)void ask('/api/training').then(out=>{if(out.running)watch(out.running);}).catch(()=>{});};
+ trainingRuns=async()=>{if(!watched)try{const out=await ask('/api/training');if(out.running)watch(out.running);}catch{/* The next look may do better. */}return watched;};
  // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
  function sift(state){
   if(sweep!==state.name||state.run?.going)return;

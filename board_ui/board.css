@@ -127,8 +127,11 @@ option{background:var(--raised2);color:var(--text)}
 .brand{font:650 17px/1 var(--display);letter-spacing:-.01em;text-decoration:none;color:var(--text);padding:8px 4px}
 #environmentLabel{font-size:12px;font-weight:600;color:var(--warn);background:#f3c37b1c;border-radius:6px;padding:3px 8px}
 .top-nav{grid-column:3;justify-self:end;display:flex;align-items:center;gap:4px}
-.runtime{display:flex;align-items:center;gap:12px;min-height:38px;max-width:min(56vw,760px);padding:0 16px;border-radius:999px;background:var(--raised);font-size:14px}
+.runtime{position:relative;display:flex;align-items:center;gap:12px;min-height:38px;max-width:min(56vw,760px);padding:0 16px;border-radius:999px;background:var(--raised);font-size:14px}
 .runtime[data-state=ready]{display:none}
+/* It lies over the words, so that they stay a live message, and below the button that stops. */
+#runtimeOpen{position:absolute;inset:0;border:0;border-radius:inherit;background:none;cursor:pointer}
+#runtimeOpen:hover{background:var(--hover)}
 .runtime.docked{display:none}
 .runtime .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
 .runtime[data-state=busy] .dot{background:var(--hue)}
@@ -140,7 +143,7 @@ option{background:var(--raised2);color:var(--text)}
 .runtime strong{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 #barDock{width:92px;flex:none}
 #barDock:empty,#barDock:has(>[hidden]){display:none}
-#emergencyStop{display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:var(--text);border-radius:999px;height:30px;padding:0 10px 0 6px;margin-right:-10px}
+#emergencyStop{position:relative;display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:var(--text);border-radius:999px;height:30px;padding:0 10px 0 6px;margin-right:-10px}
 #emergencyStop:hover:not(:disabled){background:var(--hover)}
 #emergencyStop:disabled{color:var(--dim)}
 #emergencyStop svg{color:var(--error);stroke:none}
