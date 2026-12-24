@@ -15,10 +15,12 @@ import noctq_ollama
 from noctq_comfy import api
 from noctq_gpu import IMAGE_WAIT, LEASE, GpuAdmissionError, admit_gpu
 from noctq_lease import LeaseBusy
+from noctq_training import running
 
 # These load a model. Everything else only reads the list of models or their description.
 LOADS = {'v1/chat/completions', 'v1/completions', 'v1/embeddings', 'v1/responses', 'v1/messages',
          'api/chat', 'api/generate', 'api/embed', 'api/embeddings'}
+RUNS = {'cut': '去背', 'check': '檢查訓練用的描述', 'trial': '試畫訓練好的畫風', 'train': '訓練畫風'}
 KEEP = 300  # Seconds that a model stays after an answer. A person reads it and asks again.
 QUIET = 5  # Seconds until a waiting program hears that its question is still in line. Many give up after some minutes of silence.
 PASSED = ('Content-Type', 'Accept', 'Authorization')
@@ -57,11 +59,13 @@ async def ollama(req):
                 return web.json_response(await everything(session))
             if engine is noctq_basalt and not path.startswith('v1/'):
                 raise Refused(400, '這個模型只能從 /ollama/v1 使用。')
-            if path not in LOADS or asked.get('keep_alive') == 0:
+            if path not in LOADS or asked.get('keep_alive') == 0 and not any(asked.get(k) for k in ('messages', 'prompt', 'input')):  # Without a question it only unloads.
                 await engine.ensure(session)
                 return await out.passed(session, data)
             if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train':
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
+            if going := await asyncio.to_thread(running):  # Every question would cost the run its model, which takes a while to load again.
+                raise Refused(503, f"NoctQ 正在{RUNS.get(going.get('step'), '寫訓練用的描述')}，做完就可以使用。")
             async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell) as held:
                 if not held.warm:
                     await asyncio.to_thread(admit_gpu, api)

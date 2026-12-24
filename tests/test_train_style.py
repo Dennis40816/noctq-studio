@@ -1653,6 +1653,9 @@ class TrainingPage(unittest.TestCase):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not self.main.control()['asked']:
             time.sleep(.1)
+        for body in ({'model': 'helper:test', 'messages': [{'role': 'user', 'content': 'x'}]}, {'model': 'Fast-35B-Uncensored', 'messages': [], 'prompt': 'x', 'keep_alive': 0}):
+            code, answer = self.main.call('/ollama/v1/chat/completions', body, headers={'Origin': ''})
+            self.assertEqual((code, answer['error']['message']), (503, 'NoctQ 正在寫訓練用的描述，做完就可以使用。'), 'another program would push the model out after every picture')
         began = time.monotonic()
         self.assertTrue(self.send('慢慢寫/stop')['run']['stopping'])
         view = self.wait('慢慢寫')
