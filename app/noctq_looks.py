@@ -13,6 +13,7 @@ import hashlib
 import itertools
 import json
 import logging
+import math
 import os
 import shutil
 import threading
@@ -29,6 +30,7 @@ from noctq_training import SUFFIXES, fair
 STYLES = CONFIG.data_dir / 'styles'
 TRASH = '.trash'  # In there. Nothing is deleted for good.
 CHANGED = '另一個分頁已變更範本，請重開這個視窗。'
+BLANK = '\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'  # What trim() takes away in the page. strip() alone does not agree with it about U+FEFF, U+0085 and U+001C.
 log = logging.getLogger('noctq-board.looks')
 _one = threading.Lock()
 
@@ -38,13 +40,22 @@ class Changed(Exception):
 
 
 def told(value):
-    """What a style says, in the words of style_of(). Nothing is refused here: whether it can be drawn or exported is asked then."""
-    name, text = value.get('name'), value.get('text')
-    if not all(isinstance(x, str) and x.strip() for x in (name, text)):
+    """What a style says, in the words of style_of(). ValueError when the page could not show it. Whether it can be drawn or exported is asked then."""
+    def has(where, key, kind, other):
+        found = where.get(key)
+        if found is not None and not isinstance(found, kind):
+            raise ValueError(f'{key} 的格式錯誤。')
+        return other if found is None else found
+
+    name, text, loras = has(value, 'name', str, '').strip(BLANK), has(value, 'text', str, ''), []
+    if not name or not text.strip(BLANK):
         raise ValueError('範本名稱與內容都必須填寫。')
-    return {'name': name.strip(), 'text': text, 'soft': value.get('soft') is True, 'lora': value.get('lora') or None, 'loras': [
-        {'file': row['file'], 'strength': row.get('strength', 1), 'text': row.get('text') or '', 'soft': row.get('soft') is True,
-         **({'source': row['source']} if row.get('source') else {})} for row in value.get('loras') or ()]}
+    for row in has(value, 'loras', list, []):
+        source, strength = has(row, 'source', str, ''), has(row, 'strength', (int, float), 1)
+        if not has(row, 'file', str, '') or not math.isfinite(strength):
+            raise ValueError('畫風的 LoRA 格式錯誤。')
+        loras.append({'file': row['file'], 'strength': strength, 'text': has(row, 'text', str, ''), 'soft': has(row, 'soft', bool, False), **({'source': source} if source else {})})
+    return {'name': name, 'text': text, 'soft': has(value, 'soft', bool, False), 'lora': has(value, 'lora', str, '') or None, 'loras': loras}
 
 
 def read(folder):
@@ -66,7 +77,7 @@ def everything(broken=None):
             continue
         try:
             found.append(read(folder))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        except Exception as exc:  # Whatever is wrong with one of them, the others are shown.
             log.warning('%s cannot be read: %r', folder / ABOUT, exc)
             if broken is not None:
                 broken.append(folder.name)
@@ -85,7 +96,7 @@ def view(one):
     def address(path):
         return f"/api/styles/{quote(one['folder'].name)}/{quote(path.name)}?v={path.stat().st_mtime_ns:x}"
 
-    return {**told(one['about']), 'cover': address(one['cover']) if one['cover'] else None, 'pictures': [address(p) for p in one['pictures']], 'version': one['version']}
+    return {**told(one['about']), 'folder': one['folder'].name, 'cover': address(one['cover']) if one['cover'] else None, 'pictures': [address(p) for p in one['pictures']], 'version': one['version']}
 
 
 def listed():
