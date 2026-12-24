@@ -12,7 +12,7 @@
 | `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境 |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
-| `Start-`、`Restart-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、安裝檢查 |
+| `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
 | `Start-Test.ps1` | 啟動測試環境，見[建立測試環境](#建立測試環境) |
 | `models.json` | 模型清單：來源、大小、SHA-256 |
 
