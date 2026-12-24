@@ -82,11 +82,12 @@ const backups=(()=>{
   return '備份的資料夾裡有 '+count(files.length)+' 個私人的檔案沒有加密：\n'+[...folders.map(([kind,n])=>'「'+kind+'」資料夾裡的 '+count(n)+' 個檔案'),...single.slice(0,8),...(single.length>8?['…']:[])].join('\n')
    +'\n它們是舊版放的，或是在標成私人之前放的。工作台不會刪備份。'+(now.password?'請先按「現在備份」，存好加密的版本，':'請先設密碼、按「現在備份」，')+'再自己到那個資料夾刪除'+(now.where in CLOUD?'，也要清掉雲端的垃圾桶':'')+'。刪掉之後，舊日期的備份就拿不回這些檔案。之前的備份清單裡，也看得到它們的名稱。';
  }
- async function read(){
-  const out=await askBackup('?all=1');now=out;all=out;show();showAll();follow();
- }
+ // Two questions can be on their way at once. The answer to the earlier one never replaces what the later one brought.
+ let asked=0,heard=0;
+ async function ask(path,body){const turn=++asked,out=await askBackup(path,body);if(turn>heard){heard=turn;now=out;}return out;}
+ async function read(){all=await ask('?all=1');show();showAll();follow();}
  async function change(what,id='backupNote'){
-  try{now=await askBackup('',what);await read();}
+  try{await ask('',what);await read();}
   catch(e){await read().catch(()=>{});fail(id,e,'沒有存下設定。');}
  }
  // Until it has ended, also when the window was closed meanwhile.
@@ -95,7 +96,7 @@ const backups=(()=>{
   following=true;const what=now.running.do;let misses=0;
   while(now.running&&misses<10){
    await new Promise(done=>setTimeout(done,1000));
-   try{now=await askBackup();misses=0;show();}catch{misses++;}
+   try{await ask();misses=0;show();}catch{misses++;}
   }
   following=false;if(now.running)return;
   if(halted){halted=false;toast('已停止。做好的部分都留著。');}
@@ -104,7 +105,7 @@ const backups=(()=>{
   if(bad)toastError(said);else toast(said.split('\n')[0]);
  }
  async function act(path,body={},id='backupNote',what='沒有開始。'){
-  try{now=await askBackup(path,body);show();void follow();return true;}catch(e){fail(id,e,what);return false;}
+  try{await ask(path,body);show();void follow();return true;}catch(e){fail(id,e,what);return false;}
  }
  place.onchange=()=>{typing=place.value===OWN;if(!typing)return void change({folder:place.value});el('backupPath').hidden=false;folder.focus();};
  folder.onchange=()=>{typing=false;void change({folder:folder.value});};
@@ -156,7 +157,7 @@ const backups=(()=>{
  // ---------- one word on the page ----------
  async function watch(){
   try{
-   now=await askBackup();how();const {warning}=now;
+   await ask();how();const {warning}=now;
    if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>openSettings('backupBox'),true);}
   }catch{/* The page tells by itself when the workbench is away. */}
  }

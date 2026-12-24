@@ -651,7 +651,7 @@ dialog label:has(>select) select{width:auto}
 .fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 3px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
 .fold[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
 .fold>summary:hover>span{color:var(--text)}
-.fold>summary>small{margin-left:auto;text-align:right;color:var(--dim)}
+.fold>summary>small{margin-left:auto;text-align:right;font-size:14px;color:var(--dim)}
 .fold[open]::details-content{gap:var(--near);padding:var(--close) 0 var(--far)}
 .warned>small,.fold.warned>summary>small{color:var(--warn)}
 .layers>.actions{grid-column:2;margin:0}
