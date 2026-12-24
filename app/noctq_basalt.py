@@ -28,18 +28,15 @@ LEFT = 330  # Seconds until the engine gives the card back by itself, when the p
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
-REFUSED = {401: f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。', 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
+TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。'
+REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
            503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
 log = logging.getLogger('noctq-board.basalt')
 
 
 def key():
-    """The engine remembers the last questions until it ends, and shows them to everybody who asks. With a key only we can ask."""
-    file = HOME / 'key'
-    if not file.is_file():
-        HOME.mkdir(parents=True, exist_ok=True)
-        file.write_text(secrets.token_urlsafe(24), 'utf-8')
-    return {'Authorization': 'Bearer ' + file.read_text('utf-8').strip()}
+    """The engine remembers the last questions until it ends, and shows them to everybody who asks. With a key only we can ask. Every start has a new one."""
+    return {'Authorization': 'Bearer ' + (HOME / 'key').read_text('utf-8')}
 
 
 def settings():
@@ -62,12 +59,15 @@ async def health(session, seconds=2):
 async def ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if await health(session):
-        if not ours() or file.read_text('utf-8') == wanted:
+        if not ours():
+            raise RuntimeError(TAKEN)  # Neither the question nor the key is for that one.
+        if file.read_text('utf-8') == wanted:
             return
         await asyncio.to_thread(end)  # It began with other settings.
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
         raise RuntimeError(NO_ENGINE)
-    key()  # The engine reads it when it starts.
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / 'key').write_text(secrets.token_urlsafe(24), 'utf-8')
     file.write_text(wanted, 'utf-8')
     made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(file), '--api-key-file', str(HOME / 'key')], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -108,7 +108,7 @@ def end():
 async def unload(session, model):
     """Ask for the memory back and wait until it is there, so ComfyUI finds room."""
     until, state = time.monotonic() + GOING, None
-    while time.monotonic() < until:  # It is busy as long as it reads the question that was just given up.
+    while ours() and time.monotonic() < until:  # It is busy as long as it reads the question that was just given up.
         try:
             async with session.post(HOST + '/v1/unload', json={'model': model}, headers=key(), timeout=ClientTimeout(total=GOING)) as reply:
                 state = (await reply.json()).get('status')
@@ -121,7 +121,8 @@ async def unload(session, model):
         if state not in (None, 'busy'):
             break  # It cannot.
         await asyncio.sleep(.3)
-    log.warning('Basalt did not unload its model. %s', 'It was ended.' if await asyncio.to_thread(end) else 'It still runs.')
+    if ours():
+        log.warning('Basalt did not unload its model. %s', 'It was ended.' if await asyncio.to_thread(end) else 'It still runs.')
 
 
 def clear():

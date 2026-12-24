@@ -1749,6 +1749,15 @@ class Basalt(unittest.TestCase):
         self.assertEqual((self.fast()['chats'], file.read_text('utf-8')), (1, kept))
         self.assertNotEqual(json.loads((file.parent / 'running.json').read_text('utf-8')), before)
 
+    def test_another_engine_on_the_port_hears_nothing(self):
+        note = self.main.folder / 'data/basalt/running.json'
+        kept = note.read_text('utf-8')
+        self.addCleanup(note.write_text, kept, 'utf-8')
+        note.write_text('[1, 1]', 'utf-8')
+        code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': self.HELPER})
+        self.assertEqual((code, self.fast()['chats']), (503, 0))
+        self.assertIn('已經有別的 Basalt', out['error'])
+
     def test_it_writes_for_a_picture_and_leaves_the_card(self):
         for body, pictures in (({'prompt': '一碗拉麵'}, 0), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, 1)):
             job = self.main.wait(self.main.submit(expand=True, helper=self.HELPER, **body))
@@ -1784,7 +1793,8 @@ class Basalt(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(text.endswith('data: [DONE]\n\n'), text)
         self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
-        self.assertEqual(self.ask('api/chat', model=self.NAME)[0], 400)
+        for path in ('api/chat', 'v1/unload', 'v1/%2e%2e/api/monitor'):
+            self.assertEqual(self.ask(path, model=self.NAME)[0], 400, path)
 
     def test_what_goes_wrong_is_said_in_words(self):
         for status, words in ((503, '顯存或記憶體不夠'), (500, '再試一次')):

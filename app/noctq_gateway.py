@@ -57,7 +57,7 @@ async def ollama(req):
         try:
             if path == 'v1/models' and noctq_basalt.MODELS:
                 return web.json_response(await everything(session))
-            if engine is noctq_basalt and not path.startswith('v1/'):
+            if engine is noctq_basalt and (path not in LOADS or not path.startswith('v1/')):  # Our key goes along, so nothing else of the engine is open to other programs.
                 raise Refused(400, '這個模型只能從 /ollama/v1 使用。')
             if path not in LOADS or asked.get('keep_alive') == 0 and not any(asked.get(k) for k in ('messages', 'prompt', 'input')):  # Without a question it only unloads.
                 await engine.ensure(session)
