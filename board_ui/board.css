@@ -211,9 +211,9 @@ option{background:var(--raised2);color:var(--text)}
 /* The sheet of paper in the tray: same shape as the picture to come, brighter with every step. */
 #canvasWaiting{--shape:1.7778;--done:0;position:relative;width:min(100cqw,calc(100cqh*var(--shape)),1100px);aspect-ratio:var(--shape);display:grid;align-content:end;gap:14px;padding:clamp(16px,4cqh,30px);border-radius:10px;overflow:hidden;background:#13141a}
 #canvasWaiting::before{content:"";position:absolute;inset:0;opacity:calc(.12 + .88*var(--done));background:radial-gradient(90% 110% at 32% 26%,#e9e2ff4d,transparent 60%),radial-gradient(80% 90% at 78% 82%,#b3a6ff40,transparent 65%),#1b1c26;transition:opacity 1.2s linear}
-/* The step picture is a few hundred pixels wide, so it fades in soft and the words stay readable below. */
+/* The step picture is a few hundred pixels wide, so it fades in soft. The shade begins above the words, however many lines they have, and grey can be read on it even over a white picture. */
 #canvasWaiting .step-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#canvasWaiting:has(.step-picture:not([hidden]))::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,#0c0d12d9)}
+#canvasWaiting:has(.step-picture:not([hidden]))>.wait-words::before{content:"";position:absolute;z-index:-1;inset:-48px -100vw -100vh -40px;background:linear-gradient(transparent,#0c0d12c8 48px)}
 #canvasWaiting>:is(.wait-words,.wait-text,#canvasMeter){z-index:1}
 #stepCorner{position:absolute;right:max(16px,50cqw - 436px);bottom:16px;z-index:5;width:min(260px,34cqw);margin:0;border-radius:12px;overflow:hidden;background:var(--raised2);box-shadow:var(--lift)}
 #stepCorner img{display:block;width:100%}
