@@ -33,7 +33,7 @@ def told(now):
     loss = f"誤差 {now['loss'][1]:.3f}（第 {now['loss'][0]} 步）" if now.get('loss') and None not in now['loss'] else ''
     if not now['going']:
         how = '沒有完成' if now['failed'] else '已停止' if now['stopped'] else '做完了' if now['ended'] else '中斷了'
-        return ' · '.join(filter(None, [what + how, done, loss]))
+        return ' · '.join(filter(None, [what + how, '' if how == '做完了' else done, loss]))  # The last number counts from the picture before: 第 19 / 20 張 of a run that is through.
     left = now['left'] + (now.get('after') or 0) if now.get('left') is not None else None
     end = f"還要約 {long(left)}，預計 {time.strftime('%H:%M', time.localtime(time.time() + left))} 完成" if left is not None else ''
     return ' · '.join(filter(None, [PHASES.get(now.get('phase'), what + '進行中'), done, loss, f"已經 {long(now['elapsed'])}" if now.get('elapsed') else '', end]))

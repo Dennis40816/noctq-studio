@@ -93,7 +93,7 @@ class TrainStyle(unittest.TestCase):
         line = training_progress.told(now)
         for part in ('訓練中', '第 424 / 2000 步', '誤差 0.243（第 420 步）', '已經 1 小時 0 分', '還要約 2 小時 40 分'):
             self.assertIn(part, line)
-        self.assertIn('訓練做完了', training_progress.told({**now, 'going': False, 'ended': True}))
+        self.assertEqual(training_progress.told({**now, 'going': False, 'ended': True, 'phase': 'try', 'done': 19, 'total': 20}), '訓練做完了 · 誤差 0.243（第 420 步）')
         self.assertIn('訓練沒有完成', training_progress.told({**now, 'going': False, 'ended': True, 'failed': True}))
         self.assertIn('訓練中斷了', training_progress.told({**now, 'going': False}))
         self.assertIn('第 3 / 16 張', training_progress.told({**now, 'phase': 'try', 'done': 3, 'total': 16}))
