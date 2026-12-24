@@ -282,7 +282,8 @@ class Several(unittest.TestCase):
 
     def test_drafts_for_another_wish_are_not_used(self):
         path = self.add()
-        for change, left in (({'描述方向': '衣服要寫材質'}, 3), ({'寫幾份': 4}, 3), ({}, 2)):
+        self.enterContext(mock.patch.object(tool.noctq_effort, 'levels', lambda model: ['off', 'high']))
+        for change, left in (({'描述方向': '衣服要寫材質'}, 3), ({'描述思考': {'own-qwen4:32k': 'high'}}, 3), ({'檢查思考': {'own-qwen4:32k': 'high'}}, 2), ({'寫幾份': 4}, 3), ({}, 2)):
             self.model(WRITE=[self.FIRST, tool.Stopped()])
             tool.run('我的', 'describe')
             self.settle(**change)
@@ -291,6 +292,18 @@ class Several(unittest.TestCase):
             self.assertEqual(self.asked.count('WRITE'), left, change)
             training.clear(self.folder, ['a.png'])
         self.assertEqual(training.drafts(path), {})
+
+    def test_the_drafts_think_as_the_writer_and_the_rest_as_the_checker(self):
+        self.add()
+        self.enterContext(mock.patch.object(tool.noctq_effort, 'levels', lambda model: ['off', 'high']))
+        for who, thinks in (('描述思考', {'POINT', 'WRITE'}), ('檢查思考', {'JUDGE', 'CLASH', 'FINAL'})):
+            self.settle(描述思考={'own-qwen4:32k': 'off'}, 檢查思考={'own-qwen4:32k': 'off'})
+            self.settle(**{who: {'own-qwen4:32k': 'high'}})
+            self.model(WRITE=[self.FIRST, self.FIRST.replace('坐著', '坐在窗邊'), self.FIRST], FINAL=self.FIRST)
+            tool.run('我的', 'describe')
+            self.assertEqual({kind for kind, *_, how in self.requests if how.get('think') == 'high'}, thinks)
+            self.assertEqual({how.get('context') for *_, how in self.requests if 'think' not in how}, {tool.room('high')}, 'else the model is loaded again at every change')
+            training.clear(self.folder, ['a.png'])
 
     def test_all_are_written_before_another_model_merges(self):
         self.add('a.png'), self.add('b.png')
@@ -353,6 +366,14 @@ class Several(unittest.TestCase):
         self.assertEqual((self.asked, self.words()), (['POINT', 'WRITE', 'JUDGE', 'INSTEAD', 'JUDGE'], self.SAID))
         self.assertEqual((self.row()['fixes'], self.row()['merged']), ([('紅色外套', '藍色外套')], None))
         self.assertFalse((self.folder / training.DRAFTS).exists())
+
+    def test_a_new_training_begins_with_what_suits_its_models(self):
+        with mock.patch.object(training.CONFIG, 'vision_model', 'own-qwen4:32k'):
+            for name, writer, checker, count in (('甲', 'ollama', 'ollama', 3), ('乙', 'ollama', 'builtin', 1), ('丙', 'builtin', 'ollama', 1), ('丁', 'ollama', 'ollama', 3)):
+                training.change_fresh({'描述模型': writer, '檢查模型': checker})
+                (training.HOME / name).mkdir()
+                self.assertEqual(training.settings(training.HOME / name)['寫幾份'], count, (writer, checker))
+        self.assertEqual(training.settings(self.folder)['寫幾份'], 3, 'one that is there keeps its own')
 
     def test_the_number_is_the_choice_of_the_person(self):
         for good in (1, 2, 7, 40):

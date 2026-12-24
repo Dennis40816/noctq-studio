@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / 'app'))
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import noctq_comfy as comfy_service
+import noctq_effort
 import noctq_names
 import noctq_sizes as sizes
 import noctq_stop
@@ -53,7 +54,7 @@ import noctq_harness
 from noctq_harness import ABSENT, ANYWHERE, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, LOST, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
-from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller, stoppable
+from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, room, smaller, stoppable
 from noctq_lease import LeaseBusy, notify
 from noctq_ollama import Away
 from noctq_owned_png import output_uid
@@ -349,7 +350,15 @@ def helper_of(chosen):
 
 def checker(chosen):
     """The same settings for the check, which may have a model of its own."""
-    return {**chosen, '描述模型': chosen['檢查模型']}
+    return {**chosen, '描述模型': chosen['檢查模型'], '描述思考': chosen.get('檢查思考', {}), '檢查思考': chosen.get('描述思考', {})}
+
+
+def effort(chosen):
+    """How much this model thinks first, for a question to it. The other job of the same model may think and this one not.
+    Then both ask with the same context, or Ollama would load the model again at every change."""
+    tag = CONFIG.large.get(helper_of(chosen))
+    own, other = (noctq_effort.usable(tag, chosen.get(key, {}).get(tag)) for key in training.THOUGHTS)
+    return {'think': own} if own else {'context': room(other)} if other else {}
 
 
 def advised(path, words, chosen):
@@ -396,7 +405,7 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     if english:
         requests = noctq_english.CHANGED_SO if requests is CHANGED_SO else noctq_english.ANSWERS
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
-        picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen)}
+        picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
     for request in requests:
         answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
         if kind in (JUDGE, POINT) or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
@@ -541,7 +550,7 @@ def plainly(picture, chosen, again=False, hint='', before=''):
     """(the answer of the model to the words of the person alone, whether it came to its end)."""
     helper, how = helper_of(chosen), {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}
     if is_large(helper):
-        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600}
+        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, **effort(chosen)}
     answer, whole = question('', noctq_harness.sent(chosen, hint, before), raw=True, helper=helper, png=picture, tokens=2048, **how)
     return THINK.sub('', answer).strip(), whole
 
@@ -1382,7 +1391,7 @@ def drafted(path, picture, chosen, before):
     A draft that did not work is done without, as long as there is another one. Unclear when none of them is a description."""
     global waited
     count, large, why = noctq_harness.several(chosen), is_large(helper_of(chosen)), None
-    mark = training.mark(json.dumps([path.stat().st_size, before, helper_of(chosen), *(chosen[k] for k in ('描述方向', '描述長度', '指示語言', '補寫句數', '略過的指示'))], ensure_ascii=False))
+    mark = training.mark(json.dumps([path.stat().st_size, before, helper_of(chosen), effort(chosen).get('think'), *(chosen[k] for k in ('描述方向', '描述長度', '指示語言', '補寫句數', '略過的指示'))], ensure_ascii=False))
     kept = training.drafts(path)
     if kept.get('for') == mark and kept['words']:
         waited = next(waits)  # This one takes less time than the others.
@@ -1668,7 +1677,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
-        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []))))
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))))))
 
     def pace():
         """Seconds for one of each kind. The first may have loaded a model, so it counts only as long as it is alone. Before it is done, an earlier run tells."""
@@ -1899,7 +1908,7 @@ def recipe(name, number, folder, chosen, find):
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
                  '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
-        '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, '必寫項目': training.points(folder, chosen)},
+        '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, **{k: chosen[k] for k in training.THOUGHTS if chosen[k]}, '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
         '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
                  **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},

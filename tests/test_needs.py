@@ -11,6 +11,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import noctq_effort
 import noctq_needs
 import noctq_training as training
 from lab import free_port
@@ -22,6 +23,7 @@ class Needs(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(noctq_effort, 'FILE', self.root / 'thinking.json'))
         self.heard, self.answers = [], {'/queue': {}, '/api/tags': {'models': []}}
         case = self
 
@@ -175,14 +177,17 @@ class Needs(unittest.TestCase):
             'unet': ('no', 7256784368, 'NoctQ V4'), 'vae': ('yes', (self.root / 'ComfyUI/models/vae' / config.vae).stat().st_size, 'qwen image 2.1 vae'),  # A missing one has the size that it will have.
             'builtin': ('no', 9350798360, '官方 8B'), 'clip': ('no', None, '去審查 8B'), 'ollama': ('yes', 5000, 'eye'), 'ollama:own/Text:1b': ('yes', 10, '文字'), 'basalt:Fast-35B': ('yes', 77, '快')})
         self.assertEqual((rows['ollama:own/Text:1b']['name'], rows['ollama:own/Text:1b']['todo'][:4]), ('own/Text:1b', '不能看圖'), 'it is there, and good enough to talk with')
+        self.assertEqual({key: row['levels'] for key, row in rows.items() if 'levels' in row}, {'ollama': [], 'ollama:own/Text:1b': [], 'basalt:Fast-35B': None}, 'only a running Basalt tells how much its models think')
         self.assertIn('找不到這個檔案', rows['unet']['todo'])
         self.assertTrue(rows['unet']['link'])
         self.assertEqual({path for path, _ in self.heard} - {'/api/tags', '/api/show'}, set(), 'nothing is loaded for a look')
+        self.answers['/api/show'] = lambda model: {'capabilities': ['vision', 'thinking'], **({'thinking': {'values': ['high', False], 'default': 'high'}} if model == 'eye' else {})}
+        self.assertEqual({row['id']: row['levels'] for row in noctq_needs.every() if row.get('levels')}, {'ollama': ['off', 'high'], 'ollama:own/Text:1b': ['off', 'on']})
         # Without a running Ollama the small files that it keeps tell the size.
         self.enterContext(mock.patch.object(noctq_needs, 'ollama_call', side_effect=ConnectionRefusedError))
         for told, size in ((json.dumps({'config': {'size': 1}, 'layers': [{'size': 20}, {'size': 300}]}).encode(), 321), (b'', None), (b'{}', None)):
             self.put('ollama/manifests/registry.ollama.ai/library/eye/latest', told)
-            self.assertEqual(next(row['bytes'] for row in noctq_needs.every() if row['id'] == 'ollama'), size)
+            self.assertEqual(next((row['bytes'], row['levels']) for row in noctq_needs.every() if row['id'] == 'ollama'), (size, ['off', 'high']), 'what it said about the thinking stays')
 
     def test_a_service_that_is_slow_holds_up_no_other(self):
         self.put('ComfyUI/main.py')

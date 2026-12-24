@@ -16,6 +16,7 @@ import types
 import unittest
 import urllib.error
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
@@ -29,6 +30,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import noctq_ahead
 import noctq_basalt
 import noctq_comfy as comfy
+import noctq_effort as effort
 import noctq_expand as expand
 import noctq_followed as followed
 import noctq_gpu as gpu
@@ -852,6 +854,56 @@ class Weighed(unittest.TestCase):
         sure = [{'token': '對\n', 'logprob': -.22}, {'token': '錯\n', 'logprob': -1.61}]
         tokens = [{'token': '1｜'}, {'token': '對\n', 'logprob': -.22, 'top_logprobs': sure}, {'token': '2'}, {'token': '｜'}, {'token': '錯', 'logprob': -.1}]
         self.assertEqual(noctq_ollama.weighed(tokens, '錯', '對'), '1｜0.20\n2｜1.00')
+
+    def test_a_verdict_in_a_thought_is_none(self):
+        told = lambda *words: [{'token': word, 'logprob': -.1} for word in words]
+        tokens = told('先', '看', '：', '錯', '，', '不', '對', '1', '｜', '對', '\n')
+        self.assertEqual([t['token'] for t in ollama.behind(tokens, '1｜對\n')], ['1', '｜', '對', '\n'])
+        self.assertEqual((ollama.behind(tokens, ''), ollama.behind([], '1｜對'), ollama.behind(told('1｜對'), '1｜對')), ([], [], told('1｜對')))
+
+
+class Effort(unittest.TestCase):
+    """How much a model can think is kept in the words of the page."""
+    def setUp(self):
+        self.file = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'new' / 'thinking.json'
+        self.enterContext(mock.patch.object(effort, 'FILE', self.file))
+
+    def test_every_engine_says_it_in_its_own_way(self):
+        for said, wanted in ((['xhigh', 'high', 'low', 'none'], ['off', 'low', 'high', 'xhigh']), ([False, True], ['off', 'on']), (['none'], []), ([False], []), ([True], []), ([], []), (['high'], []),
+                             ([True, 'max', 'high', 'low'], ['low', 'high', 'max']), ([False, 'high', 'huge', 'low'], ['off', 'low', 'high', 'huge'])):
+            with self.subTest(said=said):
+                effort.keep('a', said)
+                self.assertEqual(effort.levels('a'), wanted)
+        self.assertIsNone(effort.levels('b'), 'nobody has asked yet')
+
+    def test_an_ollama_says_it_in_two_ways(self):
+        for shown, wanted in (({'capabilities': ['thinking'], 'thinking': {'values': ['low', 'high'], 'default': 'high'}}, ['low', 'high']), ({'capabilities': ['vision', 'thinking']}, ['off', 'on']), ({'capabilities': ['vision']}, []),
+                              ({}, []), ({'capabilities': None, 'thinking': {'values': [False]}}, []), ({'capabilities': ['thinking'], 'thinking': {}}, ['off', 'on'])):
+            with self.subTest(shown=shown):
+                effort.keep_shown('a', shown)
+                self.assertEqual(effort.levels('a'), wanted)
+
+    def test_a_level_that_the_model_does_not_have_counts_for_nothing(self):
+        effort.keep('a', ['none', 'low', 'high'])
+        self.assertEqual([effort.usable(*ask) for ask in (('a', 'high'), ('a', 'off'), ('a', None), ('a', 'max'), ('b', 'high'), (None, 'high'))], ['high', None, None, None, None, None])
+
+    def test_many_models_can_be_told_at_once(self):
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda n: effort.keep(f'{n}', ['none', 'low']), range(24)))
+        self.assertEqual([effort.levels(f'{n}') for n in range(24)], [['off', 'low']] * 24)
+        self.assertEqual([p.name for p in self.file.parent.iterdir()], ['thinking.json'], 'nothing half-written stays')
+
+    def test_a_broken_file_counts_as_none_and_is_written_anew(self):
+        self.file.parent.mkdir()
+        for text in ('{', '[]', '{"a": 3}'):
+            self.file.write_text(text)
+            self.assertIsNone(effort.levels('a'))
+        effort.keep('a', [True, False])
+        self.assertEqual(json.loads(self.file.read_text('utf-8')), {'a': ['off', 'on']})
+
+    def test_a_level_is_a_word_of_the_engine(self):
+        self.assertEqual([ollama.how_much(level) for level in ('on', 'high', None)], [True, 'high', False])
+        self.assertEqual([noctq_basalt.how_much(level) for level in ('high', None)], [{'reasoning_effort': 'high'}, {'enable_thinking': False}])
 
 
 if __name__ == '__main__':

@@ -35,6 +35,7 @@ from noctq_maintenance import BUILD, Maintenance, announce_ready
 maintenance = Maintenance()
 import noctq_ahead
 import noctq_comfy
+import noctq_effort
 import noctq_extend as extension
 import noctq_followed as followed
 import noctq_looks
@@ -50,7 +51,7 @@ from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyl
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
@@ -418,7 +419,7 @@ def composite(jid, reference, opts, res):
 
 def details_for(opts, prompt, pictures):
     """The longer text for these options. For a style without words it says how the things in the picture look then."""
-    with one_text():
+    with one_text(), thinking(opts.get('think')):
         return _details_for(opts, prompt, pictures)
 
 
@@ -460,7 +461,7 @@ def write_missed(opts, text, pictures=()):
     points = opts.get('missed') or []
     if points and text and opts.get('expanded') and not opts.get('style_only'):
         try:
-            with one_text():
+            with one_text(), thinking(opts.get('think')):
                 text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
@@ -1035,6 +1036,7 @@ def render_page():
     except OSError as exc:  # The page opens all the same, and its menu asks for them again.
         log.warning('The styles of the person cannot be seen: %s', exc)
     values = dict(CONFIG.public(), assets=asset_tag(), looks=own)
+    values['large-models'] = json.dumps([[*row, noctq_effort.levels(row[1])] for row in json.loads(values['large-models'])], ensure_ascii=False)
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
 
@@ -1412,14 +1414,21 @@ async def release_gpu(req):
     return reply({'lease': now})
 
 
-async def assist(work, seconds, first_stage, late, helper=None):
-    """Run one local helper model request, and always clear the busy state. A model in Ollama gets time to load."""
+def thinks(b, helper):
+    """How much the large model shall think first, or None. A name that it does not know counts for nothing, see noctq_effort."""
+    level = b.get('think')
+    return level if isinstance(level, str) and level and is_large(helper) else None
+
+
+async def assist(work, seconds, first_stage, late, helper=None, think=None):
+    """Run one local helper model request, and always clear the busy state. A large model gets time to load, and to think."""
     global vision_active, vision_state
     vision_active = True
     vision_state = {**first_stage, 'started': stamp()}
     bump()
     try:
-        return reply(await wait_assistant(work, seconds + (240 if is_large(helper) else 0)))
+        with thinking(think):
+            return reply(await wait_assistant(work, seconds + (240 if is_large(helper) else 0) + (noctq_effort.TIME if think else 0)))
     except noctq_stop.Stopped as exc:
         return error(409, str(exc))
     except UnidentifiedImageError:
@@ -1476,7 +1485,7 @@ async def describe(req):
             vision_state['stage'] = name
             bump()
     return await assist(analyze_style(raw, stage, focus.strip(), bilingual=original or b.get('bilingual') is True, original=original, helper=helper),
-                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。', helper)
+                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。', helper, thinks(b, helper))
 
 
 async def prompt_preview(req):
@@ -1487,12 +1496,13 @@ async def prompt_preview(req):
     except (ValueError, TypeError):
         return error(400, '無法讀取提示詞。')
     text, style, helper = payload.get('text'), req.path == '/api/style-preview', payload.pop('helper', None)
+    think = thinks({'think': payload.pop('think', None)}, helper)
     if not style and (not isinstance(text, str) or not 1 <= len(text.strip()) <= PROMPT_ASSIST_LIMIT):
         return error(400, '中英對照支援 1–500 字；原文直送仍是 4,000 字。')
     if not await clear_way():
         return error(409, BUSY)
     return await assist(suggest_style(payload, helper) if style else suggest_prompt(text, helper), 105,
-                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper)
+                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think)
 
 
 async def draft_pictures(b):
@@ -1563,7 +1573,7 @@ async def write_preview(req):
     if not await clear_way(key=key):
         return error(409, BUSY)
     take_seed(key, opts, fixed)
-    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'))
+    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'), opts.get('think'))
 
 
 def key_for(prompt, opts):
@@ -1693,7 +1703,7 @@ def check_request(b):
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
         'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
-        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
+        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}),

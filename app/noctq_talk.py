@@ -12,6 +12,7 @@ from contextlib import suppress
 from aiohttp import ClientSession, ClientTimeout, web
 
 import noctq_basalt
+import noctq_effort
 import noctq_names
 import noctq_ollama
 from noctq_comfy import api
@@ -48,7 +49,7 @@ async def let_go():
 
 
 def question(b):
-    """(model, messages) of a request. ValueError with words for the page."""
+    """(model, messages, how much it thinks) of a request. ValueError with words for the page."""
     helper = b.get('model')
     if not isinstance(helper, str) or not is_large(chosen(helper)):
         raise ValueError('請選一個大模型。')
@@ -62,7 +63,7 @@ def question(b):
                 or m.get('role') not in ('user', 'assistant') or not isinstance(m.get('content'), str)):
             raise ValueError('對話的資料格式不正確。')
         messages.append({'role': m['role'], 'content': m['content'], **({'images': images} if images else {})})
-    return noctq_ollama.MODELS[chosen(helper)], messages
+    return noctq_ollama.MODELS[chosen(helper)], messages, b.get('think') if isinstance(b.get('think'), str) else None
 
 
 async def whole(work):
@@ -75,8 +76,8 @@ async def whole(work):
         raise
 
 
-async def answer(session, model, messages, tell, send):
-    """tell(state, text) says what the question waits for. send(part) takes every piece of the answer.
+async def answer(session, model, messages, tell, send, think=None):
+    """tell(state, text) says what the question waits for. send(part) takes every piece of the answer. Of a thought the page only hears that there is one.
 
     These are functions and no generator: a generator that nobody reads any more ends later, and would hold the card until then."""
     fast = model in noctq_basalt.MODELS
@@ -85,7 +86,7 @@ async def answer(session, model, messages, tell, send):
     able, context = await noctq_ollama.about(session, model)  # Before the line, so a missing model is said at once.
     if 'vision' not in able and any(m.get('images') for m in messages):
         raise RuntimeError('這個模型不能看圖。')
-    context = context or CONTEXT
+    context, thoughts = context or CONTEXT, 0
     async with LEASE.hold_async('talk', wait=float('inf'), tell=lambda text: tell('wait', text), uses=noctq_names.asked(model)) as held:
         ready = held.warm and held.model == model
         asked = there = False
@@ -102,19 +103,23 @@ async def answer(session, model, messages, tell, send):
         tell('read' if ready else 'load')
 
         async def take(part):
+            nonlocal thoughts
             if not there:
                 stay()
+            if (part.get('message') or {}).get('thinking'):
+                thoughts += 1  # About one token. The next question does not have them in its context.
+                tell('think')
             if text := (part.get('message') or {}).get('content'):
                 await send({'text': text, **({'anew': True} if part.get('anew') else {})})
             if part.get('done'):
-                read = (part.get('prompt_eval_count') or 0) + (part.get('eval_count') or 0)
+                read = (part.get('prompt_eval_count') or 0) + max(0, (part.get('eval_count') or 0) - thoughts)
                 await send({'done': 'length' if part.get('done_reason') == 'length' else 'stop',
                             'load': 0 if ready else round((part.get('load_duration') or 0) / 1e9, 1), 'full': round(read / context, 2)})
         try:
             if fast:  # Not before the card is ours: an engine with other settings is ended, and somebody could be using it.
                 await noctq_basalt.ensure(session)
             asked = True
-            await noctq_ollama.write(session, model, messages, context=context, stay=KEEP + 30, take=take)
+            await noctq_ollama.write(session, model, messages, context=context, stay=KEEP + 30, take=take, think=noctq_effort.usable(model, think))
         except asyncio.CancelledError:
             if ready:  # A question that is taken back does not push out what was there before it.
                 stay()
@@ -178,7 +183,7 @@ def mount_talk(app, board):
         except (ValueError, TypeError):
             return board.error(400, '資料格式不正確。')
         try:
-            model, messages = question(b)
+            model, messages, think = question(b)
         except ValueError as exc:
             return board.error(400, str(exc))
         out = Reply(req)
@@ -189,7 +194,7 @@ def mount_talk(app, board):
             await board.looker.pause()
             await board.ahead.pause()
             async with ClientSession(timeout=ClientTimeout(total=None, connect=10, sock_read=noctq_ollama.PATIENCE)) as session:
-                await answer(session, model, messages, out.tell, out.send)
+                await answer(session, model, messages, out.tell, out.send, think)
         except Exception as exc:
             if not out.gone():
                 log.warning('A question on the page was not answered: %s', type(exc).__name__)
