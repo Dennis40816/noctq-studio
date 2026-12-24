@@ -30,7 +30,7 @@ import noctq_places as places
 import noctq_secret as secret
 from noctq_backup import COVER, RESULTS, check, first_free, pack, plain, wanted_from
 from noctq_config import CONFIG
-from noctq_private import Marks
+from noctq_private import Marks, said
 from noctq_training import HOME, RECIPES, got, state as last_run
 
 PLACE = daily.PLACE  # What waits, and which folder it goes to.
@@ -123,7 +123,7 @@ def whole():
     """What only the settings show: the places to choose from, what there is to keep, and what is private."""
     now, found = state(), marks()
     items = {item: {'id': item, 'on': item not in now['skip'], 'files': 0, 'bytes': 0} for item in daily.ITEMS}
-    pieces, _ = daily.gather([kind for kind in daily.KINDS if kind != daily.MODELS], found)
+    pieces = daily.gather([kind for kind in daily.KINDS if kind != daily.MODELS], found)
     own = {name: [] for name in found.listed()}
     for piece in pieces:
         item = items[next(item for item, kinds in daily.ITEMS.items() if piece.kind in kinds)]
@@ -132,7 +132,7 @@ def whole():
         for name in [piece.name] if piece.kind in (daily.LOOKS, daily.TRAININGS) else found.why(piece.name) if piece.kind == daily.WEIGHTS else ():
             own.setdefault(name, []).extend([piece.kind] if piece.kind not in own.get(name, ()) else [])
     return {'places': places.places(CONFIG.data_dir, CONFIG.comfy_output), 'items': [*items.values()],
-            'names': [{'name': name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
+            'names': [{'name': name, 'called': daily.LOOKS in what and (said(name) or {}).get('name') or name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
             'waits': 0 if secret.revealed(PLACE / daily.PASSWORD) else sum(piece.private and piece.kind not in daily.LOCKED for piece in pieces),
             'exposed': daily.exposed(now['folder'], found) if now['folder'] else []}
 
@@ -539,7 +539,7 @@ def mount_autobackup(app, board):
             return board.error(400, str(exc) or '內容不完整。')
         except OSError as exc:
             return board.error(500, f'沒有備份：{exc.strerror or exc}')
-        return board.reply(view())
+        return board.reply(await asyncio.to_thread(view))  # It asks the disks, and one that sleeps takes seconds.
 
     async def watch(app):
         soon()

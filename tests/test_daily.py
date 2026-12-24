@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -24,6 +25,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import noctq_autobackup as auto
 import noctq_backup as backup
 import noctq_daily as daily
+import noctq_looks as looks
 import noctq_places as places
 import noctq_private as private
 import noctq_secret as secret
@@ -72,6 +74,7 @@ class Bench(unittest.TestCase):
         for module in (training, backup):
             self.enterContext(mock.patch.multiple(module, HOME=self.home, LORAS=self.loras))
         self.enterContext(mock.patch.multiple(private, HOME=self.home, STYLES=self.styles))
+        self.enterContext(mock.patch.object(looks, 'STYLES', self.styles))
         self.enterContext(mock.patch.multiple(daily, HOME=self.home, LORAS=self.loras, STYLES=self.styles, DB=self.db, PLACE=base / 'backup', OUT=self.out, INBOX=self.inbox, CONFIG=config,
                                               FILES={daily.WEIGHTS: self.loras, daily.REFERENCES: self.inbox, daily.PICTURES: self.out}))
         self.enterContext(mock.patch.multiple(auto, HOME=self.home, PLACE=base / 'backup', STATE=base / 'backup' / 'settings.json'))
@@ -92,7 +95,7 @@ class Bench(unittest.TestCase):
         folder = self.home / name
         (folder / training.TRIALS).mkdir(parents=True)
         (folder / training.RECIPES).mkdir()
-        (folder / 'mum.png').write_bytes(base64.b64decode(png(picture((64, 64)))))
+        (folder / 'mum.png').write_bytes(base64.b64decode(png(picture((64, 64), (zlib.crc32(name.encode()) % 200, 0, 0)))))  # Every training has pictures of its own.
         (folder / 'mum.txt').write_text(words, 'utf-8')
         (folder / training.RECIPES / f'{name}-v1.json').write_text(json.dumps({'圖片': words}), 'utf-8')
         chosen = training.settings(folder)
@@ -670,6 +673,87 @@ class Private(Bench):
 
 
 @unittest.skipIf(secret.available(), 'needs Windows')
+class Styles(Bench):
+    """The styles as the workbench keeps them: folders that change while a backup reads them, under names that a folder cannot have."""
+    PASS = {'password': WORD, 'lock': 'a'}
+    RED, BLUE, GREEN = (png(picture((64, 48), color)) for color in ((200, 0, 0), (0, 0, 200), (0, 200, 0)))
+
+    def mine(self):
+        return {k: v for k, v in tree(self.styles).items() if not k.startswith('.')}
+
+    def test_every_style_comes_back_as_it_was(self):
+        for name in ('水彩', '日/夜: 誰?', '日夜 誰', '???', '結尾.', '{厚塗} 人物', '半\ud83d個'):
+            looks.save({'name': name, 'text': name + '的\n[主題]\n', 'soft': True, 'cover': self.GREEN, 'pictures': [self.RED, self.BLUE]})
+        looks.save({'name': '只有字', 'text': '墨線'})
+        kept = looks.listed()['styles']
+        looks.save({'name': '水彩', 'version': kept[0]['version'], 'pictures': [self.BLUE]})  # Now its first picture has another number.
+        looks.throw_away({'name': '只有字', 'version': kept[-1]['version']})
+        want, shown = self.mine(), [(x['name'], x['text'], looks.shots(x['name'])) for x in looks.listed()['styles']]
+        self.assertEqual((self.back_up()['problem'], len(self.names('畫風'))), ('', 7))
+        self.move_to('two')
+        out = self.restore([daily.LOOKS])
+        self.assertEqual((out['failed'], tree(self.styles)), (False, want), out['text'])
+        self.assertEqual([(x['name'], x['text'], looks.shots(x['name'])) for x in looks.listed()['styles']], shown)
+        self.assertNotIn('重新整理', out['text'], 'the menu reads the folders each time it opens')
+        self.assertIn('沒有缺少的東西', self.restore([daily.LOOKS])['text'])
+        # One that was changed meanwhile stays, and the older one stands beside it, under a name of its own in the menu. Its number is that of its folder.
+        looks.save({'name': '日/夜: 誰?', 'text': '改過', 'version': next(x['version'] for x in looks.listed()['styles'] if x['name'] == '日/夜: 誰?')})
+        self.restore([daily.LOOKS])
+        self.assertEqual({x['name']: x['text'] for x in looks.listed()['styles'] if x['name'].startswith('日/夜')}, {'日/夜: 誰?': '改過', '日/夜: 誰?-3': '日/夜: 誰?的\n[主題]\n'})
+
+    def test_a_style_that_cannot_be_read_for_a_moment_keeps_its_older_copy(self):
+        kept = looks.save({'name': '水彩', 'text': 'a', 'cover': self.GREEN, 'pictures': [self.RED]})
+        self.train('油畫')
+        self.back_up()
+        want = self.mine()
+        looks.save({'name': '水彩', 'text': 'b', 'version': kept['version']})
+        (self.home / '油畫' / training.SETTINGS).write_text('{', 'utf-8')
+        real = os.scandir
+
+        def refused(path='.'):
+            if str(path).endswith(backup.SHOTS):
+                raise PermissionError(13, 'in use')
+            return real(path)
+        with mock.patch.object(os, 'scandir', refused):
+            out = self.back_up()
+        self.assertEqual((sorted(out['missed']), len(self.names('畫風'))), (sorted(['畫風「水彩」', '訓練「油畫」']), 1), 'no copy without its pictures')
+        told = daily.list_of(self.there, daily.dates(self.there)[0])
+        self.assertEqual((told['missing'], [(e['kind'], e['name']) for e in told['files'] if e.get('name')]), (2, [('畫風', '水彩'), ('訓練', '油畫')]), 'the newest list still names the older ones')
+        self.move_to('two')
+        self.assertFalse(self.restore([daily.LOOKS, daily.TRAININGS])['failed'])
+        self.assertEqual(tree(self.styles), want)
+
+    def test_a_folder_that_is_no_style_is_left_alone(self):
+        looks.save({'name': '家人', 'text': 'a'})
+        self.style('水彩', '水彩-v1-600.safetensors')
+        (self.styles / '沒有做完' / backup.SHOTS).mkdir(parents=True)  # The workbench ended while it made a new one.
+        (self.styles / '沒有做完' / backup.SHOTS / '參考圖-1.png').write_bytes(b'half')
+        out = self.back_up(private=['家人'])
+        self.assertEqual((out['missed'], len(self.names('畫風')), self.names('LoRA')), ([], 1, ['LoRA/水彩-v1-600.safetensors']), 'and nobody takes it for a private style that cannot be read')
+        self.assertEqual(out['exposed'], [])
+
+    def test_a_private_style_that_is_saved_under_another_name(self):
+        """另存範本 makes a second one, with the same pictures and maybe other words and no LoRA."""
+        looks.save({'name': '家人', 'text': SEEN, 'cover': self.GREEN, 'pictures': [self.RED, self.BLUE]})
+        looks.save({'name': '溫柔', 'text': '柔和的光', 'pictures': [self.BLUE]})
+        looks.save({'name': '別的', 'text': '柔和的光', 'pictures': [png(picture((65, 48)))]})
+        self.train('只有照片')
+        looks.save({'name': '像媽媽', 'text': '柔和的光', 'pictures': [base64.b64encode((self.home / '只有照片' / 'mum.png').read_bytes()).decode()]})
+        out = self.back_up(private=['家人', '只有照片'], password=None, lock=None)
+        self.assertEqual((out['waits'], [name.partition(' ')[0] for name in self.names('畫風')]), (4, ['畫風/別的']))
+        self.assertEqual(auto.state()['private'], sorted(['家人', '溫柔', '只有照片', '像媽媽']))
+        # The person says that this one is not.
+        auto.remember(**auto.new_settings({'private': {'溫柔': False}}))
+        self.back_up(password=None, lock=None)
+        self.assertEqual([name.partition(' ')[0] for name in self.names('畫風')], ['畫風/別的', '畫風/溫柔'])
+
+    def test_the_settings_show_the_name_that_the_menu_shows(self):
+        looks.save({'name': '???', 'text': 'a'})
+        looks.save({'name': '水彩', 'text': 'a'})
+        self.assertEqual([(x['name'], x['called']) for x in auto.whole()['names']], [('style', '???'), ('水彩', '水彩')])
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
 class Locked(Bench):
     """The history, the reference pictures and the finished pictures: never without a password, whatever is marked."""
     PASS = {'password': WORD, 'lock': 'a'}
@@ -1100,7 +1184,7 @@ class Served(unittest.TestCase):
     def training(self, name, words='一位少女'):
         folder = self.env.folder / 'data' / 'style-training' / name
         folder.mkdir(parents=True)
-        picture((64, 64)).save(folder / 'mum.png')
+        picture((64, 64), (zlib.crc32(name.encode()) % 200, 0, 0)).save(folder / 'mum.png')
         (folder / 'mum.txt').write_text(words, 'utf-8')
 
     def until(self, what, seconds=150):  # A backup gives way to everything else, so on a busy computer it takes long.

@@ -1672,16 +1672,17 @@ const flows = {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `backup-${name}.png`)); } };
     const there = path.join(folder, '備份 #1'), note = text('#backupNote'), box = name => `[...document.querySelectorAll('#backupBox .pack-row')].find(x=>x.querySelector('span').textContent==='${name}').querySelector('input')`;
     const ask = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status)`);
-    const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();window.wasAt=document.querySelector('#followCheck').getBoundingClientRect().top`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`document.querySelector('#followCheck').getBoundingClientRect().top-wasAt`), 0, 'nothing above the backups moves when they arrive'); };
-    const drawn = fs.readFileSync(path.join(folder, 'small.png')).toString('base64');
-    for (const name of ['水彩', '家人照片']) { assert.equal(await ask(`training/${encodeURIComponent(name)}/create`, {}), 200); assert.equal(await ask(`training/${encodeURIComponent(name)}/picture`, {file: 'a.png', data: drawn}), 200); }
+    const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();document.querySelector('#settingsDialog').scrollTop=0;window.wasAt=document.querySelector('#followCheck').getBoundingClientRect().top`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`document.querySelector('#followCheck').getBoundingClientRect().top-wasAt`), 0, 'nothing above the backups moves when they arrive'); }; // Seen from the top. A window that is scrolled down has to move when a long text goes away.
+    for (const [name, file] of [['水彩', 'base.png'], ['家人照片', 'small.png']]) { // The same picture in both would make both of them private.
+      const drawn = fs.readFileSync(path.join(folder, file)).toString('base64');
+      assert.equal(await ask(`training/${encodeURIComponent(name)}/create`, {}), 200); assert.equal(await ask(`training/${encodeURIComponent(name)}/picture`, {file: 'a.png', data: drawn}), 200); }
     await make('一隻狐狸');
     await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); await tidy('no backup yet'); await look('none');
     await p.pick('#backupPlace', 'own'); await p.type('#backupFolder', there); await p.key('Enter', 13);
     await p.until(`/^還沒有備份過。每天 04:00 會自動做/.test(${note})`, 'the place is kept'); assert.equal(await p.run(`document.querySelector('#settingsDialog').open`), true, 'Enter does not close the window');
     assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄和參考圖、畫好的圖。.*設好密碼.*其他的照常備份。/);
     // One of them is private. Without a password it stays here, as do the history and the pictures, and the page says so.
-    await p.click('#backupPrivate summary'); await p.run(`${box('家人照片')}.click()`); await p.until(`${box('家人照片')}.checked&&/還沒有密碼。設好之後/.test(${text('#backupSecret')})`);
+    await p.click('#backupPrivate summary'); await p.run(`${box('家人照片')}.click()`); await p.until(`${box('家人照片')}.checked&&/還沒有密碼。設好之後/.test(${text('#backupSecret')})&&/1 份私人的畫風或訓練/.test(${note})`, 'the page has heard of it'); // Until then the text grows, and the button moves away from the click.
     await p.click('#backupNow'); await p.until(`/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&${idle}`, 'the first backup'); assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄和參考圖、畫好的圖、1 份私人的畫風或訓練。/);
     assert.match(files(), /水彩 2/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_|私人/); await look('no-password');
     await p.click('#backupMake'); const made = await p.run(`document.querySelector('#backupPassword').value`); assert.match(made, /^([0-9a-z]{4}-){5}[0-9a-z]{4}$/);
@@ -1691,6 +1692,14 @@ const flows = {
     await p.click('#backupNow'); for (let n = 0; n < 200 && !/私人.*\.zip/.test(files()); n++) await sleep(50);
     await p.until(`${idle}&&/^上次備份/.test(${note})&&!/沒有密碼/.test(${note})`, 'the private ones are there too');
     assert.match(files(), /私人.[0-9a-f]{32}\.zip/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_/);
+    // Windows does not give the password back, as after a new installation. The page says so, once beside the picture and in the settings, and the same password goes on.
+    const kept = path.join(folder, 'main', 'data', 'backup', 'password.bin'), was = fs.readFileSync(kept); fs.writeFileSync(kept, 'of another account');
+    await p.key('Escape', 27); await p.run('backups.watch()'); assert.match(await p.run(text('#noticeText')), /備份密碼讀不出來了.*再輸入一次/); await p.click('#noticeAction');
+    await p.until(`/^這台電腦存的密碼讀不出來了/.test(${text('#backupSecret')})`); assert.match(await p.run(note), /這台電腦存的密碼讀不出來了，所以沒有備份歷史紀錄和參考圖.*再輸入一次，就會一起備份。/);
+    assert.equal(await p.run(`document.querySelector('#backupSecret').className`), 'error'); await tidy('a password that is lost'); await look('lost');
+    await p.type('#backupPassword', made); await p.click('#backupKeep'); await p.until(`/^密碼已經存在這台電腦/.test(${text('#backupSecret')})&&${idle}`); assert.notDeepEqual(fs.readFileSync(kept), was);
+    // The names are those of the menu. A folder cannot have every one of them.
+    await p.run(`saveLook({name:'夜/雨: 誰?',text:'下雨的夜景'})`); await p.key('Escape', 27); await open(); await p.until(`document.querySelectorAll('#backupNames input').length===3`); assert.match(await p.run(`document.querySelector('#backupNames').textContent`), /夜\/雨: 誰\?畫風 · 資料夾「夜雨 誰」/);
     // What goes along, and when.
     await p.click('#backupMore summary'); assert.match(await p.run(`document.querySelector('#backupItems').textContent`), /訓練資料2 個 · \d+ KB.*畫好的圖1 個/);
     await p.run(`${box('畫好的圖')}.click()`); await p.until(`fetch('/api/backup?all=1').then(r=>r.json()).then(x=>!x.items.find(i=>i.id==='pictures').on)`); await p.pick('#backupAt', '05:30'); await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.at==='05:30')`);

@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its ow
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
-from noctq_private import STYLES, Marks, family, folders, said, whose
+from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
 from noctq_training import HOME, LORAS, SUFFIXES, fair, got, pictures, put, running
@@ -220,9 +220,12 @@ def lying(folder, begins=''):
 
 
 def parts_of(name):
-    """[(path, its place in the zip)] of a style."""
+    """[(path, its place in the zip)] of a style. OSError when a part of it cannot be seen right now. rglob() would say that there is none."""
+    def unseen(exc):
+        raise exc
+
     folder = STYLES / name
-    found = [(path, path.relative_to(folder).as_posix()) for path in sorted(folder.rglob('*')) if path.is_file()]
+    found = [(path, path.relative_to(folder).as_posix()) for path in sorted(Path(at, file) for at, _, files in os.walk(folder, onerror=unseen) for file in files)]
     return [(path, inner) for path, inner in found if all(map(fair, inner.split('/'))) and path.suffix != '.tmp']
 
 
@@ -297,16 +300,20 @@ def to_install():
         'Python 套件': sorted({f'{d.name}=={d.version}' for d in distributions() if d.name}, key=str.lower)}
 
 
+def broken(exc, _goal):
+    raise Unreadable from exc
+
+
 def gather(kinds, marks):
-    """([Piece], [what could not be read]). marks: what is private."""
-    found, missed = [], []
+    """[Piece]. marks: what is private."""
+    found = []
 
     def add(kind, name, private, parts):
         try:
             if held := parts():
                 found.append(changing(kind, name, private, held))
-        except (OSError, ValueError):  # It is being changed, or its settings are broken.
-            missed.append(f'{kind}「{name}」')
+        except (OSError, ValueError) as exc:  # It is being changed, or its settings are broken. It stays in the list, so its older copy does too.
+            found.append(Piece(kind, name, private, '?', 0, make=functools.partial(broken, exc)))
 
     if SETTINGS in kinds and CONFIG.source and CONFIG.source.is_file():
         add(SETTINGS, '', False, lambda: [(CONFIG.source, 'noctq.local.json')])
@@ -318,7 +325,7 @@ def gather(kinds, marks):
                 z.writestr(MODELS + '.json', text)
         found.append(Piece(MODELS, '', False, digest(text), len(text), make=write))
     if LOOKS in kinds:
-        for name in folders(STYLES):
+        for name in looks():
             add(LOOKS, name, marks.holds(name), lambda: parts_of(name))
     if TRAININGS in kinds:
         for name in folders(HOME):
@@ -331,7 +338,7 @@ def gather(kinds, marks):
         found.append(Piece(HISTORY, '', True, digest([version(p.stat()) for p in (DB, DB.with_name(DB.name + '-wal')) if p.is_file()]), DB.stat().st_size, make=snapshot))
     for kind, files in ((REFERENCES, lambda: lying(INBOX)), (PICTURES, lambda: lying(OUT, 'NoctQ_'))):
         found += [Piece(kind, path.name, True, version(about), about.st_size, path) for path, about in files()] if kind in kinds else []
-    return found, missed
+    return found
 
 
 class Choices:
@@ -671,10 +678,10 @@ def backup(job, say=lambda told: None, stop=None):
         now = shelf.choices.look()
     except Stopped:
         return {'stopped': True, 'changed': True}
-    pieces, missed = gather(job['kinds'], Marks(now))
+    pieces, missed = gather(job['kinds'], Marks(now)), []
     waits, pieces = [p for p in pieces if p.private and p.kind not in LOCKED and not shelf.password], [p for p in pieces if not p.private or shelf.password]
     todo = [p for p in pieces if (shelf.kept(p) or {}).get('stamp') != p.stamp]
-    problem, halted, changed, busy, left, count = '', False, False, None, len(todo) + len(missed), 0
+    problem, halted, changed, busy, left, count = '', False, False, None, len(todo), 0
 
     def why(exc):
         return f'備份的地方空間不夠，還有 {left} 個沒有存。做好的部分都留著。' if isinstance(exc, OSError) and full(exc) else str(getattr(exc, 'strerror', '') or exc)
@@ -1032,7 +1039,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份'}
     came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in back.added.items() if n)
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
-    text += [*back.lines, *(['畫風要重新整理網頁才看得到。'] if back.added[LOOKS] else [])]
+    text += back.lines
     text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
     return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
 

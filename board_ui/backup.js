@@ -57,7 +57,7 @@ const backups=(()=>{
    const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+' 個 · '+weight(item.bytes):'沒有'});
    box.onchange=()=>void change({skip:all.items.filter(x=>x===item?!box.checked:!x.on).map(x=>x.id)});return label;}));
   names.replaceChildren(...all.names.map(name=>{
-   const {label,box}=row(name.name,{on:name.private,note:name.what.join('、')||'現在沒有'});
+   const {label,box}=row(name.called,{on:name.private,note:(name.what.join('、')||'現在沒有')+(name.called===name.name?'':' · 資料夾「'+name.name+'」')});
    box.onchange=()=>void change({private:{[name.name]:box.checked}});return label;}));
   if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
   say('backupExposed',bare(all.exposed),true);

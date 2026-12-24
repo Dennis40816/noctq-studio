@@ -1,22 +1,59 @@
 """Which styles, trainings and LoRA files are private, so that none of them leaves this computer without a password.
 
-The person marks a name. What belongs to it is private too: a style and a training that share a LoRA, a name with the -2 that it got
-beside another one, a style under its new name. Such a tie can be gone tomorrow, so what was found once is kept in the settings.
+The person marks a name. What belongs to it is private too: a style and a training that share a LoRA or a picture, a name with the -2
+that it got beside another one, a style under its new name. Such a tie can be gone tomorrow, so what was found once is kept in the settings.
 When it is not certain, it is private. Only the person says that a name is not, and that counts for this name alone.
 """
+import contextlib
+import functools
+import hashlib
 import json
+import os
 import re
 import time
 
-from noctq_backup import ABOUT
+from noctq_backup import ABOUT, SHOTS
 from noctq_config import CONFIG
-from noctq_training import HOME, RECIPES, fair
+from noctq_training import HOME, RECIPES, SUFFIXES, fair
 
 STYLES = CONFIG.data_dir / 'styles'
 
 
 def folders(home):
     return sorted(p.name for p in home.iterdir() if p.is_dir() and fair(p.name)) if home.is_dir() else []
+
+
+def looks():
+    """The folders that are a style. One without 畫風.json is none, and the menu leaves it out too: a new one that was cut off, or something else that lies there."""
+    def is_one(name):
+        try:
+            return bool((STYLES / name / ABOUT).stat())
+        except FileNotFoundError:
+            return False
+        except OSError:  # It is there, and nobody can look at it right now.
+            return True
+    return [name for name in folders(STYLES) if is_one(name)]
+
+
+@functools.lru_cache(4096)
+def told_by(path, _size, _time):
+    with open(path, 'rb') as file:
+        return hashlib.file_digest(file, 'sha256').digest()
+
+
+def shared(homes):
+    """[names] for every picture that is in more than one of these: [(name, folder)]. Only those of the same size are read, and each of them once."""
+    sizes, found = {}, {}
+    for name, folder in homes:
+        with contextlib.suppress(OSError), os.scandir(folder) as files:
+            for file in files:
+                if os.path.splitext(file.name)[1].lower() in SUFFIXES and file.is_file():
+                    sizes.setdefault((about := file.stat()).st_size, []).append((name, file.path, about.st_mtime_ns))
+    for size, files in sizes.items():
+        for name, path, moment in files if len({name for name, *_ in files}) > 1 else ():
+            with contextlib.suppress(OSError):
+                found.setdefault(told_by(path, size, moment), set()).add(name)
+    return [names for names in found.values() if len(names) > 1]
 
 
 def whose(file):
@@ -48,7 +85,7 @@ class Marks:
     and 'made': {when a style was made: its name}, which are what was found before."""
 
     def __init__(self, now):
-        styles, trainings = {name: said(name) for name in folders(STYLES)}, folders(HOME)
+        styles, trainings = {name: said(name) for name in looks()}, folders(HOME)
         self.now, self.names, self.ties, self.files, self.made = now, {}, {}, {*now.get('owners', {})}, {}
         for file, names in now.get('owners', {}).items():
             self.tie(self.lora_tie(file), whose(file), *names)
@@ -63,6 +100,8 @@ class Marks:
         for name in trainings:  # Somebody may have given the folder another name. What it was made with still has the first one.
             recipes = (re.fullmatch(r'(.+)-v\d+(-\d+)*', path.stem) for path in (HOME / name / RECIPES).glob('*.json'))
             self.tie(f'training {name}', name, *(made[1] for made in recipes if made))
+        for n, names in enumerate(shared([*((name, STYLES / name / SHOTS) for name in styles), *((name, HOME / name) for name in trainings)]) if now.get('private') else ()):
+            self.tie(f'picture {n}', *names)  # Such as a style that was saved once more under another name.
         for name in [*styles, *trainings, *now.get('private', ()), *self.names.values()]:
             self.tie(f'name {family(name)}', name)
         self.private = {name.casefold() for name in now.get('private', ())}
