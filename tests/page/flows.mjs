@@ -1665,6 +1665,9 @@ const flows = {
       assert.equal(await p.run(`Math.abs(document.querySelector('#addImage').getBoundingClientRect().top-document.querySelector('#exampleMenu').getBoundingClientRect().top)<3`), true, `the options share one row at ${width}`);
       await p.click('#settingsOpen'); await p.run(`document.querySelector('#settingsMore').open=true`); await p.until(shown('#helper')); await tidy('phone settings at ' + width); await p.run(`document.querySelector('#settingsDialog').close()`);
     }
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await tidy('phone own style with large letters');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#styleDialog :is(button,select,input,textarea)')].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().right>document.querySelector('#styleDialog').getBoundingClientRect().right).map(e=>e.id||e.textContent)`), [], 'nothing is cut off on the right');
+    await p.click('#styleClose');
     await p.touch(false);
     await make('a small wooden boat');
     await tidy('phone result');

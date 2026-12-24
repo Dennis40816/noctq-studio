@@ -830,6 +830,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .box{border-radius:20px;padding:8px}
  .tools{flex-wrap:wrap;justify-content:space-between}
  .prompt-option{white-space:normal;min-width:0}
+ #styleDialog[open]{grid-template-columns:minmax(0,1fr)}
+ .recipe-footer{flex-wrap:wrap}
+ #recipeNote:not(:empty){flex:1 0 100%}
  .prompt-option:has(>:is(select,[type=range])){flex:1;flex-wrap:wrap;gap:4px 10px}
  .prompt-option select{min-width:0;max-width:100%}
  #submit,#counter:not([hidden])+#submit{flex-basis:100%;margin:6px 0 0;min-height:46px}
