@@ -2497,7 +2497,8 @@ class Talking(unittest.TestCase):
         self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
         states, text, _ = self.ask()
         self.assertTrue(any('生圖' in s.get('text', '') for s in states), states)
-        self.assertEqual((states[-1]['state'], text, self.main.job(jid)['status']), ('load', '你好嗎', 'done'))
+        # The card is free a moment before the picture is filed.
+        self.assertEqual((states[-1]['state'], text, self.main.wait(jid)['status']), ('load', '你好嗎', 'done'))
 
     def test_a_page_that_is_gone_gives_the_card_back(self):
         quiet = lambda: not self.main.call('/health')[1]['busy']
