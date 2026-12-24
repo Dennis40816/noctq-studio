@@ -291,6 +291,8 @@ const flows = {
     await p.until(`/顯存/.test(${text('#canvasStatus')})`, 'the reason is on the canvas');
     await tidy('failed');
     assert.equal(await p.run(shown('#notice')), false, 'one failure, one message');
+    assert.equal(await p.run(`document.querySelector('#prompt').value`), 'a quiet harbour at dawn', 'the words are back after a failure too');
+    await p.until(`/提示詞已放回輸入框/.test(${text('#toastText')})`, 'the page says so');
     await control({mode: 'ok'});
     await p.click('#canvasRetry');
     await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the canvas gives the settings back');
@@ -301,6 +303,20 @@ const flows = {
     await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the settings come back');
     await tidy('restored');
     await make('');
+    // A failure gives back only what is still missing. These jobs draw for a second and then leave a broken file.
+    const box = `document.querySelector('#prompt').value`, chosen = `[${box},art.key,document.querySelector('#candidateCount').value]`, look = await p.run(`'s:'+looks[0].id`);
+    const wear = key => p.run(`setArt({key:'${key}',values:{}})`), fails = async meanwhile => {
+      await p.until(`data.active&&${box}===''`, 'it is on its way'); const id = await p.run('data.active'); await meanwhile();
+      await p.until(`!data.active&&data.jobs[0].id==='${id}'&&data.jobs[0].status==='failed'`, 'it fails');
+    };
+    await control({mode: 'cut', steps_delay: .05});
+    await send('a stone bridge'); await fails(() => p.type('#prompt', 'typed meanwhile'));
+    assert.equal(await p.run(box), 'typed meanwhile', 'new words stay');
+    await wear(look); await send('a stone bridge'); await fails(() => wear(''));
+    assert.deepEqual(await p.run(chosen), ['a stone bridge', '', '1'], 'a style that was changed meanwhile stays');
+    await wear(look); await p.pick('#candidateCount', '3'); await p.run('quantity.oninput()'); await send(''); await fails(async () => { });
+    assert.deepEqual(await p.run(chosen), ['a stone bridge', look, '3'], 'untouched, all of it comes back');
+    await tidy('a batch that failed');
   },
   async edit() {
     await make('a red fox in a forest');
@@ -336,6 +352,19 @@ const flows = {
     await p.click('text=改原圖');
     await p.click('#rm1');
     await p.until(`document.querySelector('#refGrid').hidden`, 'the attachment row goes away');
+    // An edit that changed nothing: it is said once, below the picture and not on it.
+    await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await control({mode: 'same'}); await make('add a small flower'); await control({mode: 'ok'});
+    await p.until(shown('#weakEdit'), 'the page compared the two pictures');
+    assert.match(await p.run(text('#canvasChecks')), /看不出有改動/); assert.equal(await p.run(text('#weakEdit')), '請用「對照」確認改動。', 'only the way to see it is added');
+    for (const [width, height] of [[1366, 768], [390, 844]]) {
+      await p.size(width, height); await sleep(100);
+      assert.deepEqual(await p.run(`(()=>{const r=document.querySelector('#canvasSurface').getBoundingClientRect(),on=[];for(let x=.05;x<1;x+=.1)for(let y=.05;y<1;y+=.1){const e=document.elementFromPoint(r.x+r.width*x,r.y+r.height*y);if(!e.closest('#canvasFrame,#toast'))on.push(e.id||e.className);}return [r.height>100,...new Set(on)]})()`), [true], 'nothing lies on the picture at ' + width);
+      await tidy('nothing changed at ' + width);
+    }
+    await p.size(1366, 768);
+    // A picture without words and without a comparison: the line is there for this alone, and says all of it.
+    await p.run(`(()=>{const j=data.jobs[0];Object.assign(j,{prompt:'',options:{...j.options,typed:'',follow:null}});j.result.checks=j.result.followed=null;studio.show(data.jobs[1]);studio.show(j);})()`);
+    await p.until(shown('#weakEdit')); assert.equal(await p.run(text('#weakEdit')), '前後畫面差異很小，請用「對照」確認改動。');
   },
   async region() {
     await p.file('#file1', [path.join(folder, 'base.png')]);
@@ -546,6 +575,14 @@ const flows = {
     await p.until(`document.querySelectorAll('#jobs .job').length===2`, 'two families');
     assert.equal(await p.run(text('#jobs .job-family')), '3 個版本');
     await tidy('library in families');
+    // On a phone the buttons are always there, on a card half as wide. The number of versions lies on none of them.
+    await p.touch(true);
+    for (const width of [360, 390]) {
+      await p.size(width, 844); await sleep(100);
+      const parts = await p.run(`[...document.querySelectorAll('#jobs .job:has(.job-family:not([hidden])) :is(.actions>*,.job-family,.select-job)')].map(e=>{const r=e.getBoundingClientRect();return [e.textContent||e.title||e.className,e.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&e.contains(document.elementFromPoint(r.right-4,r.y+r.height/2)),r.width>=28||e.type==='checkbox']})`);
+      assert.deepEqual(parts, ['select-job', '3 個版本', '取消收藏', '續改', '下載 PNG', '整組 3 個版本移到垃圾桶，收藏的會留下'].map(name => [name, true, true]), 'every button of a card can be pressed at ' + width);
+    }
+    await p.touch(false); await p.size(1366, 768);
     await p.pick('#filter', 'starred');
     await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'only the favourite');
     await p.pick('#filter', 'all');
@@ -721,14 +758,18 @@ const flows = {
     assert.equal(await p.run(`[${text('#leaseLine')},${text('#leaseModel')}].join('|')`), '顯卡可用|');
     const other = {state: 'busy', environment: 'test', mine: false, task: 'vision', label: '讀圖', model: 'Qwen4', use: '看圖', seconds: 57, waiting: []}, card = value => p.run(`window.card=${JSON.stringify(value)}`);
     const below = `document.querySelector('#runtimeHardware').getBoundingClientRect().top`, place = await p.run(below);
+    const pace = text('#sizenote'), usual = await p.run(pace); assert.match(usual, /^1920 × 1080 · 約 .*秒$/);
     await card(other); await p.until(`${text('#leaseModel')}==='模型：Qwen4（看圖）'`, 'the model of the other workbench'); await tidy('the card of another workbench');
+    assert.equal(await p.run(pace), '1920 × 1080 · 等待顯卡', 'no time is promised while another program has the card');
     assert.match(await p.run(text('#leaseLine')), /^顯卡由「test」環境使用中（讀圖，已 5[78] 秒）$/);
     await p.run(`window.late=4000`); const started = await p.run(`reads`); await p.until(`/已 1 分 0[01] 秒/.test(${text('#leaseLine')})`, 'the seconds go on while the answer is late', 6000);
     assert.ok(await p.run(`reads`) - started <= 2 && await p.run('most') === 1, 'one reading at a time');
     assert.equal(await p.run(below), place, 'nothing below it moves');
     await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='模型未回報'`, 'an older version does not name it', 8000);
     await card({...other, state: 'warm', task: 'warm', use: null}); await p.until(`${text('#leaseModel')}==='模型：Qwen4'`, 'a model that is only kept'); assert.equal(await p.run(below), place);
-    await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'`);
+    assert.equal(await p.run(pace), usual, 'a model that is only kept is no reason to wait');
+    await card({...other, mine: true, task: 'chat'}); await p.until(`/等待顯卡/.test(${pace})`, 'a chat of another program');
+    await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'`); assert.equal(await p.run(pace), usual, 'the time is back with the card');
     await p.press(500, 300);
     assert.equal(await p.run(`document.querySelector('#machine').open`), false, 'a click outside closes the menu');
     await sleep(1100); const [, closed] = await watched(5);
@@ -1591,6 +1632,7 @@ const flows = {
     const line = `getComputedStyle(document.querySelector('.train-pair .clear')).clipPath`, half = await p.run(line);
     await p.run(`(()=>{const e=document.querySelector('#trainSplit');e.value=80;e.dispatchEvent(new Event('input'));})()`);
     assert.notEqual(await p.run(line), half, 'the slider moves the line in the pictures');
+    assert.deepEqual([await p.run(`${text('#trainSlide')}.trim().split(/\\s+/)`), await p.run(line)], [['去背後', '原圖'], 'inset(0px 20% 0px 0px)'], 'each name is on the side that it names');
     await tidy('pictures with words'); await look('pictures');
     await p.click('.train-pair'); await p.until(`${isOpen}&&!${large}.hidden&&!document.querySelector('#picCut').hidden`, 'the picture, large');
     const plain = await p.run(`${large}.src`); await p.click('#picCut'); await p.until(`${large}.src!==${JSON.stringify(plain)}&&!${large}.hidden&&document.querySelector('#picCut').ariaPressed==='true'`, 'only its subject, in the same place');
