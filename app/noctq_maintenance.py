@@ -27,9 +27,9 @@ class Maintenance:
         return self.working(board) or bool(running())
 
     def training(self):
-        """What a training does now, or ''. Only during 'train' it needs neither ComfyUI nor a large model, so then both can be restarted beside it."""
+        """What a training does now, or ''. Only during 'train' it needs neither ComfyUI nor a large model, so then both can be restarted beside it. Between two steps it may draw what it just kept, and that is 'try' as well."""
         now = running()
-        return (now.get('phase') or 'prepare') if now else ''
+        return ('try' if now.get('trying') is not None else now.get('phase') or 'prepare') if now else ''
 
     async def install(self, app, board):
         if os.name != 'nt':

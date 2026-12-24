@@ -4,8 +4,8 @@
     python tools/train_style.py describe NAME   check the pictures and write a description beside each one. When the page says so, it trains right after that
     python tools/train_style.py cut NAME        find the subject of every picture, so that only this is learned
     python tools/train_style.py check NAME      compare every description with its picture, and tell what may be wrong
-    python tools/train_style.py train NAME      train, and save the style every few hundred steps
-    python tools/train_style.py try NAME        draw the same scenes with every saved step, side by side
+    python tools/train_style.py train NAME      train, save the style every few hundred steps, and draw the scenes with each of them
+    python tools/train_style.py try NAME        draw the same scenes with every saved step, side by side. Only what is not there yet
 
 After describe, cut or check NAME a file name may follow. Then only this picture is done, also when it was done before.
 A * does all of them again.
@@ -45,7 +45,7 @@ import noctq_sizes as sizes
 import noctq_stop
 import noctq_training as training
 from noctq_config import CONFIG
-from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory, roomy
+from noctq_gpu import LEASE, LIMIT_MIB, GpuAdmissionError, admit_gpu, image_slot, keep_warm, release_memory, require_idle, roomy, used_vram_mib
 import noctq_english
 import noctq_harness
 from noctq_harness import ABSENT, ANYWHERE, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
@@ -67,6 +67,7 @@ LOOK_AGAIN = 15  # Seconds until a card or a service that was not there is asked
 PATIENCE = 8 * 3600  # Seconds that a run waits for them. Whoever holds the card gives it back in the end, so that wait has no limit.
 GONE = 300  # Seconds without ComfyUI. Then the training begins without it.
 WAITS = '等顯示卡空下來，會自己接著做。'
+TURN, GRACE = 300, 5  # Seconds for one trial picture between two steps, and for ComfyUI to end it after a stop. The training never waits longer for it.
 BREATH, LONGEST = 10, 160  # Seconds after a picture that did not work, twice as many after each further one, and never more than this.
 UNREAD = '這張圖讀不出來'
 TRIED = '試畫好了。挑畫法像、而且每個人還是不同人的那一份。'
@@ -170,6 +171,38 @@ class Wish(noctq_stop.Generation):
         if wanted():
             self.request()
         super().check(api, pid)
+
+
+class TooLong(RuntimeError):
+    """ComfyUI did not come to an end with one trial picture between two steps."""
+
+
+class Turn(Wish):
+    """One trial picture between two steps, or the words for it. It has an end of its own, and a stop does not wait for a ComfyUI that hears nothing."""
+    def __init__(self, seconds):
+        super().__init__()
+        self.until, self.asked = time.monotonic() + seconds, None
+
+    def check(self, api=None, pid=None):
+        if not wanted() and time.monotonic() < self.until:
+            return
+        end = Stopped() if wanted() else TooLong('ComfyUI 太久沒有畫好。')
+        self.asked = self.asked or time.monotonic()
+        self.request()
+        try:
+            noctq_stop.Generation.check(self, api, pid)
+        except Stopped:
+            raise end from None
+        if time.monotonic() - self.asked > GRACE:
+            raise end
+
+
+def in_turn(work, *of):
+    token = noctq_stop.current.set(Turn(max(TURN, 6 * training.state().get('draw', training.DRAW))))
+    try:
+        return work(*of)
+    finally:
+        noctq_stop.current.reset(token)
 
 
 class Unclear(Exception):
@@ -1507,6 +1540,7 @@ def learn(name, folder, chosen, onward=False, card=None):
     values = [p for pair in pairs.values() for p in pair]
     number = kept['number'] if kept else max(versions(name), default=0) + 1
     title = f'{name}-v{number}'
+    training.note(version=number)
     if not kept or not (folder / RECIPES / f'{title}.json').exists():
         made_with = json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2)
         try:
@@ -1545,6 +1579,9 @@ def learn(name, folder, chosen, onward=False, card=None):
 
     def hold(step):
         """All that the next step needs, so a training that is cut off goes on as if nothing had happened."""
+        nonlocal rests
+        if rests == step:
+            return
         everything = {'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
                       'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}
         about = json.dumps({'step': step, 'steps': steps, 'mark': mark}).encode()
@@ -1557,6 +1594,7 @@ def learn(name, folder, chosen, onward=False, card=None):
                     file.flush()
                     os.fsync(file.fileno())  # Or a power cut leaves the new name with nothing in it, and the older copy is gone.
                 os.replace(fresh, folder / target)
+            rests = step
         except (OSError, RuntimeError) as exc:  # The training itself is worth more than this copy. On a full disk torch has an error of its own.
             say(f'接續用的檔案沒有存成：{getattr(exc, "strerror", None) or exc}')
             with suppress(OSError):
@@ -1569,20 +1607,37 @@ def learn(name, folder, chosen, onward=False, card=None):
         for kept in optimizer.state.values():
             kept.update({k: v.to(place) for k, v in kept.items() if torch.is_tensor(v) and v.dim()})
 
-    def aside(step):
-        """Let the workbench have the card. Returns the seconds that it took."""
+    def due(step):
+        """Whether what was kept at this step is drawn before the next one. The last result has its turn when the training is over."""
+        return bool(card) and 0 < step < steps and step % chosen['every'] == 0 and drawable(name, f'{title}-{step}.safetensors')
+
+    def aside(step, draws=False):
+        """Let the workbench have the card, or draw what was just kept. Returns the seconds that it took."""
         went, full = time.time(), 0
-        training.note(gone=went)  # The ring on the page stands still meanwhile.
-        say('有人要用顯示卡，先讓出來。')
+        if draws:
+            training.note(trying=step, text=f'正在準備試畫第 {step} 步這一份，畫完會接著練')
+        else:
+            training.note(gone=went)  # The ring on the page stands still meanwhile. The trial pictures are a part of the whole, so with them it goes on.
+        say('先停下來試畫。' if draws else '有人要用顯示卡，先讓出來。')
         memory.in_training = False
         stow('cpu')
         hold(step)  # Whatever goes wrong from here on costs no step.
         leave_card()
+        if draws:
+            try:
+                draw_between(name, title, step, chosen, card)
+            finally:
+                training.note(trying=None)
+        lends = not draws or LEASE.wished()
         while True:
-            LEASE.lend(card, check=listen)  # A stop in here ends the training, and what it learned is saved from where it is.
+            if lends:
+                lend(card)  # A stop in here ends the training, and what it learned is saved from where it is.
+            lends = True
             if not roomy(comfy_service.api):  # The card stays free for others meanwhile.
-                training.note(text='顯示卡還被別的程式用著，空下來就接著練')
-                continue
+                jam = draws and jammed()
+                if not jam or LIMIT_MIB and (used_vram_mib(quiet=True) or 0) > LIMIT_MIB:
+                    training.note(text='ComfyUI 停不下剛才的試畫，還占著顯示卡。重新啟動 ComfyUI 之後，會自己接著練' if jam else '顯示卡還被別的程式用著，空下來就接著練')
+                    continue
             training.note(text='正在把訓練的模型載回來')
             try:
                 memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
@@ -1597,7 +1652,8 @@ def learn(name, folder, chosen, onward=False, card=None):
         memory.in_training = True
         say('接著訓練。')
         gone = time.time() - went
-        training.note(gone=None, away=training.state().get('away', 0) + gone)
+        if not draws:
+            training.note(gone=None, away=training.state().get('away', 0) + gone)
         return gone
 
     def forget():
@@ -1606,7 +1662,7 @@ def learn(name, folder, chosen, onward=False, card=None):
                 (folder / file).unlink(missing_ok=True)
 
     order, recent, times, curve, began, dtype = [], [], [], [], time.time(), model.get_dtype_inference()
-    start = odd = 0
+    start = odd = rests = 0
     if kept:
         with torch.no_grad():
             for value, old in zip(values, kept['values'], strict=True):
@@ -1616,6 +1672,7 @@ def learn(name, folder, chosen, onward=False, card=None):
         dice.set_state(kept['dice'])
         random.setstate(kept['random'])
         start, order, recent, curve = kept['step'], kept['order'], kept['recent'], kept['curve']
+        rests = start
         del kept
     at, dot, held = began, max(1, steps // 100), began
     memory.in_training, size = True, training.pixels(folder, chosen)
@@ -1624,6 +1681,10 @@ def learn(name, folder, chosen, onward=False, card=None):
         if start == steps:  # Only its last file did not find room.
             keep(steps)
             forget()
+        if (training.state().get('again') or (0, 0))[1] < 2 and due(start):  # It was cut off before all of these were drawn. When that happens once more, they are left for the end.
+            tell(start, steps, '準備試畫', left=training.state().get('left'), phase='train', curve=curve)
+            gone = aside(start, True)
+            at, began, held = at + gone, began + gone, time.time()
         for step in range(start + 1, steps + 1):
             order = order or random.sample(range(len(rows)), len(rows))
             latent, words, counts = rows[order.pop()]
@@ -1670,9 +1731,11 @@ def learn(name, folder, chosen, onward=False, card=None):
             try:
                 left = sum(times) / len(times) * (steps - step)
                 tell(step, steps, '正在訓練', left=left, phase='train', curve=curve)
-                if card and step < steps and LEASE.wished():
-                    tell(step, steps, '先讓出顯示卡，用完會自己接著練', left=left)
-                    gone = aside(step)  # No part of the pace.
+                draws = due(step)
+                if draws or card and step < steps and LEASE.wished():
+                    if not draws:
+                        tell(step, steps, '先讓出顯示卡，用完會自己接著練', left=left)
+                    gone = aside(step, draws)  # No part of the pace.
                     at, began, held = at + gone, began + gone, time.time()
             except Stopped:
                 if step < steps:
@@ -1707,8 +1770,7 @@ def train(name, onward=False, joined=0):
             raise SystemExit(CHANGED)
         if not waited_for_it:
             say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
-        left, after = training.expected(folder, chosen)
-        left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
+        left, after = training.expected(folder, chosen, kept['step'] if kept else 0)
         mark = training.mark_of(folder, chosen)
         training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', mark=mark, began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
         if patient(on_card, name, folder, chosen, onward, mark, without_comfy()) is not False:
@@ -1756,42 +1818,154 @@ def scene_graph(prompt, look, lora, like=None, seed=11):
     return trained(graph, {'lora': lora, 'strength': 1} if lora else None)
 
 
+def written(prompt, look, strict=False):
+    """The words that the workbench would write for this scene, because that is how the style is used later. The caller has the card.
+
+    strict: an error is an error. Otherwise the scene keeps its short words then, as a picture on the page does."""
+    try:
+        return expand(prompt, '4:3', 11, style={'name': '', 'text': look})
+    except Unchanged as exc:
+        if strict and exc.__cause__:
+            raise exc.__cause__ from None
+        return prompt
+
+
 def longer(prompt, look):
-    """The words that the workbench would write for this scene, because that is how the style is used later."""
     with image_slot(comfy_service.api, 'image', noctq_names.helper()):
-        try:
-            return expand(prompt, '4:3', 11, style={'name': '', 'text': look})
-        except Unchanged:
-            return prompt
+        return written(prompt, look)
 
 
-def word_scenes(folder, chosen, pictures):
-    """Every scene gets its words once. A picture that was kept back has its description."""
+def word_scenes(folder, chosen, write):
+    """Every scene gets its words once, by write(words, look). A picture that was kept back has its description. Where that does not work, the scene is not in what comes back."""
     known, look, path = training.told(folder), chosen['look'], folder / TRIALS / training.TOLD
     left = {words: like for words, like in scenes(folder, chosen) if training.mark(words, look) not in known}
     for words, like in left.items():
-        if not like:
-            tell(0, pictures, '正在把試畫的句子寫詳細', left=training.state().get('draw', training.DRAW) * pictures, after=0, phase='try')
         try:
-            known[training.mark(words, look)] = words if like else patient(longer, words, look)
-        except (GpuAdmissionError, LeaseBusy):
+            more = {**known, training.mark(words, look): words if like else write(words, look)}
+            training.put(path, json.dumps(more, ensure_ascii=False, indent=1))
+            known = more
+        except (GpuAdmissionError, LeaseBusy, TooLong):
             raise
-        except (OSError, ValueError, RuntimeError) as exc:  # All results of this scene are drawn with its short words then.
+        except (OSError, ValueError, RuntimeError) as exc:
             say('這一題的句子沒有寫詳細：', exc)
-            continue
-        path.write_text(json.dumps(known, ensure_ascii=False, indent=1), 'utf-8')
     return known
+
+
+def painted(prompt, look, lora, target, like=None):
+    """The caller has the card."""
+    image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
+    source = CONFIG.comfy_output / image['filename']
+    try:
+        with Image.open(source) as picture:
+            half = target.with_suffix('.tmp')
+            picture.convert('RGB').save(half, 'JPEG', quality=93)  # As large as it is, or its lines and its skin could not be judged.
+            os.replace(half, target)
+    finally:
+        with suppress(OSError):
+            source.unlink()
 
 
 def draw(prompt, look, lora, target, like=None):
     with image_slot(comfy_service.api, 'image', noctq_names.drawing({'lora': lora})):
-        image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
-    source = CONFIG.comfy_output / image['filename']
-    with Image.open(source) as picture:
-        half = target.with_suffix('.tmp')
-        picture.convert('RGB').save(half, 'JPEG', quality=93)  # As large as it is, or its lines and its skin could not be judged.
-        os.replace(half, target)
-    source.unlink()
+        painted(prompt, look, lora, target, like)
+
+
+def drawable(name, file):
+    """Whether this result still has to be drawn, and ComfyUI is there and free. Otherwise the training goes on at once."""
+    try:
+        folder = training.HOME / name
+        if all((folder / TRIALS / t).exists() for t in training.trials(folder, settings(folder), file)):
+            return False
+        require_idle(comfy_service.api)
+        return True
+    except Exception as exc:
+        say('這一份等訓練完再試畫：', exc)
+        return False
+
+
+def lend(card):
+    """Others have the card now. The clock of the page stands still meanwhile, if it does not already."""
+    since = time.time()
+    if training.state().get('gone'):
+        return LEASE.lend(card, check=listen)
+    training.note(gone=since)
+    try:
+        LEASE.lend(card, check=listen)
+    finally:
+        training.note(gone=None, away=training.state().get('away', 0) + time.time() - since)
+
+
+def jammed():
+    """Whether ComfyUI is busy with nothing but a trial picture that does not end. Without any memory on the card it is no reason to wait."""
+    try:
+        queue = comfy_service.api('/queue')
+        rows = queue['queue_running'] + queue['queue_pending']
+        return bool(rows) and all(str(row[3].get('client_id')).startswith('training-') for row in rows)
+    except Exception:
+        return False
+
+
+def draw_between(name, title, step, chosen, card):
+    """Draw what was kept at this step, and the model without a style, before the next step. The card is ours, with nothing on it.
+
+    Only a stop is heard. Whatever else goes wrong costs these pictures and not the training: attempt() draws them at the end, in the same way.
+    A scene whose words could not be written waits as well. Drawn with its short words now, it would be drawn once more later."""
+    folder, order, spent, bad = training.HOME / name, random.getstate(), [], 0  # The order of the pictures comes from this random, so it stays as it was.
+
+    def make_way():
+        listen()
+        if LEASE.wished():  # The pictures that the person asks for come first.
+            release_memory(comfy_service.api)
+            training.note(text='先讓出顯示卡，用完會接著試畫')
+            lend(card)
+            admit_gpu(comfy_service.api)
+
+    def write(words, look):
+        nonlocal bad
+        if bad == 2:
+            raise TooLong('試畫的句子連續兩次沒有寫成。')
+        make_way()
+        training.note(text='正在把試畫的句子寫詳細，畫完會接著練')
+        bad += 1
+        made = in_turn(written, words, look, True)
+        bad = 0
+        return made
+    try:
+        now = {**settings(folder), 'steps': chosen['steps'], 'every': chosen['every']}  # The scenes may have changed since it began.
+        look, out, file = now['look'], folder / TRIALS, f'{title}-{step}.safetensors'
+        out.mkdir(exist_ok=True)
+        admit_gpu(comfy_service.api)
+        known, rows, bad = word_scenes(folder, now, write), scenes(folder, now), 0
+        wanted = [(steps, lora, out / t, known.get(training.mark(words, look)), like)
+                  for steps, lora in ((step, file), (0, None)) for t, (words, like) in zip(training.trials(folder, now, lora), rows, strict=True) if not (out / t).exists()]
+        for n, (steps, lora, target, words, like) in enumerate(wanted, 1):
+            if not words:
+                continue
+            make_way()
+            training.note(trying=steps, text=f"正在試畫{f'第 {steps} 步這一份' if steps else '沒有訓練的樣子'}（{n} / {len(wanted)}），畫完會接著練", after=training.expected(folder, now, step)[1])
+            began = time.time()
+            try:
+                with LEASE.using(noctq_names.drawing({'lora': lora})):
+                    in_turn(painted, words, look, lora, target, like)
+            except (Stopped, GpuAdmissionError, TooLong):
+                raise
+            except Exception as exc:
+                bad += 1
+                say('這張沒有畫成：', exc or type(exc).__name__)
+                if bad == 2:  # In a row. The next one would hardly do better.
+                    break
+                continue
+            bad, spent = 0, [*spent, time.time() - began]
+        if spent:
+            training.note(draw=sum(spent) / len(spent))
+        training.note(after=training.expected(folder, now, step)[1])
+    except Stopped:
+        raise
+    except Exception as exc:
+        say('試畫先跳過，訓練完再畫：', exc or type(exc).__name__)
+    finally:
+        random.setstate(order)
+    release_memory(comfy_service.api)
 
 
 def attempt(name):
@@ -1801,20 +1975,23 @@ def attempt(name):
     keep_warm.set(None)
     chosen, out = settings(folder), folder / TRIALS
     out.mkdir(exist_ok=True)
-    columns = [('沒有訓練', None), *((f'{steps} 步', file) for steps, file in files)]
+    columns = [('沒有訓練', None, 0), *((f'{steps} 步', file, steps) for steps, file in files)]
     rows = scenes(folder, chosen)
-    if not all((out / t).exists() for _, file in columns for t in training.trials(folder, chosen, file)):
-        known = word_scenes(folder, chosen, len(columns) * len(rows))
+    if not all((out / t).exists() for _, file, _ in columns for t in training.trials(folder, chosen, file)):
+        def write(words, look):
+            tell(0, len(columns) * len(rows), '正在把試畫的句子寫詳細', left=training.state().get('draw', training.DRAW) * len(columns) * len(rows), after=0, phase='try')
+            return patient(longer, words, look)
+        known = word_scenes(folder, chosen, write)  # Without longer words, all results of a scene are drawn with its short ones.
         rows = [(known.get(training.mark(words, chosen['look']), words), kept) for words, kept in rows]
     wanted = [(x, y, out / t, label, file, prompt, kept)
-              for x, (label, file) in enumerate(columns) for y, (t, (prompt, kept)) in enumerate(zip(training.trials(folder, chosen, file), rows, strict=True))]
+              for x, (label, file, _) in enumerate(columns) for y, (t, (prompt, kept)) in enumerate(zip(training.trials(folder, chosen, file), rows, strict=True))]
     began, drawn, each, row, why = time.time(), 0, training.state().get('draw', training.DRAW), 0, ''
     for _ in range(2):  # What failed is tried once more after all others.
         rest, row = [w for w in wanted if not w[2].exists()], 0
-        for n, (_, y, path, label, file, prompt, kept) in enumerate(rest):
+        for n, (x, y, path, label, file, prompt, kept) in enumerate(rest):
             if row > len(rows):  # More than one result has pictures. So it is not the fault of one file, and the next one would fail as well.
                 break
-            tell(len(wanted) - len(rest) + n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題', left=each * (len(rest) - n), after=0, phase='try')
+            tell(len(wanted) - len(rest) + n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題', left=each * (len(rest) - n), after=0, phase='try', trying=columns[x][2])
             try:
                 patient(draw, prompt, chosen['look'], file, path, kept)
             except (GpuAdmissionError, LeaseBusy):
