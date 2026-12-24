@@ -351,13 +351,16 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
-    """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
-    note = MORE_EDIT.strip() + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
+
+    style: another one than the picture has. In its own style the writer sees everything that there is to know."""
+    note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
     if more or not is_short(text, len(pictures) > 1):
         return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
                      lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    return _full(_write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
+    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
+    return _full(_behind(text, answer), detail,
                  lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
 
 

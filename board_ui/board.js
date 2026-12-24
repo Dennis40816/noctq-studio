@@ -413,7 +413,7 @@ function showNotice(text,label='',action=null,failed=false){
  el('notice').hidden=false;
 }
 el('noticeClose').onclick=hideNotice;
-function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
+function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
 function setSlot(i,f,label,url,keepView=false){
@@ -427,7 +427,7 @@ function setSlot(i,f,label,url,keepView=false){
  box.classList.toggle('has-file',!!s);img.hidden=!s;
  if(s)img.src=s.url;else img.removeAttribute('src');
  el('name'+n).textContent=s?.label??'';el('name'+n).title=s?.label??'';
- el('rm'+n).hidden=!s;
+ el('rm'+n).hidden=!s;if(i===0&&(!s||f))takeOffLook();
  studio?.refreshReport();if(i===0&&!keepView)studio?.source();
  window.noctqSlotChanged?.(i);
  pick.title=(s?'更換':'加入')+role;pick.setAttribute('aria-label',pick.title+(s?'：'+s.label:''));
@@ -530,7 +530,7 @@ function setButton(){
  submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
  submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
- submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!look?'開始延伸':look&&!said?'開始改畫風':'開始改圖'):'開始生圖';
+ submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改圖'):'開始生圖';
  if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫':'';}
  writeLength.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
@@ -569,7 +569,7 @@ function renderIntent(){
  el('applyStyle').textContent=style?'採用英文風格':'加入英文提示詞';
  el('promptLabel').textContent=style?'新畫面':refs?'改圖指令':'提示詞';
  const kind=backdropNow();
- prompt.placeholder=kind==='tile'?'描述會重複的花樣，例如 日式海浪紋。':kind==='none'?(usesText()?'描述要畫的主體，背景會是透明的。':'留白就保留主體。也可以寫要留下什麼，例如 左邊的杯子。'):!usesText()&&artNow()?'留白就只改畫風。也可以同時寫要改什麼，例如 外面改成下雪。':extendTo()?'留白就只補外面，原圖不重畫。也可以同時寫要改什麼。':style?'描述新主體、動作或場景。':refs?'寫要改哪裡、改成什麼；再說哪些部分保留。':'描述你想要的畫面。';
+ prompt.placeholder=kind==='tile'?'描述會重複的花樣，例如 日式海浪紋。':kind==='none'?(usesText()?'描述要畫的主體，背景會是透明的。':'留白就保留主體。也可以寫要留下什麼，例如 左邊的杯子。'):!usesText()&&artAlone()?'留白就只改畫風。也可以同時寫要改什麼，例如 外面改成下雪。':extendTo()?'留白就只補外面，原圖不重畫。也可以同時寫要改什麼。':style?'描述新主體、動作或場景。':refs?'寫要改哪裡、改成什麼；再說哪些部分保留。':'描述你想要的畫面。';
  if(hasKeys.matches&&lastWords())prompt.placeholder+='　按 ↑ 放回上一句';
 }
 const hasKeys=matchMedia('(hover:hover) and (pointer:fine)');
@@ -985,10 +985,31 @@ function artNow(){
  try{return {name:entry.name,...as,text:styleTemplates.render(as.text,art.values)};}
  catch(e){return {name:entry.name,problem:e.message};}
 }
-// An edit needs only the style. A new picture needs words, unless the person's own template holds them.
-const artAlone=()=>!!artNow()?.text&&(!usesText()||!art.key.startsWith('s:'));
+// The style that a picture was drawn in. Edits without one of their own keep the style of the picture they began with.
+const lookOf=j=>j?.options?.style??j?.options?.wears??null;
+// The base picture is in the chosen style already, so an edit keeps it and does not redraw the rest. art.anew: chosen once more, to have it redrawn.
+function wearsArt(){
+ const now=usesText()?null:artNow(),own=slots[0]?.look;
+ return !!now?.text&&!!own&&!art.anew&&(now.text===own.text||now.name===own.name&&!artKeys().length);
+}
+const sameFile=()=>(artNow()?.lora??'')===(slots[0]?.look?.lora??'');
+// What a style without words was sent for last. A second click must not repeat it.
+let restyled=null;
+// An edit needs only the style, when that is a new one for the picture. A new picture needs words, unless the person's own template holds them.
+const artAlone=()=>!!artNow()?.text&&(usesText()?!art.key.startsWith('s:'):!(wearsArt()&&sameFile())&&!(restyled?.slot===slots[0]&&restyled.art===art));
 const artLength=()=>artNow()?.text?.length??0;
-function setArt(next){touchComposer();art=next;controls(true);save();planAhead();}
+// artPicked: the person chose it and it was not used yet, so no picture changes it. artBefore: what new pictures go on with when the base picture leaves.
+let artPicked=false,artBefore=null;
+function setArt(next){touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
+// The style of this base picture. One that has none leaves the choice as it was.
+function wearLook(j){
+ if(artPicked)return;
+ const look=lookOf(j);
+ if(!look){if(artBefore){art=artBefore.art;artBefore=null;}return;}
+ const own=artFrom(look),entry=own.key==='once'&&[GAME_LOOK,...ownLooks].find(x=>x.name===look.name&&!styleTemplates.fields(x.text).length);
+ artBefore??={art};art=entry?{key:'m:'+entry.name,values:{}}:own;
+}
+function takeOffLook(){if(artBefore&&!artPicked)art=artBefore.art;artBefore=null;}
 // Which file of the look the next pictures are drawn with. The look keeps the choice.
 function chooseLora(file){
  const {key,values}=art,name=key.slice(2),i=ownLooks.findIndex(x=>'m:'+x.name===key);if(i<0)return;
@@ -1021,9 +1042,9 @@ function lookItem(key,name,picture){
  label.className='look';radio.type='radio';radio.name='art-look';radio.value=key;shown.className='look-picture';said.textContent=name;shown.setAttribute('aria-hidden','true');
  shown.textContent=key?[...name][0]:'';
  if(picture){const img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=picture;shown.append(img);}
- radio.onchange=()=>setArt(key==='once'?art:key?{key,values:art.values}:NO_ART);
+ radio.onchange=()=>setArt(key==='once'?art:key?{key,values:art.values}:{...NO_ART});
  // A mouse click is a decision, unless the look still has fields to fill or files to choose from. The arrow keys only walk through the list.
- label.onclick=e=>{if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry();if(!artKeys().length&&!(ownLooks.includes(entry)&&loraOffers(entry).length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
+ label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry();if(!artKeys().length&&!(ownLooks.includes(entry)&&loraOffers(entry).length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
  label.append(radio,shown,said);return label;
 }
@@ -1055,7 +1076,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':'整張圖會重新畫過，構圖、姿勢和人物不變。')+'可以不寫提示詞。'+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
+ el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -1150,15 +1171,16 @@ function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true
 // pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays, a finished picture does not.
 let pin=null;
 const pinned=()=>pin??!!slots[0]?.file;
-function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);}
+function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
  const hadDraft=!!prompt.value.trim(),before=regionFile||slots[0]?.file?snapshotDraft():null,area=!!regionFile;
  if(!slots[0]||intent!=='edit')pin=null;
  epoch++;intent='edit';
- if(j.options?.region_mask&&!art.key)art=artFrom(j.options.style); // the next part to mend is drawn in the same style
  setBase(j,keepView);controls();
- err();count();save();scrollCompose();toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+(hadDraft?'，已保留目前草稿。':'。'),before&&undoBase(before));
+ const now=artNow(),worn=now?.text?wearsArt()?'，會維持它的畫風「'+now.name+'」':'，會改成「'+now.name+'」畫風':'',off=!before&&worn&&!wearsArt();
+ err();count();save();scrollCompose();
+ toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
 }
 // The wider format and the cut-out of this base picture that were already sent. A job that failed did not use them up.
 const shapeSent=()=>!!reuse&&reuse.slots[0]===slots[0]&&reuse.size===size.value&&reuse.backdrop===backdrop&&data.jobs.find(j=>j.id===reuse.id)?.status!=='failed';
@@ -1191,17 +1213,17 @@ async function priorFile(url,label,signal){
 let reuse=null;
 const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&reuse.slots[1]===slots[1]&&reuse.region===regionFile?reuse.id:null;
 function snapshotDraft(){
- return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label}),
+ return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label,look:s.look}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
-  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,think:helperLevels.of(helper.value),art};
+  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
- d.slots.forEach((s,i)=>{if(s)setSlot(i,s.file,s.label,s.url)});previous=d.previous;pin=d.pin;
+ d.slots.forEach((s,i)=>{if(s){setSlot(i,s.file,s.label,s.url);slots[i].look=s.look;}});previous=d.previous;pin=d.pin;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
- el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper,d.think);art=d.art;
+ el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper,d.think);art=d.art;artPicked=d.artPicked;artBefore=d.artBefore;
  controls(true);count();save();setButton();
 }
 async function restore(j,images=0){
@@ -1219,7 +1241,7 @@ async function restore(j,images=0){
   if(changed()){cancelled();return;}
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
   restoreController=null;epoch++;
-  intent='edit';adoptedStyle='';clearRefs();if(a)setSlot(0,a);if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';el('regionPanel').open=true;}
+  intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';el('regionPanel').open=true;}
   const look=j.options?.style_only&&!j.options.expanded&&j.options.style_details||'';
   prompt.value=look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
   if(styled){intent='style';adoptedStyle=styled.style;}
@@ -1229,7 +1251,7 @@ async function restore(j,images=0){
   if(a)reuse={id:j.id,slots:[...slots],region:regionFile};
   if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')||ownSize(j.options?.aspect,ownLimits)?j.options.aspect:'16:9';
   renderChoices();
-  size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style,a?null:examples);
+  size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style,a?null:examples);artPicked=true;artBefore=null;
   allSteps=!j.options?.turbo&&!(!a&&ownNegative());
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
@@ -1929,7 +1951,7 @@ function giveBack(id,batch){
  const failed=job.status==='failed'&&!wasStopped(job),text=sent?sent.text:asked(job),same=!failed||sent?.revision===composerRevision;
  if(!same&&!text.trim())return;
  touchComposer();
- if(sent&&same){art=sent.art;quantity.value=sent.quantity;if(sent.slots[0]===slots[0]){size.value=sent.size;backdrop=sent.backdrop;}}
+ if(sent&&same){art=sent.art;artPicked=true;quantity.value=sent.quantity;if(sent.slots[0]===slots[0]){size.value=sent.size;backdrop=sent.backdrop;}}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
  // The list was faster than the answer to the stop, so its message came too early to speak of the words.
@@ -2203,7 +2225,7 @@ async function poll(hold=0){
    maxRows=PAGE_ROWS;
    if(finished.status==='done')toast('已完成，已切到成品。');
   }
-  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url);controls(true);}welcome();}
+  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j);art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
@@ -2276,7 +2298,8 @@ el('form').onsubmit=async e=>{
    const hold=!!(mode==='edit'&&slots[0]&&j.reference_url&&studio?.onDraft());
    // Pictures, mask and style stay, so a second instruction works on the same material.
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
-   if(used.slots[0])art=NO_ART; // the picture has its style now, but a series of new pictures keeps it
+   // The style stays: the next edit keeps it, and so does the next new picture.
+   artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
    prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold);
   }
   el('search').value='';el('filter').value='all';draw();
@@ -2659,6 +2682,9 @@ async function draftBody(text,drawn=true){
  else if(mask&&mode==='edit'){body.region_mask=await bytes(mask);if(mask.pose)body.pose=await bytes(mask.pose);}
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
+ // The picture is in this style already. With another file of the style and no words, the file is the change.
+ if(look?.text&&wearsArt()&&(text||sameFile()))body.kept=true;
+ if(!look&&slots[0]?.look)body.plain=true; // the person took the style off
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
  if(seed!=='')body.seed=Number(seed);
@@ -3187,7 +3213,7 @@ function backCloses(node,isOpen,close){
 }
 for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose']])backCloses(el(panel),()=>!el(panel).hidden,()=>el(button).click());
 for(const p of pops)backCloses(p,()=>p.open,()=>{p.open=false;});
-const saved=load();art=savedArt(saved.art);pin=saved.pin??null;
+const saved=load();art=savedArt(saved.art);artPicked=saved.artPicked===true;artBefore=saved.artBefore?{art:savedArt(saved.artBefore.art)}:null;pin=saved.pin??null;
 const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
 controls(true);count();poll();
 

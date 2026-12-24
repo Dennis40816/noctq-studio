@@ -1178,7 +1178,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
 
-#toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
+#toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 :is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
@@ -1186,6 +1186,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 #toast .text-action{color:inherit;text-decoration:underline}
 #toast .icon{color:inherit}
 #toast kbd{background:#0000001c}
+#toast .text-action{flex:none;white-space:nowrap}
+/* A key that nobody can press only takes room. */
+@media not all and (hover:hover) and (pointer:fine){#toast kbd,#keys{display:none}}
 
 /* Narrower windows */
 @media(max-width:1180px){

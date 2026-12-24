@@ -101,8 +101,9 @@ def edit(a, rewrite=None, staged=None):
     """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
 
     staged names the uploads. The pictures of one batch share it: ComfyUI then finds what it already encoded.
+    kept: the picture is in this style already, so it is not redrawn for it.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
@@ -140,7 +141,7 @@ def edit(a, rewrite=None, staged=None):
                 prompt = rewrite(prompt, uploads)
             elif rewrite:  # A style and no words: the writer says what the things in the picture become.
                 details = rewrite('', uploads)
-            prompt = compose(prompt, a.get('style'), editing=True, details=details, part=bool(a.get('part')))
+            prompt = compose(prompt, a.get('style'), editing=True, details=details, part=bool(a.get('part')), kept=bool(a.get('kept')))
             if extend:
                 prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
             if cutout:
@@ -207,16 +208,16 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
             'warm_start': held.warm, 'retried': retried, 'style_sizes': [list(p.size) for p in pictures]}
 
 
-def refine(name, prompt, seed, turbo=False, rewrite=None):
-    """Enlarge one stored picture to the ultra size with new fine detail."""
+def refine(name, prompt, seed, turbo=False, rewrite=None, style=None):
+    """Enlarge one stored picture to the ultra size with new fine detail. style: the one that it was drawn in, for its trained part."""
     picture, sampling = stored(name), sizes.refine_sampling(turbo)
     render, uid, needed = sizes.refine_size(picture.size), output_uid(), False
     try:
-        with image_slot(api) as (held, baseline):
+        with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
             uploads = [upload(extension.png(picture), uid, 1)]
             prompt = rewrite(prompt, uploads) if rewrite else prompt
             graph = refine_graph(prompt, upload=uploads[0], render=render, seed=seed, prefix='NoctQ_Ref_' + uid, **sampling)
-            image, seconds, peak, retried = execute(graph, '9')
+            image, seconds, peak, retried = execute(trained(graph, style), '9')
     except noctq_stop.Detached:
         needed = True  # ComfyUI still works on it.
         raise
