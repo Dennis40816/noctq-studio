@@ -3280,6 +3280,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  const GAZE=/視線|目光|[看望]向|[看望]著|[注凝直]視|眼[^，。]*閉|閉[^，。]*眼/;
  // One picture. What can be changed about it hangs from its own ⋯, so the cards stay calm.
+ // One description out of several. It is ready as it is, so its card only says where it comes from.
+ const several=(state=now)=>!state.settings['純提示']&&state.settings['寫幾份']>1;
+ const origin=p=>!p.merged?'':p.merged.waits?'等著合成 '+p.merged.of+' 份':p.merged.whole?'由 '+p.merged.of+' 份合成':'沒有合成，改用第 1 份';
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
   const file=p.file,name=now.name;let unsent=null,tries=0,saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p;
@@ -3355,7 +3358,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
    write(said?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
-   about.textContent=exam?'考題':cuts&&all?'不去背':'';weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   about.textContent=[exam?'考題':cuts&&all?'不去背':'',origin(p)].filter(Boolean).join(' · ');about.title=p.merged&&!p.merged.waits&&!p.merged.whole?'模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。':'';weak.textContent=p.half?'描述沒寫完':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
@@ -3407,7 +3410,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('picBack').disabled=!at;el('picNext').disabled=at===order.length-1;
   el('picSides').hidden=!cut;el('picWhole').setAttribute('aria-pressed',!on);el('picCut').setAttribute('aria-pressed',on);
   const run=now.run,going=!!run?.going,mine=going&&run.file===p.file,waits=shown.waits(),busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step),wrong=p.doubts.length,mark=el('picMark');
-  mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':p.checked?'檢查過了':'還沒檢查';mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
+  mark.textContent=!p.words?'還沒有':wrong?wrong+' 句可能寫錯':origin(p)||(p.checked?'檢查過了':'還沒檢查');mark.className=!p.words?'':wrong?'warn':p.checked?'good':'';
   el('picDeeds').hidden=mine||waits;el('picBusy').hidden=!mine&&!waits;el('picLeave').hidden=!waits;el('picBusy').firstChild.hidden=!mine;if(waits)el('picBusy').lastChild.textContent='排隊中，輪到就會做';
   if(!mine&&!waits&&!hints.has(p.file)&&hint.value!==p.hint)hint.value=p.hint; // One that a stopped run did not come to.
   el('picWrite').textContent=hint.value.trim()?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'讓模型寫描述';hint.placeholder=p.words?'想改什麼？例如：她看的是右邊，不是鏡頭':'有什麼要特別寫的？可以不填';el('picCheck').hidden=el('picClear').hidden=!p.words;for(const id of ['picWrite','picCheck','picClear','picRecut'])el(id).disabled=busy;
@@ -3523,7 +3526,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正'];
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
+  el('trainFixRow').hidden=several();el('trainDraftsNote').hidden=!several()||now.measured; // Making one out of several puts them right anyway.
   const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
@@ -3538,7 +3542,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
   const pure=now.settings['純提示'],all=el('trainSent');el('trainPlain').checked=pure;all.hidden=!pure;if(all.lastChild.textContent!==now.sent)all.lastChild.textContent=now.sent;
-  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';
+  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;el('trainDrafts').title=pure?'用「純 prompt」時只寫一份':'';
   const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
   el('trainOff').textContent=pure?'純 prompt':off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
@@ -3577,6 +3581,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   straight:'模型會把空白的描述寫完，{fix}，然後直接開始訓練，訓練約 {}。不會停下來等你看。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
   cut:'模型會圈出每張圖的主體。原圖不會改，做完可以拉滑桿檢查。',
   train:'先看過每一段描述，寫錯的改掉。改過之後可以按「檢查有沒有寫錯」。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
+  merged:'描述合成好了，可以直接訓練。想改就直接打字，想看初稿按 ‹。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
+  cutout:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述合成好了，可以直接訓練。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
   checked:'拉滑桿檢查去背，圈錯的按 ⋯ 重做，或改成不去背。描述改過之後，可以按「檢查有沒有寫錯」。訓練時還是可以生圖，它會先讓你畫。關掉網頁也會繼續。',
   try:'每一份都用同樣的句子畫一次，才能比較。',
   pick:'挑畫法像、而且每個人還是不同人的那一份。',
@@ -3604,7 +3610,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
-  say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace(/，(再?)\{fix\}/,(_,then)=>now.settings['純提示']?'':'，'+then+(now.settings['自動修正']?'自動修正':'檢查一次')),own&&run.failed);
+  const whole=now.pictures.every(p=>p.merged&&!p.merged.waits&&!p.doubts.length); // Nothing is left to look at.
+  say(own?run.text:HINTS[now.next==='train'&&(now.settings['去背']||whole)?whole?now.settings['去背']?'cutout':'merged':'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace(/，(再?)\{fix\}/,(_,then)=>now.settings['純提示']?'':'，'+then+(several()?'把每張的 '+now.settings['寫幾份']+' 份合成一份':now.settings['自動修正']?'自動修正':'檢查一次')),own&&run.failed);
  }
  // What the training needs, looked at again and again until it begins. It only tells: the button works with any of it missing.
  let needs=null,seeking='';
@@ -3641,8 +3648,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const run=now?.run;if(!run?.going)return;
   const at=Date.now();if(held)held=steadyLeft(held,held.id,NaN,at);
   if(run.file){
-   const spent=working(),own=formatDuration(spent),long=spent>Math.max(90,3*(run.usual||60)),chip=grid.querySelector('.doing .train-doing>span');if(chip)chip.textContent=own;
-   if(shown?.file===run.file)el('picBusy').lastChild.textContent='正在'+(/寫描述|檢查|修正|去背/.exec(run.text)?.[0]??'處理')+' · '+own;
+   const spent=working(),own=formatDuration(spent),long=spent>Math.max(90,3*(run.usual||60*(several()?now.settings['寫幾份']:1))),chip=grid.querySelector('.doing .train-doing>span');
+   const part=/第 \d+ \/ \d+ 份/.exec(run.text)?.[0]??'',deed=/寫描述|合成|檢查|修正|去背/.exec(run.text)?.[0];if(chip)chip.textContent=(part||deed==='合成'?(part||deed)+' · ':'')+own;
+   if(shown?.file===run.file)el('picBusy').lastChild.textContent='正在'+(deed??'處理')+(part?'，'+part:'')+' · '+own;
    el('trainClock').textContent='這張 '+own+' · '+(long?'這張比較久，還在等模型':held?held.left<1.5?'快好了':'全部還要約 '+longLeft(held.left)+'，預計 '+ending(held.left)+' 完成':'第一張要先載入模型，做完才知道還要多久');
    if(run.total)bar.value=run.done+portion();
   }
@@ -3680,7 +3688,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  const still=change=>holdPlace(grid.closest('.style-editor'),[...grid.children,el('trainMore')],change);
  // The end of a long run is worth a notice. Its own slow look, because the window of the training may be closed by then.
- const DONE={train:['訓練完成','試畫也畫好了，可以挑一份。'],try:['試畫完成','可以挑一份了。'],describe:['描述寫好了','看過之後就能開始訓練。'],check:['描述檢查好了','有可能寫錯的已經標出來。'],cut:['去背做好了','請檢查圈得對不對。']};
+ const DONE={train:['訓練完成','試畫也畫好了，可以挑一份。'],try:['試畫完成','可以挑一份了。'],describe:['描述寫好了','打開訓練頁就能開始訓練。'],check:['描述檢查好了','有可能寫錯的已經標出來。'],cut:['去背做好了','請檢查圈得對不對。']};
  let watched='',watching=0;
  function watch(name){if(watched===name)return;watched=name;clearInterval(watching);watching=setInterval(peek,15000);}
  async function peek(){
@@ -3692,11 +3700,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  trainingLook=()=>{if(dialog.open&&now)void look(now.name);};
  trainingRuns=async()=>{if(!watched)try{const out=await ask('/api/training');if(out.running)watch(out.running);}catch{/* The next look may do better. */}return watched;};
- // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card.
+ // After a sweep only what needs a look is left on the page, unless somebody is reading or typing in a card. With one description out of several nothing does.
  function sift(state){
   if(sweep!==state.name||state.run?.going)return;
   setSweep('');if(state.run?.step==='train')return; // It went on by itself.
-  const bad=state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
+  const bad=state.run?.step==='describe'&&several(state)?0:state.pictures.filter(p=>p.doubts.length).length,left=state.pictures.filter(p=>p.words&&!p.checked).length;
   const more=left?'有 '+left+' 張沒有檢查完，可以再按一次「檢查有沒有寫錯」。':'';if(state.run?.failed||!bad&&!left)return;
   if(!bad)return void(told={text:more});
   const only=!grid.contains(document.activeElement)&&!pic.open;if(only)grid.classList.add('doubted');
