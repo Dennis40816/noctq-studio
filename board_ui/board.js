@@ -286,7 +286,7 @@ const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote','補寫、寫描述和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
+const explainHelper=()=>{setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 const patience=ms=>AbortSignal.timeout(ms+(slowHelper()?260000:0));
 if(Object.keys(HELPERS).length>1){
  helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
