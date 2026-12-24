@@ -383,15 +383,15 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .ref:hover .ref-remove,.ref-remove:focus-visible{opacity:1}
 @media(hover:none){.ref-remove{opacity:1}}
 .ref.other>button:first-child{box-shadow:0 0 0 2px var(--warn)}
-#baseBox{display:grid;justify-items:start;min-width:168px} /* room for the note, so that nothing beside it moves */
+#baseBox{display:grid;justify-items:start;gap:2px;min-width:164px} /* room for both buttons, so that nothing beside them moves */
 #baseBox[hidden]{display:none}
-#basePin{min-height:32px;height:32px;padding:0 8px;gap:6px;font-size:14px}
+#basePin{height:36px;padding:0 8px;gap:6px;font-size:14px}
 #basePin svg{width:18px;height:18px}
 #basePin[aria-pressed=true]{background:#b3a6ff38;color:var(--moon)}
 #basePin[aria-pressed=true] path{fill:currentColor}
-#baseBox>div{display:flex;align-items:center;gap:8px;padding-left:8px;font-size:13px;white-space:nowrap}
-#baseNote{color:var(--warn)}
-#baseUse{min-height:32px}
+#baseBox>div{display:flex;align-items:center;gap:8px}
+#baseNote{padding-left:8px;font-size:14px;line-height:20px;color:var(--warn);white-space:nowrap}
+#baseUse{min-height:36px;font-size:14px}
 .attach-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:4px}
 .v154-roles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 10px;font-size:14px;color:var(--dim)}
 .v154-roles label{display:flex;align-items:center;gap:4px}
@@ -1055,6 +1055,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #maskAdvice{grid-column:1}
  #canvasToolbar{gap:4px 8px;flex-wrap:wrap;justify-content:center}
  .canvas-tools{margin:0}
+ #basePin,#baseUse{height:40px} /* with the note above them they are as high as the picture beside them */
+ .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}
  .canvas-tools:has(#canvasActions:not([hidden])) #canvasMask{display:none} /* no room beside the tools of a finished picture. 局部 opens the same window */
  #canvasSize,#canvasZoom{display:none}
  .foot{margin-top:6px}
