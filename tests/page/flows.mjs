@@ -1564,10 +1564,21 @@ const flows = {
     await p.until(`document.querySelectorAll('#liveTrials img').length===4&&[...document.querySelectorAll('#liveTrials img')].every(i=>i.naturalWidth>0)`, 'the last four pictures');
     assert.match(await p.run(`document.querySelector('#liveTrials img').alt`), /^500 步/, 'the newest comes first'); await said('#liveLeft', '/^還要約 [12][0-9] 秒$/');
     const first = await read('#liveLeft'); await p.until(`${text('#liveLeft')}!==${JSON.stringify(first)}`, 'its clock goes on'); await tidy('the pictures at the end'); await look('try');
+    // Others use the card, and the page says so. In the end it names what the run had to do without.
+    await go({step: 'train', phase: 'ready', done: 0, total: 0, left: 1590, after: 300, began: Date.now() / 1000, text: '等顯示卡空下來，會自己接著做。顯卡由「別的」環境使用中（生圖，已 1260 秒）', curve: []});
+    await said('#liveTitle', '/別的/'); await tidy('it waits for the card'); await look('waits');
+    const lacks = '試畫好了。挑畫法像、而且每個人還是不同人的那一份。這幾張沒有可用的描述，這次沒有拿來訓練：small.png（本機模型的回覆是空白的）。';
+    await go({going: false, tells: true, step: 'train', whole: true, done: 0, total: 0, text: lacks}); await said('#trainNote', '/small\\.png（本機模型的回覆是空白的）/'); await tidy('what it did without'); await look('without');
     await p.run(`window.run=null`); await p.until(`document.querySelector('#trainLive').hidden&&!document.querySelector('#trainGo').hidden`, 'it is over');
     // Whoever does something else meanwhile hears of the end, but not of a stop, and not while the page is in front.
     await p.run(`(()=>{window.told=[];window.Notification=class{static permission='granted';constructor(title,{body,tag,renotify}){told.push(title+'：'+body+(tag&&!renotify?' (without a sound)':''));window.newest=this;}close(){}};
       window.front=false;document.hasFocus=()=>front;const real=window.fetch;window.fetch=async(u,...r)=>u==='/api/training'&&window.list?Response.json({styles:[{name:'厚塗人物',pictures:2,bytes:1}],...window.list}):real(u,...r);})()`);
+    // Windows waits for a restart. The window says so beside the button, and the button works.
+    assert.equal(await p.run(shown('#trainRestart')), false, 'nothing waits');
+    const restart = 'Windows 更新後還沒重新開機，請先重新開機再開始。不然它可能在 3:00 到 9:00 之間自己重開，工作就會中斷。';
+    await p.click('#trainClose'); await p.run(`window.list=${JSON.stringify({running: null, last: null, restart})}`); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await p.until(shown('#trainRestart'), 'a restart waits'); assert.equal(await read('#trainRestart'), restart); assert.equal(await p.run(`document.querySelector('#trainGo').disabled`), false);
+    await tidy('a restart waits'); await look('restart'); await p.size(390, 844); await tidy('a restart waits, on a phone'); await look('restart-phone'); await p.size(1366, 768);
     const ends = async last => {
       await p.run(`window.list={running:'厚塗人物',last:null};trainingRuns()`); await sleep(200);
       await p.run(`window.list={running:null,last:${JSON.stringify({name: '厚塗人物', step: 'train', failed: false, stopped: false, ...last})}}`); await sleep(250);

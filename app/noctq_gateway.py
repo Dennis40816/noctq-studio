@@ -66,7 +66,8 @@ async def ollama(req):
                 return await out.passed(session, data)
             if (await asyncio.to_thread(LEASE.describe)).get('task') == 'train' or await asyncio.to_thread(LEASE.lent):  # Lent is for a picture, not for hours of questions.
                 raise Refused(503, 'NoctQ 正在訓練畫風，顯示卡要等訓練完才能用。')
-            if going := await asyncio.to_thread(running):  # Every question would cost the run its model, which takes a while to load again.
+            going = await asyncio.to_thread(running)
+            if going and not going.get('waiting') and not going.get('gone'):  # Every question would cost the run its model, which takes a while to load again. One that waits for the card has none there.
                 raise Refused(503, f"NoctQ 正在{RUNS.get(going.get('step'), '寫訓練用的描述')}，做完就可以使用。")
             name = asked.get('model') or noctq_ollama.MODEL
             async with LEASE.hold_async('chat', wait=IMAGE_WAIT, tell=out.tell, uses=noctq_names.asked(name)) as held:

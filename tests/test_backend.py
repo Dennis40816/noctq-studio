@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import os
 import logging
 import re
 import shutil
@@ -503,6 +504,45 @@ class Helpers(unittest.TestCase):
             with mock.patch.object(helper, 'release_memory') as released, self.assertRaisesRegex(RuntimeError, '不在設定裡'):
                 helper.ask_during_job('', '', helper='ollama:gone:7b', seed=1, temperature=.1, tokens=9, look=.8)
             released.assert_not_called()
+
+
+class WaitingForARestart(unittest.TestCase):
+    """With a stand-in for the registry."""
+
+    def told(self, waits=True, hours=(9, 3)):
+        import noctq_restart
+        opened = []
+
+        class Key:
+            Close = lambda self: None
+            __enter__ = lambda self: self
+            __exit__ = lambda self, *of: None
+
+        def open_key(root, path):
+            opened.append(path)
+            if path == noctq_restart.UPDATE and not waits or path == noctq_restart.HOURS and hours is None:
+                raise FileNotFoundError(2, 'no such key')
+            return Key()
+        winreg = mock.Mock(OpenKey=open_key, QueryValueEx=lambda key, name: (dict(zip(('ActiveHoursStart', 'ActiveHoursEnd'), hours))[name], 4))
+        with mock.patch.dict(sys.modules, winreg=winreg), mock.patch.object(noctq_restart, '_known', (None, 0)), mock.patch.dict(os.environ):
+            os.environ.pop(noctq_restart.STAND_IN, None)
+            texts = [noctq_restart.note() for _ in range(3)]
+        self.assertEqual(len({*texts}), 1)
+        self.assertEqual(opened, [noctq_restart.UPDATE, *([noctq_restart.HOURS] if waits else [])], 'it is read once, and the hours only when a restart waits')
+        return texts[0]
+
+    def test_the_page_tells_when_windows_may_restart(self):
+        self.assertEqual(self.told(), 'Windows 更新後還沒重新開機，請先重新開機再開始。不然它可能在 3:00 到 9:00 之間自己重開，工作就會中斷。')
+        for hours in (None, ('9', 3), (9, 30), (9, 9)):
+            with self.subTest(hours=hours):
+                self.assertEqual(self.told(hours=hours), 'Windows 更新後還沒重新開機，請先重新開機再開始。不然它可能自己重開，工作就會中斷。')
+        self.assertEqual(self.told(waits=False), '')
+
+    def test_another_system_has_nothing_to_tell(self):
+        import noctq_restart
+        with mock.patch.dict(sys.modules, winreg=None), mock.patch.object(noctq_restart, '_known', (None, 0)), mock.patch.dict(os.environ):
+            os.environ.pop(noctq_restart.STAND_IN, None)
+            self.assertEqual(noctq_restart.note(), '')
 
 
 class StartScripts(unittest.TestCase):

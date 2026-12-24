@@ -3,6 +3,7 @@ import base64
 import html
 import io
 import json
+import os
 import socket
 import sqlite3
 import subprocess
@@ -23,6 +24,7 @@ from PIL import Image, ImageChops, ImageDraw
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import noctq_styles
 from lab import Environment, mask, picture, png
+from noctq_lease import process_key
 from noctq_supervise import keep
 
 
@@ -1958,6 +1960,17 @@ class Gateway(unittest.TestCase):
         while self.lease()['state'] == 'busy' and time.monotonic() < until:
             time.sleep(.1)
         self.assertEqual(self.lease()['state'], 'warm')
+
+    def test_a_run_refuses_others_only_while_it_uses_the_card(self):
+        note = self.main.folder / 'data/style-training/run.json'
+        note.parent.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(note.unlink)
+        run = {'name': '我的', 'step': 'describe', 'pid': os.getpid(), 'key': process_key(os.getpid()), 'ended': False}
+        for more, status in (({}, 503), ({'waiting': False, 'gone': None}, 503), ({'waiting': True}, 200), ({'step': 'train', 'gone': 1.5}, 200), ({'step': 'train'}, 503), ({'ended': True}, 200)):
+            note.write_text(json.dumps(run | more), 'utf-8')
+            with self.subTest(more=more):
+                answer = self.ask(model='helper:test')
+                self.assertEqual(answer[0], status, answer)
 
     def test_only_something_like_a_name_is_shown_and_every_question_is_passed_on(self):
         for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', '去審查 Some-7B'), ('second:35b', 'Second'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):

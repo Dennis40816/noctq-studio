@@ -133,7 +133,7 @@ class Environment:
             self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'})
         path = self.folder / 'settings.json'
         path.write_text(json.dumps(self.settings), encoding='utf-8')
-        env = {**os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}
+        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'PYTHONIOENCODING': 'utf-8'}  # Whether this computer waits for a restart is no matter of a test.
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []

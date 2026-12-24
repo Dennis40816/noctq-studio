@@ -22,6 +22,7 @@ from pathlib import Path
 from aiohttp import web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
+import noctq_restart
 from noctq_config import CONFIG
 from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current
 from noctq_lease import process_key
@@ -37,6 +38,7 @@ RECIPES = '訓練設定'  # One file for every training: the models, the setting
 TOLD = '題目.json'  # The words that every scene was drawn with, as the workbench would write them.
 CHECKS = '檢查.json'  # What the check of the words found. Only the run writes it.
 FIXES, POINTS = '修正.json', '必寫項目.json'  # What the model put right by itself in every description, and its list of what each of them has to tell. Only the run writes them.
+LEFT = '略過.json'  # {'words': the pictures without a usable description, 'cut': those that could not be cut out}, for the training that comes next or was made last. Only the run writes it.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
@@ -46,6 +48,7 @@ ALL = '*'  # Instead of file names: every picture, also those that have it alrea
 ONWARD = '+'  # Instead of file names: go on with the training that was cut off.
 FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PACE, DRAW = 4.6, 21  # Seconds for one step and one million pixels, and for one trial picture, measured on an RTX 5060 Ti. Every training here measures its own.
+LATELY = 12 * 3600  # Seconds. A run that broke off longer ago is not taken up without the person.
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
 LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
@@ -81,13 +84,13 @@ def pictures(folder):
 
 
 def taught(folder, chosen):
-    """The pictures that the training learns from. The person can keep some back, to compare them with what the style draws."""
-    return [p for p in pictures(folder) if p.name not in chosen['考題']]
+    """The pictures that the training learns from. The person can keep some back, to compare them with what the style draws. Those without a description are left out by the run."""
+    return [p for p in pictures(folder) if p.name not in chosen['考題'] and p.name not in chosen['left']['words']]
 
 
 def scenes(folder, chosen):
     """[(words, picture)]: first the words of every picture that was kept back, then the scenes that nobody has a picture of."""
-    kept = [p for p in pictures(folder) if p.name in chosen['考題'] and words_of(p)]
+    kept = [p for p in pictures(folder) if p.name in chosen['考題'] and p.name not in chosen['left']['words'] and words_of(p)]
     return [*((words_of(p), p) for p in kept), *((words, None) for words in chosen['試畫'])]
 
 
@@ -132,13 +135,13 @@ def is_cut(path, chosen):
 
 
 def uncut(folder, chosen):
-    """The pictures whose background is still to be found."""
-    return [p for p in taught(folder, chosen) if is_cut(p, chosen) and not mask_of(p)]
+    """The pictures whose background is still to be found. Where a run could not do it, the training that followed learned the whole picture, until the next one tries again."""
+    return [p for p in taught(folder, chosen) if is_cut(p, chosen) and p.name not in chosen['left']['cut'] and not mask_of(p)]
 
 
 def words_of(path):
     words = path.with_suffix('.txt')
-    return words.read_text('utf-8-sig').strip() if words.exists() else ''
+    return got(words).strip() if words.exists() else ''
 
 
 def phrases(words):
@@ -314,6 +317,25 @@ def shape(path):
     return _shape(*version(path))
 
 
+def seen(path):
+    """The same, and (1, 1) for a picture that nobody can read. The page still shows it, so that the person can take it out."""
+    try:
+        return shape(path)
+    except (OSError, ValueError, SyntaxError):
+        return 1, 1
+
+
+def broken(path):
+    """Whether nobody can read this picture, now or later. A file that is held or gone at this moment is another matter."""
+    try:
+        opened(path)
+    except MemoryError:
+        return False
+    except Exception as exc:  # Pillow has many words for it, and none of them has the number of a system error.
+        return getattr(exc, 'errno', None) is None
+    return False
+
+
 _settings = threading.RLock()  # The page asks and writes at once. Another process is kept out by put() and got().
 
 
@@ -332,8 +354,8 @@ def put(path, text):
 
 
 def got(path):
-    """The text of such a file. While it changes hands Windows lets nobody in for a moment."""
-    for _ in range(20):
+    """The text of such a file. While it changes hands, or a virus scanner reads it, Windows lets nobody in for a moment."""
+    for _ in range(200):
         try:
             return path.read_text('utf-8-sig')
         except PermissionError:
@@ -355,9 +377,10 @@ def settings(folder):
     if '檢查模型' not in own:
         values['檢查模型'] = values['描述模型']  # Until somebody chooses another one, the model that writes also checks.
     values |= {k: current(values[k]) for k in ('描述模型', '檢查模型')}
+    values['left'] = {'words': [], 'cut': [], **noted(folder / LEFT)}
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
-        put(path, json.dumps(values, ensure_ascii=False, indent=2))
+        put(path, json.dumps({k: values[k] for k in DEFAULTS}, ensure_ascii=False, indent=2))
     steps = int(values['步數']) or max(600, min(2000, len(taught(folder, values)) * 100))
     return {**values, 'steps': steps, 'every': int(values['每幾步存一份']) or max(100, round(steps / 4 / 50) * 50),
             'look': f"{values['代號']}，{values['畫風說明']}"}
@@ -395,10 +418,15 @@ def _change(folder, new):
             raise ValueError(f'「{key}」的內容不能用。')
         if key in ('考題', '不去背'):
             for file in set(value) ^ set(values.get(key, [])):
-                if (folder / file).is_file():
+                if fair(file) and (folder / file).is_file():  # The older names may come from a file of somebody else.
                     os.utime(folder / file)  # The training that exists did not follow this choice, so the next step is a new one.
         values[key] = value
     put(path, json.dumps(values, ensure_ascii=False, indent=2))
+
+
+def leave(folder, **files):
+    """Do without these pictures from now on. words=[file, ...], cut=[file, ...]"""
+    put(folder / LEFT, json.dumps({**settings(folder)['left'], **files}, ensure_ascii=False, indent=1))
 
 
 # ---------- what the training made ----------
@@ -445,12 +473,12 @@ def next_step(name):
     if not found:
         return 'open'
     chosen = settings(folder)
-    if any(not words_of(p) for p in found):
+    if any(not words_of(p) and p.name not in chosen['left']['words'] for p in found):
         return 'describe'
     if uncut(folder, chosen) and not chosen['寫完就訓練']:  # Then the training makes them itself, and the person wants no stop before it.
         return 'cut'
-    masks = [m[0] for p in taught(folder, chosen) if is_cut(p, chosen) and (m := mask_of(p))]
-    newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found), *masks))
+    masks = [mask[0] for p in taught(folder, chosen) if is_cut(p, chosen) and (mask := mask_of(p))]
+    newest = max(p.stat().st_mtime for p in (*found, *(q.with_suffix('.txt') for q in found if words_of(q)), *masks))
     if not files or newest > max((LORAS / f).stat().st_mtime for _, f in files):
         return 'train'
     wanted = [name for f in (None, *(f for _, f in files)) for name in trials(folder, chosen, f)]
@@ -467,7 +495,7 @@ def mark_of(folder, chosen):
 def rest(folder, chosen):
     """The training that was cut off, or None: its last step, and whether everything is still as it was."""
     try:
-        kept = json.loads((folder / RESTING).read_text('utf-8'))
+        kept = json.loads(got(folder / RESTING))
         if (folder / REST).is_file():
             return {'step': kept['step'], 'steps': kept['steps'], 'same': kept['mark'] == mark_of(folder, chosen)}
     except (OSError, ValueError, KeyError):
@@ -476,36 +504,58 @@ def rest(folder, chosen):
 
 
 # ---------- the running training ----------
+_noted, _unsaved, _noting = {}, {}, threading.RLock()  # What this process noted last, and what of it is not in the file yet.
+
+
 def state():
     for _ in range(40):
         try:
-            return json.loads((HOME / 'run.json').read_text('utf-8'))
+            return {**json.loads((HOME / 'run.json').read_text('utf-8')), **_unsaved}
         except PermissionError:  # It is being replaced right now. Without it the run would look as if it were gone.
             time.sleep(.01)
         except (OSError, ValueError):
             break
-    return {}
+    return dict(_noted) if _noted.get('pid') == os.getpid() and (HOME / 'run.json').exists() else {}  # Another program holds the file. What this run noted last is as good.
 
 
 def note(**fields):
-    """Add to what is known about the run. A reader never sees half a file."""
-    HOME.mkdir(parents=True, exist_ok=True)
-    fresh, path = HOME / f'run-{os.getpid()}.tmp', HOME / 'run.json'
-    fresh.write_text(json.dumps({**state(), **fields}, ensure_ascii=False), 'utf-8')
-    for _ in range(20):
+    """Add to what is known about the run. A reader never sees half a file.
+
+    A full disk, or another program that holds the file, never ends the run that notes this: the page shows what was before, and the next note brings all of it."""
+    global _noted
+    with _noting:
+        HOME.mkdir(parents=True, exist_ok=True)
+        fresh, path = HOME / f'run-{os.getpid()}.tmp', HOME / 'run.json'
+        _noted = {**state(), **fields}
+        mine = _noted.get('pid') == os.getpid()
         try:
-            return os.replace(fresh, path)
-        except PermissionError:  # Somebody reads it right now.
-            time.sleep(.05)
+            with fresh.open('w', encoding='utf-8') as file:
+                json.dump(_noted, file, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())  # Or a power cut leaves it empty, and nobody takes the training up.
+            for _ in range(20):
+                try:
+                    os.replace(fresh, path)
+                    return _unsaved.clear()
+                except PermissionError:  # Somebody reads it right now.
+                    time.sleep(.05)
+        except OSError:
+            if not mine:
+                raise
+        if mine:
+            _unsaved.update(fields)
 
 
-def begin(name, step, pid):
+def begin(name, step, pid, again=None, phase=None):
+    """again: see take_up(). For the person it is still the same run then, so what is known about it stays."""
     now = running()
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
-    for left in ('stop', 'asked'):
-        (HOME / left).unlink(missing_ok=True)
-    note(name=name, step=step, pid=pid, key=process_key(pid), whole=False, began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], file=None, joined=0, ended=False, failed=False, text='準備中')
+    if not again:
+        for left in ('stop', 'asked'):
+            (HOME / left).unlink(missing_ok=True)
+    note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, waiting=False, ended=False, failed=False, tells=False, text='準備中',
+         **({} if again else {'whole': False, 'joined': 0, 'mark': None, 'old': [], 'alone': step == 'describe'}), **({} if state().get('name') == name else {'gave_up': []}))
 
 
 def running():
@@ -534,13 +584,15 @@ def last(name):
     if now.get('name') != name:
         return None
     going = running() is not None
-    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'missed')}
+    view = {k: now.get(k) for k in ('step', 'whole', 'done', 'total', 'left', 'text', 'missed', 'tells')}
     if not going and not now.get('ended'):
         again = '再按一次會接著做。'
-        if now.get('step') == 'train' and now.get('phase') != 'try':
+        if trained(now):
+            again = '訓練已經做完，只差試畫。按「試畫比較」會接著畫。'
+        elif now.get('step') == 'train':
             kept = rest(HOME / name, settings(HOME / name))
             again = '可以從存好的地方接著練。' if kept and kept['same'] else '圖片、描述或設定改過了，請重新訓練。' if kept else '請重新訓練。'
-        elif waits := left_over(HOME / name):
+        elif waits := not_new(now) + left_over(HOME / name):
             again = waits
         return {**view, 'going': False, 'failed': True, 'text': '上次沒有做完就中斷了。' + again}
     if going:
@@ -551,6 +603,16 @@ def last(name):
     return {**view, 'going': going, 'failed': bool(now.get('failed')), 'stopping': going and (HOME / 'stop').exists()}
 
 
+def not_new(now):
+    """How many descriptions were still to be written anew, when all of them were. '' for none."""
+    return f"還有 {len(now['old'])} 張是原來的描述。" if now.get('step') == 'describe' and now.get('old') else ''
+
+
+def trained(now):
+    """Whether this run made all steps of a training, so that only the trial pictures are left."""
+    return now.get('step') == 'train' and (now.get('phase') == 'try' or now.get('phase') == 'train' and 0 < now['total'] <= now['done'])
+
+
 def ended():
     """How the last run ended, for a page that waits in the background. None before the first one."""
     now = state()
@@ -559,20 +621,60 @@ def ended():
     return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止')}
 
 
-def start(name, step, *files):
+def start(name, step, *files, **more):
     folder = HOME / name
     command = [sys.executable, '-X', 'utf8', str(TOOL), step, name, *files]
     with (folder / LOG).open('ab') as log:
         made = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=ROOT,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
-    begin(name, step, made.pid)
+    begin(name, step, made.pid, **more)
     return made
+
+
+def progress(folder, now):
+    """A number that is another one as soon as a run got anything done. So a fault that comes back every time is told from one that comes now and then."""
+    known, made = checks(folder), (*(folder / CUTOUTS).glob('*.png'), *(folder / TRIALS).glob('*.jpg'))
+    return sum(bool(words_of(p)) + bool((known.get(p.name) or {}).get('words')) for p in pictures(folder)) + len(made) - len(now.get('old') or ()) + noted(folder / RESTING).get('step', 0)
+
+
+def take_up(here=False):
+    """Go on with a run that broke off, in a new process: after a crash, a power cut or a restart of Windows. True when one began.
+
+    The workbench looks for a run whose process is gone. One that fails during its training calls this itself, because its process may have lost the card. That is here.
+    What was done is kept, so it goes on from there. Three times without anything new are enough. After a stop or a change it is left to the person."""
+    now = state()
+    if not now.get('pid') or now.get('ended') or not now.get('whole') or 'again' not in now or (HOME / 'stop').exists() or not (HOME / now['name']).is_dir():
+        return False
+    if not here and (running() or time.time() - (HOME / 'run.json').stat().st_mtime > LATELY):
+        return False
+    folder, step, phase, why = HOME / now['name'], now['step'], None, ''
+    files, done = [ALL] if now.get('old') and step in ONE_BY_ONE else [], progress(folder, now)
+    at, tries = now['again'] or (None, 0)
+    tries = tries + 1 if done == at else 1
+    if trained(now):
+        step = 'try'
+    elif step == 'train' and now.get('alone') and not now.get('phase'):
+        step = 'describe'  # It was between the words and the training. That way it finds what is still missing.
+    elif step == 'train' and now.get('phase'):
+        chosen, phase = settings(folder), 'ready'
+        kept = rest(folder, chosen)  # It may be of an older training, which learned something else. Then this one begins anew.
+        files = [ONWARD] if kept and kept['same'] else []
+        if now.get('mark') != mark_of(folder, chosen):
+            why = '訓練中斷了。圖片、描述或設定改過了，所以沒有自己接著練，請重新訓練。'
+    if tries > 3:
+        why = f'同一個地方中斷了 3 次，所以停下來。原因在這個訓練的「{LOG}」。做好的部分都留著。'
+    if why:
+        if not here:  # Otherwise the run tells itself what went wrong.
+            note(ended=True, failed=True, text=why)
+        return False
+    start(now['name'], step, *files, again=[done, tries], phase=phase)
+    return True
 
 
 # ---------- for the page ----------
 def pixels(folder, chosen):
     """Millions of pixels in one step, on average."""
-    sizes = [size_for(size, edge_for(size, chosen)) for size in map(shape, taught(folder, chosen))]
+    sizes = [size_for(size, edge_for(size, chosen)) for size in map(seen, taught(folder, chosen)) if size != (1, 1)]
     return sum(w * h for w, h in sizes) / max(1, len(sizes)) / 1e6
 
 
@@ -603,7 +705,7 @@ def detail(name):
     chosen, known, asked, better = settings(folder), checks(folder), told(folder), noted(folder / FIXES)
     rows = []
     for path in pictures(folder):
-        size = shape(path)
+        size = seen(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
@@ -699,7 +801,8 @@ def mount_training(app, board):
         return name if fair(name) and (HOME / name).is_dir() else None
 
     async def show_list(_req):
-        return board.reply(await asyncio.to_thread(listed))
+        restart = await asyncio.to_thread(noctq_restart.note)  # The window asks for this list when it opens.
+        return board.reply({**await asyncio.to_thread(listed), **({'restart': restart} if restart else {})})
 
     async def show(req):
         name = known(req)
@@ -795,5 +898,19 @@ def mount_training(app, board):
         except OSError as exc:
             return board.error(500, f'檔案寫不進去：{exc.strerror or exc}')
 
+    async def watch(_app):
+        async def look():
+            while True:
+                try:
+                    if not board.maintenance.draining:
+                        await asyncio.to_thread(take_up)
+                except Exception as exc:  # The next look may do better.
+                    board.log.warning('Could not go on with a run that was cut off: %r', exc)
+                await asyncio.sleep(20)
+        task = asyncio.create_task(look())
+        yield
+        task.cancel()
+
+    app.cleanup_ctx.append(watch)
     app.add_routes([web.get('/api/training', show_list), web.get('/api/training/{name}', show),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])

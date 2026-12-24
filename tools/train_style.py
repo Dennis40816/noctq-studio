@@ -29,8 +29,9 @@ import re
 import sys
 import threading
 import time
+import traceback
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,8 @@ from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_m
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, smaller, stoppable
-from noctq_lease import LeaseBusy
+from noctq_lease import LeaseBusy, notify
+from noctq_ollama import Away
 from noctq_owned_png import output_uid
 from noctq_reference import INBOX, edit
 from noctq_setup import link
@@ -57,6 +59,13 @@ from noctq_training import (ALL, FOUND, ONE_BY_ONE, RECIPES, SMALL, TRIALS, edge
 
 # Asked for the person's own left hand, the models mix the two up, and they invent a second hand. They do better with the side of the picture.
 HOLD = 300  # Seconds. A training that is cut off loses no more than this.
+LOOK_AGAIN = 15  # Seconds until a card or a service that was not there is asked for again.
+PATIENCE = 8 * 3600  # Seconds that a run waits for them. Whoever holds the card gives it back in the end, so that wait has no limit.
+GONE = 300  # Seconds without ComfyUI. Then the training begins without it.
+WAITS = '等顯示卡空下來，會自己接著做。'
+BREATH, LONGEST = 10, 160  # Seconds after a picture that did not work, twice as many after each further one, and never more than this.
+UNREAD = '這張圖讀不出來'
+TRIED = '試畫好了。挑畫法像、而且每個人還是不同人的那一份。'
 SIDES = ('Left and right are always the sides of the picture as we see it, for hands and arms too: 畫面左側的手握著杯把, never 左手 or 右手. ')
 # Asked how many hands there are, a model likes to tell of a second one. Asked to point at them, it finds those that are there. The other names keep paws out.
 POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
@@ -231,7 +240,7 @@ def listen():
 
 
 def halted(name):
-    return '已停止。做好的部分都留著。' + training.left_over(training.HOME / name)
+    return '已停止。做好的部分都留著。' + training.not_new(training.state()) + training.left_over(training.HOME / name)
 
 
 @contextmanager
@@ -252,6 +261,69 @@ def nothing_to_lose(name):
         over.set()
 
 
+def pause(seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        listen()
+        time.sleep(min(.5, seconds))
+
+
+waits = itertools.count(1)
+waited = 0  # Another number after every wait for the card. The time of a picture that waited tells nothing about the next one.
+
+
+@contextmanager
+def explained(before):
+    """While others use the card, the page says so. As soon as it is free, the page says again what is being done."""
+    told, back = 0, None
+
+    def over():  # The run may have told something newer by now.
+        training.note(waiting=False, **({'text': before} if str(training.state().get('text')).startswith(WAITS) else {}))
+
+    def tell_why(why):
+        global waited
+        nonlocal told, back
+        if back:
+            back.cancel()
+        if time.monotonic() - told > 1:  # The line for the card looks three times a second.
+            training.note(text=WAITS + why, waiting=True)
+            told, waited = time.monotonic(), next(waits)
+        back = threading.Timer(1.5, over)
+        back.daemon = True
+        back.start()
+    token = notify.set(tell_why)
+    try:
+        yield
+    finally:
+        notify.reset(token)
+        if back:
+            back.cancel()
+            back.join()
+            over()
+
+
+def patient(work, *of):
+    """Do this, and do it again while somebody else has the card, or while ComfyUI or Ollama is away. Nothing was sent then, so nothing is done twice.
+
+    Nobody may be there to press the button once more, so it waits for hours, says why, and hears a stop. It goes around one question, one picture or one training, and never around itself.
+    waiting in the state of the run tells others that it does not use the card meanwhile."""
+    global waited
+    before, until = training.state().get('text'), None
+    while True:
+        try:
+            with explained(before):
+                return work(*of)
+        except (GpuAdmissionError, LeaseBusy, Away) as exc:
+            until = time.monotonic() + PATIENCE if until is None or isinstance(exc, LeaseBusy) else until
+            if time.monotonic() >= until:
+                raise GpuAdmissionError(str(exc)) from exc  # Another try would wait as long, so this ends the run.
+            why, waited = str(exc).replace('這次沒有送出，請稍後再試。', ''), next(waits)
+            training.note(text=WAITS + why, waiting=True)
+            say(f'等 {LOOK_AGAIN} 秒再試：{why}')
+        pause(LOOK_AGAIN)
+        training.note(text=before, waiting=False)
+
+
 # ---------- the pictures ----------
 def fitted(image, edge):
     return ImageOps.fit(image, size_for(image.size, edge), Image.Resampling.LANCZOS)
@@ -262,7 +334,7 @@ def check(folder):
     found = pictures(folder)
     if not found:
         raise SystemExit(f'{folder} 裡還沒有圖片。')
-    small = [p.name for p in found if min(opened(p).size) < SMALL]
+    small = [p.name for p in found if min(training.seen(p)) < SMALL]
     say(f'{len(found)} 張圖。', '' if len(found) >= 10 else '建議 10 到 30 張。太少時，每個人容易畫成同一張臉。')
     if small:
         say('這些圖的短邊不到 512，學到的線條和皮膚會偏糊，有大圖請換掉：', '、'.join(small))
@@ -310,14 +382,18 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
 
 def question(system, request, **how):
     """One question. After a blank answer or a broken connection it is asked once more in another way, or one bad moment would end the work of a night."""
-    try:
+    def asked():
         return asyncio.run(stoppable(ask(system, request, **how)))[0]
+
+    try:
+        return patient(asked)
     except (GpuAdmissionError, LeaseBusy):
-        raise  # Asking again does not make room on the card.
+        raise  # It has waited long enough.
     except (RuntimeError, OSError) as exc:
         say(f'再問一次：{exc or type(exc).__name__}')
     listen()
-    return asyncio.run(stoppable(ask(system, request, **{**how, 'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))})))[0]
+    how |= {'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))}
+    return patient(asked)
 
 
 def extra(*of, **how):
@@ -712,7 +788,7 @@ def cut_out(path):
     image, given = opened(path), INBOX / f'{output_uid()}-train.png'
     try:
         fitted(image, 1024).save(given)
-        made = edit({'reference': given.name, 'instruction': '去掉背景，只留下主體。', 'cutout': True, 'keep': True, 'preset': 'draft', 'turbo': bool(CONFIG.turbo_lora)})
+        made = patient(edit, {'reference': given.name, 'instruction': '去掉背景，只留下主體。', 'cutout': True, 'keep': True, 'preset': 'draft', 'turbo': bool(CONFIG.turbo_lora)})
     finally:
         given.unlink(missing_ok=True)
     source = Path(made['image_path'])
@@ -755,7 +831,7 @@ def correct(path):
         changes, now = differences(words, after), phrases(after)
     if changes:
         training.keep_old(path, words)
-        path.with_suffix('.txt').write_text(after, 'utf-8')
+        training.put(path.with_suffix('.txt'), after)
         training.keep_fix(path, words, after, changes)
     keep_check(path, '，'.join(p for p in now if p not in missed), wrong)
     say(path.name, '自動修正：' + '；'.join(f'{a or "（漏寫）"} → {b or "拿掉"}' for a, b in changes) if changes else '沒有要修正的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
@@ -825,7 +901,7 @@ def write_out(path):
         used(path, hint, *(('part', still(lacks)) if lacks else () if clear else ('same',)))
         unwritten(path, not clear)
         training.keep_old(path, before)
-        path.with_suffix('.txt').write_text(words, 'utf-8')
+        training.put(path.with_suffix('.txt'), words)
         # What was put right in the words before is not in these. After a hint the person sees what it changed.
         training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else (), hint)
         if not clear:
@@ -836,19 +912,39 @@ def write_out(path):
         return True
 
 
+def gave_up(kind, file, why=''):
+    """Remember what did not work, not the second time either. Without a reason: it did work after all."""
+    before = training.state().get('gave_up') or []
+    others = [g for g in before if tuple(g[:2]) != (kind, file)]
+    if why or len(others) < len(before):
+        training.note(gave_up=[*others, *([[kind, file, why]] if why else [])])
+
+
 DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'check': '正在檢查 {} 的描述', 'correct': '正在修正 {} 的描述'}
 
 
-def prepare(folder, step, files=(), joined=0):
+def prepare(folder, step, files=(), joined=0, calm=False):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first.
 
     What the model wrote is checked once at once. With another model for the check everything is written first, so that each of them is loaded once.
-    joined: how many of the pictures that were asked for meanwhile are done. The new number comes back."""
-    if files == (ALL,):
-        files = [p.name for p in pictures(folder)]
-    done, tried, first, took = 0, set(), [(step, f) for f in files], {}
+    A picture that does not work comes once more when the others are done. After many in a row it waits longer, because the service may come back. Only when not a single one worked the run ends.
+    One that nobody can read is left out at once.
+    joined: how many of the pictures that were asked for meanwhile are done. The new number comes back.
+    calm: others were done before, so nothing here ends the run because no picture worked."""
+    whole = files == (ALL,)
+    if whole:  # Those that still have what was there before. Without this list a run that is cut off could not tell them from the new ones, and would train with them.
+        files = old = training.state().get('old') or [p.name for p in pictures(folder)]
+        training.note(old=old)
+    if step == 'cut' and not files and settings(folder)['left']['cut']:
+        training.leave(folder, cut=[])  # They get another chance.
+    for path in pictures(folder):
+        if (not files or path.name in files) and training.seen(path) == (1, 1):
+            gave_up(step, path.name, UNREAD)
+    done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
+    first = [(step, f) for f in files if (step, f) not in tried]
+    late, failed, row, worked = [], set(), 0, calm
     spans = training.state().get('spans', {})
-    written = [p.name for p in training.only_written(folder)] if step == 'describe' and not files else []
+    written = [p.name for p in training.only_written(folder) if ('check', p.name) not in tried] if step == 'describe' and not files else []
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
@@ -864,17 +960,20 @@ def prepare(folder, step, files=(), joined=0):
         return sum(known.get(kind, sum(known.values()) / len(known)) for kind in kinds) if known else None
     while True:
         wishes = training.asked()[joined:]
-        first = [pair for pair in first if pair not in wishes]  # Once is enough: written anew after that, it would lose what the hint of the person changed.
+        first, late = ([pair for pair in some if pair not in wishes] for some in (first, late))  # Once is enough: written anew after that, it would lose what the hint of the person changed.
         waiting = [*wishes, *first]
         chosen = settings(folder)
         apart = helper_of(chosen) != helper_of(checker(chosen))
         if not files:
             rest = uncut(folder, chosen) if step == 'cut' else unchecked(folder) if step == 'check' else [p for p in pictures(folder) if not words_of(p)]
             waiting += [(step, p.name) for p in rest if (step, p.name) not in waiting and (step, p.name) not in tried]
+        if late and not waiting and not written:
+            waiting = first = late
+            late = []
         if not waiting and not written:
             training.note(file=None)
             return joined
-        ahead = [*(kind for kind, _ in waiting), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
+        ahead = [*(kind for kind, _ in (*waiting, *late)), *['check'] * (len(written) + apart * sum(kind == 'describe' for kind, _ in waiting))]
         what, file = waiting[0] if waiting else ('check', written[0])
         if wishes:
             joined += 1
@@ -884,24 +983,55 @@ def prepare(folder, step, files=(), joined=0):
             written = [f for f in written if f != file]
         path = folder / file
         if path.is_file():  # It may have been removed since.
-            left, since = soon(ahead), time.time()
+            left, since, still = soon(ahead), time.time(), waited
             does = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct}
             act = follow_up(path) if what == 'check' else what
             now = {'left': left, 'file': file, 'since': since, 'usual': pace().get(what), 'joined': joined}
             tell(done, done + len(ahead), DOING[act].format(file), **now)
-            if does[act](path):
-                if apart:
-                    written.append(file)
-                elif path.is_file():  # It may have been removed meanwhile.
-                    act = follow_up(path)
-                    tell(done, done + len(ahead), DOING[act].format(file), **now)
-                    does[act](path)
-            took.setdefault(what, []).append(time.time() - since)
-            if len(took[what]) > 1:
-                spans[way(what)] = round(pace()[what], 1)
-                training.note(spans=spans)
+            kept = False
+            try:
+                new = does[act](path)
+                if whole and file in old:
+                    old = [f for f in old if f != file]
+                    training.note(old=old)
+                if new:
+                    kept = True
+                    if apart:
+                        written.append(file)
+                    elif path.is_file():  # It may have been removed meanwhile.
+                        act = follow_up(path)
+                        tell(done, done + len(ahead), DOING[act].format(file), **now)
+                        does[act](path)
+                row, worked = 0, True
+                for kind in (what, *(['check'] if what == 'describe' else [])):
+                    gave_up(kind, file)
+                if waited == still:
+                    took.setdefault(what, []).append(time.time() - since)
+                    if len(took[what]) > 1:
+                        spans[way(what)] = round(pace()[what], 1)
+                        training.note(spans=spans)
+            except (Stopped, GpuAdmissionError, LeaseBusy):
+                raise
+            except Exception as exc:  # One picture must not cost the night.
+                if path.is_file() and training.broken(path):  # The first look sees only its header.
+                    gave_up(what, file, UNREAD)
+                elif path.is_file():
+                    pair, why, more = ('check' if kept else what, file), str(exc) or type(exc).__name__, bool(waiting[1:] or late or written)
+                    row, again = row + 1, pair in failed
+                    if again and not worked and not more:
+                        raise
+                    failed.add(pair)
+                    text = f'{file} 這次沒有做成，' + (f'先略過。{why}' if again else f'等別張做完再試一次。{why}')
+                    training.note(text=text)
+                    say(text)
+                    if again:
+                        gave_up(*pair, why)
+                    else:
+                        late.append(pair)
+                    if more or late:
+                        pause(min(LONGEST, BREATH * 2 ** (row - 1)))
         tried.add((what, file))
-        done += 1
+        done += (what, file) not in late
 
 
 # ---------- train ----------
@@ -1054,7 +1184,10 @@ def rested(folder):
     import torch
     try:
         return torch.load(folder / training.REST, map_location='cpu', weights_only=True)
-    except Exception as exc:  # Half a file, or one of another version.
+    except OSError:  # Another program holds it. A moment later the same may work.
+        raise
+    except Exception as exc:  # Half a file, or one of another version. Nobody can go on from it, so nobody offers it again.
+        (folder / training.RESTING).unlink(missing_ok=True)
         raise SystemExit(f'接續用的檔案讀不出來，請重新訓練。（{type(exc).__name__}）') from None
 
 
@@ -1065,10 +1198,12 @@ def learn(name, folder, chosen, onward=False, card=None):
     import comfy.model_management as memory
     import comfy.sd
     import torch
+    from safetensors import SafetensorError
     from safetensors.torch import save_file
     kept, mark = rested(folder) if onward else None, training.mark_of(folder, chosen)  # Before anything is read: a change from now on is seen later.
     if onward and not (training.rest(folder, chosen) or {}).get('same'):
         raise SystemExit(CHANGED)
+    training.note(mark=mark)
     with nothing_to_lose(name):
         rows = encoded(folder, chosen, find)
         patcher = comfy.sd.load_diffusion_model(find('diffusion_models', CONFIG.unet))
@@ -1082,38 +1217,60 @@ def learn(name, folder, chosen, onward=False, card=None):
     values = [p for pair in pairs.values() for p in pair]
     number = kept['number'] if kept else max(versions(name), default=0) + 1
     title = f'{name}-v{number}'
-    (folder / RECIPES).mkdir(exist_ok=True)
     if not kept or not (folder / RECIPES / f'{title}.json').exists():
-        (folder / RECIPES / f'{title}.json').write_text(json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2), 'utf-8')
+        made_with = json.dumps(recipe(name, number, folder, chosen, find), ensure_ascii=False, indent=2)
+        try:
+            (folder / RECIPES).mkdir(exist_ok=True)
+            (folder / RECIPES / f'{title}.json').write_text(made_with, 'utf-8')
+        except OSError as exc:  # It only tells how the training was made.
+            say('訓練設定沒有存成：', exc)
     optimizer = torch.optim.AdamW(values, lr=rate, weight_decay=.01)
     warm, late = max(1, min(50, steps // 10)), steps * .6
     pace = torch.optim.lr_scheduler.LambdaLR(
         optimizer, lambda s: min(1, (s + 1) / warm) * (1 if s < late else .1 + .45 * (1 + math.cos(math.pi * (s - late) / (steps - late)))))
 
     def keep(step):
+        nonlocal began, at
         tensors = {}
         for path, (down, up) in pairs.items():
             tensors[path + '.lora_down.weight'] = down.detach().half().cpu().contiguous()
             tensors[path + '.lora_up.weight'] = up.detach().half().cpu().contiguous()
             tensors[path + '.alpha'] = torch.tensor(float(rank))
-        training.LORAS.mkdir(parents=True, exist_ok=True)
-        # The page reads these, so choosing the file also fills in the words of the style.
-        save_file(tensors, str(training.LORAS / f'{title}-{step}.safetensors'), metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
+        made, since = training.LORAS / f'{title}-{step}.safetensors', time.time()
+        while True:  # On a full disk it waits for room. What was learned is worth more than the time.
+            try:
+                made.parent.mkdir(parents=True, exist_ok=True)
+                # The page reads these, so choosing the file also fills in the words of the style.
+                save_file(tensors, str(made) + '.new', metadata={'noctq_name': name, 'noctq_look': chosen['look'], 'noctq_steps': str(step)})
+                os.replace(str(made) + '.new', made)
+                break
+            except (OSError, SafetensorError) as exc:
+                training.note(text=f'訓練好的這一份存不進硬碟，請清出空間，會自己接著做。{getattr(exc, "strerror", None) or exc}')
+                say(f'沒有存成，等 {LOOK_AGAIN} 秒再試：{exc}')
+            with suppress(OSError):
+                Path(str(made) + '.new').unlink(missing_ok=True)
+            pause(LOOK_AGAIN)
+            began, at, since = began + time.time() - since, at + time.time() - since, time.time()  # The wait is no part of the pace.
         say(f'已存 {title}-{step}.safetensors')
 
     def hold(step):
         """All that the next step needs, so a training that is cut off goes on as if nothing had happened."""
-        fresh, words = folder / (training.REST + '.new'), folder / (training.RESTING + '.new')
+        everything = {'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
+                      'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}
+        about = json.dumps({'step': step, 'steps': steps, 'mark': mark}).encode()
+        fresh = folder / (training.REST + '.new')
         try:
-            with fresh.open('wb') as file:  # By itself torch leaves the file open after an error, and then nobody can delete it.
-                torch.save({'step': step, 'number': number, 'values': [p.detach().cpu() for p in values], 'optimizer': optimizer.state_dict(), 'pace': pace.state_dict(),
-                            'dice': dice.get_state(), 'random': random.getstate(), 'order': order, 'recent': recent, 'curve': curve}, file)
-            os.replace(fresh, folder / training.REST)
-            words.write_text(json.dumps({'step': step, 'steps': steps, 'mark': mark}), 'utf-8')
-            os.replace(words, folder / training.RESTING)
+            for target, write in ((training.REST, lambda file: torch.save(everything, file)), (training.RESTING, lambda file: file.write(about))):
+                fresh = folder / (target + '.new')
+                with fresh.open('wb') as file:  # By itself torch leaves the file open after an error, and then nobody can delete it.
+                    write(file)
+                    file.flush()
+                    os.fsync(file.fileno())  # Or a power cut leaves the new name with nothing in it, and the older copy is gone.
+                os.replace(fresh, folder / target)
         except (OSError, RuntimeError) as exc:  # The training itself is worth more than this copy. On a full disk torch has an error of its own.
             say(f'接續用的檔案沒有存成：{getattr(exc, "strerror", None) or exc}')
-            fresh.unlink(missing_ok=True)
+            with suppress(OSError):
+                fresh.unlink(missing_ok=True)
 
     def stow(place):
         """Move what is learned off the card, or back. The numbers stay exactly the same."""
@@ -1154,11 +1311,12 @@ def learn(name, folder, chosen, onward=False, card=None):
         return gone
 
     def forget():
-        for file in (training.REST, training.RESTING):
-            (folder / file).unlink(missing_ok=True)
+        for file in (training.RESTING, training.REST):  # Without the first nobody offers to go on, also when another program holds the large one right now.
+            with suppress(OSError):
+                (folder / file).unlink(missing_ok=True)
 
     order, recent, times, curve, began, dtype = [], [], [], [], time.time(), model.get_dtype_inference()
-    start = 0
+    start = odd = 0
     if kept:
         with torch.no_grad():
             for value, old in zip(values, kept['values'], strict=True):
@@ -1185,12 +1343,16 @@ def learn(name, folder, chosen, onward=False, card=None):
             error = (guess.float() - (noise - clean)) ** 2
             loss = error.mean() if counts is None else (error * counts.to(device)).sum() / (counts.sum().item() * error.shape[1])
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(values, 1.0)
-            optimizer.step()
+            size_of = torch.nn.utils.clip_grad_norm_(values, 1.0).item()
+            if math.isfinite(loss.item()) and math.isfinite(size_of):
+                optimizer.step()
+                recent, odd = [*recent[-49:], loss.item()], 0
+            else:  # What it has learned is still good, so only this step is left out.
+                odd += 1
+                say(f'第 {step} 步算出來的數字不能用，跳過這一步')
             pace.step()
             optimizer.zero_grad(set_to_none=True)
-            recent = [*recent[-49:], loss.item()]
-            if not math.isfinite(recent[-1]):
+            if odd == 10:
                 forget()  # It would go wrong again at the same step.
                 raise SystemExit('訓練發散了。請把「學習速度」減半再試。')
             if step in (10, 30) or step % 50 == 0:
@@ -1201,7 +1363,7 @@ def learn(name, folder, chosen, onward=False, card=None):
                 keep(step)
             if step == steps:
                 forget()  # It is complete.
-            if step % dot == 0 or step == steps:
+            if recent and (step % dot == 0 or step == steps):
                 curve.append([step, round(sum(recent) / len(recent), 4)])
             if step < steps and (step % chosen['every'] == 0 or time.time() - held > HOLD):
                 hold(step)
@@ -1216,10 +1378,12 @@ def learn(name, folder, chosen, onward=False, card=None):
                     gone = aside(step)  # No part of the pace.
                     at, began, held = at + gone, began + gone, time.time()
             except Stopped:
-                if step % chosen['every'] and step < steps:
-                    keep(step)  # What it learned so far can be tried too.
-                if step < steps:
-                    hold(step)
+                try:
+                    if step % chosen['every'] and step < steps:
+                        keep(step)  # What it learned so far can be tried too. On a full disk a stop does not wait for room.
+                finally:
+                    if step < steps:
+                        hold(step)
                 raise
     finally:
         memory.in_training = False
@@ -1229,23 +1393,49 @@ def train(name, onward=False, joined=0):
     """joined: see prepare(). The same run may have written the words before."""
     folder = training.HOME / name
     found, chosen = check(folder), settings(folder)
-    missing = [p.name for p in found if not words_of(p)]
+    missing = [p.name for p in found if not words_of(p) and p.name not in chosen['left']['words']]
     if missing:
         raise SystemExit('這些圖還沒有描述，請先寫描述：' + '、'.join(missing))
     if not taught(folder, chosen):
         raise SystemExit('每一張圖都留作考題了。至少要有一張圖用來訓練。')
-    prepare(folder, 'cut', joined=joined)
+    if not onward:  # It goes on with the cutouts that it had. Another one would be a change.
+        prepare(folder, 'cut', joined=joined, calm=True)
+        if whole := [p.name for p in uncut(folder, settings(folder))]:
+            training.leave(folder, cut=whole)
     kept = training.rest(folder, chosen) if onward else None
     if onward and not (kept and kept['same']):
         raise SystemExit(CHANGED)
     say(f"{'接著' if kept else '開始'}訓練「{name}」，" + (f"從第 {kept['step'] + 1} 步到" if kept else '共') + f" {chosen['steps']} 步。這段時間要生圖的話，訓練會先讓你畫。")
     left, after = training.expected(folder, chosen)
     left *= 1 - (kept['step'] / chosen['steps'] if kept else 0)
-    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
+    training.note(text='等顯示卡空下來', done=0, total=0, left=left, after=after, phase='ready', mark=training.mark_of(folder, chosen), began=time.time(), away=0, gone=None)  # The clock of the page begins here, not with the cutouts.
     keep_warm.set(lambda: 0)  # Nothing of this process stays on the card.
-    with image_slot(comfy_service.api, 'train', noctq_names.training(name)) as (card, _):
+    patient(on_card, name, folder, chosen, onward, without_comfy())
+
+
+def without_comfy():
+    """ComfyUI, and an empty one when it did not answer for a while: a training does not need it. One that is closed is no reason to wait at all, see require_idle(). The memory of the card is still looked at."""
+    gone = None
+
+    def api(path, *data):
+        nonlocal gone
+        try:
+            answer, gone = comfy_service.api(path, *data), None
+            return answer
+        except OSError:
+            gone = gone or time.monotonic()
+            if time.monotonic() - gone < GONE:
+                raise
+            return {'queue_running': [], 'queue_pending': []}
+    return api
+
+
+def on_card(name, folder, chosen, onward, api):
+    with image_slot(api, 'train', noctq_names.training(name)) as (card, _):
+        training.note(began=time.time())  # The wait is no part of the training.
         release_memory(comfy_service.api)
         learn(name, folder, chosen, onward, card)
+        training.note(done=0, total=0, phase='try', text='訓練好了，準備試畫')  # From here on nobody begins it again.
         leave_card()
 
 
@@ -1275,7 +1465,13 @@ def word_scenes(folder, chosen, pictures):
     for words, like in left.items():
         if not like:
             tell(0, pictures, '正在把試畫的句子寫詳細', left=training.state().get('draw', training.DRAW) * pictures, after=0, phase='try')
-        known[training.mark(words, look)] = words if like else longer(words, look)
+        try:
+            known[training.mark(words, look)] = words if like else patient(longer, words, look)
+        except (GpuAdmissionError, LeaseBusy):
+            raise
+        except (OSError, ValueError, RuntimeError) as exc:  # All results of this scene are drawn with its short words then.
+            say('這一題的句子沒有寫詳細：', exc)
+            continue
         path.write_text(json.dumps(known, ensure_ascii=False, indent=1), 'utf-8')
     return known
 
@@ -1285,7 +1481,9 @@ def draw(prompt, look, lora, target, like=None):
         image, *_ = comfy_service.execute(scene_graph(prompt, look, lora, like), '9')
     source = CONFIG.comfy_output / image['filename']
     with Image.open(source) as picture:
-        picture.convert('RGB').save(target, quality=93)  # As large as it is, or its lines and its skin could not be judged.
+        half = target.with_suffix('.tmp')
+        picture.convert('RGB').save(half, 'JPEG', quality=93)  # As large as it is, or its lines and its skin could not be judged.
+        os.replace(half, target)
     source.unlink()
 
 
@@ -1300,15 +1498,25 @@ def attempt(name):
     rows = scenes(folder, chosen)
     if not all((out / t).exists() for _, file in columns for t in training.trials(folder, chosen, file)):
         known = word_scenes(folder, chosen, len(columns) * len(rows))
-        rows = [(known[training.mark(words, chosen['look'])], kept) for words, kept in rows]
+        rows = [(known.get(training.mark(words, chosen['look']), words), kept) for words, kept in rows]
     wanted = [(x, y, out / t, label, file, prompt, kept)
               for x, (label, file) in enumerate(columns) for y, (t, (prompt, kept)) in enumerate(zip(training.trials(folder, chosen, file), rows, strict=True))]
-    began, drawn, each, rest = time.time(), 0, training.state().get('draw', training.DRAW), sum(not w[2].exists() for w in wanted)
-    for n, (_, y, path, label, file, prompt, kept) in enumerate(wanted):
-        if not path.exists():
-            tell(n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題', left=each * (rest - drawn), after=0, phase='try')
-            draw(prompt, chosen['look'], file, path, kept)
-            drawn += 1
+    began, drawn, each, row, why = time.time(), 0, training.state().get('draw', training.DRAW), 0, ''
+    for _ in range(2):  # What failed is tried once more after all others.
+        rest, row = [w for w in wanted if not w[2].exists()], 0
+        for n, (_, y, path, label, file, prompt, kept) in enumerate(rest):
+            if row > len(rows):  # More than one result has pictures. So it is not the fault of one file, and the next one would fail as well.
+                break
+            tell(len(wanted) - len(rest) + n, len(wanted), f'正在試畫：{label}，第 {y + 1} 題', left=each * (len(rest) - n), after=0, phase='try')
+            try:
+                patient(draw, prompt, chosen['look'], file, path, kept)
+            except (GpuAdmissionError, LeaseBusy):
+                raise
+            except (OSError, ValueError, RuntimeError) as exc:
+                row, why = row + 1, str(exc) or type(exc).__name__
+                say('這張沒有畫成：', why)
+                continue
+            drawn, row = drawn + 1, 0
             each = (time.time() - began) / drawn
     if drawn:
         training.note(draw=each)
@@ -1326,14 +1534,74 @@ def attempt(name):
                 sheet.paste(ImageOps.contain(opened(kept), (640, 480)), (0, 40 + 488 * y))
     for x, y, path, label, *_ in wanted:
         pen.text((648 * (x + beside) + 8, 4), label, 'black', font)
-        with Image.open(path) as drawn:
-            sheet.paste(ImageOps.contain(drawn, (640, 480)), (648 * (x + beside), 40 + 488 * y))
-    sheet.save(out / '比較.jpg', quality=90)
-    return '試畫好了。挑畫法像、而且每個人還是不同人的那一份。'
+        try:
+            with Image.open(path) as drawn:
+                sheet.paste(ImageOps.contain(drawn, (640, 480)), (648 * (x + beside), 40 + 488 * y))
+        except OSError as exc:  # It is missing, or an earlier run was cut off in the middle of it. Then it is drawn the next time.
+            why = why or str(exc)
+            with suppress(OSError):
+                path.unlink()
+    try:
+        sheet.save(out / '比較.jpg', quality=90)
+    except OSError as exc:  # Somebody looks at the older one. The page does not need it.
+        say('比較.jpg 沒有存成：', exc)
+    if missing := sum(not w[2].exists() for w in wanted):
+        text = f'訓練的結果都在，但有 {missing} 張試畫沒有畫成，按「試畫比較」會補畫。原因：{why}'
+        if missing == len(wanted):
+            raise SystemExit(text)
+        return text
+    return TRIED
 
 
 # ---------- one step, and the menu ----------
 READY = {'check': '檢查好了。標出來的不一定都錯，看著圖決定要不要改。', 'correct': '描述寫好了，也自動修正過。每張圖下面會列出改了哪些。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'describe': '描述寫好了，也自動檢查過一次。請自己再看每一張：只寫畫面裡有什麼，寫錯的改掉，不要寫畫風。', 'cut': '去背做好了。請檢查每一張，圈錯的重做，或改成不去背。'}
+
+
+def named(folder, text, files, kind):
+    """One sentence for the end of a run, with these file names and why each of them did not work. '' without any."""
+    why = {file: reason for what, file, reason in training.state().get('gave_up') or [] if what == kind}
+    files = [f'{file}（{why[file].rstrip("。")}）' if file in why else file for file in dict.fromkeys(files) if (folder / file).is_file()]
+    return f'{text}：{"、".join(files)}。' if files else ''
+
+
+def lost(kind):
+    return [file for what, file, _ in training.state().get('gave_up') or [] if what == kind]
+
+
+def leave_out(folder):
+    """Train without the pictures that have no usable description, and without those that nobody can read. When they are many, or when few others are there, a person has to look first.
+
+    That is so when the training begins by itself, and nobody saw the descriptions. It is written down as alone."""
+    chosen, refused, alone = settings(folder), training.unclear(folder), training.state().get('alone')
+    unread = []
+    for path in pictures(folder):
+        listen()
+        if training.broken(path):
+            unread.append(path.name)
+            gave_up('describe', path.name, UNREAD)
+    odd = [p.name for p in pictures(folder) if not words_of(p) or p.name in refused or p.name in unread]
+    learned = [p.name for p in pictures(folder) if p.name not in chosen['考題']]
+    missed = [file for file in odd if file in learned]
+    if missed and (len(missed) == len(learned) or alone and (len(missed) * 5 > len(learned) or len(learned) - len(missed) < 5)):
+        raise SystemExit(named(folder, '訓練還沒開始，這幾張的描述沒有寫成功', missed, 'describe') + '請自己寫，或按那張圖上的 ⋯ 重寫，再按「開始訓練」。')
+    if odd != chosen['left']['words']:
+        training.leave(folder, words=odd)
+
+
+def failures(folder):
+    """What did not work, not the second time either, for the end of a run without a training."""
+    text = ''.join(named(folder, text, lost(kind), kind) for kind, text in (('cut', '這幾張沒有去背成功'), ('describe', '這幾張沒有寫成功'), ('check', '這幾張的描述沒有檢查到')))
+    return text and text + '按那張圖上的 ⋯ 可以再試一次。'
+
+
+def went_without(folder):
+    """The same for the end of a training: what it had to do without."""
+    left = settings(folder)['left']
+    old = [file for file in (*lost('describe'), *(training.state().get('odd') or [])) if file not in left['words']]
+    waits = [p for p in training.only_written(folder) if p.name not in (*lost('check'), *left['words'])]
+    return (named(folder, '這幾張沒有可用的描述，這次沒有拿來訓練', left['words'], 'describe') + named(folder, '這幾張沒有重寫成功，用的是原來的描述', old, 'describe')
+            + named(folder, '這幾張沒有去背成功，整張都拿來學了', left['cut'], 'cut') + named(folder, '這幾張的描述沒有檢查到，請自己看一下', lost('check'), 'check')
+            + (f'有 {len(waits)} 張的描述沒有檢查到，請自己看一下。' if waits else ''))
 
 
 def go_on(name, joined):
@@ -1341,15 +1609,13 @@ def go_on(name, joined):
     listen()
     LEASE.cool()  # The model that wrote leaves the card.
     folder = training.HOME / name
-    training.note(step='train')  # From now on the page takes no wish for a single picture. One may have come in the last moment.
-    joined = prepare(folder, 'describe', joined=joined)
-    if odd := training.unclear(folder):
-        raise SystemExit(f'訓練還沒開始，這幾張的描述沒有寫成功：{"、".join(odd)}。請自己寫，或按那張圖上的 ⋯ 重寫，再按「開始訓練」。')
-    waits = len(training.only_written(folder))
+    training.note(step='train', old=[])  # From now on the page takes no wish for a single picture. One may have come in the last moment.
+    joined = prepare(folder, 'describe', joined=joined, calm=True)
+    leave_out(folder)
     training.note(began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=None, curve=[], text='描述寫好了，準備訓練')
     kept = training.rest(folder, settings(folder))
     train(name, bool(kept and kept['same']), joined)  # A training that was cut off goes on when nothing of it changed, as the page says.
-    return attempt(name) + (f'有 {waits} 張的描述沒有檢查到，請自己看一下。' if waits else '')
+    return attempt(name) + went_without(folder)
 
 
 def run(name, step, *files):
@@ -1358,36 +1624,55 @@ def run(name, step, *files):
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid())
-    training.note(whole=files in ((), (ALL,)), odd=[], missed={})
+    onward, folder = training.ONWARD in files, training.HOME / name
+    now = training.state()
+    joined = now.get('joined') or 0
+    training.note(whole=files in ((), (ALL,), (training.ONWARD,)), **({} if onward or now.get('again') else {'odd': [], 'missed': {}, 'gave_up': []}))  # What it had to do without is still true when it goes on.
     token = noctq_stop.current.set(Wish())
     try:
         if step in ONE_BY_ONE:
-            check(training.HOME / name)
-            joined = prepare(training.HOME / name, step, files)
-            onward = step == 'describe' and files in ((), (ALL,)) and settings(training.HOME / name)['寫完就訓練']  # Asked now, so it can still be switched during the run.
+            check(folder)
+            joined = prepare(folder, step, files, joined)
             odd = training.state().get('odd')
-            text = go_on(name, joined) if onward else f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(training.HOME / name / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else READY['correct' if step == 'describe' and settings(training.HOME / name)['自動修正'] else step]
-        elif step == 'train' and training.ONWARD not in files and settings(training.HOME / name)['寫完就訓練'] and training.only_written(training.HOME / name):
-            text = go_on(name, 0)  # An earlier run was cut off before it had checked everything.
+            if step == 'describe' and files in ((), (ALL,)) and settings(folder)['寫完就訓練']:  # Asked now, so it can still be switched during the run.
+                text = go_on(name, joined)
+            else:
+                text = f'這幾張沒有寫成功：{"、".join(odd)}。' + ('你的提示還留著，換個說法再試一次。' if any(training.hint(folder / f) for f in odd) else '按那張圖上的 ⋯ 再試一次，或自己寫。') if odd else ''
+                text = text + failures(folder) or READY['correct' if step == 'describe' and settings(folder)['自動修正'] else step]
+        elif step == 'train' and not onward and settings(folder)['寫完就訓練'] and training.only_written(folder):
+            text = go_on(name, joined)  # An earlier run was cut off before it had checked everything.
+        elif step == 'train':
+            if not onward:
+                leave_out(folder)
+            train(name, onward, joined)
+            text = attempt(name) + went_without(folder)
         else:
-            if step == 'train':
-                train(name, training.ONWARD in files)
-            text = attempt(name)
+            text = attempt(name) + (went_without(folder) if now.get('again') else '')  # Then it may be the end of a training.
     except Stopped:
         text = halted(name)
     except BaseException as exc:
-        doing = str(training.state().get('text'))  # With the name of the picture.
+        now = training.state()
+        doing = str(now.get('text'))  # With the name of the picture.
         text = str(exc) if isinstance(exc, SystemExit) else (doing + '時' if doing.startswith(('正在替', '正在檢查', '正在修正')) else '') + f'沒有完成：{exc or type(exc).__name__}'
         if isinstance(exc, (OSError, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
             text += '\n請確認工作台已啟動，而且沒有別的工作占用顯示卡，再執行一次。做好的部分會保留。' + training.left_over(training.HOME / name)
+        if not isinstance(exc, (OSError, ValueError, SystemExit, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
+            traceback.print_exc()
+        if now.get('step') == 'train' and now.get('phase') and not isinstance(exc, (SystemExit, KeyboardInterrupt, GpuAdmissionError, LeaseBusy)):
+            say(text)  # Now, because the next process writes into the same log, over all that comes from this one later.
+            try:
+                again = training.take_up(here=True)
+            except OSError as why:  # There may be no memory for a new process as long as this one is there. The workbench takes it up within a minute.
+                say('現在開不了新的程序：', why)
+                again = True
+            if again:
+                raise SystemExit('訓練會自己從存好的地方接著做，進度在工作台的訓練頁。' if sys.stderr.isatty() else 1) from None
         training.note(ended=True, failed=True, text=text)
-        if isinstance(exc, (OSError, ValueError, SystemExit, comfy_service.ComfyError, GpuAdmissionError, LeaseBusy)):
-            raise SystemExit(text) from None
-        raise
+        raise SystemExit(text) from None
     finally:
         noctq_stop.current.reset(token)
         LEASE.cool()
-    training.note(ended=True, text=text)
+    training.note(ended=True, text=text, tells=text not in (TRIED, *READY.values()))  # The page shows what a person should know. The usual words it has itself.
     say(text)
 
 

@@ -38,6 +38,10 @@ REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選�
 log = logging.getLogger('noctq-board.basalt')
 
 
+class Away(RuntimeError):
+    """Nobody answers there. Nothing was asked, so the same question may be asked again later."""
+
+
 def key():
     """The engine remembers the last questions until it ends, and shows them to everybody who asks. With a key only we can ask. Every start has a new one."""
     return {'Authorization': 'Bearer ' + (HOME / 'key').read_text('utf-8')}
@@ -65,13 +69,13 @@ async def ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if not ours():
         if await health(session):
-            raise RuntimeError(TAKEN)  # Neither the question nor the key is for that one.
+            raise Away(TAKEN)  # Neither the question nor the key is for that one.
     elif file.read_text('utf-8') == wanted and await ready(session):
         return
     elif not await asyncio.to_thread(end):  # It began with other settings, or it hangs. A second one would not get the port, and nobody could end the first.
-        raise RuntimeError(NO_ENGINE)
+        raise Away(NO_ENGINE)
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
-        raise RuntimeError(NO_ENGINE)
+        raise Away(NO_ENGINE)
     wipe()
     TEMP.mkdir(parents=True, exist_ok=True)
     (HOME / 'key').write_text(secrets.token_urlsafe(24), 'utf-8')
@@ -80,7 +84,7 @@ async def ensure(session):
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
     if not await ready(session):
-        raise RuntimeError(NO_ENGINE)
+        raise Away(NO_ENGINE)
 
 
 async def ready(session):

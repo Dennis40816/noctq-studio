@@ -3413,6 +3413,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  function showFoot(){
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
   stop.hidden=!going;bar.hidden=!going||!el('trainLive').hidden;el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file;go.hidden=going||!!adding;el('trainOnward').hidden=true;
+  el('trainRestart').hidden=go.hidden||now.next==='open'||!el('trainRestart').textContent; // It only tells. The button works.
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
   if(going){
    if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
@@ -3426,7 +3427,7 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
   go.className=on||now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
   if(adding)return say(adding);
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
-  const own=run&&run.text!==read&&(run.failed||run.text.startsWith('已停止'));
+  const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
   say(own?run.text:HINTS[now.next==='train'&&now.settings['去背']?'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace('{fix}',now.settings['自動修正']?'自動修正':'檢查一次'),own&&run.failed);
@@ -3511,13 +3512,14 @@ let trainingRuns=()=>{}; // Called while the graphics card trains, also when the
  }
  function choose(name){
   leavePic();pic.close();hints.clear();clearTimeout(timer);turn++;now=told=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=true;el('trainKeep').open=false;
-  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=true;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');el('trainName').focus();return;}
   say('');void look(name);
  }
  let listed=0; // A list that comes late must not take away what somebody has begun meanwhile.
  async function list(wanted){
   const mine=++listed,out=await ask('/api/training');if(mine!==listed)return;
+  el('trainRestart').textContent=out.restart??'';
   choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }

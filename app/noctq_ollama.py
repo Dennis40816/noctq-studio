@@ -14,6 +14,7 @@ import urllib.request
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 import noctq_basalt
+from noctq_basalt import Away
 from noctq_config import CONFIG
 
 HOST = CONFIG.ollama_url
@@ -46,7 +47,7 @@ async def ensure(session):
     if await healthy(session):
         return
     if not CONFIG.ollama_autostart or not CONFIG.ollama_exe or not CONFIG.ollama_exe.is_file():
-        raise RuntimeError('Ollama 沒有啟動。可到設定把助手改回內建模型。')
+        raise Away('Ollama 沒有啟動。可到設定把助手改回內建模型。')
     command, env = serve_command()
     subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -54,7 +55,7 @@ async def ensure(session):
         await asyncio.sleep(.5)
         if await healthy(session):
             return
-    raise RuntimeError('Ollama 啟動逾時。可到設定把助手改回內建模型。')
+    raise Away('Ollama 啟動逾時。可到設定把助手改回內建模型。')
 
 
 async def _unload(session, model=MODEL):

@@ -1,9 +1,11 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
 import asyncio
+import functools
 import importlib.util
 import io
 import json
 import math
+import msvcrt
 import os
 import re
 import sys
@@ -23,6 +25,10 @@ from unittest import mock
 from PIL import Image, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
+import noctq_basalt
+import noctq_gpu
+import noctq_lease
+import noctq_ollama
 import noctq_training as training
 import train_style as tool
 from lab import Environment, _open, picture, png
@@ -37,6 +43,7 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.object(tool.LEASE, 'cool'))
         self.enterContext(mock.patch.object(tool, 'longer', lambda prompt, look: prompt))
+        self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
         training.change(self.folder, {'去背': False, '描述長度': 'usual'})
@@ -201,7 +208,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual([s['text'] for s in training.detail('我的')['scenes']][1], '貓坐在窗邊，午後的光')
 
     def test_the_words_of_a_scene_are_written_like_on_the_page(self):
-        self.enterContext(mock.patch.object(tool, 'image_slot', lambda *a: nullcontext()))
+        self.enterContext(mock.patch.object(tool, 'image_slot', lambda *a: nullcontext((None, 0))))
         for answer, wanted in ((mock.Mock(return_value='貓，長毛'), '貓，長毛'), (mock.Mock(side_effect=tool.Unchanged('x')), '貓')):
             with mock.patch.object(tool, 'expand', answer):
                 self.assertEqual(REAL_LONGER('貓', '水彩'), wanted)
@@ -812,10 +819,10 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual((len(trained), training.last('我的')['failed'], [bool(p['words']) for p in training.detail('我的')['pictures']]), (1, False, [True, True]))
         self.assertTrue(tries[1][0] is not None and tries[1][1] >= .5, 'the second try is another one')
         self.assertIn('有 2 張的描述沒有檢查到，請自己看一下。', training.last('我的')['text'], 'a check without an answer is told of')
-        # Where there is no room on the card, asking again does not help.
-        with mock.patch.object(tool, 'ask', mock.AsyncMock(side_effect=tool.GpuAdmissionError('滿了'))) as asked, self.assertRaises(tool.GpuAdmissionError):
-            tool.extra(tool.LIST, None, training.DEFAULTS)
-        self.assertEqual(asked.await_count, 1)
+        # Without room on the card it waits, and then asks the same. Another way of asking would make no room.
+        with mock.patch.object(tool, 'ask', mock.AsyncMock(side_effect=[tool.GpuAdmissionError('滿了')] * 3 + [('髮色，衣服', True)])) as asked:
+            self.assertEqual(tool.extra(tool.LIST, None, training.DEFAULTS), '髮色，衣服')
+        self.assertEqual((asked.await_count, len({str(call) for call in asked.await_args_list})), (4, 1))
 
     def test_what_the_model_changed_by_itself_can_be_seen_and_taken_back(self):
         path = self.add(words='一位少年，左手拿書，黑色短髮，站著。')
@@ -930,16 +937,17 @@ class TrainStyle(unittest.TestCase):
             self.assertRegex(training.last('我的')['text'], '已停止')
             self.assertFalse(training.last('我的')['going'])
 
-    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
-    def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
+    @contextmanager
+    def loop(self):
+        """The real loop of the training on the processor, with a tiny model and 60 steps. learn(stop=, crash=, bad=): the step after which it is stopped or breaks off, and the steps with a number that is none."""
         import torch
-        from safetensors.torch import load_file
         self.add(words='一位少年')
         self.add('b.png', words='一隻貓')
 
         class Net(torch.nn.Module):
             def forward(self, x, sigma, words, transformer_options=None):
-                return x @ self.pair[0].T @ self.pair[1].T
+                at['step'] = at.get('step', 0) + 1
+                return x @ self.pair[0].T @ self.pair[1].T * (math.nan if at['step'] in at.get('bad', ()) else 1)
 
         class Model:
             diffusion_model = Net()
@@ -968,11 +976,20 @@ class TrainStyle(unittest.TestCase):
             (training.HOME / 'stop').unlink(missing_ok=True)
             tool.learn('我的', self.folder, chosen, onward)
 
+        with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), mock.patch.object(os, 'fsync'), \
+                mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}, nothing_to_lose=nullcontext):
+            yield types.SimpleNamespace(learn=learn, chosen=chosen, rows=rows, memory=memory, at=at)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_training_that_was_cut_off_ends_like_one_that_was_not(self):
+        import torch
+        from safetensors.torch import load_file
+
         def made(number):
             return load_file(training.LORAS / f'我的-v{number}-60.safetensors')
 
-        with mock.patch.dict(sys.modules, {'comfy': comfy, 'comfy.sd': loader, 'comfy.model_management': memory}), mock.patch.object(training, 'note', told), \
-                mock.patch.multiple(tool, library=lambda: lambda kind, file: file, encoded=lambda *a: rows, adapted=adapted, recipe=lambda *a: {}, nothing_to_lose=nullcontext):
+        with self.loop() as real:
+            learn, chosen, rows, memory, at = real.learn, real.chosen, real.rows, real.memory, real.at
             learn()
             self.assertIsNone(training.rest(self.folder, chosen), 'a training that is complete leaves nothing to go on with')
             with self.assertRaises(tool.Stopped):
@@ -1612,7 +1629,7 @@ class TrainStyle(unittest.TestCase):
         self.assertIsNone(training.running())
         self.assertIn('中斷', training.last('我的')['text'])
         self.assertIsNone(training.last('別的'))
-        for phase, kept, wanted in (('train', None, '請重新訓練。'), ('train', {'same': True}, '可以從存好的地方接著練。'), ('train', {'same': False}, '改過了，請重新訓練。'), ('try', None, '再按一次會接著做。')):
+        for phase, kept, wanted in (('train', None, '請重新訓練。'), ('train', {'same': True}, '可以從存好的地方接著練。'), ('train', {'same': False}, '改過了，請重新訓練。'), ('try', None, '按「試畫比較」會接著畫。')):
             with self.subTest(phase=phase, kept=kept), mock.patch.object(training, 'rest', return_value=kept):
                 training.note(phase=phase)
                 self.assertTrue(training.last('我的')['text'].endswith(wanted))
@@ -1636,6 +1653,674 @@ class TrainStyle(unittest.TestCase):
             first, second = training.detail('我的'), training.detail('我的')
         self.assertEqual((first['run']['going'], first['pictures'][0]['words']), (True, ''))
         self.assertEqual((second['run']['going'], second['pictures'][0]['words']), (False, '一位老師'))
+
+    # ---------- the work of a night does not end because of one bad moment ----------
+    def answers(self, *bad, refused=(), checked=True):
+        """The model describes every picture but these. bad: (file, how often it fails), without a number always. Gives what was asked, in its order."""
+        left, asked = {b if isinstance(b, str) else b[0]: math.inf if isinstance(b, str) else b[1] for b in bad}, []
+
+        async def ask(system, request, **how):
+            file = training.running()['text'].split()[1]
+            if system == tool.JUDGE:
+                if not checked:
+                    raise tool.comfy_service.ComfyError('沒有回答。')
+                return '1｜對\n2｜對', True
+            asked.append(file)
+            if left.get(file, 0) > 0:
+                left[file] -= .5  # A question is asked in two ways before the picture counts as failed.
+                raise tool.comfy_service.ComfyError('本機模型的回覆是空白的。')
+            return ('抱歉，我無法描述這張圖片。' if file in refused else f'人物：一位少年，{file[0]}'), True
+        self.enterContext(mock.patch.object(tool, 'ask', ask))
+        return asked
+
+    def night(self, count, **settings):
+        """So many pictures, and a training that begins by itself. Gives [(what it learns from, whether it goes on)]."""
+        for n in range(count):
+            self.add(f'{n}.png')
+        training.change(self.folder, {'寫完就訓練': True, **settings})
+        trained = []
+
+        def learn(name, folder, chosen, onward, held):
+            trained.append(([p.name for p in training.taught(folder, training.settings(folder))], onward))
+            self.result('我的-v1-600')
+        self.enterContext(mock.patch.multiple(tool, learn=learn, image_slot=lambda *of: nullcontext((None, 0)), release_memory=mock.Mock(), attempt=lambda name: tool.TRIED))
+        return trained
+
+    def test_a_picture_without_an_answer_comes_again_when_the_others_are_done(self):
+        trained, asked = self.night(10), self.answers(('2.png', 1))
+        tool.run('我的', 'describe')
+        self.assertEqual(asked, [f'{n}.png' for n in (0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 2)], 'at the end once more')
+        self.assertEqual([len(files) for files, _ in trained], [10])
+        run = training.last('我的')
+        self.assertEqual((run['text'], run['tells'], run['failed']), (tool.TRIED, False, False), 'in the end nothing is missing, so nothing is told')
+
+    def test_what_failed_twice_is_named_with_its_reason(self):
+        self.night(10)
+        training.change(self.folder, {'寫完就訓練': False})
+        asked = self.answers('2.png')
+        tool.run('我的', 'describe')
+        self.assertEqual((asked.count('2.png'), len([p for p in training.pictures(self.folder) if training.words_of(p)])), (4, 9))
+        run = training.last('我的')
+        self.assertEqual((run['text'], run['tells'], run['failed']), ('這幾張沒有寫成功：2.png（本機模型的回覆是空白的）。按那張圖上的 ⋯ 可以再試一次。', True, False))
+        # The person asks for it again during the next run, and then it works after all.
+        (self.folder / '1.txt').unlink()
+        failing, answer = [True], tool.ask
+
+        async def later(system, request, **how):
+            if training.running()['text'].split()[1] == '2.png' and not failing:
+                return ('1｜對' if system == tool.JUDGE else '人物：一位老人'), True
+            return await answer(system, request, **how)
+
+        def wish(kind, file, why=''):
+            real(kind, file, why)
+            if why and failing:
+                failing.clear()
+                training.ask_for('describe', '2.png')
+        real = tool.gave_up
+        with mock.patch.multiple(tool, ask=later, gave_up=wish):
+            tool.run('我的', 'describe')
+        self.assertEqual((training.words_of(self.folder / '2.png'), training.last('我的')['tells']), ('一位老人。', False))
+
+    def test_a_run_ends_only_when_not_a_single_picture_worked(self):
+        self.night(5)
+        asked, waited = self.answers(*[f'{n}.png' for n in range(5)]), []
+        with mock.patch.multiple(tool, BREATH=10, LONGEST=160, pause=waited.append), self.assertRaisesRegex(SystemExit, '4.png 寫描述時沒有完成：本機模型的回覆是空白的'):
+            tool.run('我的', 'describe')
+        self.assertEqual((asked[::2], waited), ([f'{n}.png' for n in (*range(5), *range(5))], [10, 20, 40, 80, *[160] * 5]), 'every picture twice, and more and more time in between')
+        self.assertTrue(training.last('我的')['failed'])
+        self.assertFalse(training.take_up(), 'it ended, so nobody goes on with it')
+
+    def test_a_service_that_comes_back_finds_every_picture_waiting(self):
+        trained, tries = self.night(10), []
+
+        async def ask(system, request, **how):
+            if system == tool.JUDGE:
+                return '1｜對', True
+            tries.append(training.running()['text'].split()[1])
+            if 4 < len(tries) <= 16:  # Six pictures in a row, and each of them is asked for in two ways.
+                raise tool.comfy_service.ComfyError('Ollama 沒有完成這次回覆，請再試一次。')
+            return '一位少年', True
+        with mock.patch.object(tool, 'ask', ask):
+            tool.run('我的', 'describe')
+        self.assertEqual(([len(files) for files, _ in trained], training.last('我的')['text']), ([10], tool.TRIED))
+
+    def test_many_bad_pictures_among_good_ones_do_not_hold_up_the_night(self):
+        self.night(16)
+        training.change(self.folder, {'寫完就訓練': False})
+        self.answers(*[f'{n}.png' for n in range(0, 16, 2)])
+        waited = []
+        with mock.patch.multiple(tool, BREATH=10, LONGEST=160, pause=waited.append):
+            tool.run('我的', 'describe')
+        self.assertEqual((max(waited), training.last('我的')['failed'], len(training.state()['gave_up'])), (160, False, 8))
+
+    def test_pictures_without_a_description_are_left_out(self):
+        trained = self.night(10)
+        self.add('考.png')
+        training.change(self.folder, {'考題': ['考.png']})
+        self.answers('2.png', refused=['5.png', '考.png'])
+        tool.run('我的', 'describe')
+        self.assertEqual(trained, [([f'{n}.png' for n in (0, 1, 3, 4, 6, 7, 8, 9)], False)])
+        run = training.last('我的')
+        self.assertEqual((run['text'], run['tells']), (tool.TRIED + '這幾張沒有可用的描述，這次沒有拿來訓練：2.png（本機模型的回覆是空白的）、5.png、考.png。', True))
+        self.assertEqual([p for _, p in training.scenes(self.folder, training.settings(self.folder)) if p], [], 'nobody draws from the words of a refusal')
+        self.assertEqual(training.next_step('我的'), 'try', 'a picture without words does not hold up what comes next')
+        # The person writes one of them. The next training learns from it.
+        time.sleep(.02)
+        (self.folder / '2.txt').write_text('一位老人', 'utf-8')
+        self.assertEqual(training.next_step('我的'), 'train')
+        tool.run('我的', 'train')
+        self.assertEqual([f for f in trained[1][0] if f in ('2.png', '5.png')], ['2.png'])
+
+    def test_a_person_looks_first_when_many_descriptions_are_missing(self):
+        for count, bad, trains in ((15, 3, True), (15, 4, False), (6, 1, True), (5, 1, False)):
+            with self.subTest(count=count, bad=bad):
+                for file in self.folder.glob('*.*'):
+                    if file.name != training.SETTINGS:
+                        file.unlink()
+                trained = self.night(count)
+                training.leave(self.folder, words=[])
+                self.answers(refused=[f'{n}.png' for n in range(bad)])
+                if trains:
+                    tool.run('我的', 'describe')
+                else:
+                    with self.assertRaisesRegex(SystemExit, '訓練還沒開始，這幾張的描述沒有寫成功：0.png'):
+                        tool.run('我的', 'describe')
+                    self.assertEqual((trained, training.settings(self.folder)['left']['words']), ([], []))
+                    tool.run('我的', 'train')  # The person saw it and presses the button.
+                self.assertEqual([len(files) for files, _ in trained], [count - bad])
+        # Without any description there is nothing to learn, however often somebody presses.
+        for file in self.folder.glob('*.txt'):
+            file.unlink()
+        with self.assertRaisesRegex(SystemExit, '訓練還沒開始'):
+            tool.run('我的', 'train')
+
+    def test_a_person_who_starts_the_training_is_not_stopped_by_what_was_not_checked(self):
+        trained = self.night(3)
+        self.answers(refused=['0.png'], checked=False)
+        with self.assertRaisesRegex(SystemExit, '訓練還沒開始'):
+            tool.run('我的', 'describe')
+        self.assertEqual(len(training.only_written(self.folder)), 2)
+        tool.run('我的', 'train')
+        self.assertEqual([files for files, _ in trained], [['1.png', '2.png']])
+        self.assertIn('這幾張的描述沒有檢查到，請自己看一下：1.png（沒有回答）、2.png（沒有回答）。', training.last('我的')['text'])
+
+    def test_a_question_waits_for_the_card_and_says_why(self):
+        self.add('a.png')
+        seen, real = [], tool.pause
+
+        async def ask(system, request, **how):
+            if len(seen) < 3:
+                raise tool.LeaseBusy('顯卡由「別的」環境使用中（生圖，已 20 秒）。這次沒有送出，請稍後再試。')
+            return ('1｜對' if system == tool.JUDGE else '一位少年'), True
+
+        def pause(seconds):
+            seen.append(training.last('我的')['text'])
+            real(seconds)
+        with mock.patch.multiple(tool, ask=ask, pause=pause):
+            tool.run('我的', 'describe')
+        self.assertEqual(seen, [tool.WAITS + '顯卡由「別的」環境使用中（生圖，已 20 秒）。'] * 3)
+        self.assertEqual((training.words_of(self.folder / 'a.png'), training.last('我的')['failed']), ('一位少年', False))
+        # A stop is heard during the wait.
+        seen.clear()
+        threading.Timer(.3, (training.HOME / 'stop').touch).start()
+        began = time.monotonic()
+        with mock.patch.multiple(tool, LOOK_AGAIN=60, ask=mock.AsyncMock(side_effect=tool.GpuAdmissionError('滿了'))):
+            tool.run('我的', 'describe', 'a.png')
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual((training.last('我的')['failed'], training.last('我的')['text'][:3], training.words_of(self.folder / 'a.png')), (False, '已停止', '一位少年'))
+
+    def card(self, **how):
+        """The real way to the card, with a line of its own and a memory that is made up."""
+        lease = noctq_lease.Lease(self.root / 'lease', 'test')
+        self.enterContext(mock.patch.multiple(noctq_gpu, LEASE=lease, admit_gpu=functools.partial(noctq_gpu.admit_gpu, **{'threshold': 0, 'leftovers': lambda: None, **how}), release_memory=mock.Mock(), used_vram_mib=lambda quiet=False: 0))
+        self.enterContext(mock.patch.object(tool, 'release_memory', mock.Mock()))
+        return lease
+
+    def test_the_page_says_who_uses_the_card(self):
+        self.card()
+        other = noctq_lease.Lease(self.root / 'lease', '別的').acquire('image')
+        training.begin('我的', 'train', os.getpid())
+        training.note(text='正在做事')
+        inside, texts = [], []
+
+        def works():
+            tool.patient(on_card)
+
+        def on_card():
+            with noctq_gpu.image_slot(tool.comfy_service.api, 'train'):
+                time.sleep(2)
+                inside.append(training.state()['text'])
+                inside.append(training.state()['waiting'])
+        with mock.patch.object(tool.comfy_service, 'api', return_value={'queue_running': [], 'queue_pending': []}):
+            thread = threading.Thread(target=works)
+            thread.start()
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and '別的' not in (texts or [''])[-1]:
+                texts.append(training.state()['text'])
+                time.sleep(.05)
+            self.assertEqual((inside, training.running()['waiting']), ([], True), 'and other programs learn that it does not use the card')
+            other._lease.release(other)
+            thread.join(10)
+        self.assertRegex(texts[-1], '^' + tool.WAITS + '顯卡由「別的」環境使用中（生圖')
+        self.assertEqual((inside, training.state()['text'], training.state()['waiting']), (['正在做事', False], '正在做事', False), 'with the card it says again what is being done')
+
+    def test_a_training_does_not_need_comfyui(self):
+        self.card()
+        self.add(words='一位少年')
+        training.change(self.folder, {'試畫': ['一']})
+        real = tool.pause
+
+        def learn(name, folder, chosen, onward, held):
+            learned.append(time.monotonic() - began)
+            self.result('我的-v1-600')
+
+        def pause(seconds):
+            now = training.state()
+            texts.append((now['phase'], now['text'], now['waiting']))
+            if now['phase'] == 'try':  # A trial picture needs it. It waits on, until a stop.
+                (training.HOME / 'stop').touch()
+            real(seconds)
+        # One that is closed holds no memory, so the training begins at once. One that does not answer gets a while.
+        for trouble, phases in ((ConnectionRefusedError, ['try']), (TimeoutError, ['ready', 'try'])):
+            learned, texts = [], []
+            with self.subTest(trouble=trouble), mock.patch.object(tool.comfy_service, 'api', side_effect=trouble), mock.patch.multiple(tool, LOOK_AGAIN=.1, GONE=.35, learn=learn, pause=pause):
+                began = time.monotonic()
+                tool.run('我的', 'train')
+                self.assertEqual((len(learned), list(dict.fromkeys(phase for phase, _, _ in texts))), (1, phases))
+                self.assertGreater(learned[0], .3 if 'ready' in phases else 0)
+                self.assertEqual({(why[:len(tool.WAITS) + 11], waiting) for _, why, waiting in texts}, {(tool.WAITS + '連不上 ComfyUI', True)})
+                self.assertEqual(training.last('我的')['text'][:3], '已停止')
+
+    def test_what_a_run_says_after_the_wait_stays(self):
+        training.begin('我的', 'train', os.getpid())
+        training.note(text='等顯示卡空下來')
+        with tool.explained('等顯示卡空下來'):
+            noctq_lease.notify.get()('顯卡由「別的」環境使用中。')
+            self.assertEqual((training.state()['text'], training.state()['waiting']), (tool.WAITS + '顯卡由「別的」環境使用中。', True))
+            training.note(text='正在載入模型，大約 1 分鐘')
+            time.sleep(1.8)
+            self.assertEqual((training.state()['text'], training.state()['waiting']), ('正在載入模型，大約 1 分鐘', False))
+        self.assertEqual(training.state()['text'], '正在載入模型，大約 1 分鐘')
+
+    def test_a_language_model_that_is_away_is_waited_for(self):
+        """Both engines: the question was never asked, so it may be asked again."""
+        for engine in (noctq_ollama, noctq_basalt):
+            with self.subTest(engine=engine.__name__), mock.patch.multiple(engine, CONFIG=mock.Mock(ollama_exe=None, basalt_exe=None), **{'healthy' if engine is noctq_ollama else 'health': mock.AsyncMock(return_value=None)}), \
+                    mock.patch.object(noctq_basalt, 'settings', dict), self.assertRaises(tool.Away):
+                asyncio.run(engine.ensure(None))
+        with mock.patch.object(noctq_basalt, 'settings', dict), mock.patch.multiple(noctq_basalt, health=mock.AsyncMock(return_value=True), ours=lambda: None), self.assertRaises(tool.Away):
+            asyncio.run(noctq_basalt.ensure(None))  # The port belongs to somebody else.
+
+    def test_a_stop_during_the_look_at_the_memory_is_a_stop(self):
+        self.add(words='一位少年')
+        self.card(threshold=1000, wait_seconds=60, read_gpu=lambda: 9000)
+        with mock.patch.object(tool.comfy_service, 'api', return_value={'queue_running': [], 'queue_pending': []}):
+            threading.Timer(.5, (training.HOME / 'stop').touch).start()
+            began = time.monotonic()
+            tool.run('我的', 'train')
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual((training.last('我的')['text'][:3], training.last('我的')['failed']), ('已停止', False))
+
+    def test_a_cutout_that_does_not_work_costs_only_itself(self):
+        trained, cut = self.night(3, 去背=True, 寫完就訓練=False), []
+        for n in range(3):
+            (self.folder / f'{n}.txt').write_text('一位少年', 'utf-8')
+
+        def edit(request):
+            cut.append(training.running()['text'].split()[1])
+            if cut[-1] == '1.png':
+                raise tool.comfy_service.ComfyError('去背沒有產生圖片。')
+            Image.new('RGBA', (64, 64), (1, 2, 3, 255)).save(self.root / 'made.png')
+            return {'image_path': str(self.root / 'made.png')}
+        self.enterContext(mock.patch.multiple(tool, edit=edit, INBOX=self.root / 'references'))
+        tool.run('我的', 'train')
+        self.assertEqual((cut, [len(files) for files, _ in trained]), (['0.png', '1.png', '2.png', '1.png'], [3]))
+        self.assertEqual(training.last('我的')['text'], tool.TRIED + '這幾張沒有去背成功，整張都拿來學了：1.png（去背沒有產生圖片）。')
+        self.assertEqual((training.settings(self.folder)['left']['cut'], training.next_step('我的')), (['1.png'], 'try'))
+        # The same training that goes on learns the same, also when the cutout would work now. A new one tries again.
+        chosen = training.settings(self.folder)
+        for file in (training.REST, training.RESTING):
+            training.put(self.folder / file, json.dumps({'step': 25, 'steps': 600, 'mark': training.mark_of(self.folder, chosen)}))
+        cut.clear()
+        tool.run('我的', 'train', training.ONWARD)
+        self.assertEqual((cut, trained[1][1]), ([], True))
+        self.assertIn('1.png（去背沒有產生圖片）', training.last('我的')['text'], 'it is still named')
+        tool.run('我的', 'train')
+        self.assertEqual(cut, ['1.png', '1.png'])
+
+    def broken_off(self, **more):
+        """A training that was cut off after 30 of 60 steps, with a copy of step 25."""
+        chosen = training.settings(self.folder)
+        mark = training.mark_of(self.folder, chosen)
+        training.put(self.folder / training.REST, 'x')
+        training.put(self.folder / training.RESTING, json.dumps({'step': 25, 'steps': 60, 'mark': mark}))
+        (training.HOME / 'run.json').unlink(missing_ok=True)
+        training.begin('我的', 'train', os.getpid())
+        training.note(**{'whole': True, 'phase': 'train', 'done': 30, 'total': 60, 'mark': mark, 'pid': 4, **more})  # Another program has this number.
+
+    def taken(self, before=lambda: None, **more):
+        """(what is started for a run that was cut off, its files, the count), or how it is left to the person."""
+        self.broken_off(**more)
+        before()
+        with mock.patch.object(training, 'start') as start:
+            went = training.take_up()
+        self.assertEqual(went, start.called)
+        return (start.call_args.args[1:], start.call_args.kwargs['again']) if went else training.state()['text'] if training.state()['ended'] else None
+
+    def test_a_training_is_taken_up_unless_the_person_has_a_word_in_it(self):
+        self.add(words='一位少年')
+        taken = self.taken
+
+        def copy(step=25, mark=None):
+            training.put(self.folder / training.RESTING, json.dumps({'step': step, 'steps': 60, 'mark': mark or training.state()['mark']}))
+        # One picture with words, and the step of the copy.
+        self.assertEqual(taken(), (('train', '+'), [26, 1]))
+        self.assertEqual(taken(again=[26, 1]), (('train', '+'), [26, 2]))
+        self.assertRegex(taken(again=[26, 3]), '同一個地方中斷了 3 次')
+        self.assertTrue(training.last('我的')['failed'])
+        self.assertEqual(taken(lambda: copy(50), again=[26, 3]), (('train', '+'), [51, 1]), 'with a newer copy it begins to count anew')
+        self.assertEqual(taken((self.folder / training.RESTING).unlink), (('train',), [1, 1]), 'without a copy from the beginning')
+        self.assertEqual(taken(lambda: copy(mark='of an older training')), (('train',), [26, 1]))
+        self.assertIsNone(taken((training.HOME / 'stop').touch), 'after a stop')
+        self.assertIsNone(taken(pid=os.getpid()), 'it still goes on')
+        self.assertIsNone(taken(lambda: os.utime(training.HOME / 'run.json', (1, 1))), 'long ago')
+        self.assertIsNone(taken(whole=False), 'a single picture is asked for by somebody who is there')
+        self.assertEqual(taken(ended=True, text='做完了'), '做完了')
+        self.assertRegex(taken(lambda: (self.folder / 'a.txt').write_text('一位老人', 'utf-8')), '改過了，所以沒有自己接著練')
+
+    def test_every_step_of_a_night_is_taken_up(self):
+        self.add(words='一位少年')
+        for more, wanted in (({'step': 'describe', 'phase': None}, ('describe',)), ({'step': 'describe', 'phase': None, 'old': ['a.png']}, ('describe', '*')), ({'step': 'cut', 'phase': None}, ('cut',)),
+                             ({'step': 'check', 'phase': None}, ('check',)), ({'step': 'try', 'phase': 'try'}, ('try',)), ({'phase': 'try', 'done': 3}, ('try',)), ({'done': 60}, ('try',)),
+                             ({'phase': None}, ('train',)), ({'phase': None, 'alone': True}, ('describe',)), ({'phase': 'ready'}, ('train', '+'))):
+            with self.subTest(more):
+                self.assertEqual(self.taken(**more)[0], wanted)
+
+    def test_a_training_that_was_done_is_not_called_unfinished(self):
+        self.add(words='一位少年')
+        self.result('我的-v1-60')
+        for more in ({'done': 60}, {'phase': 'try', 'done': 0, 'total': 0}):
+            with self.subTest(more):
+                self.broken_off(**more)
+                self.assertEqual(training.last('我的')['text'], '上次沒有做完就中斷了。訓練已經做完，只差試畫。按「試畫比較」會接著畫。')
+        self.assertEqual(training.next_step('我的'), 'try')
+        training.leave(self.folder, words=['a.png'], cut=[])
+        training.begin('我的', 'try', os.getpid(), again=[1, 1])
+        with mock.patch.object(tool, 'attempt', lambda name: tool.TRIED):
+            tool.run('我的', 'try')
+        self.assertEqual(training.last('我的')['text'], tool.TRIED + '這幾張沒有可用的描述，這次沒有拿來訓練：a.png。', 'the end of the training is told then')
+
+    def test_a_training_that_fails_goes_on_by_itself(self):
+        self.add(words='一位少年')
+        trained = self.night(1, 寫完就訓練=False)
+        with mock.patch.object(tool, 'learn', side_effect=RuntimeError('CUDA error')), mock.patch.object(tool.traceback, 'print_exc') as told:
+            with mock.patch.object(training, 'start') as start, self.assertRaises(SystemExit):
+                start.side_effect = lambda *of, **how: told.assert_called_once_with()  # The log has it before the next process writes there.
+                tool.run('我的', 'train')
+            start.assert_called_once_with('我的', 'train', again=[1, 1], phase='ready')
+            # Without memory for a new process it is left to the workbench.
+            with mock.patch.object(training.subprocess, 'Popen', side_effect=OSError(1455, 'The paging file is too small')), self.assertRaises(SystemExit):
+                tool.run('我的', 'train')
+            self.assertFalse(training.state()['ended'])
+            training.note(pid=4)
+            with mock.patch.object(training, 'start') as start:
+                self.assertTrue(training.take_up())
+            training.note(pid=os.getpid(), again=[1, 3], phase='ready')
+            with mock.patch.object(training, 'begin'), self.assertRaisesRegex(SystemExit, 'CUDA error'):
+                tool.run('我的', 'train')
+        self.assertEqual((training.state()['ended'], training.last('我的')['text']), (True, '沒有完成：CUDA error'), 'after the third time it says so')
+        with mock.patch.object(tool, 'learn', side_effect=SystemExit('訓練發散了。')), mock.patch.object(training, 'start') as start, self.assertRaises(SystemExit):
+            tool.run('我的', 'train')
+        start.assert_not_called()  # It would go wrong again.
+        # Nobody gave the card back for hours. Another process would wait as long.
+        with mock.patch.object(tool, 'learn', side_effect=tool.GpuAdmissionError('滿了')), mock.patch.object(tool, 'PATIENCE', 0), mock.patch.object(training, 'start') as start, self.assertRaisesRegex(SystemExit, '滿了'):
+            tool.run('我的', 'train')
+        start.assert_not_called()
+        self.assertEqual(trained, [])
+
+    def processes(self, *plan):
+        """The real program for every process, with steps that need no card."""
+        (self.folder / 'plan.json').write_text(json.dumps(plan), 'utf-8')
+        self.enterContext(mock.patch.object(training, 'TOOL', Path(__file__).with_name('fake_training.py')))
+        self.enterContext(mock.patch.dict(os.environ, NOCTQ_TEST_HOME=str(training.HOME)))
+
+        def until(what):
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                if what(training.state()):
+                    return training.state()
+                time.sleep(.05)
+            self.fail(f'{training.state()}\n' + (self.folder / training.LOG).read_text('utf-8', 'replace'))
+
+        def seen():
+            return [json.loads(line) for line in (self.folder / 'seen.jsonl').read_text('utf-8').splitlines()]
+
+        def gone(now):  # They hold the log until they are gone, and on a busy computer a moment longer.
+            try:
+                if any(noctq_lease.process_key(s['pid']) for s in seen()):
+                    return False
+                (self.folder / training.LOG).unlink(missing_ok=True)
+                return True
+            except PermissionError:
+                return False
+        self.addCleanup(until, gone)
+        return until, seen
+
+    def test_a_training_goes_on_in_a_new_process_while_the_old_one_is_still_there(self):
+        self.add(words='一位少年')
+        until, seen = self.processes('raise', 'go on')
+        first = training.start('我的', 'train')
+        end = until(lambda now: now.get('ended'))
+        self.assertEqual([(s['first'], s['before']) for s in seen()], [(1, False), (26, True)], 'the old process was there when the new one began at the copy')
+        self.assertEqual((end['failed'], end['again'], end['text'], end['pid']), (False, [26, 1], tool.TRIED, seen()[1]['pid']))
+        self.assertEqual((training.next_step('我的'), training.rest(self.folder, training.settings(self.folder))), ('try', None))
+        self.assertIn('the device was lost', (self.folder / training.LOG).read_text('utf-8', 'replace'))
+        self.assertEqual(first.wait(20), 1)
+
+    def test_a_training_whose_process_was_killed_goes_on(self):
+        self.add(words='一位少年')
+        until, seen = self.processes('hang', 'go on')
+        first = training.start('我的', 'train')
+        until(lambda now: now.get('done') == 29)
+        self.assertFalse(training.take_up(), 'it is still there')
+        first.kill()
+        first.wait()
+        self.assertIsNone(training.running())
+        self.assertTrue(training.take_up())
+        end = until(lambda now: now.get('ended'))
+        self.assertEqual(([s['first'] for s in seen()], end['failed'], end['text']), ([1, 26], False, tool.TRIED))
+
+    def test_a_night_that_was_cut_off_does_not_train_with_the_old_words(self):
+        for n in range(6):
+            self.add(f'{n}.png', words=f'舊的描述{n}')
+        training.change(self.folder, {'寫完就訓練': True})
+        until, seen = self.processes('hang at 3.png', 'go on')
+        first = training.start('我的', 'describe', training.ALL)
+        until(lambda now: '3.png' in str(now.get('text')))
+        first.kill()
+        first.wait()
+        self.assertEqual(training.last('我的')['text'], '上次沒有做完就中斷了。還有 3 張是原來的描述。')
+        self.assertTrue(training.take_up())
+        end = until(lambda now: now.get('ended'))
+        pids = list(dict.fromkeys(s['pid'] for s in seen()))
+        self.assertEqual([s['first'] for s in seen()], ['0.png', '3.png', 1], 'the second one goes on with the rest, and then trains')
+        self.assertEqual([training.words_of(p) for p in training.pictures(self.folder)], [f'一位新的少年，坐著{pids[n > 2]}。' for n in range(6)], 'every description is new, and none was written twice')
+        self.assertEqual((end['step'], end['failed'], end['text'], end['old']), ('train', False, tool.TRIED, []))
+
+    def test_a_stop_tells_how_many_descriptions_are_the_old_ones(self):
+        for n in range(3):
+            self.add(f'{n}.png', words='舊的')
+        asked = self.answers()
+        with mock.patch.object(tool, 'compare', side_effect=[None, tool.Stopped]):
+            tool.run('我的', 'describe', training.ALL)
+        self.assertEqual(asked, ['0.png', '1.png'])
+        self.assertTrue(training.last('我的')['text'].startswith('已停止。做好的部分都留著。還有 1 張是原來的描述。'), training.last('我的')['text'])
+        asked.clear()
+        tool.run('我的', 'describe', training.ALL)
+        self.assertEqual(asked, ['0.png', '1.png', '2.png'], 'a person who presses it again wants all of them')
+
+    def test_a_description_that_another_program_reads_ends_nothing(self):
+        trained = self.night(6)
+        for n in range(3):
+            (self.folder / f'{n}.txt').write_text('一位少年', 'utf-8')
+        self.answers()
+        held = (self.folder / '1.txt').open('r+b')
+        msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 20)
+
+        def let_go():
+            held.seek(0)
+            msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 20)
+            held.close()
+        with self.assertRaises(PermissionError):
+            (self.folder / '1.txt').read_bytes()
+        threading.Timer(.6, let_go).start()
+        tool.run('我的', 'describe')
+        self.assertEqual(([len(files) for files, _ in trained], training.last('我的')['failed']), ([6], False))
+
+    def test_a_picture_that_nobody_can_read_is_left_out_and_named(self):
+        trained = self.night(8)
+        (self.folder / '1.png').write_bytes(b'this is no picture')
+        whole = (self.folder / '2.png').read_bytes()
+        for name in ('2.png', '3.png'):
+            (self.folder / name).write_bytes(whole[:len(whole) // 2])  # Its header is fine.
+        (self.folder / '3.txt').write_text('一位少年', 'utf-8')  # Nobody asks about this one before the training.
+        for n in range(8, 16):
+            self.add(f'{n}.png')
+        asked = self.answers()
+        self.assertEqual([p['file'] for p in training.detail('我的')['pictures'] if p['size'] == (1, 1)], ['1.png'], 'the page shows it, so that it can be taken out')
+        tool.run('我的', 'describe')
+        self.assertEqual([file for file in asked if file in ('1.png', '2.png', '3.png')], [])
+        self.assertEqual([sorted(files) for files, _ in trained], [sorted(f'{n}.png' for n in range(16) if n not in (1, 2, 3))])
+        self.assertEqual(training.last('我的')['text'], tool.TRIED + '這幾張沒有可用的描述，這次沒有拿來訓練：1.png（這張圖讀不出來）、2.png（這張圖讀不出來）、3.png（這張圖讀不出來）。')
+
+    def test_a_picture_that_was_left_out_stays_out_in_the_next_process(self):
+        self.night(6)
+        self.answers(refused=['4.png'])
+        with mock.patch.object(tool, 'learn', side_effect=RuntimeError('CUDA error')), mock.patch.object(tool.traceback, 'print_exc'), mock.patch.object(training, 'start') as start, self.assertRaises(SystemExit):
+            tool.run('我的', 'describe')
+        start.assert_called_once()
+        self.assertEqual(json.loads((self.folder / training.LEFT).read_text('utf-8')), {'words': ['4.png'], 'cut': []})
+        self.assertNotIn('4.png', (self.folder / training.SETTINGS).read_text('utf-8'), 'the page writes that file too')
+        # The next process begins from the first step, and from a copy.
+        for files in ((), (training.ONWARD,)):
+            with self.subTest(files=files):
+                if files:
+                    chosen = training.settings(self.folder)
+                    for file in (training.REST, training.RESTING):
+                        training.put(self.folder / file, json.dumps({'step': 25, 'steps': 600, 'mark': training.mark_of(self.folder, chosen)}))
+                training.note(pid=4)
+                training.begin('我的', 'train', os.getpid(), again=[1, 1], phase='ready')
+                learned = []
+                with mock.patch.object(tool, 'learn', lambda name, folder, chosen, onward, held: learned.append([p.name for p in training.taught(folder, chosen)])):
+                    tool.run('我的', 'train', *files)
+                self.assertEqual(learned, [[f'{n}.png' for n in range(6) if n != 4]])
+                self.assertIn('這次沒有拿來訓練：4.png。', training.last('我的')['text'])
+
+    def test_a_run_waits_for_hours_and_then_ends(self):
+        self.add('a.png'), self.add('b.png')
+        now, slept = [0.], []
+
+        def pause(seconds):
+            slept.append(training.state()['waiting'])
+            now[0] += 600
+        clock = types.SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=time.sleep, strftime=time.strftime)
+        # Ollama is gone. The question waits, and the next picture does not wait as long again.
+        with mock.patch.multiple(tool, pause=pause, time=clock, ask=mock.AsyncMock(side_effect=tool.Away('Ollama 沒有啟動。'))), self.assertRaisesRegex(SystemExit, 'a.png 寫描述時沒有完成：Ollama 沒有啟動'):
+            tool.run('我的', 'describe')
+        self.assertEqual((len(slept), {*slept}, training.last('我的')['failed']), (48, {True}, True), 'eight hours')
+        # Whoever holds the card gives it back in the end. That wait has no limit.
+        slept.clear()
+        busy = [tool.LeaseBusy('顯卡使用中。')] * 100 + [tool.GpuAdmissionError('滿了')] * 40
+        with mock.patch.multiple(tool, pause=pause, time=clock, ask=mock.AsyncMock(side_effect=[*busy, *[('一位少年', True), ('1｜對', True)] * 2])):
+            tool.run('我的', 'describe')
+        self.assertEqual((len(slept), training.last('我的')['failed']), (140, False))
+
+    def test_a_trial_picture_that_fails_costs_only_itself(self):
+        self.add(words='一位少年')
+        training.change(self.folder, {'試畫': ['一', '二', '三', '四']})
+        self.result('我的-v1-300', '我的-v1-600')
+        drawn, bad = [], []
+
+        def draw(prompt, look, lora, target, like):
+            drawn.append((lora and lora[6:9], prompt))
+            if drawn[-1] in bad:
+                raise tool.comfy_service.ComfyError('顯存不足')
+            Image.new('RGB', (64, 48)).save(target)
+        everything = [(lora, prompt) for lora in (None, '300', '600') for prompt in '一二三四']
+        self.enterContext(mock.patch.object(tool, 'draw', draw))
+        # All pictures of one result fail. The results after it are drawn, and the bad ones come again at the end.
+        bad += [('300', prompt) for prompt in '一二三四']
+        tool.run('我的', 'try')
+        self.assertEqual(drawn, everything + bad)
+        run = training.last('我的')
+        self.assertEqual((run['text'], run['tells'], run['failed'], training.next_step('我的')), ('訓練的結果都在，但有 4 張試畫沒有畫成，按「試畫比較」會補畫。原因：顯存不足', True, False, 'try'))
+        drawn.clear(), bad.clear()
+        tool.run('我的', 'try')
+        self.assertEqual((drawn, training.last('我的')['text'], training.next_step('我的')), ([('300', p) for p in '一二三四'], tool.TRIED, 'pick'), 'only what is missing')
+        # Without ComfyUI nothing works. It is not asked for every picture of the night.
+        for file in (self.folder / training.TRIALS).glob('*.jpg'):
+            file.unlink()
+        drawn.clear()
+        bad += everything
+        with self.assertRaisesRegex(SystemExit, '有 12 張試畫沒有畫成'):
+            tool.run('我的', 'try')
+        self.assertEqual(len(drawn), 10)
+
+    def test_a_scene_without_longer_words_is_drawn_with_its_own(self):
+        self.add(words='一位少年')
+        training.change(self.folder, {'試畫': ['一', '二']})
+        self.result('我的-v1-600')
+        drawn = []
+
+        def longer(prompt, look):
+            if prompt == '一':
+                raise tool.comfy_service.ComfyError('沒有回答')
+            return prompt + '，比較長'
+
+        def draw(prompt, look, lora, target, like):
+            drawn.append(prompt)
+            Image.new('RGB', (64, 48)).save(target)
+        with mock.patch.multiple(tool, longer=longer, draw=draw):
+            tool.run('我的', 'try')
+        self.assertEqual((drawn, training.next_step('我的')), (['一', '二，比較長'] * 2, 'pick'))
+
+    def test_a_full_disk_does_not_end_a_run(self):
+        self.addCleanup(training._unsaved.clear)
+        training.begin('我的', 'train', os.getpid())
+        training.note(done=1)
+        real, full = Path.open, [True]
+
+        def opened(path, *of, **how):
+            if full and path.name.startswith('run-'):
+                raise OSError(28, 'No space left on device')
+            return real(path, *of, **how)
+        with mock.patch.object(Path, 'open', opened):
+            training.note(done=2, gave_up=[['cut', 'a.png', '滿了']])
+            training.note(done=3)
+            self.assertEqual(json.loads((training.HOME / 'run.json').read_text('utf-8'))['done'], 1)
+            self.assertEqual((training.state()['done'], len(training.state()['gave_up'])), (3, 1), 'the run itself still knows it')
+            with self.assertRaises(OSError):
+                training.note(pid=4)  # The page learns of it when it begins a run for somebody.
+            full.clear()
+            training.note(text='weiter')
+        now = json.loads((training.HOME / 'run.json').read_text('utf-8'))
+        self.assertEqual((now['done'], len(now['gave_up']), now['text']), (3, 1, 'weiter'), 'the next note brings all of it')
+        # Another program holds the file.
+        with mock.patch.object(training.os, 'replace', side_effect=PermissionError), mock.patch.object(training.time, 'sleep'):
+            training.note(done=4)
+        with mock.patch.object(Path, 'read_text', side_effect=PermissionError), mock.patch.object(training.time, 'sleep'):
+            self.assertEqual((training.state()['done'], training.state()['name']), (4, '我的'))
+
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_a_training_gets_over_bad_steps_and_a_full_disk(self):
+        import torch
+        import safetensors.torch as files
+        with self.loop() as real:
+            learn, newest = real.learn, lambda: max(training.versions('我的'))
+            good = lambda: all(v.isfinite().all() for v in files.load_file(training.LORAS / f'我的-v{newest()}-60.safetensors').values())
+            learn(bad=[1, 5, 6, 60])
+            self.assertTrue(good(), 'a step without a number is left out')
+            learn(bad=range(20, 29))
+            self.assertTrue(good(), 'nine in a row')
+            with self.assertRaisesRegex(SystemExit, '發散'):
+                learn(bad=range(20, 30))
+            self.assertIsNone(training.rest(self.folder, real.chosen))
+            # The copy is on the disk before it gets the name of the older one.
+            happened, replace = [], os.replace
+
+            def moved(source, target):
+                happened.append(Path(target).name)
+                replace(source, target)
+            with mock.patch.object(os, 'fsync', lambda number: happened.append('sync')), mock.patch.object(os, 'replace', moved), self.assertRaises(MemoryError):
+                learn(crash=26)
+            copies = [(before, name) for before, name in zip(happened, happened[1:]) if name in (training.REST, training.RESTING)]
+            self.assertEqual(copies, [('sync', training.REST), ('sync', training.RESTING)])
+            # Another program holds the copy. The training goes on without a newer one.
+            with mock.patch.object(os, 'replace', lambda a, b: replace(a, b) if Path(b).name != training.REST else (_ for _ in ()).throw(PermissionError(13, 'in use'))):
+                learn()
+            self.assertTrue(good())
+            # What is finished waits for room, and says so.
+            texts, save, note = [], files.save_file, training.note
+
+            def full(tensors, path, metadata):
+                if len(texts) < 3:
+                    raise files.SafetensorError('I/O error: no space left') if hasattr(files, 'SafetensorError') else OSError(28, 'no space left')
+                save(tensors, path, metadata=metadata)
+
+            def noted(**more):
+                if '存不進硬碟' in str(more.get('text')):
+                    texts.append(more['text'])
+                note(**more)
+            with mock.patch.object(files, 'save_file', full), mock.patch.object(training, 'note', noted):
+                learn()
+            self.assertEqual((len(texts), good(), [*training.LORAS.glob('*.new')]), (3, True, []))
+            self.assertIn('請清出空間，會自己接著做', texts[0])
+            # A stop is heard during that wait.
+            before = newest()
+            with mock.patch.object(files, 'save_file', side_effect=OSError(28, 'no space left')), mock.patch.object(tool, 'LOOK_AGAIN', 30), self.assertRaises(tool.Stopped):
+                threading.Timer(2, (training.HOME / 'stop').touch).start()
+                learn()
+            self.assertEqual(newest(), before)
 
 
 class TrainingPage(unittest.TestCase):
@@ -1662,6 +2347,15 @@ class TrainingPage(unittest.TestCase):
                 return view
             time.sleep(.2)
         self.fail('the run did not end: ' + (self.home / name / training.LOG).read_text('utf-8'))
+
+    def test_the_list_tells_of_a_restart_that_waits(self):
+        self.assertNotIn('restart', self.main.call('/api/training')[1])
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, mock.patch.dict(os.environ, NOCTQ_RESTART='9-3'):
+            other = Environment(folder, 'other').start()
+            try:
+                self.assertIn('在 3:00 到 9:00 之間自己重開', other.call('/api/training')[1]['restart'])
+            finally:
+                other.stop()
 
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
         self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)

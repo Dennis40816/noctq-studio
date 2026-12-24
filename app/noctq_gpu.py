@@ -111,6 +111,7 @@ def admit_gpu(api, *, needed=True, measured=None, threshold=LIMIT_MIB, wait_seco
     used = initial
     while now() < deadline:
         sleep(min(.6, max(0, deadline - now())))
+        noctq_stop.check()
         require_idle(api, needed)
         used = read_gpu()
         if used <= threshold:
