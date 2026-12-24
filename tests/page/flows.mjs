@@ -7,6 +7,7 @@ import {launch, sleep} from './driver.mjs';
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 const control = (values, port = comfy) => fetch(`http://127.0.0.1:${port}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
+const shut = async () => { await p.click('#trainClose'); await p.until(`!document.querySelector('#trainDialog').open`, 'the window of the training closes', 5000); };
 const side = async tab => { await p.click(`#trainTabs [value=${tab}]`); await p.until(`document.querySelector('#trainDialog').dataset.tab==='${tab}'`); }; // The training window: its pictures, its run, and what it kept.
 const text = id => `document.querySelector('${id}').textContent`;
 // What the export window sends to the disk: the click on the link is caught, and the file is fetched instead.
@@ -794,7 +795,7 @@ const flows = {
     await p.click('#runtimeOpen'); await p.until(panel, 'the panel of the card'); await p.key('Escape', 27); assert.equal(await p.run(`document.querySelector('#machine').open`), false);
     await pill({...other, mine: true, label: '讀圖'}, '本工作台使用中（讀圖'); await p.click('#runtimeOpen'); await p.until(panel, 'no training runs, so the panel'); await p.key('Escape', 27);
     await pill({...other, mine: true, task: 'train', label: '訓練畫風'}, '本工作台使用中（訓練畫風'); assert.equal(await p.run(`document.querySelector('#runtimeOpen').title`), '打開訓練視窗');
-    await p.click('#runtimeOpen'); await p.until(`document.querySelector('#trainDialog').open`, 'the window of the training'); await p.click('#trainClose');
+    await p.click('#runtimeOpen'); await p.until(`document.querySelector('#trainDialog').open`, 'the window of the training'); await shut();
     await card(null); await p.until(`(metricsNext=0,void refreshHardware(),!${shown('#runtimeOpen')})`, 'the pill goes when nothing works');
     await p.click('#historyToggle');
     await p.click('#keys');
@@ -1811,7 +1812,7 @@ const flows = {
     fs.mkdirSync(path.join(home, '舊版描述'), {recursive: true}); put('舊版描述/base.png.json', {words: [draft]}); put('base.txt', better);
     put('修正.json', {'base.png': {from: draft, to: better, changes: [['黑色短髮', '棕色短髮'], ['手拿書', '藍色書包'], ['木頭地板', ''], ['', '條紋上衣']]}});
     put('必寫項目.json', {for: ['衣服要寫材質', 'rich'], points: '髮色，髮型，視線方向，衣服材質'});
-    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(`${fixed}.checkVisibility()&&${fixed}.firstChild.textContent==='模型改了 4 處'&&${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'what was changed, and the list of the model');
     await p.click('.train-fixes summary'); assert.deepEqual(await p.run(`[...${fixed}.querySelectorAll('button')].map(b=>b.textContent)`), ['黑色短髮 → 棕色短髮', '手拿書 → 藍色書包', '木頭地板 → 拿掉', '補上 條紋上衣']);
     await tidy('what the model put right'); await look('fixes');
@@ -1822,12 +1823,12 @@ const flows = {
     // All of them at once with ‹. What was typed into the newer words is still there after the window was closed.
     await change(words(0), better.replace('站著', '坐著')); await p.until(`${fixed}.firstChild.textContent==='模型改了 4 處'`);
     await p.click('.train-card .train-turn button'); await p.until(`${words(0)}.value===${JSON.stringify(draft)}&&${fixed}.hidden`, 'as the model wrote it first');
-    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${words(0)}?.value===${JSON.stringify(draft)}`);
+    await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${words(0)}?.value===${JSON.stringify(draft)}`);
     assert.equal(await p.run(`${turn}.textContent`), '‹1/2›'); await p.click('.train-card .train-turn button:last-child'); await p.until(`${words(0)}.value===${JSON.stringify(better.replace('站著', '坐著'))}`, 'nothing is lost by looking');
     // Where somebody looks was taken out and nothing took its place. The page asks for it until it is there.
     const told = await p.run(`${words(0)}.value`); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.pictures.find(y=>y.file==='base.png').words===${JSON.stringify(told)})`, 'the page has stored it, so it does not write over the next words');
     put('base.txt', '一位少年，棕色短髮。'); put('修正.json', {'base.png': {from: '一位少年，視線看向左下方，黑色短髮。', to: '一位少年，棕色短髮。', changes: [['視線看向左下方', ''], ['黑色短髮', '棕色短髮']]}});
-    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${fixed}.firstChild.textContent==='模型改了 2 處。視線拿掉了，請自己補'`);
+    await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${fixed}.firstChild.textContent==='模型改了 2 處。視線拿掉了，請自己補'`);
     await change(words(0), '一位少年，雙眼看向前方，棕色短髮。'); await p.until(`${fixed}.firstChild.textContent==='模型改了 2 處'`, 'it is there now'); await change(words(0), told);
     assert.equal(await p.run(`document.querySelector('#trainFix').closest('.row').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
     // The person may change the list. Without words it is the one of the model again.
@@ -1858,7 +1859,7 @@ const flows = {
     await change(`document.querySelector('#trainHigh')`, '1200'); for (let n = 0; n < 50 && await p.run(edge) !== '820x1200'; n++) await sleep(100);
     assert.equal(await p.run(edge), '820x1200'); await tidy('a size of its own'); await look('own-size');
     await change(`document.querySelector('#trainHigh')`, '3000'); await p.until(`/更吃顯示卡記憶體/.test(${note})`, 'a large one tells what it costs');
-    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`);
+    await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`);
     await p.until(`document.querySelector('#trainEdge').value==='own'&&document.querySelector('#trainHigh').value==='3000'&&document.querySelector('#trainChoice').length>0&&!document.querySelector('#trainPictures').hidden`, 'it is still there');
     await change(`document.querySelector('#trainEdge')`, '0'); await p.until(`document.querySelector('#trainOwn').hidden&&/^每張都用/.test(${note})`, 'and back to the size of the pictures');
   },
@@ -1973,7 +1974,7 @@ const flows = {
     fs.mkdirSync(loras, {recursive: true});
     for (const steps of [350, 700]) fs.writeFileSync(path.join(loras, `厚塗人物-v1-${steps}.safetensors`), '');
     await control({loras: ['厚塗人物-v1-350.safetensors', '厚塗人物-v1-700.safetensors']});
-    await p.click('#trainClose'); await open();
+    await shut(); await open();
     await p.until(`${go}==='試畫比較'`, 'the results are found'); await look('waiting');
     await p.click('#trainGo');
     await p.until(shown('#trainStop'), 'the run can be stopped'); assert.equal(await p.run(shown('#trainNeeds')), false, 'it has begun, so nobody asks any more'); await tidy('while it draws'); await look('drawing');
@@ -2089,7 +2090,7 @@ const flows = {
     // It writes first and trains after that. Every page says so, also one that did not begin it, and only while that is true.
     await p.click('#trainStraight'); await p.until(`${text('#trainGo')}==='寫描述並訓練 · 2 張'`);
     const writing = {step: 'describe', whole: true, phase: null, done: 1, total: 4, left: 60, after: 0, began: began - 600, text: '正在替 small.png 寫描述', curve: []};
-    await go(writing); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await go(writing); await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/寫完會接著訓練。$/'); await tidy('it writes and will train'); await look('writing');
     // One picture takes a while. The page shows which one it is, and something on it moves every second.
     const clock = text('#trainClock'), doing = `[...document.querySelectorAll('.train-card.doing')].map(c=>c.querySelector('.train-pair img').alt).join()`;
@@ -2114,7 +2115,7 @@ const flows = {
     await p.size(1366, 768); await tidy('the subjects before the training'); await look('subjects');
     await go({step: 'train', phase: 'ready', done: 0, total: 1000, left: 4600, after: 300, began: began + 1190, text: '正在準備訓練', curve: []});
     await said('#livePercent', '/^[01]%$/'); // The time that the words took is not a share of the training.
-    await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(shown('#trainLive'), 'the run is shown'); assert.equal(await read('#liveTitle'), '正在準備訓練'); assert.match(await read('#liveLeft'), /^還要約 1 小時 2\d 分$/);
     assert.equal(await p.run(shown('#liveCurveBox')), false, 'no curve before the first steps'); await tidy('a run that gets ready'); await look('ready');
     await go({step: 'train', phase: 'train', done: 420, total: 1000, left: 1500, after: 300, began, text: '正在訓練', curve});
@@ -2191,11 +2192,11 @@ const flows = {
     // Windows waits for a restart. The window says so beside the button, and the button works.
     assert.equal(await p.run(shown('#trainRestart')), false, 'nothing waits');
     const restart = 'Windows 更新後還沒重新開機，請先重新開機再開始。不然它可能在 3:00 到 9:00 之間自己重開，工作就會中斷。';
-    await p.click('#trainClose'); await p.run(`window.list=${JSON.stringify({running: null, last: null, restart})}`); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await shut(); await p.run(`window.list=${JSON.stringify({running: null, last: null, restart})}`); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await p.until(shown('#trainRestart'), 'a restart waits'); assert.equal(await read('#trainRestart'), restart); assert.equal(await p.run(`document.querySelector('#trainGo').disabled`), false);
     await tidy('a restart waits'); await look('restart'); await p.size(390, 844); await tidy('a restart waits, on a phone'); await look('restart-phone'); await p.size(1366, 768);
     // The pill leads back to the training, also while it only writes and the card says no more than that.
-    await p.click('#trainClose');
+    await shut();
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{const a=await real(u,...r);return u==='/api/gpu-status'&&window.card?Response.json({...await a.json(),lease:window.card}):a;};window.list={running:'厚塗人物',last:null};window.card={state:'busy',mine:true,environment:'main',task:'vision',label:'讀圖',seconds:57,waiting:[]};})()`);
     await p.until(`(metricsNext=0,void refreshHardware(),${shown('#runtimeOpen')})`, 'the pill says that the card works'); await tidy('the pill of a training'); await look('pill');
     await p.click('#runtimeOpen'); await p.until(`document.querySelector('#trainDialog').open&&document.querySelector('#trainChoice').value==='厚塗人物'`, 'the training that runs');
@@ -2205,9 +2206,9 @@ const flows = {
       await p.run(`window.list={running:null,last:${JSON.stringify({name: '厚塗人物', step: 'train', failed: false, stopped: false, ...last})}}`); await sleep(250);
       return p.run(`told.splice(0)`);
     };
-    await p.run(`window.list={running:null,last:null}`); await p.click('#trainClose'); await sleep(200);
+    await p.run(`window.list={running:null,last:null}`); await shut(); await sleep(200);
     assert.deepEqual(await ends({}), ['訓練完成：試畫也畫好了，可以挑一份。']);
-    await p.run(`newest.onclick()`); await p.until(`document.querySelector('#trainDialog').open`, 'a click opens the training'); await p.click('#trainClose');
+    await p.run(`newest.onclick()`); await p.until(`document.querySelector('#trainDialog').open`, 'a click opens the training'); await shut();
     assert.deepEqual(await ends({failed: true}), ['訓練沒有完成：打開訓練頁看原因。']);
     assert.deepEqual(await ends({stopped: true}), [], 'whoever stopped it knows');
     await p.run(`window.front=true`); assert.deepEqual(await ends({}), [], 'the page is in front');
@@ -2227,7 +2228,7 @@ const flows = {
     await p.run(`window.lacks=[['ComfyUI','','yes',''],['寫描述的模型','Qwen4','unsure','Ollama 還沒啟動。']].map(([what,name,verdict,todo])=>({what,name,verdict,todo,link:''}));trainingLook()`);
     await said('#trainNeeds summary', '/^？ 有 1 項要開始之後才能確認$/'); assert.deepEqual(await p.run(`[document.querySelector('#trainNeeds').dataset.verdict,...[...document.querySelectorAll('#trainNeeds li')].map(li=>li.textContent)]`), ['unsure', '？寫描述的模型：Qwen4Ollama 還沒啟動。', '✓ComfyUI']);
     await p.click('#trainOnward'); await p.until(`sent.length===1`); assert.deepEqual(await p.run(`sent[0]`), {step: 'train', onward: true});
-    await p.run(`window.rest.same=false`); await p.click('#trainClose'); await p.click('#artMenu summary'); await p.click('#trainOpen');
+    await p.run(`window.rest.same=false`); await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen');
     await said('#trainNote', '/改過了，所以不能從第 420 步接著練/'); assert.equal(await p.run(shown('#trainOnward')), false);
   },
   // A trial picture in the whole window: to another scene, to another result and beside the picture of the person, always at the same place.
