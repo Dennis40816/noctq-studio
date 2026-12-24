@@ -163,7 +163,14 @@ def noted(path):
 
 
 def checks(folder):
-    return noted(folder / CHECKS)
+    known = noted(folder / CHECKS)
+    for file, entry in [*known.items()]:
+        if new := entry.pop('new', None):  # See keep_check().
+            if new['of'] == words_of(folder / file):
+                known[file] = new
+            elif not entry:
+                del known[file]
+    return known
 
 
 def doubts(words, entry):
@@ -174,13 +181,18 @@ def doubts(words, entry):
     return set(said) <= known, [w for w in wrong if w[0] in said]
 
 
-def keep_check(path, words, wrong, written=None, own=()):
+def keep_check(path, words, wrong, written=None, of=None, own=()):
     """No words at all stand for a description that a model wrote and that nobody compared with the picture yet. written: that description, so that words which a person changed since are told apart.
 
+    of: the description that is put beside the picture right after this. Until it is there, what is known about the one from before counts. So a run that is cut off in between marks no words of a person.
     own: what the program put at the beginning and the end for the wish. Another wish takes it out again."""
-    folder, known = path.parent, checks(path.parent)
-    own = [*dict.fromkeys([*(known.get(path.name) or {}).get('own', ()), *own])]
-    put(folder / CHECKS, json.dumps({**known, path.name: {'words': words, 'wrong': wrong, **({'written': written} if written else {}), **({'own': own} if own else {})}}, ensure_ascii=False, indent=1))
+    known = checks(path.parent)
+    was = known.get(path.name) or {}
+    own = [*dict.fromkeys([*was.get('own', ()), *own])]
+    entry = {'words': words, 'wrong': wrong, **({'written': written} if written else {}), **({'own': own} if own else {})}
+    if of:
+        entry = {**was, 'new': {**entry, 'of': of}}
+    put(path.parent / CHECKS, json.dumps({**known, path.name: entry}, ensure_ascii=False, indent=1))
 
 
 def keep_unclear(path, words):

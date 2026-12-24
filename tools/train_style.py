@@ -921,7 +921,7 @@ def unwritten(path, on=True):
 def write_out(path):
     """Whether new words were kept that can be checked."""
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
-    lacks = []
+    lacks, own = [], sum(fixed(chosen['描述方向']), [])
     try:
         if hint and before:
             words = revised(picture, renewed(path, before, chosen['描述方向']), hint, chosen)
@@ -948,13 +948,17 @@ def write_out(path):
         used(path, hint, *(('part', still(lacks)) if lacks else () if clear else ('same',)))
         unwritten(path, not clear)
         training.keep_old(path, before)
+        if clear:  # Before the words themselves. A run that is cut off in between would leave words that nobody knows to be unchecked.
+            keep_check(path, '', [], None if hint else words, words, own)  # What a person asked for is checked, and never corrected without them.
+        else:
+            training.keep_unclear(path, words)  # There were none before.
         training.put(path.with_suffix('.txt'), words)
         # What was put right in the words before is not in these. After a hint the person sees what it changed.
         training.keep_fix(path, before if hint and before else words, words, differences(before, words) if hint and before else (), hint)
         if not clear:
             say(path.name, '這不是描述：' + words)
-            return training.keep_unclear(path, words)
-        keep_check(path, '', [], None if hint else words, sum(fixed(chosen['描述方向']), []))  # What a person asked for is checked, and never corrected without them.
+            return None
+        keep_check(path, '', [], None if hint else words, own=own)  # What a person asked for is checked, and never corrected without them.
         say(path.name, words)
         return True
 

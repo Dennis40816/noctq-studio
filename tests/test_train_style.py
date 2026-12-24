@@ -782,6 +782,52 @@ class TrainStyle(unittest.TestCase):
             tool.run('我的', 'describe')
         self.assertEqual(asked, [])
 
+    def test_words_that_no_run_came_back_to_are_known_to_be_unchecked(self):
+        """The process ends right after every file that it writes, one time after the other."""
+        class Killed(BaseException):
+            pass
+        real, path = training.put, self.add('a.png')
+        training.change(self.folder, {'自動修正': True, '描述模型': 'ollama', '檢查模型': 'ollama'})
+        typed, wrong = '我寫的，看著鏡頭，坐著', [['看著鏡頭', '看著右邊']]
+        for before, hint, answer in (('', '', '人物：一位少年，站著'), ('', '', '抱歉，我無法描述這張圖片。'), (typed, '他站著', '我寫的，看著鏡頭，站著。')):
+            async def ask(system, request, **how):
+                return ('1｜有' if system == tool.OBEY else answer), True
+            left, whole = 0, False
+            while not whole:
+                left, count = left + 1, 0
+
+                def put(place, words):
+                    nonlocal count
+                    real(place, words)
+                    count += 1
+                    if count == left:
+                        raise Killed
+                for name in (training.CHECKS, training.FIXES):
+                    (self.folder / name).unlink(missing_ok=True)
+                path.with_suffix('.txt').write_text(before, 'utf-8')
+                if before:
+                    training.keep_check(path, before, wrong)
+                training.keep_hint(path, hint)
+                with self.subTest(before=before, answer=answer, left=left), mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'hands', lambda *a: None):
+                    try:
+                        with mock.patch.object(training, 'put', put):
+                            tool.write_out(path)
+                        whole = True
+                    except Killed:
+                        pass
+                    if (words := training.words_of(path)) == before:
+                        self.assertEqual(training.only_written(self.folder), [], 'nothing was written yet')
+                        if before:
+                            self.assertEqual(training.doubts(words, training.checks(self.folder).get('a.png')), (True, [tuple(w) for w in wrong]), 'what is known about the words from before stays')
+                        path.with_suffix('.txt').write_text('我剛打的', 'utf-8')
+                        self.assertEqual((training.only_written(self.folder), training.unclear(self.folder)), ([], []), 'words of a person')
+                    elif '抱歉' in answer:
+                        self.assertEqual(training.unclear(self.folder), ['a.png'])
+                    else:
+                        self.assertEqual((training.only_written(self.folder), tool.follow_up(path)), ([path], 'check' if hint else 'correct'))
+                        self.assertIn('有 1 張寫好了，還沒有檢查', training.left_over(self.folder))
+            self.assertGreater(left, 3)
+
     def test_a_failure_names_the_picture(self):
         self.add('a.png', words='一位少年')
         self.add('b.png')
