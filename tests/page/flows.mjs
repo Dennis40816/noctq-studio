@@ -1632,6 +1632,7 @@ const flows = {
     const line = `getComputedStyle(document.querySelector('.train-pair .clear')).clipPath`, half = await p.run(line);
     await p.run(`(()=>{const e=document.querySelector('#trainSplit');e.value=80;e.dispatchEvent(new Event('input'));})()`);
     assert.notEqual(await p.run(line), half, 'the slider moves the line in the pictures');
+    assert.deepEqual([await p.run(`${text('#trainSlide')}.trim().split(/\\s+/)`), await p.run(line)], [['去背後', '原圖'], 'inset(0px 20% 0px 0px)'], 'each name is on the side that it names');
     await tidy('pictures with words'); await look('pictures');
     await p.click('.train-pair'); await p.until(`${isOpen}&&!${large}.hidden&&!document.querySelector('#picCut').hidden`, 'the picture, large');
     const plain = await p.run(`${large}.src`); await p.click('#picCut'); await p.until(`${large}.src!==${JSON.stringify(plain)}&&!${large}.hidden&&document.querySelector('#picCut').ariaPressed==='true'`, 'only its subject, in the same place');
