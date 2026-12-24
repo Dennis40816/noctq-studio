@@ -61,7 +61,7 @@ class Folders(unittest.TestCase):
         self.assertEqual((back['name'], back['cover'], back['pictures']), ('水彩', GREEN, [RED, BLUE]))
 
     def test_any_name_gets_a_folder_and_keeps_itself(self):
-        names = ['日/夜: 誰?', '日夜 誰', '結尾.', '結尾', 'NUL', 'CON', '???', 'Ink', 'ink', '[髮色] 風', '長' * 200]
+        names = ['半\ud83d個', '日/夜: 誰?', '日夜 誰', '結尾.', '結尾', 'NUL', 'CON', '???', 'Ink', 'ink', '[髮色] 風', '長' * 200]
         for name in names:
             looks.save({'name': name, 'text': 'words of ' + name, 'pictures': [RED]})
         self.assertEqual(self.names(), names, 'in the order in which they were made')
@@ -159,6 +159,20 @@ class Folders(unittest.TestCase):
         # The names are changed after everything is on the disk, 畫風.json last. Until then the pictures of before are the ones that count.
         with mock.patch.object(looks, 'move', side_effect=PermissionError(13, 'in use')), self.assertRaises(PermissionError):
             looks.save(change)
+        self.assertEqual(self.files(), before)
+        real = os.replace
+
+        def held(a, b):
+            if Path(b).name == '畫風.json':
+                raise PermissionError(13, 'in use')
+            real(a, b)
+        with mock.patch.object(looks.os, 'replace', held), mock.patch.object(looks.time, 'sleep'), self.assertRaises(PermissionError):
+            looks.save(change)  # The new preview was in its place already.
+        self.assertEqual(self.files(), before)
+        jpeg = io.BytesIO()
+        picture((64, 48)).save(jpeg, 'JPEG')
+        with mock.patch.object(looks.os, 'replace', held), mock.patch.object(looks.time, 'sleep'), self.assertRaises(PermissionError):
+            looks.save({**change, 'cover': base64.b64encode(jpeg.getvalue()).decode()})  # Under another name than the old one.
         self.assertEqual(self.files(), before)
         self.assertEqual(looks.save(change)['text'], 'b', 'the version is still the same, so the person can simply try again')
 

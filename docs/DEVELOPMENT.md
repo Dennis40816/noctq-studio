@@ -16,7 +16,7 @@
 | `Start-Test.ps1` | 啟動測試環境，見[建立測試環境](#建立測試環境) |
 | `models.json` | 模型清單：來源、大小、SHA-256 |
 
-這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`style-training`（訓練圖）、`logs`、`cache`。更新程式不會動到它們。
+這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`styles`（自訂畫風）、`style-training`（訓練圖）、`logs`、`cache`。更新程式不會動到它們。
 
 ## 一次修改的流程
 
@@ -132,6 +132,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定 |
+| 自訂畫風 | `noctq_looks.py`、`noctq_backup.py` | 每個畫風是 `styles` 裡的一個資料夾，內容和匯出檔相同。存檔時最後才換 `畫風.json`，換好才算數。每次讀取都附一個版本，拿舊版來存會被拒絕。舊的瀏覽器資料由 `board.js` 的 `moveLooks` 搬進來 |
 | 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會顯示「模型未回報」 |
 
 - 修改尺寸或步數時，只改 `noctq_sizes.py`，不要在網頁另外寫死。
