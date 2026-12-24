@@ -49,6 +49,7 @@ LEFT = '略過.json'  # {'words': the pictures without a usable description, 'cu
 HALF = '沒寫完.json'  # {file: its description}, when that one reached the most that one answer holds.
 DRAFTS = '初稿'  # One file for every picture whose description is made of several, until that one is there. Only the run writes it.
 MERGED = '合成.json'  # {file: its description, how many it was made of, and whether they really became one}.
+BONES = '骨架.json'  # {file: where the limbs are, as SDPose measured them}. Only the run writes it, and it can measure them again.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 SAID = '每張的提示.json'  # {file: what the person says about that picture}. It holds for every description of it, until the person changes it. Only the workbench writes it.
 FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
@@ -277,6 +278,22 @@ def drop_drafts(path):
         (path.parent / DRAFTS / f'{path.name}.json').unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def _as_it_is(path):
+    known = path.stat()
+    return [known.st_size, known.st_mtime_ns]
+
+
+def bones(path):
+    """{'size': [width, height], 'joints': what noctq_body reads, or None when nobody is there}, or None when this picture was not measured yet."""
+    known = noted(path.parent / BONES).get(path.name) or {}
+    return known if known.get('of') == _as_it_is(path) else None
+
+
+def keep_bones(path, size, joints):
+    there = {file: one for file, one in noted(path.parent / BONES).items() if (path.parent / file).is_file()}
+    put(path.parent / BONES, json.dumps({**there, path.name: {'of': _as_it_is(path), 'size': size, 'joints': joints}}, ensure_ascii=False))
 
 
 def keep_merged(path, words, count, whole):

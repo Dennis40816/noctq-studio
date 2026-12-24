@@ -1,5 +1,6 @@
 """Training a style without a graphics card: pictures, settings, what comes next, the page's requests and the run itself."""
 import asyncio
+import base64
 import functools
 import importlib.util
 import io
@@ -29,18 +30,22 @@ from PIL import Image, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app'), str(Path(__file__).resolve().parents[1] / 'tools')]
 import noctq_basalt
+import noctq_body
 import noctq_english
 import noctq_gpu
 import noctq_harness
 import noctq_helper
 import noctq_lease
 import noctq_ollama
+import noctq_pose
+import noctq_traditional
 import noctq_training as training
 import train_style as tool
 import training_progress
 from lab import Environment, Service, _open, free_port, picture, png
 
 REAL_LONGER = tool.longer
+TINY = base64.b64decode(png(picture((640, 640))))
 
 
 class TrainStyle(unittest.TestCase):
@@ -2690,6 +2695,8 @@ class TrainStyle(unittest.TestCase):
             async def answer(system, request, **how):
                 if system == tool.POINT:
                     return boxes, True
+                if system == tool.WHOSE:
+                    return '1｜本人', True
                 if system != tool.JUDGE:
                     asked.append((system, request))
                 return '人物：一位少年\n姿勢：雙手抱著膝蓋，坐著', True
@@ -2698,6 +2705,210 @@ class TrainStyle(unittest.TestCase):
                 self.assertTrue(all(request.startswith(told) for _, request in asked), asked[0][1])
                 self.assertEqual('畫面左側的手：' in asked[0][0], left, 'a side without a hand is not asked about')
                 self.assertEqual(training.words_of(self.folder / 'a.png'), words + '。')
+
+    LARGE = {**training.DEFAULTS, '描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'rich'}
+
+    def pointed(self, there, *answers, bones=None, **chosen):
+        """What hands() makes of these boxes, [(label, x, y)], and of these answers to the question whose they are. Also the questions."""
+        asked, answers = [], [*answers]
+        boxes = json.dumps([{'label': name, 'bbox_2d': [x - 40, y - 40, x + 40, y + 40]} for name, x, y in there], ensure_ascii=False)
+
+        async def answer(system, request, **how):
+            asked.append((system, request, how))
+            return boxes if system == tool.POINT else answers.pop(0), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+            return tool.hands(TINY, {**self.LARGE, **chosen}, bones), asked
+
+    def test_a_hand_that_reaches_in_is_not_one_of_the_person(self):
+        """The black sleeve of somebody who put a scarf on her became her own black sweater, and the check found nothing wrong with it."""
+        there = [('頭', 500, 200), ('手', 700, 400), ('手', 300, 400)]
+        seen, asked = self.pointed(there, '1｜別人\n2｜別人', '1｜别人\n2｜別人（手臂從畫面邊緣伸進來）')
+        self.assertEqual(seen, {'左': 0, '右': 0, '別人': {'左': 1, '右': 1}})
+        self.assertTrue(asked[1][1].startswith('圖中主要的人物只有一位。\n手的位置：\n1. bbox_2d [260, 360, 340, 440]\n2. bbox_2d [660, 360, 740, 440]\n答案只能是其中一個：本人（'), asked[1][1])
+        self.assertEqual({how['png'] for *_, how in asked}, {asked[0][2]['png']}, 'the same picture comes first every time, so it is read once')
+        said = tool.known(seen)
+        self.assertIn('從畫面外伸進來的別人的手：畫面左側一隻，畫面右側一隻。', said)
+        self.assertTrue(said.startswith('已經確認看得到的手：沒有。') and said.endswith('沒有別的手。\n'), said)
+        look = tool.lines_for(tool.LOOKS[0], seen)
+        self.assertEqual((look.count('側的手：'), look.count('\n別人的手：')), (0, 1))
+        self.assertIn('\n別人的手：', tool.lines_for(tool.DESCRIBE, seen))
+        self.assertEqual(tool.told('姿勢：站著\n別人的手：別人的手從畫面左側伸進來，別人的雙手拉著圍巾', seen=seen), ['站著', '別人的手從畫面左側伸進來', '別人的雙手拉著圍巾'])
+
+    def test_whose_a_hand_is_takes_two_answers_that_agree(self):
+        one, two = [('頭', 500, 200), ('手', 300, 600)], [('頭', 500, 200), ('手', 300, 600), ('手', 700, 600)]
+        for there, answers, wanted, questions in (
+                (one, ['1｜本人', '1｜本人'], {'左': 1, '右': 0}, 3),
+                (two, ['1. 本人\n2. 本人', '1｜「本人」\n2｜「本人」'], {'左': 1, '右': 1}, 3),
+                (one, ['1｜本人', '1｜別人', '1｜別人'], {'左': 0, '右': 0, '別人': {'左': 1, '右': 0}}, 4),
+                (one, ['1｜別人', '1｜本人', '1｜分不清'], {'左': 0, '右': 0, '不明': {'左': 1, '右': 0}}, 4),
+                (one, ['1｜分不清', '1｜分不清'], {'左': 0, '右': 0, '不明': {'左': 1, '右': 0}}, 3),
+                (two, ['1｜本人\n2｜別人', '1｜本人', '1｜別人\n2｜別人'], {'左': 1, '右': 0, '別人': {'左': 0, '右': 1}}, 4),
+                (one, ['看起來是她的手'], {'左': 1, '右': 0}, 2),  # No answer to the question. Then it is as it was without it.
+                ([('手', 300, 600)], [], {'左': 1, '右': 0}, 1)):  # Hands alone are what the picture is about.
+            with self.subTest(answers=answers):
+                seen, asked = self.pointed(there, *answers)
+                self.assertEqual((seen, len(asked)), (wanted, questions))
+        self.assertEqual(self.pointed(one, 略過的指示=['認手'])[0], {'左': 1, '右': 0}, 'switched off, nobody asks')
+        self.assertIn('分不清是誰的手：畫面左側一隻。寫它在做什麼就好，不要說是誰的。', tool.known({'左': 0, '右': 0, '不明': {'左': 1, '右': 0}}))
+        self.assertEqual(tool.lines_for(tool.LOOKS[0], {'左': 0, '右': 0, '不明': {'左': 1, '右': 0}}).count('側的手：'), 1, 'what it does is still told')
+
+    def test_a_place_too_small_for_a_hand_is_looked_at_by_itself(self):
+        """Arms held behind the back: it pointed at both elbows, and the description told of two hands."""
+        def seen(answer, small, **chosen):
+            asked = []
+            boxes = json.dumps([{'label': '頭', 'bbox_2d': [400, 20, 600, 220]}, {'label': '手', 'bbox_2d': [600, 400, 600 + small, 400 + small]}], ensure_ascii=False)
+
+            async def ask(system, request, **how):
+                asked.append((system, how['png']))
+                return {tool.POINT: boxes, tool.THERE: answer}.get(system, '1｜本人'), True
+            with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+                return tool.hands(TINY, {**self.LARGE, **chosen}), asked
+        none, asked = seen('看不到', 20)
+        self.assertEqual((none, [system for system, _ in asked]), ({'左': 0, '右': 0}, [tool.POINT, tool.THERE]), 'and nobody asks whose it is')
+        self.assertNotEqual(asked[0][1], asked[1][1], 'only that place is shown')
+        self.assertEqual(seen('看得到', 20)[0], {'左': 0, '右': 1})
+        large, asked = seen('看不到', 60)
+        self.assertEqual((large, len(asked)), ({'左': 0, '右': 1}, 3), 'large enough, so it is not asked about')
+
+    def test_with_several_persons_every_hand_gets_its_own(self):
+        there = [('頭', 700, 200), ('頭', 300, 200), ('手', 600, 500), ('手', 400, 500)]
+        seen, asked = self.pointed(there, '1｜左邊的人\n2｜右邊的人', '1｜左邊的人\n2｜右邊的人')
+        self.assertIn('圖中有 2 個人。左邊的人：頭在 bbox_2d [260, 160, 340, 240]。右邊的人：頭在 bbox_2d [660, 160, 740, 240]。', asked[1][1])
+        self.assertIn('答案只能是其中一個：左邊的人、右邊的人、別人（', asked[1][1])
+        self.assertEqual(seen, {'左': 1, '右': 1, '人數': 2, '誰': [['左', 0], ['右', 1]]})
+        self.assertIn('畫面左側有一隻是左邊的人的。畫面右側有一隻是右邊的人的。', tool.known(seen))
+        doubt = self.pointed(there, '1｜左邊的人\n2｜右邊的人', '1｜右邊的人\n2｜右邊的人', '1｜分不清\n2｜右邊的人')[0]
+        self.assertEqual(doubt, {'左': 0, '右': 1, '不明': {'左': 1, '右': 0}, '人數': 2, '誰': [['右', 1]]})
+        three = self.pointed([('頭', 500, 200), *there], '1｜左起第一個人\n2｜左起第三個人', '1｜左起第一個人\n2｜左起第三個人')[0]
+        self.assertEqual(three['誰'], [['左', 0], ['右', 2]])
+        self.assertIn('左起第三個人的', tool.known(three))
+        self.assertEqual(json.loads(json.dumps(seen)), seen, 'it is kept beside the drafts')
+
+    # A person who stands and waves: the arm on the left side of the picture is up, the other one hangs. In a picture of 640 x 640.
+    WAVES = {'body': [[320, 130, .9], [320, 200, .9], [270, 200, .9], [220, 150, .9], [200, 80, .9], [370, 200, .9], [390, 280, .9], [395, 360, .9],
+                      [290, 360, .9], [285, 460, .9], [280, 560, .9], [350, 360, .9], [355, 460, .9], [360, 560, .9], [310, 120, .9], [330, 120, .9], [300, 125, .9], [340, 125, .9]],
+             'hands': {'右': [[200, 80 - n, .9] for n in range(21)], '左': [[395, 360 + n, .9] for n in range(21)]},
+             'feet': {'右': [[260, 580, .9], [265, 582, .9], [285, 570, .9]], '左': [[380, 580, .9], [375, 582, .9], [355, 570, .9]]}}
+    MEASURED = {'size': [640, 640], 'joints': WAVES}
+    HEAD, HIGH, LOW = ('頭', 500, 190), ('手', 312, 110), ('手', 617, 580)
+
+    def test_where_the_limbs_point_goes_along(self):
+        seen, _ = self.pointed([self.HEAD, self.HIGH, self.LOW], '1｜本人\n2｜本人', '1｜本人\n2｜本人', bones=self.MEASURED)
+        lines = seen['身體']
+        for one in ('軀幹：從脖子到腰朝下方，直立', '畫面左側的前臂：從手肘朝上方，手肘微彎', '畫面右側的小腿：從膝蓋朝下方，膝蓋伸直', '畫面左側的手：從手腕朝上方，比頭、肩膀、腰、膝蓋高'):
+            self.assertIn(one, lines)
+        self.assertTrue(tool.posture(seen, self.LARGE).startswith(tool.BODY + '頭：'))
+        for look in (tool.LOOKS[0], tool.DESCRIBE, noctq_harness.final(self.LARGE)):
+            self.assertEqual(tool.lines_for(look, seen).count('\n手腳：'), 1)
+        self.assertNotIn('手腳：', tool.lines_for(tool.LOOKS[1], seen) + tool.lines_for(tool.LOOKS[0], {'左': 1, '右': 1}))
+        self.assertEqual(tool.told('姿勢：站著\n手腳：畫面左側的手臂向上舉過頭，雙腿伸直', seen=seen), ['站著', '畫面左側的手臂向上舉過頭', '雙腿伸直'])
+        self.assertNotIn('身體', self.pointed([self.HEAD, self.HIGH], '1｜本人', '1｜本人')[0], 'not measured')
+
+    def test_only_what_is_sure_to_be_of_this_person_is_told(self):
+        """SDPose guesses the hand in a pocket, and it takes the hand of somebody else for one of this person."""
+        def told(there, answer, bones=self.MEASURED):
+            return '\n'.join(self.pointed(there, answer, answer, bones=bones)[0].get('身體', []))
+        hidden = told([self.HEAD, self.HIGH], '1｜本人')
+        self.assertIn('畫面左側的手：', hidden)
+        self.assertNotIn('畫面右側的手：', hidden)
+        self.assertIn('畫面右側的前臂：', hidden, 'the arm is there all the same')
+        lent = told([self.HEAD, self.HIGH, self.LOW], '1｜別人\n2｜本人')
+        self.assertNotRegex(lent, '畫面左側的(?:手|前臂)：')
+        self.assertIn('畫面左側的上臂：', lent)
+        self.assertEqual(told([('頭', 100, 800), self.HIGH], '1｜本人'), '', 'the head is somewhere else, so these are the joints of somebody else')
+        self.assertEqual(told([self.HEAD, ('頭', 900, 200), self.HIGH], '1｜左邊的人'), '', 'nobody knows which of the two was measured')
+        self.assertEqual(told([self.HEAD, self.HIGH], '1｜本人', {'size': [640, 640], 'joints': None}), '')
+        portrait = {**self.WAVES, 'body': [[x, y, .9 if n in (0, 1, 2, 5, 14, 15, 16, 17) else .1] for n, (x, y, _) in enumerate(self.WAVES['body'])]}
+        self.assertEqual(told([self.HEAD], '', {'size': [640, 640], 'joints': portrait}), '', 'a portrait shows no limbs')
+
+    def test_the_limbs_are_measured_once_and_before_the_first_question(self):
+        order, ready = [], mock.Mock(large={'ollama': 'large:35b'}, pose_model='sdpose.safetensors', helper_clip='')
+        for name in 'abc':
+            picture((640, 640)).save(self.folder / f'{name}.png')
+        (self.folder / 'c.txt').write_text('已經有描述。', 'utf-8')
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+
+        def slot(api, *_, uses, **__):
+            order.append(uses['model'])
+            return nullcontext()
+        with mock.patch.multiple(tool, CONFIG=ready, image_slot=slot, ALONG=0), mock.patch.object(noctq_pose, 'measured', side_effect=lambda data: order.append('one') or self.WAVES) as measured:
+            tool.measure(self.folder)
+            self.assertEqual(order, ['SDPose', 'one', 'one'], 'only those without words, and the card is taken once')
+            self.assertEqual(training.bones(self.folder / 'a.png'), {'of': mock.ANY, 'size': [640, 640], 'joints': self.WAVES})
+            tool.measure(self.folder)
+            self.assertEqual(len(order), 3, 'it is known by now')
+            tool.measure(self.folder, (training.ALL,))
+            self.assertEqual(order[3:], ['SDPose', 'one'])
+            picture((320, 640)).save(self.folder / 'a.png')
+            self.assertIsNone(training.bones(self.folder / 'a.png'), 'another picture under the same name')
+            measured.side_effect = RuntimeError('ComfyUI 找不到指定的模型檔。')
+            tool.measure(self.folder, ('a.png',))  # Without it the model goes by the picture alone.
+            for off in ({'略過的指示': ['骨架']}, {'純提示': True}, {'略過的指示': [], '純提示': False, '描述模型': 'builtin'}):
+                training.change(self.folder, off)
+                del order[:]
+                tool.measure(self.folder, ('a.png',))
+                self.assertEqual(order, [], off)
+
+    def test_the_joints_of_the_node_are_read(self):
+        flat = lambda points: [v for p in points for v in p]
+        node = [{'people': [{'pose_keypoints_2d': flat(self.WAVES['body']), 'foot_keypoints_2d': flat(self.WAVES['feet']['左'] + self.WAVES['feet']['右']),
+                             'hand_right_keypoints_2d': flat(self.WAVES['hands']['左']), 'hand_left_keypoints_2d': flat(self.WAVES['hands']['右'])}]}]
+        self.assertEqual(noctq_body.joints_of(json.dumps(node)), self.WAVES, 'the node calls the left hand the right one')
+        for nobody in ([{'people': []}], [{}], [{'people': [{'pose_keypoints_2d': [0] * 54}]}]):
+            self.assertIsNone(noctq_body.joints_of(json.dumps(nobody)))
+        upside = {**self.WAVES, 'body': [[x, 640 - y, sure] for x, y, sure in self.WAVES['body']], 'hands': {own: [[x, 640 - y, s] for x, y, s in some] for own, some in self.WAVES['hands'].items()}}
+        self.assertIn('軀幹：從脖子到腰朝上方，上下顛倒，腰比頭高', noctq_body.facts(upside, (640, 640)))
+        self.assertEqual(re.findall('[\u4e00-\u9fff]', ''.join(noctq_body.facts(self.WAVES, (640, 640), True))), [])
+        self.assertEqual(len(noctq_body.facts(self.WAVES, (640, 640), True)), len(noctq_body.facts(self.WAVES, (640, 640))))
+        self.assertEqual({k for k in noctq_body.CHINESE}, {k for k in noctq_body.ENGLISH})
+
+    @unittest.skipUnless(sys.platform == 'win32', 'the table is one of Windows')
+    def test_simplified_characters_become_traditional_ones(self):
+        for given, wanted in (('肩膀放松，头部微侧', '肩膀放鬆，頭部微側'), ('黑色短发，发丝垂在额前', '黑色短髮，髮絲垂在額前'), ('双手背在身后', '雙手背在身後'), ('一只手放在口袋里', '一隻手放在口袋裡'),
+                              ('松樹林的後方有一座城堡', '松樹林的後方有一座城堡'), ('招牌寫著「头发」', '招牌寫著「头发」'), ('皇后戴著王冠', '皇后戴著王冠'), ('', '')):
+            self.assertEqual(noctq_traditional.traditional(given), wanted)
+
+        async def answer(system, request, **how):
+            return '头发：黑色短发', True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+            self.assertEqual(tool.answered(tool.DESCRIBE, TINY, self.LARGE), '頭髮：黑色短髮')
+            self.assertEqual(tool.answered(tool.DESCRIBE, TINY, {**self.LARGE, '描述方向': '用簡體中文寫'}), '头发：黑色短发')
+
+    def test_what_is_said_twice_stays_once(self):
+        words = '一位少年，黑色短髮，雙眼直視前方，目光平視正前方，白色長袖襯衫，襯衫領口敞開，藍色長褲，站在教室裡，雙手抱胸，窗外有樹，午後的陽光，黑板在後方。'
+
+        def left(answer, words=words, **more):
+            async def ask(system, request, **how):
+                return answer, True
+            with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+                return tool.unrepeated(TINY, words, {**self.LARGE, **more})
+        self.assertEqual(left('3｜4'), words.replace('雙眼直視前方，', ''))
+        self.assertEqual(left('無'), words)
+        self.assertEqual(left('5｜7'), words, 'each of them has a colour of its own')
+        self.assertEqual(left('｜'.join(map(str, range(1, 13)))), words, 'a model that names all of them did not look')
+        self.assertEqual(left('3｜4', 描述方向='最後一句固定寫「雙眼直視前方」').count('雙眼直視前方'), 1)
+        self.assertEqual(left('1｜2', '一位少年，少年。'), '一位少年，少年。', 'a short one is not asked about')
+
+    def test_what_belongs_to_somebody_else_leaves_the_description(self):
+        seen, asked = {'左': 0, '右': 0, '別人': {'左': 1, '右': 0}}, []
+
+        def told(answer):
+            async def ask(system, request, **how):
+                asked.append((system, request))
+                return answer, True
+            return mock.patch.object(tool, 'ask', ask)
+        words = '一位少女，紅色圍巾，黑色長袖上衣，別人的手拉著圍巾，看著鏡頭。'
+        with mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+            for answer, left in (('3，4', '一位少女，紅色圍巾，別人的手拉著圍巾，看著鏡頭。'), ('無', words), ('1，2，3，4，5', words), ('8', words), ('', words)):
+                with self.subTest(answer=answer), told(answer):
+                    self.assertEqual(tool.unmixed(TINY, words, seen, self.LARGE), left)
+            self.assertIn('3. 黑色長袖上衣\n', asked[0][1])
+            del asked[:]
+            with told('3'):
+                for fine in (None, {'左': 1, '右': 1}, {'左': 0, '右': 0, '不明': {'左': 1, '右': 0}}):
+                    self.assertEqual(tool.unmixed(TINY, words, fine, self.LARGE), words)
+                self.assertEqual(tool.unmixed(TINY, words, seen, {**self.LARGE, '略過的指示': ['認手']}), words)
+            self.assertEqual(asked, [], 'no question when nobody else is there, or when the step is off')
 
     def test_chained_and_endless_phrases_are_put_right(self):
         self.assertEqual(tool.told('衣服：紫紅色圓領毛衣、毛衣表面有針織紋理、毛衣下擺寬鬆\n背景：藍天、草地、樹'), ['紫紅色圓領毛衣', '毛衣表面有針織紋理', '毛衣下擺寬鬆', '藍天、草地、樹'])
@@ -3625,14 +3836,14 @@ class Harness(unittest.TestCase):
 
     CHINESE = {**training.DEFAULTS, '指示語言': '中文'}
     FORMAT = {'JSON', 'label', 'bbox'}  # the names that the answer about the hands is read by
-    KINDS = 'ONE_PICTURE POINT DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
+    KINDS = 'ONE_PICTURE POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
 
     def test_the_questions_are_in_one_language(self):
         for kind in self.KINDS:
             text = getattr(noctq_harness, kind)
             said = noctq_harness.speak(text, self.CHINESE)
             self.assertEqual(set(re.findall('[A-Za-z]{2,}', said)) - self.FORMAT, set(), kind)
-            self.assertTrue(said != text or kind == 'POINT', kind)  # that one was Chinese from the start
+            self.assertTrue(said != text or kind in ('POINT', 'THERE', 'WHOSE', 'BODY'), kind)  # those were Chinese from the start
             self.assertEqual(noctq_harness.speak(text, {'指示語言': '原本'}), text, kind)
             self.assertEqual(sorted(set(re.findall('[｜#]', text))), sorted(set(re.findall('[｜#]', said))), f'{kind}: the marks that the answer is read by')
         for look in tool.LOOKS:
@@ -3723,14 +3934,14 @@ class English(unittest.TestCase):
 
         async def ask(system, request, **how):
             self.asked.append((system, request, how))
-            kind = next((k for k in ('JUDGE', 'INSTEAD', 'OBEY', 'REVISE', 'LIST', 'ABSENT', 'SUPPLY', 'POINT') if system.startswith(noctq_harness.speak(getattr(tool, k), {'指示語言': '英文'})[:200])), None)
+            kind = next((k for k in ('JUDGE', 'INSTEAD', 'OBEY', 'REVISE', 'LIST', 'ABSENT', 'SUPPLY', 'POINT', 'WHOSE', 'MIXED') if system.startswith(noctq_harness.speak(getattr(tool, k), {'指示語言': '英文'})[:200])), None)
             kind = kind or ('MORE' if 'already there' in system else 'LOOK')
             said = by[kind]
             return (said.pop(0) if isinstance(said, list) else said), True
         self.enterContext(mock.patch.object(tool, 'ask', ask))
 
     def test_nothing_chinese_is_asked_but_the_two_words_of_the_check(self):
-        for kind in 'ONE_PICTURE SIDES POINT EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
+        for kind in 'ONE_PICTURE SIDES POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
             said = noctq_harness.speak(getattr(noctq_harness, kind), {'指示語言': '英文'})
             self.assertEqual((self.HAN.findall(said), 'Chinese' in said, '：' in said), ([], False, False), (kind, said))
         for look in tool.LOOKS:
@@ -3807,11 +4018,16 @@ class English(unittest.TestCase):
 
     def test_the_hands_are_found(self):
         chosen = self.settle()
-        self.answer(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]},{"label":"head","bbox_2d":[1,1,2,2]},{"label":"animal paw","bbox_2d":[800,1,900,2]}]}')
-        seen = tool.hands(b'', chosen)
+        self.answer(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]},{"label":"head","bbox_2d":[1,1,60,60]},{"label":"animal paw","bbox_2d":[800,1,900,2]}]}', WHOSE='1｜own')
+        seen = tool.hands(TINY, chosen)
         self.assertEqual(seen, {'左': 1, '右': 0})
         self.assertEqual(self.asked[0][2]['schema']['properties']['boxes']['items']['properties']['label']['enum'], ['head', 'hand', 'animal paw'])
-        self.assertEqual(self.HAN.findall(tool.known(seen, True)), [])
+        self.assertEqual(self.HAN.findall(self.asked[1][1]), [])
+        for more in ({}, {'別人': {'左': 1, '右': 0}}, {'不明': {'左': 0, '右': 2}}, {'誰': [['左', 0], ['右', 1]]}):
+            self.assertEqual(self.HAN.findall(tool.known({**seen, **more}, True)), [], more)
+        for answer, one in (('1｜Other', {'左': 0, '右': 0, '別人': {'左': 1, '右': 0}}), ('1: unclear', {'左': 0, '右': 0, '不明': {'左': 1, '右': 0}})):
+            self.answer(POINT='[{"label":"hand","bbox_2d":[100,1,200,2]},{"label":"head","bbox_2d":[1,1,60,60]}]', WHOSE=answer)
+            self.assertEqual(tool.hands(TINY, chosen), one)
 
     def test_a_refusal_is_no_description(self):
         chosen = self.settle()
@@ -4152,7 +4368,7 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual((seen['asked']['think'], seen['asked']['options']['num_ctx']), (False, 8192))
 
     def test_the_larger_model_stays_for_all_pictures_and_then_leaves(self):
-        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
+        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0, loaded=False)
         fresh = self.send('大模型/create')['settings']
         self.assertEqual([fresh[k] for k in ('描述模型', '檢查模型', '描述長度', '寫幾份', '寫完就訓練')], ['ollama', 'ollama', 'rich', 3, False], 'a new training begins with the best pair')
         self.send('大模型/settings', {'描述長度': 'usual', '寫幾份': 1})
@@ -4379,6 +4595,7 @@ class TrainingPage(unittest.TestCase):
 
     def test_a_run_hears_the_person_while_the_model_thinks(self):
         self.send('慢慢寫/create')
+        self.addCleanup(self.send, '慢慢寫/forget')
         self.send('慢慢寫/settings', {'去背': False, '描述模型': 'clip', '檢查模型': 'clip', '描述長度': 'usual'})
         for name in 'abc':
             self.send('慢慢寫/picture', {'file': f'{name}.png', 'data': png(picture((640, 480 + ord(name))))})
@@ -4422,7 +4639,7 @@ class TrainingPage(unittest.TestCase):
         self.assertEqual(self.main.wait(self.main.submit(prompt='x', expand=False))['status'], 'done', 'the card is free again')
 
     def test_one_press_goes_from_the_words_to_the_training(self):
-        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0)
+        self.main.control('ollama_url', answer='人物：一位少年，站著', unloads=0, chats=0, loaded=False)
         self.send('一次做完/create')
         self.send('一次做完/settings', {'描述長度': 'usual', '去背': False, '寫完就訓練': True, '自動修正': True})
         self.send('一次做完/picture', {'file': 'a.png', 'data': png(picture((640, 500)))})

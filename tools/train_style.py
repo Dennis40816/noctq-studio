@@ -41,9 +41,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import noctq_body
 import noctq_comfy as comfy_service
 import noctq_effort
 import noctq_names
+import noctq_pose
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_training as training
@@ -51,9 +53,10 @@ from noctq_config import CONFIG
 from noctq_gpu import LEASE, LIMIT_MIB, GpuAdmissionError, admit_gpu, image_slot, keep_warm, release_memory, require_idle, roomy, used_vram_mib
 import noctq_english
 import noctq_harness
-from noctq_harness import ABSENT, ANYWHERE, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIST, LOOKS, LOST, MORE, OBEY, ONE_PICTURE, POINT, REVISE, SIDES, SUPPLY, WISH
+from noctq_harness import ABSENT, ANYWHERE, BODY, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIMBS, LIST, LOOKS, LOST, MIXED, MORE, OBEY, ONE_PICTURE, OTHERS, POINT, REVISE, SAME, SIDES, SUPPLY, THERE, WHOSE, WISH
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
+from noctq_traditional import traditional
 from noctq_helper import BUILT_IN, OTHER_CLIP, ask, current, is_large, room, smaller, stoppable
 from noctq_lease import LeaseBusy, notify
 from noctq_ollama import Away
@@ -83,7 +86,7 @@ CHAIN = re.compile('[^、，]{6}、[^、，]{6}')
 BOX = re.compile(r'"label"\s*:\s*"([^"]*)"|"bbox_2d"\s*:\s*\[([^\]]*)\]')
 ENOUGH = 400  # Characters of a detailed description.
 ENOUGH_ENGLISH = 1000  # The same in English, about 170 words.
-LABEL = '(?:人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
+LABEL = '(?:[別别]人的手|手[腳脚]|人物|景別|景别|頭髮|头发|眼睛|表情|姿勢|姿势|(?:[畫画]面[左右][側侧]的)?[左右雙双]?手|衣服|細節|细节|配件|背景|近處|近处|遠處|远处|光線|光线|補充|补充)'
 PART = re.compile(rf'[\s*#>•·–—\-\d.、)）]*(?:【\s*{LABEL}\s*】[\s*]*[：:]?|{LABEL}[\s*]*[：:])[\s*]*(.*?)[\s*]*')  # Some models put signs of a list or of bold print around it.
 OWN_PART = re.compile(r'[\s*#>•·–—\-\d.、)）]*【?\s*([^\s：:，。、【】*]{2,8}?)\s*】?[\s*]*[：:][\s*]*(.+?)[\s*]*')  # What a person wants gets a line and a label of its own.
 KEPT = re.compile('(?:描述)?(?:都|皆|均|已經|已)?(?:有|符合|做到|遵守)(?:要求|規則)?|對|是|不適用|無|沒有違反|沒有提到|未提及背景')
@@ -141,6 +144,7 @@ MISSING = re.compile('(?:無|沒有|未|看不[到見])(?!袖|框|領|邊|表情
 # The correction works without a person, so it looks at more phrases than the page shows. A mistake about a thing, a hand, the eyes or the light does the most harm.
 # What a phrase says about how much, how it feels or how it is framed is doubted often and is hardly ever a real mistake.
 FIRM, SOFT = .2, .55
+REPEATS, MOST_ALIKE = 12, 8  # A description with fewer phrases is short enough, and a line with more of them is no group.
 WORSE = .2  # So much more doubt about what stands in for a phrase speaks for the phrase itself. 18 drafts: 13 right ones came back, and 2 wrong ones.
 THINGS = re.compile('目光|視線|望向|注視|看向|看著|光線|陽光|夕陽|照射|照亮|斜照|受光|握|抓|扣|捧|抱|夾|按|壓|托|搭|觸|舉|左側的手|右側的手|(?i:\\b(?:look|gaz|star|light|sun|lit\\b|hold|grip|grasp|hand|finger|touch|press|rais))')
 VAGUE = re.compile('微微|輕微|略|微[前側蹙彎翹捲張下]|稍|自然|放鬆|輕鬆|細微|細緻|細膩|淡淡|柔和|明顯|清晰|很大|隱約|模糊|體型|身形|身材|臉型|小巧|飽滿|勻稱|纖細|瘦削|緊繃|'
@@ -408,15 +412,20 @@ def doubt_of(chosen):
     return next((limit for family, limit in DOUBTS.items() if family in tag), DOUBT)
 
 
+SIMPLIFIED = re.compile('[簡简][體体]')
 THINK = re.compile('</?think>')  # Qwen4 lets this mark slip in, and what follows it is a line of its own.
 ANSWERS = '請用台灣的繁體中文，仔細看圖，逐項回答。', '請只用繁體中文，不要用簡體字，仔細看圖，逐項回答。'
 CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體中文寫出改好的整段描述。', '請只用繁體中文，不要用簡體字，照這個人要改的去改，寫出改好的整段描述。'  # What stands last counts most.
 
 
+PLAIN = JUDGE, POINT, THERE, WHOSE  # Their answers are numbers and set words.
+
+
 def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
-    It slips into simplified characters now and then, and those are not in the Big5 code page. Then it is asked once more."""
+    It slips into simplified characters now and then, and those are not in the Big5 code page. The program turns them into traditional ones, unless the person wants them.
+    When something is left that it does not know, the model is asked once more."""
     helper, english, kind = helper_of(chosen), noctq_harness.in_english(chosen), system
     system, before = noctq_harness.asked(system, chosen), noctq_harness.speak(before, chosen)
     if english:
@@ -425,9 +434,11 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
         picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
     for request in requests:
         answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
-        if kind in (JUDGE, POINT) or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
+        if not english and kind not in PLAIN and not SIMPLIFIED.search(own_words(chosen)):
+            answer = traditional(answer)
+        if kind in PLAIN or (not HAN.search(answer) if english else answer == answer.encode('cp950', 'ignore').decode('cp950')):
             break
-    return noctq_english.taken(answer, kind == OBEY) if english and kind not in (JUDGE, POINT) else answer
+    return noctq_english.taken(answer, kind == OBEY) if english and kind not in PLAIN else answer
 
 
 def unbroken(answer):
@@ -469,27 +480,200 @@ def extra(system, picture, chosen, *more, **how):
         return ''
 
 
-def hands(picture, chosen):
-    """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything."""
+def hands(picture, chosen, bones=None):
+    """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything.
+
+    With '別人' it also holds how many of somebody else reach in from outside, and with '不明' those that nobody can tell whose they are. Neither of them is in the first two numbers.
+    With '誰' it holds [side, which person] for every hand when there are several persons, and with '身體' where the limbs of a single person point. bones: what training.bones() has.
+    What is not there has no key."""
     boxes, half = [], ()
     english = noctq_harness.in_english(chosen)
     names = noctq_english.BOXES if english else {}
     schema = json.loads(functools.reduce(lambda text, name: text.replace(f'"{names[name]}"', f'"{name}"'), names, json.dumps(BOXES, ensure_ascii=False)))
     for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=schema)):  # A brace is missing now and then, and either half may come first.
         boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
-    found = [float(edges[0]) + float(edges[2]) for name, box in boxes if '手' in names.get(name, name) and len(edges := re.findall(r'[\d.]+', box)) == 4]
-    return {'左': sum(m < 1000 for m in found), '右': sum(m >= 1000 for m in found)} if boxes else None
+    if not boxes:
+        return None
+    found = [(names.get(name, name), edges) for name, box in boxes if len(edges := [float(x) for x in re.findall(r'[\d.]+', box)]) == 4]
+    heads, there = (sorted((edges for name, edges in found if word in name), key=middle) for word in ('頭', '手'))
+    there = [box for box in there if real(picture, heads, box, chosen)]
+    seen = {'左': 0, '右': 0}
+    for box, whose in (told := [*zip(there, owners(picture, heads, there, chosen))]):
+        side = '左' if middle(box)[0] < 500 else '右'
+        if whose in ('別人', '不明'):
+            seen.setdefault(whose, {'左': 0, '右': 0})[side] += 1
+        elif whose is not None:
+            seen[side] += 1
+            if len(heads) > 1:
+                seen['人數'] = len(heads)
+                seen.setdefault('誰', []).append([side, whose])
+    if bones and len(heads) == 1 and (lines := pointing(bones, heads[0], told, english)):
+        seen['身體'] = lines
+    return seen
+
+
+def real(picture, heads, box, chosen):
+    """Whether there is a hand in this box. A hand is about as long as a face, so only a place that is much smaller than the nearest head is looked at by itself."""
+    if not heads:
+        return True
+    image = Image.open(io.BytesIO(picture))
+    size = lambda b: max((b[2] - b[0]) * image.width, (b[3] - b[1]) * image.height) / 1000
+    if size(box) >= TINY * size(min(heads, key=lambda head: math.dist(middle(head), middle(box)))):
+        return True
+    (x, y), half = (v * side / 1000 for v, side in zip(middle(box), image.size)), max(size(box) * 1.6, 40)
+    part = io.BytesIO()
+    image.convert('RGB').crop([round(v) for v in (x - half, y - half, x + half, y + half)]).resize((448, 448), Image.Resampling.LANCZOS).save(part, 'PNG')
+    listen()
+    return not re.search(r'看不|\bno\b', answered(THERE, part.getvalue(), chosen, tokens=8, temperature=.01).lower())
+
+
+TINY = .25  # Of a head. At a third there are hands that are seen from the side.
+
+
+def pointing(bones, head, hands, english=False):
+    """Where the limbs of a single person point, in lines, or none of them when the joints are those of somebody else or hardly a limb can be seen. hands: [(box, whose)].
+
+    SDPose guesses a hand behind the back too, and it takes the hand of somebody else for one of this person. So a hand is told of only where the model saw one of the person."""
+    joints, size = bones['joints'], bones['size']
+    if not joints or not noctq_body.same_person(joints, head, size):
+        return []
+    whose = {}
+    for box, one in hands:
+        if (own := noctq_body.at_hand(joints, box, size)) and whose.get(own) != '本人':
+            whose[own] = one
+    without = {('手', own) for own in '左右' if whose.get(own) != '本人'} | {('前臂', own) for own, one in whose.items() if one in ('別人', '不明')}
+    limbs = [s for s in noctq_body.segments(joints, size) if s['seen'] and s['part'] in ('前臂', '大腿', '小腿') and (s['part'], s['own']) not in without]
+    return noctq_body.facts(joints, size, english, without) if len(limbs) > 1 else []
+
+
+def posture(seen, chosen):
+    """The same as something to read, for the questions that ask how the person stands."""
+    return noctq_harness.speak(BODY, chosen) + '\n'.join(seen['身體']) + '\n' if seen and seen.get('身體') else ''
+
+
+
+
+def middle(box):
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+OWNERS = {'本人': '本人（圖中這個人自己的手）', '別人': '別人（手臂從畫面邊緣伸進來，沒有接到圖中任何人的身體）', '不明': '分不清'}
+OWNERS_ENGLISH = {'本人': 'own (a hand of the person in the picture)', '別人': 'other (its arm reaches in from the edge of the picture and belongs to nobody who is in it)', '不明': 'unclear'}
+
+
+def titles(count, english=False):
+    """What several persons are called, from left to right."""
+    if count == 2:
+        return ['the person on the left', 'the person on the right'] if english else ['左邊的人', '右邊的人']
+    return [f'person {n + 1} from the left' if english else f'左起第{"一二三四五六七八九十"[min(n, 9)]}個人' for n in range(count)]
+
+
+def owners(picture, heads, there, chosen):
+    """Whose every one of these hands is: '本人' or the number of a person, '別人' when it reaches in from outside, or '不明'. Two answers have to say the same, or two of three."""
+    ours = ['本人'] * len(there)
+    if not there or not heads or noctq_harness.skipped(WHOSE, chosen):  # Hands alone in a picture are what it is about.
+        return ours
+    english = noctq_harness.in_english(chosen)
+    persons, words = titles(len(heads), english) if len(heads) > 1 else [], OWNERS_ENGLISH if english else OWNERS
+    answers = {re.sub('[（( ].*', '', words[one]) if one != '不明' else words[one]: one for one in ([] if persons else ['本人']) + ['別人', '不明']} | {name: n for n, name in enumerate(persons)}
+
+    def place(box):
+        return 'bbox_2d ' + json.dumps([round(v) for v in box])
+    if english:
+        said = (f'There are {len(heads)} persons in the picture. ' + ' '.join(f'The head of {name} is at {place(box)}.' for name, box in zip(persons, heads)) if persons else 'There is one main person in the picture.') + '\nHands:\n'
+    else:
+        said = (f'圖中有 {len(heads)} 個人。' + ''.join(f'{name}：頭在 {place(box)}。' for name, box in zip(persons, heads)) if persons else '圖中主要的人物只有一位。') + '\n手的位置：\n'
+    said += ''.join(f'{n}. {place(box)}\n' for n, box in enumerate(there, 1))
+    said += ('The only answers are: {}.\n' if english else '答案只能是其中一個：{}\n').format((', ' if english else '、').join([*(persons or [words['本人']]), words['別人'], words['不明']]))
+
+    def ask_whose(**how):
+        listen()
+        found = {}
+        for m in re.finditer(r'(?m)^\s*(\d+)\s*[.、)）]*\s*[｜|:：]*(.*)$', extra(WHOSE, picture, chosen, said, tokens=30 + 20 * len(there), **how)):
+            told = m[2].lower().replace('别', '別')
+            told = [(told.index(word), one) for word, one in answers.items() if word in told]
+            if told:
+                found.setdefault(int(m[1]), min(told, key=lambda t: t[0])[1])
+        return [found.get(n) for n in range(1, len(there) + 1)]
+    first = ask_whose(temperature=.01)
+    if not any(one is not None for one in first):  # No answer to this question.
+        return ours
+    second = ask_whose(temperature=.7, seed=random.randrange(1 << 32))
+    if first == second and None not in first:
+        return first
+    third = ask_whose(temperature=.7, seed=random.randrange(1 << 32))
+    return [next((one for one in three if one is not None and three.count(one) > 1), '不明') for three in zip(first, second, third)]
+
+
+def ours(seen):
+    """How many hands there are on either side that a description may tell of as those of the person."""
+    return {side: seen[side] + seen.get('不明', {}).get(side, 0) for side in '左右'} if seen else {}
+
+
+def lines_for(look, seen):
+    """The question with the lines for the hands that are there: none for a side without one, and one more for those of somebody else."""
+    for side, n in ours(seen).items():
+        look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
+    more = (LIMBS if seen and seen.get('身體') else '') + (OTHERS if seen and seen.get('別人') else '')
+    if more:
+        look = re.sub('(姿勢：.*\n(?:畫面[左右]側的手：.*\n)*)', lambda m: m[1] + more, look)
+    return look
 
 
 def known(seen, english=False):
     """The same in words, for the questions that follow."""
     if not seen:
         return ''
+    single, lent, dim, whose = sum(ours(seen).values()) == 1, seen.get('別人'), seen.get('不明'), seen.get('誰', ())
+    people = seen.get('人數', max((n for _, n in whose), default=0) + 1)
+
+    def there(some):
+        if english:
+            return ', '.join(f'{n} on the {"left" if side == "左" else "right"} side of the picture' for side in '左右' if (n := some[side])) or 'none'
+        return '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side in '左右' if (n := some[side])) or '沒有'
+
+    def person(n):
+        return titles(people, english)[n]
     if english:
-        there = ', '.join(f'{n} on the {"left" if side == "左" else "right"} side of the picture' for side, n in seen.items() if n)
-        return f'Hands that are surely in sight: {there or "none"}. {"Only this one. Do not write of both hands." if sum(seen.values()) == 1 else "There is no other hand."}\n'
-    there = '，'.join(f'畫面{side}側{"一二三四五六七八九"[min(n, 9) - 1]}隻' for side, n in seen.items() if n)
-    return f'已經確認看得到的手：{there or "沒有"}。{"只有這一隻，不要寫成雙手。" if sum(seen.values()) == 1 else "沒有別的手。"}\n'
+        said = f'Hands that are surely in sight: {there(seen)}. '
+        if people > 1:
+            said += ''.join(f'One on the {"left" if side == "左" else "right"} side belongs to {person(n)}. ' for side, n in whose)
+        if dim:
+            said += f'Nobody can tell whose these are: {there(dim)}. Write what they do, and not whose they are. '
+        if lent:
+            said += (f'Hands of somebody else that reach in from outside the picture: {there(lent)}. These hands, their arms and their sleeves do not belong to the person in the picture. '
+                     "Never write of them as hands, clothes or movements of that person. When you write of them, say that it is somebody else's hand. ")
+        return said + ('Only this one. Do not write of both hands.' if single and not lent else 'There is no other hand.') + '\n'
+    said = f'已經確認看得到的手：{there(seen)}。'
+    if people > 1:
+        said += ''.join(f'畫面{side}側有一隻是{person(n)}的。' for side, n in whose)
+    if dim:
+        said += f'分不清是誰的手：{there(dim)}。寫它在做什麼就好，不要說是誰的。'
+    if lent:
+        said += f'從畫面外伸進來的別人的手：{there(lent)}。這些手、手臂和袖子不是圖中人物的，不要寫成人物的手、衣服或動作。要寫的時候，寫明是「別人的手」。'
+    return said + ('只有這一隻，不要寫成雙手。' if single and not lent else '沒有別的手。') + '\n'
+
+
+NOT_OURS = re.compile(r"[別别]人|他人|另一[個位]人|畫面外|somebody else|someone else|another person|other person|stranger", re.IGNORECASE)
+
+
+def mixed(picture, said, seen, chosen):
+    """Those of these phrases that give the hand, the sleeve or the movement of somebody else to the person. Asked only when there is such a hand."""
+    if not said or not (seen and seen.get('別人')):
+        return set()
+    listen()
+    answer = extra(MIXED, picture, chosen, known(seen, noctq_harness.in_english(chosen)) + listed(enumerate(said, 1)), tokens=120, temperature=.01)
+    found = {said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', answer)) if 0 < n <= len(said)}
+    found = {p for p in found if not NOT_OURS.search(p) and p not in own_words(chosen)}
+    return found if 2 * len(found) <= len(said) else set()  # A model that names nearly all of them did not look.
+
+
+def unmixed(picture, words, seen, chosen):
+    """The description without those phrases."""
+    if gone := mixed(picture, phrases(words), seen, chosen):
+        say('別人的手被寫成人物的，拿掉：' + '；'.join(p for p in phrases(words) if p in gone))
+        return '，'.join(p for p in phrases(words) if p not in gone) + '。'
+    return words
 
 
 def flat(words):
@@ -540,11 +724,11 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
     seen, strict = (hands(picture, chosen) if large else None) if seen is ... else seen, lambda look: look.replace(SIDES, EDGE + SIDES) if large else look
     for last, look in ((look is looks[-1], look) for look in looks):
         listen()
-        for side, n in (seen or {}).items():
-            look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
-        answer += answered(strict(look) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
-                           wished + aside + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
+        answer += answered(strict(lines_for(look, seen)) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
+                           wished + aside + (posture(seen, chosen) if '姿勢：' in look else '') + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen, wish=wish)
+    if gone := mixed(picture, said, seen, chosen):
+        said = [p for p in said if p not in gone]
     words = ' '.join(answer.split())
     lines += answer.splitlines()
     if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) or re.search('英文|english', wish, re.IGNORECASE) else HAN).search(words):
@@ -908,7 +1092,7 @@ def told(answer, said=(), seen=None, wish=''):
 
     wish: what the person wants in every description. The model does it in lines of its own: words before the first label or behind the last one,
     or a label that nobody asked for. That label stays, because 白色 alone does not tell that it is about 鞋子."""
-    said, single, lines = [*said], seen and sum(seen.values()) == 1, []
+    said, single, lines = [*said], seen and sum(ours(seen).values()) == 1, []
     given = [noctq_english.labelled(line) for line in answer.splitlines() if line.strip()]  # Asked in Chinese for English words, it writes some of the labels in English too.
     asked = [i for i, line in enumerate(given) if PART.fullmatch(line)]
     for i, line in enumerate(given if asked else ()):
@@ -933,7 +1117,7 @@ def told(answer, said=(), seen=None, wish=''):
         if CHAIN.search(line):  # Whole phrases in a chain. One by one they can be checked and taken out.
             line = line.replace('、', '，')
         for phrase in phrases(line):
-            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase):
+            if not re.search(r'\w', phrase) or HEADING.fullmatch(phrase) or MISSING.fullmatch(phrase) or phrase in said or refused(phrase) or single and BOTH.search(phrase) and not NOT_OURS.search(phrase):
                 continue
             if sum(p.endswith(' '.join(phrase.split()[-3:]) if phrase.isascii() else phrase[-4:]) for p in said) < 3:  # Out of things to tell, it says the same of everything: 杯身右側較暗, 手指右側較暗 and on.
                 said.append(phrase)
@@ -1287,10 +1471,9 @@ def composed(picture, facts, chosen, seen, note):
     wish, english, limit = chosen['描述方向'].strip(), noctq_harness.in_english(chosen), longest(chosen['描述方向'])
     hint = chosen.get('這張的提示', '').strip()
     look, had = noctq_harness.final(chosen, bool(limit or shorter(wish))), '，'.join(facts)
-    for side, n in (seen or {}).items():
-        look = look if n else re.sub(f'畫面{side}側的手：.*\n', '', look)
+    look = lines_for(look, seen)
     least = 0 if shorter(wish) else min(LEAST * min(len(had), enough(chosen) * (1 if chosen['描述長度'] == 'rich' else .3)), .3 * (limit or math.inf))
-    request = (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + (FIRST.format(hint) if hint else '') + known(seen, english) + '事實：\n' + listed(enumerate(facts, 1))
+    request = (f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '') + (FIRST.format(hint) if hint else '') + posture(seen, chosen) + known(seen, english) + '事實：\n' + listed(enumerate(facts, 1))
     for how in ({}, {'seed': random.randrange(1 << 32), 'temperature': .7}):
         listen()
         answer = answered(look + (WISH + ANYWHERE if wish or hint else ''), picture, chosen, request, tokens=300 + 2 * len(had), **how)
@@ -1389,6 +1572,29 @@ def within(said, votes, chosen):
     return said
 
 
+def adds(p, q):
+    """Whether a phrase has a colour, a side, a number, a bearing or a direction that the other one does not have."""
+    return any(x - y for x, y in zip(kinds(p), kinds(q))) or bool({*POSES.findall(p)} - {*POSES.findall(q)}) or bool(aims(p) - aims(q)) or bool(opposed(p, q))
+
+
+def unrepeated(picture, words, chosen):
+    """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says."""
+    said, own = phrases(words), own_words(chosen)
+    if len(said) < REPEATS:
+        return words
+    listen()
+    gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+    for line in extra(SAME, picture, chosen, listed(enumerate(said, 1)), tokens=400, temperature=.01).splitlines():
+        group = [*dict.fromkeys(said[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', line)) if 0 < n <= len(said))]
+        group = [p for p in group if p not in gone]
+        if 1 < len(group) <= MOST_ALIKE:
+            best = max(group, key=lambda p: (p in stays or p in own, len({*marks(p)})))
+            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best)}
+    if gone:
+        say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone))
+    return '，'.join(p for p in said if p not in gone) + '。' if gone else words
+
+
 def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     """(one description out of these, its lines). Unclear when the model wrote none.
 
@@ -1411,6 +1617,7 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     if after != words:
         after = filled(picture, after, words, chosen, check=True)
     after, note['lacks'], note['odd'] = minded(picture, after, chosen)
+    after = unrepeated(picture, unmixed(picture, after, seen, chosen), chosen)
     done('wish')
     return '，'.join(within(addressed(phrases(after), drafts, chosen), votes, chosen)) + '。', lines
 
@@ -1438,7 +1645,7 @@ def drafted(path, picture, chosen, before, hint=''):
     if kept.get('for') == mark and kept['words']:
         waited = next(waits)  # This one takes less time than the others.
     else:
-        kept = {'for': mark, 'seen': hands(picture, chosen) if large else None, 'words': []}
+        kept = {'for': mark, 'seen': hands(picture, chosen, training.bones(path)) if large else None, 'words': []}
     mine = theirs(path, before) if before else ''
     for n in range(len(kept['words']), count):
         if words_of(path) != before or not path.is_file():
@@ -1649,7 +1856,7 @@ def write_out(path):
         elif several:
             words = drafted(path, picture, chosen, before, said)
         else:
-            words = described(picture, chosen, bool(before), said, lines)
+            words = described(picture, chosen, bool(before), said, lines, **({'seen': hands(picture, chosen, training.bones(path))} if is_large(helper_of(chosen)) else {}))
             if hint or not chosen['自動修正']:  # Otherwise the correction looks after it, when it has put the rest right.
                 words = filled(picture, obeyed(picture, words, chosen)[0], words, chosen, said)
         if not several and (hint or said and not chosen['自動修正']):
@@ -1707,6 +1914,42 @@ def gave_up(kind, file, why=''):
 DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'check': '正在檢查 {} 的描述', 'correct': '正在修正 {} 的描述', 'merge': '正在合成 {} 的描述'}
 
 
+def measure(folder, files=()):
+    """Where the limbs are in these pictures, before the first question, so that ComfyUI and the language model take the card only once each. files: () for those without words, (ALL,) for every one.
+
+    It takes under a second for each. The others in the folder come along for a moment, because a person often asks for them next. Whatever goes wrong here costs only these lines."""
+    chosen = settings(folder)
+    if not CONFIG.pose_model or not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
+        return
+    left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
+    now = [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]
+    if not now:
+        return
+
+    def work():
+        with image_slot(comfy_service.api, uses=noctq_names.bones()):
+            until = None
+            for n, path in enumerate([*now, *(p for p in left if p not in now)], 1):
+                until = until or n > len(now) and time.monotonic() + ALONG
+                if until and time.monotonic() > until:
+                    break
+                listen()
+                if n <= len(now):
+                    training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
+                if path.is_file() and training.bones(path) is None:
+                    seen = shown(path)
+                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen))
+    try:
+        patient(work)
+    except (Stopped, GpuAdmissionError, LeaseBusy):
+        raise
+    except Exception as exc:
+        say(f'這次沒有量手腳的方向，直接看圖寫：{exc or type(exc).__name__}')
+
+
+ALONG = 15  # Seconds for the pictures that nobody asked for yet.
+
+
 def prepare(folder, step, files=(), joined=0, calm=False):
     """Do a step for these pictures, or for every one that still needs it. Pictures that the person asks for meanwhile come first.
 
@@ -1724,6 +1967,8 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     for path in pictures(folder):
         if (not files or path.name in files) and training.seen(path) == (1, 1):
             gave_up(step, path.name, UNREAD)
+    if step == 'describe':
+        measure(folder, (ALL,) if whole else files)
     done, tried, took = 0, {(kind, f) for kind, f, _ in training.state().get('gave_up') or []}, {}
     first = [(step, f) for f in files if (step, f) not in tried]
     late, failed, row, worked = [], set(), 0, calm

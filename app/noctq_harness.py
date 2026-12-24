@@ -11,6 +11,20 @@ SIDES = ('Left and right are always the sides of the picture as we see it, for h
 POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的人手。藏在口袋、頭髮、衣服或物品後面、看不到手掌和手指的手不算。動物的腳和爪子標成「動物的腳」。\n'
          '只輸出 JSON 陣列，座標是 0 到 1000 的相對座標：\n'
          '[{"label":"頭","bbox_2d":[x1,y1,x2,y2]},{"label":"手","bbox_2d":[x1,y1,x2,y2]}]')
+# It points at the elbow of an arm that is held behind the back, and at the wrist above a pocket. Shown that place alone, it knows that there is no hand.
+THERE = '這是從一張圖裁出來的一小塊。裡面看得到人手的手掌或手指嗎？衣服的皺摺、手臂和手肘都不算。只回答一個詞：看得到、看不到。'
+# A description gave the sleeve of a hand that reached in from outside to the person, and the check found nothing wrong: the sleeve is there. Asked hand by hand, the model knows.
+# The answers stand at the end of the request. With all of them in here, it took the hands of a viewer for those of the person, and it did not tell two persons apart.
+WHOSE = ('圖中有幾隻手，位置在問題裡，由左到右編號，座標是 0 到 1000 的相對座標。每一隻都沿著手腕、前臂往回看，它接在誰的身上？\n'
+         '每一隻回答一行：編號、｜、答案。答案只能從問題最後列出的挑一個。從畫面邊緣伸進來、沒有接到圖中人物身體的手，是別人的。')
+# Two models looked at people who climb, jump and stand on one hand. They told 63 to 68 of 100 limbs right by themselves, and 81 with what SDPose had measured beside the picture.
+BODY = '程式用骨架量出這個人的姿勢。左右是畫面的左右。姿勢和手腳照這些寫成自然的短句，不用每一項都寫，也不要提到程式和骨架。和圖不合的時候，以圖為準：\n'
+LIMBS = '手腳：in two to six short phrases where the arms and legs that can be seen point and how elbows and knees are bent, such as 畫面左側的手臂向上舉過頭 or 畫面右側的膝蓋彎成直角\n'
+OTHERS = '別人的手：from which side of the picture it comes in, and what it does, such as 別人的手從畫面左側伸進來. Its sleeve belongs to it and not to the person\n'
+MIXED = ('The request holds numbered phrases from a description of this picture, and where hands of somebody else reach in from outside. '
+         'Look at the picture for each phrase. Which of them give the hand, the arm, the sleeve or the movement of somebody else to the person in the picture? '
+         'Clothes that the person really wears do not count, and neither does a phrase that says itself that it is about somebody else. '
+         'Answer with one line: the numbers of those phrases with ， between them. When there is none answer only 無.')
 # The model in Ollama also tells of what must be there, such as a hem, a pocket or a floor. Told once more, and with those by name, it does so less, and it is done sooner.
 EDGE = ('The picture ends at its edges, and things cover one another. Say nothing of what is cut off, covered or turned away, however likely it is: '
         'no hem, no pocket, no label, no floor and no second hand that is not in sight. ')
@@ -95,6 +109,10 @@ CLASH = ('The request holds numbered phrases from several descriptions of one pi
          'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? '
          'Phrases that can be true together do not count, and neither do phrases that say the same in other words. '
          'Answer with one line for each case: the numbers of its phrases with ｜ between them, such as 3｜17. When there is none answer only 無.')
+# The facts are compared before the last question, but what is written there and what is added after it say some things again: 目光直視前方 and 眼神平視正前方.
+SAME = ('The request holds the numbered phrases of one description. Go by their words alone. Which of them only say once more what another one says already, such as 雙眼直視前方 and 目光平視正前方? '
+        'Phrases about the same thing with another detail do not count: 白色長袖襯衫 and 襯衫領口敞開 tell two things. '
+        'Answer with one line for each case: the numbers of its phrases with ｜ between them, such as 3｜17. When there is none answer only 無.')
 FINAL = ('You look closely at one picture for the training of an image model. The request holds facts about it, by number. They come from several descriptions, and each of them was compared with the picture. '
          'Write the finished description with these facts. %s'
          'Facts that say the same become one phrase with the details of all of them. Where two facts cannot both be true, look at the picture and write the one that it shows. '
@@ -124,6 +142,13 @@ def finals(chosen):
 CHINESE = {
     ONE_PICTURE: '你會仔細看一張圖片，用台灣的繁體中文回答和它有關的問題。',
     SIDES: '左右一律指我們看到的畫面兩側，手和手臂也一樣：寫「畫面左側的手握著杯把」，不要寫「左手」或「右手」。',
+    LIMBS: '手腳：看得到的手臂和腿朝哪裡，手肘和膝蓋怎麼彎，寫二到六個短句，例如「畫面左側的手臂向上舉過頭」或「畫面右側的膝蓋彎成直角」\n',
+    OTHERS: '別人的手：從畫面哪一側伸進來，正在做什麼，例如「別人的手從畫面左側伸進來」。它的袖子是它的，不是人物的\n',
+    'The request holds numbered phrases from a description of this picture, and where hands of somebody else reach in from outside. ': '問題裡有這張圖的編號短句，也寫了別人的手從哪裡伸進來。',
+    'Look at the picture for each phrase. Which of them give the hand, the arm, the sleeve or the movement of somebody else to the person in the picture? ':
+        '每一句都對照圖片看。哪些短句把別人的手、手臂、袖子或動作，寫成圖中人物的？',
+    'Clothes that the person really wears do not count, and neither does a phrase that says itself that it is about somebody else. ': '人物身上真的穿著的衣服不算，已經寫明是別人的短句也不算。',
+    'Answer with one line: the numbers of those phrases with ， between them. When there is none answer only 無.': '回答一行：這些短句的編號，用「，」隔開。沒有時只回答「無」。',
     EDGE: '圖片到邊緣就結束，東西也會互相遮住。被裁掉、被遮住或背對我們的部分，再怎麼可能存在也不要寫：不寫下襬、口袋、標籤、地板，也不寫看不到的另一隻手。',
     WISH: '\n問題的開頭是這個人對每一段描述的要求。請照做。和上面的規則不同時，以這個人的要求為準。',
     ANYWHERE: '放不進任何一行的內容，寫在最後多出來的一行「補充：」。',
@@ -241,6 +266,9 @@ CHINESE = {
     'The request holds numbered facts and a description of one picture. Go by the words alone, not by the picture. Which of the facts does the description not tell, not even in other words? ':
         '問題裡有同一張圖的編號事實和一段描述。只看文字，不看圖片。哪些事實，描述裡完全沒有寫到，換個說法也沒有？',
     'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.': '回答一行：這些事實的編號，用「，」隔開。全部都寫到時，只回答「無」。',
+    'The request holds the numbered phrases of one description. Go by their words alone. Which of them only say once more what another one says already, such as 雙眼直視前方 and 目光平視正前方? ':
+        '問題裡是一段描述的編號短句。只看文字。哪些短句只是把別句說過的事再說一次，例如「雙眼直視前方」和「目光平視正前方」？',
+    'Phrases about the same thing with another detail do not count: 白色長袖襯衫 and 襯衫領口敞開 tell two things. ': '講同一件東西、但多了別的細節就不算：「白色長袖襯衫」和「襯衫領口敞開」是兩件事。',
     # Parts of a request
     'The usual points:': '常用的項目：', 'What this person wants: ': '這個人的要求：', 'Checklist: ': '檢查清單：', 'Description:': '描述：',
 }
@@ -257,8 +285,8 @@ def in_english(chosen):
 def speak(text, chosen):
     """The question in the language that the person chose for it."""
     if in_english(chosen) and not text.startswith(JUDGE):
-        if text == POINT:
-            return noctq_english.POINT
+        if text in (POINT, THERE, WHOSE, BODY):  # These were Chinese from the start.
+            return {POINT: noctq_english.POINT, THERE: noctq_english.THERE, WHOSE: noctq_english.WHOSE, BODY: noctq_english.BODY}[text]
         text = _AMOUNT.sub(lambda m: noctq_english.AMOUNT.format(m[1], m[2]), text)
         for before, now in _ENGLISH_FIRST:
             text = text.replace(before, now)
@@ -275,7 +303,9 @@ def speak(text, chosen):
 # (key, name, when it is asked, whether it can be left out, its questions, or what makes them)
 HERE = '（你在「每張都要照做的要求」寫的話會接在這裡）'
 STEPS = (
-    ('找手', '找出頭和手', '先數清楚看得到幾隻手，寫的時候才不會多一隻。只有大模型會做。', True, (POINT,)),
+    ('找手', '找出頭和手', '先數清楚看得到幾隻手，寫的時候才不會多一隻。找到的位置比頭小很多時，把那裡放大再確認一次。只有大模型會做。', True, (POINT, THERE)),
+    ('骨架', '量出手腳的方向', '寫之前先用 SDPose 量出頭、身體、手臂、腿和足部朝哪裡，連同圖片一起給模型。只有一個人、看得到手腳，而且用大模型時才做。', True, (BODY,)),
+    ('認手', '認出每隻手是誰的', '找到手以後才問：是圖中人物的，還是從畫面外伸進來的。問兩次，答案不同就再問一次。圖裡有別人的手時，寫好的句子會再核對一次，把別人的手和袖子寫成人物的就拿掉。', True, (WHOSE, MIXED)),
     ('寫描述', '寫描述', '看圖寫出每一行。「詳細」分兩次問，「一般」問一次。', False, None),
     ('邊緣', '不寫看不到的東西', '接在寫描述和補細節的指示裡。只有大模型會收到。', True, (EDGE,)),
     ('補細節', '不夠長時補細節', '「詳細」不到 400 字時才問，最多兩次。', True, (MORE,)),
@@ -286,6 +316,7 @@ STEPS = (
     ('找矛盾', '找出互相矛盾的句子', '寫兩份以上時才問。只看文字，找出各份裡不能同時成立的句子，例如一份寫看左下方、一份寫看鏡頭。留下哪一句，由「逐句檢查」的結果決定。', True, (CLASH,)),
     ('定稿', '合成一份定稿', '寫兩份以上時才問。模型看著圖，用確認過的事實寫成一份。你的要求有字數上限，或要寫短一點時，「詳細」也只挑重要的事實，那一句的寫法列在最後。', False, finals),
     ('補回', '補回定稿漏掉的事實', '寫兩份以上，而且定稿看起來少了事實時才問。漏掉的由程式補回去。', True, (LOST,)),
+    ('去重複', '拿掉重複的句子', '合成的定稿有 12 句以上時才問。只看文字，找出說同一件事的句子，由程式留下寫得最完整的一句。顏色、左右、數量或方向不同的都會留著。', True, (SAME,)),
     ('照提示改', '照你的提示改', '你在一張圖上打提示時才用，核對要求沒過時也用它改。', False, (REVISE,)),
 )
 OPTIONAL = tuple(key for key, _, _, optional, _ in STEPS if optional)
