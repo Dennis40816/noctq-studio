@@ -84,6 +84,8 @@
   // As a tap in the library does on a phone: the picture alone, and a swipe turns to the next one of its group.
   if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group),false);else studio.show(job);
  }
+ // Two fingers on one of them, see bringLarge: it goes to the whole screen, and these are put away.
+ function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>pictures(familyOf(job)),false,img];}
  // The number on a card or in the strip: it opens, and it closes again.
  function press(trigger,e){
   if(from?.trigger===trigger&&!from.hover)return close();
@@ -98,6 +100,8 @@
 
  // ---- a finger
  const wired=new WeakSet();
+ let down=null; // Where a finger came down on the pictures that are spread out.
+ let alone=null; // Forgets the one finger that is down.
  function wire(trigger){
   if(wired.has(trigger))return;wired.add(trigger);
   let start=null,hold=0;
@@ -105,7 +109,7 @@
   const spread=(x,y)=>{clearTimeout(hold);if(!open(trigger,{at:{x,y}}))return;from.slide=true;from.begin={x,y};say();navigator.vibrate?.(8);};
   trigger.addEventListener('pointerdown',e=>{
    drop();if(e.pointerType==='mouse'||!e.isPrimary||managing||!holder(trigger)?.classList.contains('stacked')&&!inLibrary(trigger))return;
-   start={x:e.clientX,y:e.clientY};hold=setTimeout(()=>{if(start)spread(start.x,start.y);},HOLD);
+   alone=drop;start={x:e.clientX,y:e.clientY};hold=setTimeout(()=>{if(start)spread(start.x,start.y);},HOLD);
   });
   trigger.addEventListener('pointermove',e=>{
    if(!start||!e.isPrimary)return;
@@ -135,11 +139,12 @@
  // The tap that puts it away does nothing else, and the lift that ends a hold is no tap.
  addEventListener('click',e=>{if(performance.now()<swallow&&!fan.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}swallow=0;},true);
  document.addEventListener('pointerdown',e=>{
+  // A second finger means the picture itself, which the two enlarge.
+  if(e.pointerType==='touch'&&!e.isPrimary){alone?.();down=null;if(from?.slide)close();return;}
   clearTimeout(rest);swallow=0;if(!from||fan.contains(e.target)||e.target.closest?.('.tile-count,.job-family')&&holder(e.target)===holder(from.trigger))return;
   if(e.pointerType==='touch')swallow=performance.now()+700;close();
  },true);
- let down=null;
- fan.addEventListener('pointerdown',e=>{down=e.pointerType==='mouse'?null:{x:e.clientX,y:e.clientY};});
+ fan.addEventListener('pointerdown',e=>{down=e.pointerType==='mouse'||!e.isPrimary?null:{x:e.clientX,y:e.clientY};});
  fan.addEventListener('pointermove',e=>{if(down&&e.clientY-down.y>40&&e.clientY-down.y>Math.abs(e.clientX-down.x)){down=null;swallow=performance.now()+500;close();}});
 
  // ---- the mouse
@@ -167,6 +172,6 @@
  addEventListener('resize',()=>close());
  // Only a finger that was lifted counts as an action for the browser. Asked earlier, the way back would close the library as well.
  backCloses(fan,()=>!fan.hidden&&!from?.slide,()=>close());
- window.noctqGroup=Object.freeze({open,close,press,wire,sync});
+ window.noctqGroup=Object.freeze({open,close,press,wire,sync,large});
  draw(); // What stood there already gets its finger.
 })();

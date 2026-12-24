@@ -1231,9 +1231,9 @@ _cards, _large = functools.lru_cache(maxsize=1024)(drawn), functools.lru_cache(m
 
 
 def view(path, cut=False, edge=480):
-    """The picture as the training sees it, or only its subject."""
+    """The picture as the training sees it, or only its subject. No edge: with all its pixels, which can be many megabytes, so nothing is kept."""
     mask = mask_of(path) if cut else None
-    return (_cards if edge <= 480 else _large)(version(path), mask and version(mask[0]), edge)
+    return (drawn if not edge else _cards if edge <= 480 else _large)(version(path), mask and version(mask[0]), edge or 16383)  # More does not fit into a WebP.
 
 
 def mount_training(app, board):
@@ -1299,7 +1299,7 @@ def mount_training(app, board):
             return board.error(404, '找不到這張圖。')
         if req.query.get('of') == 'trial':
             return web.Response(body=await asyncio.to_thread(path.read_bytes), content_type='image/jpeg')
-        body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', 2048 if 'large' in req.query else 480)
+        body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', None if 'whole' in req.query else 2048 if 'large' in req.query else 480)
         return web.Response(body=body, content_type=kind)
 
     def picked(folder, file, gone=False):
