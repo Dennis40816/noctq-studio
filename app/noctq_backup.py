@@ -22,7 +22,7 @@ from aiohttp import web
 from PIL import Image
 
 import noctq_styles as styles
-from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, trials
+from noctq_training import CUTOUTS, FORBIDDEN, HOME, KINDS, LORAS, POINTS, RECIPES, SAID, SETTINGS, SUFFIXES, TOLD, TRIALS, fair, pictures, saved, settings, trials
 
 ABOUT, SHOTS, COVER, REFERENCE, RESULTS = '畫風.json', '畫風圖', '預覽', '參考圖', '畫風檔'
 WAITING = 4  # Styles that were asked for and not fetched yet. Their pictures are in memory.
@@ -58,7 +58,7 @@ def training_parts(name):
     Older words stay here. Somebody may have taken something out of them before giving the style to others."""
     folder = HOME / name
     chosen, found = settings(folder), pictures(folder)
-    parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS, folder / POINTS)]
+    parts = [(p, p.name) for p in (*found, *(q.with_suffix('.txt') for q in found), folder / SETTINGS, folder / POINTS, folder / SAID)]
     parts += [(folder / CUTOUTS / f'{p.stem}.png', f'{CUTOUTS}/{p.stem}.png') for p in found]
     parts += [(p, f'{RECIPES}/{p.name}') for p in sorted((folder / RECIPES).glob('*.json'))]
     parts.append((folder / TRIALS / TOLD, f'{TRIALS}/{TOLD}'))
@@ -73,7 +73,7 @@ def pack(wanted, out):
 
     With a training, the folder in the zip has the name of the training, because its results are known by that."""
     top = wanted['training'] or plain(wanted['name'])
-    parts = [(LORAS / file, f'{RESULTS}/{file}') for file in wanted['loras']] + (training_parts(wanted['training']) if wanted['training'] else [])
+    parts = [(LORAS / file, f'{RESULTS}/{file}') for file in wanted['loras']] + ([p for p in training_parts(wanted['training']) if p[1] != SAID] if wanted['training'] else [])  # What was only said to the model is not for others.
     with zipfile.ZipFile(out, 'w', strict_timestamps=False) as z:  # Stored as they are: pictures do not get smaller.
         if wanted['look']:
             z.writestr(f'{top}/{ABOUT}', json.dumps(wanted['look'], ensure_ascii=False, indent=2))
@@ -116,7 +116,7 @@ def place(inner):
         return None
     suffix = Path(inner[-1]).suffix.lower()
     if len(inner) == 1:
-        return ABOUT if inner[0] == ABOUT else '' if inner[0] in (SETTINGS, POINTS) or suffix in SUFFIXES or suffix == '.txt' else None
+        return ABOUT if inner[0] == ABOUT else '' if inner[0] in (SETTINGS, POINTS, SAID) or suffix in SUFFIXES or suffix == '.txt' else None
     if inner == [TRIALS, TOLD]:
         return TRIALS
     wanted = {TRIALS: {'.jpg'}, CUTOUTS: {'.png'}, RECIPES: {'.json'}, RESULTS: {'.safetensors'}, SHOTS: SUFFIXES}.get(inner[0], ())

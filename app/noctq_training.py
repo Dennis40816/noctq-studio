@@ -50,6 +50,7 @@ HALF = '沒寫完.json'  # {file: its description}, when that one reached the mo
 DRAFTS = '初稿'  # One file for every picture whose description is made of several, until that one is there. Only the run writes it.
 MERGED = '合成.json'  # {file: its description, how many it was made of, and whether they really became one}.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
+SAID = '每張的提示.json'  # {file: what the person says about that picture}. It holds for every description of it, until the person changes it. Only the workbench writes it.
 FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
 OLDER = '舊版描述'  # One file for every picture, with the words that its description had before.
 CORRECTED = ('qwen4',)  # The families of models whose correction was measured. A new training corrects by itself with these. With another one the person switches it on.
@@ -253,9 +254,11 @@ def keep_old(path, words):
         put(path.parent / OLDER / f'{path.name}.json', json.dumps({'words': [*(w for w in older(path) if w != words), words]}, ensure_ascii=False, indent=1))
 
 
-def keep_fix(path, before, after, changes=(), hint=''):
-    """The model changed a description by itself, or as a hint of the person told it. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back."""
-    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes], 'hint': hint}}, ensure_ascii=False, indent=1))
+def keep_fix(path, before, after, changes=(), hint='', odd=(), asked=False):
+    """The model changed a description by itself, or as a hint of the person told it. changes: [[before, now], ...], with '' for nothing. The person can see them, and take them back.
+
+    odd: what the hint says and the picture seems to show in another way. asked: these are the changes that the hint asked for."""
+    put(path.parent / FIXES, json.dumps({**noted(path.parent / FIXES), path.name: {'from': before, 'to': after, 'changes': [*changes], 'hint': hint, **({'odd': [*odd]} if odd else {}), **({'asked': asked} if hint else {})}}, ensure_ascii=False, indent=1))
 
 
 def drafts(path):
@@ -310,6 +313,32 @@ def keep_hint(path, text):
     """What the next writing of this picture has to change. '' for nothing."""
     if text != hint(path):
         put(path.parent / HINTS, json.dumps({k: v for k, v in {**noted(path.parent / HINTS), path.name: text}.items() if v}, ensure_ascii=False, indent=1))
+
+
+def said_of(path, words=None):
+    """What the person says about this one picture. A hint that still waits is the newest. In a training from before, it is the hint that its words follow."""
+    kept = noted(path.parent / SAID).get(path.name)
+    return hint(path) or (told_by(words_of(path) if words is None else words, noted(path.parent / FIXES).get(path.name)) if kept is None else kept)
+
+
+def keep_said(path, text):
+    """'' is kept too: then the person took it away."""
+    if text != noted(path.parent / SAID).get(path.name):
+        put(path.parent / SAID, json.dumps({**noted(path.parent / SAID), path.name: text}, ensure_ascii=False, indent=1))
+
+
+def say_again(path, text):
+    """The person typed something else about this picture. One that waits is about the same words, so it does not wait in its old form."""
+    if hint(path):
+        keep_hint(path, text)
+    keep_said(path, text)
+
+
+def hand_over(source, file, target, new):
+    """What was said about a picture goes with it, also when it gets another name there."""
+    if file in (there := noted(source / SAID)):
+        put(target / SAID, json.dumps({**noted(target / SAID), new: there[file]}, ensure_ascii=False, indent=1))
+        put(source / SAID, json.dumps({k: v for k, v in there.items() if k != file}, ensure_ascii=False, indent=1))
 
 
 def made_for(chosen):
@@ -918,14 +947,15 @@ def detail(name):
     run = last(name)
     folder, files = HOME / name, saved(name)
     chosen, known, asked, better, half = settings(folder), checks(folder), told(folder), noted(folder / FIXES), noted(folder / HALF)
-    made, waiting = noted(folder / MERGED), {p.stem for p in (folder / DRAFTS).glob('*.json')}
+    made, waiting, asks, says = noted(folder / MERGED), {p.stem for p in (folder / DRAFTS).glob('*.json')}, noted(folder / HINTS), noted(folder / SAID)
     rows = []
     for path in pictures(folder):
         size = seen(path)
         mask = mask_of(path) if is_cut(path, chosen) else None
         words = words_of(path)
         checked, wrong = doubts(words, known.get(path.name))
-        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'merged': merged_from(words, made.get(path.name), drafts(path) if path.name in waiting and not checked and noctq_harness.several(chosen) else {}), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': hint(path), 'said': told_by(words, better.get(path.name)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
+        rows.append({'file': path.name, 'words': words, 'checked': checked, 'doubts': wrong, 'fixes': fixes(words, better.get(path.name)), 'merged': merged_from(words, made.get(path.name), drafts(path) if path.name in waiting and not checked and noctq_harness.several(chosen) else {}), 'older': older(path), 'half': bool(words) and half.get(path.name) == words, 'hint': (waits := asks.get(path.name, '')), 'said': (follows := told_by(words, better.get(path.name))), 'told': waits or says.get(path.name, follows),
+                     'odd': better[path.name].get('odd', []) if follows else [], 'asked': bool(follows and better[path.name].get('asked', True)), 'size': size, 'small': min(size) < SMALL, 'learned': size_for(size, edge_for(size, chosen)), 'made': path.stat().st_mtime_ns,
                      'cut': mask and {'found': mask[1] >= FOUND, 'made': str(mask[0].stat().st_mtime_ns)}})
     columns = [{'file': file, 'steps': steps, 'pictures': [p if (folder / TRIALS / p).exists() else None for p in
                                                            trials(folder, chosen, file)]}
@@ -1053,6 +1083,7 @@ def move(folder, file, back=False):
                 path.write_bytes(data)
         raise
     keep_hint(folder / file, '')
+    hand_over(source, file, target, new)
 
 
 def remove(folder, files, back=False):
@@ -1100,6 +1131,26 @@ def clear(folder, files, back=False):
                         keep_hint(folder / name, asked[name])
                     raise
                 emptied.append(file)
+
+
+def ask_about(path, text, given=True):
+    """The next writing of this picture comes with these words of the person. given: they stand in its field now, and what stood there before does not count any more.
+
+    A hint that the words follow already changes nothing in them. Then all of them are written anew, with that hint."""
+    waits, words = hint(path), words_of(path)
+    keep_hint(path, '' if words and text != waits and text == told_by(words, noted(path.parent / FIXES).get(path.name)) else text)
+    if given:
+        keep_said(path, text)
+
+
+def settle_hints(folder):
+    """Every picture is written anew. So nothing waits to be changed in the old words, and what was said holds for the new ones."""
+    for file, text in noted(folder / HINTS).items():
+        keep_said(folder / file, text)
+    for path in pictures(folder):
+        if path.name not in noted(folder / SAID) and (text := said_of(path)):  # From before it was kept.
+            keep_said(path, text)
+    (folder / HINTS).unlink(missing_ok=True)
 
 
 def forget(folder):
@@ -1228,6 +1279,10 @@ def mount_training(app, board):
             if b.get('keep') is True:  # The page shows another version of the words. The one that it leaves may have been changed by hand.
                 keep_old(folder / file, words_of(folder / file))
             (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
+        elif what == 'tell':
+            if not isinstance(b.get('text'), str):
+                raise ValueError('請寫提示。')
+            say_again(folder / picked(folder, b.get('file')), b['text'].strip())
         elif what == 'drop':
             drop_doubts(folder)
         elif what == 'clear':
@@ -1236,7 +1291,7 @@ def mount_training(app, board):
 
     async def write(req):
         name, what = req.match_info['name'], req.match_info['what']
-        if what not in ('create', 'settings', 'picture', 'words', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget', 'keep'):
+        if what not in ('create', 'settings', 'picture', 'words', 'tell', 'drop', 'clear', 'remove', 'run', 'unqueue', 'stop', 'forget', 'keep'):
             return board.error(404, '沒有這個功能。')
         if not fair(name):
             return board.error(400, '名稱不能是空的，也不能有 \\ / : * ? " < > | 這些符號。')
@@ -1280,11 +1335,11 @@ def mount_training(app, board):
                     hint = b['hint'].strip() if isinstance(b.get('hint'), str) else ''
                     waits = now and (step, files[0]) in [(kind, file) for _, kind, file in in_line(now)]
                     if hint or not waits and not (now and now.get('file') == files[0]):  # Asked for twice, the picture still waits with its hint.
-                        await asyncio.to_thread(keep_hint, HOME / name / files[0], hint)
+                        await asyncio.to_thread(ask_about, HOME / name / files[0], hint, 'hint' in b)
                     if waits:  # Once is enough. A second time would write it anew, without the hint.
                         return await answer(name)
                 elif step == 'describe' and whole:
-                    await asyncio.to_thread((HOME / name / HINTS).unlink, missing_ok=True)
+                    await asyncio.to_thread(settle_hints, HOME / name)
                 await asyncio.to_thread(ask_for if now else functools.partial(start, name), step, *files)
             else:
                 data = await board.decode(b.get('data'), '圖片') if what == 'picture' else None
