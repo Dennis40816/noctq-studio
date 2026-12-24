@@ -810,9 +810,9 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainDialog[open]:has(#trainNew:not([hidden])){height:fit-content;margin-top:max(14px,50dvh - 470px)} /* Its top stays where it was, so the button to close does not run away. */
 .train-head{display:flex;align-items:center;gap:12px}
 .train-head select{width:auto;max-width:min(320px,46vw)}
-.train-head>.icon{margin-left:auto}
+#trainClose{margin-left:auto} /* At the far right, also before the list has its words. Beside the list it would run away from a press. */
 #trainTabs{margin-left:auto}
-#trainTabs:not([hidden])+.icon{margin-left:0}
+#trainTabs:not([hidden])+#trainClose{margin-left:0}
 #trainTabs button{display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 14px}
 #trainTabs svg{width:18px;height:18px}
 #trainTabs small{font-variant-numeric:tabular-nums;color:var(--hue)}
