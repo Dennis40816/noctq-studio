@@ -75,7 +75,7 @@ class PageTest(unittest.TestCase):
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
-                if name in ('trials', 'fingers'):
+                if name in ('trials', 'fingers', 'closer'):
                     trial_pictures(Path(folder) / 'trials')
                 turned = Image.Exif()
                 turned[274] = 6  # As a phone stores a photo that was taken upright.
@@ -95,7 +95,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'swipe', 'region', 'pair', 'batch', 'versions', 'library', 'trash', 'dialogs', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'dialogs', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

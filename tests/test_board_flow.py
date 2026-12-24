@@ -231,6 +231,70 @@ class BoardFlow(unittest.TestCase):
         found = self.main.call('/api/jobs?q=' + urllib.parse.quote('水墨畫'))[1]['jobs']
         self.assertIn(both['id'], [j['id'] for j in found])
 
+    LOOK = {'name': '晨光', 'text': '柔和的厚塗插畫，暖色光。', 'lora': 'mine-600.safetensors', 'strength': .8}
+
+    def file_of(self, jid):
+        """The trained file that this picture was drawn with, or None."""
+        node = self.graph_of(jid).get('60')
+        return node and (node['inputs']['lora_name'], node['inputs']['strength_model'])
+
+    def test_an_edit_in_the_style_of_its_picture_redraws_nothing_else(self):
+        base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡', style=self.LOOK))['id']
+        kept = self.main.wait(self.main.submit(prompt='讓她揮手', previous=base, style=self.LOOK, kept=True))
+        self.assertEqual(self.words_in(kept['id'], '5'), '讓她揮手\n改完的地方和整張圖是同一種畫風：柔和的厚塗插畫，暖色光。')
+        self.assertEqual((kept['options']['kept'], self.file_of(kept['id'])), (True, ('mine-600.safetensors', .8)))
+        # The writer is not told to describe everything in another style.
+        self.main.wait(self.main.submit(prompt='讓她揮手', previous=base, style=self.LOOK, kept=True, expand=True))
+        self.assertNotIn('another art style', self.main.control()['asked'][-1])
+
+    def test_a_request_comes_before_a_new_style_and_may_change_the_pose(self):
+        base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡'))['id']
+        job = self.main.wait(self.main.submit(prompt='讓她揮手', previous=base, style=self.LOOK))
+        sent = self.words_in(job['id'], '5')
+        self.assertTrue(sent.startswith('讓她揮手\n同時把整張畫面用下面的畫風重新畫過。'), sent)
+        self.assertTrue(sent.endswith('除了前面要求的改動，主體的身分、姿勢、位置、取景和構圖都維持不變。'), sent)
+        self.assertNotIn('kept', job['options'])
+
+    def test_a_short_request_reaches_the_model_in_the_words_of_the_person(self):
+        written = '女子舉起右手向鏡頭揮手，手掌張開，手指自然分開，手肘微彎，臉上帶著微笑，其他部分和原圖相同。'
+        self.main.control(writer=written)
+        for style in ({}, {'style': self.LOOK}):
+            job = self.main.wait(self.main.submit(prompt='讓她揮手', upload=png(picture()), expand=True, **style))
+            self.assertTrue(self.words_in(job['id'], '5').startswith('讓她揮手\n' + written), job['prompt'])
+
+    def test_the_style_of_a_picture_goes_along_a_row_of_edits(self):
+        base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡', style=self.LOOK))['id']
+        first = self.main.wait(self.main.submit(prompt='讓她揮手', previous=base))
+        second = self.main.wait(self.main.submit(prompt='換成紅色外套', previous=first['id']))
+        self.assertEqual([j['options']['wears'] for j in (first, second)], [self.LOOK] * 2)
+        self.assertEqual([self.file_of(j['id']) for j in (first, second)], [None, None], 'nobody asked for the style here')
+        # Taken off by the person, it does not come back.
+        off = self.main.wait(self.main.submit(prompt='改成照片', previous=second['id'], plain=True))
+        after = self.main.wait(self.main.submit(prompt='換成藍色外套', previous=off['id']))
+        self.assertEqual([j['options']['wears'] for j in (off, after)], [None, None])
+
+    def test_a_larger_and_a_wider_picture_are_drawn_with_the_file_of_their_style(self):
+        base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡', style=self.LOOK))['id']
+        edit = self.main.wait(self.main.submit(prompt='讓她揮手', previous=base))['id']
+        for name, body in (('larger', {'refine': True}), ('wider', {'extend': '1:1'}), ('wider, the style is shown', {'extend': '1:1', 'style': self.LOOK, 'kept': True})):
+            job = self.main.wait(self.main.submit(prompt='', previous=edit, **body))
+            self.assertEqual((job['status'], self.file_of(job['id'])), ('done', ('mine-600.safetensors', .8)), (name, job))
+            if 'extend' in body:
+                self.assertTrue(job['options']['extend_only'], name)
+                self.assertNotIn('重新畫過', self.words_in(job['id'], '5'), name)
+
+    def test_a_style_whose_file_is_gone_does_not_stop_a_larger_picture(self):
+        base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡', style=self.LOOK))['id']
+        self.main.control(loras=['other.safetensors'])
+        self.addCleanup(self.main.control, loras=['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'])
+        job = self.main.wait(self.main.submit(prompt='', previous=base, refine=True))
+        self.assertEqual((job['status'], self.file_of(job['id'])), ('done', None), job)
+
+    def test_kept_counts_only_for_an_edit_with_a_style(self):
+        for body in ({'prompt': '一隻狐狸', 'style': self.LOOK}, {'prompt': '讓她揮手', 'upload': png(picture())}):
+            job = self.main.wait(self.main.submit(kept=True, **body))
+            self.assertEqual((job['status'], 'kept' in job['options']), ('done', False), job)
+
     def test_a_style_without_words_still_draws_when_the_writer_fails_or_is_off(self):
         style = {'name': '蠟筆', 'text': '用蠟筆畫，線條粗。'}
         self.main.control(writer='抱歉，我無法協助。')
@@ -426,7 +490,7 @@ class BoardFlow(unittest.TestCase):
             self.assertEqual((status, again), (200, {'text': text + more}))
             text = again['text']
         status, edit = self.main.call('/api/write-preview', {'prompt': '把 pic1 的雪橇換成藍色', 'preset': 'draft', 'upload': png(picture()), 'upload2': png(picture())})
-        self.assertEqual((status, edit['text']), (200, more), edit)
+        self.assertEqual((status, edit['text']), (200, '把 pic1 的雪橇換成藍色\n' + more), edit)  # The words of the person stay in front.
         self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
         self.assertEqual(len(self.main.call('/api/jobs')[1]['jobs']), before)
         status, same = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
@@ -974,7 +1038,7 @@ class BoardFlow(unittest.TestCase):
         output = self.main.folder / 'comfy/output'
         self.assertEqual(len(list(output.glob(f"*{job['id']}*"))), 2)
         ids = [job['id'], child['id']]
-        self.assertEqual(self.main.call('/api/archive', {'ids': ids, 'archive': True})[1], {'changed': 2})
+        self.assertEqual(self.main.call('/api/archive', {'ids': ids, 'archive': True})[1], {'changed': 2, 'ids': ids})
         listing = self.main.call('/api/jobs')[1]
         code, done = self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': listing['trash_revision'],
                                                          'confirm': True, 'delete_owned_png': True})
@@ -1073,7 +1137,7 @@ class Helpers(unittest.TestCase):
     def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
         long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
         self.answers(long)
-        for body, sent in (({'prompt': '一碗拉麵'}, '一碗拉麵\n' + long), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, long)):
+        for body, sent in (({'prompt': '一碗拉麵'}, '一碗拉麵\n' + long), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, '中間換成紅色方塊\n' + long)):
             job = self.main.wait(self.main.submit(expand=True, helper='ollama', **body))
             self.assertEqual((job['status'], job['prompt'], job['options']['helper']), ('done', sent, 'ollama'), job)
         seen = self.main.control('ollama_url')
@@ -1568,6 +1632,44 @@ class Line(unittest.TestCase):
         self.assertEqual(len({5, *(j['options']['seed'] for j in made)}), 3)
         self.assertNotIn('redraw_of', made[0]['options'])
         self.assertEqual(self.main.call('/api/again', {'id': 'f' * 32})[0], 404)
+
+    def test_pictures_that_come_from_one_another_are_one_group(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            made = lambda **body: env.wait(env.submit(**body))
+            again = lambda jid: env.wait(env.call('/api/again', {'id': jid})[1]['id'])
+            listing = lambda: env.call('/api/jobs')[1]
+            first, other = made(), made(prompt='a green teapot')
+            self.assertEqual(([first['family'], other['family']], listing()['families']), ([first['id'], other['id']], {}))
+            blue = made(prompt='make it blue', previous=first['id'])
+            more = [again(first['id']), again(blue['id']), made(prompt='', previous=blue['id'], refine=True), made(prompt='', previous=first['id'], backdrop='none'),
+                    made(prompt='', previous=first['id'], extend='9:16'), made(prompt='make it red', reference_from=blue['id'])]
+            self.assertEqual({j['family'] for j in (blue, *more)}, {first['id']})
+            self.assertEqual((more[0]['options']['again_of'], 'redraw_of' in more[0]['options']), (first['id'], False))
+            self.assertEqual(listing()['families'], {first['id']: 8})
+            # Edits of one file belong together, however often it is added. Another file is another group.
+            file, second = png(picture()), png(picture(color=(10, 200, 30)))
+            one, two, three = made(prompt='add snow', upload=file), made(prompt='add rain', upload=file), made(prompt='add snow', upload=second)
+            kept = made(prompt='add hail', reference_from=one['id'])
+            self.assertEqual((one['family'], one['family'] == kept['family'], one['family'] == three['family']), (two['family'], True, False))
+            self.assertEqual(listing()['families'], {first['id']: 8, one['family']: 3})
+            code, group = env.call('/api/families/' + one['family'])
+            self.assertEqual((code, [j['id'] for j in group['jobs']]), (200, [kept['id'], two['id'], one['id']]))
+            self.assertEqual(env.call('/api/families/' + 'f' * 32), (200, {'jobs': []}))
+            # Several favourites at once, and what moved to the trash is told by name.
+            self.assertEqual(env.call('/api/star', {'ids': [two['id'], one['id']], 'on': True}), (200, {'changed': 2, 'starred': True}))
+            self.assertEqual({j['id'] for j in env.call('/api/jobs?starred=1')[1]['jobs']}, {two['id'], one['id']})
+            for wrong in ({'ids': [], 'on': True}, {'ids': ['x'], 'on': True}, {'ids': one['id'], 'on': True}, {'ids': [one['id']], 'on': 1}):
+                self.assertEqual(env.call('/api/star', wrong)[0], 400, wrong)
+            self.assertEqual(env.call('/api/archive', {'ids': [kept['id'], blue['id'], 'f' * 32], 'archive': True})[1], {'changed': 2, 'ids': [kept['id'], blue['id']]})
+            now = listing()
+            self.assertEqual(now['families'], {first['id']: 7, one['family']: 2})
+            # The picture between two others is deleted for good. They stay together, and so does what is made from them.
+            env.call('/api/trash/purge', {'mode': 'selected', 'ids': [blue['id']], 'revision': now['trash_revision'], 'confirm': True})
+            self.assertEqual(made(prompt='add a hat', previous=more[1]['id'])['family'], first['id'])
+            self.assertEqual(listing()['families'][first['id']], 8)
 
     def test_the_line_waits_for_comfyui_instead_of_failing(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

@@ -216,6 +216,25 @@ class ShortPrompts(unittest.TestCase):
                 expand.tidy(bad, '咖啡店')
 
 
+    def test_no_third_arm_is_written_when_both_are_at_work(self):
+        both = '少女的雙手從身側抬起，兩前臂交叉環抱於胸前。{}全身只有兩條手臂、兩隻手。她的五官維持不變。'
+        for idle in ('另一條手臂維持自然垂放於身側。', '另一隻手（右臂）維持自然垂於身側，但已無握把動作。', '她的另一隻手垂在身旁；'):
+            self.assertEqual(expand._one_pose('雙手抱胸', both.format(idle)), both.format(''), idle)
+            self.assertEqual(expand._one_pose('讓她揮手', both.format(idle)), both.format(idle), 'one hand: the other one is needed')
+        for busy in ('另一隻手搭在右上臂。', '另一隻手也插進口袋。'):
+            self.assertEqual(expand._one_pose('雙手插口袋', both.format(busy)), both.format(busy))
+        self.assertEqual(expand._one_pose('arms crossed', 'Both forearms cross. The other arm hangs down beside the body. Two arms in total.'), 'Both forearms cross. Two arms in total.')
+
+    def test_nothing_is_left_in_the_hand_of_what_is_taken_away(self):
+        for said, left in (('腳踏車消失後，人物左手仍扶著把手，右手插在褲袋。背景不變。', '腳踏車消失後，右手插在褲袋。背景不變。'),
+                           ('右手則維持原來的姿勢，僅剩他手握的銀色車把末端。背景不變。', '右手則維持原來的姿勢。背景不變。'),
+                           ('左手插在褲袋中，右手則維持扶著把手的姿勢。背景不變。', '左手插在褲袋中。背景不變。'),
+                           ('該處只見空曠的人行道。他的右手仍握著車把。背景不變。', '該處只見空曠的人行道。背景不變。'),
+                           ('右腳仍站立於原地，左手仍插在褲袋。', '右腳仍站立於原地，左手仍插在褲袋。')):
+            self.assertEqual(expand._no_trace('拿掉腳踏車', said), left)
+            self.assertEqual(expand._no_trace('讓他笑', said), said, 'nothing goes away')
+        self.assertEqual(expand._no_trace('remove the bike', 'The pavement is empty, his hand still holds the handlebar.'), 'The pavement is empty.')
+
     def test_the_length_changes_only_the_length(self):
         self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))
         for system in (expand.SYSTEM, expand.EDIT_SYSTEM, expand.MORE_SYSTEM, expand.RESTYLE_SYSTEM):

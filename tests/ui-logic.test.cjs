@@ -60,14 +60,15 @@ test('a preset that draws near two thousand pixels or more says so', () => {
 });
 
 test('versions of one picture form one family', () => {
-  const job = (id, options = {}, result = {}) => ({id, options, result, status: result ? 'done' : 'failed'});
-  const jobs = [job('d', {previous: 'b'}, null), job('x'), job('c', {previous: 'gone'}), job('b', {previous: 'a'}), job('r', {redraw_of: 'gone'}), job('a')];
-  assert.deepEqual(plain(ui.families(jobs)).map(f => [f.shown.id, f.size]), [['b', 3], ['x', 1], ['c', 2]]);
-  assert.deepEqual(plain(ui.familyIds(jobs, 'b')), ['a', 'b', 'd']);
-  const kept = jobs.filter(j => j.id !== 'b');
-  assert.equal(plain(ui.families(kept, jobs)).find(f => f.shown.id === 'a').size, 2, 'a version in the trash still ties the rest together');
-  assert.deepEqual(plain(ui.familyIds(kept, 'a', jobs)), ['a', 'd']);
-  assert.deepEqual(plain(ui.familyIds([job('p', {previous: 'q'}), job('q', {previous: 'p'})], 'p')).length > 0, true, 'a loop ends');
+  const job = (id, family, status = 'done') => ({id, family, status, result: status === 'done' ? {} : null});
+  // Newest first. The server says which family each belongs to, so one that is not loaded ties the rest together all the same.
+  const jobs = [job('e', 'x', 'running'), job('d', 'a', 'failed'), job('x', 'x'), job('c', 'gone'), job('b', 'a'), job('r', 'gone'), job('a', 'a'), job('old')];
+  const seen = (...given) => plain(ui.families(...given)).map(f => [f.id, f.shown.id, f.busy?.id ?? null, f.size]);
+  assert.deepEqual(seen(jobs), [['x', 'x', 'e', 2], ['a', 'b', null, 3], ['gone', 'c', null, 2], ['old', 'old', null, 1]], 'the newest finished one is the cover');
+  assert.deepEqual(seen(jobs, {a: 9, gone: 2}).map(f => f[3]), [1, 9, 2, 1], 'how many there are is what the server counts');
+  assert.deepEqual(seen([job('n', 'n', 'failed'), job('m', 'n', 'queued')]), [['n', 'm', 'm', 2]], 'no picture yet: the one that is drawn');
+  assert.deepEqual(plain(ui.familyIds(jobs, 'a')), ['a', 'b', 'd'], 'oldest first');
+  assert.deepEqual(plain(ui.familyIds(jobs, 'old')), ['old'], 'a server that knows no families yet');
 });
 
 test('the size after extending or refining is known before sending', () => {

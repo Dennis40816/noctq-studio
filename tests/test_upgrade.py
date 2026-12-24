@@ -3,6 +3,7 @@ import json
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -11,7 +12,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 from lab import Environment, picture
 
-DRAWN, EDITED, LOST, RUNNING, THROWN = (f'{n:032x}' for n in range(1, 6))
+DRAWN, EDITED, LOST, RUNNING, THROWN, AGAIN, ADDED, TWICE, ORPHAN, SISTER = (f'{n:032x}' for n in range(1, 11))
+GONE = 'f' * 32
 
 
 def first_release(folder):
@@ -31,19 +33,26 @@ def first_release(folder):
     picture((1920, 1080)).save(output / wide)
     picture((1024, 768), (20, 90, 40)).save(output / edited)
     picture((1024, 768)).save(data / f'references/board-{EDITED}.png')
+    for jid in (ADDED, TWICE):  # Two edits of one file.
+        picture((800, 600)).save(data / f'references/board-{jid}.png')
     rows = [
         (DRAWN, 'an old lighthouse', None, options(), 'done', result(wide, [1920, 1080], render_size=[1920, 1080], profile='native'), None),
         (EDITED, '背景換成森林', f'board-{EDITED}.png', options(size=[1024, 768], profile='wide', previous=DRAWN), 'done', result(edited, [1024, 768]), None),
         (LOST, 'its file is gone', None, options(), 'done', result(f'NoctQ_Wide_{LOST}_00001_.png', [1920, 1080]), None),
         (RUNNING, 'cut off by the update', None, options(preset='draft', profile='wide'), 'running', None, None),
-        (THROWN, 'in the trash', None, options(), 'failed', None, '2026-12-02T00:00:00+00:00')]
+        (THROWN, 'in the trash', None, options(), 'failed', None, '2026-12-02T00:00:00+00:00'),
+        (AGAIN, '再畫一次', None, options(redraw_of=EDITED), 'failed', None, None),
+        (ADDED, '加上雪', f'board-{ADDED}.png', options(), 'failed', None, None),
+        (TWICE, '加上雨', f'board-{TWICE}.png', options(), 'failed', None, None),
+        (ORPHAN, '底圖已經刪掉', None, options(previous=GONE), 'failed', None, None),
+        (SISTER, '底圖已經刪掉', None, options(previous=GONE), 'failed', None, None)]
     with closing(sqlite3.connect(data / 'board-history.sqlite3')) as c, c:
         c.execute('PRAGMA journal_mode=WAL')
         c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, reference TEXT, options TEXT, status TEXT, stage TEXT, '
                   'step INTEGER DEFAULT 0, total INTEGER DEFAULT 0, result TEXT, error TEXT)')
         c.execute('ALTER TABLE jobs ADD COLUMN archived_at TEXT')
         c.executemany('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,result,archived_at) VALUES (?,?,?,?,?,?,?,?,?)',
-                      [(jid, f'2026-12-01T00:00:0{n}+00:00', prompt, reference, opts, status, '', found, archived)
+                      [(jid, f'2026-12-01T00:00:{n:02}+00:00', prompt, reference, opts, status, '', found, archived)
                        for n, (jid, prompt, reference, opts, status, found, archived) in enumerate(rows)])
 
 
@@ -56,7 +65,16 @@ class FirstRelease(unittest.TestCase):
                 workbench.start()
                 listing = workbench.call('/api/jobs')[1]
                 jobs = {j['id']: j for j in listing['jobs']}
-                self.assertEqual(set(jobs), {DRAWN, EDITED, LOST, RUNNING})
+                self.assertEqual(set(jobs), {DRAWN, EDITED, LOST, RUNNING, AGAIN, ADDED, TWICE, ORPHAN, SISTER})
+                # What belongs together is known at once. Edits of the same file are found a moment later, because their files are read.
+                self.assertEqual({jobs[j]['family'] for j in (DRAWN, EDITED, AGAIN)}, {DRAWN})
+                self.assertEqual({jobs[j]['family'] for j in (ORPHAN, SISTER)}, {GONE})
+                deadline = time.monotonic() + 15
+                while len(found := workbench.call('/api/jobs')[1]['families']) < 3 and time.monotonic() < deadline:
+                    time.sleep(.05)
+                self.assertEqual(sorted(found.values()), [2, 2, 3])
+                now = {j['id']: j['family'] for j in workbench.call('/api/jobs')[1]['jobs']}
+                self.assertEqual((now[ADDED], now[ADDED] == ADDED, now[LOST]), (now[TWICE], False, LOST))
                 self.assertEqual(listing['trash_count'], 1)
                 self.assertEqual(jobs[DRAWN]['prompt'], 'an old lighthouse')
                 self.assertEqual(jobs[DRAWN]['result']['seed'], 7)
@@ -67,7 +85,7 @@ class FirstRelease(unittest.TestCase):
                     self.assertGreater(len(body), 1000, path)
                 self.assertEqual(workbench.wait(RUNNING)['status'], 'failed')
                 self.assertEqual(workbench.wait(workbench.submit())['status'], 'done')
-                self.assertEqual(len(workbench.call('/api/jobs')[1]['jobs']), 5)
+                self.assertEqual(len(workbench.call('/api/jobs')[1]['jobs']), 10)
                 self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': True})[0], 200)
                 self.assertEqual([j['id'] for j in workbench.call('/api/jobs?starred=1')[1]['jobs']], [DRAWN])
                 self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': 'yes'})[0], 400)

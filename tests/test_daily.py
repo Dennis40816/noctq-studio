@@ -1050,6 +1050,19 @@ class Restore(Bench):
         self.assertIn('沒有缺少的東西', self.restore([kind for kind in KINDS if kind != daily.SETTINGS])['text'])
         self.assertEqual({k: v for k, v in tree(self.base).items() if 'sqlite' not in k}, {k: v for k, v in before.items() if 'sqlite' not in k}, 'a second time adds nothing')
 
+    def test_a_backup_of_an_older_release_says_which_pictures_belong_together(self):
+        self.filled()
+        self.job(2, '從它改的')
+        with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+            c.execute('UPDATE jobs SET options=? WHERE id=?', (json.dumps({'previous': f'{1:032x}'}), f'{2:032x}'))
+        self.back_up()
+        self.move_to('two')
+        with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+            c.execute('ALTER TABLE jobs ADD COLUMN family TEXT')
+        self.assertFalse(self.restore()['failed'])
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            self.assertEqual(c.execute('SELECT DISTINCT family FROM jobs').fetchall(), [(f'{1:032x}',)])
+
     def test_what_is_there_is_never_replaced(self):
         self.filled()
         self.back_up()

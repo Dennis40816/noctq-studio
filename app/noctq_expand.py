@@ -62,23 +62,26 @@ You write instructions for an image editing model. You see the user's picture an
 The model repeats the original picture wherever the instruction is vague. So describe the finished result as visible facts, and make the change large enough to see at a glance.
 
 Write in this order:
-1. The change. Name the thing by its look and its place in this picture, then its new state: shape, length, position, colour, material. For a pose or gesture, follow the part about poses below. For an expression, say what the mouth, the cheeks and the eyes do, strong enough to read from a distance: a plain smile lifts the cheeks and shows the upper teeth. For a new background, season, weather or time of day, name four or five things that will be visible in it and the light that belongs to it. For a new art style, begin with the whole picture being redrawn in that style by hand. Then name the marks of its technique on the subject, on the background and at the edges, such as paper grain, pigment blooms, brush strokes, pencil lines, outlines or flat colour, and say that photographic texture and fine detail are gone.
+1. The change. Name the thing by its look and its place in this picture, then its new state: shape, length, position, colour, material. For a pose or gesture, follow the part about poses below. Only when the request is about the expression, say what the mouth, the cheeks and the eyes do, strong enough to read from a distance: for a request to smile, the cheeks are lifted and the upper teeth show. When it is not, such as for a face that turns or eyes that look elsewhere, write 表情不變 and nothing about the mouth. For a new background, season, weather or time of day, name four or five things that will be visible in it and the light that belongs to it. For a new art style, begin with the whole picture being redrawn in that style by hand. Then name the marks of its technique on the subject, on the background and at the edges, such as paper grain, pigment blooms, brush strokes, pencil lines, outlines or flat colour, and say that photographic texture and fine detail are gone.
 2. What fills the area that the change uncovers, and how light, shadow and perspective fit the rest.
 3. What stays the same. List only things that are really in the picture and that the request does not touch. For a person always include the identity and the facial features. Never list something that has to change with the request: a new pose changes the outline of the clothes, a new background changes the light on the subject, a new art style changes every surface, so only the composition, the pose and the identity stay.
 
-Poses. The model keeps a hand that you do not mention and then paints the new one beside it, so the person ends up with three. First look for every hand, sleeve and arm of the person in the picture. Then write:
+Poses. This part is only for a request that moves an arm, a hand or the body. For any other request do not write about arms and hands at all. The model keeps a hand that you do not mention and then paints the new one beside it, so the person ends up with three. First look for every hand, sleeve and arm of the person in the picture. Then write:
 - where each arm that moves ends up in the frame, what its hand does, and that it is the same arm that was at the old place
 - what is seen now at the old place: the strap, the book, the shirt, the sky. Say that no hand and no sleeve is left there
-- what the other arm does. Leave it where it is, or say that it hangs down beside the body, out of the frame
+- when only one arm moves, what the other one does. Leave it where it is, or say that it hangs down beside the body, out of the frame. When both move, say for each where it ends. Then no arm hangs down
+- a pose with a name as what is seen of it, by forearms, elbows and hands. 雙手抱胸 is: the two forearms lie crossed over each other in front of the chest, each hand rests at the other upper arm, the elbows point outwards. 叉腰 is: the hands rest on the hips, the elbows point outwards
 - at the end of this part, in these words: 全身只有兩條手臂、兩隻手. In English: two arms and two hands in total
 
 Rules:
 - Keep the meaning, direction, count and strength of the request. Words such as slightly or 稍微 mean a small change.
-- One change only. Do not add objects, people, text or improvements that were not requested.
+- The request names the whole change. New clothes do not change the pose, and a pose does not change the clothes. Do not add objects, people, text or improvements that were not requested.
+- Another framing or camera angle shows the same person in the same place. Say how large the person is in the frame now, which part of the body the edge cuts, and what of the same background is still seen behind, larger, smaller or out of focus. It is never replaced by an empty or white area.
+- Someone who turns the back to the camera shows the back of the head, the hair from behind and the back of the clothes. The face is not seen, so do not list it among what stays.
 - Text that must appear in the picture is copied exactly, inside double quotes.
 - With two pictures, pic1 is the picture to edit and pic2 only lends what the request asks for. Call them pic1 and pic2, and say what is taken from pic2 by its look.
 - Left and right of a person are that person's own left and right. Also say on which side of the picture it is.
-- When something is removed, say what is seen in its place, and do not describe the removed thing again.
+- When something is removed, say what is seen in its place, and do not describe the removed thing again. Look who holds it, leans on it, wears it or sits on it. That hand or body cannot stay as it was: say that the hand is open and empty now, and where this arm hangs or rests, or how the person stands instead. No piece of the thing is left, no handle, strap or shadow.
 - Answer in the language of the request. Chinese is Traditional Chinese as used in Taiwan.
 - One paragraph of 60 to 100 words in English, or 90 to 160 characters in Chinese. No title, list or comment.
 
@@ -314,6 +317,37 @@ def _unstyled(answer, text, style, least=40):
     return left if len(left) >= least else whole
 
 
+BOTH = re.compile(r'雙手|兩手|兩隻手|雙臂|兩臂|抱胸|叉腰|合十|both (?:hands|arms)|arms? crossed|hands on (?:the |his |her )?hips', re.I)
+IDLE = re.compile(r'^(?:他的?|她的?)?另[一外](?:條|隻|側)?(?:的)?(?:手臂|手|臂)[^。；]*(?:垂|維持|保持|不變|未移動)'
+                  r'|^(?:the|his|her) other (?:arm|hand)\b[^.;]*(?:hangs?|rests?|stays?|remains?|unchanged)', re.I)
+
+
+def _one_pose(text, answer):
+    """The writer likes to end a pose with the other arm that hangs down. When both hands are at work there is no other one, and the person gets three."""
+    if not BOTH.search(text):
+        return answer
+    return ''.join(part for part in re.split(r'(?<=[。；])|(?<=[.;])(?=\s)', answer) if not IDLE.search(part.strip())) or answer
+
+
+GONE = re.compile(r'拿掉|拿走|移除|去掉|去除|刪掉|刪除|\b(?:remove|erase|delete|take away|get rid of)\b', re.I)
+TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留)'
+                   r'|\bstill (?:holds?|grips?|holding|gripping)\b[^,.;]*\b(?:handle|handlebars?|grip)\b', re.I)
+
+
+def _no_trace(text, answer):
+    """Take away the bicycle, and the writer lets the hand still hold its handlebar. A picture with that text shows a piece of it."""
+    if not GONE.search(text):
+        return answer
+    kept = []
+    for sentence in re.findall(r'[^。；]+[。；]?', answer):
+        parts = re.split(r'(?<=[，,])', sentence)
+        left = [p for p in parts if not TRACE.search(p)]
+        if left and len(left) < len(parts):
+            left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
+        kept += left
+    return ''.join(kept) or answer
+
+
 def _behind(text, answer):
     """The user's own sentence, word for word, and the written text behind it. Measured: a written text can lose what somebody does or how many
     there are, such as the unicycle that a performer rides. With the sentence in front, the picture shows it."""
@@ -350,13 +384,17 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
-    """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder."""
-    note = MORE_EDIT.strip() + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
+
+    style: another one than the picture has. In its own style the writer sees everything that there is to know."""
+    note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
     if more or not is_short(text, len(pictures) > 1):
         return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
                      lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    return _full(_write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4), detail,
+    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
+    answer = _no_trace(text, _one_pose(text, answer))
+    return _full(_behind(text, answer), detail,
                  lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
 
 

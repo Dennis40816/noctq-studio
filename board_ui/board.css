@@ -417,8 +417,38 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tile[aria-current=true]{box-shadow:0 0 0 2px var(--night),0 0 0 4px var(--moon)}
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
+.tile.running.over img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);border-radius:11px}
+.tile.running.over::after{background:#0b0c1099}
 .tile.running span{position:relative;z-index:1;font-size:13px;font-variant-numeric:tabular-nums}
 .tile.warned::after{content:"";position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px #0008}
+
+/* A place that stands for a group: two more pictures look out behind it, and the number says how many there are. */
+.stacked{isolation:isolate}
+:is(.tile-slot,.job).stacked::before,:is(.tile-slot,.job).stacked::after{content:"";position:absolute;z-index:-1;top:var(--peek);left:var(--in);right:var(--in);height:40px;border-radius:12px;background:#4a4f5e}
+:is(.tile-slot,.job).stacked::after{z-index:-2;top:calc(var(--peek)*2);left:calc(var(--in)*2);right:calc(var(--in)*2);background:#323642}
+.tile-slot{--peek:-3px;--in:5px}
+.job{--peek:-5px;--in:10px}
+/* The two behind would shine through a dimmed place, so here only its picture is dimmed. */
+.tile-slot.stacked .tile{opacity:1;background-color:var(--night);touch-action:pan-y}
+.tile-slot.stacked .tile img{opacity:.62;transition:opacity .15s}
+.tile-slot.stacked:hover .tile img,.tile-slot.stacked .tile:is([aria-current=true],[aria-expanded]) img{opacity:1}
+.tile-slot.stacked .tile.warned::after{right:auto;left:6px}
+.tile-count,.job-family{position:absolute;display:grid;place-items:center;border:0;background:#16181eee;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:pointer;box-shadow:0 0 0 1px #ffffff2e}
+.tile-count{right:3px;top:3px;min-width:20px;height:20px;padding:0 5px;border-radius:7px;font-size:12px}
+.tile-count:hover,.job-family:is(:hover,[aria-expanded]){background:var(--moon);color:var(--on-moon)}
+/* Both are too small for a finger, which taps the picture and swipes upwards from it. The bin for the whole group is on its card and in its sheet. */
+@media(hover:none){.tile-count{pointer-events:none}.tile-slot.stacked .tile-drop{display:none}}
+.job.stacked .preview,.tile-slot.stacked .tile{-webkit-touch-callout:none;user-select:none}
+/* The newest pictures of a group, for a quick look. */
+#fan{position:fixed;inset:auto;margin:0;border:0;padding:10px;border-radius:18px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);touch-action:none;user-select:none;-webkit-touch-callout:none}
+.fan-grid{display:grid;gap:8px}
+.fan-grid>button{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised);font-size:14px;font-weight:600}
+.fan-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.fan-number{position:absolute;right:5px;bottom:5px;min-width:20px;padding:4px 5px;border-radius:7px;background:#16181ee6;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}
+.fan-grid>button[aria-current]{box-shadow:0 0 0 2px var(--moon)}
+.fan-grid>button:is(:hover,:focus-visible,.aim){outline:3px solid var(--hue);outline-offset:0}
+.fan-all{padding:4px!important;background:var(--hover)!important}
+.fan-words{contain:inline-size;margin-top:8px;font-size:13px;line-height:1.4;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 #reelAll,#previewDeeds{display:none} /* for a finger, see the narrower windows */
 /* Side panels take the place of the strip. */
@@ -575,9 +605,9 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job .failure{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
 .job .select-hit{position:absolute;left:0;top:0;padding:10px;z-index:2;opacity:0;cursor:pointer}
 .job:hover .select-hit,.select-hit:focus-within,.is-managing .select-hit{opacity:1}
+.job:has(.job-family:not([hidden])) .job-flag{right:46px;top:11px}
 .job-flag{position:absolute;right:8px;top:8px;font-size:12px;font-weight:600;color:#241a08;background:var(--warn);border-radius:6px;padding:1px 7px;pointer-events:none}
-/* Above the row of buttons, which needs the whole width of a card. */
-.job-family{position:absolute;left:8px;top:0;margin-top:calc(75% - 70px);z-index:2;border:0;border-radius:9px;padding:3px 9px;font-size:13px;background:#16181ee6;color:var(--text);cursor:pointer}
+.job-family{right:8px;top:8px;z-index:2;min-width:30px;height:26px;padding:0 8px;border-radius:9px;font-size:14px}
 .job .actions{position:absolute;inset:0 0 auto;aspect-ratio:4/3;display:flex;align-items:flex-end;justify-content:flex-end;gap:4px;padding:8px;border-radius:14px;opacity:0;pointer-events:none;background:linear-gradient(transparent 55%,#000b);transition:opacity .15s}
 .job:hover .actions,.job:focus-within .actions{opacity:1}
 .job .actions>*{pointer-events:auto;background:#16181ee6;color:var(--text);min-height:32px;height:32px;border-radius:9px;border:0;font-size:13px}
@@ -590,7 +620,6 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
  .job .actions{position:static;aspect-ratio:auto;justify-content:stretch;padding:6px 0 0;border-radius:0;opacity:1;background:none}
  .job .actions>.button{flex:1 1 0;min-width:0;min-height:40px;height:40px;padding:0;background:var(--raised2)}
  .job .actions>.button:not(.inline-icon){flex:1.3 1 0}
- .job-family{margin-top:calc(75% - 36px)}
 }
 #moreNote{text-align:center;padding:20px 24px 0;font-size:14px}
 #more{align-self:center;margin:18px 24px 0}
@@ -725,6 +754,19 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(#canvasSurface,.image-preview-frame){background-position:center;background-size:contain;background-repeat:no-repeat} /* the small picture, until the large one is there */
 :is(#imagePreviewState,#picState,#trialState){position:absolute;inset:0;display:grid;place-items:center}
 :is(#imagePreviewPhoto,#picPhoto,.compare-track img,#trialStage img){position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:center;cursor:grab}
+/* How large a picture is, and the way back to all of it. Only a finger needs it, there is a list for the mouse. */
+.zoom-sign{display:none}
+@media(pointer:coarse){
+ .zoom-sign:not([hidden]){position:absolute;z-index:3;left:50%;bottom:12px;translate:-50%;display:flex;align-items:center;justify-content:center;gap:8px;width:104px;height:40px;padding:0;border:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;contain:strict}
+ .zoom-sign svg{width:18px;height:18px}
+ #trialStage .zoom-sign{left:auto;right:12px;translate:none} /* the knob of the line is in the middle */
+ img{touch-action:pan-x pan-y} /* Two fingers on a picture make the picture large, see pair in board.js. On the page around it they make the page large. */
+ :is(.image-preview-frame,.compare-track,#canvasFrame) img{touch-action:none}
+ .page-large img{touch-action:pan-x pan-y pinch-zoom} /* The page itself is large. Two fingers make it small again, also on a picture. */
+ .page-large :is(#canvasFrame,.image-preview-frame,.compare-track,#drawCanvas,#trialCut,.pic-turn,:is(.image-preview-frame,.compare-track,#canvasFrame) img){touch-action:pinch-zoom}
+}
+#maskWhole:not([hidden]){display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-variant-numeric:tabular-nums}
+#maskWhole svg{width:18px;height:18px}
 .compare-tools{margin:8px 0}
 .compare-tools select{width:auto}
 .compare-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -744,7 +786,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trialDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;overflow:hidden}
 .trial-told{min-width:0}
 #trialWords{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#trialStage{--cut:50%;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:4px 8px;min-height:0}
+#trialStage{--cut:50%;position:relative;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:4px 8px;min-height:0}
 #trialStage .image-preview-frame{height:auto;margin:0}
 #trialStage>#trialOwnFrame{grid-area:2/1}
 #trialStage>#trialFrame{grid-area:2/2}
@@ -867,7 +909,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .pic-view{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-width:0;min-height:0}
 .pic-stage{position:relative;min-height:0}
 .pic-stage .image-preview-frame{height:100%;margin:0}
-.pic-turn{position:absolute;top:50%;left:12px;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#0b0c10c4;color:var(--text)}
+.pic-turn{touch-action:none;position:absolute;top:50%;left:12px;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#0b0c10c4;color:var(--text)}
 #picNext{left:auto;right:12px}
 .pic-turn:hover:not(:disabled){background:var(--night)}
 .pic-turn:disabled{opacity:.25}
@@ -1015,7 +1057,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .phases [aria-current]{color:var(--hue)}
 .curve-row{display:flex;gap:8px;margin-top:6px}
 .curve-ends{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:17px;color:var(--dim);font-variant-numeric:tabular-nums}
-.curve{position:relative;flex:1;min-width:0;height:150px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
+.curve{position:relative;flex:1;min-width:0;height:150px;cursor:crosshair;touch-action:pan-y pinch-zoom;user-select:none;-webkit-touch-callout:none} /* A finger that goes up or down moves the page. */
 .curve svg{width:100%;height:100%;overflow:visible}
 .curve .line{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .curve .under{fill:var(--hue);stroke:none;opacity:.1}
@@ -1117,9 +1159,9 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-dialog[open]{display:flex;flex-direction:column;gap:10px;overflow:hidden;padding-bottom:0}
 .batch-dialog-head{display:flex;align-items:baseline;gap:14px}
 .batch-dialog-head .batch-close{margin-left:auto}
-.batch-line{display:flex;align-items:center;gap:14px;min-height:36px}
+.batch-line{display:flex;align-items:center;gap:14px;min-height:36px;flex:none}
 .batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--card),42vw),1fr));gap:20px 14px;min-height:0;overflow:auto;padding:4px 4px 26px;margin:0 -4px;scrollbar-width:thin;scrollbar-gutter:stable}
-.batch-card{min-width:0;display:grid;gap:4px;align-content:start;font-size:14px}
+.batch-card{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-content:start;font-size:14px}
 .batch-card h3{color:var(--text);white-space:nowrap}
 .batch-name{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px}
 .batch-name .quiet{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1149,7 +1191,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
 
-#toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
+#toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 :is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
@@ -1157,6 +1199,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 #toast .text-action{color:inherit;text-decoration:underline}
 #toast .icon{color:inherit}
 #toast kbd{background:#0000001c}
+#toast .text-action{flex:none;white-space:nowrap}
+/* A key that nobody can press only takes room. */
+@media not all and (hover:hover) and (pointer:fine){#toast kbd,#keys{display:none}}
 
 /* Narrower windows */
 @media(max-width:1180px){
@@ -1186,7 +1231,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #imagePreview>.image-preview-head{padding:6px 6px 6px 16px}
  #imagePreviewTitle{position:absolute;clip-path:inset(50%)}
  #previewZoom{display:none} /* two fingers, or two taps, do the same */
- #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0}
+ #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0;overflow:visible} /* An enlarged picture goes on below what lies over it. */
+ #imagePreview{overflow:clip}
+ #imagePreview>:is(.image-preview-head,#previewChecks,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
  #previewChecks{padding:8px 16px 0}
  #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:space-around;gap:8px;padding:8px 16px 12px}
  #previewDeeds>*{min-width:52px;height:48px}
@@ -1218,6 +1265,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop{grid-template:minmax(0,1fr) auto / minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"stage" "reel" "composer"}
  #desktop[data-view=home]{grid-template-rows:minmax(0,1fr) auto minmax(max-content,.4fr);grid-template-areas:"stage" "composer" "reel"}
  #reel{flex-direction:row;align-items:center;gap:8px;padding:8px 14px 10px;overflow:auto hidden}
+ .tile-slot.stacked .tile{touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
+ .batch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 10px}
+ .batch-line{flex-direction:column;align-items:stretch;gap:8px}
  [data-view=home]>#reel{align-self:end}
  .tile{width:52px;height:52px;border-radius:12px}
  .by-mouse{display:none}
@@ -1378,7 +1428,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop:not([data-view=home])>#stage{overflow:hidden auto;scrollbar-width:none}
  #desktop:not([data-view=home])>.composer{align-self:stretch;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-left:0}
  .box{gap:4px;padding:6px 8px}
- #jobs{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .batch-line{flex-direction:row;align-items:center;gap:14px}
  #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
  #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}
  #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:8px 24px}
@@ -1399,7 +1450,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #drawDialog>#maskStats{grid-row:3}
  #drawDialog>#drawMessage{grid-row:4/6}
  #drawDialog>.draw-head{grid-area:6/2/7/3}
- #drawDialog>.draw-head>.button{flex:1;min-height:46px}
+ #drawDialog>.draw-head>.button:not(#maskWhole){flex:1;min-height:46px}
+ #maskWhole{position:absolute;z-index:3;left:20px;bottom:18px;margin:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff}
  #drawDialog>.actions{grid-area:6/3/7/4}
  #compareDialog[open]{gap:4px 14px;padding:4px 12px 8px;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto}
  #compareDialog>:is(.image-preview-head,.compare-pair){grid-column:1/3}
@@ -1428,7 +1480,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 /* A finger needs 40 pixels. What looks smaller answers around itself as well. */
 @media(pointer:coarse){
  :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button){position:relative}
- :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.job-family,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button)::after{content:"";position:absolute;inset:-7px 0}
+ :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button)::after{content:"";position:absolute;inset:-7px 0}
+ .job-family::after{content:"";position:absolute;inset:-8px -8px -8px -6px}
  .tip::after{inset:-6px}
  .text-action::after{inset:-7px -4px}
  .layer a::after,.sheet>a::after{inset:-10px 0}

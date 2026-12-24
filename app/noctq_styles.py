@@ -31,6 +31,11 @@ NAMES = frozenset(name for _, name, _ in STYLES)
 PICTURES = frozenset(f'style-{key}.jpg' for key in ('game-3d', *(key for key, _, _ in STYLES)))  # Small examples for the page.
 REDRAW = ('把整張畫面用下面的畫風重新畫過。畫風：{}\n主體、背景和每個邊緣都用這種畫風呈現，原本的表面質感與細節全部換掉。'
           '主體的身分、姿勢、位置、取景和原本的構圖都維持不變。')
+# With a request of the user. The request comes first, and what stays the same leaves room for it: "raise the arm" and "the pose stays" cannot both be done.
+REDRAW_TOO = ('{}\n同時把整張畫面用下面的畫風重新畫過。畫風：{}\n主體、背景和每個邊緣都用這種畫風呈現，原本的表面質感與細節全部換掉。'
+              '除了前面要求的改動，主體的身分、姿勢、位置、取景和構圖都維持不變。')
+# The picture is in this style already. Told to redraw it, the model would touch everything and leave little of the request.
+KEEP = '{}\n改完的地方和整張圖是同一種畫風：{}。'
 
 
 # For a selection. Told to redraw the whole picture, the model also moves what lies outside, and then the part does not fit back in.
@@ -91,15 +96,17 @@ def compose_like(prompt, style, examples):
     return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', scene(prompt, style))
 
 
-def compose(prompt, style, editing, details='', part=False):
+def compose(prompt, style, editing, details='', part=False, kept=False):
     """The words for the image model. prompt may be empty: a style alone redraws a picture. details say how its things look then.
 
-    part: only a selection of the picture is replaced."""
+    part: only a selection of the picture is replaced. kept: the picture is in this style already."""
     if not style:
         return prompt
     if editing and part:
         look = style['text'].rstrip('。.')
         return PART.format(prompt, look) if prompt else PART_ONLY.format(look) + (f'\n畫面裡的東西重畫後的樣子：{details}' if details else '')
+    if editing and prompt:
+        return KEEP.format(prompt, style['text'].rstrip('。.')) if kept else REDRAW_TOO.format(prompt, style['text'])
     if editing:
-        return REDRAW.format(style['text']) + (f'\n畫面裡的東西重畫後的樣子：{details}' if details else '') + (f'\n同時照這個要求修改內容：{prompt}' if prompt else '')
+        return REDRAW.format(style['text']) + (f'\n畫面裡的東西重畫後的樣子：{details}' if details else '')
     return f"{prompt}\n\n整張畫面的畫風：{style['text']}" if prompt else style['text']
