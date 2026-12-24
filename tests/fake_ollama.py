@@ -25,6 +25,10 @@ def began(body):
     return new
 
 
+async def tags(_request):
+    return web.json_response({'models': [{'name': name} for name in known]})
+
+
 async def show(request):
     if (await request.json())['model'] not in known:
         return web.json_response({'error': 'model not found'}, status=404)
@@ -107,5 +111,5 @@ async def control(request):
 if __name__ == '__main__':
     app = web.Application(client_max_size=64 * 1024 ** 2)
     app.add_routes([web.get('/api/version', version), web.post('/api/show', show), web.post('/api/chat', chat), web.get('/', version),
-                    web.post('/api/generate', generate), web.post('/v1/chat/completions', stream), web.get('/v1/models', models), web.get('/api/ps', loaded), web.post('/control', control)])
+                    web.post('/api/generate', generate), web.post('/v1/chat/completions', stream), web.get('/v1/models', models), web.get('/api/ps', loaded), web.get('/api/tags', tags), web.post('/control', control)])
     web.run_app(app, host='127.0.0.1', port=port, print=None)
