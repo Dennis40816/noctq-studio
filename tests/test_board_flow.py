@@ -2448,9 +2448,9 @@ asyncio.run(main())"""
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 self.open(**headers)
             self.assertEqual(caught.exception.code, 403)
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            self.open(method='GET')
-        self.assertEqual(caught.exception.code, 405)
+        code, told = self.main.call('/api/talk')  # A look at the rules asks no model.
+        self.assertEqual((code, self.counted()), (200, (0, 0, 0)))
+        self.assertTrue(told['rules'])
         talk = lambda **b: self.main.call('/api/talk', b)
         one = [{'role': 'user', 'content': 'x'}]
         for b in ({}, {'model': 'ollama'}, {'model': 'ollama', 'messages': []}, {'model': 'ollama', 'messages': [{**one[0], 'images': [3]}]}, {'model': 'ollama', 'messages': [{'role': 'system', 'content': 'x'}]},
