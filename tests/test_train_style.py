@@ -37,6 +37,7 @@ import noctq_lease
 import noctq_ollama
 import noctq_training as training
 import train_style as tool
+import training_progress
 from lab import Environment, Service, _open, free_port, picture, png
 
 REAL_LONGER = tool.longer
@@ -67,6 +68,31 @@ class TrainStyle(unittest.TestCase):
     def result(self, *names):
         for name in names:
             (training.LORAS / f'{name}.safetensors').write_bytes(b'')
+
+    def test_who_asks_how_far_it_is_hears_numbers_and_nothing_else(self):
+        self.assertEqual(training.how_far(), {'going': False}, 'nothing ran yet')
+        me = {'pid': os.getpid(), 'key': training.process_key(os.getpid())}
+        training.note(**me, name='秘密', step='train', phase='train', done=424, total=2000, left=9000, after=420, began=time.time() - 3900, away=300, gone=None, curve=[[10, .315], [424, .243]],
+                      text='秘密的句子', tells='秘密', file='秘密.png', missed={'秘密.png': ['秘密', 'late', '']}, mark='秘密', old=['秘密.png'], odd=['秘密.png'], trying='秘密')
+        told = training.how_far()
+        self.assertAlmostEqual(told.pop('elapsed'), 3600, delta=5)
+        self.assertAlmostEqual(told.pop('began'), time.time() - 3900, delta=5)
+        self.assertEqual(told, {'going': True, 'ended': False, 'failed': False, 'stopped': False, 'step': 'train', 'phase': 'train', 'done': 424, 'total': 2000, 'left': 9000, 'after': 420,
+                                'loss': [424, .243], 'curve': [[10, .315], [424, .243]]})
+        training.note(step='秘密', phase='秘密', done='秘密', left='秘密', curve=[['秘密', '秘密']], ended='秘密', text='已停止。秘密')
+        self.assertNotIn('秘密', json.dumps(training.how_far(), ensure_ascii=False), 'also when a field holds what does not belong there')
+        self.assertEqual([training.how_far()[k] for k in ('going', 'ended', 'stopped', 'step', 'elapsed')], [False, True, True, None, None])
+
+    def test_the_line_about_how_far_it_is(self):
+        now = {'going': True, 'ended': False, 'failed': False, 'stopped': False, 'step': 'train', 'phase': 'train', 'done': 424, 'total': 2000, 'left': 9000, 'after': 600, 'elapsed': 3600, 'loss': [420, .2434]}
+        line = training_progress.told(now)
+        for part in ('訓練中', '第 424 / 2000 步', '誤差 0.243（第 420 步）', '已經 1 小時 0 分', '還要約 2 小時 40 分'):
+            self.assertIn(part, line)
+        self.assertIn('訓練做完了', training_progress.told({**now, 'going': False, 'ended': True}))
+        self.assertIn('訓練沒有完成', training_progress.told({**now, 'going': False, 'ended': True, 'failed': True}))
+        self.assertIn('訓練中斷了', training_progress.told({**now, 'going': False}))
+        self.assertIn('第 3 / 16 張', training_progress.told({**now, 'phase': 'try', 'done': 3, 'total': 16}))
+        self.assertEqual(training_progress.told({'going': False}), '沒有訓練的紀錄。')
 
     def test_the_noise_of_a_training_changes_only_when_a_comparison_asks_for_it(self):
         self.assertEqual((tool.SHIFT, tool.SEED), (1, 7))
@@ -4003,6 +4029,25 @@ class TrainingPage(unittest.TestCase):
         self.send(name + '/picture', {'file': 'a.png', 'data': png(picture())}, env=env)
         if not env:
             self.addCleanup(self.send, name + '/forget')  # Another test compares the whole list.
+
+    def test_how_far_it_is_can_be_asked_without_seeing_what_is_trained(self):
+        self.style('只有我知道', 'ollama')
+        self.send('只有我知道/run', {'step': 'describe'})
+        self.wait('只有我知道')
+        self.send('只有我知道/words', {'file': 'a.png', 'words': '不給別人看的描述'})
+        code, answer = self.main.call('/api/training-progress')
+        self.assertEqual((code, answer['step'], answer['going'], answer['ended']), (200, 'describe', False, True))
+        self.assertLessEqual(set(answer), {'going', 'ended', 'failed', 'stopped', 'step', 'phase', 'done', 'total', 'left', 'after', 'began', 'elapsed', 'loss', 'curve'})
+        for private in ('只有我知道', '不給別人看的描述', 'a.png'):
+            self.assertNotIn(private, json.dumps(answer, ensure_ascii=False))
+        self.assertEqual(training_progress.ask(self.main.board_port), answer)
+
+    def test_an_older_workbench_cannot_be_asked_how_far_it_is(self):
+        with mock.patch.object(training_progress, 'ask', side_effect=urllib.error.HTTPError('', 404, '', {}, None)), mock.patch('builtins.print') as said:
+            self.assertEqual(training_progress.main(['1']), 1)
+        self.assertIn('還沒有進度接口', said.call_args[0][0])
+        with mock.patch('builtins.print'):
+            self.assertEqual([training_progress.main(a) for a in ([], ['1', '2'], ['1', '--all'])], [2, 2, 2], 'it asks nobody without a port')
 
     def test_the_list_tells_of_a_restart_that_waits(self):
         self.assertNotIn('restart', self.main.call('/api/training')[1])
