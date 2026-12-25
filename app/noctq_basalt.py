@@ -8,6 +8,7 @@ import base64
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -38,6 +39,7 @@ UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
 BROKEN = '和 Basalt 的連線中斷，請再試一次。'
 ENDED = 'Basalt 的程式中途結束了，所以沒有答完。請再問一次。'
 TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。'
+TOO_LONG = '這段對話太長，模型一次讀不下。'
 THOUGHT = '</think>'
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
            503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
@@ -254,6 +256,17 @@ async def lines(content):
             yield line
 
 
+def too_long(text):
+    """What an engine says of a question that has no room in its context, as {read, context} when it names the numbers. None when it says something else.
+
+    Ollama: "request (40960 tokens) exceeds the available context size (32768 tokens)". Basalt: "prompt (40960 tokens) leaves no room to answer in the context (32768)"."""
+    low = text.lower()
+    if 'context' not in low or 'deadline' in low or not any(sign in low for sign in ('exceed', 'too long', 'limit', 'no room')):
+        return None
+    sizes = re.findall(r'\((\d+)', low)
+    return dict(zip(('read', 'context'), map(int, sizes))) if len(sizes) == 2 else {}
+
+
 def told(words, detail='', ended=False):
     """An error for the conversation, see noctq_ollama.why()."""
     if not isinstance(detail, dict):
@@ -264,8 +277,10 @@ def told(words, detail='', ended=False):
     if isinstance(detail, dict):
         detail = detail.get('error') or detail.get('message') or ''
         detail = detail.get('message') or '' if isinstance(detail, dict) else detail
-    exc = RuntimeError(words)
-    exc.detail, exc.ended = str(detail).strip()[:300], ended
+    detail = str(detail).strip()
+    long = too_long(detail)
+    exc = RuntimeError(words if long is None else TOO_LONG)
+    exc.detail, exc.ended, exc.long = detail[:300], ended, long
     return exc
 
 

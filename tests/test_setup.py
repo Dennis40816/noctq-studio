@@ -138,6 +138,36 @@ class Settings(Case):
         self.assertNotEqual(one, two)
         self.assertEqual(sorted(p.suffix for p in self.dir.iterdir()), ['.bak', '.bak', '.json'])
 
+    def test_the_commands_that_start_along_are_texts(self):
+        self.assertEqual((self.config().launch()['start_with'], self.config(start_with=[' a.ps1 -Preview ']).launch()['start_with']), ([], ['a.ps1 -Preview']))
+        config = self.config(start_with=['a.ps1'])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, 'data_dir', Path(folder)):
+            config.along_off().touch()
+            self.assertEqual((config.launch()['start_with'], config.start_with), ([], ['a.ps1']), 'the switch leaves them out, and forgets none')
+        for wrong in ('a.ps1', [''], [['a.ps1']], [{'script': 'a.ps1'}], {}):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, 'start_with'):
+                self.config(start_with=wrong)
+
+    def test_one_key_changes_and_every_other_letter_stays(self):
+        for text, there, gone in (
+                ('{}', '{\n  "k": [\n    "x"\n  ]\n}', '{\n  \n}'),
+                ('{"a": "}, \\"k\\": 1", "b": {"k": [1, {"k": 2}]}}', '{"a": "}, \\"k\\": 1", "b": {"k": [1, {"k": 2}]},\n  "k": [\n    "x"\n  ]}', None),
+                ('{"k": [], "a": 1.50}', '{"k": [\n    "x"\n  ], "a": 1.50}', '{"a": 1.50}'),
+                ('{"a": 1,\n\n "k" : ["y"] ,"b":2}\n', '{"a": 1,\n\n "k": [\n    "x"\n  ] ,"b":2}\n', '{"a": 1 ,"b":2}\n'),
+                ('{"k": 1}', '{"k": [\n    "x"\n  ]}', '{}')):
+            with self.subTest(text):
+                self.assertEqual(setup.with_key(text, 'k', ['x']), there)
+                self.assertEqual(json.loads(there), {**json.loads(text), 'k': ['x']})
+                self.assertEqual(setup.with_key(there, 'k', None), text if gone is None else gone)
+        self.assertEqual(setup.with_key('{"a": 1}', 'k', None), '{"a": 1}')
+
+    def test_a_broken_file_is_not_touched(self):
+        path = self.put('noctq.local.json', '{"board_port": 1}')
+        for action in ('add', 'remove'):
+            with self.assertRaisesRegex(setup.SetupError, 'board_port'):
+                setup.change_start_with(path, action, 'a.ps1')
+        self.assertEqual([p.read_text() for p in self.dir.iterdir()], ['{"board_port": 1}'])
+
     def test_invalid_settings_are_not_written(self):
         path = self.dir / 'noctq.local.json'
         with self.assertRaises(ValueError):

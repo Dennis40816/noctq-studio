@@ -23,6 +23,16 @@ function New-Shortcut([string]$Folder){
   return $file
 }
 
+# After a second double click both would find the ports free. The later one waits, and then finds everything running.
+# Whoever gets the turn has to give it back with ReleaseMutex.
+function Enter-Turn([int]$Port){
+  $turn=New-Object Threading.Mutex $false,"Local\NoctQ-start-$Port"
+  try{
+    if(-not $turn.WaitOne(0)){Write-Host 'NoctQ is starting already. Waiting for it.';[void]$turn.WaitOne()}
+  }catch [Threading.AbandonedMutexException]{} # The other window was closed halfway. It is our turn now.
+  return $turn
+}
+
 # A service that is closing holds its port for a moment. Returns whether the port became free.
 function Wait-PortFree([int]$Port,[int]$Seconds=20){
   $until=(Get-Date).AddSeconds($Seconds)

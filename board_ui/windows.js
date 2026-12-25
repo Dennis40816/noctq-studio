@@ -1,5 +1,5 @@
-/* What every window has in common. A press beside it closes it, and on a phone a pull downwards does too.
-   Both do the same as the button that closes it, so whatever a window keeps for the next time is kept here as well. */
+/* What everything that opens has in common. A press beside a window closes it, and on a phone a pull downwards closes windows, panels, menus and drawers.
+   Both do the same as the button that closes it, so whatever is kept for the next time is kept here as well. */
 (() => {
  'use strict';
  // Beside it: the padding of a window belongs to the window.
@@ -14,21 +14,37 @@
  document.addEventListener('click',e=>{const d=down;down=null;if(d&&e.target===d&&d.open&&beside(d,e))d.close();});
 
  // ---- a finger
- const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,.sheet';
+ // To scroll comes first, to close second. At its upper edge, where the small bar and the title are, a pull always closes.
+ // Below that, what scrolls is scrolled: the pull counts only when the list has rested at its top for a moment, and it has to be long and slow.
+ // So a quick finger that wants back to the top of a list never closes what it reads. What does not scroll closes from everywhere, as before.
+ const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,#fan';
+ const layers=new Map(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;
- function rest(d){d.classList.remove('pulled');d.style.removeProperty('translate');d.style.removeProperty('--pull');}
+ const moved=new WeakMap(),REST=600,SLOW=180,EDGE=56; // when a list scrolled last; how long it has to rest, how long a pull in it has to take, and how high the edge is
+ document.addEventListener('scroll',e=>moved.set(e.target,performance.now()),{capture:true,passive:true});
+ const scrolls=n=>n.scrollHeight>n.clientHeight+1&&/auto|scroll/.test(getComputedStyle(n).overflowY);
+ const stays=(d,node)=>{for(let n=node;n&&n!==d;n=n.parentElement)if(getComputedStyle(n).position==='sticky')return true;return false;}; // a title that stays while the rest scrolls
+ const writes=d=>{const a=document.activeElement;return a!==d&&d.contains(a)&&a.matches('textarea,input:not([type=range],[type=checkbox],[type=radio],[type=file])')||!getSelection().isCollapsed&&d.contains(getSelection().anchorNode);};
+ // Every list between the finger and the panel. null: one of them has to scroll back first, or somebody writes or marks a text here.
+ const listsAt=(d,node)=>{const all=[];for(let n=node;n;n=n.parentElement){if(n.scrollTop>0)return null;if(scrolls(n))all.push(n);if(n===d)break;}return all.length&&(writes(d)||all.some(n=>performance.now()-(moved.get(n)??-1e9)<REST))?null:all;};
+ function rest(d){d.classList.remove('pulled','lets-go');d.style.removeProperty('translate');d.style.removeProperty('--pull');}
  function leave(d,far,close){
-  const end=()=>{rest(d);if(close&&d.open)d.close();};if(still())return end();
+  // The settings take their room from the picture. They go the moment the finger lets go, so the picture has its new size at once.
+  const end=()=>{const it=layers.get(d);if(close&&it.open())it.close();rest(d);};if(still()||close&&d.id==='setBox')return end();
   const to=close?innerHeight-d.getBoundingClientRect().top+far:0;
   d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:close?170:200,easing:close?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
  }
- const pulls=d=>{
+ // The innermost one that the finger is on. A menu that is not among them keeps the finger for itself.
+ const layerAt=node=>{const at=node.closest('dialog,.sheet,[data-pulls]');return layers.has(at)?at:null;};
+ const pulls=(d,open=()=>d.open,close=()=>d.close())=>{
+  layers.set(d,{open,close});if(d.localName!=='dialog')d.dataset.pulls='';
   d.addEventListener('touchstart',e=>{
-   if(pull?.on)leave(d,pull.far,false);pull=null;
-   if(e.touches.length!==1||!narrow.matches||e.target.closest('dialog')!==d||e.target.closest(OWN))return;
-   for(let n=e.target;n;n=n.parentElement){if(n.scrollTop>0)return;if(n===d)break;} // It scrolls back first.
-   const t=e.touches[0];pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[]};
+   if(layerAt(e.target)!==d)return; // A menu in a drawer: the drawer hears of the finger too, and leaves it to the menu.
+   if(pull?.on)leave(pull.d,pull.far,false);pull=null;
+   if(e.touches.length!==1||!narrow.matches||!open()||e.target.closest(OWN))return;
+   const t=e.touches[0],lists=t.clientY-d.getBoundingClientRect().top<EDGE&&(!d.scrollTop||stays(d,e.target))?[]:listsAt(d,e.target);if(!lists)return;
+   pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[],list:lists.length>0,from:e.timeStamp};
   },{passive:true});
   d.addEventListener('touchmove',e=>{
    if(pull?.d!==d)return;
@@ -42,15 +58,23 @@
    }
    if(e.cancelable)e.preventDefault();
    pull.far=Math.max(0,t.clientY-pull.y);pull.was=[...pull.was.filter(([at])=>e.timeStamp-at<90),[e.timeStamp,pull.far]];
+   d.classList.toggle('lets-go',enough(pull,e.timeStamp));
    d.style.translate='0 '+pull.far+'px';d.style.setProperty('--pull',String(Math.min(1,pull.far/(innerHeight*.6))));
   },{passive:false});
+  // A low panel needs less than a high window.
+  const enough=(it,at)=>{const high=d.offsetHeight;return it.list?it.far>Math.min(130,innerHeight*.2,high*.35)&&at-it.from>SLOW:it.far>Math.min(72,innerHeight*.14,high*.25);};
   const lift=e=>{
    const mine=pull;pull=null;if(mine?.d!==d||!mine.on)return;
    const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
-   leave(d,mine.far,e.type==='touchend'&&(mine.far>Math.min(120,innerHeight*.2)||mine.far>24&&speed>.5));
+   leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)||!mine.list&&mine.far>16&&speed>.35));
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
  };
  // The window of the folders is made when the page is ready.
- document.addEventListener('DOMContentLoaded',()=>{for(const d of document.querySelectorAll('dialog'))pulls(d);},{once:true});
+ document.addEventListener('DOMContentLoaded',()=>{
+  for(const d of document.querySelectorAll('dialog'))pulls(d);
+  for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
+  for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());
+  pulls(about.box,about.isOpen,about.close);
+ },{once:true});
 })();

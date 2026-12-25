@@ -107,7 +107,7 @@ const backups=(()=>{
  async function act(path,body={},id='backupNote',what='沒有開始。'){
   try{await ask(path,body);show();void follow();return true;}catch(e){fail(id,e,what);return false;}
  }
- place.onchange=()=>{typing=place.value===OWN;if(!typing)return void change({folder:place.value});el('backupPath').hidden=false;folder.focus();};
+ place.onchange=()=>{typing=place.value===OWN;if(!typing)return void change({folder:place.value});el('backupPath').hidden=false;caret(folder);};
  folder.onchange=()=>{typing=false;void change({folder:folder.value});};
  for(const [input,go] of [[folder,()=>folder.blur()],[secret,()=>el('backupKeep').click()],[el('backupOpen'),()=>el('backupRestore').click()]])input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go();}}; // Enter would close the window.
  el('backupNow').onclick=()=>void act('/now');
@@ -162,5 +162,5 @@ const backups=(()=>{
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);
- return {watch,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
+ return {watch,going:()=>following?now.running:null,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
 })();
