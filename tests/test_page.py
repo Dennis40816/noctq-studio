@@ -1,15 +1,19 @@
 """Use the page like a person would, in a real browser, against the ComfyUI stand-in."""
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from lab import Environment, Service, free_port, picture
+from test_folders import fill
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
 
@@ -19,6 +23,17 @@ def browser():
         return False
     look = "import('./driver.mjs').then(m=>process.exit(m.browserPath()?0:1))"
     return subprocess.run(['node', '-e', look], cwd=FLOWS.parent).returncode == 0
+
+
+def moving_pictures(folder):
+    """Two tries that failed, two drawings of one request, a group of four, and four more."""
+    fill(folder, 2, status='failed', result=None)
+    first, second = fill(folder, 2, 3)
+    fill(folder, 4, 5, family=f'{5:032x}')
+    fill(folder, 4, 9)
+    with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
+        c.execute("UPDATE jobs SET result=json_set(result, '$.redrawn', ?, '$.followed', json(?)) WHERE id=?", (second, json.dumps({'points': [{'want': '風箏', 'seen': '只有一條線', 'verdict': 'no'}]}), first))
+        c.execute('UPDATE jobs SET options=? WHERE id=?', (json.dumps({'redraw_of': first}), second))
 
 
 def trial_pictures(folder):
@@ -70,8 +85,10 @@ class PageTest(unittest.TestCase):
                 env.start()
                 if away:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
-                if name in ('trash', 'shelves'):
+                if name in ('trash', 'shelves', 'returned'):
                     env.fill_trash(230)
+                if name == 'beside':
+                    moving_pictures(env.folder)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
@@ -95,7 +112,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
