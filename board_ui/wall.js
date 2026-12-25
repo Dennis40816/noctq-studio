@@ -89,12 +89,13 @@ const noctqWall=(()=>{
   try{if(newest>mark)localStorage.setItem('noctq.seenWall',newest);}catch{}
  }
  const fresh=j=>seen.has(j.id),open=j=>{seen.delete(j?.id);try{if(j?.created>(localStorage.getItem('noctq.seenWall')??''))localStorage.setItem('noctq.seenWall',j.created);}catch{}};
- // The picture grows out of the place where it was pressed, or goes back to it.
- function fly(src,from,to,done=()=>{}){
-  if(!src||!from?.width||!to?.width||calm.matches||document.documentElement.classList.contains('motion-off'))return done();
-  document.getElementById('flight')?.remove();
+ // The picture grows out of the place where it was pressed, or goes back to it. It is there once: place, where it lands, is empty until then.
+ let landed=()=>{};
+ function fly(src,from,to,place){
+  landed();if(!src||!from?.width||!to?.width||calm.matches||document.documentElement.classList.contains('motion-off'))return;
+  if(Math.abs(from.left-to.left)+Math.abs(from.top-to.top)+Math.abs(from.width-to.width)<4)return;
   const img=new Image();img.id='flight';img.alt='';img.src=src;Object.assign(img.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'});document.body.append(img);
-  const ends=()=>{img.remove();done();};
+  place.classList.add('landing');const ends=landed=()=>{img.remove();place.classList.remove('landing');};
   img.animate([{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'},{left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px'}],{duration:220,easing:'cubic-bezier(.2,.75,.2,1)',fill:'forwards'}).finished.then(ends,ends);
  }
  return Object.freeze({lay,forget,beside,visit,fresh,open,fly,shapeOf});

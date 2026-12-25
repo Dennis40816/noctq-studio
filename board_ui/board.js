@@ -3627,7 +3627,7 @@ function createStudio(){
   // Room at the right of the picture for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight;desktop.classList.toggle('roomy',!now&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
   el('toWall').hidden=now||making||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
-  if(was!==now){if(now){renderReel();desktop.scrollTop=mark;}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
+  if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
  }
  desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>90);wallAsks();},{passive:true});
  new ResizeObserver(()=>{if(onWall())renderReel();else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
@@ -3681,14 +3681,14 @@ function createStudio(){
   openHistory(false);openInfo(false);openMore(false);report.hidden=true;prompt.blur();making=writing=false;wall=true;watched='';job=newest();zoom.reset();paint(true);
   if(!onWall()){desktop.scrollTop=0;return;}
   const tile=tiles.get(group)?.parentElement.isConnected?tiles.get(group):group===familyOf(job??{})?el('canvasSurface'):null,to=tile?.getBoundingClientRect();
-  if(src&&to&&to.bottom>0&&to.top<innerHeight)noctqWall.fly(src,from,tile===el('canvasSurface')?lying():to);
+  if(src&&to&&to.bottom>0&&to.top<innerHeight)noctqWall.fly(src,from,tile===el('canvasSurface')?lying():to,tile===el('canvasSurface')?frame:tile);
  }
  el('home').onclick=e=>{e.preventDefault();mark=0;toWall();};el('toWall').onclick=toWall;
  // From the wall into one picture. It grows out of the place where it was pressed.
  function open(j,tile){
   const from=tile?tile.getBoundingClientRect():lying(),src=tile?tile.querySelector('img')?.currentSrc:photo.currentSrc;
   noctqWall.open(j);if(tile)show(j);else{wall=false;paint(resultView);}
-  if(src)noctqWall.fly(src,from,lying());
+  if(src)noctqWall.fly(src,from,lying(),frame);
  }
  el('bigOpen').onclick=()=>open(job);
  document.addEventListener('pointerdown',e=>{
