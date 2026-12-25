@@ -2039,13 +2039,14 @@ const flows = {
     await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='own'&&document.querySelector('#ownHeight').value==='1200'`, 'the size of the old picture');
     // A second picture makes the result no smaller, and the line beside the button says the size that comes.
     await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
-    await p.until(`/原圖 1280 × 960 → 輸出約 1280 × 960 · 約/.test(${text('#sizenote')})`, 'alone');
+    await p.until(`/原圖 1280 × 960 → 輸出約 1280 × 960$/.test(${text('#sizenote')})`, 'alone');
     await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2')); await sleep(100);
     assert.match(await note(), /原圖 1280 × 960 → 輸出約 1280 × 960/);
     // The clock while it is drawn starts at the time that stood there, or tells none where none is known.
     const clocks = [];
     for (const value of ['quality', 'draft']) {
       await p.run(`(x=>{x.value='${value}';x.onchange();})(document.querySelector('#preset'))`); await p.type('#prompt', 'wear the hat of pic2'); const before = await p.run('measuredSeconds()');
+      await p.until(`taskSteps.expected()===${before}`, 'the line below the button says the same time, or that nobody knows it');
       await make('wear the hat of pic2'); clocks.push([before, await p.run('measuredFor(data.jobs[0])')]);
       if (clocks.length === 1) assert.deepEqual(await p.run(`(j=>[j.result.size,j.options.helper_size,j.helpers.length])(data.jobs[0])`), [[1280, 960], 'original', 1]);
     }
