@@ -4172,11 +4172,11 @@ function createStudio(){
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
   el('canvasAgain').hidden=!on;
   // The switch: the picture that is changed, or a new one.
-  const base=slots[0];put(el('modePicture'),base?.result?.thumb_url||(base?.url??(j?thumb(j):'')));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
+  const base=slots[0],small=base&&(base.result?.thumb_url||base.url);put(el('modePicture'),small??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
   el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j||left?'改這張':'改照片';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈選';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
-  desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?base?.url??'':!job&&base?base.url:j?thumb(j):'');
+  desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?small??'':!job&&base?small:j?thumb(j):'');
   bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   {const n=el('newPicture'),says=words?'畫新的。這句草稿先收起來，按復原就會回來':'畫新的';if(n.title!==says){n.title=says;n.setAttribute('aria-label',says);}}foldRefs();sheet();

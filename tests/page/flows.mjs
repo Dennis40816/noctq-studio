@@ -838,7 +838,7 @@ const flows = {
     // A sentence keeps the picture it was written for, whatever is looked at. The bar shows which one that is, and a press on it leads back there.
     await p.type('#prompt', 'typed already'); await tile(0);
     assert.deepEqual(await p.run(`[previous.id==='${last}',studio.current()===data.jobs[0].id,${text('#barWords')},${shown('#barOn')}]`), [true, true, 'typed already', true], 'the words stay with their picture');
-    assert.equal(await p.run(`document.querySelector('#barPicture').getAttribute('src')===slots[0].url`), true, 'and the bar shows it');
+    assert.equal(await p.run(`document.querySelector('#barPicture').getAttribute('src')===(slots[0].result?.thumb_url||slots[0].url)`), true, 'and the bar shows it');
     await p.click('#canvasEdit'); await is(1, 'on with the sentence, in front of its own picture'); assert.equal(await p.run('prompt.value'), 'typed already');
     // By hand it can be meant for the other one.
     await tile(0); await p.click('#useHere'); await is(0, 'the sentence is for this one now'); assert.equal(await p.run('prompt.value'), 'typed already'); await p.type('#prompt', ''); await tile(1); await is(1, 'without words it goes along again');
