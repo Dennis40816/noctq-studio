@@ -3468,8 +3468,8 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null}={})
 // The canvas is a view. Only a deliberate "續改" can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
 // cannot verify the requested edit. Do not penalize small but localized changes.
-async function compareVisible(base,output,stillSelected){
- const images=await Promise.all([base,output].map(async src=>{
+async function compareVisible(base,output,stillSelected,small=null){
+ const images=await Promise.all((small??[base,output]).map(async src=>{
   const img=new Image();img.src=src;await img.decode();return img;
  }));
  if(!stillSelected())return;
@@ -3491,7 +3491,9 @@ async function compareVisible(base,output,stillSelected){
   }
   peak=Math.max(peak,sum/count);total+=sum;
  }
- if(stillSelected()&&total/(cv.width*cv.height*3)<4&&peak<22)el('weakEdit').hidden=el('said').hidden=false;
+ const mean=total/(cv.width*cv.height*3);
+ if(small&&mean<6&&peak<30&&(mean>2.5||peak>14))return stillSelected()?compareVisible(base,output,stillSelected):undefined; // Close to the line the originals decide.
+ if(stillSelected()&&mean<4&&peak<22)el('weakEdit').hidden=el('said').hidden=false;
 }
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),info=el('info'),glow=el('glowImage');
@@ -3611,7 +3613,7 @@ function createStudio(){
    checkedPair=pair;el('weakEdit').hidden=true;
    // The check of the server may have said it already. Then only the way to see it is left to say.
    el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'請用「對照」確認改動。';
-   if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair).catch(()=>{});
+   if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair,job.reference_thumb_url&&job.result.thumb_url?[job.reference_thumb_url+'&w=640',job.result.thumb_url+'?w=640']:null).catch(()=>{});
   }
   maskState();told.show(resultView?job:null);
   el('viewBase').disabled=!base;el('viewResult').disabled=!output;
