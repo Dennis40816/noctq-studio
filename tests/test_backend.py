@@ -33,6 +33,7 @@ import noctq_basalt
 import noctq_comfy as comfy
 import noctq_effort as effort
 import noctq_expand as expand
+import noctq_script as script
 import noctq_followed as followed
 import noctq_gpu as gpu
 import noctq_helper as helper
@@ -312,6 +313,22 @@ class ShortPrompts(unittest.TestCase):
             expand._long_enough(own * 9, '50-80', False)
         expand._long_enough(own * 9, '50-80', True)
         expand._long_enough(own * 9, 'rich', False)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'the characters come from Windows')
+    def test_simplified_characters_of_a_model_become_traditional(self):
+        for said, wanted in (
+                ('头发湿润，几缕碎发贴着额角，发出微光。', '頭髮濕潤，幾縷碎髮貼著額角，發出微光。'),
+                ('皇后站在宫殿后面，手里拿着怀表。', '皇后站在宮殿後面，手裡拿著懷錶。'),
+                ('木制的桌面上有一只白色杯子，旁边放着面粉。', '木製的桌面上有一隻白色杯子，旁邊放著麵粉。'),
+                ('树干粗壮，地面干燥，茶几上几本书。', '樹幹粗壯，地面乾燥，茶几上幾本書。'),
+                ('招牌写着「发财面馆」，后方是云层。', '招牌寫著「发财面馆」，後方是雲層。'),
+                ('皇后與茶几，窗台上一只杯子。', '皇后與茶几，窗台上一只杯子。'),
+                ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
+            self.assertEqual(script.traditional(said), wanted)
+        self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')
+        self.assertEqual(script.traditional('头发很长。', '招牌寫著「发财面馆」'), '頭髮很長。', 'letters on a sign say nothing about the writer')
+        with mock.patch.object(expand, '_write', return_value='女子的头发垂在肩后，手里拿着一把黑色雨伞，伞面反射霓虹灯的光。'):
+            self.assertIn('女子的頭髮垂在肩後，手裡拿著一把黑色雨傘，傘面反射霓虹燈的光。', expand.expand('雨夜的老街', '16:9', 1))
 
     def test_a_further_round_drops_what_is_already_there(self):
         text = '一位陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙。'

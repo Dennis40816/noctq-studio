@@ -9,6 +9,7 @@ import re
 
 from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
+from noctq_script import traditional
 from noctq_sizes import SHORT
 
 MAX_TOKENS = 640
@@ -315,7 +316,7 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style
         about = PARTS[(first + turn) % len(PARTS)] if place is None else PLACES[place % len(PLACES)]
         part = f'\nThis time write only about {about}.' if again or turn else ''
         added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn + (place or 0)) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
-        added = _fresh(_unstyled(added, text, style, least=12), text)
+        added = _fresh(_unstyled(traditional(added, text), text, style, least=12), text)
         if added:
             break
     else:
@@ -495,7 +496,8 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
         added = _more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
-    answer = _unstyled(_write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6), text, style)
+    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6)
+    answer = _unstyled(traditional(answer, text), text, style)
     return _full(_behind(text, answer), detail, further, text)
 
 
@@ -513,7 +515,7 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
     answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
-    answer = _no_trace(text, _one_pose(text, answer))
+    answer = _no_trace(text, _one_pose(text, traditional(answer, text)))
     return _full(_behind(text, answer), detail, further, text)
 
 
@@ -546,7 +548,8 @@ def point_out(text, points, seed, helper=BUILT_IN, pictures=(), typed=''):
     typed: the user's own words. A description may have lost what somebody does with the thing."""
     asked = f'Request: {typed}\n' if typed and typed != text else ''
     request = f'{asked}Missing: {"、".join(points)}\nDescription:\n{text}' + (POINT_EDIT if pictures else '')
-    added = _fresh(_write(text, POINT_SYSTEM, request, seed, helper, pictures=pictures, temperature=.4, quoted=False), text)
+    added = _write(text, POINT_SYSTEM, request, seed, helper, pictures=pictures, temperature=.4, quoted=False)
+    added = _fresh(traditional(added, text), text)
     known = text + ''.join(points)
     if not added or any(word not in known for word in written(added)):  # Other letters would end up on a sign.
         raise Unchanged('沒有補寫漏掉的地方')
@@ -559,4 +562,5 @@ def point_out(text, points, seed, helper=BUILT_IN, pictures=(), typed=''):
 def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
     """Say how the things in this picture look in the style. For an edit that names a style and nothing else."""
     system, reminder = _sized(RESTYLE_SYSTEM, detail)
-    return _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
+    answer = _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
+    return traditional(answer, style['text'])
