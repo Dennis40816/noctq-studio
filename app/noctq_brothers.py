@@ -77,18 +77,23 @@ def hang(c, group):
 
 # ---- one place shows one picture
 def take_place(c, failed, now):
-    """The failed picture goes to the trash. Returns what the one that is drawn instead gets from it. A single one has a place then as well."""
-    row = c.execute("SELECT IFNULL(batch, id), IFNULL(nth, 0), picked, folder FROM jobs WHERE id=? AND status='failed' AND archived_at IS NULL", (failed,)).fetchone()
+    """The failed picture goes to the trash. Returns what the one that is drawn instead gets from it. A single one has a place then as well.
+    One that was taken out of the line is there already. It can still be drawn as long as a change waits for it."""
+    row = c.execute("""SELECT IFNULL(batch, id), IFNULL(nth, 0), picked, folder FROM jobs WHERE id=? AND status='failed' AND (archived_at IS NULL OR EXISTS
+                    (SELECT 1 FROM jobs w WHERE w.status='waiting' AND CASE WHEN json_valid(w.options) THEN json_extract(w.options, '$.needs') END=jobs.id))""", (failed,)).fetchone()
     if not row:
         raise ValueError('這張已經在補畫，或已經丟掉了。')
-    c.execute('UPDATE jobs SET archived_at=?, batch=?, nth=?, picked=NULL WHERE id=?', (now, row[0], row[1], failed))
+    c.execute('UPDATE jobs SET archived_at=IFNULL(archived_at, ?), batch=?, nth=?, picked=NULL WHERE id=?', (now, row[0], row[1], failed))
     return dict(zip(('batch', 'nth', 'picked', 'folder'), row))
 
 
 def give_place_back(c, jid):
-    """One that was to be drawn instead was taken out of the line. The failed one stands there again. Returns whether there was one."""
-    return c.execute("""UPDATE jobs SET archived_at=NULL WHERE id=(SELECT old.id FROM jobs old JOIN jobs new ON old.batch=new.batch AND old.nth=new.nth AND old.id<>new.id
-                     WHERE new.id=? AND old.status='failed' AND old.archived_at IS NOT NULL ORDER BY old.archived_at DESC LIMIT 1)""", (jid,)).rowcount > 0
+    """One that was to be drawn instead was taken out of the line. The failed one stands there again. Returns its id, or None."""
+    row = c.execute("""SELECT old.id FROM jobs old JOIN jobs new ON old.batch=new.batch AND old.nth=new.nth AND old.id<>new.id
+                    WHERE new.id=? AND old.status='failed' AND old.archived_at IS NOT NULL ORDER BY old.archived_at DESC LIMIT 1""", (jid,)).fetchone()
+    if row:
+        c.execute('UPDATE jobs SET archived_at=NULL WHERE id=?', (row[0],))
+    return row and row[0]
 
 
 def settle(c, ids):
