@@ -128,7 +128,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | --- | --- | --- |
 | 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
 | 模型的清單 | `noctq_needs.py`、`board_ui/models.js` | `every()` 列出設定檔裡的每個模型，和訓練前的檢查用同一套判斷。只讀檔頭和大小，不載入模型。`GET /api/models` 另外附上每個訓練選了哪些。用在哪裡、有沒有占著顯示卡，由網頁照現在的選擇和 `/api/gpu-status` 算出來 |
-| 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取 |
+| 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取。改圖加了別的圖時，`options.helper_size` 決定成品多大：`original` 跟著底圖，是預設。`small` 比較小也比較快，是以前的尺寸。沒有這一欄的是舊工作，重畫時照舊的尺寸 |
 | 短句補寫 | `noctq_expand.py` | 給文字模型的指示、過濾與拒絕語的判斷都在這裡 |
 | 助手 | `noctq_helper.py` | 內建文字模型與大模型用同一個介面，`noctq_ollama.py` 只負責連線。Basalt 的模型由它轉給 `noctq_basalt.py`，別的程式不用知道是哪一個引擎 |
 | 同時處理多張訓練圖 | `tools/train_style.py` 的 `prepare()`、`Desk`、`Work` | `prepare()` 只在主執行緒挑下一張、記錄結果。每張圖有自己的執行緒和 `Work`，提示、警告、時間都放在裡面，不放模組的全域變數。執行緒裡用 `in_work` 找到自己的 `Work`，要告訴網頁的話一律用 `show()`，不要直接 `training.note(text=…)`。寫進共用檔案的函式要加 `training.guarded`。只有 `noctq_helper.at_once()` 大於 1 的模型才會走這條路，其他的都在主執行緒一張一張做 |
@@ -142,6 +142,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶 |
+| 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
+| 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip` |
 | 自己的資料夾 | `noctq_folders.py`、`board_ui/folders.js`、`folders.css` | `folders` 表是資料夾，每筆工作的 `folder` 欄是它在哪一個，空的就是成品。檔案不搬動。`GET /api/jobs` 的第一頁只有成品，另外回傳 `folders`、`spread`（分在幾個地方的組）和 `placed`（移動過幾次）。網頁用 `X-NoctQ-Folders` 要打開的資料夾，用 `X-NoctQ-Also` 要可能在資料夾裡的底圖。`placed` 變了，網頁就問 `/api/folders/where`：手上的圖現在在哪裡，已載入的清單又缺了哪些圖。一次最多補 500 張，其餘按「載入更早的記錄」會接著載。問題沒有送到時，3 秒後再問一次。刪除的資料夾先標記，下次啟動才清掉，所以可以復原 |
 | 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
