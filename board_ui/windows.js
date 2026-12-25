@@ -29,8 +29,9 @@
  const pulls=(d,open=()=>d.open,close=()=>d.close())=>{
   layers.set(d,{open,close});if(d.localName!=='dialog')d.dataset.pulls='';
   d.addEventListener('touchstart',e=>{
-   if(pull?.on)leave(d,pull.far,false);pull=null;
-   if(e.touches.length!==1||!narrow.matches||layerAt(e.target)!==d||!open()||e.target.closest(OWN))return;
+   if(layerAt(e.target)!==d)return; // A menu in a drawer: the drawer hears of the finger too, and leaves it to the menu.
+   if(pull?.on)leave(pull.d,pull.far,false);pull=null;
+   if(e.touches.length!==1||!narrow.matches||!open()||e.target.closest(OWN))return;
    for(let n=e.target;n;n=n.parentElement){if(n.scrollTop>0)return;if(n===d)break;} // It scrolls back first.
    const t=e.touches[0];pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[]};
   },{passive:true});

@@ -1845,7 +1845,7 @@ const flows = {
     // Panels, drawers and menus that are no windows. A short pull leaves them, a long one closes them and nothing below them, and the page is not loaded again.
     await p.run(`window.before=1;document.activeElement?.blur()`); const pull = async (box, name, seen = shown(box)) => {
       await p.until(seen, name + ' is open'); await sleep(350); const top = await p.run(`(r=>[r.left+r.width/2,r.top+14])(document.querySelector('${box}').getBoundingClientRect())`); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `pull-${name.replaceAll(' ', '-')}.png`));
-      await drag(top, 30, 6, 40); await sleep(150); await touch('touchEnd'); await sleep(350); assert.equal(await p.run(seen), true, name + ': a short pull changes nothing');
+      await drag(top, 30, 6, 40); assert.match(await p.run(`document.querySelector('${box}').style.translate`), /^0(px)? \d+(\.\d+)?px$/, name + ' goes along with the finger'); await sleep(150); await touch('touchEnd'); await sleep(350); assert.equal(await p.run(seen), true, name + ': a short pull changes nothing');
       await drag(top, 230); await touch('touchEnd'); await p.until(`!(${seen})`, name + ' closes with a pull'); assert.equal(await p.run(`document.querySelector('${box}').style.translate`), ''); await sleep(100);
     };
     await p.click('#moreOpen'); await pull('#moreBox', 'more');
