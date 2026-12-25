@@ -4344,6 +4344,20 @@ const flows = {
     await model({answer: '戊', delay: 4}); await ask(p, '五'); await p.until(`${last('.talk-wait strong')}==='正在讀你的問題'`); await q.until(theirs); await ask(q, '六'); await model({delay: 0}); await go(p); await q.until(`${last('.talk-wait')}==='排隊中上一題還沒答完'`);
     await front(q); await q.click('#talkSend'); await q.until(`${box}==='六'&&${text('#talkSend')}==='送出'&&${all}.length===5`, 'it is taken back'); await q.click('#talkSend'); const six = [...four, '五>戊|', '六>戊|'];
     await says(q, six, 'sent again'); assert.deepEqual((await sent()).slice(-3), ['五', '戊', '六']); await says(p, six, 'and in the first tab');
+    // Asked again, and the page is loaded again after the first words: the new answer comes to its end, and the earlier one does not come back.
+    const again = async () => { await front(p); await p.hover('.turn:last-child'); await p.click('.turn:last-child .talk-deeds button:last-child'); }, reads = () => p.until(`['正在載入模型','正在讀你的問題'].includes(${last('.talk-wait strong')})`, 'the model has the question');
+    await model({answer: '舊的', delay: 0}); await front(p); await p.click('#talkNew'); await ask(p, '題目'); await says(p, ['題目>舊的|'], 'the earlier answer');
+    const fresh = '新的回答。'.repeat(40), renewed = ['題目>' + fresh + '|']; await model({answer: fresh, pace: .03}); await again(); await p.until(`${last('.answer')}.startsWith('新的')`, 'the new answer begins'); await go(p); await says(p, renewed, 'the new answer is whole');
+    // Before its first word too. The other tab says who answers.
+    const opens = async wanted => { await front(q); await q.click('#talkNew'); await q.until(shown('.talk-past')); await q.click('.talk-past'); await says(q, wanted, 'the other tab has it'); }; await opens(renewed);
+    await model({answer: '更新的', pace: 0, delay: 3}); await again(); await reads(); await q.until(theirs, 'the first tab answers'); await go(p); const newer = ['題目>更新的|']; await says(p, newer, 'the newer answer'); await says(q, newer, 'there too');
+    // When nothing comes of it, the earlier answer is still good: after an error, and when the workbench was started anew and knows nothing of the question. The other tab looks at something else, or it would bring the answer.
+    await front(q); await q.click('#talkNew'); await model({answer: '', error_line: 'x', delay: 3}); await again(); await reads(); await go(p); await p.until(`${text('#toastText')}.endsWith('模型的程式說：x')`, 'it says why'); await says(p, newer, 'the earlier answer after an error');
+    const {identifier} = await p.send('Page.addScriptToEvaluateOnNewDocument', {source: `(()=>{const real=window.fetch;window.fetch=(u,...r)=>/^.api.talk.[^/]+$/.test(u)?Promise.resolve(Response.json({},{status:404})):real(u,...r);})()`});
+    await model({answer: '沒人聽到', error_line: ''}); await again(); await reads(); await go(p); await says(p, newer, 'the earlier answer after a new start'); await p.send('Page.removeScriptToEvaluateOnNewDocument', {identifier}); await go(p); await says(p, newer, 'and it is kept');
+    // The next question waits in the other tab for an answer that is asked for again. Nothing comes of that, so it takes the earlier one along.
+    await opens(newer); await model({answer: '', error_line: 'x', delay: 3}); await again(); await reads(); await q.until(theirs); await ask(q, '然後呢'); await q.until(`${last('.talk-wait')}.includes('另一個分頁還在回答上一題')`); await go(p);
+    await q.until(`${text('#talkSend')}==='送出'&&${last('.talk-note.error')}!==''`, 'the next question went out'); assert.deepEqual(await sent(), ['題目', '更新的', '然後呢']); assert.equal((await q.run(all))[0], newer[0]);
     for (const page of [p, q]) page.problems.splice(0, page.problems.length, ...page.problems.filter(x => !/api\/talk/.test(x))); // The reloads cut their connections.
     assert.deepEqual(q.problems, [], 'the console of the second tab');
   },
