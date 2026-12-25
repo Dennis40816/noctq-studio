@@ -100,7 +100,7 @@ const noctqFolders=(()=>{
  const lying=(words,filter)=>data.jobs.filter(j=>open?j.folder===open:!j.folder||j.folder!==LOST&&searches(words,filter));
  function empty(words,filter){
   if(open&&words.trim())return quoted(open)+'裡沒有符合的圖。到「成品」搜尋，會找所有的資料夾。';
-  if(open&&!searches(words,filter)&&filter==='all')return find(open)?.rows?'載入中…':'這裡還沒有圖。看圖時按「'+(narrow.matches?'更多':'處理')+'」，或在圖庫按「多選」，再選「移到資料夾」。';
+  if(open&&!searches(words,filter)&&filter==='all')return find(open)?.rows?'載入中…':'這裡還沒有圖。看圖時按下面的資料夾圖示，就會放進來。一次要放很多張，在圖庫按「多選」。';
   return !open&&!searches(words,filter)&&filter==='all'&&all().some(f=>f.rows)?'圖都收進資料夾了。新畫的圖會出現在這裡。':'';
  }
  // The list that goes on after its last row: the open folder, or a search through all of them when the finished ones have no more.

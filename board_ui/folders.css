@@ -74,7 +74,9 @@
  .place:not([aria-pressed=true]),#foldersOpen{display:none}
  .places:not(:has([aria-pressed=true]))>#gallery{display:flex}
  .place[aria-pressed=true]::after{content:"";flex:none;width:7px;height:7px;margin:0 2px 0 4px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
- .in-folder #reload{display:none} /* a pull does the same */
+ .history #reload{display:none} /* a pull does the same */
+ #trash{padding-inline:8px}
+ .history #trash .when-wide{display:none} /* its picture and its number say it, so the name of the place has the room */
  .folder-dialog[open]{margin:auto auto 8px;width:min(620px,calc(100vw - 16px));max-height:calc(100dvh - 60px);padding:16px 16px 14px;gap:12px}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
  #canvasFolder{display:none} /* the line below the picture says it */

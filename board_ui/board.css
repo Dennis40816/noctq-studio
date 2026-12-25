@@ -1504,9 +1504,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #previewDeeds>.button{padding:0 10px}
  #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
- .looks{grid-template-columns:repeat(8,minmax(0,1fr))}
  #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding-top:12px}
- .art-head #artNote{order:0;flex:1 1 0}
  .recipe-footer{flex-wrap:nowrap}
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
  .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
