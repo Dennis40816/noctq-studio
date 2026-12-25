@@ -1301,6 +1301,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0;overflow:visible} /* An enlarged picture goes on below what lies over it. */
  #imagePreview{overflow:clip}
  #imagePreview>:is(.image-preview-head,#previewChecks,#previewAbout,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
+ #imagePreview>.image-preview-head:has(#imagePreviewMenu[open]){z-index:2} /* The menu lies over the words, which stand right below it on a turned phone. */
  #previewChecks{padding:8px 16px 0}
  #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:space-around;gap:8px;padding:8px 16px 12px}
  #previewDeeds>*{min-width:52px;height:48px}

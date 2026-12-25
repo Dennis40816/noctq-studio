@@ -217,7 +217,7 @@ const fingersOf = p => {
   };
 };
 // On a phone the large picture comes alone. A touch brings what can be done with it.
-const touched = async () => { assert.equal(await p.run(`imagePreview.classList.contains('bare')`), true, 'the picture alone'); await fingersOf(p).press([195, 420]); await p.until(`!imagePreview.classList.contains('bare')`, 'a touch brings the deeds'); await sleep(200); };
+const touched = async () => { assert.equal(await p.run(`imagePreview.classList.contains('bare')`), true, 'the picture alone'); await fingersOf(p).press(await p.run('[innerWidth/2,innerHeight/2]')); await p.until(`!imagePreview.classList.contains('bare')`, 'a touch brings the deeds'); await sleep(200); };
 // By finger to the diagnosis of the picture: its menu, and the deed in there. menu: what to look at while the menu is open.
 const diagnosis = async (tap, menu = async () => {}) => { await tap('#deeds>summary'); await p.until(shown('#canvasDiagnose'), 'the diagnosis is in the menu of the picture'); await sleep(150); await menu(); if (!await p.run(shown('#canvasDiagnose'))) await tap('#deeds>summary'); await tap('#canvasDiagnose'); await p.until(`document.querySelector('#diagnoseDialog').open`, 'the window of the diagnosis'); assert.equal(await p.run(`document.querySelector('#deeds').open`), false, 'the menu makes way'); };
 // What the menu of the picture offers.
@@ -1949,8 +1949,14 @@ const flows = {
       await tap('.next-step [data-do=next]'); await p.until(`${box}===${JSON.stringify(wish)}&&${shown('#submit')}`, 'the page to write on'); assert.deepEqual(await p.run(`[previous?.id,document.activeElement.id==='prompt']`), [night, false], 'the keyboard waits'); await tidy(`the new words in the box at ${w}x${h}`); await look(`taken-${w}`); await all('the new words in the box');
       if (w === 390) { const count = await p.run('data.jobs.length'); await tap('#submit'); await p.until(`data.jobs.length>${count}&&!data.active&&data.jobs[0].status==='done'`, 'the edit'); assert.equal(await p.run(`data.jobs[0].options.previous`), night); }
     }
-    // From the large view.
-    await p.phone(390, 844); await p.run(`studio.make(false);document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await touched(); await p.click('#imagePreviewMenu summary'); await sleep(150); await tidy('more in the large view'); await look('large-390'); await tap('#previewDiagnose'); await p.until(open); await p.key('Escape', 27); await p.until(`!${open}`);
+    // From the large view. Its menu lies over the words, also on a turned phone, where they stand right below it.
+    for (const [w, h] of [[844, 390], [390, 844]]) {
+      await p.phone(w, h); await p.run(`studio.make(false);document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await touched(); await p.click('#imagePreviewMenu summary'); await sleep(150); if (w === 390) await tidy('more in the large view'); await look('large-' + w);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#imagePreviewMenu>:not(summary) :is(button,a)')].filter(b=>b.checkVisibility()).filter(b=>{const r=b.getBoundingClientRect();return !b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}).map(b=>b.id)`), [], 'nothing lies on the menu at ' + w);
+      await tap('#previewDiagnose'); await p.until(open); await p.key('Escape', 27); await p.until(`!${open}`);
+    }
+    // Whoever closed the conversation gets to the answer with one press, and no keyboard comes up over it.
+    await model({answer: said + block('版本 3'), pace: 0, delay: 1}); await diagnosis(tap); await tap('#diagnoseGo'); await p.until(`!${open}`); await tap('#talkClose'); await p.until(`${text('#toastText')}==='診斷好了。'&&${shown('#undoArchive')}`, 'it is told'); await tap('#undoArchive'); await p.until(`!document.querySelector('#talk').hidden&&!!${turn('.next-step')}`); assert.notEqual(await p.run('document.activeElement.id'), 'talkText'); await tap('#talkClose'); await model({delay: 0});
     await p.run(`noctqBatchView.openVersions(data.jobs[0].id,null)`); await p.until(shown('.batch-dialog[open] [data-batch-focus=diagnose]')); await sleep(200); await tidy('the group on the phone'); await look('group-390'); await phones('the group with its diagnosis');
   },
   async diagnose2() {
@@ -2032,7 +2038,8 @@ const flows = {
     await model({answer: '主要原因：太含糊。\n\n```\n底圖：版本 3\n把左邊天空的紅色風箏放大，佔滿天空的左半邊，石橋維持原本的樣子\n```', pace: 0}); await tap('#diagnoseGo'); await p.until(`${ready}&&!!${turn('.next-step')}`); await tidy('the names below the pictures'); await look('question'); await phones('the names below the pictures'); await p.phone(360, 740);
     await p.run(`[...document.querySelectorAll('.asked-card .text-action')].find(b=>b.textContent==='看送出的全文').click()`); await p.run(`document.querySelector('#talkLog').scrollTop=900`); await sleep(150); assert.equal(await p.run(seen(turn('.asked-text .button'))), true, 'the way out of the text is in view'); await tidy('in the middle of the text'); await look('full-text'); await tap('.asked-text .button'); assert.deepEqual(await p.run(`[${turn('.asked-text')}.hidden,${seen(turn('.asked-card b'))}]`), [true, true], 'and one is back at the question');
     // A turned phone: one press brings the new words and their button into view together.
-    const both = `${seen(turn('.next-step p'))}&&${seen(turn('.next-step [data-do=next]'))}`; await p.run(`document.querySelector('#talkLog').scrollTop=1e6`); await sleep(150); await p.phone(844, 390); await p.until(both, 'the card stays in view while the phone is turned', 5000); await look('turned-over');
+    const both = `${seen(turn('.next-step p'))}&&${seen(turn('.next-step [data-do=next]'))}`; await p.run(`document.querySelector('#talkLog').scrollTop=1e6`); await sleep(150); await p.run(`addEventListener('resize',()=>document.querySelector('#talkLog').dispatchEvent(new Event('scroll')),{once:true})`); // On a slow phone the page hears of the scrolling before it hears of the new height.
+    await p.phone(844, 390); await p.until(both, 'the card stays in view while the phone is turned', 5000); await look('turned-over');
     await p.run(`document.querySelector('#talkLog').scrollTop=0`); await p.until(shown('#talkDown')); await tap('#talkDown'); await p.until(both, 'one press brings the card', 5000); await sleep(300); assert.equal(await p.run(both), true); await tidy('the new words on a turned phone'); await look('turned');
     // Many versions: every picture of the question can be reached, and the name of the current one stays beside its star.
     await p.phone(360, 740); await p.run(`document.querySelector('#talkClose').click();asPrevious(data.jobs.find(j=>j.id==='${night}'))`); await p.run(`quantity.value='8';quantity.oninput()`); await make('更多星星', 8); await p.run(`quantity.value='1';quantity.oninput()`); await p.run(`studio.show(data.jobs[0])`); await diagnosis(tap); await sleep(200); await look('many'); await model({answer: '好', pace: 0}); await tap('#diagnoseGo'); await p.until(`${ready}&&${turn('.answer')}?.textContent==='好'`);
@@ -4082,7 +4089,7 @@ const flows = {
     await p.click('#talkClose'); await p.click('#newPicture'); for (const what of ['a red fox', 'a paper boat', 'a tall tower', 'a green apple', 'a yellow bus']) await make(what);
     await model({answer: '好。' + block + '把風箏放大，石橋不變\n```', pace: 0}); await p.run(`studio.show(data.jobs.find(j=>j.id==='${one}'))`); await begin(); await p.until(`${text('#talkSend')}==='送出'&&${cards}.at(-1)!==''`, 'the new words'); await p.click('#talkClose');
     for (const [w, h] of [[1440, 900], [390, 844], [844, 390]]) {
-      await p.size(w, h); await p.run('studio.toWall()'); await p.until('studio.onWall()', 'the wall'); await p.click('#talkOpen'); await p.until(shown('.next-step [data-do=next]')); await p.click('.next-step [data-do=next]');
+      await p.size(w, h); await p.run('studio.toWall()'); await p.until('studio.onWall()', 'the wall'); await p.click('#talkOpen'); await p.until(shown('.next-step [data-do=next]')); assert.ok(await p.run(`[...document.querySelectorAll('#reel .tile')].some(t=>t.checkVisibility({visibilityProperty:true}))`), 'the wall goes on below the conversation at ' + w); await look('wall-' + w); await p.click('.next-step [data-do=next]');
       await p.until(`prompt.value==='把風箏放大，石橋不變'&&${shown('#submit')}`, 'the box'); assert.deepEqual(await p.run(`[studio.onWall(),studio.making(),studio.current(),previous?.id]`), [false, true, one, one]); await tidy('the new words from the wall at ' + w); await look('taken-' + w);
       await p.click('#undoArchive'); await p.until(`prompt.value===''`, 'taken back'); assert.deepEqual(await p.run(`[studio.onWall(),studio.making(),slots[0]]`), [true, false, null], 'the wall is there again at ' + w); await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click()`);
     }

@@ -531,7 +531,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #desktop:not(.wall,[data-view=home]) #canvasToolbar{left:var(--half);right:0;padding:0 12px 0 8px}
  #canvasAgain span{position:absolute;clip-path:inset(50%)}
  .canvas-tools>.pop>.sheet{left:calc(var(--half) + 8px);max-height:calc(100dvh - 16px)}
- #desktop:has(>:is(#talk,#info,#styleAnswer):not([hidden]))>:is(#about:not(.open),#said,#reel,#folderRow){visibility:hidden} /* A panel lies on them, and only a strip of them would look out above it. */
+ #desktop:not(.wall):has(>:is(#talk,#info,#styleAnswer):not([hidden]))>:is(#about:not(.open),#said,#reel,#folderRow){visibility:hidden} /* A panel lies on them, and only a strip of them would look out above it. The wall goes on below the panel. */
  #desktop:not(.wall,[data-view=home]) #said{grid-area:3/3}
  #desktop:not(.wall,[data-view=home])>#about:not(.open){grid-area:2/3}
  #desktop.abreast .batch-strip{left:calc(var(--half) + 68px)!important}

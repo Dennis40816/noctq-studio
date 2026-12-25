@@ -294,15 +294,17 @@ function createTalk(){
  const lowest=()=>{const v=views.get(now.turns.at(-1));return v?[...v.node.children].reduce((y,e)=>e.hidden?y:Math.max(y,e.getBoundingClientRect().bottom),0)-log.getBoundingClientRect().bottom:0;};
  // The new prompt of a diagnosis, when its button lies below.
  const lastCard=()=>[...views.get(now.turns.at(-1))?.answer.querySelectorAll('.next-step')??[]].at(-1),cardBelow=()=>{const c=lastCard();return c&&c.querySelector('[data-do=next]').getBoundingClientRect().bottom>log.getBoundingClientRect().bottom+2?c:null;};
- function seeEnd(){due||=requestAnimationFrame(()=>{due=0;if(panel.hidden)return;const card=lastCard(),below=cardBelow(),words=below?'看新提示詞 ↓':'往下看 ↓';down.hidden=lowest()<=8||!!card&&!below&&!card.nextElementSibling;if(down.textContent!==words)down.textContent=words;});}
+ let tall=0,atEnd=false; // atEnd: how it was at the height `tall`. The look at the button can come before the change of the height is told.
+ function seeEnd(){due||=requestAnimationFrame(()=>{due=0;if(panel.hidden)return;const card=lastCard(),below=cardBelow(),words=below?'看新提示詞 ↓':'往下看 ↓';down.hidden=lowest()<=8||!!card&&!below&&!card.nextElementSibling;if(log.clientHeight===tall)atEnd=down.hidden;if(down.textContent!==words)down.textContent=words;});}
  const move=top=>log.scrollTo({top,behavior:calm()?'instant':'smooth'});
  function toTop(turn,at=move){const v=views.get(turn);if(v)at(v.node.offsetTop-parseFloat(getComputedStyle(log).paddingTop));}
  down.onclick=()=>{const card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>24?card.top-box.top-16:Infinity,card.bottom-box.bottom+16):Math.min(log.clientHeight-72,lowest()+16)));log.focus({preventScroll:true});};
  log.onscroll=seeEnd;
  // The field below grows with a picture or more words, and a keyboard takes room too. Whoever was at the end stays there.
  // With new words at the end it is their card that stays, as far as its button allows: a phone that is turned would cut the button off at the top.
- let tall=0;new ResizeObserver(([{contentRect:{height}}])=>{
-  if(height&&height<tall&&down.hidden){
+ new ResizeObserver(()=>{
+  const height=log.clientHeight;
+  if(height&&height<tall&&atEnd){
    log.scrollTop+=Math.max(0,lowest());const card=lastCard(),box=log.getBoundingClientRect();
    if(card)log.scrollTop-=Math.max(0,Math.min(box.top+16-card.getBoundingClientRect().top,box.bottom-card.querySelector('[data-do=next]').getBoundingClientRect().bottom-2));
   }
@@ -496,7 +498,7 @@ function createTalk(){
   open(false);render();if(!run)void ask(turn);
  }
  function tellEnd(talk,good,diagnosis=false){
-  const go=()=>{open();if(now!==talk){now=talk;render();}};
+  const go=()=>{open(hasKeys.matches);if(now!==talk){now=talk;render();}}; // On a phone the keyboard would come up over the answer.
   if(!seen()){opener.classList.add('news');if(diagnosis)toast(good?'診斷好了。':'診斷沒有答完。',!document.querySelector('dialog[open]')&&go,good?'看結果':'看原因');}else if(now!==talk)toast(good?'上一段對話回答好了。':'上一段對話沒有回答完。');
   if(!document.hasFocus()){titleMark=good?diagnosis?'✓ 診斷好了 · ':'✓ 回答好了 · ':'！ 沒有回答完 · ';showRuntime();}
   tellAway(good?diagnosis?'診斷好了':'回答好了':'沒有回答完',good?diagnosis?'新的提示詞寫好了。':'模型已經寫完。':'打開對話看原因。',go);
