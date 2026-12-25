@@ -4186,8 +4186,8 @@ controls(true);count();poll();
    showBounds();view.focus();
   };
   try{
-   const all=source.file?Promise.resolve(source.file):fetch(source.url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.blob();}).catch(()=>{throw Error('無法讀取底圖。');});all.catch(()=>{});
    if(thumb_url)base.src=viewOf(source.result); // It is seen while all of it is on its way, and its size is known, so somebody can draw on it.
+   const all=source.file?Promise.resolve(source.file):fetch(source.url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.blob();}).catch(()=>{throw Error('無法讀取底圖。');});all.catch(()=>{});
    if(thumb_url&&size&&!alpha&&Math.max(...size)<=limits.region_side){
     lay(...size);await Promise.race([base.decode().catch(()=>all),all]);if(!here())return;
     if(base.naturalWidth){await begin();if(!here())return;say('可以先畫。底圖載完就能套用。');}
