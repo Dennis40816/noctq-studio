@@ -238,7 +238,7 @@ const noctqFolders=(()=>{
  let asked=null; // {title, ways: [[words, ids()]], way, from: the only place they are at, or null, act}
  function ask(what){
   if(dialog.open)return;asked={way:0,...what};editing.hidden=true;form.hidden=grid.hidden=false;name.value='';kept.delete(grid);fill();dialog.showModal();
-  const first=grid.querySelector('button:not(:disabled)');if(first)first.focus({preventScroll:true});else name.focus({preventScroll:true});grid.scrollTop=0;
+  const first=grid.querySelector('button:not(:disabled)');if(first)first.focus({preventScroll:true});else caret(name,shut);grid.scrollTop=0;
  }
  function fill(){
   title.textContent=asked.title;scope.hidden=!(asked.ways?.length>1);

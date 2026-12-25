@@ -9,7 +9,7 @@
 | `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
 | `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
 | `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
-| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度、手機的測試頁 |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
 | `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
@@ -123,6 +123,31 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 `sandbox` 能防止程式誤用日常環境的資料，但不是安全邊界。需要強制隔離時，請用另一個 Windows 帳號或虛擬機。
 
+### 手機的測試頁
+
+```powershell
+.\Start-Test.ps1 -Preview
+```
+
+它只啟動兩樣東西：測試環境的 ComfyUI，和 `tools/preview.py`。後者用另一份程式和另一份資料開一個工作台，結束了就再開。已經在執行的會保留，所以可以重複執行。
+
+| 選項 | 預設 | 內容 |
+| --- | --- | --- |
+| `--code` | `cache/live` | 要執行的程式，通常是一個工作樹 |
+| `--data` | `cache/live-data` | 它的圖片、歷史、設定和記錄 |
+| `--port` | `18213` | 測試頁的埠 |
+| `--label` | `測試版` | 顯示在網頁上的名稱 |
+
+選項寫在 `-Preview` 後面，例如 `.\Start-Test.ps1 -Preview --port 18214`。
+
+- 設定從測試環境的 `noctq.local.json` 來，每次啟動都重寫成資料夾裡的 `settings.json`。
+- 換了程式之後，結束那個工作台的程序就好。約 2 秒後它會用新的程式再開。
+- 要停掉，就在資料的資料夾放一個叫 `stop` 的檔案。刪掉它之前都不會再開。
+- 連續三次都在 20 秒內結束，它就放棄，並寫出最後一行錯誤。
+- 記錄在兩個地方：`logs/preview.out.log` 和 `preview.err.log` 是開關的經過，資料夾裡的 `board.log` 是工作台自己的記錄。
+- 它不用日常環境的埠。設定裡有任何一個是 18188 到 18191 或 18886，就不會啟動。
+- 重啟日常環境不會動到它。重啟測試環境時，它的 ComfyUI 會跟著重啟。
+
 ## 主要機制
 
 下面的 `noctq_` 檔案都在 `app/`。
@@ -148,14 +173,16 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 自己的資料夾 | `noctq_folders.py`、`board_ui/folders.js`、`folders.css` | `folders` 表是資料夾，每筆工作的 `folder` 欄是它在哪一個，空的就是成品。檔案不搬動。`GET /api/jobs` 的第一頁只有成品，另外回傳 `folders`、`spread`（分在幾個地方的組）和 `placed`（移動過幾次）。網頁用 `X-NoctQ-Folders` 要打開的資料夾，用 `X-NoctQ-Also` 要可能在資料夾裡的底圖。`placed` 變了，網頁就問 `/api/folders/where`：手上的圖現在在哪裡，已載入的清單又缺了哪些圖。一次最多補 500 張，其餘按「載入更早的記錄」會接著載。問題沒有送到時，3 秒後再問一次。刪除的資料夾先標記，下次啟動才清掉，所以可以復原 |
-| 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
+| 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。先捲動、再關閉：標題那一條隨時能拉，會捲動的內容要停在最上面一下，再慢慢長拉才算。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
+| 一起啟動的指令 | `noctq_start_with.py`、`Start-NoctQ.ps1` | `start_with` 的每一句都由 PowerShell 執行。`Start-NoctQ.ps1` 只負責叫起這個程式，不等它。輸出先經過管線才寫進記錄，因為指令啟動的服務會一直握著拿到的檔案。`-With` 和 `-Without` 由 `noctq_setup.with_key()` 只改 JSON 裡的那一段文字 |
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
 | 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。備份只新增檔案，不佔住 `Maintenance` |
 | 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。歷史紀錄、參考圖和畫好的圖不看標記，一律加密，沒有密碼就不放過去。圖片合成約 64 MB 一包，每次只包新的。每次備份另有一份加密的目錄 `index.json`，寫著哪一包有哪些檔名，還原和換電腦時都靠它。`noctq_secret.py` 保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
+| 游標與手機鍵盤 | `board_ui/board.js` 的 `caret()` | 網頁要把游標放進文字欄位時都用它，不直接呼叫 `focus()`。手機上它不會叫出鍵盤，除非有人正在打字。頁面流程 `keyboard` 檢查每個入口 |
 | 從手機連線 | `noctq_phone.py`、`board_ui/phone.js` | 工作台只聽 `127.0.0.1`，由 `tailscale serve` 把一個 HTTPS 網址轉過來。`phone.origin(req)` 是唯一決定哪個 Host 和 Origin 算數的地方，`guard()`、遮罩和回放封裝都問它。`settle()` 讓 Tailscale 符合開關的狀態，每次都重看一次，所以在別的地方登入或同意之後會自己接著做。只用沒人占用的埠，關掉時只拿掉自己加的那條。測試用 `tests/fake_tailscale.py`，不會執行真的程式。它的輸出照著 Tailscale 1.106 的原始碼寫，新版改了格式就要跟著改 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定。`Together` 讓同一個程序對同一個模型的幾題共用一次租約：有人在排隊、有一題出錯，或要換模型時，就不再讓新的一題加入，等手上的都答完才放手 |
 | 自訂畫風 | `noctq_looks.py`、`noctq_backup.py` | 每個畫風是 `styles` 裡的一個資料夾，內容和匯出檔相同。存檔時最後才換 `畫風.json`，換好才算數。每次讀取都附一個版本，拿舊版來存會被拒絕。舊的瀏覽器資料由 `board.js` 的 `moveLooks` 搬進來 |

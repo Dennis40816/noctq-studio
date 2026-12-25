@@ -420,7 +420,7 @@ function createIsland(){
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},
-  box(){hide();prompt.focus({preventScroll:true});},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
+  box(){hide();caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
   card(){hide();if(el('moreBox').hidden)el('moreOpen').click();el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});},
  };

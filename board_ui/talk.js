@@ -141,7 +141,7 @@ function createTalk(){
  const LOADS='noctq.talkLoad',usual=()=>read(localStorage,LOADS)?.[model.value]||40;
 
  // Where the next words go. On a phone the keyboard would come up over the answer.
- const back=()=>{if(hasKeys.matches)box.focus({preventScroll:true});};
+ const back=()=>{if(hasKeys.matches)caret(box);};
 
  // ---------- what is kept in this browser ----------
  // Another tab can have the same conversation. So a turn is written by itself, and what the others added stays and is shown here too.
@@ -313,12 +313,12 @@ function createTalk(){
  log.onclick=e=>{
   const b=e.target.closest('[data-do]');if(!b)return;
   const words=(b.closest('.code')?.querySelector('pre')??b.closest('.next-step').querySelector('p')).textContent;
-  if(b.dataset.do==='copy')void copy(words,'已複製。');else if(b.dataset.do==='ask')box.focus({preventScroll:true});
+  if(b.dataset.do==='copy')void copy(words,'已複製。');else if(b.dataset.do==='ask')caret(box);
   else if(b.dataset.do==='next'){if(matchMedia('(max-width:1180px)').matches)close(false);void takeNext(words,b.dataset);}else toPrompt(words);
  };
  function toPrompt(words){
   if(matchMedia('(max-width:1180px)').matches)close(false); // The panel lies over the box there.
-  replacePrompt(words.trim(),'已放進提示詞，還沒開始畫。',null);prompt.focus({preventScroll:true});prompt.scrollTop=0;
+  replacePrompt(words.trim(),'已放進提示詞，還沒開始畫。',null);caret();prompt.scrollTop=0;
  }
  // Puts the conversation of the moment on the panel.
  function render(){
@@ -352,11 +352,11 @@ function createTalk(){
     const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],pic=first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(talk.changed).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
     if(pic){const img=make('img');img.alt='';setThumb(img,'/api/thumb/'+pic.id+(pic.of==='result'?'':'?of='+pic.of),'/'+(pic.of==='result'?'image':pic.of)+'/'+pic.id);open.append(img);}
     open.type='button';open.append(make('span','',shorten(first.topic?'診斷：'+first.topic:first.shown??first.question,90)||'圖片'),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
-    open.onclick=()=>{now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();box.focus({preventScroll:true});};row.append(open);
+    open.onclick=()=>{now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();caret(box);};row.append(open);
     if(!going){
      const drop=btn('×',async()=>{
       const said=()=>{tabs.postMessage(talk.id);look();};
-      unsaved.delete(talk.id);await store('readwrite',s=>s.delete(talk.id)).catch(()=>{});said();box.focus({preventScroll:true});
+      unsaved.delete(talk.id);await store('readwrite',s=>s.delete(talk.id)).catch(()=>{});said();caret(box);
       toast('已刪除這段對話。',()=>{back();void store('readwrite',s=>{ // Another tab can have asked something in it since then.
        s.get(talk.id).onsuccess=e=>{if(!e.target.result)s.put(talk);};
       }).catch(()=>{unsaved.set(talk.id,talk);}).then(said);});
@@ -537,10 +537,10 @@ function createTalk(){
    const [say,b]=roomLine.children;if(say.textContent!==text)say.textContent=text;b.textContent=whole?'放不下的不附':'全部附上';b.hidden=!fit&&!(whole&&used>1);roomLine.hidden=!text;
   },200);
  }
- roomLine.lastElementChild.onclick=()=>{whole=!whole;count();box.focus({preventScroll:true});};
+ roomLine.lastElementChild.onclick=()=>{whole=!whole;count();caret(box);};
  form.onsubmit=e=>{e.preventDefault();send();};
  // The same button sends and stops. With words in the box it cuts in, and a button beside it stops. The second half of a double click must not stop what the first one sent.
- const halt=e=>{if(e.detail<2){run?.stop.abort();box.focus({preventScroll:true});}};
+ const halt=e=>{if(e.detail<2){run?.stop.abort();caret(box);}};
  el('talkSend').onclick=e=>{if(e.currentTarget.textContent==='停止'){e.preventDefault();halt(e);}};el('talkStop').onclick=halt;
  box.oninput=()=>{renderForm();remember();};
  // Enter also ends a word in an input method. Such an Enter, and one that is still held down after it, never sends.
@@ -564,12 +564,12 @@ function createTalk(){
   pending++;renderForm();showTiles();
   adding=adding.then(async()=>{
    let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob,s.told);}catch{bad++;ghosts[n].remove();}}
-   pending--;misses+=bad;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
+   pending--;misses+=bad;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();caret(box);
   });
  }
  // told: what was asked for when it was drawn. That stands for the picture when it has no room any more.
  function hold(blob,told=''){
-  const tile=make('div','ref has-file'),view=thumb(blob),x={blob,tile,told},drop=btn('×',()=>{pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(view.firstChild.src);tile.remove();showTiles();keepPictures();box.focus({preventScroll:true});},'ref-remove');
+  const tile=make('div','ref has-file'),view=thumb(blob),x={blob,tile,told},drop=btn('×',()=>{pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(view.firstChild.src);tile.remove();showTiles();keepPictures();caret(box);},'ref-remove');
   drop.setAttribute('aria-label','移除這張圖');tile.append(view,drop);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
  }
  const showTiles=()=>{el('talkPictures').hidden=!el('talkPictures').childElementCount;renderForm();};
@@ -618,7 +618,7 @@ function createTalk(){
  function open(focus=true){
   studio.info(false);studio.library(false);el('styleAnswer').hidden=true;
   if(panel.hidden){panel.hidden=false;if(log.childElementCount){log.scrollTop=place;seeEnd();look();}else render();}
-  opener.classList.remove('news');metricsNext=0;void refreshHardware();tick();light();remember();count();if(focus)box.focus({preventScroll:true});
+  opener.classList.remove('news');metricsNext=0;void refreshHardware();tick();light();remember();count();if(focus)caret(box,el('talkClose'));
  }
  function close(focus=true){place=log.scrollTop;panel.hidden=true;light();remember();leave();if(focus)opener.focus({preventScroll:true});}
  // The model leaves the card with the panel. An answer that is still written comes to its end first.
@@ -630,7 +630,7 @@ function createTalk(){
  const watch=new MutationObserver(()=>{light();if(seen())opener.classList.remove('news');});
  for(const id of ['info','styleAnswer','history'])watch.observe(el(id),{attributes:true,attributeFilter:['hidden']});
  opener.onclick=()=>open();el('talkClose').onclick=()=>close();
- el('talkNew').onclick=()=>{if(now.turns.length){now=fresh();render();}box.focus({preventScroll:true});};
+ el('talkNew').onclick=()=>{if(now.turns.length){now=fresh();render();}caret(box);};
  let press=null;
  el('talkFree').onclick=()=>{press?.();back();};
  function tick(){
@@ -684,6 +684,6 @@ function createTalk(){
   return {question:turn.shown??turn.question,model:turn.model.split('/').pop(),...(turn.answer&&!lost?{title:'正在回答',detail:''}:said)};
  }
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }
 if(LARGE.length)talk=createTalk();

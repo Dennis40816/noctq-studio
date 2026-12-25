@@ -26,7 +26,7 @@
   dialog.close();if(imagePreview.open)imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();
   replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark);
   studio.library(false);studio.info(false);studio.make(true);
-  if(!narrow.matches){prompt.focus();prompt.setSelectionRange(text.length,text.length);} // On a phone the keyboard stays away until somebody wants to type.
+  if(caret())prompt.setSelectionRange(text.length,text.length);
  }
  function row(part){
   const node=document.createElement('section'),head=document.createElement('div'),name=document.createElement('h3'),size=document.createElement('span'),words=document.createElement('p');
