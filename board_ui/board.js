@@ -339,6 +339,7 @@ const levelNow=(levels,chosen)=>levels?.includes(chosen)?chosen:levels?.[0]??'';
 const levelSent=(levels,chosen)=>chosen!=='off'&&levels?.includes(chosen)?chosen:undefined;
 // END PURE
 const LEVELS=Object.fromEntries(LARGE.map(([id,,,levels])=>[id,levels??null])),tagOf=id=>LARGE.find(row=>row[0]===id)?.[1],levelsOf=id=>Object.hasOwn(LEVELS,id)?LEVELS[id]:[];
+const quickest=LARGE.find(([id])=>id.startsWith('basalt'))?.[0]; // Where nobody chose a model: it writes better than the built-in one, and Basalt answers more than twice as fast as Ollama.
 const effortDraws=[],drawEfforts=()=>{for(const draw of effortDraws)draw();};
 function learnLevels(rows){let news=false;for(const {id,levels} of rows)if(levels&&Object.hasOwn(LEVELS,id)&&JSON.stringify(levels)!==JSON.stringify(LEVELS[id])){LEVELS[id]=levels;news=true;}if(news)drawEfforts();}
 // What was chosen for one use, in this browser: {name of the model: level}. The other tabs follow.
@@ -397,7 +398,7 @@ if(Object.keys(HELPERS).length>1){
  for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>nameOption(text,value,34)));
  writer.onchange=()=>{helper.value=writer.value;helper.dispatchEvent(new Event('change'));};
  el('helperRow').hidden=false;
- try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
+ try{const v=helperNamed(localStorage.getItem('noctq.helper'))??quickest;if(v)helper.value=v;}catch{}
  explainHelper();
  helper.onchange=()=>{try{localStorage.setItem('noctq.helper',helper.value)}catch{}explainHelper();drawEfforts();refreshEdit();visionControls();setButton();planAhead();};
  effortChoice(el('helperThink'),{model:()=>helper.value,chosen:id=>helperLevels.of(id),choose(id,level){helperLevels.choose(id,level);visionControls();setButton();},say:text=>models.say(text)});
