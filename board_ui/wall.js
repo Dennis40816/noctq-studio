@@ -54,7 +54,7 @@ const noctqWall=(()=>{
  const page=()=>document.getElementById('desktop');
  // The large picture: as large as the window lets it be, with room for its words below.
  function big(shape,width,phone){
-  const low=innerHeight<=500,most=phone&&!low?Math.max(innerHeight*.5,innerHeight-236):innerHeight-parseFloat(getComputedStyle(page()).paddingTop)-(low?128:228);
+  const low=innerHeight<=500,free=innerHeight-parseFloat(getComputedStyle(page()).paddingTop),most=phone&&!low?Math.max(innerHeight*.5,free-236):free-(low?128:228);
   if(phone&&!low){const h=Math.min(width/shape,most);return {w:width,h:Math.round(h)};}
   const h=Math.max(150,Math.min(most,width*(low?.56:.62)/shape));return {w:Math.round(h*shape),h:Math.round(h)};
  }

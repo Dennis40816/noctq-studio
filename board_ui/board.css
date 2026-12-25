@@ -127,23 +127,13 @@ option{background:var(--raised2);color:var(--text)}
 #glow::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 30%,var(--night) 92%)}
 
 /* Top line */
-/* Something waits to be seen: a finished answer, or a program that crowds the card. */
-:is(.news,#settingsOpen.warned,#machine.warned>summary){position:relative}
-:is(.news,#settingsOpen.warned,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
-:is(#settingsOpen.warned,#machine.warned>summary)::after{background:var(--warn)}
-#outsideLine{color:var(--warn)}
+/* Something waits to be seen, such as a finished answer. */
+:is(.news,#settingsOpen.warned){position:relative}
+:is(.news,#settingsOpen.warned)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
+#settingsOpen.warned::after{background:var(--warn)}
 :is(#comfyHome,#trainNeeds a,#modelList a){color:var(--text);text-decoration:underline;text-decoration-color:#ffffff4d;text-underline-offset:5px}
 :is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration-color:currentColor}
 :is(#trainNeeds,#modelList) a{white-space:nowrap} /* the arrow stays with its word */
-.telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
-.telemetry p:empty{display:none}
-/* Room for three lines: a longer time or another holder does not push the meters down. */
-.holder{display:grid;align-content:start;gap:4px;min-height:calc(3lh + 4px);font-variant-numeric:tabular-nums}
-.model-list{display:grid;gap:8px;font-size:13px}
-.meters{display:grid;gap:12px}
-.meters>div{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-variant-numeric:tabular-nums}
-.meters progress{grid-column:1/-1}
-.meters>div>span,.model-list{color:var(--dim)}
 
 #canvasFrame{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;border-radius:6px}
 #canvasFrame:has(>#canvasPhoto[hidden]):not(:has(>.slide)){visibility:hidden}
