@@ -443,10 +443,11 @@ const flows = {
     await p.type('#prompt', '一隻貓'); await p.click('#homeRow>.sq:nth-child(2)'); await is('one 1'); const cat = await p.run('studio.current()'); assert.deepEqual(await p.run(both), ['', '一隻貓']); assert.deepEqual(await p.run(`[document.querySelector('#newPicture').classList.contains('waits'),document.querySelector('#newPicture').getAttribute('aria-label')]`), [true, '回主頁，有一句還沒送出']); await p.click('#canvasEdit'); await p.type('#prompt', '改成藍色'); await p.click('#backToLook'); await home();
     assert.deepEqual(await p.run(`[${both},${text('#homeOn')},!!slots[0]]`), [['一隻貓', '改成藍色'], '接著寫改成藍色', false]); await all(); assert.deepEqual(await p.run(`[${both},${word}]`), [['改成藍色', '一隻貓'], '改成藍色']); await again(); await is('wall 1'); await p.until(`previous?.id==='${cat}'`, 'it knows its picture'); assert.deepEqual(await p.run(both), ['改成藍色', '一隻貓'], 'after loading again'); await p.go(HOME); await p.until(`studio.box().previous?.id==='${cat}'`); assert.deepEqual(await p.run(both), ['一隻貓', '改成藍色'], 'and opened anew');
     await p.click('#homeOn'); await is('one 1'); assert.deepEqual(await p.run(`[studio.current()==='${cat}',previous?.id==='${cat}',prompt.value,${open}]`), [true, true, '改成藍色', true]);
-    // The switch takes the words along to home. The other sentence is one press away, and so is the picture.
-    await p.click('#modeNew'); await is('home 0'); assert.deepEqual(await p.run(both), ['改成藍色', '']); await p.click('#promptBack'); assert.equal(await p.run('prompt.value'), '一隻貓', '復原 brings the sentence that waited'); await p.click('#promptBack'); assert.equal(await p.run('prompt.value'), '改成藍色'); await p.click('#undoArchive'); await is('one 1'); assert.deepEqual(await p.run(`[prompt.value,previous?.id==='${cat}',studio.box().text]`), ['改成藍色', true, '一隻貓'], 'back to the picture, and both are where they were');
+    // The switch takes the words along to home only when nothing waits there. Else both stay where they are, and one press takes the other one.
+    assert.equal(await p.run(`document.querySelector('#modeNew').classList.contains('waits')`), true, 'the switch says that words wait on the other side');
+    await p.click('#modeNew'); await is('home 0'); assert.deepEqual(await p.run(both), ['一隻貓', '改成藍色']); await p.click('#homeOn'); await is('one 1'); assert.deepEqual(await p.run(both), ['改成藍色', '一隻貓'], 'both are where they were');
     // A new one is sent, and the change waits on.
-    await p.click('#backToLook'); await home(); await send(''); await p.until(`!${on}`); await is('one 1'); await p.until(`data.jobs[0].status==='done'&&!data.active&&!isBusy()`); assert.deepEqual(await p.run(`[data.jobs[0].prompt.includes('一隻貓')||data.jobs[0].options.typed==='一隻貓',!!data.jobs[0].reference_url,${both}]`), [true, false, ['改成藍色', '']]); await p.click('#canvasEdit'); assert.equal(await p.run(`studio.current()==='${cat}'`), true, 'the bar leads to the picture of the sentence'); await p.click('#submit'); await p.until(`data.jobs[0].status==='done'&&data.jobs[0].options.previous==='${cat}'&&!data.active&&!isBusy()`); await is('one 1');
+    await p.click('#backToLook'); await home(); await send(''); await p.until(`!${on}`); await is('one 1'); await p.until(`data.jobs[0].status==='done'&&!data.active&&!isBusy()`); assert.deepEqual(await p.run(`[data.jobs[0].prompt.includes('一隻貓')||data.jobs[0].options.typed==='一隻貓',!!data.jobs[0].reference_url,${both}]`), [true, false, ['改成藍色', '']]); await p.click('#canvasEdit'); assert.equal(await p.run(`studio.current()!=='${cat}'&&prompt.value===''`), true, 'the bar speaks of the picture on the screen'); await p.click('#apartBack'); assert.equal(await p.run(`studio.current()==='${cat}'`), true, 'and one press leads to the picture of the sentence'); await p.click('#submit'); await p.until(`data.jobs[0].status==='done'&&data.jobs[0].options.previous==='${cat}'&&!data.active&&!isBusy()`); await is('one 1');
     // What is brought back goes to the box of its own kind.
     await p.run(`studio.show(data.jobs.find(j=>j.options.previous))`); await p.run(`studio.reuse(data.jobs.find(j=>j.options.typed==='一隻貓'||j.prompt.includes('一隻貓')))`); await is('home 0', 'a new picture'); assert.equal(await p.run('prompt.value'), '一隻貓'); await p.run(`studio.reuse(data.jobs.find(j=>j.options.previous))`); await is('one 1', 'a change'); assert.deepEqual(await p.run(both), ['改成藍色', '一隻貓']); await clear();
     // Stopped: its words are in the box again, and who looks at something else stays there.
@@ -1051,11 +1052,10 @@ const flows = {
     const [last, seen] = await p.run('[data.jobs[1].id,data.jobs[0].id]'); await tile(0); await is(0); await p.run(`void archiveNow(['${seen}'],true)`);
     await p.until(`data.jobs.length===2&&previous.id==='${last}'&&studio.current()===null`, 'the one before it is the base again'); assert.deepEqual(await p.run(rest), before);
     await p.click('#undoArchive'); await p.until('data.jobs.length===3'); await tile(1); await is(1);
-    // A sentence keeps the picture it was written for, whatever is looked at. The bar shows which one that is, and a press on it leads back there.
+    // A sentence keeps the picture it was written for, whatever is looked at. The bar always speaks of the picture on the screen.
     await p.type('#prompt', 'typed already'); await tile(0);
-    assert.deepEqual(await p.run(`[previous.id==='${last}',studio.current()===data.jobs[0].id,${text('#barWords')},${shown('#barOn')}]`), [true, true, 'typed already', true], 'the words stay with their picture');
-    assert.equal(await p.run(`document.querySelector('#barPicture').getAttribute('src')===(slots[0].result?.thumb_url||slots[0].url)`), true, 'and the bar shows it');
-    await p.click('#canvasEdit'); await is(1, 'on with the sentence, in front of its own picture'); assert.equal(await p.run('prompt.value'), 'typed already');
+    assert.deepEqual(await p.run(`[previous.id==='${last}',studio.current()===data.jobs[0].id,${text('#barWords')},${shown('#barOn')}]`), [true, true, '想改哪裡？', false], 'the words stay with their picture');
+    await tile(1); assert.deepEqual(await p.run(`[${text('#barWords')},${shown('#barOn')}]`), ['typed already', true]); await p.click('#canvasEdit'); await is(1, 'on with the sentence, in front of its own picture'); assert.equal(await p.run('prompt.value'), 'typed already');
     // By hand it can be meant for the other one.
     await tile(0); await p.click('#useHere'); await is(0, 'the sentence is for this one now'); assert.equal(await p.run('prompt.value'), 'typed already'); await p.type('#prompt', ''); await tile(1); await is(1, 'without words it goes along again');
     await p.click('#rm2'); await p.run(`setArt(NO_ART)`); await p.pick('#candidateCount', '1'); await p.run('quantity.oninput()');
@@ -1113,6 +1113,29 @@ const flows = {
     // A borrowed seed is used once. One that was typed stays.
     await strip(0); await p.click('#canvasInfo'); await p.click('text=套用同樣設定'); await p.until(`testSeed.value!==''&&!restoring`); await make('borrowed'); assert.equal(await p.run('testSeed.value'), '');
     await p.run(`testSeed.value='42';testSeed.oninput()`); await make('typed'); assert.equal(await p.run('testSeed.value'), '42');
+  },
+  // Every picture keeps its own sentence, and so does a new one.
+  async apart() {
+    const ids = () => p.run('data.jobs.map(j=>j.id)'), look = id => p.run(`studio.show(data.jobs.find(j=>j.id==='${id}'))`), bar = `[${text('#barWords')},${shown('#barOn')}]`, row = `[${shown('#apartRow')},${text('#apartSays')},${shown('#apartHere')},${shown('#apartBack')}]`;
+    for (const words of ['a red fox', 'a green teapot', 'a stone bridge']) await make(words);
+    const [bridge, teapot, fox] = await ids();
+    await p.type('#prompt', 'a new boat'); await look(fox); await p.click('#canvasEdit'); await p.type('#prompt', 'in the snow'); await look(teapot);
+    assert.deepEqual(await p.run(bar), ['想改哪裡？', false], 'this one has no words yet'); await p.click('#canvasEdit');
+    assert.deepEqual(await p.run(`[prompt.value,previous.id,${row}]`), ['', teapot, [true, '剛才寫的「in the snow」', true, true]]);
+    for (const [w, h] of [[390, 844], [360, 640], [1366, 768]]) { await p.size(w, h); await sleep(100); await tidy('words that wait for another picture, ' + w); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `apart-${w}.png`)); }
+    await p.type('#prompt', 'with a handle'); assert.equal(await p.run(shown('#apartRow')), false, 'it makes room for the words'); await look(fox); assert.deepEqual(await p.run(bar), ['in the snow', true]); await look(teapot); assert.deepEqual(await p.run(bar), ['with a handle', true]);
+    await pictures(); await look(fox); assert.deepEqual(await p.run(bar), ['in the snow', true], 'after a reload'); await p.click('#canvasEdit'); assert.deepEqual(await p.run('[prompt.value,previous.id]'), ['in the snow', fox]);
+    await look(teapot); await p.click('#canvasEdit'); assert.deepEqual(await p.run('[prompt.value,previous.id]'), ['with a handle', teapot]);
+    await p.click('#newPicture'); assert.equal(await p.run('prompt.value'), 'a new boat');
+    // Written on the wrong side: the switch keeps both, and one press takes the other one.
+    await p.click('#homeOn'); assert.equal(await p.run('prompt.value'), 'with a handle'); await p.click('#modeNew'); assert.equal(await p.run('prompt.value'), 'a new boat'); await p.click('#undoArchive'); assert.equal(await p.run('prompt.value'), 'with a handle'); await p.click('#promptBack'); assert.equal(await p.run('prompt.value'), 'a new boat');
+    // Words for the fox go to the bridge.
+    await look(bridge); await p.click('#canvasEdit'); await p.click('#apartHere'); assert.deepEqual(await p.run(`[prompt.value,previous.id,${shown('#apartRow')}]`), ['in the snow', bridge, false]); await p.click('#submit'); await p.until(finished(4)); assert.equal(await p.run('data.jobs[0].options.previous'), bridge);
+    // A photo that was not sent has no picture anywhere. The way back stands in the panel, and on home.
+    await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.type('#prompt', 'warmer'); await look(fox); await p.click('#canvasEdit'); assert.deepEqual(await p.run(`[previous.id,prompt.value,${text('#apartBack')}]`), [fox, '', '回到我的照片']);
+    await p.click('#apartBack'); assert.deepEqual(await p.run(`[slots[0].label,prompt.value,previous]`), ['small.png', 'warmer', null]); await make('warmer'); assert.equal(await p.run(`!!data.jobs[0].reference_url&&!data.jobs[0].options.previous`), true);
+    // A circle stays with its picture too.
+    await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // The base picture that stays: by hand, because it is a file of one's own, or because work on it would be lost.
   async keep() {
@@ -1172,6 +1195,7 @@ const flows = {
     await clear();
     // Painted, but not taken over yet.
     await paint('#drawClose'); assert.equal(await p.run('regionFile'), null); await tile(0); await differs(1, '有選區，先不換');
+    await p.click('#canvasEdit'); await same(0, 'another picture is begun without it'); await tile(1); await p.click('#canvasEdit'); await same(1);
     await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there'); await p.click('#drawClose'); await p.run(`document.querySelector('#regionPanel').open=false`);
     await tile(0); await p.click('#useHere'); await same(0);
     // So does a wider format, until it is sent. Then the new picture is the base, and is not made wider again.

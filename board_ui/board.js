@@ -455,7 +455,7 @@ function setSlot(i,f,label,url,keepView=false,result=null,back=null){
  if(i===reportSlot||i===0&&reportSlot<0){el('styleAnswer').hidden=true;styleText='';}
  if(i===0){if(regionFile)clearRegion();backdrop='';}
  const old=slots[i];
- if(old?.blob&&!studio?.box().slots.includes(old))URL.revokeObjectURL(old.url);
+ if(old?.blob&&!studio?.box().slots.includes(old)&&!noctqApart.holds(old))URL.revokeObjectURL(old.url);
  slots[i]=back??(f||url?{file:f,url:url??URL.createObjectURL(f),label:label??f.name,blob:!url,result:result?.size?result:null}:null);
  const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
  box.classList.toggle('has-file',!!s);img.hidden=!s;
@@ -804,7 +804,7 @@ prompt.onkeydown=e=>{
   e.preventDefault();el('form').requestSubmit(submit);
  }
 };
-prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();};
+prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();noctqApart.draw(!!studio?.making()&&!prompt.value.trim());};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();planAhead();};
 aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(ownNow()??presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value==='phone'?PHONE_SIZE:aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
 for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();planAhead();};
@@ -1580,7 +1580,7 @@ function updateRow(t,j,group={}){
  trigger.setAttribute('aria-label',(many?'看這組 '+size+' 張':showTrash||narrow.matches&&j.result?'預覽成品':j.result?'在畫布上看':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
-  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('改這張',()=>asPrevious(j),'button less'),save);}
+  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('改這張',()=>studio.change(data.jobs.find(x=>x.id===j.id)??j),'button less'),save);}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
   else if(j.status==='waiting')a.append(btn('取消排隊',()=>void leaveLine([j.id])));
   if(eligible(j))a.append(many?familyIcon(j,size):archiveIcon(j));
@@ -2977,7 +2977,7 @@ imagePreview.addEventListener('keydown',e=>{
  imagePreview.addEventListener('close',()=>clearTimeout(soon));imagePreview.addEventListener('keydown',()=>imagePreview.classList.remove('bare'));
 }
 el('previewStar').onclick=async()=>{const {id}=previewJob,{starred}=data.jobs.find(j=>j.id===id)??previewJob;showStar(el('previewStar'),{starred:!starred});await setStars([id],!starred);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);}};
-el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();asPrevious(job);};
+el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();studio.change(job);};
 el('previewDrop').onclick=e=>{
  if(samePress(e)||archiving&&!atWork)return;
  const {id}=previewJob,all=previewList(),at=previewAt(all),next=all[at+1]??all[at-1];
@@ -3868,11 +3868,13 @@ function createStudio(){
  // On from home: the picture that a sentence waits for, or the last one. back: the picture that was left, also without a sentence.
  function goOn(back=false){
   if(back&&aside.slots[0]||aside.text.trim()||aside.slots[0]?.file){leaveHome();toBase();caret();return;}
+  if(noctqApart.last()){leaveHome();backTo(noctqApart.last()[0]);return;}
   const j=noctqHome.last();if(j){show(j);begin();}
  }
  // The words go along to home. The picture stays aside, unless it was taken away.
  function toNew(drop=false){
   const words=prompt.value,mark=written,look=drop&&intent==='style'?adoptedStyle:'';toHome(!drop);
+  if(!drop&&words.trim()&&prompt.value.trim()){toast('這句留在那張圖。這裡是還沒送出的新圖。',()=>{aside={...aside,text:'',written:null,back:null};putWords(words,mark);renderNext();save();},'改用那句');return;} // Both have their own words, so both stay where they are.
   if(drop)aside={...EMPTY,kind:'change',revision:++revisions};
   if(look){intent='style';adoptedStyle=look;controls(true);}
   if(words.trim()){
@@ -3884,10 +3886,24 @@ function createStudio(){
  }
  // A photo comes in on home: the words go along to it. A change that waited is one press away.
  function carry(){
-  if(!home)return false;const was=aside,words=pack();openSet(false);noctqHome.samples(false);home=false;aside={...EMPTY,kind:'new',revision:++revisions};wantsBase=null;
+  if(!home)return false;const was=aside,words=pack();noctqApart.put(was);openSet(false);noctqHome.samples(false);home=false;aside={...EMPTY,kind:'new',revision:++revisions};wantsBase=null;
   wordsBack=was.text.trim()||was.slots[0]?.file?{text:was.text,mark:was.written,now:words.text,undone:false,draft:was}:null;return true;
  }
- function exchange(draft,undone){const mine={...pack(),back:null};unpack(draft);wordsBack={text:mine.text,mark:mine.written,now:prompt.value,undone,draft:mine};toBase();save();fitWriting();}
+ function exchange(draft,undone){const mine={...pack(),back:null};unpack(draft);noctqApart.forget(draft);wordsBack={text:mine.text,mark:mine.written,now:prompt.value,undone,draft:mine};toBase();save();fitWriting();}
+ // Is what stands in the box about this picture? With a pin, and while only the look is borrowed, it always is.
+ const ours=j=>!slots[0]||intent==='style'||pin===true||(slots[0].file?!job||!job.result&&reuse?.id===job.id:previous?.id===j?.id);
+ // The words that wait for this picture, wherever they lie. Among all pictures it is the sentence in the box, with the picture it was written for.
+ const wordsFor=j=>wall||!j||ours(j)?prompt.value.trim()||(!wall&&j&&noctqApart.at(j.id)?.text.trim())||'':noctqApart.at(j.id)?.text.trim()||'';
+ // This picture is changed now. What was begun for another one is put away, and what waits for this one comes.
+ function turnToThis(j){
+  const saved=noctqApart.put(pack(),!!window.noctqUnapplied?.()),d=noctqApart.take(j.id);if(saved||d)unpack({...EMPTY,kind:'change',...d,revision:0});
+  if(j===job)resultView=true;if(previous?.id!==j.id)asPrevious(j,true);else{paint(resultView);save();caret();}
+ }
+ // Back to a sentence that lies apart, in front of its picture.
+ function backTo(key){noctqApart.put(pack(),!!window.noctqUnapplied?.());const d=noctqApart.take(key);if(d){unpack({...EMPTY,kind:'change',...d,revision:0});toBase();save();fitWriting();caret();}}
+ // Only its words, for the picture that is changed now.
+ function takeHere(){const [key,d]=noctqApart.last()??[];if(!d)return;noctqApart.take(key);noctqApart.put({...d,text:'',written:null});putWords(d.text,d.written);wordsBack=null;fitWriting();renderNext();save();caret();}
+ el('apartHere').onclick=takeHere;el('apartBack').onclick=()=>backTo(noctqApart.last()[0]);
  // The draft of the last visit. other: the sentence that was not in the box then. A draft of an older version has only one.
  function wake(was,other,base){aside={...EMPTY,...other,previous:null,wants:other?.previous??null,slots:[null,null],kind:was==='new'?'change':'new',revision:++revisions};wantsBase=was==='change'?base??null:null;swap(home?'new':'change');}
  // The page knows its pictures now. A change finds its own again, or its words go on for a new one.
@@ -4242,6 +4258,7 @@ function createStudio(){
  for(const kind of ['beforeinput','compositionstart'])prompt.addEventListener(kind,()=>{if(!making&&!home)begin();});
  prompt.addEventListener('keydown',e=>{
   if(making||home||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.key==='Process')return begin(); // A Chinese keyboard starts with the next event, and the box has to hold the right sentence by then.
   const by={ArrowUp:-90,ArrowDown:90,PageUp:-innerHeight*.8,PageDown:innerHeight*.8,Home:-1e6,End:1e6}[e.key],to={ArrowLeft:-1,ArrowRight:1}[e.key];
   if(by===undefined&&!to&&e.key!=='Enter')return;
   e.preventDefault();e.stopImmediatePropagation();
@@ -4260,6 +4277,7 @@ function createStudio(){
  function begin(){
   if(home)return caret();
   const words=prompt.value.trim(),j=editable();
+  if(j&&!wall&&!making&&(!ours(j)||!words&&noctqApart.at(j.id)))return turnToThis(j);
   if(words){
    const base=previous&&slots[0]&&!slots[0].file&&data.jobs.find(x=>x.id===previous.id&&x.result);
    if(base&&base.id!==job?.id&&!pinned()){job=base;resultView=true;zoom.reset();}else if(slots[0]?.file&&job&&reuse?.id!==job.id){job=null;resultView=false;}
@@ -4273,24 +4291,25 @@ function createStudio(){
  el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
  // The bar, and what stands above the words. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
-  const on=resultView&&!job.archived_at,words=shorten(prompt.value,120),j=editable();
+  const on=resultView&&!job.archived_at,j=editable(),words=shorten(wordsFor(j),120),here=wall||!j||ours(j);
   desktop.classList.toggle('looking',on&&!making);el('backToLook').hidden=!making;
   const editing=!!slots[0]&&intent==='edit',other=editing&&on&&previous?.id!==job.id,why=other&&!pinned()?tied():'';
   el('baseBox').hidden=!editing;el('drop1').classList.toggle('other',other);
   el('basePin').setAttribute('aria-pressed',String(pin===true));el('basePinText').textContent=pin===true?'已固定':'固定底圖';
   el('basePin').title=pin===true?'按一下，底圖就跟著你正在看的圖':'每次都從這張改，看別張或畫好新的都不換';
   const note=!other?'':why==='area'?'有選區，先不換':why==='size'?'要延伸，先不換':'和畫面的圖不同';if(el('baseNote').textContent!==note)el('baseNote').textContent=note;
-  el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;el('useHere').hidden=!on||!words||editing&&!other;
+  el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;el('useHere').hidden=!on||!(prompt.value.trim()?!editing||other:noctqApart.last());
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
   el('canvasAgain').hidden=!on;
   // The switch: the picture that is changed, or a new one.
   const base=slots[0],small=base&&(base.result?.thumb_url||base.url);put(el('modePicture'),small??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
   el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j?'改這張':'改照片';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈選';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
-  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
-  desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?small??'':!job&&base?small:j?thumb(j):'');
+  noctqApart.draw(making&&!prompt.value.trim());el('modeNew').classList.toggle('waits',!!base&&!!aside.text.trim());
+  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
+  desktop.classList.toggle('drafted',!!words);put(el('barPicture'),here&&(words||keptBase())?small??'':!job&&base?small:j?thumb(j):'');
   bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
-  bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
+  bar.setAttribute('aria-label',words?(base||!here?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   const unsent=!home&&!!aside.text.trim(),way='回主頁'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
  }
@@ -4354,7 +4373,7 @@ function createStudio(){
  // What the large view needs to show the same as the canvas.
  const large=()=>[resultView?job:{result:{...shownOne(),url:new URL(photo.dataset.of,location.href).href,size:trueSize()}},el('canvasLarge'),pictures,true,photo];
  el('canvasLarge').onclick=()=>openImagePreview(...large());
- el('baseUse').onclick=()=>asPrevious(job,true);el('useHere').onclick=()=>{el('deeds').open=false;asPrevious(job,true);};
+ el('baseUse').onclick=()=>asPrevious(job,true);el('useHere').onclick=()=>{el('deeds').open=false;if(prompt.value.trim())return asPrevious(job,true);if(!ours(job))asPrevious(job,true);takeHere();};
  // The words of a finished picture, to go on from: with its picture when they change one, and for a new one when they describe it.
  // Into the panel when it is open. Else home has the box for a new one, and a change goes to its picture.
  function toBox(j){
@@ -4375,7 +4394,9 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  if(home)paint(false);else{desktop.dataset.view='stage';desktop.classList.add('coming');}
- return {home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,carry,exchange,lay,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(aside.slots[0]?.file?'你加入的圖':''),stepBack,inSet:()=>backToSet()?.total??0,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ // A picture from somewhere else is changed now: the library, or the large view.
+ function change(j){show(j);begin();}
+ return {change,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,carry,exchange,lay,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(aside.slots[0]?.file?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,inSet:()=>backToSet()?.total??0,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
@@ -4401,7 +4422,7 @@ backCloses(el('moreBox'),()=>!el('moreBox').hidden,()=>openMore(false));backClos
 backCloses(about.box,()=>about.isOpen(),()=>about.close());
 backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
 // What a new load of the page does not keep, in words. Empty when nothing gets lost.
-const lostByLoading=()=>reading||assisting?'進行中的分析會中斷':styleText?'分析結果不會留著':[...slots,...studio.box().slots].some(s=>s?.file)||regionFile||studio.box().region?'加入的圖要再選一次':window.noctqUnapplied?.()?'沒套用的選區不會留著':'';
+const lostByLoading=()=>reading||assisting?'進行中的分析會中斷':styleText?'分析結果不會留著':[...slots,...studio.box().slots].some(s=>s?.file)||noctqApart.photos().length||regionFile||studio.box().region?'加入的圖要再選一次':window.noctqUnapplied?.()?'沒套用的選區不會留著':'';
 function loadAgain(){
  save();
  noctqHome.keep();
