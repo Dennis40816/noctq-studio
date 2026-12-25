@@ -296,7 +296,6 @@ const flows = {
   },
   // A wide window: the picture has its side for itself, whatever is written, waited for or said. And the pictures of one press stand side by side until one is chosen.
   async column() {
-    await p.run(`lengths.new='usual';save()`); // This is about the pictures. A long text only takes longer.
     const lies = e => `(r=>[r.x,r.y,r.width,r.height].map(Math.round).join())(document.querySelector('${e}').getBoundingClientRect())`, picture = lies('#canvasPhoto'), row = lies('#canvasToolbar'), bar = lies('#nextRow .bar');
     // What lies at the middle of each of these belongs to it, and the message touches none of them.
     const free = ids => `(()=>{const t=document.querySelector('#toast').getBoundingClientRect();return ${JSON.stringify(ids)}.filter(id=>{const e=document.querySelector(id),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !e.contains(hit)||r.top<t.bottom&&r.bottom>t.top&&r.left<t.right&&r.right>t.left;})})()`;
@@ -1277,7 +1276,6 @@ const flows = {
     await p.click('#rm1'); await p.run('studio.show(data.jobs[2])'); await p.click('#modeEdit'); await p.type('#prompt', '天空改成紫色'); assert.equal(await p.run(on), false);
   },
   async batch() {
-    await p.run(`lengths.new='usual';save()`); // This is about the pictures. A long text only takes longer.
     await p.click('#setOpen');
     await tidy('how it is drawn');
     await p.click('#countMenu [data-count="4"]');
@@ -4606,6 +4604,7 @@ const browser = await launch(folder, 1, way?.flags);
 try {
   p = person(await browser.page(1366, 768));
   await p.go(HOME);
+  if (flow !== 'steps') await p.run(`lengths.new='usual';save()`); // The writer of these tests has little to say, and a long text only makes every picture wait. The flow `steps` looks at the length that a new page has.
   await flows[flow]();
   assert.deepEqual(p.problems, [], 'console');
   console.log(flow + ' ok');
