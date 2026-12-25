@@ -1,6 +1,9 @@
 """Nothing of a test stays when it ends, also when somebody kills it."""
+import contextlib
 import ctypes
+import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,6 +79,34 @@ class EndTest(unittest.TestCase):
         names = running(family)
         self.assertEqual((names.count('node'), browsers(names)), (0, []), 'the browser is gone before the next one may start')
         self.assertGreaterEqual(names.count(PYTHON), 3, 'and the test goes on')
+
+
+class FolderTest(unittest.TestCase):
+    def test_what_still_ends_by_itself_has_the_time_for_it(self):
+        family, code = programs.Together(), 'import sys, time; time.sleep(1); open(sys.argv[1], "w").write("closed")'
+        with tempfile.TemporaryDirectory() as folder:
+            note = Path(folder, 'note')
+            done = family.run([sys.executable, '-B', '-c', 'import subprocess, sys; subprocess.Popen([sys.executable, "-B", "-c", *sys.argv[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)', code, str(note)], timeout=20, stay=True)
+            self.assertEqual((done.returncode, note.exists()), (0, False))
+            family.leave(20)
+            self.assertEqual(note.read_text(), 'closed')
+
+    def test_the_folder_of_a_run_goes_as_soon_as_nobody_holds_it(self):
+        code = 'import sys, time; file = open(sys.argv[1], "w"); print("held", flush=True); time.sleep(1.5)'
+        with programs.own_folder(programs.Together()) as folder:
+            Path(folder, 'browser').mkdir()
+            other = subprocess.Popen([sys.executable, '-B', '-c', code, str(Path(folder, 'browser', 'Cookies'))], stdout=subprocess.PIPE, text=True)
+            self.addCleanup(other.communicate)
+            self.assertEqual(other.stdout.readline(), 'held\n')
+        self.assertFalse(Path(folder).exists())
+
+    @unittest.skipUnless(programs.WINDOWS, 'elsewhere a file that is open can be deleted')
+    def test_a_folder_that_is_held_for_good_does_not_hold_the_test(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said, programs.own_folder(programs.Together(), seconds=.5) as folder:
+            held = open(Path(folder, 'held'), 'w')
+        held.close()
+        shutil.rmtree(folder)
+        self.assertIn(folder, said.getvalue())
 
 
 class PlaceTest(unittest.TestCase):

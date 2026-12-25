@@ -55,6 +55,14 @@ else:
     import signal
 
 
+def _runs(group):
+    try:
+        os.killpg(group, 0)
+        return True
+    except OSError:
+        return False
+
+
 class Together:
     """Programs that end together. Windows ends them also when this process is killed, because that closes the job."""
 
@@ -98,8 +106,15 @@ class Together:
             kernel.WaitForSingleObject(handle, max(0, int((deadline - time.monotonic()) * 1000)))
             kernel.CloseHandle(handle)
 
-    def run(self, command, timeout=None, **options):
-        """Like subprocess.run with its output, and nothing that the program started stays, however it ends."""
+    def leave(self, seconds):
+        """Gives them time to end by themselves, and ends what is left then."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and (self.members() if WINDOWS else any(map(_runs, self.groups))):
+            time.sleep(.1)
+        self.end()
+
+    def run(self, command, timeout=None, stay=False, **options):
+        """Like subprocess.run with its output, and nothing that the program started stays, however it ends. stay: what still runs when it ended well is left to leave()."""
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', start_new_session=not WINDOWS, **options) as process:
             try:
                 self.add(process)
@@ -108,10 +123,28 @@ class Together:
                 self.end()
                 out, error = process.communicate()
                 error += f'\nIt was ended after {timeout} s.'
+                stay = False
             finally:
                 process.kill()
-                self.end()
+                if not stay:
+                    self.end()
             return subprocess.CompletedProcess(command, process.returncode, out, error)
+
+
+@contextlib.contextmanager
+def own_folder(family, patience=120, seconds=10):
+    """A folder for one run, and nothing of it stays. The browser of the family is closing and gives its files back. So this waits for it, and then tries until the folder is gone."""
+    folder = tempfile.TemporaryDirectory(prefix='noctq-flow-', ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        family.leave(patience)
+        deadline = time.monotonic() + seconds
+        while folder.cleanup() or os.path.exists(folder.name):  # What can go goes at once, also when something else is still held.
+            if time.monotonic() > deadline:
+                print(f'\n{folder.name} stays, because a program still holds it.', file=sys.stderr)
+                break
+            time.sleep(.25)
 
 
 def room(folder=PLACES):

@@ -1,11 +1,11 @@
 """Use the page like a person would, in a real browser, against the ComfyUI stand-in."""
+import contextlib
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from lab import Environment, Service, free_port, picture
-from programs import Together, place
+from programs import Together, own_folder, place
 from test_folders import fill
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
@@ -56,7 +56,9 @@ class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
 
     def flow(self, name):
-        with place(2 if name == 'looks' else 1) as waited, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # That one opens a second browser.
+        family = Together()
+        with contextlib.ExitStack() as after, place(2 if name == 'looks' else 1) as waited:  # That one opens a second browser.
+            folder = after.enter_context(own_folder(family))  # It is cleared away when another browser may run already.
             if waited > 1:
                 print(f'\nwaited {waited:.0f} s for a browser', file=sys.stderr)  # run_all.py takes it off again.
             more, guest = {}, None
@@ -108,8 +110,8 @@ class PageTest(unittest.TestCase):
                 picture((1500, 520)).save(whole / 'more' / 'tall.png')
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
-                done = Together().run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      timeout=240, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
+                done = family.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
+                                  timeout=240, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
