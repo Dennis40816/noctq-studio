@@ -302,6 +302,8 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .ref-remove{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);font-size:15px;line-height:1;opacity:0;transition:opacity .15s}
 .ref:hover .ref-remove,.ref-remove:focus-visible{opacity:1}
 @media(hover:none){.ref-remove{opacity:1}}
+.ref.is-coming{width:64px;height:64px;border-radius:14px;background:var(--hover);animation:coming 1.2s ease-in-out infinite alternate}
+@keyframes coming{to{background:var(--press)}}
 .ref.other>button:first-child{box-shadow:0 0 0 2px var(--warn)}
 #baseBox{display:grid;justify-items:start;gap:2px;min-width:164px} /* room for both buttons, so that nothing beside them moves */
 #baseBox[hidden]{display:none}
@@ -361,6 +363,12 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .fan-grid{display:grid;gap:8px}
 .fan-grid>button{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised);font-size:14px;font-weight:600}
 .fan-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lack{position:relative;z-index:1;display:grid;justify-items:center;gap:3px;color:var(--text)}
+.lack svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lack small{font-size:12px;font-weight:500;line-height:1.2}
+.tile.lacks{display:grid;place-items:center}
+.tile .lack small{display:none}
+.tile.lacks .was,.fan-pic .was,.batch-thumb .was{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22!important}
 .fan-number{position:absolute;right:5px;bottom:5px;min-width:20px;padding:4px 5px;border-radius:7px;background:#1a1a1ce6;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}
 .fan-grid>button[aria-current]{box-shadow:0 0 0 2px var(--moon)}
 .fan-grid>button:is(:hover,:focus-visible,.aim){outline:3px solid var(--hue);outline-offset:0}
@@ -406,6 +414,23 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #infoSent{position:relative}
 #infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
+/* The words of a picture, to copy or to put into the box. */
+#wordsDialog{width:min(600px,calc(100vw - 28px))}
+#wordsDialog[open]{display:grid;gap:14px;align-content:start}
+.words-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.words-top h2{margin:0}
+.words-top .icon{margin-right:-8px}
+#wordsList,#wordsBefore{display:grid;gap:12px}
+#wordsList>section,#wordsBefore>section{display:grid;gap:8px;justify-items:start;padding:14px 16px;border-radius:14px;background:var(--hover)}
+.words-head{display:flex;align-items:center;gap:8px;width:100%}
+.words-head h3{margin:0;font-size:15px}
+.words-head .quiet{flex:1;min-width:0;overflow:hidden;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.words-head .button{flex:none}
+.words-text{margin:0;width:100%;font-size:15px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.words-text:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.words-text.quiet{font-size:14px}
+#wordsSteps>summary{padding:6px 0}
+#infoWords{justify-self:start}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 /* What was found in a list, point by point: in a picture, or before a training begins. */
 :is(#infoPoints,#trainNeeds ul,#modelList){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
@@ -527,6 +552,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .filters input{max-width:360px;border-radius:999px;padding-inline:18px}
 .trash-tools,.bulk{display:flex;align-items:center;gap:12px;margin:0 24px 14px;font-size:14px}
 .trash-tools p{margin-right:auto}
+.history.for-talk :is(#bulkFolder,#bulkAction,#purgeSelected){display:none}
 .bulk{position:sticky;top:64px;z-index:3;background:var(--raised2);border-radius:14px;padding:8px 10px 8px 18px}
 #selectedCount{margin-right:auto;font-weight:600}
 #jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:22px 14px;padding:0 24px}
@@ -591,6 +617,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 /* Dialogs */
 dialog{border:0;border-radius:22px;background:var(--raised);color:var(--text);padding:26px 28px;width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;box-shadow:var(--lift);scrollbar-width:thin}
 dialog::backdrop{background:#050609d9}
+dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 .queue-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
 #queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}
@@ -690,7 +717,10 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #imagePreviewMenu{position:relative}
 #imagePreviewMenu summary{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;font-size:20px}
 #imagePreviewMenu summary:hover{background:var(--hover)}
-#imagePreviewOriginal{position:absolute;right:0;top:calc(100% + 6px);z-index:4;white-space:nowrap;background:var(--raised2);border-radius:12px;padding:10px 16px;box-shadow:var(--lift)}
+#previewMoreList{position:absolute;right:0;top:calc(100% + 6px);z-index:4;display:grid;white-space:nowrap;background:var(--raised2);border-radius:12px;padding:4px;box-shadow:var(--lift)}
+#previewMoreList>*{display:block;min-height:40px;padding:9px 12px;border-radius:9px;color:var(--text);text-align:left;text-decoration:none}
+#previewMoreList>:hover{background:var(--hover)}
+#previewMoreList>[hidden]{display:none}
 :is(#imagePreview,#picDialog,#compareDialog){width:min(96vw,1760px);padding:14px 18px 18px}
 .image-preview-frame,.compare-track{position:relative;overflow:hidden;touch-action:none;user-select:none;border-radius:10px;background:var(--night)}
 .image-preview-frame{height:calc(94dvh - 110px);margin-top:10px}
@@ -1153,6 +1183,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-name .quiet{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-thumb{position:relative;aspect-ratio:var(--thumb,4/3);display:grid;place-items:center;overflow:hidden;background:var(--raised2);border-radius:14px;color:var(--dim);font-size:13px}
 .batch-open{position:absolute;inset:0;display:grid;place-items:center;padding:0;border:0;border-radius:14px;overflow:hidden;background:none;color:inherit}
+.batch-open.none{cursor:default}
 .batch-open[data-error]::after{content:attr(data-error);padding:10px}
 .batch-open:focus-visible{outline-offset:-3px}
 .batch-thumb img{width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .18s}
@@ -1497,6 +1528,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 /* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
 @media(pointer:coarse){
  .ref-remove{top:-14px;right:-14px;width:40px;height:40px;border:8px solid transparent;background-clip:padding-box} /* a finger hits the clear edge too */
+ #talkPictures{padding-top:15px}
+ #talkDown{min-height:40px;margin-top:-50px}
  .train-turn button{min-width:40px;min-height:40px}
  .train-step label{min-height:40px}
  .train-step summary{padding:10px 0}

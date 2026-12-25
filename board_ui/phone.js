@@ -106,8 +106,8 @@ const phone=(()=>{
   draw();again();
  }
  function again(lost=false){
-  clearTimeout(clock);if(!lost&&STAYS.includes(now.state)||!dialog.open||!box.checkVisibility())return;
-  clock=setTimeout(()=>document.hidden?again(lost):void act(),4000);
+  clearTimeout(clock);if(!lost&&STAYS.includes(now.state)||!dialog.open)return;
+  clock=setTimeout(()=>document.hidden||!box.checkVisibility()?again(lost):void act(),4000); // A window that gets narrower folds the group away for a moment.
  }
  power.onchange=()=>void act({on:power.checked});
  el('phoneAgain').onclick=()=>void act({again:true});

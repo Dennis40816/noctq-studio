@@ -343,7 +343,8 @@ class StageClock:
     def __init__(self):
         self.started = self.since = time.monotonic()
         self.name, self.spent = 'wait', {}
-        self.texts = 1  # How many were written in this job. A large model also writes for the next pictures of the batch.
+        self.texts, self.more = 1, 0  # How many were written in this job, and the seconds after the first one. A large model also writes for the next pictures.
+        self.words = None  # Where the words of a later picture in a batch come from: the same as before, or ready for this one.
 
     def enter(self, name):
         if name == self.name:
@@ -354,7 +355,8 @@ class StageClock:
 
     def result(self):
         self.enter('end')
-        return {**{k: round(v, 1) for k, v in self.spent.items() if v >= .05}, **({'texts': self.texts} if self.texts > 1 else {}), 'total': round(time.monotonic() - self.started, 1)}
+        return {**{k: round(v, 1) for k, v in self.spent.items() if v >= .05}, **({'texts': self.texts, 'more': round(self.more, 1)} if self.texts > 1 else {}),
+                **({'words': self.words} if self.words else {}), 'total': round(time.monotonic() - self.started, 1)}
 
 
 PREVIEW = struct.pack('>II', 1, 1)  # ComfyUI's header for a preview picture in JPEG format
@@ -489,9 +491,10 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
         update(jid, **changed)
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
+                began = time.monotonic()
                 write_further(jid, run, number + 1)
                 if clock:
-                    clock.texts += len(run['words'])
+                    clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
         elif run:
             run.update(changed)
     return text
@@ -598,6 +601,8 @@ async def process(jid, opts, reference, prompt):
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
     clock, res, reason = StageClock(), None, None
+    if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
+        clock.words = 'ready' if in_batch('vary') else 'same'
     try:
         await settle(jid, status='running', stage='檢查顯卡與工作佇列')
         steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
@@ -977,12 +982,17 @@ def staged_in_use():
     return {batch['id'] if batch else None, row and (json.loads(row['options']).get('staged') or active)}
 
 
+def in_batch(name):
+    return bool(json.loads(batch['options']).get(name))
+
+
 def batch_view():
     if not batch:
         return None
     # texts: how many the pictures after this one still need. The page counts their time.
-    texts = batch['left'] - len(batch.get('words', ())) if json.loads(batch['options']).get('vary') else 0
-    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')}, 'texts': texts}
+    vary = in_batch('vary')
+    texts = batch['left'] - len(batch.get('words', ())) if vary else 0
+    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
 
 
 def launch(work):
@@ -1136,7 +1146,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 

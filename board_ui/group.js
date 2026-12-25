@@ -10,13 +10,13 @@
  // from: what is spread out now, and where: only those that lie together, see folders.js. slide: the finger that opened it is still down. hover: it goes when the mouse leaves.
  let from=null,filled='',leaving=0,resting=null,rest=0,swallow=0;
  const holder=trigger=>trigger.closest('[data-family]'),inLibrary=trigger=>!!trigger.closest('#history');
- const sizeOf=(id,where=from?.where)=>groupAt(id,where),going=j=>['queued','running'].includes(j.status);
+ const sizeOf=(id,where=from?.where)=>groupAt(id,where),going=j=>['waiting','queued','running'].includes(j.status);
  const members=(id,where=from?.where??'')=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where),pictures=(id,where)=>members(id,where).filter(j=>j.result&&!j.missing);
  const buttons=()=>[...grid.children],short=j=>asked(j).replace(/\s+/g,' ').trim()||kindName(j);
 
  function fill(){
-  const {id}=from,all=members(id),size=Math.max(sizeOf(id),all.length),shown=all.filter(j=>j.result&&!j.missing||going(j)).slice(0,MOST),now=studio?.current();
-  const key=JSON.stringify([size,now,shown.map(j=>[j.id,j.result?.url,j.step,j.starred])]);if(key===filled)return;filled=key;
+  const {id}=from,all=members(id),size=Math.max(sizeOf(id),all.length),shown=all.slice(0,MOST),now=studio?.current();
+  const key=JSON.stringify([size,now,shown.map(j=>[j.id,j.status,j.stage,j.missing,j.result?.url,j.step])]);if(key===filled)return;filled=key;
   const had=document.activeElement?.closest?.('#fan')&&document.activeElement.dataset.id;
   // The cells stand in the shape of the cover, and as large as six of them find room.
   const cells=shown.length+1,low=innerHeight<500,columns=low?cells:cells===4?2:Math.min(3,cells),cover=shown.find(j=>j.result)?.result.size,shape=Math.max(.8,Math.min(1.5,cover?.[1]?cover[0]/cover[1]:4/3));
@@ -24,14 +24,15 @@
   grid.style.gridTemplateColumns='repeat('+columns+','+Math.floor(wide)+'px)';grid.style.setProperty('--shape',String(shape));
   const old=new Map(buttons().map(b=>[b.dataset.id,b]));
   grid.replaceChildren(...shown.map(j=>{
-   const number=size-all.indexOf(j),kept=old.get(j.id),same=kept?.dataset.url===(j.result?.url??''),cell=same?kept:document.createElement('button');
+   const number=size-all.indexOf(j),none=noPicture(j),kept=old.get(j.id),same=kept?.dataset.url===(j.result?.url??'')+none,cell=same?kept:document.createElement('button');
    if(!same){
-    cell.type='button';cell.className='fan-pic';cell.dataset.id=j.id;cell.dataset.url=j.result?.url??'';cell.tabIndex=-1;
-    if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);cell.append(x);}
+    cell.type='button';cell.className='fan-pic';cell.dataset.id=j.id;cell.dataset.url=(j.result?.url??'')+none;cell.tabIndex=-1;
+    if(none)cell.append(...lacking(j));
+    else{const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);cell.append(x);}
     const mark=document.createElement('span');mark.className='fan-number';cell.append(mark);cell.onclick=()=>pick(j.id);
    }
-   cell.lastChild.textContent=j.result?number:j.total>0&&j.step?Math.round(j.step/j.total*100)+'%':'…';
-   cell.dataset.words=short(j);cell.setAttribute('aria-label','版本 '+number+(j.result?'':'，處理中')+'：'+short(j).slice(0,40));
+   cell.lastChild.textContent=j.status!=='running'?number:j.total>0&&j.step?Math.round(j.step/j.total*100)+'%':'…';
+   cell.dataset.words=short(j);cell.setAttribute('aria-label','版本 '+number+(none?'，'+none:'')+'：'+short(j).slice(0,40));
    if(j.id===now)cell.setAttribute('aria-current','true');else cell.removeAttribute('aria-current');
    return cell;
   }),(()=>{
@@ -69,7 +70,7 @@
   fill();fan.hidden=false;fan.showPopover();place();trigger.setAttribute('aria-expanded','true');
   if(focus)grid.firstChild.focus({preventScroll:true});
   // Not all of the newest ones may be loaded yet.
-  if(members(id).length<sizeOf(id)&&pictures(id).length<MOST)void wholeFamily(id,where).then(()=>{if(from?.id===id){fill();place();}},()=>{});
+  if(members(id).length<Math.min(sizeOf(id),MOST))void wholeFamily(id,where).then(()=>{if(from?.id===id){fill();place();}},()=>{});
   return true;
  }
  function close(back=false){
@@ -83,7 +84,7 @@
   if(id==='all'){const any=members(group,where)[0];if(any)window.noctqBatchView.openVersions(any.id,trigger);return;}
   if(!job)return;
   // As a tap in the library does on a phone: the picture alone, and a swipe turns to the next one of its group.
-  if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group,where),false);else studio.show(job);
+  if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group,where),false);else{studio.show(job);if(!job.result)studio.info(true);} // Why there is no picture, and the way to try again.
  }
  // Two fingers on one of them, see bringLarge: it goes to the whole screen, and these are put away.
  function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>pictures(familyOf(job),placeOf(job)),false,img];}
@@ -144,8 +145,19 @@
   clearTimeout(rest);swallow=0;if(!from||fan.contains(e.target)||e.target.closest?.('.tile-count,.job-family')&&holder(e.target)===holder(from.trigger))return;
   if(e.pointerType==='touch')swallow=performance.now()+700;close();
  },true);
- fan.addEventListener('pointerdown',e=>{down=e.pointerType==='mouse'||!e.isPrimary?null:{x:e.clientX,y:e.clientY};});
- fan.addEventListener('pointermove',e=>{if(down&&e.clientY-down.y>40&&e.clientY-down.y>Math.abs(e.clientX-down.x)){down=null;swallow=performance.now()+500;close();}});
+ // A pull downwards puts it away, and it goes along with the finger.
+ const settle=()=>{down=null;fan.style.removeProperty('translate');fan.style.removeProperty('opacity');};
+ fan.addEventListener('pointerdown',e=>{settle();down=e.pointerType==='mouse'||!e.isPrimary?null:{x:e.clientX,y:e.clientY,at:e.timeStamp,far:0};});
+ fan.addEventListener('pointermove',e=>{
+  if(!down||!e.isPrimary)return;const y=e.clientY-down.y;
+  if(!down.far&&(y<8||y<Math.abs(e.clientX-down.x)))return;
+  down.far=Math.max(1,y);fan.style.translate='0 '+down.far+'px';fan.style.opacity=String(Math.max(.35,1-down.far/220));
+ });
+ const drop=e=>{
+  if(!down||!e.isPrimary)return;const {far,at}=down;settle();if(!far)return;
+  swallow=performance.now()+500;if(e.type==='pointerup'&&(far>40||far>16&&far/(e.timeStamp-at)>.4))close();
+ };
+ fan.addEventListener('pointerup',drop);fan.addEventListener('pointercancel',drop);
 
  // ---- the mouse
  // On the wall only the number opens it. There the mouse goes over many pictures on its way.

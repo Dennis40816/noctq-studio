@@ -56,6 +56,7 @@ INDEX = 'index.json'
 ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS)}
 DATE = re.compile(r'\d{4}-\d\d-\d\d \d{6}(-\d+)?')
 PART = 1 << 20
+LARGE = 1 << 18  # From here on a file is read and written only when nothing else wants the disk.
 SAVE, TELL = 10, .5  # Seconds between two notes on the disk, and between two lines for the page.
 ABOUT_FILES = f'''NoctQ 工作台的備份
 
@@ -134,7 +135,7 @@ def digest(value):
 
 
 def fingerprint(path):
-    with eased(), path.open('rb') as file:
+    with path.open('rb') as file, eased(file):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
@@ -151,9 +152,10 @@ def known(path):
 
 
 @contextlib.contextmanager
-def eased():
-    """Large files are read and written only when nothing else wants the disk. Not inside the workbench: there the page would wait too."""
-    if os.name != 'nt' or __name__ != '__main__':
+def eased(file):
+    """Large files are read and written only when nothing else wants the disk. Not inside the workbench: there the page would wait too.
+    A small one is done at once. On a busy computer each of them would wait for a second or more, and a backup has many."""
+    if os.name != 'nt' or __name__ != '__main__' or os.fstat(file.fileno()).st_size < LARGE:
         yield
         return
     kernel = ctypes.WinDLL('kernel32')
@@ -204,13 +206,13 @@ def carry(source, half, tick=lambda count: None):
         a = source.open('rb')
     except OSError as exc:
         raise Unreadable from exc
-    with eased(), a, half.open('wb') as b:
+    with a, eased(a), half.open('wb') as b:
         for part in pieces_of(a):
             tick(len(part))
             sha.update(part)
             b.write(part)
         settle(b)
-    with eased(), half.open('rb') as b:
+    with half.open('rb') as b, eased(b):
         back = hashlib.sha256()
         while part := b.read(PART):
             tick(0)
@@ -584,8 +586,8 @@ class Shelf:
             for n, piece in enumerate(pieces):
                 self.tick(text=piece.kind, done=done + n)
                 try:
-                    with eased():
-                        info, data = zipfile.ZipInfo.from_file(piece.path, piece.key, strict_timestamps=False), piece.path.read_bytes()
+                    with piece.path.open('rb') as file, eased(file):
+                        info, data = zipfile.ZipInfo.from_file(piece.path, piece.key, strict_timestamps=False), file.read()
                 except OSError:
                     lost.append(piece)
                     continue
@@ -1063,6 +1065,27 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
 
 
+@contextlib.contextmanager
+def alone(stop):
+    """One backup or restore at a time. A workbench that ends at once leaves its own behind for a while, and that one still tidies up the files that the next one uses."""
+    PLACE.mkdir(parents=True, exist_ok=True)
+    with (PLACE / 'busy').open('a+b') as file:  # The system lets go of it when the process ends, however it ends.
+        while True:
+            file.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if stop.wait(.2):
+                    raise Stopped from None
+        yield
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     job, stop = json.loads(sys.stdin.readline()), threading.Event()
@@ -1085,7 +1108,10 @@ def main():
     threading.Thread(target=wait, daemon=True).start()
     try:
         job['password'] = job.get('password') or secret.revealed(PLACE / PASSWORD)
-        out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+        with alone(stop):
+            out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+    except Stopped:
+        out = {'text': '已停止。', 'stopped': True, 'changed': True}
     except Trouble as exc:
         out = {'problem': str(exc)}
     except Exception as exc:
