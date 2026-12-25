@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from lab import Environment, Service, free_port, picture
+from lab import OURS, Environment, Service, free_port, picture
 from programs import Together, place
 from test_folders import fill
 
@@ -107,7 +107,7 @@ class PageTest(unittest.TestCase):
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
                 done = Together().run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      timeout=240, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
+                                      timeout=240, among=OURS, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
