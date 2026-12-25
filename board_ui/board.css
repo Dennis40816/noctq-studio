@@ -398,6 +398,8 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .ref-remove{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);font-size:15px;line-height:1;opacity:0;transition:opacity .15s}
 .ref:hover .ref-remove,.ref-remove:focus-visible{opacity:1}
 @media(hover:none){.ref-remove{opacity:1}}
+.ref.is-coming{width:64px;height:64px;border-radius:14px;background:var(--hover);animation:coming 1.2s ease-in-out infinite alternate}
+@keyframes coming{to{background:var(--press)}}
 .ref.other>button:first-child{box-shadow:0 0 0 2px var(--warn)}
 #baseBox{display:grid;justify-items:start;gap:2px;min-width:164px} /* room for both buttons, so that nothing beside them moves */
 #baseBox[hidden]{display:none}
@@ -653,6 +655,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .filters input{max-width:360px;border-radius:999px;padding-inline:18px}
 .trash-tools,.bulk{display:flex;align-items:center;gap:12px;margin:0 24px 14px;font-size:14px}
 .trash-tools p{margin-right:auto}
+.history.for-talk :is(#bulkFolder,#bulkAction,#purgeSelected){display:none}
 .bulk{position:sticky;top:64px;z-index:3;background:var(--raised2);border-radius:14px;padding:8px 10px 8px 18px}
 #selectedCount{margin-right:auto;font-weight:600}
 #jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:22px 14px;padding:0 24px}
@@ -817,7 +820,10 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #imagePreviewMenu{position:relative}
 #imagePreviewMenu summary{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;font-size:20px}
 #imagePreviewMenu summary:hover{background:var(--hover)}
-#imagePreviewOriginal{position:absolute;right:0;top:calc(100% + 6px);z-index:4;white-space:nowrap;background:var(--raised2);border-radius:12px;padding:10px 16px;box-shadow:var(--lift)}
+#previewMoreList{position:absolute;right:0;top:calc(100% + 6px);z-index:4;display:grid;white-space:nowrap;background:var(--raised2);border-radius:12px;padding:4px;box-shadow:var(--lift)}
+#previewMoreList>*{display:block;min-height:40px;padding:9px 12px;border-radius:9px;color:var(--text);text-align:left;text-decoration:none}
+#previewMoreList>:hover{background:var(--hover)}
+#previewMoreList>[hidden]{display:none}
 :is(#imagePreview,#picDialog,#compareDialog){width:min(96vw,1760px);padding:14px 18px 18px}
 .image-preview-frame,.compare-track{position:relative;overflow:hidden;touch-action:none;user-select:none;border-radius:10px;background:var(--night)}
 .image-preview-frame{height:calc(94dvh - 110px);margin-top:10px}
@@ -1789,6 +1795,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 /* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
 @media(pointer:coarse){
  .ref-remove{top:-14px;right:-14px;width:40px;height:40px;border:8px solid transparent;background-clip:padding-box} /* a finger hits the clear edge too */
+ #talkPictures{padding-top:15px}
+ #talkDown{min-height:40px;margin-top:-50px}
  .train-turn button{min-width:40px;min-height:40px}
  .train-step label{min-height:40px}
  .train-step summary{padding:10px 0}

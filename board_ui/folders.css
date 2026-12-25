@@ -46,17 +46,24 @@
 .folder-edit label{display:grid;gap:6px;font-weight:600}
 .folder-edit .actions{justify-content:space-between;margin-top:4px}
 
-/* The menu of the canvas, the name beside its size, and the places of a group */
+/* The menu of the canvas, the name beside its size, and the places of a group. A long name is shortened: it makes neither the menu nor the window wider. */
+#folderDeed{grid-template-columns:minmax(0,1fr);width:0;min-width:100%}
 #folderDeed .switch{justify-self:start;margin-top:6px}
 #folderDeed .row .button{max-width:100%;min-height:36px}
 #folderDeed .row svg{width:17px;height:17px}
 #folderDeed .row span{overflow:hidden;text-overflow:ellipsis}
 #canvasFolder{min-width:0;color:var(--hue)}
 #canvasFolder span{overflow:hidden;text-overflow:ellipsis;max-width:16em}
-.batch-places{align-self:center;min-width:0;overflow:auto hidden;scrollbar-width:none}
+.batch-places{align-self:center;min-width:0;flex-wrap:wrap}
+.batch-places>button{display:flex;gap:.4em;max-width:100%}
+.batch-places span{min-width:0;max-width:16em;overflow:hidden;text-overflow:ellipsis}
+.batch-dialog-head:has(.batch-places:not([hidden]))>h2{flex:none}
 
 @media(pointer:coarse){
  :is(#foldersOpen,#folderEdit,#trash){min-width:44px;height:44px}
+ .folder-dialog .image-preview-close{flex:none;width:44px;height:44px}
+ .batch-places>button,.bulk>.button{min-height:44px}
+ .batch-places>button{align-items:center}
  .folder-dialog :is(.switch>button,.actions>button),#folderDeed :is(.switch>button,.row .button){min-height:44px}
  .job-place{position:relative}
  .job-place::after{content:"";position:absolute;inset:-12px -4px}

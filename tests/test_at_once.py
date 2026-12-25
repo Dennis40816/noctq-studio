@@ -41,7 +41,7 @@ class AtOnce(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'measure'))  # It asks ComfyUI.
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01, at_once=lambda helper: self.seats if helper.startswith('basalt:') else 1, granted=lambda: self.granted))
         self.out = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.seats, self.granted, self.wrong, self.slow = 4, 4, {}, lambda thing, kind: random.uniform(0, .02)
+        self.seats, self.granted, self.wrong, self.together, self.slow = 4, 4, {}, 0, lambda thing, kind: random.uniform(0, .02)
         self.folder = training.HOME / '我的'
         self.folder.mkdir(parents=True)
         self.settle()
@@ -69,7 +69,11 @@ class AtOnce(unittest.TestCase):
             self.now.append((seat, thing, helper))
             self.most = max(self.most, len(self.now))
             self.models.add(frozenset(helper for _, _, helper in self.now))
+            second = len({seat for thing, _, _, seat, _ in self.asked if thing}) > 1  # Until then the first one is alone, because it loads the model.
         try:
+            deadline = time.monotonic() + 30
+            while second and self.most < self.together and time.monotonic() < deadline:
+                await asyncio.sleep(.005)  # Nobody gets an answer before so many are in work, however busy the computer is.
             await asyncio.sleep(self.slow(thing, kind))
             if error := self.wrong.get(thing):
                 raise error
@@ -128,7 +132,7 @@ class AtOnce(unittest.TestCase):
                 for file in self.folder.glob('*.json'):
                     file.unlink()
                 self.settle(**more)
-                self.asked, self.most = [], 0
+                self.asked, self.most, self.together = [], 0, 4
                 # The first ones are the slowest, so later ones overtake them all the time.
                 self.slow = lambda thing, kind: (.1 if more.get('純提示') else .02) + random.uniform(0, .004 * (12 - THINGS.index(thing)) if thing else .02)
                 tool.run('我的', 'describe')
@@ -184,7 +188,7 @@ class AtOnce(unittest.TestCase):
                 for file in (*self.folder.glob('*.txt'), *self.folder.glob('*.json')):
                     file.unlink()
                 self.settle(描述模型=writer, 檢查模型=checker, 描述長度='usual')
-                self.asked, self.most, self.models, self.slow = [], 0, set(), lambda thing, kind: .05
+                self.asked, self.most, self.models, self.slow = [], 0, set(), lambda thing, kind: .3 if most > 1 else .01  # Long enough to meet each other on a busy computer.
                 tool.run('我的', 'describe')
                 self.own(made)
                 self.assertEqual({len(some) for some in self.models}, {1})

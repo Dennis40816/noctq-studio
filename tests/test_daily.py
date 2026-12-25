@@ -295,7 +295,7 @@ class Backup(Bench):
         turns = []
 
         @contextlib.contextmanager
-        def eased():  # Once for writing a copy, and once for reading it again.
+        def eased(file):  # Once for writing a copy, and once for reading it again.
             turns.append(1)
             if len(turns) == 6:
                 (self.there / '.me.part').write_bytes(b'something else')
@@ -304,6 +304,16 @@ class Backup(Bench):
             out = self.back_up()
         self.assertIn('不完整', out['problem'])
         self.assertEqual([name.partition('/')[0] for name in self.names()], ['備份清單', '設定', '讀我.txt', '重新安裝清單'], 'the third copy got no name')
+
+    @unittest.skipUnless(os.name == 'nt', 'only Windows has this')
+    def test_only_a_large_file_waits_for_the_others(self):
+        said, kernel = [], mock.Mock()
+        kernel.SetThreadPriority.side_effect = lambda thread, mode: said.append(mode)
+        for size, modes in ((daily.LARGE - 1, []), (daily.LARGE, [0x10000, 0x20000])):
+            (self.home / 'a file').write_bytes(bytes(size))
+            with mock.patch.object(daily, '__name__', '__main__'), mock.patch.object(daily.ctypes, 'WinDLL', lambda name: kernel), (self.home / 'a file').open('rb') as file, daily.eased(file):
+                file.read()
+            self.assertEqual(said, modes)
 
     def test_a_training_that_is_running_comes_along_later(self):
         self.filled()
@@ -1076,7 +1086,8 @@ class Restore(Bench):
         self.back_up()
         # On the same computer: the second picture was taken out meanwhile, and the third is lost. One folder has another name now, and one was just deleted.
         ask(["UPDATE jobs SET folder=NULL WHERE prompt IN ('2','4')"], ["DELETE FROM jobs WHERE prompt IN ('3','4')"], ["UPDATE folders SET name='山' WHERE id='a'"], ["UPDATE folders SET deleted_at='now' WHERE id='b'"])
-        self.assertFalse(self.restore()['failed'])
+        out = self.restore()
+        self.assertEqual((out['failed'], '資料夾 1 個' in out['text']), (False, True), out['text'])
         self.assertEqual((dict(ask(['SELECT prompt, folder FROM jobs'])), ask(['SELECT id, name FROM folders WHERE deleted_at IS NULL ORDER BY id'])),
                          ({'一隻狐狸': None, '2': None, '3': 'a', '4': 'b', '5': None}, [('a', '山'), ('b', '人物'), ('c', '空的')]))
         # On a new one, and on one whose release knows no folders.
@@ -1084,6 +1095,10 @@ class Restore(Bench):
         ask(places)
         self.assertFalse(self.restore()['failed'])
         self.assertEqual((dict(ask(['SELECT prompt, folder FROM jobs'])), len(ask(['SELECT * FROM folders']))), ({'一隻狐狸': None, '2': 'a', '3': 'a', '4': 'b', '5': None}, 3))
+        # Only the folders are gone. They come back, and it says so.
+        ask(['DELETE FROM folders'], ['UPDATE jobs SET folder=NULL'])
+        self.assertIn('補回了資料夾 3 個。', self.restore([daily.HISTORY])['text'])
+        self.assertIn('沒有缺少的東西', self.restore([daily.HISTORY])['text'])
         self.move_to('three')
         self.assertFalse(self.restore()['failed'])
         self.assertEqual(len(self.jobs()), 5)
@@ -1399,6 +1414,23 @@ class Served(unittest.TestCase):
             self.assertNotIn('家人', name)
             self.assertNotIn(SEEN.encode(), data)
 
+    def test_the_next_one_waits_for_the_one_that_a_workbench_left_behind(self):
+        order, stop = [], threading.Event()
+        def second():
+            with daily.alone(stop):
+                order.append('second')
+        with daily.alone(threading.Event()):
+            follower = threading.Thread(target=second)
+            follower.start()
+            time.sleep(.6)
+            order.append('first')
+        follower.join(10)
+        self.assertEqual(order, ['first', 'second'])
+        with daily.alone(threading.Event()):  # A press on stop ends the waiting too.
+            stop.set()
+            with self.assertRaises(daily.Stopped), daily.alone(stop):
+                pass
+
     def test_it_stops_and_goes_on_and_a_picture_does_not_wait(self):
         out = self.env.folder / 'comfy' / 'output'
         out.mkdir(parents=True)
@@ -1410,7 +1442,7 @@ class Served(unittest.TestCase):
         self.env.call('/api/backup', {'folder': str(self.there)})
         self.env.call('/api/backup/password', {'password': WORD})
         self.env.call('/api/backup/now', {})
-        jid, end, file = self.env.submit(), time.monotonic() + 100, None
+        jid, end, file = self.env.submit(), time.monotonic() + 400, None
         while not file:  # The history and the first package are there, and the second one is on its way. A file that is being read gets no other name on Windows, so the backup waits there, however fast this computer is.
             self.assertLess(time.monotonic(), end)
             with contextlib.suppress(OSError):

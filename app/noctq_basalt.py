@@ -36,6 +36,7 @@ GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
 BROKEN = '和 Basalt 的連線中斷，請再試一次。'
+ENDED = 'Basalt 的程式中途結束了，所以沒有答完。請再問一次。'
 TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉它，或在設定檔換一個 basalt_url。'
 THOUGHT = '</think>'
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
@@ -253,6 +254,21 @@ async def lines(content):
             yield line
 
 
+def told(words, detail='', ended=False):
+    """An error for the conversation, see noctq_ollama.why()."""
+    if not isinstance(detail, dict):
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            pass
+    if isinstance(detail, dict):
+        detail = detail.get('error') or detail.get('message') or ''
+        detail = detail.get('message') or '' if isinstance(detail, dict) else detail
+    exc = RuntimeError(words)
+    exc.detail, exc.ended = str(detail).strip()[:300], ended
+    return exc
+
+
 def how_much(level):
     """The level in the words of the engine."""
     return {'reasoning_effort': level} if level else {'enable_thinking': False}
@@ -273,7 +289,7 @@ async def write(session, model, asked, *, take, think=None):
     try:
         async with session.post(HOST + '/v1/chat/completions', data=data, headers={'Content-Type': 'application/json', **key()}) as reply:
             if reply.status != 200:
-                raise RuntimeError(REFUSED.get(reply.status, UNFINISHED))
+                raise told(REFUSED.get(reply.status, UNFINISHED), await reply.text(errors='replace'))
             async for line in lines(reply.content):
                 if not line.startswith(b'data:'):
                     continue  # It says that it is alive.
@@ -281,7 +297,7 @@ async def write(session, model, asked, *, take, think=None):
                     break
                 part = json.loads(line[5:])
                 if part.get('error'):
-                    raise RuntimeError(UNFINISHED)
+                    raise told(UNFINISHED, part)
                 for choice in part.get('choices') or ():
                     if text := (choice.get('delta') or {}).get('reasoning_content'):
                         first = first or time.monotonic() - begun
@@ -301,9 +317,9 @@ async def write(session, model, asked, *, take, think=None):
                     if choice.get('finish_reason'):
                         last = {**part, 'ended': choice['finish_reason']}
     except (ClientError, ValueError) as exc:  # Its text can quote the answer.
-        raise RuntimeError(BROKEN) from exc
+        raise told(ENDED, ended=True) from exc
     if not last:
-        raise RuntimeError(BROKEN)
+        raise told(ENDED, ended=True)
     count, read = last.get('usage') or {}, (last.get('timings') or {}).get('prompt_ms') or 0
     await take({'done': True, 'done_reason': last['ended'], 'load_duration': max(0, (first or 0) - read / 1000) * 1e9,
                 'prompt_eval_count': count.get('prompt_tokens'), 'eval_count': count.get('completion_tokens')})
