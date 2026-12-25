@@ -81,18 +81,28 @@ function readLimits(reply){
  return out;
 }
 // Warm runs measured on one card. Shown only until this workbench has times of its own.
-const MEASURED={text:{draft:25,quality:37,ultra:82},edit:{draft:[[768,17],[1024,21]],quality:[[1024,17],[1440,33]],ultra:[[1536,38],[2056,91]]},pair:{draft:19,quality:30,ultra:47},
+const MEASURED={text:{draft:25,quality:37,ultra:82},edit:{draft:[[768,17],[1024,21]],quality:[[1024,17],[1440,33]],ultra:[[1536,38],[2056,91]]},
+ // like: a new picture that comes with the pictures of its style. pair: an edit with a picture that helps, by its side as in edit.
+ like:{draft:19,quality:30,ultra:47},pair:{draft:[[896,19]],quality:[[1152,30],[1440,47]],ultra:[[1152,30],[1440,47]]},
  // The same rows with the eight step model.
- turbo:{text:{draft:12,quality:12,ultra:28},edit:{draft:[[768,10],[1024,13]],quality:[[1024,13],[1440,26]],ultra:[[1536,32],[2056,62]]},pair:{draft:14,quality:24,ultra:38}}};
+ turbo:{text:{draft:12,quality:12,ultra:28},edit:{draft:[[768,10],[1024,13]],quality:[[1024,13],[1440,26]],ultra:[[1536,32],[2056,62]]},
+  like:{draft:14,quality:24,ultra:38},pair:{draft:[[896,14],[1152,24]],quality:[[896,14],[1152,24],[1440,38]],ultra:[[896,14],[1152,24],[1440,38]]}}};
 const POSED=1.9; // How much longer the same picture takes with a pose, on the same card.
 function measuredEdit(points,side){
  const [[a,x],[b,y]]=[points[0],points[points.length-1]];
  return a===b||!(side>a)?x:x+(y-x)*Math.min(1,(side-a)/(b-a));
 }
+// With a picture that helps, a size that nobody has measured says nothing.
+function measuredPair(points,side){
+ const at=points.findIndex(p=>p[0]>=side);
+ return at<0||side<points[0][0]?null:Math.round(measuredEdit(points.slice(Math.max(0,at-1),at+1),side));
+}
 // The side follows the base picture between the two limits of the quality, as on the server.
-function editSide(p,w,h,pair){
- if(pair)return p?.edit_pair_side||0;
- return p?.edit_side?Math.min(p.edit_side,Math.max(p.edit_least||p.edit_side,Math.round(Math.sqrt(w*h))||0)):0;
+// helped: 'original' or 'small' when a picture helps, see edit_side() in noctq_sizes.py.
+function editSide(p,w,h,helped){
+ if(!p?.edit_side)return 0;
+ const least=p.edit_least||p.edit_side,pair=p.edit_pair_side||p.edit_side,side=Math.min(p.edit_side,Math.max(helped?Math.min(least,pair):least,Math.round(Math.sqrt(w*h))||0));
+ return helped==='small'?Math.min(side,pair):side;
 }
 // What the server found when it looked at a finished picture. Nothing to say means null.
 function checkView(checks,followed){
@@ -2047,12 +2057,16 @@ function recordVision(seconds){
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
-const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,j.helpers?.length||0,j.options?.helper_size||'',!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?writingTime(lengthNow()):0,times=turboNow()?MEASURED.turbo:MEASURED;
- if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
+ if(usesText())return times[sentPictures().length?'like':'text'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
+ if(slots[1]){
+  const known=times.pair[preset.value]&&img.naturalWidth>0?measuredPair(times.pair[preset.value],editSide(presets[preset.value],img.naturalWidth,img.naturalHeight,'original')):null;
+  return known&&Math.round((regionFile?.pose?POSED:1)*known)+writing;
+ }
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
  return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
 }
@@ -2062,7 +2076,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -2075,8 +2089,9 @@ const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number.
 function measuredFor(job){
- const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
- if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
+ const o=job.options??{},p=presets[o.preset],helps=job.helpers?.length||0,times=o.turbo?MEASURED.turbo:MEASURED,pair=job.reference_url&&helps&&times.pair[o.preset];
+ const row=pair?measuredPair(pair,Math.min(o.helper_size==='original'?p?.edit_side:p?.edit_pair_side,pair.at(-1)[0])):times[job.reference_url?'edit':helps?'like':'text']?.[o.preset];
+ if(!row||helps>1||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
  return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
@@ -5359,7 +5374,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  font.x.addEventListener('input',applyReading);line.x.addEventListener('input',applyReading);applyReading();
 
  function readSize(w,h){
-  const side=editSide(presets[preset.value],w,h,!!slots[1]);
+  const side=editSide(presets[preset.value],w,h,slots[1]?'original':'');
   return side?' → 輸出約 '+encodedSize(w,h,side).join(' × '):'';
  }
  function updateSize(){

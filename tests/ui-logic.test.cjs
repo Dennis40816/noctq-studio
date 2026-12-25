@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -132,10 +132,15 @@ test('the shown edit size matches the encoder', () => {
   assert.deepEqual(plain(ui.encodedSize(1600, 900, 1024)), [1376, 768]);
   assert.deepEqual(plain(ui.encodedSize(1000, 1000, 896)), [896, 896]);
   assert.deepEqual(plain(ui.encodedSize(1280, 720, 960)), [1280, 704], 'a half goes to the even number, as in Python');
-  const quality = {edit_least: 1024, edit_side: 1440, edit_pair_side: 896};
-  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [4000, 3000], [0, 0]].map(([w, h]) => ui.editSide(quality, w, h, false)), [1440, 1028, 1024, 1440, 1024]);
-  assert.equal(ui.editSide(quality, 1920, 1080, true), 896);
-  assert.equal(ui.editSide(undefined, 10, 10, false), 0);
+  const quality = {edit_least: 1024, edit_side: 1440, edit_pair_side: 1152}, ultra = {edit_least: 1536, edit_side: 2080, edit_pair_side: 1440};
+  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [4000, 3000], [0, 0]].map(([w, h]) => ui.editSide(quality, w, h, '')), [1440, 1028, 1024, 1440, 1024]);
+  // The same numbers as in test_graphs.py.
+  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [2752, 1536]].map(([w, h]) => ['original', 'small'].map(helped => ui.editSide(quality, w, h, helped))), [[1440, 1152], [1028, 1028], [1024, 1024], [1440, 1152]], 'a picture that helps makes it no smaller, unless that is wanted');
+  assert.deepEqual([[1920, 1080], [1024, 1024], [2752, 1536]].map(([w, h]) => ['original', 'small'].map(helped => ui.editSide(ultra, w, h, helped))), [[1440, 1440], [1440, 1440], [2056, 1440]]);
+  assert.equal(ui.editSide(undefined, 10, 10, 'original'), 0);
+  const pair = [[896, 14], [1152, 24], [1440, 38]];
+  assert.deepEqual([768, 896, 1024, 1152, 1296, 1440, 2056].map(s => ui.measuredPair(pair, s)), [null, 14, 19, 24, 31, 38, null], 'nothing is told about a size that was not measured');
+  assert.deepEqual([896, 1024].map(s => ui.measuredPair([[896, 19]], s)), [19, null]);
   assert.deepEqual([1024, 1232, 1440, 2000].map(s => ui.measuredEdit([[1024, 33], [1440, 85]], s)), [33, 59, 85, 85]);
   assert.match(ui.seedNote({asked_seed: 42, seed: 43}), /42.*43/);
   assert.equal(ui.seedNote({seed: 43}), '');
