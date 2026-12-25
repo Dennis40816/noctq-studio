@@ -134,7 +134,7 @@ function createTalk(){
  const panel=el('talk'),log=el('talkLog'),box=el('talkText'),form=el('talkForm'),opener=el('talkOpen'),model=el('talkModel'),desktop=el('desktop'),down=el('talkDown');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, told, model, think, answer, end, error, full. fit, lost: what stayed out. A diagnosis has shown, topic, about, shots, bare, cast, now and group too.
- let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,waits=[],whole=false,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0,misses=0;
+ let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,waits=[],whole=false,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0,misses=0,pressed=null;
  const read=(from,key)=>{try{return JSON.parse(from.getItem(key))}catch{return null}},write=(to,key,value)=>{try{to.setItem(key,JSON.stringify(value))}catch{}};
  const covered=()=>['info','styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('motion-off');
@@ -523,9 +523,10 @@ function createTalk(){
  function send(){
   if(run&&run.talk!==now){toast('上一段對話還在回答，答完再送。');return;}
   if(pending){ // A picture that was just added goes along. Nothing goes that was typed after the click, and no question about a picture that did not arrive.
-   const batch=adding,draft=box.value,talk=now,before=misses;
-   void batch.then(()=>{if(misses!==before)return;if(batch===adding&&draft===box.value&&talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
+   const mine=pressed={batch:adding,draft:box.value,talk:now,misses}; // Pressed again meanwhile, only the last press counts. Else the first one sends, and the other finds an empty box.
+   void mine.batch.then(()=>{if(pressed!==mine||misses!==mine.misses)return;if(mine.batch===adding&&mine.draft===box.value&&mine.talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
   }
+  pressed=null;
   const question=box.value.trim();if(!question&&!pictures.length)return;
   const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
   whole=false;
