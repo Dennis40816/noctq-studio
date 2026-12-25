@@ -128,7 +128,7 @@ function createTalk(){
  const panel=el('talk'),log=el('talkLog'),box=el('talkText'),form=el('talkForm'),opener=el('talkOpen'),model=el('talkModel'),desktop=el('desktop'),down=el('talkDown');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, model, think, answer, end, error, full.
- let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0;
+ let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0,misses=0;
  const read=(from,key)=>{try{return JSON.parse(from.getItem(key))}catch{return null}},write=(to,key,value)=>{try{to.setItem(key,JSON.stringify(value))}catch{}};
  const covered=()=>['info','styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('motion-off');
@@ -440,7 +440,10 @@ function createTalk(){
  }
  function send(){
   if(run){toast(run.talk===now?'等這一題答完再送。':'上一段對話還在回答，答完再送。');return;}
-  if(pending){void adding.then(send);return;} // A picture that was just added goes along.
+  if(pending){ // A picture that was just added goes along. Nothing goes that was typed after the click, and no question about a picture that did not arrive.
+   const batch=adding,draft=box.value,talk=now,before=misses;
+   void batch.then(()=>{if(misses!==before)return;if(batch===adding&&draft===box.value&&talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
+  }
   const question=box.value.trim();if(!question&&!pictures.length)return;
   const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),model:model.value,think:talkLevels.sent(model.value)};
   if(!now.turns.length){log.replaceChildren();listing++;}
@@ -475,7 +478,7 @@ function createTalk(){
   pending++;renderForm();showTiles();
   adding=adding.then(async()=>{
    let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob);}catch{bad++;ghosts[n].remove();}}
-   pending--;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
+   pending--;misses+=bad;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
   });
  }
  function hold(blob){
