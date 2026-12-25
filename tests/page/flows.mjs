@@ -8,7 +8,7 @@ import {PHONES, OVERLAPS, SMALL} from './phones.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 // With NOCTQ_PAGE_AWAY a flow opens the page as a phone does: through the address of the private network, see serve.mjs. The computer itself uses HERE.
-const HERE = `http://127.0.0.1:${board}/`, away = !!process.env.NOCTQ_PAGE_AWAY, way = away || flow === 'away' ? await serve('my-pc.yak-bebop.ts.net', board) : null, HOME = away ? way.url : HERE;
+const HERE = `http://127.0.0.1:${board}/`, away = !!process.env.NOCTQ_PAGE_AWAY, way = away || ['away', 'both', 'apart', 'chat', 'carry'].includes(flow) ? await serve('my-pc.yak-bebop.ts.net', board) : null, HOME = away ? way.url : HERE;
 const control = (values, port = comfy) => fetch(`http://127.0.0.1:${port}/control`, {method: 'POST', body: JSON.stringify(values)});
 const shown = id => `!!document.querySelector('${id}')?.checkVisibility()`;
 const shut = async () => {
@@ -253,7 +253,143 @@ async function make(words, count = 1) {
 // A change of the picture that is there.
 const make2 = async words => { await p.click('#canvasEdit'); await make(words); };
 
+// The phone beside the computer: a page at the address of the private network, so it keeps things of its own. p is the computer.
+async function pair(name) {
+  await p.send('Emulation.setFocusEmulationEnabled', {enabled: true}); const q = person(await browser.page(390, 844, true)); await q.phone(390, 844); await q.go(way.url);
+  assert.deepEqual([await p.run('document.visibilityState'), await q.run('document.visibilityState')], ['visible', 'visible'], 'both are looked at');
+  const box = x => x.run('prompt.value'), shots = process.env.NOCTQ_PAGE_SHOTS;
+  return {q, box,
+    look: async (what, phone = q) => { if (!shots) return; await sleep(250); await p.shot(path.join(shots, `${name}-${what}-computer.png`)); await phone.shot(path.join(shots, `${name}-${what}-phone.png`)); },
+    same: (x, words, what) => x.until(`prompt.value===${JSON.stringify(words)}`, what, 15000).catch(async e => { throw Error(e.message + `. In its box: ${await box(x)}. Stored: ${JSON.stringify(await drafts())}. It knows: ${await x.run('JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith("noctq.draft.")))')}`); }),
+    more: async (x, words) => { await x.run(`prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length)`); await x.send('Input.insertText', {text: words}); },
+    open: async () => (await drafts()).length};
+}
+// What the workbench has: every sentence that was not sent.
+const drafts = async () => (await (await fetch(HERE + 'api/shared')).json()).drafts.filter(d => d.body);
+const until = async (f, what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await f().catch(() => false)) return; throw Error('never happened: ' + what + ', stored: ' + JSON.stringify(await drafts().catch(() => null))); };
+// The workbench ends hard, or starts again, see test_page.py.
+const workbench = async what => { const note = path.join(folder, what); fs.writeFileSync(note, ''); for (let n = 0; fs.existsSync(note); n++) { if (n > 600) throw Error('the workbench did not ' + what); await sleep(50); } };
+// A circle on the base picture.
+const circle = async q => {
+  await q.run(`studio.make(true)`); await q.click('#regionPanel summary'); await q.click('#drawOpen'); await q.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawPaint').disabled`); await sleep(300);
+  await q.run(`document.querySelector('#drawPaint').click()`); const [left, top, wide, high] = await q.run(`(r=>[r.left,r.top,r.width,r.height])(document.querySelector('#drawCanvas').getBoundingClientRect())`); await q.drag([left + wide * .4, top + high * .4], [left + wide * .6, top + high * .6]);
+  await q.until(`/可修改/.test(${text('#maskStats')})`); await q.click('#drawApply'); await q.until(`!document.querySelector('#drawDialog').open&&!!regionFile`);
+};
+
 const flows = {
+  // The phone and the computer at the same time. What is begun on the one goes on at the other, and nobody's words are touched while he types.
+  async both() {
+    const {q, look, same, more, box, open} = await pair('both'), says = `[...document.querySelectorAll('#draftSay')].map(e=>e.hidden?'':e.querySelector('span').textContent).join()`;
+    // Begun on the phone. The computer shows it without a panel, a cursor or a step of the page.
+    const still = `[document.activeElement.id,${shown('#form')},document.querySelector('#desktop').dataset.view,scrollY]`, before = await p.run(still);
+    await q.type('#prompt', 'a red boat on a quiet lake'); await same(p, 'a red boat on a quiet lake', 'the computer has the words of the phone'); await look('begun');
+    assert.deepEqual(await p.run(still), before, 'nothing else moved'); assert.deepEqual([await p.run(says), await q.run(says)], ['', ''], 'nobody says anything about it'); await tidy('a sentence from the phone');
+    // It goes on at the computer, with other choices, and the phone follows.
+    await more(p, ', in the morning mist'); await p.run(`{const x=document.querySelector('#candidateCount');x.value='2';x.dispatchEvent(new Event('input',{bubbles:true}));}`); await p.pick('#aspect', '1:1');
+    await same(q, 'a red boat on a quiet lake, in the morning mist', 'the phone has the words of the computer'); await q.until(`quantity.value==='2'&&wantedAspect==='1:1'`, 'and the choices'); await look('on');
+    // The cursor stands in the box of the one that only looks. It stays between the same letters.
+    await sleep(3200); await p.run(`prompt.focus();prompt.setSelectionRange(10,10)`); await q.run(`prompt.focus();prompt.setSelectionRange(0,0)`); await q.send('Input.insertText', {text: 'Oil painting: '}); await same(p, 'Oil painting: a red boat on a quiet lake, in the morning mist', 'also with a cursor in the box');
+    assert.deepEqual(await p.run(`[prompt.selectionStart,document.activeElement.id]`), [24, 'prompt'], 'behind the same letter');
+    // His own last words are one press away.
+    await p.until(shown('#promptBack'), 'the way back');
+    // Sent at the computer: the box of the phone is empty, and it says why.
+    await p.run(`quantity.value='1';quantity.oninput()`); await p.until(`!document.querySelector('#submit').disabled`); await p.click('#submit'); await q.until(`prompt.value===''&&/這句已經從電腦送出了/.test(${text('#toast')})`, 'the phone knows that it was sent'); await look('sent'); await p.until(finished(1)); await q.until(finished(1));
+    assert.equal(await open(), 0, 'nothing waits'); await sleep(600); assert.deepEqual([await box(p), await box(q)], ['', '']);
+    // A photo and a circle on the phone. Sent at the computer, the job has both.
+    await q.click('#newPicture'); await q.file('#file1', [path.join(folder, 'small.png')]); await q.until(shown('#thumb1'), 'the photo'); await circle(q); await q.type('#prompt', 'make this part green');
+    await same(p, 'make this part green', 'the words'); await p.until(`!!slots[0]?.file&&!!regionFile&&document.querySelector('#thumb1').naturalWidth===800`, 'the photo and the circle'); assert.deepEqual([await p.run(`noctqShared.pictures.name(regionFile)`), await p.run(`noctqShared.pictures.name(slots[0].file)`)], [await q.run(`noctqShared.pictures.name(regionFile)`), await q.run(`noctqShared.pictures.name(slots[0].file)`)], 'they are the same pictures');
+    await p.click('#canvasEdit'); await look('photo'); await tidy('a photo from the phone'); await p.click('#submit'); await p.until(finished(2)); const job = await p.run(`(({prompt,reference_url,options})=>[prompt,!!reference_url,!!options.region_mask])(data.jobs[0])`); assert.deepEqual(job, ['make this part green', true, true]);
+    await q.until(`prompt.value===''&&!slots[0]&&!regionFile`, 'the phone has let go of all of it'); assert.equal(await open(), 0, 'the photo that stays for a second sentence is no draft'); assert.equal(await p.run(`!!slots[0]?.file`), true, 'it stays where it was sent');
+    // A finished picture is the base. The other one gets it too, and a second picture.
+    await p.click('#newPicture'); await p.click('#toWall').catch(() => { }); await p.run(`studio.show(data.jobs[1])`); await p.click('#canvasEdit'); await p.type('#prompt', 'make the boat blue'); await same(q, 'make the boat blue', 'the words for a finished picture'); assert.equal(await q.run(`previous?.id===data.jobs[1].id&&!!slots[0]`), true, 'and what they are for');
+    await p.file('#file2', [path.join(folder, 'photo.png')]); await q.until(`!!slots[1]?.file`, 'the second picture'); await q.run(`studio.make(true)`); await look('base'); await q.click('#rm2'); await p.until(`!slots[1]`, 'taken away on the phone, it is gone here'); assert.equal(await p.run(`previous?.id===data.jobs[1].id`), true);
+    // Cleared on one, it can come back on the other.
+    await sleep(3200); await q.click('#promptClear'); await p.until(`prompt.value===''&&/這句在手機上清掉了/.test(${text('#toast')})`, 'cleared on the phone'); await look('cleared'); await p.click('#undoArchive'); await same(q, 'make the boat blue', 'and brought back at the computer');
+    // Both write at once. Neither loses a letter, both are told, and one press exchanges the two.
+    await sleep(3200); await p.run(`window.held=noctqShared.sync;prompt.focus()`); await q.run(`prompt.focus()`);
+    await Promise.all([p.send('Input.insertText', {text: ' COMPUTER'}), q.send('Input.insertText', {text: ' PHONE'})]);
+    await p.until(`!document.querySelector('#draftSay').hidden`, 'the computer knows of the other one'); await q.until(`!document.querySelector('#draftSay').hidden`, 'and the phone');
+    const [mine, his] = [await box(p), await box(q)]; assert.match(mine, /COMPUTER/); assert.match(his, /PHONE/); assert.equal(await open(), 2, 'both are stored'); assert.match(await p.run(says), /還有 1 句沒送出/); await look('two'); await tidy('two sentences');
+    await p.click('#draftSay button'); await p.until(`document.querySelector('#draftsDialog').open&&document.querySelectorAll('#draftsList li').length===1`, 'the list'); await look('list'); await tidy('the list of what was not sent'); await p.click('#draftsList .draft-use'); await p.until(`prompt.value===${JSON.stringify(his)}`, 'the other one is in the box'); assert.equal(await open(), 2); assert.equal(await box(q), his, 'the phone keeps its own');
+    await p.click('#undoArchive'); await p.until(`prompt.value===${JSON.stringify(mine)}`, 'and back');
+    await p.click('#draftSay button'); await p.click('#draftsList .icon'); await p.until(`!document.querySelector('#draftsDialog').open`, 'the last one is cleared'); await q.until(`prompt.value===''||document.querySelector('#draftSay').hidden===false`, 'the phone hears of it');
+    // The answer to 送出 is lost. The job has ended the sentence, so both boxes are empty and say so.
+    await p.click('#newPicture'); await q.click('#newPicture'); await sleep(3500); await q.type('#prompt', 'a quiet harbour'); await same(p, 'a quiet harbour', 'both have it'); way.lose('POST /api/jobs'); await q.click('#submit'); await q.until(`${shown('#error')}`, 'the phone is not sure'); assert.equal(await box(q), 'a quiet harbour', 'at first the words stay');
+    await q.until(`prompt.value===''&&/剛才那句已經送出了/.test(${text('#toast')})&&!${shown('#error')}`, 'then it knows'); await p.until(`prompt.value===''`); assert.equal(await open(), 0); q.problems.length = 0;
+    assert.deepEqual(q.problems, [], 'the console of the phone');
+  },
+  // One conversation on two devices: asked on the phone, read along at the computer while it is written, and gone on with there.
+  async chat() {
+    const {q, look} = await pair('chat'), model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, bin = `document.querySelectorAll('.bin-row').length`, box = `document.querySelector('#talkText').value`;
+    const all = `[...document.querySelectorAll('.turn')].map(t=>t.querySelector('.asked').textContent+'>'+t.querySelector('.answer').textContent+'|'+t.querySelector('.talk-note').textContent)`, ready = `${text('#talkSend')}==='送出'&&!!document.querySelector('.turn')`;
+    const says = (x, wanted, what) => x.until(`${ready}&&JSON.stringify(${all})===${JSON.stringify(JSON.stringify(wanted))}`, what).catch(async e => { throw Error(e.message + `. It says: ${JSON.stringify(await x.run(all))}`); }), last = `(document.querySelector('.turn:last-child .answer')?.textContent??'')`, tiles = `document.querySelectorAll('#talkPictures .ref img:not([hidden])').length`;
+    await model({answer: '這是一艘船。', pace: 0}); await p.click('#talkOpen'); await p.until(shown('.talk-hello')); assert.match(await p.run(text('.talk-hello')), /對話存在這台電腦上，手機和電腦看得到同樣的內容。/);
+    // The words and a picture of a question, before it is asked.
+    await q.click('#talkOpen'); await q.until(shown('.talk-hello')); await q.type('#talkText', '這是什麼'); await q.file('#talkFile', [path.join(folder, 'small.png')]); await q.until(`${tiles}===1`, 'the picture'); await p.until(`${box}==='這是什麼'&&${tiles}===1`, 'the computer has the words and the picture'); await look('draft'); await tidy('a question that is written on the phone');
+    await sleep(3200); await p.type('#talkText', '這是什麼船？'); await q.until(`${box}==='這是什麼船？'`, 'and the phone what was changed'); await sleep(3200);
+    // Asked on the phone, answered on both. The box of the computer is empty.
+    await q.click('#talkSend'); await says(q, ['這是什麼船？>這是一艘船。|'], 'the answer'); await p.until(`${box}===''&&${tiles}===0`, 'it left the box at the computer'); await p.until(`${rows}===1`, 'the list at the computer has it'); assert.equal((await drafts()).length, 0);
+    await p.click('.talk-past'); await says(p, ['這是什麼船？>這是一艘船。|'], 'the whole of it'); await p.until(`document.querySelector('.asked-pictures img')?.naturalWidth===800`, 'with its picture'); await look('opened'); await tidy('a conversation from the phone');
+    // It goes on at the computer. The model gets all of it, and the phone reads along while it is written.
+    const long = '慢慢地寫。'.repeat(40); await model({answer: long, pace: .04}); await p.type('#talkText', '再說詳細一點'); await p.click('#talkSend'); await q.until(`${last}.length>10&&${last}.length<150`, 'the phone reads along'); await look('along'); const heard = (await model({})).asked.messages;
+    assert.deepEqual([heard.at(-3).content, heard.at(-3).images.length, heard.at(-2).content, heard.at(-1).content], ['這是什麼船？', 1, '這是一艘船。', '再說詳細一點']); for (const x of [p, q]) await says(x, ['這是什麼船？>這是一艘船。|', `再說詳細一點>${long}|`], 'the same on both'); assert.equal((await model({})).count ?? 2, 2, 'nobody asked twice');
+    // The phone goes away in the middle of an answer. The computer hears the end of it.
+    await model({answer: '第三個回答。'.repeat(40), pace: .04}); await q.type('#talkText', '第三題'); await q.click('#talkSend'); await p.until(`${last}.length>10&&document.querySelectorAll('.turn').length===3`, 'the third one'); way.cut(); await says(p, ['這是什麼船？>這是一艘船。|', `再說詳細一點>${long}|`, `第三題>${'第三個回答。'.repeat(40)}|`], 'to its end'); way.join(); await says(q, await p.run(all), 'and the phone when it is back');
+    // Stopped before its first word on the phone: the question is in the box there, and nowhere else.
+    await model({answer: '不會來', delay: 6, pace: 0}); await q.type('#talkText', '算了'); await q.click('#talkSend'); await p.until(`document.querySelectorAll('.turn').length===4`, 'the computer sees the question'); await q.click('#talkSend'); await q.until(`${box}==='算了'&&document.querySelectorAll('.turn').length===3`, 'it is back in the box'); await p.until(`document.querySelectorAll('.turn').length===3`, 'and gone at the computer'); await model({delay: 0});
+    await p.until(`${box}==='算了'`, 'as words that were not sent'); assert.equal((await drafts()).length, 1); await sleep(3200); await p.type('#talkText', ''); await p.key('Backspace', 8); await q.until(`${box}===''`);
+    // Both ask at once in the same conversation. Both questions stay, in the same order on both.
+    await model({answer: '好', pace: 0}); await p.type('#talkText', '電腦問'); await q.type('#talkText', '手機問'); await Promise.all([p.click('#talkSend'), q.click('#talkSend')]); for (const x of [p, q]) await x.until(`document.querySelectorAll('.turn').length===5&&${ready}&&!/回答/.test(document.querySelector('.turn:last-child .talk-note').textContent)`, 'both questions'); await sleep(1500); assert.deepEqual((await p.run(all)).slice(3).sort(), ['手機問>好|', '電腦問>好|']); assert.deepEqual(await q.run(all), await p.run(all));
+    // A reload, and a browser that has never seen it.
+    await q.go(way.url); await q.until(`document.querySelectorAll('.turn').length===5`, 'after a reload'); await workbench('stop'); await workbench('start'); await p.until(`!pollingError`);
+    // Deleted on the phone, gone at the computer. It lies among the deleted ones until it is brought back, or deleted for good.
+    await q.click('#talkNew'); await p.click('#talkNew'); for (const x of [p, q]) await x.until(`${rows}===1`); await q.run(`document.querySelector('.talk-row').scrollIntoView()`); await q.click('.talk-row .icon'); for (const x of [p, q]) await x.until(`${rows}===0&&${bin}===1`, 'it is gone from both lists'); await look('deleted'); await p.click('.talk-bin summary'); await tidy('the deleted ones'); await p.click('.bin-row button'); for (const x of [p, q]) await x.until(`${rows}===1&&${bin}===0`, 'and back in both');
+    await p.click('.talk-past'); await p.until(`document.querySelectorAll('.turn').length===5`, 'whole'); await p.click('#talkNew'); await p.until(`${rows}===1`); await p.hover('.talk-row'); await p.click('.talk-row .icon'); await p.until(`${bin}===1`); if (!await p.run(shown('.bin-row'))) await p.click('.talk-bin summary'); await p.click('.bin-row .danger-outline'); await p.until(`document.querySelector('#purgeDialog').open`); await tidy('the question before it is deleted for good'); await look('forever'); await p.click('#purgeConfirm');
+    for (const x of [p, q]) await x.until(`${rows}===0&&${bin}===0`, 'nothing is left of it'); assert.deepEqual((await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count), []); assert.deepEqual(fs.readdirSync(path.join(folder, 'main', 'data', 'shared')).filter(f => /\.(png|jpg|webp)$/.test(f)), [], 'nor of its picture');
+    for (const x of [p, q]) x.problems.splice(0, x.problems.length, ...x.problems.filter(t => !/ERR_|Failed to load/.test(t))); assert.deepEqual(q.problems, [], 'the console of the phone');
+  },
+  // What a browser kept for itself before the devices shared it: its sentence and its conversations go to the computer once, and the browser keeps them as they were.
+  async carry() {
+    const {q, same, look} = await pair('carry'), rows = `document.querySelectorAll('.talk-row').length`, turns = `[...document.querySelectorAll('.turn')].map(t=>t.querySelector('.asked').textContent+'>'+t.querySelector('.answer').textContent)`;
+    const stored = `new Promise(f=>{indexedDB.open('noctq.talk',1).onsuccess=e=>{const db=e.target.result;db.transaction('talks').objectStore('talks').getAll().onsuccess=e=>{db.close();f(e.target.result.filter(t=>t.id.startsWith('old')).map(t=>[t.id,t.changed,t.turns.length,t.turns.every(x=>x.pictures.every(b=>b instanceof Blob))]));};};})`;
+    // A page of the same address that is not the workbench, so that nothing writes meanwhile.
+    await p.send('Page.navigate', {url: HERE + 'api/options'}); await p.until(`location.pathname==='/api/options'&&document.readyState==='complete'`); await p.run(`(async()=>{
+      localStorage.clear();sessionStorage.clear();localStorage.setItem('noctq-draft-v2',JSON.stringify({prompt:'an old sentence',preset:'quality',aspect:'1:1',images:0}));
+      const c=Object.assign(document.createElement('canvas'),{width:300,height:200});c.getContext('2d').fillRect(0,0,99,99);const blob=await new Promise(f=>c.toBlob(f,'image/png'));
+      const db=await new Promise((f,no)=>{const r=indexedDB.open('noctq.talk',1);r.onupgradeneeded=()=>r.result.createObjectStore('talks',{keyPath:'id'});r.onsuccess=()=>f(r.result);r.onerror=no;}),t=db.transaction('talks','readwrite');t.objectStore('talks').clear();
+      for(let n=1;n<=3;n++)t.objectStore('talks').put({id:'old'+n+'-'.padEnd(20,'x'),changed:Date.UTC(2026,10,n),turns:[{id:crypto.randomUUID(),question:'舊問題 '+n,pictures:n===2?[blob]:[],model:'helper:test',think:'',answer:'舊回答 '+n,end:'done'},{id:crypto.randomUUID(),question:'再問 '+n,pictures:[],model:'helper:test',think:'',answer:'再答 '+n,end:'done'}]});
+      await new Promise(f=>{t.oncomplete=f;});db.close();})()`);
+    const before = await p.run(stored); assert.equal(before.length, 3); await p.go(HERE); await p.until(`prompt.value==='an old sentence'`); await same(q, 'an old sentence', 'the sentence is on the phone');
+    await q.click('#talkOpen'); await q.until(`${rows}===3`, 'and all conversations'); assert.deepEqual(await q.run(`[...document.querySelectorAll('.talk-past span')].map(x=>x.textContent)`), ['舊問題 3', '舊問題 2', '舊問題 1'], 'in their order'); assert.match(await q.run(text('.talk-row small')), /^11\/3/, 'with their own time'); await look('moved');
+    await q.click('.talk-row:nth-of-type(2) .talk-past'); await q.until(`JSON.stringify(${turns})===${JSON.stringify(JSON.stringify(['舊問題 2>舊回答 2', '再問 2>再答 2']))}`, 'a whole one'); await q.until(`document.querySelector('.asked-pictures img')?.naturalWidth===300`, 'with its picture');
+    // Loaded again there is nothing left to do, and nothing twice. For a program of before everything still lies as it did.
+    await p.go(HERE); await p.until(`prompt.value==='an old sentence'`); await sleep(1500); const all = await (await fetch(HERE + 'api/shared')).json(); assert.deepEqual([all.drafts.length, all.talks.length], [1, 3]); assert.deepEqual(await p.run(stored), before);
+    // A sentence that was changed in a program of before is the newer one. It does not come back as a second one.
+    await p.send('Page.navigate', {url: HERE + 'api/options'}); await p.until(`location.pathname==='/api/options'&&document.readyState==='complete'`); await p.run(`(()=>{const {writer,...old}=JSON.parse(localStorage.getItem('noctq-draft-v2'));localStorage.setItem('noctq-draft-v2',JSON.stringify({...old,prompt:'changed in the program of before'}));})()`);
+    await sleep(3200); await p.go(HERE); await same(p, 'changed in the program of before', 'it is still there'); await same(q, 'changed in the program of before', 'the phone has it'); assert.equal((await drafts()).length, 1); assert.deepEqual(q.problems, []);
+    p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/favicon/.test(x))); // The page that is not the workbench names no icon.
+  },
+  // One of them is alone for a while: no network, a reload, or a new start of the workbench. Nothing that was written gets lost.
+  async apart() {
+    const {q, look, same, more, box, open} = await pair('apart'), says = `(e=>e.hidden?'':e.querySelector('span').textContent)(document.querySelector('#draftSay'))`;
+    // Without a network the phone goes on writing, also through a reload, and with a photo. It says that the computer does not have it yet.
+    await q.type('#prompt', 'a paper kite'); await same(p, 'a paper kite', 'the beginning'); await q.send('Network.enable');
+    way.cut(); await more(q, ' over the hills'); await q.file('#file1', [path.join(folder, 'photo.png')]); await q.until(`${says}==='還沒存到電腦，連上後會自己存。'`, 'it says so', 15000); await look('alone'); assert.equal(await box(p), 'a paper kite');
+    way.join(); await same(p, 'a paper kite over the hills', 'it goes by itself when the network is back'); await p.until(`slots[0]?.file&&document.querySelector('#thumb1').naturalWidth===900`, 'with its photo'); await q.until(`${says}===''`); await look('back');
+    // A reload on both: the words, the photo and the choices are there again.
+    await q.run(`testSeed.value='77';testSeed.oninput()`); await p.until(`testSeed.value==='77'`); for (const [x, home] of [[q, way.url], [p, HERE]]) { await x.go(home); await x.until(`prompt.value==='a paper kite over the hills'&&!!slots[0]?.file&&testSeed.value==='77'`, 'all of it is there after a reload'); }
+    assert.equal(await open(), 1, 'a reload makes no second one'); await sleep(700); assert.equal(await open(), 1); assert.deepEqual([await p.run(says), await q.run(says)], ['', '']);
+    // Closed in the middle of a sentence, and opened again without the workbench ever hearing of it before.
+    await more(q, ' at dusk'); await q.go('about:blank').catch(() => { }); const again = person(await browser.page(390, 844, true)); await again.phone(390, 844); await q.send('Page.close').catch(() => { }); await again.go(way.url); await same(again, 'a paper kite over the hills at dusk', 'another tab has the last words'); await same(p, 'a paper kite over the hills at dusk', 'and so has the computer'); assert.equal(await open(), 1);
+    // Both go on while the phone is alone. Both sentences stay, on both of them.
+    await sleep(3200); way.cut(); await more(again, ', from the phone'); await more(p, ', from the computer'); await sleep(1500); way.join(); await again.until(`!document.querySelector('#draftSay').hidden&&/還有 1 句/.test(${says})`, 'the phone tells of the other one'); await p.until(`/還有 1 句/.test(${says})`, 'the computer too');
+    assert.deepEqual([await box(p), await box(again)], ['a paper kite over the hills at dusk, from the computer', 'a paper kite over the hills at dusk, from the phone']); assert.equal(await open(), 2); await look('two', again);
+    // The workbench starts anew while he types.
+    await workbench('stop'); await p.until(`!!pollingError`); await more(p, ', and on'); await more(again, ' and on'); await sleep(500); await workbench('start'); await p.until(`!pollingError`, 'it is back'); await until(async () => (await drafts()).map(d => d.body.prompt).sort().join('|') === 'a paper kite over the hills at dusk, from the computer, and on|a paper kite over the hills at dusk, from the phone and on', 'both are stored after the new start');
+    // Sent on the phone while the computer has none of the news: the job ends only its own.
+    await again.until(`!document.querySelector('#submit').disabled`); await again.click('#submit'); await again.until(finished(1)); assert.equal(await open(), 1); assert.equal(await box(p), 'a paper kite over the hills at dusk, from the computer, and on');
+    p.problems.length = again.problems.length = 0; // The lost requests.
+  },
   // The first screen: the finished pictures as a wall, the newest one large with its words, and a bar that means the same everywhere.
   async wall() {
     const onWall = `document.querySelector('#desktop').classList.contains('wall')`, said = text('#aboutWords'), at = n => `studio.current()===data.jobs[${n}].id`, tiles = `document.querySelectorAll('#reel .tile').length`;
@@ -2329,9 +2465,9 @@ const flows = {
     // The screen goes off: the page stands still, and its connections are gone when it wakes up.
     await send('a red kite over the sea'); await p.until(`!!data.active`); await p.send('Page.setWebLifecycleState', {state: 'frozen'}); way.cut(); await done(2, 'also while the page sleeps'); way.join(); await p.send('Page.setWebLifecycleState', {state: 'active'});
     assert.equal(await p.run(`document.visibilityState`), 'hidden'); const other = person(await browser.page(390, 844)); await other.send('Page.bringToFront'); await p.send('Page.bringToFront'); await p.until(`document.visibilityState==='visible'`); await back(2, 'it wakes up with the picture');
-    // The answer to the sending is lost, and the picture is not. The page does not claim that nothing was sent, and the words are still there.
+    // The answer to the sending is lost, and the picture is not. The page does not claim that nothing was sent, and the words stay until the workbench says that they arrived.
     await control({steps_delay: .01}); way.lose('POST /api/jobs'); await send('a quiet harbour'); await p.until(`/^連不上工作台。無法確認是否已送出，請先看圖庫/.test(${text('#error')})`, 'it is not sure'); await look('unsure'); assert.equal(await p.run(`prompt.value`), 'a quiet harbour'); await p.click('#error .text-action'); assert.deepEqual(await p.run(`[${shown('#history')},${shown('#error')},prompt.value]`), [true, false, 'a quiet harbour'], 'one press leads to the list, and the words stay'); await p.click('#historyClose');
-    await done(3, 'it had arrived'); await p.until(`data.jobs.length===3&&data.jobs[0].status==='done'`, 'and is found in the list', 8000);
+    await done(3, 'it had arrived'); await p.until(`data.jobs.length===3&&data.jobs[0].status==='done'`, 'and is found in the list', 8000); await p.until(`prompt.value===''&&!${shown('#error')}&&document.body.innerText.includes('剛才那句已經送出了。')`, 'then the box is empty and says why', 8000);
     // A photo as the camera of a phone stores it: lying on its side, with a note that says so.
     await p.file('#file1', [path.join(folder, 'camera.jpg')]); await p.until(shown('#thumb1'), 'the photo of the phone'); await p.type('#prompt', 'make it an evening'); await make('', 1); await p.hover('#home'); await tidy('an edited photo'); await look('photo');
     assert.equal(await p.run(`document.querySelector('#canvasPhoto').naturalHeight>document.querySelector('#canvasPhoto').naturalWidth`), true, 'it stands as it was taken');
@@ -4285,8 +4421,8 @@ const flows = {
     await model({answer: '甲', pace: 0}); await click(p, '#talkOpen'); await click(q, '#talkOpen'); await q.until(shown('.talk-hello'), 'the empty panel');
     await ask(p, '一'); await says(p, ['一>甲|'], 'the first answer'); await q.until(`${rows}===1`, 'the other tab has it in its list'); await click(q, '.talk-past'); await says(q, ['一>甲|'], 'it is there too');
     await model({answer: '乙'}); await ask(q, '二'); await says(q, ['一>甲|', '二>乙|'], 'the second answer'); await says(p, ['一>甲|', '二>乙|'], 'the first tab shows it');
-    // A tab that did not hear of the others loses nothing of theirs, and the model gets the whole conversation.
-    await q.run(`BroadcastChannel.prototype.postMessage=()=>{}`); await model({answer: '丙'}); await ask(q, '三'); await says(q, ['一>甲|', '二>乙|', '三>丙|']); assert.equal(await p.run(`${all}.length`), 2);
+    // The other tabs do not hear of it from this one, only from the workbench, and one that asks at once may not know it yet. Nothing gets lost, and the model gets the whole conversation.
+    await q.run(`BroadcastChannel.prototype.postMessage=()=>{}`); await model({answer: '丙'}); await ask(q, '三'); await says(q, ['一>甲|', '二>乙|', '三>丙|']);
     await model({answer: '丁'}); await ask(p, '四'); await says(p, ['一>甲|', '二>乙|', '三>丙|', '四>丁|'], 'both are there'); assert.deepEqual(await history(), ['一', '甲', '二', '乙', '三', '丙', '四']);
     await go(q); const four = ['一>甲|', '二>乙|', '三>丙|', '四>丁|']; await says(q, four, 'and after a reload');
     // An answer that another tab writes is no broken one. A question that comes meanwhile waits for it.
@@ -4317,9 +4453,9 @@ const flows = {
     await click(p, '#undoArchive'); await p.until(shown('#styleAnswer'), 'the message leads to it'); await p.key('Escape', 27); await p.until(`document.querySelector('#styleAnswer').hidden&&${focus}==='talkText'`, 'back in the box');
     if (!await p.run(shown('#insight summary'))) await click(p, '#addImage'); await click(p, '#insight summary'); await click(p, '#viewReport'); await p.until(shown('#styleAnswer'), 'and later it is found where the next one is asked for'); assert.equal(await p.run(`document.querySelector('#insight').open`), false); await p.key('Escape', 27); await p.until(`document.querySelector('#styleAnswer').hidden&&${focus}==='talkText'`, 'back in the box again');
     await p.type('#talkText', ''); await p.key('Backspace', 8); await p.until(`${box}===''`); await p.run(`document.querySelector('#prompt').focus()`); await p.run(`void describe(0)`); await p.until(shown('#styleAnswer'), 'nobody writes, so it opens'); await p.key('Escape', 27);
-    // A browser that stores nothing keeps the conversation as long as the page is there, as it says.
+    // A browser that stores nothing still has the conversation: it is on the workbench. It says something only when that is not so.
     await q.send('Page.addScriptToEvaluateOnNewDocument', {source: `Object.defineProperty(window,'indexedDB',{value:undefined})`}); await go(q); await q.until(shown('.talk-hello')); await q.pick('#talkModel', 'ollama'); await model({answer: '有'}); await ask(q, '還在嗎'); await says(q, ['還在嗎>有|']);
-    assert.equal(await q.run(note), '這個瀏覽器沒有存下對話，關掉分頁就會消失。'); await click(q, '#toastClose'); await click(q, '#talkNew'); await q.until(`${rows}===1`, 'it is in the list'); await click(q, '.talk-past'); await says(q, ['還在嗎>有|'], 'and opens');
+    assert.equal(await q.run(`/沒有存下對話/.test(${note})`), false); await click(q, '#talkNew'); await q.until(`${rows}>0&&document.querySelector('.talk-past span').textContent==='還在嗎'`, 'it is in the list'); await click(q, '.talk-past'); await says(q, ['還在嗎>有|'], 'and opens');
     assert.deepEqual(q.problems, [], 'the console of the second tab');
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/api\/talk/.test(x))); // The reload cut its connection.
   },
