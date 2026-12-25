@@ -148,12 +148,17 @@ class FollowedRequests(unittest.TestCase):
 
     def test_one_more_picture_has_the_same_text_and_one_more_sentence(self):
         def again(prompt, **options):
-            words, opts = redraw.again({'id': 'first', 'prompt': prompt, 'options': json.dumps({'seed': 1, 'redraw': True, 'sent': 'x', **options})}, ['風箏'])
+            words, opts = redraw.again({'id': 'first', 'reference': options.pop('base', None), 'prompt': prompt, 'options': json.dumps({'seed': 1, 'redraw': True, 'sent': 'x', **options})}, ['風箏'])
             self.assertEqual((opts.pop('redraw_of'), opts.pop('missed'), opts.pop('seed')), ('first', ['風箏'], 1))
             return words, opts
         self.assertEqual(again('一隻貓', typed=None), ('一隻貓', {'typed': None}))
         self.assertEqual(again('長長的描述', typed='放風箏', expanded=True), ('長長的描述', {'typed': '放風箏', 'expanded': True}))
         self.assertEqual(again('一隻貓', typed=None, write_note='沒有補寫'), ('一隻貓', {'typed': None, 'expand': True}))
+        # An edit that was sent as typed and did not happen is written out for the second picture.
+        self.assertEqual(again('拿掉杯子', base='a.png'), ('拿掉杯子', {'expand': True}))
+        for other in ({'expanded': True}, {'refine': True}, {'backdrop': 'none'}, {'extend': '16:9'}, {'style_only': True}):
+            self.assertEqual(again('拿掉杯子', base='a.png', **other), ('拿掉杯子', other))
+        self.assertNotIn('expand', redraw.again({'id': 'first', 'reference': 'a.png', 'prompt': '拿掉杯子', 'options': '{}'})[1], 'once more is the same once more')
         point = lambda want, verdict: {'want': want, 'seen': 'x', 'verdict': verdict}
         self.assertEqual(redraw.missed({'points': [point('風箏', 'no'), point('風箏', 'no'), point('小孩', 'yes'), point('左手', 'unsure')]}), ['風箏'])
         self.assertEqual((redraw.missed(None), redraw.missed({'level': 'warn'}), redraw.stressed('a', [], False)), ([], [], 'a'))

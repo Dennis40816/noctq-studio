@@ -1511,7 +1511,10 @@ class Followed(unittest.TestCase):
         self.sees([('大衣是紅色', '大衣是米色', 'no')], [('大衣是紅色', '大衣是紅色', 'yes')])
         first = self.main.submit(prompt='大衣改成紅色', upload=png(picture()), follow='builtin', redraw=True)
         again = self.repeated(first)
-        self.assertEqual((again['prompt'], again['options']['sent']), ('大衣改成紅色', '大衣改成紅色\n必須做到：大衣是紅色。'))
+        # The words went out as they were typed, and that was not enough. This time the writer looks at the base as well.
+        self.assertEqual((again['options']['expanded'], again['options']['typed']), (True, '大衣改成紅色'))
+        self.assertTrue(again['prompt'].startswith('大衣改成紅色\n'), again['prompt'])
+        self.assertTrue(again['options']['sent'].endswith('\n必須做到：大衣是紅色。'), again['options']['sent'])
         self.assertEqual(self.main.call(again['reference_url'], raw=True)[0], 200)
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
 
