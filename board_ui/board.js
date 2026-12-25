@@ -1948,9 +1948,9 @@ const endWatch=new IntersectionObserver(seen=>{
 },{root:el('history'),rootMargin:'0px 0px 100%'});
 async function goOn(quiet=false){
  if(olderBusy||el('more').hidden)return;
- const list=listNow(),had=visibleJobs.length;
+ const list=listNow(),had=visibleJobs.length,side=sideNow(wantedRows());
  if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else await loadOlder(quiet);
- endStuck=visibleJobs.length>had?null:list;
+ endStuck=visibleJobs.length>had||sideNow(wantedRows())!==side?null:list; // A search goes on in the folders when the finished ones have no more.
 }
 async function loadOlder(quiet=false){
  if(olderBusy)return;
