@@ -7,9 +7,11 @@ import unittest
 import urllib.parse
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
+import noctq_folders as folders
 from lab import Environment, picture
 
 NOBODY = 'f' * 32
@@ -140,12 +142,57 @@ class Folders(unittest.TestCase):
         self.assertEqual([(j['id'], j.get('folder')) for j in self.now(also=[ids[120], ids[160], NOBODY])['also']], [(ids[120], made)])
         # And it asks where its older ones are, when something was moved.
         self.lab.call('/api/archive', {'ids': [ids[200]], 'archive': True})
-        self.assertEqual(self.ask('/where', ids=[ids[149], ids[150], ids[200], NOBODY]), {'places': {ids[149]: made, ids[150]: None}})
+        self.assertEqual(self.ask('/where', ids=[ids[149], ids[150], ids[200], NOBODY]), {'places': {ids[149]: made, ids[150]: None}, 'groups': {made: {ids[149]: 1}}, 'lists': []})
         before = self.now()['placed']
         self.lab.call('/api/star', {'id': ids[3], 'on': True})
         self.assertEqual(self.now()['placed'], before)
         self.ask('/move', ids=[ids[200]], to=made)
         self.assertNotEqual(self.now()['placed'], before)
+
+    def test_what_a_list_of_a_page_lacks(self):
+        ids = fill(self.lab.folder, 30)[::-1]
+        made = self.ask('', name='風景', ids=ids[10:20])['id']
+        def lacks(have, *lists):
+            told = self.ask('/where', ids=have, lists=[{'folder': folder, 'upto': upto and [self.when[upto], upto]} for folder, upto in lists])
+            return [([j['id'] for j in one['jobs']], one['whole']) for one in told['lists']]
+        self.when = {j['id']: j['created'] for j in self.now()['jobs'] + self.now(made)['held'][made]['jobs']}
+        self.assertEqual(lacks(ids, (None, None), (made, None)), [([], True)] * 2)
+        # The finished ones were loaded down to the 25th, and the folder to its end. Another page moves some to and fro.
+        self.ask('/move', ids=[ids[12], ids[14]], to=None)
+        self.ask('/move', ids=[ids[2], ids[27]], to=made)
+        self.assertEqual(lacks([*ids[:10], *ids[20:25]], (None, ids[24]), (made, None)), [([ids[12], ids[14]], True), ([n for n in ids[10:20] if n not in (ids[12], ids[14])] + [ids[27]], True)])
+        self.assertEqual(lacks([], (None, ids[2]), (NOBODY, None)), [([ids[0], ids[1]], True), ([], True)])
+        self.lab.call('/api/archive', {'ids': [ids[14]], 'archive': True})
+        self.assertEqual(lacks([*ids[:10], *ids[20:]], (None, None)), [([ids[12]], True)], 'what lies in the trash is on none of them')
+        # A very long one comes in parts, and the page asks for the next in its usual way.
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c, mock.patch.object(folders, 'AT_A_TIME', 3):
+            self.assertEqual([([r[0] for r in rows], whole) for rows, whole in (folders.lacking(c, {ids[0]}, None, None), folders.lacking(c, set(ids[4:]), None, None))], [(ids[1:2] + ids[3:5], False), ([ids[0], ids[1], ids[3]], True)])
+
+    def test_two_pages_take_back_what_they_did(self):
+        one, two, three, four = fill(self.lab.folder, 4)
+        # The first page makes a folder, the second one fills and deletes it. Then both press the button, the first one first.
+        made = self.ask('', name='風景', ids=[one])
+        self.ask('/move', ids=[two, three], to=made['id'])
+        self.ask('/delete', id=made['id'])
+        self.ask('/move', places={one: None}, unless_empty=made['id'])
+        self.assertEqual((self.told(), self.ids()), ([], [four, three, two, one]))
+        self.ask('/delete', id=made['id'], back=True)
+        self.assertEqual((self.told(), self.ids()), ([('風景', 3, three)], [four]))
+        # One of them goes into another folder and back again, before the folder comes back.
+        other = self.ask('', name='人物')['id']
+        self.ask('/delete', id=made['id'])
+        self.assertEqual(self.ask('/move', ids=[two], to=other)['moved'], {two: None})
+        self.ask('/move', places={two: None})
+        self.ask('/delete', id=made['id'], back=True)
+        self.assertEqual((sorted(self.told()), self.ids()), ([('人物', 0, None), ('風景', 3, three)], [four]))
+        # What stayed somewhere else was let go. It is not drawn back by a later one.
+        self.ask('/delete', id=made['id'])
+        self.ask('/move', ids=[two], to=other)
+        self.ask('/delete', id=made['id'], back=True)
+        self.ask('/move', ids=[two], to=None)
+        self.ask('/delete', id=made['id'])
+        self.ask('/delete', id=made['id'], back=True)
+        self.assertEqual((sorted(self.told()), self.ids()), ([('人物', 0, None), ('風景', 2, three)], [four, two]))
 
     def test_a_group_is_counted_at_every_place(self):
         env, made = self.lab, lambda **b: self.lab.wait(self.lab.submit(**b))
@@ -161,6 +208,7 @@ class Folders(unittest.TestCase):
         now = self.now(fid)
         self.assertEqual((now['families'], now['spread'], now['held'][fid]['groups']), ({}, {}, {family: 3}))
         self.assertEqual(env.call('/api/jobs?folder=any&q=snow')[1]['groups'], {fid: {family: 3}}, 'a search finds one of them, and tells of the others')
+        self.assertEqual(self.ask('/where', ids=[third['id']])['groups'], {fid: {family: 3}}, 'and so does the answer about where they are')
         # What is made from a picture in a folder is new work. It belongs to the same group.
         newest = made(prompt='with a hat', previous=first['id'])
         self.assertEqual((newest['family'], 'folder' in newest, self.now()['spread']), (family, False, {family: {fid: 3, '': 1}}))

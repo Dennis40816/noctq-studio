@@ -807,7 +807,7 @@ class Return:
 
     def __init__(self, say, stop, keep):
         self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK
-        self.added, self.same, self.lines, self.called = dict.fromkeys(KINDS, 0), 0, [], {}
+        self.added, self.same, self.lines, self.called, self.places = dict.fromkeys(KINDS, 0), 0, [], {}, 0
         self.mine = {key: (e.get('stamp'), e.get('same') if e['at'].startswith(SEALED + '/') else e['sha256']) for key, e in known(PLACE / BOOK).get('entries', {}).items()}
 
     def tick(self, count=0):
@@ -917,7 +917,7 @@ class Return:
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
                 if 'folder' in has[0]:
-                    bring_back(c)
+                    self.places += bring_back(c)
 
     def settings(self, path, _name, _private, date):
         """Settings belong to one computer. So they are laid beside the ones that are in use."""
@@ -1056,7 +1056,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     finally:
         shutil.rmtree(back.work, ignore_errors=True)
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份'}
-    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in back.added.items() if n)
+    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places)] if n)
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
     text += back.lines
     text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
