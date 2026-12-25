@@ -1836,10 +1836,12 @@ def times_before():
 
 def next_card():
     """What a new picture finds: (the card, the jobs that come before it, why it waits). Whatever this workbench does by itself makes way."""
-    first = [row for row in map(get, [*([active] if taken() and active else []), *(job['id'] for job in line)]) if row]
+    drawn = taken() and active
+    first = [row for row in map(get, [*([drawn] if drawn else []), *(job['id'] for job in line)]) if row]
     jobs = [noctq_steps.picture(noctq_steps.task_of(json.loads(row['options']), bool(row['reference'])))[0] for row in first]
     if first or vision_active:
-        return noctq_steps.Card('image', noctq_steps.LOADED.files) if active else noctq_steps.Card(), jobs, f'前面還有 {len(first)} 件' if first else '等正在讀的圖或文字做完'
+        many = sum(job['count'] for job in line) + (1 + (batch['left'] if batch and batch['current'] == drawn else 0) if drawn else 0)
+        return noctq_steps.Card('image', noctq_steps.LOADED.files) if active else noctq_steps.Card(), jobs, f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完'
     if active:
         return noctq_steps.Card(), [], None  # A repeat that started by itself. It is stopped, and a stop empties the card.
     if noctq_talk.waiting:

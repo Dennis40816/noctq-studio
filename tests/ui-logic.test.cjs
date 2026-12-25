@@ -597,6 +597,8 @@ test('a finished picture says how long it took and whether a model was loaded', 
   assert.deepEqual([states(ready), ready[0].note, steps.used(ready)], ['write:skip draw:done end:done', '已經先寫好了', '用了 13 秒，不用換模型']);
   // Before the steps were kept there were only sums.
   assert.equal(steps.used(steps.kept({timing: {wait: 0, write: 41.2, prepare: 9.4, sample: 12, decode: 1, save: .5, total: 64}})), '用了 1 分 4 秒');
+  // A change of models is one, however short it was.
+  assert.equal(steps.used(steps.kept({way: [{key: 'load', id: 'ollama', leaves: 'image', s: 3}, {key: 'load', id: 'image', leaves: 'ollama', s: 1}, {key: 'load', id: 'image', s: 2}, {key: 'draw', id: 'image', s: 5}]})), '用了 11 秒，換 2 次模型，共 4 秒');
   assert.deepEqual([steps.kept({}).length, steps.listHTML(steps.kept({timing: {total: 3}})).includes('undefined')], [0, false]);
 });
 

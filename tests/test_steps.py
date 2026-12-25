@@ -287,7 +287,7 @@ class TruthTest(unittest.TestCase):
         running = self.main.job(first)
         self.assertEqual((running['way']['seen'][-1]['key'], running['way']['seen'][-1]['to'], running['way'].get('over')), ('draw', None, None), running['way'])
         told = self.main.call('/api/steps', {'options': {}})[1]['steps']
-        self.assertEqual((told[0]['key'], told[0]['note'], loads(told)), ('wait', '前面還有 1 件', ''), 'the models of the first one are there')
+        self.assertEqual((told[0]['key'], told[0]['note'], loads(told)), ('wait', '前面還有 1 張', ''), 'the models of the first one are there')
         self.assertEqual(self.main.call('/api/stop', {'key': first})[0], 202)
         way = self.main.wait(first, ('failed',), where=lambda j: 'over' in j.get('way', ()))['way']
         self.assertEqual((way['over'], way['seen'][-1]['key'], way['seen'][-1]['to']), ('halt', 'draw', None), way)

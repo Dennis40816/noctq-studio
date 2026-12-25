@@ -1454,7 +1454,7 @@ const flows = {
     assert.equal(await p.run(text('#runtimeQueue')), '本工作台目前沒有工作');
     // The open panel reads the card once per second. Two readings never run at the same time, and the seconds go on without an answer.
     await p.run(`(()=>{const real=window.fetch;window.reads=0;window.going=0;window.most=0;window.late=0;window.card=null;window.fetch=async(u,...r)=>{
-      if(u!=='/api/gpu-status')return real(u,...r);reads++;going++;most=Math.max(most,going);
+      if(u==='/api/steps')window.plans=(window.plans??0)+1;if(u!=='/api/gpu-status')return real(u,...r);reads++;going++;most=Math.max(most,going);
       try{const a=await real(u,...r),x=await a.json();if(late)await new Promise(f=>setTimeout(f,late));return Response.json({...x,lease:window.card??x.lease});}finally{going--;}};})()`);
     const watched = async seconds => { const times = new Set(), before = await p.run(`reads`); for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) times.add(await p.run(text('#runtimeTime'))); return [times.size, await p.run(`reads`) - before]; };
     const [times, reads] = await watched(6);
@@ -1470,8 +1470,8 @@ const flows = {
     assert.equal(await p.run(below), place, 'nothing below it moves');
     await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='模型未回報'`, 'an older version does not name it', 8000);
     await card({...other, state: 'warm', task: 'warm', use: null}); await p.until(`${text('#leaseModel')}==='模型：Qwen4'`, 'a model that is only kept'); assert.equal(await p.run(below), place);
-    await card({...other, mine: true, task: 'chat'}); await p.until(`/等待顯卡/.test(${pace})`, 'a chat of another program');
-    await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'`); assert.equal(await p.run(pace), usual, 'the time is back with the card');
+    await p.run(`window.plans=0`); await card({...other, mine: true, task: 'chat'}); await p.until(`plans>0`, 'the line below the button is asked for again when the card changes');
+    await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'&&plans>1`);
     await p.press(500, 300);
     assert.equal(await p.run(`document.querySelector('#machine').open`), false, 'a click outside closes the menu');
     await sleep(1100); const [, closed] = await watched(5);
@@ -2096,7 +2096,7 @@ const flows = {
     await p.run(`HELPERS.ollama='去審查 Qwen3.6-35B'`); await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
     await p.until(`/28 秒 補寫 Qwen3.6-35B 12 秒 畫圖.*核對.*換 2 次/.test(${line})`, 'the line with a large writer');
     assert.equal(await p.run(text('#shortTextNote')), '', 'who writes, and how long, is not said twice');
-    await see('the line'); await size(sizes[0]); assert.equal(await p.run(high), '44,44', 'a finger finds it');
+    await see('the line'); assert.equal(await p.run(`document.querySelector('.way-line').dataset.tight`), '0', 'a computer has room for every word'); await size(sizes[0]); assert.equal(await p.run(high), '44,44', 'a finger finds it');
     // The room to write in is as high as it was with the line about the size alone.
     assert.deepEqual(await p.run(`[Math.round(innerHeight-document.querySelector('.composer').getBoundingClientRect().bottom)>=0,document.querySelector('#submit').getBoundingClientRect().bottom<=document.querySelector('#wayBox').getBoundingClientRect().top+1]`), [true, true]);
     // A press shows the list, and what one could choose instead.
@@ -2123,7 +2123,7 @@ const flows = {
     await p.until(`/等顯卡 .*從輪到算起/.test(${line})`, 'the line while something is drawn');
     await see('it is drawn'); await size(sizes[2]); await control({steps_delay: .02});
     await p.until(finished(1)); await p.until(`/核對:done$/.test(${list})`, 'the check is over too');
-    assert.match(await p.run(text('#infoWaySum')), /^用了 .+，(換|先載入|不用換)/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
+    assert.match(await p.run(text('#infoWaySum')), /^用了 .+，換 [12] 次模型/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
     assert.equal(await p.run(`document.querySelector('#infoWayList .load small').textContent`), 'helper:test', 'the name that it had then'); await see('it is there'); await size(sizes[2]);
     assert.doesNotMatch(await p.run(text('#infoTimings')), /秒|沿用/, 'the times are not said twice');
     // Closed it is one line, which says how long it took.

@@ -10,9 +10,9 @@ const STEPS={
  hear:['讀問題','eye'],think:['思考','dots'],talk:['回答','bubble'],tell:['寫描述','pen'],test:['檢查','lens'],cut:['去背','cut'],train:['訓練','cap'],try:['試畫','picture'],
 };
 const STATES={done:'做完了',now:'進行中',next:'還沒開始',skip:'不用做',bad:'沒成功',halt:'停在這裡',none:'沒做到'};
-const FELT=5; // Seconds. A shorter load is in the list, but the line has no mark for it: nobody would choose something else because of it.
+const FELT=5; // Seconds. When no other model has to leave for it, a shorter load is in the list, but the line has no mark for it: nobody would choose something else because of it.
 const OVER=['done','bad','halt'],COUNTED=['draw','edit','try','train'],times=r=>r.times??1,spent=r=>r.took??r.usual??0;
-const counts=r=>!r.later&&!['skip','none'].includes(r.state),felt=r=>r.key==='load'&&counts(r)&&spent(r)/times(r)>=FELT;
+const counts=r=>!r.later&&!['skip','none'].includes(r.state),marked=r=>r.key==='load'&&(!!r.leaves||spent(r)/times(r)>=FELT),felt=r=>counts(r)&&marked(r);
 const sum=(rows,of)=>rows.reduce((all,r)=>all+of(r),0);
 const span=s=>{const n=Math.max(1,Math.round(s));return n<60?n+' 秒':n<3600?Math.floor(n/60)+' 分'+(n%60?' '+n%60+' 秒':''):Math.floor(n/3600)+' 小時'+(Math.floor(n%3600/60)?' '+Math.floor(n%3600/60)+' 分':'');};
 const brief=s=>s<59.5?Math.max(1,Math.round(s))+' 秒':span(s).replace(/ 分 (\d+) 秒$/,(_,x)=>':'+x.padStart(2,'0')).replace(/ 分$/,':00');
@@ -92,7 +92,7 @@ const alone=r=>!['image','builtin','pose',''].includes(r.id??''); // This model 
 // The page forbids styles in its markup. So data-v carries them, and dress() below puts them on.
 // The line. An arrow: it goes on with the same models. The plate with two arrows: another model is loaded first.
 function lineHTML(rows,{tag='button',size=''}={}){
- const shown=rows.filter(r=>r.key!=='end'&&(r.key!=='load'||r.state!=='skip'&&spent(r)/times(r)>=FELT)),out=[],drawn=shown.findIndex(r=>COUNTED.includes(r.key)),s=total(rows);
+ const shown=rows.filter(r=>r.key!=='end'&&(r.key!=='load'||r.state!=='skip'&&marked(r))),out=[],drawn=shown.findIndex(r=>COUNTED.includes(r.key)),s=total(rows);
  shown.forEach((r,i)=>{
   const kind=look(r.state??'')+(r.later?' later':'')+(i>drawn&&drawn>=0?' after':'');
   if(r.key==='load'){out.push(`<span class="swap ${kind}"><span class="w">${sign('swap')}</span><span class="u">${r.sure===false?'可能':brief(spent(r))}</span></span>`);return;}
@@ -142,7 +142,7 @@ function usesHTML({uses:rows,on},{name,keep}){
  const large=[...new Set(rows.flatMap(r=>r.ids).filter(id=>alone({id})))],here='<br>現在在顯示卡上',box=(ids,words,note)=>`<div${ids.includes(on)?' class="on"':''}><b>${safe(words)}</b><small>${note}${ids.includes(on)?here:''}</small></div>`;
  const seats=large.length?`<div class="way-seats">${box(['image','builtin','pose'],'生圖＋內建模型','一起放得下')}${sign('swap')}${box(large,large.map(name).join('、'),'要自己用整張卡')}</div>`:'';
  const row=r=>{
-  const swap=r.cost>=FELT,cost=r.cost?'約 '+brief(r.cost):'',other=insteadOf(r,rows),special={train:'用整張卡',try:'訓練先讓開'}[r.key];
+  const swap=r.cost>=FELT,cost=r.cost?'約 '+brief(r.cost):'',other=insteadOf(r,rows),special={train:'用整張卡',try:'訓練先讓開',test:r.same&&r.ids.some(id=>alone({id}))&&'不用再換'}[r.key]||null;
   return `<details data-key="${r.key}"><summary>${sign(STEPS[r.key][1])}<span class="n">${TASKS[r.key]}</span><span class="u">${safe([...new Set(r.ids.map(name))].join('、'))}</span><span class="c${swap?' swap':''}">${swap?sign('swap'):''}<span class="leave">${special??(swap?'要離開':`<span class="near">${cost?'多載一下':'不用換'}</span><span class="far">留著</span>`)}</span><span class="cost">${cost}</span></span></summary><div class="open">${r.way?lineHTML(r.way,{tag:'div'}):''}<p>${sayUse(r,keep)}</p>${other?`<button type="button" class="way-do" data-set="${safe(other[1])}">${other[0]}</button>`:''}</div></details>`;
  };
  return `<div class="way-uses">${seats}${GROUPS.map(([title,keys],n)=>`<h5>${title}</h5>${n?'':'<div class="cols" aria-hidden="true"><span></span><span>事情</span><span>模型</span><span>生圖模型</span><span>多花</span></div>'}${rows.filter(r=>keys.includes(r.key)).map(row).join('')}`).join('')}</div>`;
@@ -169,8 +169,8 @@ function put(node,html){
 // It gives something up before anything is cut off: the gaps, the word of what comes after the picture, the names of the models, and at last all words. The signs stay.
 function fit(line){
  if(!line?.clientWidth)return;
- const right=line.getBoundingClientRect().right-parseFloat(getComputedStyle(line).paddingRight)+1;
- for(const tight of '012345'){line.dataset.tight=tight;if(line.lastElementChild.getBoundingClientRect().right<=right)return;}
+ const right=e=>e.getBoundingClientRect().right,edge=parseFloat(getComputedStyle(line).paddingRight)-1;
+ for(const tight of '012345'){line.dataset.tight=tight;if(right(line.lastElementChild)<=right(line)-edge)return;} // On a computer the line is as wide as its words, so both are measured every time.
 }
 
 // The steps of a job, whatever its state. [] when nobody knows them.
