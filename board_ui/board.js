@@ -3228,7 +3228,7 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
   const f=el('form').getBoundingClientRect();
   // Something may stand above the bar. The page ends above that, so everything on it can be brought into sight.
   const told=composer.querySelector('.said').getBoundingClientRect();root.setProperty('--low',Math.max(0,Math.round(innerHeight-(told.height?Math.min(top,told.top):top)))+'px');
-  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+8],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
+  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:turned.matches&&!studio?.onWall()&&composer.getBoundingClientRect().left>240?[['--say-x',12],['--say-w',composer.getBoundingClientRect().left-24],['--say-b',12],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+8],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
  };
  placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
 }
@@ -6170,7 +6170,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(focus){const replacement=[...dialog.querySelectorAll('[data-batch-focus]')].find(n=>n.dataset.batchFocus===focus);if(replacement&&!replacement.disabled)replacement.focus({preventScroll:true})}
  }
  function sync(){
-  const here=studio?.current();follow();bar.hidden=!batch||!!data.batch||!!here&&!batch.ids.includes(here)&&here!==data.jobs[0]?.id; // While it runs, the island counts. An older picture has nothing to do with it.
+  const here=studio?.current();follow();bar.hidden=!batch||!!data.batch||!!here&&!batch.ids.includes(here)||batch.ids.filter(id=>find(id)&&!find(id).archived_at).length<2; // While it runs, the island counts. Another picture has nothing to do with it, and where one is left there is nothing to choose.
   if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
   render();
  }

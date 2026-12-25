@@ -32,6 +32,8 @@ html:root{--isle-top:calc(env(safe-area-inset-top,0px) + 8px)} /* The island has
 #lost:not([hidden]){display:grid;gap:10px;padding-top:10px}
 #lostWhy{color:var(--error);font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 #lost>#canvasNext{justify-content:start}
+#canvasSurface>.blank{pointer-events:none} /* A touch between its words means the picture below. */
+#canvasSurface>.blank>*{pointer-events:auto}
 .batch-strip{grid-area:2/2;position:relative;z-index:2;place-self:start end;display:flex;align-items:center;gap:0 14px;height:44px;margin-top:58px;white-space:nowrap;font-size:14px;color:var(--dim)} /* in one line with the pictures of the series */
 .batch-strip .text-action{min-height:40px}
 #reel,#reelMore,#samples{grid-column:2}
@@ -44,6 +46,7 @@ html:root{--isle-top:calc(env(safe-area-inset-top,0px) + 8px)} /* The island has
 :is(#deeds,#intoMenu,#dropMenu)>summary::after{display:none}
 #deeds{margin-left:auto}
 :is(#canvasDrop,#dropMenu){margin-left:16px} /* What throws away stands by itself. */
+#deeds[hidden]~:is(#canvasDrop,#dropMenu){margin-left:auto}
 #toWall :is(b,i){font:inherit}
 #toWall{position:fixed;z-index:21;left:14px;top:6px;padding:0 14px 0 6px!important}
 #canvasZoom:has(option[value=fit]:checked){display:none}
@@ -262,8 +265,7 @@ button.cell{cursor:pointer}
 #environmentLabel{font-size:12px;font-weight:600;color:var(--warn);background:#f3c37b1c;border-radius:6px;padding:2px 8px}
 #moreBox #machine[open]{grid-column:1/-1;order:9}
 #moreBox #machine[open]>summary{min-height:48px;display:flex;align-items:center;justify-content:start;gap:12px;padding:0 12px;font-size:15px}
-#moreBox #machine .holder{min-height:0}
-#moreBox #machine .holder:not(:has(>p:not(:empty))){display:none}
+#moreBox #machine .holder{min-height:calc(2lh + 4px)} /* wide enough for one line each: who has the card, and with which model */
 #moreBox #machine>.sheet{position:static;width:auto;max-height:none;padding:8px 12px 14px;box-shadow:none;background:none}
 .way:has(>#trash-count)>#trash-count{display:none}
 
@@ -480,7 +482,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #said{padding:2px 16px 0}
  #lost:not([hidden]){padding:8px 16px 0}
  /* The island lies on the first line of the screen. */
- #canvasSurface>.blank{padding:60px 20px 12px}
+ #canvasSurface>.blank:has(>:not([hidden])){padding:60px 20px 12px}
  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:max(264px,min(100vw/var(--shape),50dvh))}
  #desktop.few:has(>#reel:not([hidden])){--pic-h:min(100vw/var(--shape),max(44dvh,100dvh - var(--foot) - var(--row) - 204px))} /* the row of the others is seen whole */
  #about{grid-area:2/2;padding:14px 16px 0}
@@ -578,6 +580,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #desktop.few:not(.wall,.making)>#folderRow:not([hidden]){grid-area:6/3}
  #desktop:not(.wall,[data-view=home])>.composer{left:var(--half)}
  #desktop.making:not(.wall){grid-template-rows:repeat(8,max-content) 1fr}
+ #desktop.wide:not(.wall,[data-view=home])>.composer{left:0} /* the whole screen for the words */
  #desktop:not(.wall,[data-view=home])>#about.open{left:var(--half)}
  #samples:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
  #moreBox{position:fixed;right:8px;bottom:calc(var(--foot) + 2px);width:min(700px,calc(100vw - 16px));max-height:calc(100dvh - var(--foot) - 10px);padding:10px}
@@ -587,7 +590,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  .wall>#reel{grid-area:1/2/5/4}
  .wall>#about:not(.open){padding:8px 96px 0 8px;height:60px}
 }
-@media(max-width:389px){
+@media(max-width:389px),(min-width:1000px) and (max-width:1400px){
  :is(#circleOpen,#artOpen)>span{position:absolute;clip-path:inset(50%)}
 }
 @media(max-width:374px){
@@ -606,9 +609,23 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #modeEdit:has(>img:not([hidden])){padding-left:8px!important}
  .tools>#submit{padding:0 12px}
  #setOpen{padding:0 4px;font-size:13px}
+ #counter{display:none}
+ .filters{flex-wrap:wrap}
+ .filters>#search{flex:1 0 100%;max-width:none}
+ #previewDeeds:not([hidden]){gap:0;padding-inline:4px}
+ #previewDeeds:not([hidden])>*{min-width:40px}
+ #previewDeeds:not([hidden])>.button{padding:0 8px}
  #wideBar{flex-wrap:wrap}
  #wideCount{flex:1 0 100%}
  #countMenu>label:has(#candidateCount){grid-area:2/2;justify-self:start}
+ #desktop:not(.wall,[data-view=home]) #canvasToolbar{padding-inline:4px 0}
+ #canvasToolbar #toWall{flex:none;gap:0;padding:0 2px 0 0!important;font-size:13px}
+ #canvasToolbar .ghost:not(#toWall){min-width:40px}
+}
+/* A picture that is enlarged is never smaller than it was on the canvas. */
+@media(min-width:821px) and (min-height:501px){
+ #imagePreview{width:min(98vw,2400px);max-height:none;padding:8px 14px 10px}
+ #imagePreview>.image-preview-frame{height:calc(98dvh - 74px);margin-top:6px}
 }
 @media(pointer:coarse){#setBox .sheet-back{width:44px;height:44px}#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}
 /* A finger has no way to lie over a picture. The bin of each stands in its corner, quiet, with room around it. */
