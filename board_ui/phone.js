@@ -58,7 +58,7 @@ const phone=(()=>{
   ready:['還沒打開','還沒有打開。打開之後，登入同一個 Tailscale 帳號的手機就能用這個工作台。'],
   on:['已打開','已經打開。手機先打開 Tailscale，再用相機掃這個圖。']};
  const STAYS=['ready','on','failed','silent']; // The others change by what the person does elsewhere, so they are looked at again and again.
- const box=el('phoneBox'),dialog=el('settingsDialog'),power=el('phoneOn'),away=location.hostname!==HERE,put=(id,text)=>{const e=el(id);if(e.textContent!==text)e.textContent=text;e.hidden=!text;};
+ const box=el('phoneBox'),dialog=el('settingsDialog'),power=el('phoneOn'),away=location.hostname!==HERE,onPhone=away&&matchMedia('(pointer:coarse)').matches,put=(id,text)=>{const e=el(id);if(e.textContent!==text)e.textContent=text;e.hidden=!text;};
  let now={on:false,state:null,said:'',link:'',url:'',left:false},clock=0,busy=false,wanted=null;
  async function ask(body){
   const r=await fetch('/api/phone',{cache:'no-store',signal:AbortSignal.timeout(120000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)}:{})});
@@ -87,6 +87,8 @@ const phone=(()=>{
   el('phoneGo').hidden=!label||!link;if(link)el('phoneGo').href=link;el('phoneGo').textContent=now.state==='consent'&&!now.said?'Tailscale 的 DNS 頁 ↗':label??'';
   el('phoneAgain').hidden=!['failed','silent','consent'].includes(now.state);el('phoneAgain').disabled=false;
   el('phoneCard').hidden=!works;if(works){el('phoneUrl').textContent=now.url;drawCode(now.url);}
+  // The phone that shows this page needs no code to get here. It can pass the address on.
+  el('phoneCode').toggleAttribute('hidden',onPhone);el('phoneCopy').textContent=onPhone?'分享網址':'複製網址';el('phoneTip').textContent=onPhone?'要像 App 一樣打開，按瀏覽器的選單，選「加到主畫面」。':'這個網址不會變，打開後可以加到手機的主畫面。第一次打開要等一下。';
   el('phoneHere').hidden=!works||!away;
  }
  // One at a time. While somebody looks at it, what changes elsewhere is seen by itself. A press during such a look comes right after it.
@@ -109,7 +111,7 @@ const phone=(()=>{
  }
  power.onchange=()=>void act({on:power.checked});
  el('phoneAgain').onclick=()=>void act({again:true});
- el('phoneCopy').onclick=()=>void copy(now.url,'已複製網址。');
+ el('phoneCopy').onclick=()=>onPhone&&navigator.share?void navigator.share({title:document.title,url:now.url}).catch(()=>{}):void copy(now.url,'已複製網址。'); // Closing the sheet of the phone is no failure.
  // Away from the computer, ComfyUI cannot be reached. The ways to it stay, and say so.
  if(away){el('comfyHome').textContent='ComfyUI 首頁 ↗（只在電腦上打得開）';el('graphAway').hidden=false;}
  // What the workbench knows already, for the word beside the name of the group. This does not run Tailscale.

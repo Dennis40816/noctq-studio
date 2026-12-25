@@ -187,7 +187,7 @@
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風。&#10;匯入：讀回匯出的畫風，或單獨的 LoRA。可以傳檔案，也可以從工作台那台電腦上選。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="artImport" class="text-action" aria-haspopup="dialog">匯入</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
      <p id="artBroken" hidden></p>
-     <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artLooks" class="looks"></div><h3 id="artOwnTitle">自訂</h3><div id="artOwn" class="looks own"></div></div>
+     <div role="radiogroup" aria-labelledby="artTitle" aria-describedby="artNote"><div id="artOwn" class="looks own"></div><h3>內建</h3><div id="artLooks" class="looks"></div></div>
      <div id="artFields" hidden></div>
      <div id="artOwnRow" hidden><strong id="artOwnName"></strong><div id="artLoraPick" class="with-tip"><label for="artLora">LoRA</label><button type="button" class="tip" aria-label="說明：訓練出來的檔案，選了就照它學到的畫法畫。&#10;打開後把滑鼠移到一份上面，會看到它畫出來的樣子。&#10;步數多的學得比較像，但太多時每個人會長得一樣。"></button><select id="artLora" class="plain-select"></select></div><button type="button" id="artEdit" class="text-action" aria-haspopup="dialog">編輯</button></div>
      <datalist id="artNames"></datalist>
@@ -362,19 +362,20 @@
    <div role="group" aria-labelledby="coverTitle"><div class="with-tip"><span id="coverTitle">預覽圖</span><button type="button" class="tip" aria-label="說明：顯示在畫風選單裡。不選就自動挑一張。"></button></div>
     <div class="shots"><button type="button" class="cover" id="coverPick" title="換一張預覽圖" aria-label="換一張預覽圖"></button><button type="button" class="text-action" id="coverNow" hidden>用畫面上的成品</button><input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp" hidden></div></div>
    <div class="with-tip"><label class="prompt-option" for="recipeSoft"><input type="checkbox" id="recipeSoft"> 柔和上色</label><button type="button" class="tip" aria-label="說明：皮膚和布料的漸層比較柔。&#10;只用在沒有附圖的新圖。"></button></div>
-   <div class="row"><button type="button" class="button" id="recipeSave">儲存範本</button><button type="button" class="inline-icon icon" hidden id="recipeDelete" aria-label="刪除這個範本"></button></div>
+   <div class="row"><button type="button" class="inline-icon icon" hidden id="recipeDelete" aria-label="刪除這個範本"></button></div>
   </details>
   <section class="recipe" aria-labelledby="valuesHeading"><div class="with-tip"><strong id="valuesHeading">填入畫面細節</strong><button type="button" class="tip" aria-label="說明：畫風裡寫成 [髮色] 的地方，在這裡填成你要的內容。&#10;也可以寫一句話，按「補空欄」讓模型填。"></button></div>
    <div id="recipeAssist" hidden><label for="recipeBrief">一句話描述</label>
    <div class="fill-row"><input id="recipeBrief" autocomplete="off" maxlength="500" placeholder="例如 銀髮旅人在海邊彈琴"><button type="button" class="button" id="recipeFill">補空欄</button></div>
    <p id="recipeFillStatus" class="quiet" role="status" hidden></p></div>
    <div id="recipeFields"></div><button type="button" class="text-action" id="recipeClear">清空欄位</button></section>
- <p id="recipeMissing" class="quiet" role="status"></p><details id="recipeReview" class="more recipe-review"><summary>看完整提示詞 <span id="recipeCount"></span></summary>
+ <details id="recipeReview" class="more recipe-review"><summary>看完整提示詞 <span id="recipeCount"></span></summary>
  <p id="recipePreview" tabindex="0" aria-label="完整提示詞預覽"></p></details>
  </div>
+ <p id="recipeMissing" class="quiet" role="status" hidden><button type="button" id="recipeNext" class="text-action"></button></p>
  <p id="recipeUnsaved" class="quiet" role="status" hidden></p>
  <div class="recipe-footer"><span role="status" id="recipeNote" class="quiet"></span><select aria-label="套用方式" id="recipeMode"><option value="field">當成畫風</option><option value="append">把文字加在提示詞後</option><option value="replace">用文字取代提示詞</option></select><button type="button" class="tip" aria-label="說明：當成畫風：之後每張都照這個畫法，提示詞照平常寫。&#10;加在提示詞後、取代提示詞：只把文字放進輸入框，可以再改。"></button>
- <button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
+ <button type="button" class="button" id="recipeSave">儲存範本</button><button type="button" id="recipeApply" class="primary">用這個畫風</button></div>
 </dialog>
 <dialog id="trainDialog" aria-labelledby="trainTitle" data-tab="prep" data-part="words">
  <div class="train-head"><h2 id="trainTitle">訓練畫風</h2><select id="trainChoice" aria-label="要訓練的畫風"></select><details id="trainKeep" class="pop down" hidden><summary class="icon" title="匯出或刪除" aria-label="匯出或刪除這個訓練">⋯</summary><div class="sheet deeds"><button type="button" id="trainExport" class="deed" aria-haspopup="dialog"><span>匯出這個畫風</span><small>存成一個檔案當備份，可以包含 LoRA、圖片和描述。</small></button><button type="button" id="trainForget" class="deed"><span></span><small>圖片、描述和試畫會永久刪除。練好的 LoRA 和畫風會留著。</small></button></div></details><div id="trainTabs" class="switch" role="group" aria-label="訓練的階段" hidden><button type="button" value="prep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16M7 14l3.5-3.5 3 3 2-2 3.5 3.5"/></svg>準備<small></small></button><button type="button" value="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5v15h16M7.5 8.5l4 4.5 3-2 5 5"/></svg>進度<small></small></button><button type="button" value="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z"/></svg>挑一份<small></small></button></div><button type="button" id="trainClose" class="image-preview-close" aria-label="關閉訓練畫風" title="關閉（Esc）">×</button></div>
@@ -386,7 +387,7 @@
     <div id="trainCutRow">
      <div class="row train-tally"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button><small id="trainCount" class="quiet"></small></div>
      <div class="row train-cut"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div>
-     <div class="row train-tools"><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainPick" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg>選資料夾</button><details id="trainAll" class="pop down"><summary class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16"/></svg>整批處理</summary><div class="sheet deeds"><button type="button" id="trainAgain" class="deed"></button><button type="button" id="trainCheck" class="deed"></button><button type="button" id="trainDrop" class="deed" hidden></button><button type="button" id="trainClear" class="deed"></button><button type="button" id="trainEmpty" class="deed" hidden>全部移除</button></div></details></div>
+     <div class="row train-tools"><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainPick" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg><span>選資料夾</span></button><details id="trainAll" class="pop down"><summary class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16"/></svg>整批處理</summary><div class="sheet deeds"><button type="button" id="trainAgain" class="deed"></button><button type="button" id="trainCheck" class="deed"></button><button type="button" id="trainDrop" class="deed" hidden></button><button type="button" id="trainClear" class="deed"></button><button type="button" id="trainEmpty" class="deed" hidden>全部移除</button></div></details></div>
      <label id="trainSlide" hidden>去背後 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 原圖</label>
     </div>
     <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
@@ -571,7 +572,7 @@
    <p id="phoneSaid" class="quiet" hidden></p>
    <div class="backup-deeds"><a id="phoneGo" class="button" target="_blank" rel="noopener noreferrer" hidden></a><button type="button" class="button" id="phoneAgain" hidden>再試一次</button></div>
    <div id="phoneCard" hidden><svg id="phoneCode" role="img" aria-label="手機掃了就會打開工作台的圖"><path/></svg>
-    <div><p id="phoneUrl"></p><button type="button" class="button" id="phoneCopy">複製網址</button><p class="quiet">這個網址不會變，打開後可以加到手機的主畫面。第一次打開要等一下。</p></div></div>
+    <div><p id="phoneUrl"></p><button type="button" class="button" id="phoneCopy">複製網址</button><p id="phoneTip" class="quiet"></p></div></div>
    <p id="phoneHere" class="quiet" hidden>關掉之後，要到電腦上用原本的網址才能再打開。</p>
   </div>
   <div class="folds">

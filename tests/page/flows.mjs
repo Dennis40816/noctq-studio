@@ -952,9 +952,9 @@ const flows = {
     await p.until(`${left(2)}&&document.querySelectorAll('.batch-card').length===1`, 'the chosen ones go');
     await p.click('#undoArchive');
     await p.until(`${left(4)}&&document.querySelectorAll('.batch-card').length===3`);
-    await p.click('.batch-card:nth-child(1) .batch-pick input');
+    await p.click('.batch-card:nth-child(3) .batch-pick input');
     assert.deepEqual(await p.run(deeds), ['全選（不含收藏）', '下載', '移到垃圾桶'], 'the first version has no base');
-    await p.run(`document.querySelectorAll('.batch-pick input')[2].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
+    await p.run(`document.querySelectorAll('.batch-pick input')[0].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
     assert.deepEqual(await p.run(`[${chosen},${deeds}]`), ['已選 3 張', ['取消選取', '下載', '移到垃圾桶']], 'Shift chooses a run');
     await p.click(act('trash'));
     await p.until(`${left(1)}&&!document.querySelector('.batch-dialog').open`, 'the sheet closes when nothing is left');
@@ -981,7 +981,7 @@ const flows = {
     await p.until(count(2), 'one version less');
     assert.equal(await p.run(`document.querySelector('#archiveDialog').open`), false, 'no question for one picture');
     assert.equal(await p.run(`data.trash.some(j=>j.id==='${middle}')`), true);
-    assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 1', '版本 2']);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 2', '版本 1'], 'the newest first');
     await p.until(shown('#toast'));
     await tidy('a version less');
     await p.click('#undoArchive');
@@ -1327,7 +1327,7 @@ const flows = {
     await p.click('#talkOpen'); assert.equal(await beside('talkThink'), 'off'); await p.pick('#talkThink', 'low'); assert.equal(await p.run(value('modelTalkThink')), 'low'); await model({answer: '好的', delay: .3, pace: .4});
     await p.type('#talkText', '在嗎'); await p.key('Enter', 13); await p.until(`document.querySelector('.turn:last-child .talk-wait strong').textContent==='正在思考'`, 'it says that it thinks'); await tidy('it thinks'); await look('talk'); await p.until(`${text('#talkSend')}==='送出'&&document.querySelector('.turn:last-child .answer').textContent==='好的'`, 'the answer without the thought');
     assert.equal((await model({pace: 0, delay: 0})).asked.think, 'low'); for (const width of [360, 390]) { await p.size(width, 844); await tidy('the conversation at ' + width); } await look('talk-phone');
-    await p.pick('#talkModel', 'ollama:second:35b'); assert.equal(await beside('talkThink'), NONE); await tidy('a model without levels'); await p.size(1366, 768); await p.pick('#talkModel', fast); assert.equal(await beside('talkThink'), 'xhigh'); await p.click('#talkClose');
+    await p.pick('#talkModel', 'ollama:second:35b'); assert.equal(await beside('talkThink'), '', 'a phone has no room for what is not possible'); await tidy('a model without levels'); await p.size(1366, 768); await p.pick('#talkModel', fast); assert.equal(await beside('talkThink'), 'xhigh'); await p.click('#talkClose');
     // The words for a picture. A picture from before brings back what it was made with, and the choice for the next visit stays.
     await model({answer: 'A small wooden boat on a calm lake at dawn, thin fog above the water, soft light from the left, muted colours and fine grain.'}); await make('a small wooden boat'); assert.deepEqual(await p.run(`[data.jobs[0].options.helper,data.jobs[0].options.think]`), ['ollama', 'high']); assert.equal((await model({})).asked.think, 'high');
     await p.run(`document.querySelector('#helperThink').value='low';document.querySelector('#helperThink').dispatchEvent(new Event('change'))`); await p.run(`restore(data.jobs[0])`); await p.until(`helperThinks()==='high'&&!restoring`, 'as it was made'); assert.deepEqual(await p.run(`JSON.parse(localStorage['noctq.helperThink'])`), {'helper:test': 'low'});
@@ -1712,8 +1712,8 @@ const flows = {
     // A new picture: the style joins the words and stays for the next picture.
     await open();
     await tidy('style list');
-    await p.run(`document.querySelector('#artOwn').scrollIntoView()`);
-    await p.until(`document.querySelectorAll('#artLooks .look').length>=16&&[...document.querySelectorAll('#artLooks img')].every(i=>i.naturalWidth>0)`, 'every style shows its example');
+    await p.run(`document.querySelector('#artLooks').lastChild.scrollIntoView()`);
+    await p.until(`document.querySelectorAll('#artLooks .look').length>=15&&[...document.querySelectorAll('#artLooks img')].every(i=>i.naturalWidth>0)`, 'every style shows its example');
     await p.click(look('s:ink'));
     await p.until(`!document.querySelector('#artMenu').open`, 'the list closes after a choice');
     assert.equal(await p.run(label), '水墨畫');
@@ -1994,12 +1994,12 @@ const flows = {
     const save = async (q, button) => { await q.run(`${said}=''`); await q.click('text=' + button); await q.until(`/^已儲存/.test(${said})`); }, odd = '夜/雨: 誰?.';
     await open(p, '#styleOpen'); assert.equal(await p.run(unsaved), '');
     await p.file('#shotFile', files); await p.until(`document.querySelectorAll('#recipeShots .shot').length===2`);
-    assert.match(await p.run(unsaved), /^這個畫風還沒儲存，.+只會用這一次。要留下來，先填名稱，再按.+「另存範本」。$/);
+    assert.match(await p.run(unsaved), /^這個畫風還沒儲存，.+只會用這一次。要留下來，先在「名稱與內容」填名稱，再按「另存範本」。$/);
     await p.type('#recipeName', odd); await p.type('#recipeSource', '下雨的夜景'); await tidy('a look that is not saved'); await look('unsaved');
     await save(p, '另存範本'); assert.equal(await p.run(unsaved), '', 'now it is');
     assert.deepEqual([disk()['夜雨 誰'][0].name, disk()['夜雨 誰'][1]], [odd, ['參考圖-1.png', '參考圖-2.png']]);
     // The window says so as soon as anything differs from what was saved, and the message after it too.
-    await p.type('#recipeSource', '下雪的夜景'); assert.match(await p.run(unsaved), /^改過的內容還沒儲存，.+先按「名稱與內容」裡的「更新範本」。$/);
+    await p.type('#recipeSource', '下雪的夜景'); assert.match(await p.run(unsaved), /^改過的內容還沒儲存，.+先按「更新範本」。$/);
     await p.type('#recipeSource', '下雨的夜景'); assert.equal(await p.run(unsaved), '');
     await p.click('#recipeSoft'); assert.deepEqual(await p.run(`[/還沒儲存/.test(${unsaved}),${said}]`), [true, ''], 'and the word about the last save is gone'); await look('changed');
     await p.click('text=用這個畫風'); assert.deepEqual(await p.run(`[art.key,/只用這一次/.test(${text('#toastText')})]`), ['once', true]);
@@ -2147,7 +2147,7 @@ const flows = {
       assert.equal((await Promise.all([q, r].map(x => x.run(toast)))).filter(x => /「同時 1」有圖片讀不出來/.test(x)).length, 1, 'the tab that moved it says so');
       assert.deepEqual([...q.problems, ...r.problems], []);
     } finally { await other.close(); }
-    await p.click('#artMenu summary'); await p.until(`ownLooks.length===10&&document.querySelectorAll('#artOwn .look').length===11`, 'the menu asks for what another browser brought');
+    await p.click('#artMenu summary'); await p.until(`ownLooks.length===10&&document.querySelectorAll('#artOwn .look').length===12`, 'the menu asks for what another browser brought');
     await tidy('the menu with looks that came over'); await p.until(`[...document.querySelectorAll('#artOwn .look img')].filter(i=>i.naturalWidth>0).length>=5`, 'with their pictures');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'looks-menu.png'));
   },
@@ -2866,7 +2866,7 @@ const flows = {
     await p.touch(true); const finger = async (type, ...at) => p.send('Input.dispatchTouchEvent', {type, touchPoints: at.length ? [await over(...at)] : []}), scrolled = `document.querySelector('#trainLive').scrollTop`;
     await finger('touchStart', 60); await p.until(`${told}===${JSON.stringify(errorAt(6))}`, 'at once'); for (const at of [[90], [130, .6], [170, .8], [200, .9]]) await finger('touchMove', ...at); await p.until(`${told}===${JSON.stringify(errorAt(20))}`, 'it follows the finger');
     await tidy('a finger on the curve'); await look('curve-phone'); await finger('touchEnd'); await p.until(`${told}==='0.150 → 0.090'&&${spot}.hidden`); assert.equal(await p.run(scrolled), 0, 'the page stayed');
-    await p.size(390, 530); // On a tall phone all of it fits.
+    await p.size(390, 480); // On a tall phone all of it fits.
     const {x, y} = await over(200); await finger('touchStart', 200); for (let up = 15; up < 180; up += 15) await p.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - up}]});
     await p.until(`${scrolled}>100&&${told}==='0.150 → 0.090'`, 'the page moves'); await finger('touchEnd'); await sleep(400); await p.run(`${scrolled}=0`); await p.touch(false); await p.size(1366, 768);
     // Each result is drawn as soon as it is kept, and the training goes on after that. The page tells which one it draws.
