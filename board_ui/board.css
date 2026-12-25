@@ -989,6 +989,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #picTitle{font-size:17px;overflow-wrap:anywhere}
  .pic-body{grid-template:auto minmax(0,1fr)/minmax(0,1fr);gap:10px;height:auto;min-height:0;margin:0}
  .pic-stage{height:32dvh}
+ .pic-panel{padding-top:4px} /* room for the finger on the i in its first line */
  .pic-thumb{width:44px;height:44px}
  .pic-panel textarea{min-height:min(240px,30dvh)}
 }
@@ -1590,7 +1591,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .box{gap:4px;padding:6px 8px}
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
  .looks{grid-template-columns:repeat(8,minmax(0,1fr))}
- #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding:12px 14px}
+ #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding-top:12px}
  .art-head #artNote{order:0;flex:1 1 0}
  .recipe-footer{flex-wrap:nowrap}
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}

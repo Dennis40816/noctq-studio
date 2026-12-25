@@ -4045,12 +4045,13 @@ const importStyle=(()=>{
  }
  // at: a path, '' for the downloads, or null for the computer itself. again: the folder of the last time, which may be gone. said: what the window has to say when the list is there.
  async function look(at,again=false,said=null){
+  const typed=place.value; // What somebody writes while the folder is read stays.
   const mine=++turn;say('正在讀資料夾…');
   let out;try{out=await onComputer('folder',at);}
   catch(e){if(mine!==turn)return;if(again&&at)return look('',false,said??['上次的資料夾現在讀不到，先打開「下載」。']);return say(reason(e,'請再試一次。'),true);}
   if(mine!==turn)return;
   if(out.file)return read(out.file);
-  above=out.up;place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
+  above=out.up;if(place.value===typed)place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
   if(out.path!==null)try{localStorage.setItem(KEPT,out.path)}catch{}
   list.replaceChildren(...out.files.map(f=>row(f.name,FILE,weight(f.bytes)+' · '+when(f.time)+(f.away?' · 還在雲端':''),()=>{place.value='';void read(f.path);})),...out.folders.map(f=>row(f.name,FOLDER,'',()=>look(f.path))));
   list.scrollTop=0;say(...said??[out.files.length||out.path===null?'':'這個資料夾裡沒有 .zip 或 .safetensors。']);
