@@ -523,6 +523,7 @@ def mount_autobackup(app, board):
             def after(out):
                 said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
                 board.placed()
+                board.shared.look_again(board.db)
             begin('restore', {'folder': state()['folder'], 'date': b['date'], 'wanted': wanted, 'password': own}, after)
         return await answer(req, act)
 

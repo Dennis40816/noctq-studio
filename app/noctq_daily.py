@@ -6,8 +6,8 @@ standard input, tells in lines how far it is, and stops when that input is close
 Files are only ever added. What never changes is copied once, under its own name. What changes is kept as a zip with the time in its
 name, when it is not the same as the last one. Each backup leaves a list of its files with their SHA-256, and a restore goes by that.
 
-The history, the reference pictures and the finished pictures only go there locked with the password, as do the styles that are marked
-as private. Many pictures share one package. A picture that is in a package already is not locked again, so every backup makes a package
+The history, the reference pictures, the pictures of drafts and conversations and the finished pictures only go there locked with the
+password, as do the styles that are marked as private. Many pictures share one package. A picture that is in a package already is not locked again, so every backup makes a package
 of the new ones only. The list has no names of what is locked. They are in a locked file of their own, the index.
 """
 import contextlib
@@ -39,6 +39,7 @@ from noctq_folders import bring_back
 from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
+import noctq_shared as shared
 from noctq_training import HOME, LORAS, SUFFIXES, fair, got, pictures, put, running
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,14 +47,15 @@ DB = CONFIG.data_dir / 'board-history.sqlite3'
 PLACE = CONFIG.data_dir / 'backup'  # What this computer knows about its backups. Nothing in here is needed to bring one back.
 CHOICES, BOOK, WORK, PASSWORD = 'settings.json', 'stored.json', 'work', 'password.bin'
 # The folders in a backup, in the order in which they are filled: small and precious things first.
-SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, PICTURES = KINDS = ('設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '歷史紀錄', '參考圖', '圖片')
+SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, SHARED, PICTURES = KINDS = ('設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '歷史紀錄', '參考圖', '草稿和對話的圖', '圖片')
 SEALED, LISTS, README = '私人', '備份清單', '讀我.txt'
-FILES = {WEIGHTS: LORAS, REFERENCES: INBOX, PICTURES: OUT}  # These never change.
-PACKED = (REFERENCES, PICTURES)
+FILES = {WEIGHTS: LORAS, REFERENCES: INBOX, SHARED: shared.FOLDER, PICTURES: OUT}  # These never change.
+ENDINGS = {REFERENCES: '.png', SHARED: tuple(shared.KINDS), PICTURES: '.png'}
+PACKED = (*ENDINGS,)
 LOCKED = (HISTORY, *PACKED)  # Only with the password, whatever is marked. The words and pictures of a person are in them, and nobody can tell which are private.
 PACK = 64 << 20  # Bytes of pictures in one package. A backup that is stopped loses the work on one of them.
 INDEX = 'index.json'
-ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS)}
+ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES, SHARED), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS)}
 DATE = re.compile(r'\d{4}-\d\d-\d\d \d{6}(-\d+)?')
 PART = 1 << 20
 LARGE = 1 << 18  # From here on a file is read and written only when nothing else wants the disk.
@@ -65,7 +67,7 @@ ABOUT_FILES = f'''NoctQ 工作台的備份
 畫風、訓練、設定、重新安裝清單：有變動時才多一個 .zip，檔名後面是備份的日期和時間。
 LoRA：內容不會變，所以每個檔案只放一次。
 備份清單：每次備份有哪些檔案，以及它們的 SHA-256。加密的只寫有幾個，不寫名稱。
-私人：加密的 .zip，裡面是歷史紀錄、參考圖、畫好的圖和私人的畫風。已經放過的圖不會重放，新的圖放在新的檔案。
+私人：加密的 .zip，裡面是歷史紀錄、參考圖、草稿和對話、畫好的圖和私人的畫風。已經放過的圖不會重放，新的圖放在新的檔案。
 這些用的是一般的 AES-256。用 7-Zip 打開，或在這個資料夾的終端機執行 tar.exe -xf 檔名.zip，再輸入密碼。
 裡面還有一個 .zip，用同一個方法解開，不用密碼。忘記密碼就救不回來。換過密碼的話，舊的檔案要用舊的密碼。
 
@@ -226,12 +228,12 @@ def carry(source, half, tick=lambda count: None):
 
 
 # ---------- what there is to keep ----------
-def lying(folder, begins=''):
-    """[(path, stat)] of the pictures in this folder. Windows tells both at once, so ten thousand of them take no time."""
-    if not folder.is_dir():
+def lying(kind, begins=''):
+    """[(path, stat)] of the pictures of this kind. Windows tells both at once, so ten thousand of them take no time."""
+    if not FILES[kind].is_dir():
         return []
-    with os.scandir(folder) as files:
-        return sorted(((Path(file.path), file.stat()) for file in files if file.name.startswith(begins) and file.name.endswith('.png') and file.is_file()), key=lambda x: x[0].name)
+    with os.scandir(FILES[kind]) as files:
+        return sorted(((Path(file.path), file.stat()) for file in files if file.name.startswith(begins) and file.name.endswith(ENDINGS[kind]) and file.is_file()), key=lambda x: x[0].name)
 
 
 def parts_of(name):
@@ -351,8 +353,8 @@ def gather(kinds, marks):
                 found.append(Piece(WEIGHTS, file, marks.lora(file), version(about := path.stat()), about.st_size, path))
     if HISTORY in kinds and DB.is_file():
         found.append(Piece(HISTORY, '', True, digest([version(p.stat()) for p in (DB, DB.with_name(DB.name + '-wal')) if p.is_file()]), DB.stat().st_size, make=snapshot))
-    for kind, files in ((REFERENCES, lambda: lying(INBOX)), (PICTURES, lambda: lying(OUT, 'NoctQ_'))):
-        found += [Piece(kind, path.name, True, version(about), about.st_size, path) for path, about in files()] if kind in kinds else []
+    for kind in PACKED:
+        found += [Piece(kind, path.name, True, version(about), about.st_size, path) for path, about in lying(kind, 'NoctQ_' if kind == PICTURES else '')] if kind in kinds else []
     return found
 
 
@@ -772,7 +774,7 @@ def exposed(folder, marks):
     names, found = {family(plain(name)) for name in marks.listed()}, []
     for kind in LOCKED:
         with contextlib.suppress(OSError), os.scandir(far(folder) / kind) as files:
-            found += [f'{kind}/{file.name}' for file in files if file.name.endswith('.zip' if kind == HISTORY else '.png') and file.is_file()]
+            found += [f'{kind}/{file.name}' for file in files if file.name.endswith(ENDINGS.get(kind, '.zip')) and file.is_file()]
 
     def own(base):
         return base.casefold() not in marks.open and family(base) in names
@@ -809,7 +811,7 @@ class Return:
 
     def __init__(self, say, stop, keep):
         self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK
-        self.added, self.same, self.lines, self.called, self.places = dict.fromkeys(KINDS, 0), 0, [], {}, 0
+        self.added, self.same, self.lines, self.called, self.places, self.drafts, self.talks = dict.fromkeys(KINDS, 0), 0, [], {}, 0, 0, 0
         self.mine = {key: (e.get('stamp'), e.get('same') if e['at'].startswith(SEALED + '/') else e['sha256']) for key, e in known(PLACE / BOOK).get('entries', {}).items()}
 
     def tick(self, count=0):
@@ -920,6 +922,7 @@ class Return:
                     name_families(c)  # An older backup does not say which pictures belong together.
                 if 'folder' in has[0]:
                     self.places += bring_back(c)
+                self.drafts, self.talks = shared.bring_back(c)
 
     def settings(self, path, _name, _private, date):
         """Settings belong to one computer. So they are laid beside the ones that are in use."""
@@ -1057,8 +1060,8 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
         broken.append('這台電腦的磁碟空間不夠，後面的沒有還原。' if full(exc) else reason(exc))
     finally:
         shutil.rmtree(back.work, ignore_errors=True)
-    units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份'}
-    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places)] if n)
+    units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份', '沒送出的草稿': '句', '對話': '段'}
+    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places), ('沒送出的草稿', back.drafts), ('對話', back.talks)] if n)
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
     text += back.lines
     text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
