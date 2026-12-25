@@ -76,7 +76,7 @@ def restarts(env, folder):
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
-    TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2')  # The phone and the computer at the same time.
+    TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2', 'twice')  # The phone and the computer at the same time.
 
     def flow(self, name):
         family = Together()
@@ -95,9 +95,9 @@ class PageTest(unittest.TestCase):
                 more = {'tailscale': {}, **({'ollama': True, 'helper_clip': ''} if name in ('chat', 'carry', 'asks') else {})}
             if name in ('connect', 'away'):
                 more = {'tailscale': {'state': 'NeedsLogin'} if name == 'connect' else {}}
-            if name in ('gone', 'interrupt', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard'):
+            if name in ('gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard'):
                 more = {'ollama': True, 'helper_clip': ''}
-            if name in ('settings', 'models', 'effort', 'bring'):
+            if name in ('settings', 'models', 'effort', 'bring', 'endings'):
                 more = {'ollama': True, 'basalt': True}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
@@ -115,7 +115,7 @@ class PageTest(unittest.TestCase):
                 env.start()
                 if away or name in self.TWO:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
-                if name in ('trash', 'shelves', 'returned'):
+                if name in ('trash', 'shelves', 'returned', 'older'):
                     env.fill_trash(230)
                 if name in ('reach', 'reach2', 'reach3', 'reach4'):
                     fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
@@ -146,7 +146,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('wall', 'column', 'create', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', *PageTest.TWO):
+for _name in ('home', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'create', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload', *PageTest.TWO):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

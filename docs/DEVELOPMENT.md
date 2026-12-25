@@ -57,6 +57,7 @@ node --test "tests/*.test.cjs"
 - 網頁的流程各開一個無畫面的瀏覽器。整台電腦同時最多開「核心數除以 4」個，至少 4 個，所有工作樹一起算。名額是暫存資料夾裡的鎖檔（`noctq-test-browsers`），滿了就等，等待不算進流程的時限。要改數量就設環境變數 `NOCTQ_TEST_BROWSERS`，或在那個資料夾的 `room` 檔寫一個數字，正在等的測試也會照新的數量。
 - 測試結束、逾時、被中斷或被砍掉時，它開的瀏覽器、node 和服務都會一起結束（`tests/programs.py`）。新的測試要開程式時，請用 `Together().run()` 或 `lab.py` 的 `Service`。流程執行期間，自己開的程式若優先權比測試低，會提到和測試一樣，不然電腦忙時它們會停住很久。
 - 網頁的流程也要能從手機用。先設環境變數 `NOCTQ_PAGE_AWAY=1`，再執行 `python tests/run_all.py test_page`，每個流程就會改走 HTTPS 的 tailnet 網址，中間經過仿照 Tailscale Serve 的代理（`tests/page/serve.mjs`）。發布前做一次，可以找出只在電腦本機有效的地方。
+- 流程偶爾失敗時，設環境變數 `NOCTQ_PAGE_SLOW=4` 再執行，那個分頁的處理器就會慢四倍，不影響電腦上的其他工作。
 - `node --test tests/` 在 Node 22 會失敗，請用上面的寫法。
 
 ## 推送前掃描個人資料
@@ -162,14 +163,15 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 同時處理多張訓練圖 | `tools/train_style.py` 的 `prepare()`、`Desk`、`Work` | `prepare()` 只在主執行緒挑下一張、記錄結果。每張圖有自己的執行緒和 `Work`，提示、警告、時間都放在裡面，不放模組的全域變數。執行緒裡用 `in_work` 找到自己的 `Work`，要告訴網頁的話一律用 `show()`，不要直接 `training.note(text=…)`。寫進共用檔案的函式要加 `training.guarded`。只有 `noctq_helper.at_once()` 大於 1 的模型才會走這條路，其他的都在主執行緒一張一張做 |
 | 思考強度 | `noctq_effort.py`、`board_ui/board.js` 的 `effortChoice()` | 每個大模型有哪些強度，由引擎自己說：Ollama 的 `/api/show`、Basalt 的 `/v1/models`。說過的存在資料夾的 `thinking.json`，刪掉會再問。`[]` 是沒有得選，`null` 是還沒問過。送出的 `think` 不在清單裡時，當作沒有選。沒有選時送的內容和以前一樣。思考有自己的 token（`ROOM`）和秒數（`TIME`），不會擠掉回答。工作裡的每一題由 `noctq_helper.thinking()` 帶著，所以中間的程式不用多傳參數。訓練另外記在 `描述思考` 和 `檢查思考`，新訓練的預設在 `style-training/新的訓練.json` |
 | 其他程式的對話 | `noctq_gateway.py` | `/ollama/` 底下的請求原樣轉給 Ollama 或 Basalt。會載入模型的請求先拿 GPU 租約，等候時每 5 秒回一行註解，對方才不會逾時 |
-| 網頁上的對話 | `noctq_talk.py`、`board_ui/talk.js` | `POST /api/talk` 的回覆是一行一個 JSON：先說在等什麼，再逐字送出回答。Basalt 的回答由 `noctq_basalt.write()` 轉成和 Ollama 一樣的格式。網頁送出的每一題都帶一個 `id`，連線斷了也會繼續寫。網頁用 `GET /api/talk/{id}` 接回全部的回答，用 `POST /api/talk/{id}/stop` 停止。同一個 `id` 再送一次也是接回，不會重問。打岔的那一題用 `instead` 列出它取代的 `id`，工作台會先停掉它們。模型正在載入時先等它載完，才不會從頭再載一次。寫好的回答在記憶體裡留一天，工作台重新啟動就沒有了。每 5 秒至少有一行，超過 16 秒沒有聲音，網頁就重新連線。沒有帶 `id` 的問題，斷線就結束。模型在載入途中結束時，會自動再試一次。對話只存在瀏覽器的 IndexedDB，伺服器不寫進檔案或紀錄檔。網頁每次只寫入一題，兩個分頁才不會蓋掉對方 |
+| 網頁上的對話 | `noctq_talk.py`、`board_ui/talk.js` | `POST /api/talk` 的回覆是一行一個 JSON：先說在等什麼，再逐字送出回答。Basalt 的回答由 `noctq_basalt.write()` 轉成和 Ollama 一樣的格式。網頁送出的每一題都帶一個 `id`，連線斷了也會繼續寫。網頁用 `GET /api/talk/{id}` 接回全部的回答，用 `POST /api/talk/{id}/stop` 停止。同一個 `id` 再送一次也是接回，不會重問。打岔的那一題用 `instead` 列出它取代的 `id`，工作台會先停掉它們。模型正在載入時先等它載完，才不會從頭再載一次。寫好的回答在記憶體裡留一天，工作台重新啟動就沒有了。每 5 秒至少有一行，超過 16 秒沒有聲音，網頁就重新連線。沒有帶 `id` 的問題，斷線就結束。模型在載入途中結束時，會自動再試一次。對話只存在瀏覽器的 IndexedDB，伺服器不寫進檔案或紀錄檔。網頁每次只寫入一題，兩個分頁才不會蓋掉對方。前一題的分頁重新載入或關掉時，由問下一題的分頁先接回它的回答，再送出下一題。按「再問一次」時，舊的回答留在那一題的 `earlier`，新的第一個字到了才拿掉 |
 | 診斷一組圖 | `board_ui/diagnose.js`、`noctq_talk.py` 的 `shot()` | `castOf()` 把一組圖排成版本 1、2、3，另外有起始圖 `0`、已經不在這組的底圖 `B5` 和參考圖 `R3`。`askText()` 寫出送給模型的全文，設定的名稱和值取自網頁本身。網頁只送圖的編號 `{id, of, tag, area}`，`shot()` 在伺服器縮小圖片，並在上方加一條寫著編號的黑條，因為兩個引擎都把圖放在文字前面。`nextOf()` 在回答裡找第一行是「底圖：版本 3」的程式碼區塊，格式不對時也盡量找：簡體字、英文、國字數字，以及中間夾著「提示詞：」都算。模型換了新的寫法時，先在 `ui-logic.test.cjs` 加一個例子，再改 `baseOf()`。`board.js` 的 `takeNext()` 把文字和底圖一起放進輸入框，並拿掉舊草稿的參考圖和延伸範圍。按鈕在圖片那一排的「⋯」裡（`#canvasDiagnose`）。沒畫成的工作也有這個「⋯」，裡面只有「詳細」和「診斷」。等待中的診斷記在 `talk.js` 的 `waits`，所在的分頁握著 `noctq.waits.<題號>` 這個鎖。網頁重新載入時，`pickUp()` 會找回沒有人握著的，再送出去 |
 | 對話放不下時 | `board_ui/room.js`、`noctq_talk.py`、`noctq_basalt.too_long()` | 送出前先估算 token，見[對話能讀多少](#對話能讀多少) |
 | 沒有排隊的程式 | `noctq_live_status.py` | 向 `other_ollama_url` 查詢已載入的模型。其他程式沒有名稱，只在租約空著而且顯存仍超過 `gpu_admission_mib` 時算數。只提醒，不擋工作 |
 | 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
 | 送進模型的文字 | `noctq_comfy.py` | 送出前回報節點裡的文字，存成該筆工作的 `options.sent` |
 | 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張成功才會送下一張 |
-| 動態島 | `board_ui/island.js`、`board_ui/island.css` | 最上面的小島和它的詳細頁。`isleView` 是純函式：吃 `/api/jobs` 與訓練的回覆，決定誰先、寫什麼、有哪些按鈕，由 `tests/island.test.cjs` 測試。`createIsland()` 只負責畫、找位置和開關。`board.js` 用 `look()`、`ended()`、`again()`、`series()` 告訴它有新的事。標了 `data-keep` 的元素，它不會蓋住 |
+| 動態島 | `board_ui/island.js`、`board_ui/island.css` | 最上面的小島和它的詳細頁。`isleView` 是純函式：吃 `/api/jobs` 與訓練的回覆，決定誰先、寫什麼、有哪些按鈕，由 `tests/island.test.cjs` 測試。`createIsland()` 只負責畫、找位置和開關。`board.js` 用 `look()`、`ended()`、`again()`、`series()` 告訴它有新的事。標了 `data-keep` 的元素，它不會蓋住。`data-keep="soft"` 的元素只有沒工作時的小標會避開 |
+| 顯卡的小標 | `board_ui/island.js`、`board_ui/board.js`、`board_ui/island.css` | 沒有工作時，`isleView` 回傳 `rest`，小島變成安靜的小標。最上面一行的高度是 `--isle-room`，整頁從它下面開始，所以工作開始和結束都不會移動畫面。顯卡的數字在 `board.js`：`cardNumbers()` 是純函式，沒有回報的寫「未回報」、不畫長條。`showRuntime()` 把它寫進詳細頁的 `#isleCard`，再用 `look({card})` 告訴小島。一次讀不到不算數，上一次的答案用到 25 秒為止。詳細頁的 `layout()` 會量顯卡那一塊的高度，剩下的才給圖，所以正在跑的那一步一直看得到。詳細頁打開時每秒讀一次 `/api/gpu-status`，收起來時照舊 10 秒一次，分頁在背景時不讀。由流程 `card` 測試 |
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 手機和電腦共用的草稿與對話 | `noctq_shared.py`、`board_ui/shared.js`、`draft.js`、`talk.js` | `shared` 表的一列是一句草稿、一題對話、一段對話的刪除記號，或這張表的名字。圖放在資料夾 `data/shared`，檔名是 SHA-256。每次寫入都帶 `was`（看到的版本）和 `n`（這一頁送出的第幾次）。中間有人先寫過，兩句就都留著，規則在 `take()` 和 `goes()`。放在旁邊的那一句用頁面取的名字（`aside`），同一頁的兩句才不會互相蓋掉。`seen` 是頁面看過的每一頁的 `n`，換回較舊的歷史時，靠它認出誰比較新。`POST /api/jobs` 的 `draft` 讓圖片工作和草稿的結束在同一筆交易裡。頁面用標頭 `X-NoctQ-Shared` 說出它知道的號碼，號碼一變，`/api/jobs` 的等待就立刻以空的 304 結束。舊版不認識這張表，也不會動它。`tests/test_shared.py` 的 `Page` 是頁面該怎麼做的樣本，`ROUNDS=20000` 可以多玩幾局。頁面這一邊，`shared.js` 負責收送、每個分頁自己的紀錄和「沒送出的」清單，最上面的純函式由 `tests/shared.test.cjs` 測試。`draft.js` 是圖片輸入框怎麼讀出來、怎麼換成另一句。只在看的頁面絕不寫入，剛碰過的輸入框 3 秒內不動。瀏覽器裡的 IndexedDB 都留在版本 1，舊版才打得開。兩台裝置的流程是 `both`、`apart` 和 `chat` |
@@ -187,11 +189,16 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 從手機連線 | `noctq_phone.py`、`board_ui/phone.js` | 工作台只聽 `127.0.0.1`，由 `tailscale serve` 把一個 HTTPS 網址轉過來。`phone.origin(req)` 是唯一決定哪個 Host 和 Origin 算數的地方，`guard()`、遮罩和回放封裝都問它。`settle()` 讓 Tailscale 符合開關的狀態，每次都重看一次，所以在別的地方登入或同意之後會自己接著做。只用沒人占用的埠，關掉時只拿掉自己加的那條。測試用 `tests/fake_tailscale.py`，不會執行真的程式。它的輸出照著 Tailscale 1.106 的原始碼寫，新版改了格式就要跟著改 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定。`Together` 讓同一個程序對同一個模型的幾題共用一次租約：有人在排隊、有一題出錯，或要換模型時，就不再讓新的一題加入，等手上的都答完才放手 |
 | 自訂畫風 | `noctq_looks.py`、`noctq_backup.py` | 每個畫風是 `styles` 裡的一個資料夾，內容和匯出檔相同。存檔時最後才換 `畫風.json`，換好才算數。每次讀取都附一個版本，拿舊版來存會被拒絕。舊的瀏覽器資料由 `board.js` 的 `moveLooks` 搬進來 |
-| 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會顯示「模型未回報」 |
+| 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會寫「那邊沒有寫是哪個模型，不影響畫圖」 |
 
 - 修改尺寸或步數時，只改 `noctq_sizes.py`，不要在網頁另外寫死。
 - `localfast` 是局部改色專用的設定，不在畫質選單裡。
 - 批次中的圖片之間會保留模型。`keep_warm_seconds` 決定最後一張完成後保留多久，預設是 0。
+- Basalt 的模型可以有自己的設定：`"basalt_models": {"檔案": {"name": "顯示的名字", "options": {"spec": 0}}}`。只寫名字的舊格式照樣能用。
+  - `options` 寫進引擎設定檔裡這個模型的那一項，所以比 `engine` 優先。換模型時引擎不用重新啟動。寫錯的設定只會讓這個模型載不進去。
+  - 要知道某個模型實際的值，用 `noctq_basalt.option(model, key)`，不要直接讀 `basalt_options`。
+  - 有些模型一定會先思考，例如 Muse Glimmer。它的 `reasoning-wrap-up` 設成 `bare` 時，沒有選思考強度的題目會帶 `reasoning_budget_tokens: 1`，它想一個 token 就開始回答。引擎不會替它列出 `none`，所以 `learn()` 會補上，網頁才有「不思考」可以選。短的題目另外加 `CLOSING` 個 token，結束思考的標記才不會用掉回答的長度。
+  - 選了思考強度時只送 `reasoning_effort`。引擎的 `answer-room` 會留下回答的長度。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
 
@@ -199,7 +206,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 每一題都要帶上前面的對話，所以長的對話總有一天放不下。網頁在送出前先算，放不下時做得到多少算多少，並寫在頁面上。
 
-- 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用 `basalt_options` 的 `max-context`。
+- 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用這個模型自己的 `max-context`，沒有寫就用 `basalt_options` 的，見 `noctq_basalt.context()`。
 - 一張圖算 `round(寬 / 32) × round(高 / 32) + 2`。Ollama 會把大圖縮到約 2116 以內。
 - 文字的數量是估計。每次回答的最後一行帶著真正讀了多少（`read`）和上限（`context`），`talkRoom.learn()` 用它校正。結果存在瀏覽器的 `noctq.talkRoom`。
 - 另外留 2048 給回答。會思考的模型再留 8192。

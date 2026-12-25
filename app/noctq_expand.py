@@ -129,6 +129,8 @@ NOTES = {
             'no horizon, no camera height, no frame.',
 }
 # The look itself is added to the answer afterwards, so the writer only has to stay out of its way.
+AVOIDED = ('The user does not want to see this in the picture: {}\nAdd none of it. Do not mention it either, not even to say that it is missing. '
+           'What the request itself asks for stays.')
 STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word, so never repeat or reword it. It already says how a face, eyebrows, '
           'eyes, a nose, a mouth, strands of hair, skin, highlights and shadows are drawn. For every person, write what the style does not know, one short '
           'sentence for each point, in this order:\n1. Who it is, with visible signs of the age that the text says, such as white hair and wrinkles for an '
@@ -496,12 +498,13 @@ def frame(aspect):
     return 'square' if width == height else 'wide' if width > height else 'tall'
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0):
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0, avoid=''):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is.
 
-    number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time."""
+    number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time.
+    avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that."""
     shape = frame(aspect)
-    note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '') + ('\n' + AVOIDED.format(avoid) if avoid else '')
     way = direction(number, text, backdrop, style['text'] if style else None)
 
     def further(done, place=None):  # The first answer took the direction. Later rounds only begin at another part of the picture.

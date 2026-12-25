@@ -70,7 +70,7 @@ async def let_go():
 
 def contexts():
     """{helper: how many tokens its model can read}, for those that are known without asking an engine. The page learns the others from an answer."""
-    return {helper: noctq_basalt.settings()['engine']['max-context'] for helper, model in noctq_ollama.MODELS.items() if model in noctq_basalt.MODELS}
+    return {helper: noctq_basalt.context(model) for helper, model in noctq_ollama.MODELS.items() if model in noctq_basalt.MODELS}
 
 
 def named(want):

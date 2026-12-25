@@ -5,6 +5,7 @@
  --night:#0c0c0d;--raised:#1a1a1c;--raised2:#262629;--hover:#ffffff12;--press:#ffffff1f;--hair:#ffffff17;
  --text:#f1efea;--dim:#c7c5bf;--faint:#aaa8a1;
  --moon:#f2efe6;--on-moon:#16150f;--hue:#f2b63d;--warn:#f3c37b;--error:#ffa3a3;--good:#8fd6b4;
+ --menu:min(620px,70dvh); /* no menu is higher, and one with more in it scrolls */
  --bar:52px;--reel:92px;--lift:0 18px 60px #000a,0 2px 10px #0006;
  --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC",sans-serif;
  --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC",sans-serif;
@@ -41,6 +42,7 @@ kbd{font:600 12px/1 var(--face);background:var(--hover);border-radius:5px;paddin
 progress{appearance:none;display:block;width:100%;height:3px;border:0;border-radius:3px;background:var(--press);overflow:hidden}
 progress::-webkit-progress-bar{background:var(--press)}
 progress::-webkit-progress-value{background:var(--hue);transition:width .4s}
+#stageBar::-webkit-progress-value{transition:none} /* A width that glides lays the page out anew in every frame, for as long as a picture is drawn. */
 
 /* Four kinds of control. Only .primary is filled, and a view never shows two. */
 .primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:600;min-height:40px;padding:0 22px;white-space:nowrap}
@@ -103,7 +105,8 @@ option{background:var(--raised2);color:var(--text)}
  .plain-select:hover:not(:disabled),.plain-select:open{background:var(--hover)}
  .plain-select::picker-icon{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
  .plain-select::picker(select){border:0;border-radius:14px;padding:6px;margin:8px 0;background:var(--raised2);box-shadow:var(--lift)}
- .plain-select option{padding:8px 14px;border-radius:9px;background:none;gap:8px}
+ .plain-select::picker(select){max-width:min(420px,calc(100vw - 16px));max-height:var(--menu);overflow:auto;scrollbar-width:thin}
+ .plain-select option{padding:8px 14px;border-radius:9px;background:none;gap:8px;white-space:normal;overflow-wrap:anywhere} /* the whole name: what tells two of them apart is often at the end */
  .plain-select option:is(:hover,:focus-visible){background:var(--hover);outline:0}
  .plain-select option:checked{color:var(--moon);font-weight:600}
  .plain-select option::checkmark{color:var(--hue)}
@@ -113,7 +116,7 @@ option{background:var(--raised2);color:var(--text)}
 .pop{position:relative}
 .pop>summary::marker{content:""}
 .sheet{position:absolute;z-index:30;left:0;bottom:calc(100% + 12px);display:grid;gap:12px;width:min(360px,calc(100vw - 32px));max-height:min(460px,44dvh);overflow:auto;padding:18px;border-radius:18px;background:var(--raised2);box-shadow:var(--lift);scrollbar-width:thin;font-size:14px;color:var(--text)}
-.pop.down>.sheet{left:auto;right:0;bottom:auto;top:calc(100% + 8px);max-height:70dvh}
+.pop.down>.sheet{left:auto;right:0;bottom:auto;top:calc(100% + 8px);max-height:var(--menu)}
 .sheet section{display:grid;gap:8px}
 .extras{width:min(440px,calc(100vw - 32px));gap:20px}
 .extras input:not([type=checkbox]){width:150px}
@@ -121,29 +124,19 @@ option{background:var(--raised2);color:var(--text)}
 .extras .switch input{width:auto}
 
 /* Light falls from the picture into the room. */
-#glow{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#glow{position:fixed;inset:0;overflow:hidden;pointer-events:none;will-change:transform}
 #glowImage{position:absolute;left:50%;top:44%;width:70vw;height:70vh;object-fit:cover;transform:translate(-50%,-50%);filter:blur(90px) saturate(1.25);opacity:.34}
 #glow:has(>[hidden]){display:none}
 #glow::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 30%,var(--night) 92%)}
 
 /* Top line */
-/* Something waits to be seen: a finished answer, or a program that crowds the card. */
-:is(.news,#settingsOpen.warned,#machine.warned>summary){position:relative}
-:is(.news,#settingsOpen.warned,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
-:is(#settingsOpen.warned,#machine.warned>summary)::after{background:var(--warn)}
-#outsideLine{color:var(--warn)}
+/* Something waits to be seen, such as a finished answer. */
+:is(.news,#settingsOpen.warned){position:relative}
+:is(.news,#settingsOpen.warned)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
+#settingsOpen.warned::after{background:var(--warn)}
 :is(#comfyHome,#trainNeeds a,#modelList a){color:var(--text);text-decoration:underline;text-decoration-color:#ffffff4d;text-underline-offset:5px}
 :is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration-color:currentColor}
 :is(#trainNeeds,#modelList) a{white-space:nowrap} /* the arrow stays with its word */
-.telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
-.telemetry p:empty{display:none}
-/* Room for three lines: a longer time or another holder does not push the meters down. */
-.holder{display:grid;align-content:start;gap:4px;min-height:calc(3lh + 4px);font-variant-numeric:tabular-nums}
-.model-list{display:grid;gap:8px;font-size:13px}
-.meters{display:grid;gap:12px}
-.meters>div{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-variant-numeric:tabular-nums}
-.meters progress{grid-column:1/-1}
-.meters>div>span,.model-list{color:var(--dim)}
 
 #canvasFrame{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;border-radius:6px}
 #canvasFrame:has(>#canvasPhoto[hidden]):not(:has(>.slide)){visibility:hidden}
@@ -162,7 +155,9 @@ option{background:var(--raised2);color:var(--text)}
 #canvasPhoto.behind{visibility:hidden}
 .blank{position:relative;display:grid;justify-items:center;gap:18px}
 #canvasNext{justify-content:center}
-.blank:has(>#canvasNext:not([hidden]))>#canvasStatus::first-line{color:var(--text);font:600 20px/1.8 var(--display)}
+/* What follows :has() ends in a name, never in ::first-line or only in :not(). Else every small change makes the browser look at the whole page again. */
+.blank:has(>#canvasNext:not([hidden]))>#canvasStatus{--first:var(--text);--first-font:600 20px/1.8 var(--display)}
+#canvasStatus::first-line{color:var(--first,inherit);font:var(--first-font,inherit)}
 #canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
 .checks{display:grid;gap:2px}
@@ -221,7 +216,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #varyRow .opt{gap:8px}
 #varyRow input{width:17px;min-width:17px;flex:none}
 #artLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.arts{width:min(660px,calc(100vw - 32px));max-height:min(620px,62dvh)}
+.arts{width:min(660px,calc(100vw - 32px));max-height:min(var(--menu),62dvh)}
 .art-head #artNote{flex:1;margin:0}
 .arts h3{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
 #artBroken{margin:0;font-size:14px;overflow-wrap:anywhere}
@@ -237,7 +232,11 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .look input:checked~span:last-child{color:var(--moon)}
 .look input:focus-visible~.look-picture{outline:2px solid var(--hue);outline-offset:5px}
 .own img{object-position:50% 20%} /* a face is in the upper part of a picture */
-.look>span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.look>span:last-child{overflow-wrap:anywhere} /* the whole name, however long */
+.ends{display:inline-flex;min-width:0;max-width:100%}
+.ends>bdi{white-space:pre}
+.ends>bdi:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ends>bdi:last-child{flex:none}
 #artFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #artFields[hidden]{display:none}
 /* It stays in view below the looks. The numbers are the padding of the sheet. */
@@ -354,7 +353,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .told.steps p{--lines:2}
 .told b{margin-right:8px;font-size:13px;color:var(--dim)}
 .told.open{overflow:auto;scrollbar-width:thin}
-.told.open p{display:block}
+.told.open p{display:block;overflow:visible} /* else each one shrinks to the height that is left, and nothing is there to scroll */
 .told.open b{display:block;margin:0}
 .told-row{display:flex;align-items:center;gap:6px;min-height:36px;font-size:13px;color:var(--dim)}
 .told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
@@ -449,7 +448,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .exhibit-drop:hover{background:var(--hover);color:var(--text)}
 .exhibit[data-out] .exhibit-drop,.exhibit[data-bare] .exhibit-drop{color:var(--text)}
 .exhibit-words{display:grid;gap:1px;min-height:44px;align-content:start;padding:4px 0;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font-size:13px;line-height:1.45}
-.exhibit-words>b{white-space:nowrap;font-weight:600}
+.exhibit-words>b{font-weight:600}
 .exhibit-words>span{color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .exhibit[data-out]>.exhibit-picture{filter:grayscale(1);opacity:.35}
 .exhibit[data-out] .exhibit-words{opacity:.6}
@@ -473,7 +472,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talk{width:min(var(--talk),calc(100vw - 24px))}
 #desktop:has(>:is(#info,#styleAnswer):not([hidden]))>#talk{visibility:hidden}
 #talkTitle{white-space:nowrap}
-#talkModel{flex:0 1 auto;min-width:0;max-width:15em;overflow:hidden;text-overflow:ellipsis}
+#talkModel{flex:0 1 auto;min-width:0;max-width:17em;overflow:hidden;text-overflow:ellipsis}
+#talkModel::picker-icon{flex:none}
 /* The words fade out below the head and above the line about the card. */
 #talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
 #talk>.side-head{box-shadow:0 4px 8px var(--raised)}
@@ -574,7 +574,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkCard{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:34px;padding:4px 24px 6px;font-size:14px;line-height:1.6;color:var(--dim)}
 #talkCard.warn{color:var(--warn)}
 #talkCardText{text-wrap:pretty}
-#talkFree{flex:none;padding:0 2px}
+#talkFree{flex:none;align-self:center;padding:0 2px}
 #talkForm{margin:0 12px 12px;padding:8px;border-radius:18px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair)}
 #talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:6px 8px 2px;font-size:16px;line-height:1.6;min-height:36px;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
@@ -1405,7 +1405,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .attach-tools .pop>summary{padding-inline:8px}
  #basePin,#baseUse{height:40px} /* with the note above them they are as high as the picture beside them */
  .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}
- .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
+ .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:var(--menu)}
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
  .job .actions{gap:4px}
@@ -1427,7 +1427,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .next-step>.row>.primary{flex:1 0 100%}
  .next-step>.row>.button{flex:1}
  :is(.asked-card,.talk-fit) .text-action{min-height:44px}
- .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more],[data-batch-focus=diagnose]),.batch-actions.all>[data-batch-focus=more]{display:none}
+ .batch-actions:has(>[data-batch-focus=more]):not(.all)>[data-batch-focus]:not([data-batch-focus=trash],[data-batch-focus=more],[data-batch-focus=diagnose]),.batch-actions.all>[data-batch-focus=more]{display:none}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
  .history .side-head{flex-wrap:nowrap}
@@ -1501,7 +1501,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(max-width:340px){#drawDialog #drawApply{padding-inline:4px}#talkForm>.row{flex-wrap:wrap}#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
 /* A phone on its side with the keyboard open has five lines of height. They belong to the words and to the button that sends them. */
 @media(max-width:960px) and (max-height:300px){
- #desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:not(#submit,#counter){display:none!important}
+ #desktop:not([data-view=home]):has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:not([data-view=home]):has(#prompt:focus) .tools>:is(button,label,span,details,div):not(#submit,#counter){display:none!important}
 }
 /* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */
 @media(max-width:559px) and (max-height:520px){
@@ -1522,12 +1522,12 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #previewWords:not(.open){--lines:6}
  #previewWords.steps:not(.open) p{--lines:3}
  #previewChecks{grid-area:checks}
- #previewDeeds:not([hidden]){grid-area:deeds;gap:2px;padding:8px}
- #previewDeeds>*{min-width:44px}
+ #previewDeeds:not([hidden]){grid-area:deeds;flex-wrap:wrap;gap:2px;padding:8px}
+ #previewDeeds>*{min-width:44px;flex:none}
  #previewDeeds>.button{padding:0 10px}
  #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
- #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding-top:12px}
+ #artMenu>.arts{max-height:var(--menu);padding-top:12px}
  .recipe-footer{flex-wrap:nowrap}
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
  .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
@@ -1605,6 +1605,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
  :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
  .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]),#shortText>label{min-height:40px}
+ #wordsAfterRow{min-height:44px}
  input[type=range]{height:40px}
  #imagePreviewMenu summary{min-width:40px;min-height:40px}
 }

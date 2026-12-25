@@ -15,13 +15,14 @@
 
  // ---- a finger
  // To scroll comes first, to close second. At its upper edge, where the small bar and the title are, a pull always closes.
- // Below that, what scrolls is scrolled: the pull counts only when the list has rested at its top for a moment, and it has to be long and slow.
- // So a quick finger that wants back to the top of a list never closes what it reads. What does not scroll closes from everywhere, as before.
+ // Below that, what scrolls is scrolled. How sure we are depends on when the list scrolled last: just now, and the finger still scrolls; a moment ago, and the pull
+ // has to be longer and slow; not for a while, or never, and it closes as easily as what does not scroll. So a quick finger that wants back to the top never closes what it reads.
+ // What counts is where the finger would come to rest: a short flick is enough, and a finger that turns back keeps the panel.
  const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,#fan';
  const layers=new Map(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;
- const moved=new WeakMap(),REST=600,SLOW=280,EDGE=56; // when a list scrolled last; how long it has to rest, how long a pull in it has to take, and how high the edge is
+ const moved=new WeakMap(),REST=450,CALM=1500,SLOW=180,EDGE=64,GLIDE=160; // when a list scrolled last; until when it still scrolls, until when a pull in it has to be long and slow, how slow, how high the edge is, and how many milliseconds a finger glides on
  document.addEventListener('scroll',e=>moved.set(e.target,performance.now()),{capture:true,passive:true});
  const scrolls=n=>n.scrollHeight>n.clientHeight+1&&/auto|scroll/.test(getComputedStyle(n).overflowY);
  const stays=(d,node)=>{for(let n=node;n&&n!==d;n=n.parentElement)if(getComputedStyle(n).position==='sticky')return true;return false;}; // a title that stays while the rest scrolls
@@ -29,10 +30,13 @@
  // Every list between the finger and the panel. null: one of them has to scroll back first, or somebody writes or marks a text here.
  const listsAt=(d,node)=>{const all=[];for(let n=node;n;n=n.parentElement){if(n.scrollTop>0)return null;if(scrolls(n))all.push(n);if(n===d)break;}return all.length&&(writes(d)||all.some(n=>performance.now()-(moved.get(n)??-1e9)<REST))?null:all;};
  function rest(d){d.classList.remove('pulled','lets-go');d.style.removeProperty('translate');d.style.removeProperty('--pull');}
- function leave(d,far,close){
-  const end=()=>{rest(d);const it=layers.get(d);if(close&&it.open())it.close();};if(still())return end();
+ function leave(d,far,close,speed=0){
+  // The settings take their room from the picture. They go the moment the finger lets go, so the picture has its new size at once.
+  const end=()=>{const it=layers.get(d);if(close&&it.open())it.close();rest(d);};if(still()||close&&d.id==='setBox')return end();
   const to=close?innerHeight-d.getBoundingClientRect().top+far:0;
-  d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:close?170:200,easing:close?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
+  // It goes on as fast as the finger was, and comes to rest gently.
+  const begins=Math.min(3,Math.max(1,speed*200/Math.max(1,to-far)))*.3;
+  d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:200,easing:close?'cubic-bezier(.3,'+begins.toFixed(3)+',.6,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
  }
  // The innermost one that the finger is on. A menu that is not among them keeps the finger for itself.
  const layerAt=node=>{const at=node.closest('dialog,.sheet,[data-pulls]');return layers.has(at)?at:null;};
@@ -43,15 +47,15 @@
    if(pull?.on)leave(pull.d,pull.far,false);pull=null;
    if(e.touches.length!==1||!narrow.matches||!open()||e.target.closest(OWN))return;
    const t=e.touches[0],lists=t.clientY-d.getBoundingClientRect().top<EDGE&&(!d.scrollTop||stays(d,e.target))?[]:listsAt(d,e.target);if(!lists)return;
-   pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[],list:lists.length>0,from:e.timeStamp};
+   pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[],list:lists.some(n=>performance.now()-(moved.get(n)??-1e9)<CALM),from:e.timeStamp};
   },{passive:true});
   d.addEventListener('touchmove',e=>{
    if(pull?.d!==d)return;
    if(e.touches.length!==1){if(pull.on)leave(d,pull.far,false);pull=null;return;}
    const t=e.touches[0],x=t.clientX-pull.x,y=t.clientY-pull.y;
    if(!pull.on){
-    if(!x&&!y)return;
-    if(y<=0||Math.abs(x)>=y||!e.cancelable){pull=null;return;}
+    if(Math.hypot(x,y)<6&&y>-3){if(y>0&&e.cancelable)e.preventDefault();return;} // Too little to know where it goes: a thumb rolls a bit before it pulls. The browser waits as well.
+    if(y<=0||Math.abs(x)>y*1.2||!e.cancelable){pull=null;return;}
     e.preventDefault();if(y<10)return;
     pull.on=true;pull.y+=10;d.classList.add('pulled');if(document.activeElement?.matches('input,textarea'))document.activeElement.blur();
    }
@@ -60,11 +64,13 @@
    d.classList.toggle('lets-go',enough(pull,e.timeStamp));
    d.style.translate='0 '+pull.far+'px';d.style.setProperty('--pull',String(Math.min(1,pull.far/(innerHeight*.6))));
   },{passive:false});
-  const enough=(it,at)=>it.list?it.far>Math.min(200,innerHeight*.28)&&at-it.from>SLOW:it.far>Math.min(120,innerHeight*.2);
+  // A low panel needs less than a high window.
+  const need=it=>{const high=d.offsetHeight;return it.list?Math.min(100,innerHeight*.16,high*.3):Math.min(56,innerHeight*.1,high*.2);};
+  const enough=(it,at)=>it.far>need(it)&&(!it.list||at-it.from>SLOW);
   const lift=e=>{
    const mine=pull;pull=null;if(mine?.d!==d||!mine.on)return;
    const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
-   leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)||!mine.list&&mine.far>24&&speed>.5));
+   leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)&&speed>-.2||!mine.list&&mine.far>12&&mine.far+speed*GLIDE>need(mine)),speed);
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
  };
@@ -74,5 +80,6 @@
   for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
   for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());
   pulls(about.box,about.isOpen,about.close);
+  pulls(el('samples'),()=>!el('samples').hidden,()=>noctqHome.samples(false));
  },{once:true});
 })();

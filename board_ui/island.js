@@ -1,4 +1,5 @@
 /* The island: one pill near the top that says what the workbench does right now, and the page of that work, which grows out of the pill.
+   While nothing runs it rests: no pill, only a small sign of the graphics card. The card is on its page in every state, and board.js writes its numbers there.
    It asks the server for nothing but the training, as its window does. Everything else is what board.js knows: it calls look() whenever that may have changed, and ended(), again() and series() for what is over.
    Which words, rows and buttons there are is decided in the pure part, for the phone and the desktop alike. tests/ui-logic.test.cjs runs it without a page. */
 // BEGIN PURE
@@ -86,7 +87,7 @@ const isleView=(()=>{
   const left=going&&!w.lost?w.left:null,gone=(now-Date.parse(j.created))/1000,stop=going?data.stop:null,asks=!!stop?.requested||going&&w.pressed;
   const shape=shapeOf(j,w,w.base(j)),alike=!!j.reference_url&&!o.extend;
   Object.assign(v,{kind:'draw',id:j.id,tone:bad?'need':'run'});
-  v.shape=framed(shape,{src:j.result?.url??(n?n.last??'':j.preview?w.preview(j):''),sharp:!!j.result,under:!j.result&&alike?j.reference_url:'',base:j.reference_url??'',dim:bad||halt||!!w.lost,dash:!!why||!!w.lost,
+  v.shape=framed(shape,{src:(j.result&&(w.seen?.(j.result)??j.result.url))??(n?n.last??'':j.preview?w.preview(j):''),sharp:!!j.result,under:!j.result&&alike?j.reference_url:'',base:j.reference_url??'',dim:bad||halt||!!w.lost,dash:!!why||!!w.lost,
    seen:going&&w.onCanvas, // The page behind shows the growing picture itself. Then the small frame only keeps its edge.
    share:done||key==='end'?1:j.stage==='取樣中'&&j.total?j.step/j.total:0});
   const log=w.log(j.id);
@@ -114,7 +115,7 @@ const isleView=(()=>{
    else if(stop){v.foot.push({do:'stop',icon:'stop',word:many?'停止整組':'停止'});if(many)v.foot.push({do:'rest',icon:'done',word:'畫完這張就停'});}
    v.foot.push({do:'show',icon:'go',word:'到畫面上看',only:v.foot.length>1});
    v.stop=!!stop&&!asks;v.stopping=!!stop&&asks;
-   if(stop?.problem&&!w.pressed){v.tone='need';v.say=v.big='還沒停下來';v.sub=[];v.told=stop.problem;v.stop=!stop.requested;v.foot=[{do:'stop',icon:'stop',word:'再停一次',main:true,off:!!stop.requested},{do:'card',icon:'card',word:'看顯卡'}];}
+   if(stop?.problem&&!w.pressed){v.tone='need';v.say=v.big='還沒停下來';v.sub=[];v.told=stop.problem;v.stop=!stop.requested;v.foot=[{do:'stop',icon:'stop',word:'再停一次',main:true,off:!!stop.requested}];}
   }else if(n){
    if(v.rest)v.foot.push({do:'more',icon:'back',word:'帶回設定，準備剩下 '+v.rest+' 張',main:true},...(b.done?[{do:'group',icon:'go',word:'看這一組',only:true}]:[]),...(bad?[{do:'seen',icon:'cross',word:'知道了',only:true}]:[]));
    else if(done)v.foot.push(v.series?{do:'group',icon:'go',word:'看這一組',main:true}:{do:'show',icon:'go',word:'看這張圖',main:true},...(n.again&&n.first?[{do:'first',icon:'back',word:'看上一張'}]:[]));
@@ -144,7 +145,7 @@ const isleView=(()=>{
  function training(v,w){
   const {run}=w.training,n=numbers(w.training),what=TRAIN[run.step]??'訓練',percent=Math.round(n.share*100)+'%',note=lends(run)?run.text:'';
   Object.assign(v,{kind:'train',icon:'train',share:n.share,say:run.stopping?'停止中':n.left?'剩 '+shortLeft(n.left):what,big:run.stopping?'停止中':n.left?'剩 '+longLeft(n.left):what+'中',sub:[what+(run.name?'「'+run.name+'」':''),n.left>120&&!note&&!run.stopping&&'約 '+clockAt(w.now+n.left*1000)+' 做完'],
-   curve:n.own?.curve?.length>1?n.own.curve:null,curveTotal:n.own?.total,loss:n.own?.loss?.[1],small:w.phone&&w.alone>8,
+   curve:n.own?.curve?.length>1?n.own.curve:null,curveTotal:n.own?.total,loss:n.own?.loss?.[1],
    way:run.step==='train'&&n.phase?[['ready','準備'],['train','訓練'],['try','試畫']].map(([key,name],i,all)=>{const at=all.findIndex(x=>x[0]===n.phase);return {key,name,state:i<at?'done':i>at?'next':'now',time:'',...(i===at&&n.total?{share:n.share,count:steps(run,n),percent}:{}),note:i===at?note:''};})
     :[{key:run.step??'train',name:what,state:'now',time:'',...(n.total?{share:n.share,count:steps(run,n),percent}:{}),note:note||run.file||''}],
    foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},...(run.name?[{do:'trainStop',icon:'stop',word:run.stopping?'停止中':'停止訓練',off:!!run.stopping}]:[])]});
@@ -152,11 +153,14 @@ const isleView=(()=>{
   return v;
  }
 
+ // The card in one or two words. card: {share: of its memory, or null, busy, kept: a model stays on it, known: somebody says who has it, soon: the first answer is on its way, warned: a program that does not stand in the line fills it}
+ const cardWord=c=>c.warned?'顯存被佔用':c.busy?'顯卡使用中':c.kept?'模型還留著':c.known?'顯卡空閒':c.soon||c.share!==null?'顯卡':'顯卡未回報';
+
  // shown: the picture that the open page tells of. It stays there until the page is closed, or until new work begins.
  function viewOf(w){
   const {data}=w,job=data.jobs.find(j=>j.id===data.active),line=data.line??[],run=w.training?.run,news=w.news??[],trained=w.trained;
   const bad=news.find(n=>n.kind!=='done'),good=news.filter(n=>n.kind==='done'),young=good.find(n=>n.age<=6||n.id===w.shown),old=good[0],next=line[0]&&data.jobs.find(j=>j.id===line[0].id),check=data.looking?.now&&data.jobs.find(j=>j.id===data.looking.now);
-  let v={form:'pill',tone:'run',signs:[],needs:[],after:[],foot:[],way:[],sub:[],more:line.length},told=null;
+  let v={tone:'run',signs:[],needs:[],after:[],foot:[],way:[],sub:[],more:line.length},told=null;
   const about=n=>{told=n;return drawing(v,w,n.job,n);};
   if(job)drawing(v,w,job);
   else if(w.between&&next){drawing(v,w,next);Object.assign(v,{say:'換下一件',big:'換下一件',sub:[],stopping:true,more:line.length-1});}
@@ -166,14 +170,14 @@ const isleView=(()=>{
   else if(young)about(young);
   else if(trained&&!run&&(trained.failed||!data.line_note))Object.assign(v,{kind:'trained',icon:'train',tone:trained.failed?'need':'run',fresh:true,small:w.phone&&trained.age>8,share:trained.failed?0:1,say:trained.failed?'沒有完成':TRAINED[trained.step]??'做好了',big:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':trained.step==='train'||trained.step==='try'?'可以挑一份了':'打開訓練視窗接著做'],foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},{do:'trainSeen',word:'知道了'}]});
   else if(run)training(v,w);
-  else if(data.line_note)Object.assign(v,{kind:'line',icon:'list',tone:'need',say:'排隊停住了',big:'排隊停住了',sub:[data.line_note],foot:[{do:'line',icon:'list',word:'排隊清單',main:true},{do:'card',icon:'card',word:'看顯卡'}]});
+  else if(data.line_note)Object.assign(v,{kind:'line',icon:'list',tone:'need',say:'排隊停住了',big:'排隊停住了',sub:[data.line_note],foot:[{do:'line',icon:'list',word:'排隊清單',main:true}]});
   else if(old){about(old);v.small=true;}
   else if(check){drawing(v,w,check);Object.assign(v,{say:'看圖核對',big:'看圖核對中',sub:[],small:true,foot:[{do:'show',icon:'go',word:'看這張圖',main:true}]});}
   else if(w.bring)Object.assign(v,{kind:'bring',icon:'disk',share:w.bring.share,say:'匯入中',big:'匯入中',sub:[w.bring.part],what:{asked:w.bring.text,sent:'',pictures:[],facts:[]},foot:[{do:'bring',icon:'go',word:'打開匯入視窗',main:true}]});
   else if(w.backup){const b=w.backup;Object.assign(v,{kind:'backup',icon:'disk',share:b.total?b.done/b.total:0,small:true,say:b.do==='restore'?'還原中':'備份中',big:b.do==='restore'?'還原中':'備份中',sub:[b.total&&b.done+' / '+b.total+' 個檔案'],foot:[{do:'backup',icon:'go',word:'打開備份設定',main:true}]});}
-  else if(w.held)Object.assign(v,{kind:'card',icon:'card',small:w.phone,say:'顯卡使用中',big:'顯卡使用中',sub:[w.held],foot:[...(w.trains?[{do:'train',icon:'go',word:'打開訓練視窗',main:true}]:[]),{do:'card',icon:'card',word:'看顯卡',main:!w.trains}]});
   else if(w.lost)v.kind='lost';
-  else return {form:'none'};
+  else Object.assign(v,{kind:'card',rest:true,icon:'card',tone:w.card.warned?'need':'run',share:w.card.share??0,say:cardWord(w.card),big:cardWord(w.card),foot:w.card.busy&&w.trains?[{do:'train',icon:'go',word:'打開訓練視窗',main:true}]:[]});
+  v.card=v.rest||w.lost?null:{share:w.card.share??0,tone:w.card.warned?'need':''};v.light=w.lost||w.card.warned?'':w.card.busy?'work':w.card.kept||w.card.known?'calm':''; // It says that the card still answers. // Beside the work. At rest it is the sign itself.
   if(w.lost){ // What was seen last stays, but no number goes on.
    const upgrade=/升級/.test(w.lost);v.say=upgrade?'更新中':'連不上';v.big=upgrade?'工作台更新中':'連不上工作台';v.sub=[upgrade?'更新完會自己接上，草稿都還在':v.kind==='lost'?'正在重連，草稿都還在':'電腦上的工作會繼續，下面是最後看到的樣子'];
    Object.assign(v,{tone:'lost',icon:v.icon??'off',stop:false,stopping:false,small:false,step:'',told:'',way:v.way.map(r=>r.state==='now'?{...r,time:''}:r),foot:[{do:'retry',icon:'again',word:'現在再試',main:true}]});
@@ -201,12 +205,11 @@ const isleView=(()=>{
   if(w.talk&&v.kind!=='talk')v.after.push({key:'talk',icon:'talk',share:w.talk.part??0,title:'對話',sub:[w.talk.title,w.talk.detail],open:'talk'});
   if(w.bring&&v.kind!=='bring')v.after.push({key:'bring',icon:'disk',share:w.bring.share,title:w.bring.text,sub:[w.bring.part],open:'bring'});
   if(w.backup&&v.kind!=='backup')v.after.push({key:'backup',icon:'disk',share:w.backup.total?w.backup.done/w.backup.total:0,title:w.backup.do==='restore'?'還原':'備份',sub:[w.backup.total&&w.backup.done+' / '+w.backup.total+' 個檔案'],open:'backup'});
-  if(w.gpu&&!w.lost)v.after.push({key:'card',icon:'card',thin:true,title:'顯卡',sub:w.gpu==='soon'?['讀取中']:[w.gpu.util+'%','顯存 '+(w.gpu.used_mib/1024).toFixed(1)+' / '+(w.gpu.total_mib/1024).toFixed(0)+' GB'],open:'card'});
   v.lined=waits.length>0||!!run?.waits?.length;v.sub=v.sub.filter(Boolean);
   // What ended while something else goes on is heard once, although the island tells of the work.
   const ended=others.find(n=>n.age<4);v.heard=!ended?'':ended.kind==='done'?'畫好了：'+(w.asked(ended.job).trim()||w.kind(ended.job)):ended.kind==='halt'?'停了'+(job||w.between?'，接著畫下一件':''):'沒畫成：'+(w.asked(ended.job).trim()||w.kind(ended.job));
   const ask=v.ask||v.tone==='need'||v.signs.some(s=>s.tone==='need');v.dot=ask?'ask':v.fresh||v.signs.some(s=>!s.tone&&s.icon==='done')?'new':'';
-  if(w.close)v.small=true;
+  if(w.close&&!v.rest)v.small=v.lone=true;
   return v;
  }
  // The words that hold the place of the closed island: digits are 0 and seconds take two places, so its width stands still while it counts.
@@ -241,39 +244,54 @@ function createIsland(){
  const ring=(name,share,r,tone='',src='')=>'<span class="i-ring '+tone+'" data-size="--r:'+r+'px">'+(tone==='need'?'':'<svg class="i-arc" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5"/><circle cx="16" cy="16" r="14.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>')+(src?'<img src="'+safe(src)+'" alt="">':icon(name))+'</span>';
  const turned=(arc,share)=>{if(arc){arc.style.strokeDashoffset=100-100*share;arc.style.visibility=share>0?'':'hidden';}};
 
+ const lit=(ring,how)=>{ring.classList.toggle('live',!!how);ring.classList.toggle('calm',how==='calm');};
+
  // ---- the closed island ----
  const still=t=>t.replace(/剩 [^，]+|快好了/,'剩');
  function drawPill(v){
-  mark(isle,'data-tone',v.tone);const s=v.shape,own=v.kind==='draw',node=el('isleMark');
-  if(own)part(node,'c'+fit(s,40,32),()=>chip(s,40,32),q=>{picture(q('img'),s.seen?'':s.src||(s.dim?q('img').getAttribute('src'):''));q('.i-chip').classList.toggle('dash',s.dash);turned(q('.to'),s.sharp?0:s.share);});
-  else part(node,'r'+v.icon,()=>ring(v.icon,0,32),q=>turned(q('.i-arc circle+circle'),v.share??0));
+  mark(isle,'data-tone',v.tone);const s=v.shape,own=v.kind==='draw',node=el('isleMark'),wide=v.rest?24:32;
+  if(own)part(node,'c'+fit(s,38,28),()=>chip(s,38,28),q=>{picture(q('img'),s.seen?'':s.src||(s.dim?q('img').getAttribute('src'):''));q('.i-chip').classList.toggle('dash',s.dash);turned(q('.to'),s.sharp?0:s.share);});
+  else part(node,'r'+wide+v.icon,()=>ring(v.icon,0,wide),q=>{turned(q('.i-arc circle+circle'),v.share??0);lit(q('.i-ring'),v.rest?v.light:'');});
+  part(el('isleGpu'),v.card?'card'+v.card.tone:'',()=>v.card?ring('card',0,24,v.card.tone):'',q=>{if(!v.card)return;turned(q('circle+circle'),v.card.share);lit(q('.i-ring'),v.light);}); // A full disc instead of a ring says that something else crowds it.
   put(el('isleSay'),v.say);put(el('isleGhost'),ghostOf(v.say));put(el('isleStep'),v.step??'');put(el('isleOf'),v.of??'');put(el('isleMore'),v.more?'+'+v.more:'');
   const signs=v.signs.slice(0,2);part(el('isleSigns'),JSON.stringify(signs.map(x=>[x.icon,x.tone,x.src])),()=>signs.map(x=>ring(x.icon,0,24,x.tone??'',x.src)).join(''),()=>signs.forEach((x,i)=>turned(el('isleSigns').children[i].querySelector('circle+circle'),x.share??0)));
   const hold=v.stopping||performance.now()<holds;halt.hidden=!v.stop&&!hold;halt.disabled=!v.stop||hold; // For a moment after the stop the button stays where it was, so a second press hits nothing else.
   const word=v.of?'停止整組':'停止';mark(halt,'aria-label',word);halt.title=word;
-  const label=[v.kind==='train'?v.sub[0]:v.kind==='read'&&/^剩/.test(v.say)?v.sub[0]:'',v.say,v.of&&'第 '+v.of.replace('/',' 張，共 ')+' 張',v.more&&v.more+' 件在排隊',v.dot==='ask'&&v.tone!=='need'&&'有事要看','打開詳細'].filter(Boolean).join('，');
+  const label=[v.kind==='train'?v.sub[0]:v.kind==='read'&&/^剩/.test(v.say)?v.sub[0]:'',v.say,v.of&&'第 '+v.of.replace('/',' 張，共 ')+' 張',v.more&&v.more+' 件在排隊',v.dot==='ask'&&v.tone!=='need'&&'有事要看',v.card?.tone&&'顯存被佔用','打開詳細'].filter(Boolean).join('，');
   // Whoever has the focus here would hear every new second. So only another state changes the name then.
   if(document.activeElement!==tap||still(label)!==still(tap.getAttribute('aria-label')??''))mark(tap,'aria-label',label);
   place(v);
  }
  // Where the closed island may be. [data-keep] marks what it never covers: the box while somebody writes, the name and the buttons of the header. A panel that is open counts too.
  // It takes the gap whose middle is nearest to the middle of the screen. Without enough room it gives up its parts one by one, and the picture last.
- const PARTS=['isleMore','isleSigns','isleStep','isleOf','emergencyStop'],writes=()=>!!document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range])');
+ // data-keep=soft is a picture. Only work may lie on it, and only when there is no other place. The sign of the card goes away then.
+ const PARTS=['isleGpu','isleMore','isleSigns','isleStep','isleOf','emergencyStop'],writes=()=>!!document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range])');
  // A keyboard takes height away while the width stays. A phone that is only turned on its side has room.
  const heights={},keyed=()=>{const seen=window.visualViewport,now=seen?Math.min(innerHeight,seen.height*seen.scale):innerHeight;heights[innerWidth]=Math.max(heights[innerWidth]??0,innerHeight);return now<560&&now<heights[innerWidth]-120&&writes();};keyed();
  let placed='';
  function place(v){
   if(open||moves.length)return;
-  const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,tiny=!!v.small||keyed(),gaps=[];let from=8;
-  const taken=[...document.querySelectorAll('[data-keep],.side,.history,#styleAnswer')].filter(x=>x.checkVisibility()).map(x=>x.getBoundingClientRect()).filter(r=>r.width&&r.top<top+48&&r.bottom>top-4).sort((a,b)=>a.left-b.left);
-  for(const r of taken){if(r.left-6>from)gaps.push([from,r.left-6]);from=Math.max(from,r.right+6);}if(wide-8>from)gaps.push([from,wide-8]);
+  const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,typing=keyed(),lone=!!v.lone||typing,tiny=!!v.small||lone,soft=document.querySelector('[data-keep=soft]');
+  const free=keep=>{
+   const gaps=[];let from=8;
+   const taken=[...document.querySelectorAll(keep+',.side,.history,#styleAnswer')].filter(x=>x.checkVisibility()).map(x=>x.getBoundingClientRect()).filter(r=>r.width&&r.top<top+48&&r.bottom>top-4).sort((a,b)=>a.left-b.left);
+   for(const r of taken){if(r.left-6>from)gaps.push([from,r.left-6]);from=Math.max(from,r.right+6);}if(wide-8>from)gaps.push([from,wide-8]);
+   return gaps;
+  };
+  const rooms=[free('[data-keep]'),...(soft&&!v.rest?[free('[data-keep]:not([data-keep=soft])')]:[])];
   // To try which parts have room lays the page out several times. So it is done only when something has changed that counts for it, and not with every second.
-  const key=JSON.stringify([tiny,v.dot,wide,innerHeight,gaps,ghostOf(v.say),(v.step??'').replace(/\d/g,'0'),v.of,v.more,v.signs.slice(0,2).map(x=>x.tone),halt.hidden,v.shape&&fit(v.shape,40,32)]);if(key===placed)return;placed=key;
-  const set=()=>{const w=el('isleRow').offsetWidth,x=gaps.filter(g=>g[1]-g[0]>=w).map(g=>Math.min(Math.max(wide/2-w/2,g[0]),g[1]-w)).sort((a,b)=>Math.abs(a+w/2-wide/2)-Math.abs(b+w/2-wide/2))[0];if(x===undefined)return false;pill.style.width=w+'px';pill.style.translate=x+'px';pill.style.visibility='';return true;};
-  pill.classList.toggle('new',v.dot==='new');pill.classList.toggle('ask',v.dot==='ask');pill.classList.toggle('small',tiny);for(const id of PARTS)el(id).classList.remove('off');
-  if(set())return;
-  if(!tiny)for(const id of PARTS){el(id).classList.add('off');if(set())return;}
-  pill.classList.add('small');if(!set())pill.style.visibility='hidden';
+  const key=JSON.stringify([tiny,lone,!!v.rest,!!v.card,v.card?.tone,v.dot,wide,innerHeight,rooms,ghostOf(v.say),(v.step??'').replace(/\d/g,'0'),v.of,v.more,v.signs.slice(0,2).map(x=>x.tone),halt.hidden,v.shape&&fit(v.shape,38,28)]);if(key===placed)return;placed=key;
+  let gaps=rooms[0];const set=()=>{const w=el('isleRow').offsetWidth,x=gaps.filter(g=>g[1]-g[0]>=w).map(g=>Math.min(Math.max(wide/2-w/2,g[0]),g[1]-w)).sort((a,b)=>Math.abs(a+w/2-wide/2)-Math.abs(b+w/2-wide/2))[0];if(x===undefined)return false;pill.style.width=w+'px';pill.style.translate=x+'px';pill.style.visibility='';return true;};
+  for(const [name,on] of [['new',v.dot==='new'],['ask',v.dot==='ask'],['rest',!!v.rest]])pill.classList.toggle(name,on);
+  const as=(small,alone)=>{pill.classList.toggle('small',small);pill.classList.toggle('lone',alone);};
+  if(v.rest){as(false,false);for(const id of PARTS)el(id).classList.remove('off');if(typing||!set())pill.style.visibility='hidden';return;}
+  for(gaps of rooms){
+   as(tiny,lone);for(const id of PARTS)el(id).classList.remove('off');
+   if(set())return;
+   if(!tiny)for(const id of PARTS){el(id).classList.add('off');if(set())return;}
+  }
+  as(true,true);for(gaps of rooms)if(set())return;
+  pill.style.visibility='hidden';
  }
 
  // ---- the page ----
@@ -281,16 +299,23 @@ function createIsland(){
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
   const vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,r=s?.ratio??1.8,w=two?Math.min(vw-16,880):Math.min(vw-16,560),h=Math.min(vh-16,two&&!low?820:9999),inner=w-32;
-  let next='stack',size,lw=0;
-  if(two){const most=low?h-52:Math.min(460,h-220),wide=low?Math.min(380,w*.46):360;size=s?fit({w:r,h:1},wide,most):[wide,Math.round(wide/r)];lw=low?Math.max(size[0],150):360;next='two';}
-  else if(s&&r<=1.1){size=fit({w:r,h:1},Math.min(inner*.54,inner-152),Math.min(420,vh*.44));next='side';}
-  else size=fit({w:r,h:1},inner,vh*.34);
+  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what,form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
+  // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
+  const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+10));
+  const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+14:0; // two lines of the sentence
+  let next='stack',size=[inner,0],lw=0,first=false,tight=false; // first: the card stands before everything else. tight: the finished stages stand below the others.
+  if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
+  else if(form){
+   const room=h-149,end=v.way.findIndex(x=>x.key==='end'),way=(end<0?Math.max(0,v.way.length-1):end)*34+65,above=room-68-tall-says-way,whole=fit(form,inner,vh*.34); // 149: the head and the foot. 34: a row of the way. 65: the one that runs.
+   if(r>1.1&&above>=Math.min(120,whole[1]))size=fit(form,inner,Math.min(vh*.34,above));
+   else{size=fit(form,Math.min(inner*.54,inner-152),Math.min(420,vh*.44));next='side';first=Math.max(size[1]+48,v.way.length*34+49)+20+says+tall>room;tight=first&&tall+way-14>room;}
+  }
   for(const [k,x] of Object.entries({'--w':w,'--h':h,'--pw':size[0],'--ph':size[1],'--lw':lw}))if(isle.style.getPropertyValue(k)!==x+'px')isle.style.setProperty(k,x+'px');
-  isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',two&&!s&&!v.curve&&!v.what);
-  const now=next+(low?'-low':'');if(now===kind)return;kind=now;isle.dataset.kind=next;
-  const [left,pic,what]=['isleLeft','islePic','isleWhat'].map(el);
-  if(two){sheet.prepend(left);left.append(pic);(low?el('isleSeries'):pic).after(what);}
-  else{scroller.prepend(pic);el('isleSeries').after(what);}
+  isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',bare);isle.toggleAttribute('data-tight',tight);
+  const now=next+(low?bare?'-low-bare':'-low':first?'-first':'');if(now===kind)return;kind=now;isle.dataset.kind=next;
+  if(two){sheet.prepend(left);left.append(pic);(low?el('isleSeries'):pic).after(said,what);}
+  else{scroller.prepend(pic);(next==='stack'?pic:el('isleWay')).after(said);el('isleSeries').after(what);} // On a phone the sentence is right below the picture, or below what stands beside it.
+  if(first||low&&bare)scroller.prepend(card);else (two?low?pic:el('isleWay'):said).after(card);
  }
  function drawPage(v){
   layout(v);const s=v.shape;
@@ -307,7 +332,7 @@ function createIsland(){
   else if(v.curve)part(el('islePic'),'curve'+v.curve.length+v.curve.at(-1),()=>{const {line,at}=curveOf(v.curve,v.curveTotal),[x,y]=at.at(-1);return '<svg class="i-curve" viewBox="-2 0 104 42" role="img" aria-label="誤差的曲線"><path class="low" d="M0 40H100"/><path class="to" d="'+line+'"/><circle cx="'+x+'" cy="'+y+'" r="1.6"/></svg><p class="i-cap"><b></b></p>';},q=>put(q('b'),v.loss==null?'':'誤差 '+v.loss.toFixed(3)));
   else part(el('islePic'),'',()=>'');
   drawWay(v);drawSeries(v);drawWhat(v);drawRows(el('isleNeeds'),v.needs);drawRows(el('isleRows'),v.after);
-  el('isleAfter').hidden=!v.after.length;el('isleAfter').firstElementChild.hidden=!v.after.some(x=>!x.thin);el('lineOpen').hidden=!v.lined;
+  el('isleAfter').hidden=!v.after.length;el('lineOpen').hidden=!v.lined;
   const foot=performance.now()<holds?[{do:'stop',icon:'stop',word:'停止中',off:true}]:v.foot; // The same here: no other button comes under the finger at once.
   part(el('isleFoot'),JSON.stringify(foot),()=>foot.map(b=>'<button type="button" class="i-act'+(b.main?' main':'')+(b.only?' only':'')+'" data-act="'+b.do+'" data-id="'+(v.id??'')+'"'+(b.off?' disabled':'')+(b.only?' aria-label="'+b.word+'" title="'+b.word+'"':'')+'>'+(b.icon?icon(b.icon):'')+(b.only?'':'<span>'+b.word+'</span>')+'</button>').join(''));
   edges();
@@ -328,16 +353,19 @@ function createIsland(){
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }
  function drawWhat(v){
-  const w=v.what,node=el('isleWhat');if(!w)return part(node,'',()=>'');
-  const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
-  part(node,JSON.stringify([w.id,w.asked,w.sent,w.soon,w.facts,w.pictures]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" data-act="all" aria-expanded="false" hidden><span>全文</span>'+icon('down')+'</button>'+(w.sent?'<button type="button" class="i-more" data-act="sent" aria-expanded="false"><span>補寫後的句子</span>'+icon('down')+'</button><p class="i-sent" hidden>'+safe(w.sent)+'</p>':w.soon?'<button type="button" class="i-more" disabled><span>補寫後的句子</span></button>':'') // It has its place before it is written, so nothing below moves.
-   +(w.pictures.length?'<div class="i-given">'+w.pictures.map(([src,name])=>'<figure><img src="'+safe(src)+'" alt=""><figcaption>'+name+'</figcaption></figure>').join('')+'</div>':'')+'<p class="i-facts">'+joined(w.facts)+'</p>'+(w.id?'<button type="button" class="i-more" data-act="info" data-id="'+w.id+'"><span>全部設定</span>'+icon('right')+'</button>':''),
+  const w=v.what,node=el('isleWhat'),said=el('isleAsked');if(!w){part(said,'',()=>'');return part(node,'',()=>'');}
+  const full=said.dataset.of===String(w.id)&&!!said.querySelector('.i-asked.all');
+  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" data-act="all" aria-expanded="false" hidden><span>全文</span>'+icon('down')+'</button>',
    q=>{const p=q('.i-asked');if(!p.classList.contains('all')&&!sheet.hidden)q('[data-act=all]').hidden=p.scrollHeight<=p.clientHeight+2;});
+  said.dataset.of=w.id;if(full&&!said.querySelector('.i-asked.all'))deeds.all(said.querySelector('[data-act=all]'));
+  const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
+  part(node,JSON.stringify([w.id,w.sent,w.soon,w.facts,w.pictures]),()=>(w.sent?'<button type="button" class="i-more" data-act="sent" aria-expanded="false"><span>補寫後的句子</span>'+icon('down')+'</button><p class="i-sent" hidden>'+safe(w.sent)+'</p>':w.soon?'<button type="button" class="i-more" disabled><span>補寫後的句子</span></button>':'') // It has its place before it is written, so nothing below moves.
+   +(w.pictures.length?'<div class="i-given">'+w.pictures.map(([src,name])=>'<figure><img src="'+safe(src)+'" alt=""><figcaption>'+name+'</figcaption></figure>').join('')+'</div>':'')+'<p class="i-facts">'+joined(w.facts)+'</p>'+(w.id?'<button type="button" class="i-more" data-act="info" data-id="'+w.id+'"><span>全部設定</span>'+icon('right')+'</button>':''));
   node.dataset.of=w.id;for(const name of unfolded){const b=node.querySelector('[data-act='+name+'][aria-expanded=false]');if(b)deeds[name](b);}
  }
  function drawRows(node,list){
-  part(node,JSON.stringify(list.map(x=>[x.key,x.title,x.note,x.act,x.open,x.shape,x.src,x.tone])),()=>list.map(x=>'<div class="i-row'+(x.thin?' thin':'')+(x.tone?' '+x.tone:'')+'" data-key="'+x.key+'">'+(x.open?'<button type="button" class="i-hit" data-act="'+x.open+'" data-id="'+(x.id??'')+'" aria-label="打開：'+safe(x.title)+'"></button>':'')
-   +'<span class="i-k">'+(x.shape?chip(x.shape,40,36):x.thin?icon(x.icon):ring(x.icon,0,32,x.tone??'',x.src))+'</span><span><span class="i-title">'+safe(x.title)+'</span><small></small>'+(x.note?'<small class="i-note">'+safe(x.note)+'</small>':'')+'</span>'
+  part(node,JSON.stringify(list.map(x=>[x.key,x.title,x.note,x.act,x.open,x.shape,x.src,x.tone])),()=>list.map(x=>'<div class="i-row'+(x.tone?' '+x.tone:'')+'" data-key="'+x.key+'">'+(x.open?'<button type="button" class="i-hit" data-act="'+x.open+'" data-id="'+(x.id??'')+'" aria-label="打開：'+safe(x.title)+'"></button>':'')
+   +'<span class="i-k">'+(x.shape?chip(x.shape,40,36):ring(x.icon,0,32,x.tone??'',x.src))+'</span><span><span class="i-title">'+safe(x.title)+'</span><small></small>'+(x.note?'<small class="i-note">'+safe(x.note)+'</small>':'')+'</span>'
    +(x.act?'<button type="button" class="i-do'+(x.act.icon?'':' word')+'" data-act="'+x.act.do+'" data-id="'+x.act.id+'" aria-label="'+safe(x.act.word+'：'+shorten(x.title,60))+'">'+(x.act.icon?icon(x.act.icon):x.act.word)+'</button>':x.open?'<span class="i-to">'+icon('right')+'</span>':'')+'</div>').join(''),
    ()=>list.forEach((x,i)=>{const row=node.children[i],small=row.querySelector('small'),subs=x.sub.filter(Boolean);small.hidden=!subs.length;if(small.children.length===subs.length)subs.forEach((t,k)=>put(small.children[k],t));else small.innerHTML=joined(subs);turned(row.querySelector('circle+circle'),x.share??0);picture(row.querySelector('.i-chip img'),x.shape?.src);turned(row.querySelector('.i-edge .to'),0);}));
  }
@@ -347,9 +375,9 @@ function createIsland(){
  const from=(a,b)=>{const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return {x:x.left-y.left,y:x.top-y.top,s:x.height/y.height};};
  function movement(back){
   // The page is laid out once and cut to the size of the pill at first. So the island grows out of itself, and nothing is laid out again while it moves.
-  const p=pill.getBoundingClientRect(),s=sheet.getBoundingClientRect(),t={duration:back?200:240,easing:EASE,fill:'both'},list=[],way=frames=>back?frames.reverse():frames;
+  const p=pill.getBoundingClientRect(),air=parseFloat(getComputedStyle(pill,'::before').top)||0,s=sheet.getBoundingClientRect(),t={duration:back?200:240,easing:EASE,fill:'both'},list=[],way=frames=>back?frames.reverse():frames;
   if(calmly()||!p.width)return [sheet.animate(way([{opacity:0},{opacity:1}]),{duration:120,fill:'both'})];
-  list.push(sheet.animate(way([{clipPath:`inset(${p.top-s.top}px ${s.right-p.right}px ${s.bottom-p.bottom}px ${p.left-s.left}px round ${p.height/2}px)`},{clipPath:'inset(0 0 0 0 round 28px)'}]),t));
+  list.push(sheet.animate(way([{clipPath:`inset(${p.top+air-s.top}px ${s.right-p.right}px ${s.bottom-p.bottom+air}px ${p.left-s.left}px round ${p.height/2-air}px)`},{clipPath:'inset(0 0 0 0 round 28px)'}]),t));
   // The small frame and the time have the same proportions in both forms, so they only grow. A copy flies above the part that scrolls.
   const small=pill.querySelector('.i-chip>b'),large=sheet.querySelector('.i-frame');
   if(small&&large){
@@ -357,16 +385,16 @@ function createIsland(){
    const move=fly.animate(way([{transform:`translate(${a.x}px,${a.y}px) scale(${a.s})`,borderRadius:4/a.s+'px'},{transform:'none',borderRadius:'12px'}]),t);move.after=()=>{fly.remove();for(const x of stay)x.style.visibility='';};list.push(move);
   }
   const say=el('isleSay'),big=el('isleBig');if(say.checkVisibility()){const b=from(say,big);list.push(big.animate(way([{transform:`translate(${b.x}px,${b.y}px) scale(${b.s})`},{transform:'none'}]),t));}
-  for(const x of [...['isleSub','isleShut','isleWay','isleSeries','isleWhat','isleAfter','isleNeeds','isleFoot'].map(el),sheet.querySelector('.i-cap')])if(x)list.push(x.animate(way([{opacity:0,transform:'translateY(-8px)'},{opacity:1,transform:'none'}]),{duration:back?90:170,delay:back?0:70,easing:back?'linear':EASE,fill:'both'}));
+  for(const x of [...['isleSub','isleShut','isleCard','isleWay','isleSeries','isleAsked','isleWhat','isleAfter','isleNeeds','isleFoot'].map(el),sheet.querySelector('.i-cap')])if(x)list.push(x.animate(way([{opacity:0,transform:'translateY(-8px)'},{opacity:1,transform:'none'}]),{duration:back?90:170,delay:back?0:70,easing:back?'linear':EASE,fill:'both'}));
   return list;
  }
  const settle=()=>{for(const m of moves){m.after?.();m.cancel();}moves=[];};
  function show(){
   if(open||!view.kind)return;
-  const turns=moves.length;open=true;isle.dataset.form='page';mark(tap,'aria-expanded','true');
+  const turns=moves.length;open=true;isle.dataset.form='page';mark(tap,'aria-expanded','true');metricsNext=0;watchCard();
   if(turns){for(const m of moves)m.reverse();moves[0].finished.then(()=>{if(open)settle();}).catch(()=>{});return;} // Pressed again while it closes: it turns round where it is.
   // Whoever writes keeps the caret and the keyboard. Everybody else gets the focus into the page.
-  writing=writes()?document.activeElement:null;sheet.hidden=false;farNext=0;view=viewOf(facts());drawPage(view);scroller.scrollTop=0;el('isleLeft').scrollTop=0;el('isleSeries').dataset.at='';drawPage(view);
+  writing=writes()?document.activeElement:null;sheet.hidden=false;farNext=0;if(!el('isleRare').hidden)deeds.rare(sheet.querySelector('[data-act=rare]'));view=viewOf(facts());drawPage(view);scroller.scrollTop=0;el('isleLeft').scrollTop=0;el('isleSeries').dataset.at='';drawPage(view);
   moves=movement();const mine=moves;mine[0].finished.then(()=>{if(moves===mine&&open)settle();}).catch(()=>{});
   // Its name is what goes on at this moment. It stays so while it is open, or each new second would be read out.
   mark(sheet,'aria-label',[view.big,...view.sub].join('，'));sheet.ariaModal=writing?null:'true';if(!writing)sheet.focus({preventScroll:true});
@@ -384,7 +412,7 @@ function createIsland(){
  addEventListener('keydown',e=>{
   if(!open||e.isComposing)return;
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();hide();}
-  else if(e.key==='Tab'){const all=[...sheet.querySelectorAll('button:not([disabled])')].filter(x=>x.checkVisibility()),edge=e.shiftKey?all[0]:all.at(-1),at=document.activeElement;if(at===edge||!sheet.contains(at)||at===sheet&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0]).focus();}}
+  else if(e.key==='Tab'){const all=[...sheet.querySelectorAll('button:not([disabled]),a[href]')].filter(x=>x.checkVisibility()),edge=e.shiftKey?all[0]:all.at(-1),at=document.activeElement;if(at===edge||!sheet.contains(at)||at===sheet&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0]).focus();}}
  },true);
  // A push upwards takes the page along: from the head or the foot always, from the middle only when there is nothing left to scroll.
  let push=null;const once=()=>{const swallow=e=>{e.stopPropagation();e.preventDefault();};addEventListener('click',swallow,{capture:true,once:true});setTimeout(()=>removeEventListener('click',swallow,true),60);};
@@ -409,8 +437,9 @@ function createIsland(){
  // ---- what can be done here. Each one is something that the page could do already ----
  const jobOf=id=>data.jobs.find(j=>j.id===id)??news.find(n=>n.id===id)?.job,read=id=>{for(const n of news)if(n.id===id)n.seen=true;};
  const deeds={
-  all(b){const on=el('isleWhat').querySelector('.i-asked').classList.toggle('all');mark(b,'aria-expanded',String(on));b.firstChild.textContent=on?'收起':'全文';edges();},
+  all(b){const on=el('isleAsked').querySelector('.i-asked').classList.toggle('all');mark(b,'aria-expanded',String(on));b.firstChild.textContent=on?'收起':'全文';edges();},
   sent(b){const p=el('isleWhat').querySelector('.i-sent');p.hidden=!p.hidden;mark(b,'aria-expanded',String(!p.hidden));edges();},
+  rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
   show(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);read(id);},
@@ -420,11 +449,10 @@ function createIsland(){
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},
-  box(){hide();caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
+  box(b,id){const j=jobOf(id);hide();studio.toBox(j&&{...j,reference_url:studio.box('change').text.trim()&&j.reference_url?j.reference_url:''});caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
-  card(){hide();if(el('moreBox').hidden)el('moreOpen').click();el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});},
  };
- sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
+ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(b.dataset.act==='show'&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 
  // ---- what is over, until it was seen ----
  // {id, job, kind: done, bad or halt, at, on: it lay on the canvas, batch, again, first, missed, back: its words are in the box again, last: the last step picture}
@@ -524,42 +552,37 @@ function createIsland(){
   const s=data.vision,helps=s?.stage==='prompt',thumb=reading&&el('thumb'+readingSlot),started=reading?visionStart:Date.parse(s?.started??'')||0;
   return {word:translatingStyle?'整理對照':helps?WORDS[s.task]??'整理提示詞':'讀圖',stage:s?.stage??'',started,usual:reading?visionTypical:null,picture:thumb?.naturalWidth?{w:thumb.naturalWidth,h:thumb.naturalHeight,src:thumb.src}:null};
  }
- let gap=0,held='',alone=0,heardAt=Date.now(); // heardAt: the last answer of the workbench.
+ let gap=0,card={share:null,busy:false,kept:false,known:false,soon:true,warned:false},heardAt=Date.now(); // card: what showRuntime() has found out. heardAt: the last answer of the workbench.
  function facts(){
-  const now=Date.now(),lost=pollingError&&now-heardAt>10000?pollingError===true?'gone':pollingError:'',card=hardware?.gpu,phone=innerWidth<=820||innerHeight<500,bringing=el('importDialog').hasAttribute('data-busy')&&!el('importDialog').open;
+  const now=Date.now(),lost=pollingError&&now-heardAt>10000?pollingError===true?'gone':pollingError:'',phone=innerWidth<=820||innerHeight<500,bringing=el('importDialog').hasAttribute('data-busy')&&!el('importDialog').open;
   sift(now);
   const running=data.jobs.find(j=>j.id===data.active),until=c=>c?Math.max(0,(c.end-now)/1000):null,backup=backups?.going?.();
-  return {now,data,lost,presets,limits,own:ownLimits,unet:PAGE.unet,kind:kindName,asked,sent:sentText,redo:redoLabel,slow:j=>isLarge(j.options?.helper??'builtin'),base,preview:j=>'/api/preview/'+j.id+'?n='+j.preview,log:id=>stages[id]??{},
+  return {now,data,lost,seen:r=>pictureFor(r),presets,limits,own:ownLimits,unet:PAGE.unet,kind:kindName,asked,sent:sentText,redo:redoLabel,slow:j=>isLarge(j.options?.helper??'builtin'),base,preview:j=>'/api/preview/'+j.id+'?n='+j.preview,log:id=>stages[id]??{},
    left:countdown?.id===data.active?until(countdown):null,batchLeft:data.batch?until(batchCountdown):null,pressed:stopPending,onCanvas:!!running&&!el('canvasWaiting').hidden&&!!studio?.waitsFor(running.id),
    between:!running&&!!data.line?.length&&!data.line_note&&now-gap<1500,news,training:run?{run,far:far&&{...far,age:(now-far.at)/1000}}:null,trained:trained&&{...trained,age:(now-trained.at)/1000},
    reading:readingNow(),talk:talk?.going?.()??null,backup:backup||null,bring:bringing?{text:el('importDoing').textContent,part:el('importPart').textContent,share:el('importBar').hidden?0:el('importBar').value}:null,
-   held,shown:open?view.id:undefined,trains:!!hardware?.lease?.mine&&hardware.lease.task==='train',gpu:!open?null:!hardware?'soon':Number.isFinite(card?.util)&&card.total_mib>0?card:null,phone,alone:alone?(now-alone)/1000:0,close:narrow.matches&&el('canvasZoom').value!=='fit'};
+   card,shown:open?view.id:undefined,trains:!!hardware?.lease?.mine&&hardware.lease.task==='train',phone,close:narrow.matches&&el('canvasZoom').value!=='fit'};
  }
 
  // ---- painting. The numbers go on by a clock of its own, twice a second, while there is something to show ----
- let view={form:'none'},heard='',due=false;
- const only=()=>!!run&&!data.active&&!data.analyzing&&!reading&&!assisting;
+ let view={},heard='',due=false,begins=0; // begins: work has just begun on the open page. Its picture lies where the card was, so for a moment a press there was meant for the card.
  function paint(){
-  if(only())alone||=Date.now();else alone=0;
-  const next=viewOf(facts());
-  if(next.form==='none'){if(open)return hide();view=next;if(!moves.length){isle.dataset.form='none';pill.hidden=true;}tell('');return;}
-  view=next;pill.hidden=false;if(!open&&!moves.length)isle.dataset.form='pill';
+  const rested=view.rest;view=viewOf(facts());if(open&&rested&&!view.rest)begins=performance.now()+600;pill.hidden=false;isle.toggleAttribute('data-rest',!!view.rest);if(!open&&!moves.length)isle.dataset.form='pill';
   if(!moves.length)drawPill(view);if(open)drawPage(view);
   // Read out is only what is new: an end, a failure, a wait, a lost connection. The stages are in #runtimeState, and the seconds nowhere.
   tell(view.heard||(view.tone!=='run'?[view.big,view.told,...view.sub].filter(Boolean).join('，'):view.big==='停了'?[view.big,...view.sub].join('，'):view.fresh?view.big:''));
  }
  const tell=text=>{if(text!==heard){heard=text;put(el('isleTell'),text);}};
- // now: what showRuntime() has found out about the card of somebody else.
+ // now: what showRuntime() has found out about the card. While one look fails, the last one still counts.
  function look(now={}){
-  const running=data.jobs.find(j=>j.id===data.active);if('held' in now)held=now.held;
-  if(!pollingError)heardAt=Date.now();
+  const running=data.jobs.find(j=>j.id===data.active);if(!pollingError){card=now.card??card;heardAt=Date.now();}
   if(running){gap=Date.now();watch(running);}
   void askTraining();
   // The list and what ended with it come one after the other. Between them nothing would seem to go on, and the open page would close.
   if(!due){due=true;queueMicrotask(()=>{due=false;paint();});}
  }
  let clock=0;
- const tick=()=>{clearTimeout(clock);if(document.hidden)return;clock=setTimeout(tick,500);if(open&&data.batch)candidateNotice();void askTraining();if(view.form!=='none'||news.length)paint();};
+ const tick=()=>{clearTimeout(clock);if(document.hidden)return;clock=setTimeout(tick,500);if(open&&data.batch)candidateNotice();void askTraining();if(!view.rest||open||news.length)paint();};
  document.addEventListener('visibilitychange',tick);addEventListener('resize',()=>{keyed();kind='';paint();});window.visualViewport?.addEventListener('resize',paint);
  for(const kind of ['focusin','focusout'])document.addEventListener(kind,()=>setTimeout(paint));
  el('trainDialog').addEventListener('close',()=>{runNext=0;void askTraining();});
@@ -567,6 +590,6 @@ function createIsland(){
  {const b=data.last_batch;if(b)welcome(b);}
  function welcome(b){let told='';try{told=localStorage.getItem('noctq.seenBatch')}catch{}if(b?.reason&&b.ended!==told)series(b);}
  tick();
- return {look,ended,again,series,welcome,shape:j=>shapeOf(j,{presets,limits,own:ownLimits},base(j)),open:show,close:hide};
+ return {look,ended,again,series,welcome,keyed,shape:j=>shapeOf(j,{presets,limits,own:ownLimits},base(j)),open:show,close:hide,isOpen:()=>open};
 }
 island=createIsland();showRuntime();

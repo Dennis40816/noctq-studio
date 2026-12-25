@@ -163,7 +163,7 @@ def weighed(tokens, no, yes):
 async def about(session, model):
     """(what the model can do, the context length that its model file names or None)"""
     if model in noctq_basalt.MODELS:
-        return ['completion', 'vision'], CONFIG.basalt_options.get('max-context', noctq_basalt.CONTEXT)
+        return ['completion', 'vision'], noctq_basalt.context(model)
     async with session.post(HOST + '/api/show', json={'model': model}) as reply:
         if reply.status == 404:
             raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')

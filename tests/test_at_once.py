@@ -181,6 +181,14 @@ class AtOnce(unittest.TestCase):
                 with mock.patch.object(noctq_basalt.CONFIG, 'basalt_options', options):
                     self.assertEqual([noctq_helper.at_once(helper) for helper in ('basalt:Fast', 'ollama', 'builtin', 'clip')], [many, 1, 1, 1], options)
 
+    def test_a_training_that_remembers_a_model_that_is_gone_gets_the_first_one_that_is_left(self):
+        def now(main, large, *names):
+            with mock.patch.multiple(noctq_helper.CONFIG, vision_model=main, large=large):
+                return [noctq_helper.still(name) for name in names]
+        self.assertEqual(now('new:1', {'ollama': 'new:1', 'basalt:Fast': 'Fast'}, 'ollama', 'ollama:new:1', 'ollama:old:1', 'basalt:Fast', 'builtin', None), ['ollama', 'ollama', 'ollama', 'basalt:Fast', 'builtin', None])
+        self.assertEqual(now('', {'basalt:Fast': 'Fast'}, 'ollama', 'ollama:old:1', 'basalt:Gone'), ['basalt:Fast', 'basalt:Fast', 'basalt:Gone'])
+        self.assertEqual(now('', {}, 'ollama'), ['ollama'])
+
     def test_two_models_are_never_asked_at_the_same_time(self):
         made = self.add(6)
         for writer, checker, most in (('basalt:Fast', 'ollama', 4), ('ollama', 'basalt:Fast', 4), ('ollama', 'builtin', 1)):

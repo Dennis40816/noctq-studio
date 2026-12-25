@@ -140,6 +140,10 @@ class Settings(Case):
 
     def test_the_commands_that_start_along_are_texts(self):
         self.assertEqual((self.config().launch()['start_with'], self.config(start_with=[' a.ps1 -Preview ']).launch()['start_with']), ([], ['a.ps1 -Preview']))
+        config = self.config(start_with=['a.ps1'])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, 'data_dir', Path(folder)):
+            config.along_off().touch()
+            self.assertEqual((config.launch()['start_with'], config.start_with), ([], ['a.ps1']), 'the switch leaves them out, and forgets none')
         for wrong in ('a.ps1', [''], [['a.ps1']], [{'script': 'a.ps1'}], {}):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, 'start_with'):
                 self.config(start_with=wrong)
@@ -156,6 +160,96 @@ class Settings(Case):
                 self.assertEqual(json.loads(there), {**json.loads(text), 'k': ['x']})
                 self.assertEqual(setup.with_key(there, 'k', None), text if gone is None else gone)
         self.assertEqual(setup.with_key('{"a": 1}', 'k', None), '{"a": 1}')
+
+    def test_a_model_of_basalt_is_added_without_touching_the_rest(self):
+        def add(*words, code=0):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--basalt-model', *words]), code)
+            self.assertNotIn('secret', out.getvalue(), 'nothing that stood there is shown')
+            return out.getvalue()
+        files = [self.put(f'models/{name}.basalt', b'') for name in ('Slow-30B', 'Fast-35B')]
+        before = '\ufeff{ "_note": "secret",\r\n  "basalt_models": {"models/Fast-35B.basalt": "快"}, "label":   "secret"}\r\n'
+        path = self.dir / 'noctq.local.json'
+        path.write_bytes(before.encode())
+        read = lambda: json.loads(path.read_bytes().decode('utf-8-sig'))
+        said = add(str(files[0]), '--name', 'Glimmer', '--option', 'spec=0', '--option', 'kv=int8', '--option', 'reasoning-wrap-up=bare')
+        self.assertIn('已加入模型：Glimmer', said)
+        slow = files[0].as_posix()
+        own = {'name': 'Glimmer', 'options': {'spec': 0, 'kv': 'int8', 'reasoning-wrap-up': 'bare'}}
+        self.assertEqual(read(), {'_note': 'secret', 'basalt_models': {'models/Fast-35B.basalt': '快', slow: own}, 'label': 'secret'})
+        now = path.read_bytes().decode()
+        around = lambda text: (text[:text.index('"basalt_models"')], text[text.index(', "label"'):])
+        self.assertEqual(around(now), around(before), 'every other letter stays')
+        kept = [*self.dir.glob('*.bak')]
+        self.assertEqual([k.read_bytes() for k in kept], [before.encode()])
+        # The same once more writes nothing. One option more leaves the others and the name.
+        self.assertIn('已經有', add(str(files[0]), '--option', 'spec=0'))
+        self.assertEqual(len([*self.dir.glob('*.bak')]), 1)
+        self.assertIn('已更新模型', add(str(files[0]), '--option', 'max-running=2'))
+        own['options']['max-running'] = 2
+        self.assertEqual(read()['basalt_models'][slow], own)
+        self.assertIn('已更新模型：很快', add(str(files[1]), '--name', '很快'))
+        self.assertEqual(read()['basalt_models'], {'models/Fast-35B.basalt': '很快', slow: own}, 'the way in which its file was written stays')
+        kept = path.read_bytes()
+        self.assertIn('找不到', add(str(self.dir / 'models/none.basalt'), code=1))
+        self.assertIn('--option', add(str(files[0]), '--option', 'spec', code=1))
+        self.assertIn('沒有改動', add(str(self.put('models/fine.gguf', b'')), code=1))
+        self.assertEqual(path.read_bytes(), kept)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            setup.main(['--name', 'x'])
+
+    def test_a_model_of_ollama_leaves_the_menus(self):
+        path = self.dir / 'noctq.local.json'
+        old, new = 'own/Qwen3.6-35B:Q4', 'other-qwen4:32k'
+
+        def drop(word, code=0, **data):
+            path.write_text(json.dumps({'label': 'secret', **data}), encoding='utf-8')
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--drop-model', word]), code)
+            self.assertNotIn('secret', out.getvalue(), 'nothing else that stood there is shown')
+            now = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(now.pop('label'), 'secret')
+            return out.getvalue(), now
+        # The main one goes, and the next one takes its place.
+        said, now = drop('QWEN3.6', vision_model=old, vision_models={old: '舊的', new: '新的'}, training_model=old)
+        self.assertEqual(now, {'vision_model': new, 'vision_models': {new: '新的'}, 'training_model': ''})
+        self.assertIn(f'改用：{new}', said)
+        self.assertIn('模型檔沒有刪除', said)
+        # One of the others goes, and the main one stays.
+        self.assertEqual(drop('qwen3.6', vision_model=new, vision_models={old: ''})[1], {'vision_model': new, 'vision_models': {}})
+        # Only one of Basalt is left.
+        said, now = drop('qwen3.6', vision_model=old, basalt_models={'models/Fast-35B.basalt': '快'})
+        self.assertEqual(now, {'vision_model': '', 'basalt_models': {'models/Fast-35B.basalt': '快'}})
+        self.assertIn('改用：Fast-35B', said)
+        self.assertIn('改用內建模型', drop('qwen3.6', vision_model=old)[0])
+        # One of Basalt goes by its file or by the name that is shown, and training forgets it.
+        packs = {'models/Fast-35B.basalt': {'name': '快', 'options': {'spec': 0}}, 'models/Slow-30B.basalt': '慢'}
+        for word, left in (('fast', 'models/Slow-30B.basalt'), ('慢', 'models/Fast-35B.basalt')):
+            said, now = drop(word, vision_model=new, basalt_models=packs, training_model='Fast-35B')
+            self.assertEqual(now, {'vision_model': new, 'basalt_models': {left: packs[left]}, 'training_model': '' if word == 'fast' else 'Fast-35B'})
+        for word in ('none', ' '):
+            self.assertIn('--drop-model' if word == ' ' else '沒有改動', drop(word, code=1, vision_model=old)[0])
+
+    def test_a_model_of_ollama_joins_the_menus(self):
+        path = self.dir / 'noctq.local.json'
+        path.write_text(json.dumps({'label': 'secret', 'vision_model': 'main:32k'}), encoding='utf-8')
+
+        def add(*said, code=0):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--ollama-model', *said]), code)
+            self.assertNotIn('secret', out.getvalue())
+            return out.getvalue(), json.loads(path.read_text(encoding='utf-8'))
+        said, now = add('eyes:32k', '--name', '看圖')
+        self.assertEqual(now, {'label': 'secret', 'vision_model': 'main:32k', 'vision_models': {'eyes:32k': '看圖'}})
+        self.assertIn('已加入模型：看圖', said)
+        self.assertIn('已經有這個模型', add('eyes:32k')[0])
+        self.assertIn('已更新模型', add('eyes:32k', '--name', '眼睛')[0])
+        kept = path.read_bytes()
+        self.assertIn('沒有改動', add('not a tag', code=1)[0])
+        self.assertEqual(path.read_bytes(), kept)
 
     def test_a_broken_file_is_not_touched(self):
         path = self.put('noctq.local.json', '{"board_port": 1}')
@@ -352,7 +446,10 @@ class Checks(Case):
         self.assertEqual((cfg.basalt_models, cfg.basalt_port in cfg.allowed_ports, self.config().basalt_port in self.config().allowed_ports), ({name: self.dir / 'models/Fast-35B-Q3.0.basalt'}, True, False))
         self.assertEqual((cfg.training_helper, self.config(**data, training_model=name).training_helper, self.config(**data, training_model='a/Big-35B:Q4').training_helper), ('', 'basalt:' + name, 'ollama'))
         self.assertEqual(self.config(**data, training_model=name).large, cfg.large, 'it is no model of Ollama')
-        for wrong in ({'models/fine.gguf': ''}, {'models/bad name.basalt': ''}, {'a/same.basalt': '', 'b/same.basalt': ''}, {'models/fine.basalt': 3}):
+        own = self.config(basalt_models={'models/a.basalt': {'name': ' 慢 ', 'options': {'spec': 0}}, 'models/b.basalt': {}, 'models/c.basalt': '快'})
+        self.assertEqual((own.large_names, own.basalt_own), ({'basalt:a': '慢', 'basalt:b': '', 'basalt:c': '快'}, {'a': {'spec': 0}, 'b': {}, 'c': {}}), 'one model can have options of its own')
+        for wrong in ({'models/fine.gguf': ''}, {'models/bad name.basalt': ''}, {'a/same.basalt': '', 'b/same.basalt': ''}, {'models/fine.basalt': 3}, {'models/fine.basalt': {'spec': 0}},
+                      {'models/fine.basalt': {'name': 3}}, {'models/fine.basalt': {'options': []}}):
             with self.assertRaisesRegex(ValueError, 'basalt_models'):
                 self.config(basalt_models=wrong)
         with self.assertRaisesRegex(ValueError, 'basalt_url'):

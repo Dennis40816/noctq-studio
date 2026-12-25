@@ -40,6 +40,14 @@ def current(name):
     return OLLAMA if CONFIG.vision_model and name == f'{OLLAMA}:{CONFIG.vision_model}' else name
 
 
+def still(name):
+    """For what the settings of a training remember. A model of Ollama that is no longer in the settings file gives its place to the
+    first large one that is left. A question that names such a model gets an error instead: nobody else answers in its name."""
+    name = current(name)
+    gone = isinstance(name, str) and name.partition(':')[0] == OLLAMA and name not in CONFIG.large
+    return next(iter(CONFIG.large), name) if gone else name
+
+
 def chosen(name):
     """Check the helper that the page asked for."""
     name = current(name)
@@ -65,7 +73,8 @@ def is_large(helper):
 
 def at_once(helper):
     """How many questions this helper answers at the same time. Only Basalt has room for several."""
-    return noctq_basalt.at_once() if is_large(helper) and noctq_ollama.MODELS.get(current(helper)) in noctq_basalt.MODELS else 1
+    model = noctq_ollama.MODELS.get(current(helper)) if is_large(helper) else None
+    return noctq_basalt.at_once(model) if model in noctq_basalt.MODELS else 1
 
 
 def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):

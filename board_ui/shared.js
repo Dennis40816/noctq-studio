@@ -154,10 +154,11 @@ const noctqShared=(()=>{
 
  // ---------- one box ----------
  // what: {name, mine(key), read(), put(row, before, asked), clear(row), calm(), line}. read() gives {key, body}, null when nothing in the box is a sentence, or undefined while a picture has no name yet.
+ // Two boxes may have the same line, and one of them is seen: shown(). enter() goes to the page of the other one, and entered() shows what was put there.
  // before: what stood in the box, {key, body}, or null when it was empty. asked: he took this sentence himself. add(body, now): the first words that go out may take more along. over(): he emptied the box.
  function addBox(what){
   const b=newBox(''),others=new Map(); // Every open sentence of this kind, by its id.
-  let seen=null,looking=true,quiet=false,ready=false,changed=0,since=0,emptied=0,offer=null,waited=0,mirror=false,told=new Set();
+  let seen=null,looking=true,quiet=false,ready=false,changed=0,since=0,emptied=0,offer=null,waited=0,mirror=false,anew=false,told=new Set();
   const own={what,b,others};
   // Whatever may have changed something calls this. It looks at the box itself, so a call too many does no harm.
   // looking: nobody has touched the page since the box followed. What the page changes by itself then is not sent, or two pages would write for one person.
@@ -167,9 +168,12 @@ const noctqShared=(()=>{
    if(looking||mirror){seen=now;return;}
    if(sameValue(now,seen))return;
    const h=b.held,was=seen;seen=now;if(!now&&!h?.body)return;
-   const body=now&&mergedBody(h?.body,h?.body?was?.body:null,now.body),key=(now??h).key;if(body)what.add?.(body,now.body);else what.over?.();
-   write_(key,body);
+   const body=now&&mergedBody(h?.body,h?.body&&!anew?was?.body:null,now.body),key=(now??h).key;if(body)what.add?.(body,now.body);else what.over?.();
+   anew=false;write_(key,body);
   }
+  // The page shows the other box now, or this one again. Nobody wrote anything by that. anew: what is chosen for every picture may be another one since then, and goes along with the next word.
+  own.turned=()=>{const now=what.read();if(now===undefined)return;seen=now;anew=!!what.shown?.();};
+  own.moved=(held,was)=>{b.held=held;seen=was;anew=!!held;offer=null;if(held){others.delete(held.id);ready&&persist();}};own.seen=()=>seen;
   function write_(key,body){
    boxWrite(b,key,body,next(),crypto.randomUUID());offer=null;changed=Date.now();if(!body)others.delete(b.held?.id);since||=changed;emptied=body?0:changed;
    if(body)for(const is of namesIn(body))pictures.keep(is);
@@ -199,10 +203,10 @@ const noctqShared=(()=>{
    return true;
   };
   own.news=(out,about)=>{
-   const mine=out.drafts.filter(r=>what.mine(r.key));
+   const mine=out.drafts.filter(r=>r.id===b.held?.id||what.mine(r.key)&&!boxes.some(x=>x!==own&&x.b.held?.id===r.id));
    // It may be an older copy of the history. What this page knows of the other sentences goes there too, and nothing happens when it is there already.
    if(about.moved)for(const r of others.values())if(r.id!==b.held?.id&&!left.some(x=>x.id===r.id)&&!mine.some(x=>x.id===r.id&&sameValue(x.body,r.body)))left.push({...boxRow({writer,held:{...r,was:0,n:next(),again:true}}),writer,device:device(),store:''});
-   if(out.since===0)others.clear();
+   if(out.since===0)others.clear();for(const r of out.drafts)if(!what.mine(r.key))others.delete(r.id); // It goes on as a sentence of another kind.
    for(const r of mine){
     if(r.body)others.set(r.id,r);else others.delete(r.id);
     if(r.body&&b.held&&r.id.startsWith(b.held.id+'.'))apart(b.held.id);
@@ -218,8 +222,11 @@ const noctqShared=(()=>{
    if(!offer||b.sending)return;
    const h=b.held;if(h?h.id!==offer.id||h.dirty||offer.rev<=h.was:!offer.body||!isEmpty()){offer=null;waited=0;tell();return;}
    if(!force&&!mirror&&(!what.calm()||Date.now()-handled<TOUCHED)){waited||=Date.now();setTimeout(settle,400);tell();return;}
-   const row=offer;offer=null;waited=0;put(row);
+   const row=offer;offer=null;waited=0;
+   const other=row.body&&!what.mine(row.key)&&boxes.find(x=>x!==own&&x.what.mine(row.key));
+   if(other){b.held=null;put(null);other.offered(row);}else put(row);
   }
+  own.offered=row=>{others.set(row.id,row);if(ready&&!b.held&&isEmpty())offer=row;settle();tell();};
   own.settle=settle;
   // The box looks at something else now. A sentence that waits for just this comes into it, when it is empty.
   own.fit=()=>{if(!ready||b.held||offer||!isEmpty())return;offer=own.list().find(what.fits)??null;settle(true);};
@@ -244,7 +251,8 @@ const noctqShared=(()=>{
    });
   }
   // Puts a sentence into the box as if he had written it. It is a new one.
-  own.bring=({key,body})=>named(()=>{const before=own.aside();put({id:crypto.randomUUID(),key,rev:0,body},true,before);b.held=null;looking=false;write_(key,body);void sync(true);});
+  own.bring=({key,body})=>named(()=>{const far=enter(),before=own.aside();put({id:crypto.randomUUID(),key,rev:0,body},true,before);b.held=null;looking=false;write_(key,body);if(far)what.entered();void sync(true);});
+  const enter=()=>{const far=what.shown&&!what.shown();if(far)what.enter();return far;};
   // A picture that was just added has no name for a moment. What stands in the box cannot be put away before.
   const named=job=>{if(what.read()===undefined)setTimeout(named,50,job);else job();};
   // The box makes room. What stands in it stays open, on the workbench and in the list.
@@ -255,18 +263,22 @@ const noctqShared=(()=>{
    others.set(h.id,{id:h.id,key:h.key,rev:h.was,body:h.body,device:device(),changed:new Date().toISOString(),last:writer,heard:h.heard,aside:h.aside});return h;
   };
   own.swap=row=>named(()=>{
-   const before=own.aside(),id=before?.id,x=left.find(x=>x.id===row.id&&x.writer===writer&&x.body),now={...(others.get(row.id)??row),...(x?{body:x.body}:{})};put(now,true,before);const back=id&&others.get(id);
+   const far=enter(),before=own.aside(),id=before?.id,x=ownOf(row.id),now={...(others.get(row.id)??row),...(x?{body:x.body}:{})};put(now,true,before);const back=id&&others.get(id);
    // It is his own, and still on its way: it goes on where it was.
-   if(x){left=left.filter(y=>y!==x);others.delete(x.id);Object.assign(b.held,{was:x.was,n:x.n,dirty:!x.again,again:!!x.again,aside:x.aside,heard:x.seen});persist();}
+   goesOn(x);if(far)what.entered();
    toast(back?'已換成另一句。':'已放進輸入框。',back&&(()=>own.swap(back)));void sync();
   });
+  const ownOf=id=>left.find(x=>x.id===id&&x.writer===writer&&x.body);
+  function goesOn(x){if(!x)return;left=left.filter(y=>y!==x);others.delete(x.id);Object.assign(b.held,{was:x.was,n:x.n,dirty:!x.again,again:!!x.again,aside:x.aside,heard:x.seen});persist();}
+  // The page has put it into the box again by itself. When it is over by now, its words begin a new one.
+  own.resume=id=>{const x=ownOf(id),row=others.get(id);b.held=null;seen=null;looking=false;if(row){boxTake(b,{...row,...(x?{body:x.body}:{})});seen={key:b.held.key,body:b.held.body};goesOn(x);persist();}note();tell();};
   // Returns what brings it back.
   own.drop=row=>{
    const end=body=>{const n=next();left=left.filter(x=>x.id!==row.id);left.push({id:row.id,kind:'draft',key:row.key,n,was:row.rev,writer,device:device(),store,aside:row.aside??row.id+'.'+writer+'.'+n,...(row.heard?{seen:row.heard}:{}),...(body?{body}:{how:'cleared'})});persist();void sync(true);tell();};
    others.delete(row.id);end();return ()=>{others.set(row.id,row);end(row.body);};
   };
   // Another sentence is waiting, apart from the one in the box.
-  own.list=()=>[...others.values()].filter(r=>r.id!==b.held?.id&&r.id!==offer?.id&&!left.some(x=>x.id===r.id&&!x.body)).sort((a,b)=>a.changed<b.changed?1:-1);
+  own.list=()=>[...others.values()].filter(r=>!boxes.some(x=>x.b.held?.id===r.id)&&r.id!==offer?.id&&!left.some(x=>x.id===r.id&&!x.body)).sort((a,b)=>a.changed<b.changed?1:-1);
   // The button was pressed. Returns the field for the job, or null when there is nothing to end.
   own.leave=()=>{note();const now=what.read();if(ready&&now&&!b.held?.body)write_(now.key,now.body);if(!ready||!b.held?.body)return null;const end=boxSend(b,next());persist();return {...end,writer,device:device(),...(store?{store}:{})};};
   // Its answer is here. Call it when the box looks as it shall from now on.
@@ -287,6 +299,7 @@ const noctqShared=(()=>{
    function compare(){seen=what.read()??null;if(!same||sameValue(what.words(b.held?.body),what.words(seen?.body)))return;looking=false;const {held}=b;seen=held?.body?{key:held.key,body:{...seen?.body,...what.words(held.body)}}:null;note();looking=true;} // The older version wrote last, or the page went before it could tell.
   };
   own.mirrors=()=>mirror;
+  own.isOffer=id=>offer?.id===id;
   own.unsent=()=>!!b.held&&(b.held.dirty||b.held.again);
   own.waits=()=>offer&&waited&&Date.now()-waited>TOUCHED?offer:null;own.held=()=>b.held;own.ready=()=>ready;
   boxes.push(own);return own;
@@ -329,7 +342,7 @@ const noctqShared=(()=>{
    for(const held of Object.values(r.boxes??{}))if(held?.dirty||held?.body)left.push({...boxRow({writer:r.name,held:{...held,again:!held.dirty}}),writer:r.name,device:device(),store:r.store,...(held.dirty?{}:{spare:true})});
    left.push(...r.left??[]);try{localStorage.removeItem(RECORD+r.name);}catch{}
   }
-  booted=true;for(const box of boxes)box.boot(own?.boxes?.[box.what.name],box.what.name==='picture'?{same,alive}:{same:!own||own.name===mine,alive:false});
+  booted=true;for(const box of boxes)box.boot(own?.boxes?.[box.what.name],box.what.stored?{same,alive}:{same:!own||own.name===mine,alive:false});
   persist();void sync();
  }
  let loaded=null;const ready=new Promise(ok=>{loaded=ok;});
@@ -408,19 +421,23 @@ const noctqShared=(()=>{
  for(const type of ['pointerdown','keydown','beforeinput','paste','drop','change'])document.addEventListener(type,e=>{if(e.isTrusted)for(const box of boxes)box.touch(e.target);},true);
 
  // ---------- what the page says about it ----------
+ // The boxes that have the same line. Their sentences are in one list.
+ const beside=box=>boxes.filter(x=>x.what.line===box.what.line),listOf=box=>beside(box).flatMap(x=>x.list()).sort((a,b)=>a.changed<b.changed?1:-1);
+ // The words of one box go on in another one, as the same sentence.
+ function move(from,to){if(!from.b.held||to.b.held||from.b.sending||to.b.sending)return;const {held}=from.b,seen=from.seen();from.moved(null,null);to.moved(held,seen);}
  // One line in each box. As long as everything is stored and there is nothing else, it says nothing.
  function wordsFor(box){
-  const lost=box.what.lost?.()??null;if(!on)return lost??[''];const late=box.unsent();
+  const lost=box.what.lost?.()??null;if(!on)return lost??[''];const late=beside(box).some(x=>x.unsent());
   if(late&&unstored&&(offline||full))return ['這句還沒存下來，先不要關掉這一頁。'];
   if(full&&(late||lacks.size&&namesIn(box.held()?.body).some(is=>lacks.has(is))))return ['電腦的磁碟滿了，這句還沒存過去。字還在這個瀏覽器裡。'];
-  if(late&&(offline&&Date.now()-offline>5000||pollingError&&Date.now()-(box.held().n||0)>5000))return ['還沒存到電腦，連上後會自己存。'];
+  if(late&&(offline&&Date.now()-offline>5000||pollingError&&beside(box).some(x=>x.unsent()&&Date.now()-(x.held().n||0)>5000)))return ['還沒存到電腦，連上後會自己存。'];
   const offer=box.waits();if(offer)return [by(offer)+(offer.body?'剛改過這句。':offer.how==='sent'?'已經送出這句。':'清掉了這句。'),'看新的',()=>box.settle(true)];
   if(lost)return lost;
-  const more=box.list().length;return more?['還有 '+more+' 句沒送出','看',()=>openList(box)]:[''];
+  const more=listOf(box).length;return more?['還有 '+more+' 句沒送出','看',()=>openList(box)]:[''];
  }
  function tell(){
   for(const box of boxes){
-   const line=el(box.what.line),[text,label='',act=null]=box.ready()?wordsFor(box):[''],[say,b]=line.children;
+   if(box.what.shown&&!box.what.shown())continue;const line=el(box.what.line),[text,label='',act=null]=box.ready()?wordsFor(box):[''],[say,b]=line.children;
    if(say.textContent!==text)say.textContent=text;if(b.textContent!==label)b.textContent=label;b.hidden=!act;b.onclick=act;line.hidden=!text;
   }
   if(listed)drawList();
@@ -431,19 +448,19 @@ const noctqShared=(()=>{
  function openList(box){listed=box;drawn='';dropped.clear();el('draftsDialog').showModal();drawList();}
  let drawn='';
  function drawList(){
-  const open=listed.list(),dialog=el('draftsDialog');for(const r of open)dropped.delete(r.id);
+  const open=listOf(listed),of=row=>beside(listed).find(x=>x.what.mine(row.key))??listed,dialog=el('draftsDialog');for(const r of open)dropped.delete(r.id);
   const list=[...open,...[...dropped.values()].map(x=>x.row)].sort((a,b)=>a.changed<b.changed?1:-1),held=listed.held()?.body,key=JSON.stringify([list.map(r=>[r.id,r.rev,dropped.has(r.id)]),held?.prompt]);if(key===drawn)return;drawn=key;
   if(!list.length){dialog.close();return;}
-  const titles=list.map(row=>listed.what.title(row));el('draftsNote').textContent=held?'選一句，它會和輸入框裡的交換。':'選一句放進輸入框。';
+  const titles=list.map(row=>listed.what.title(row));el('draftsNote').textContent=held&&list.every(row=>of(row)===listed)?'選一句，它會和輸入框裡的交換。':'選一句放進輸入框。';
   el('draftsList').replaceChildren(...list.map((row,i)=>{
    const li=document.createElement('li'),use=document.createElement('button'),words=document.createElement('b'),sub=document.createElement('small'),picture=listed.what.picture?.(row);
    use.type='button';use.className='draft-use';words.textContent=shorten(tellApart(titles[i],held?[...titles,listed.what.title({body:held})]:titles),160);
    const at=new Date(row.changed),today=at.toDateString()===new Date().toDateString();
    sub.textContent=({phone:'手機',computer:'電腦'}[row.device]??'另一台')+' · '+at.toLocaleString('zh-TW',{...(today?{}:{month:'numeric',day:'numeric'}),hour:'2-digit',minute:'2-digit',hour12:false});
    if(picture){const img=document.createElement('img');img.alt='';img.src=picture;img.onerror=()=>img.remove();use.append(img);}
-   const text=document.createElement('span');text.append(words,sub);use.append(text);use.onclick=()=>{const box=listed;dropped.clear();dialog.close();box.swap(row);};
+   const text=document.createElement('span');text.append(words,sub);use.append(text);use.onclick=()=>{const box=of(row);dropped.clear();dialog.close();box.swap(row);};
    if(dropped.has(row.id)){li.className='dropped';use.disabled=true;sub.textContent='已清掉';li.append(use,btn('復原',()=>{const {back}=dropped.get(row.id);dropped.delete(row.id);back();},'text-action'));return li;}
-   const drop=btn('×',()=>{const x={row};dropped.set(row.id,x);x.back=listed.drop(row);},'icon');drop.title='清掉這句';drop.setAttribute('aria-label','清掉這句：'+shorten(words.textContent,40));
+   const drop=btn('×',()=>{const x={row};dropped.set(row.id,x);x.back=of(row).drop(row);},'icon');drop.title='清掉這句';drop.setAttribute('aria-label','清掉這句：'+shorten(words.textContent,40));
    li.append(use,drop);return li;
   }));
  }
@@ -452,5 +469,5 @@ const noctqShared=(()=>{
   if(all.length)toast(all.length>1?'已清掉 '+all.length+' 句。':'已清掉'+called(all[0].row.body)+'。',()=>{for(const x of all)x.back();});
  }));
 
- return {pictures,addBox,parts,begin,keep,touched,sync,flush,asks,answered,after,again,plan,next,by,openList,tell,older:()=>older,on:()=>on&&!first,ready,store:()=>store,writer:()=>writer};
+ return {pictures,addBox,move,parts,begin,keep,touched,sync,flush,asks,answered,after,again,plan,next,by,openList,tell,older:()=>older,on:()=>on&&!first,ready,store:()=>store,writer:()=>writer};
 })();
