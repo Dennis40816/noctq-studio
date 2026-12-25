@@ -2197,6 +2197,16 @@ class Basalt(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])
 
+    def test_who_asks_how_much_it_thinks_leaves_no_model_without_a_holder(self):
+        """A reading leaves its model for a minute. That one still leaves the card then, or when somebody wants it back."""
+        self.main.control('ollama_url', answer=json.dumps({'zh': '草地上的狐狸', 'en': 'A fox on the grass'}, ensure_ascii=False))
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': 'ollama'})[0], 200)
+        look = lambda: (self.main.control('ollama_url')['loaded'], self.main.call('/api/gpu-status')[1]['lease']['state'])
+        self.assertEqual(self.main.call('/api/models', {'ask': self.NAME})[0], 200)
+        self.assertEqual(look(), (True, 'warm'))
+        self.main.call('/api/gpu-release', {})
+        self.assertEqual(look(), (False, 'free'))
+
     def test_what_it_only_thought_is_no_answer(self):
         code = ("import asyncio, noctq_basalt as b\n"
                 f"text, weights, whole = asyncio.run(b.chat('s', 't', model={self.NAME!r}, tokens=50, odds=True))\n"
