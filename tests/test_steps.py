@@ -622,6 +622,35 @@ class TruthTest(unittest.TestCase):
         ways = [[(s['key'], s.get('times'), s.get('note')) for s in job['result']['way'] if s['key'] not in ('wait', 'end')] for job in done]
         self.assertEqual(ways, [[('load', None, None), ('write', 3, '連排隊中的 2 件一起寫'), ('load', None, None), ('draw', None, None)], *[[('draw', None, None)]] * 2])
 
+    def test_a_job_that_joins_while_the_words_of_another_one_are_written(self):
+        """The plan says that its words are written with the others, so they have to be. Else the large model comes once more for it."""
+        self.main.control('ollama_url', answer=LONG, delay=.8)
+        self.addCleanup(self.main.control, 'ollama_url', delay=.15)
+        self.main.call('/api/gpu-release', {})
+        body, since = {'preset': 'quality', 'expand': True, 'helper': 'ollama'}, time.time()
+        first, second = (self.main.submit(prompt=words, keep_warm=300, **body) for words in ('一碗拉麵', '一碗熱湯'))
+        self.main.wait(first, ('running',), where=lambda j: j['stage'].startswith('補寫第 2 件'))
+        told = self.ask(options=body)
+        self.assertEqual((told[1]['state'], told[1]['note'], loads(told)), ('skip', '和前面的一起寫', ''))
+        third = self.main.submit(prompt='一杯熱茶', keep_warm=300, **body)
+        done = [self.main.wait(jid, seconds=60) for jid in (first, second, third)]
+        self.assertEqual(self.loaded(since), 'O BUV')
+        self.assertEqual([[(s['key'], s.get('times')) for s in job['result']['way'] if s['key'] in ('load', 'write')] for job in done], [[('load', None), ('write', 3), ('load', None)], [], []])
+
+    def test_comfyui_that_was_started_again_has_nothing(self):
+        """Nobody tells the workbench about that. The plan before the press only says that it may be so, and the list of the picture has to say what was loaded."""
+        self.main.call('/api/gpu-release', {})  # What another test left.
+        time.sleep(.3)
+        self.press('BUV')
+        self.press('')
+        self.main.comfy.kill()
+        self.main.comfy.start()
+        self.main.control(loading=.15)
+        time.sleep(steps.LOOK)
+        self.assertFalse(self.ask(options={})[0]['sure'])
+        self.press('BUV')
+        self.press('', expand=True)
+
     def test_a_large_model_that_fails_for_a_job_in_line(self):
         """The words of the first one are there, so its list says nothing of a failure."""
         self.main.control('ollama_url', answer=LONG, delay=.8)

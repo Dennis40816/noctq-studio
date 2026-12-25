@@ -91,7 +91,7 @@ class Loaded:
         self.doubt = False  # Whether what that graph only named may be gone, because somebody else used ComfyUI before it.
         self.warm = False  # Whether the work of this moment found our models on the card. Then it leaves them there, see image_slot().
         self.writes, self._loaders, self._asked = False, {}, 0
-        self.busy = self._same = self._ours = False  # What ComfyUI said last, see _ask(). busy: it works for somebody else.
+        self.busy = self._same = self._ours = self._new = False  # What ComfyUI said last, see _ask(). busy: it works for somebody else.
 
     def through(self, graph, send, api=None):
         """Send a graph, and note what it loads. Whoever listens hears at once which files are not there yet."""
@@ -119,6 +119,14 @@ class Loaded:
     def emptied(self):
         self.files, self.doubt = frozenset(), False
 
+    def still(self, api):
+        """Before the work of a job that goes on with what was kept. A ComfyUI that knows of no work at all was started again since our last graph, so it has nothing."""
+        if self.last:
+            self._asked = 0
+            self._ask(api)
+            if self._new:
+                self.emptied()
+
     def card(self, kept='image', sure=True):
         """What the next work finds when all of that stays."""
         import noctq_comfy
@@ -135,9 +143,10 @@ class Loaded:
             queue = api('/queue', timeout=.3)
             newest = next(iter(api('/history?max_items=1', timeout=.3).items()), None)
             self.busy = any(MARK not in row[3] for key in ('queue_running', 'queue_pending') for row in queue.get(key) or ())
+            self._new = not newest
             self._same, self._ours = bool(newest) and newest[0] == self.last, not newest or MARK in (newest[1].get('prompt') or [None] * 4)[3]
         except (OSError, ValueError, RuntimeError, AttributeError, TypeError, IndexError):
-            self.busy = self._same = self._ours = False
+            self.busy = self._same = self._ours = self._new = False
 
     def known(self, api, kept):
         """False when somebody else may have worked in ComfyUI since our last graph. Then nobody can tell which models it has.

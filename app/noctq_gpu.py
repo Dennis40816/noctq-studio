@@ -160,6 +160,7 @@ def image_slot(api, task='image', uses=None):
         if held.warm:
             require_idle(api)
             baseline = used_vram_mib(quiet=True) or 0
+            noctq_steps.LOADED.still(api)
         else:
             baseline = _idle_mib = admit_gpu(api, needed=task != 'train')
         noctq_steps.LOADED.warm = held.warm

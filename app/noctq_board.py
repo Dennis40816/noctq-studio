@@ -614,7 +614,14 @@ def write_waiting(jid, opts, clock=None):
 
     def waits(other):
         return any(job['id'] == other for job in line)
-    for other in [job['id'] for job in line]:
+
+    def behind():
+        """The jobs in line, also one that joins while the words of another one are written."""
+        seen = set()
+        while other := next((job['id'] for job in line if job['id'] not in seen), None):
+            seen.add(other)
+            yield other
+    for other in behind():
         # To load the model again would only make the picture of the moment late.
         if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there():
             break
