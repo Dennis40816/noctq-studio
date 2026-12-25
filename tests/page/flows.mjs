@@ -3535,6 +3535,33 @@ const flows = {
     const a = await lie('#trialPhoto'); await push(c.slice(0, 2), [c[0] + 70, c[1]]); assert.notEqual(await p.run(line), was, 'one finger moves it'); assert.deepEqual(await lie('#trialPhoto'), a, 'and not the pictures'); await press(await box('#trialStage .zoom-sign')); assert.equal(await p.run(`document.querySelector('#trialZoom').value`), 'fit'); await p.key('Escape', 27);
     await side('pick'); await p.until(`document.querySelectorAll('#trainScenes img').length>0&&[...document.querySelectorAll('#trainScenes img')].every(i=>!i.checkVisibility()||i.naturalWidth>0)`); await p.run(`document.querySelector('#trainScenes img').scrollIntoView({block:'center'})`); c = await box('#trainScenes img'); await pinch([c[0] - 15, c[1]], [c[0] + 15, c[1]], [c[0] - 60, c[1]], [c[0] + 60, c[1]]); assert.deepEqual(await p.run(`[imagePreview.open,visualViewport.scale,document.querySelector('#trialDialog').open]`), [true, 1, false], 'a picture of a scene'); await p.key('Escape', 27); await p.touch(false);
   },
+  async interrupt() {
+    // Somebody asks the next question while the answer before is still being written.
+    const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'interrupt-' + name + '.png')); } };
+    const nth = (n, part) => `(document.querySelectorAll('.turn')[${n}]?.querySelector('${part}')?.textContent??'')`, buttons = `[${text('#talkSend')},${shown('#talkStop')},document.querySelector('#talkSend').disabled]`, box = `document.querySelector('#talkText').value`;
+    const ask = async words => { await p.type('#talkText', words); await p.key('Enter', 13); await p.until(`${box}===''`, 'the question leaves the box'); };
+    const answered = (n, words) => p.until(`${text('#talkSend')}==='送出'&&${nth(n, '.answer')}===${JSON.stringify(words)}`, 'the answer: ' + words), long = '這是一段很長的回答。'.repeat(40), asked = async () => (await model({})).asked.messages.filter(m => m.role !== 'system');
+    await p.click('#talkOpen'); await p.until(shown('.talk-hello')); assert.deepEqual(await p.run(buttons), ['送出', false, true]);
+    await model({answer: long, pace: .03, delay: 0}); await ask('第一題'); assert.deepEqual(await p.run(buttons), ['停止', false, false]);
+    await p.until(`${nth(0, '.answer')}.length>12`); assert.equal(await p.run(`document.querySelector('#talkText').placeholder`), '可以直接打岔，問下一句');
+    await p.type('#talkText', '換個方向，說短一點'); assert.deepEqual(await p.run(buttons), ['打岔', true, false]);
+    for (const [w, h] of [[1920, 1080], [1181, 768], [820, 1100], [390, 844], [360, 740], [844, 390]]) { await p.size(w, h); await tidy('two buttons at ' + w); await look('buttons-' + w); }
+    await p.size(1366, 768); await model({answer: '短的回答', pace: 0}); await p.key('Enter', 13); await answered(1, '短的回答');
+    // What was written stays, says why it ends there, and goes along to the model.
+    const part = await p.run(nth(0, '.answer')); assert.equal(part.length > 12 && part.length < long.length && long.startsWith(part), true); assert.equal(await p.run(nth(0, '.talk-note')), '你打岔了，寫到這裡停住。'); await tidy('an answer that was cut in on'); await look('answer');
+    assert.deepEqual((await asked()).map(m => [m.role, m.content]), [['user', '第一題'], ['assistant', part], ['user', '換個方向，說短一點']]); assert.equal((await model({})).loads, 1);
+    // Before the first word: the questions go together, also three of them.
+    await model({delay: 4}); await ask('問一'); await p.until(`${nth(2, '.talk-wait strong')}==='正在讀你的問題'`); await ask('問二'); await p.type('#talkText', '問三'); await p.click('#talkSend'); await p.until(`${box}===''`); await look('three');
+    assert.deepEqual(await p.run(`[${nth(2, '.talk-note')},${nth(3, '.talk-note')}]`), Array(2).fill('還沒回答，會和下一句一起回答。')); await model({delay: 0, answer: '一起回答'}); await answered(4, '一起回答');
+    assert.equal((await asked()).at(-1).content, '問一\n\n問二\n\n問三'); assert.equal((await model({})).loads, 1); await tidy('three questions, one answer'); await look('together');
+    // The button beside it stops, and the words stay in the box.
+    await model({answer: long, pace: .03}); await ask('慢慢寫'); await p.until(`${nth(5, '.answer')}.length>12`); await p.type('#talkText', '還沒想好'); await p.click('#talkStop'); await p.until(`${nth(5, '.talk-note')}==='已停止'`);
+    assert.deepEqual(await p.run(`[${buttons},${box}]`), [['送出', false, false], '還沒想好']);
+    // Read anew, all of it is still there.
+    await sleep(400); await p.go(HOME); await p.until(`document.querySelectorAll('.turn').length===6`, 'the conversation is back'); assert.deepEqual(await p.run(`[${[0, 2, 3, 5].map(n => nth(n, '.talk-note'))}]`), ['你打岔了，寫到這裡停住。', '還沒回答，會和下一句一起回答。', '還沒回答，會和下一句一起回答。', '已停止']);
+    await p.until(`${text('#talkSend')}==='送出'`); await model({answer: '接著說', pace: 0}); await ask('繼續'); await answered(6, '接著說');
+    assert.deepEqual((await asked()).map(m => m.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user'], 'each question has one answer');
+  },
   async talk() {
     const model = values => control(values, ollama).then(r => r.json()), other = values => control(values, guest).then(r => r.json()); // The Ollama of the workbench, and the one of another program.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'talk-' + name + '.png')); } };
@@ -3566,8 +3593,8 @@ const flows = {
     // The question goes to the top once. Then nothing moves while 200 lines come.
     await model({answer: Array(200).fill('雨').join('\n'), pace: .001, delay: 0}); await ask('寫兩百行');
     await p.run(`(()=>{window.places=new Set();window.looker=setInterval(()=>{if(${last('.answer')})places.add(${top}+' '+${stands});},30);})()`);
-    await p.until(shown('#talkDown'), 'there is more below'); await p.type('#talkText', '下一題'); await p.key('Enter', 13);
-    assert.deepEqual([await p.run(text('#toastText')), await p.run(box)], ['等這一題答完再送。', '下一題']); await look('growing');
+    await p.until(shown('#talkDown'), 'there is more below'); await p.type('#talkText', '下一題');
+    assert.deepEqual([await p.run(text('#talkSend')), await p.run(shown('#talkStop'))], ['打岔', true], 'the next question can cut in'); await look('growing');
     await p.until(`${ready}&&${last('.answer')}.split('\\n').length===200`, '200 lines', 60000);
     const places = await p.run(`(clearInterval(looker),[...places])`); assert.equal(places.length, 1, 'the view stood still: ' + places); assert.match(places[0], /^[1-9]\d* 1[0-9]$/, 'the question is at the top');
     await tidy('a long answer'); await p.click('#talkDown'); assert.equal(await p.run(`${top}>${parseInt(places[0])}`), true); await p.type('#talkText', '');
