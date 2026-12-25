@@ -1333,6 +1333,64 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.control('ollama_url')['loaded'], False)
         self.assertIsNone(self.main.call('/api/jobs')[1]['active'])
 
+    LARGE = {'expand': True, 'helper': 'ollama'}
+    MORE = '碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+
+    def lined_up(self, *bodies):
+        """These jobs wait together behind a picture that is still drawn. Returns their ids and what the large model had done before them."""
+        self.answers(self.MORE)
+        self.main.control(steps_delay=.3)
+        self.main.wait(self.main.submit(prompt='a lighthouse'), ('running',), where=lambda j: j['step'] >= 1)
+        before = self.main.control('ollama_url')
+        ids = [self.main.submit(**body) for body in bodies]
+        self.assertEqual([job['id'] for job in self.main.call('/api/jobs')[1]['line']], ids)
+        self.main.control(steps_delay=.01)
+        return ids, before
+
+    def test_the_words_of_the_jobs_in_line_are_written_while_the_large_model_is_there(self):
+        self.main.control('ollama_url', delay=.3)
+        (first, edit, second, plain), before = self.lined_up({'prompt': '一碗拉麵', **self.LARGE}, {'prompt': '中間換成紅色方塊', 'upload': png(picture()), **self.LARGE},
+                                                             {'prompt': '一鍋火鍋', 'count': 2, 'vary': False, **self.LARGE}, {'prompt': '一杯茶', 'expand': True})
+        stages = set()
+        one = self.main.wait(first, ('waiting', 'queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
+        self.assertIn('補寫第 2 件（排隊中）', stages)
+        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 2))
+        self.assertTrue(.2 < one['result']['timing']['more'] < one['result']['timing']['write'], one['result']['timing'])
+        waiting = self.main.job(second)
+        self.assertEqual((waiting['prompt'], waiting['options']['typed'], 'expand' in waiting['options']), ('一鍋火鍋\n' + self.MORE, '一鍋火鍋', False))
+        self.main.control(steps_delay=.1)
+        self.assertEqual(self.main.wait(second, ('running',))['words'], 'ready', 'the page counts no time for them')
+        self.main.control(steps_delay=.01)
+        done = [self.main.wait(jid) for jid in (edit, second, plain)]
+        self.assertEqual([(j['status'], j['prompt'].split('\n')[0], 'line' in j['options']) for j in done], [('done', text, False) for text in ('中間換成紅色方塊', '一鍋火鍋', '一杯茶')])
+        timing = done[1]['result']['timing']
+        self.assertEqual((timing['words'], 'write' in timing, 'texts' in timing), ('ready', False, False))
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'], now['loaded']), (2, 3, False), 'once for both, and once for the edit, which has a picture to look at first')
+        batch = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('typed') == '一鍋火鍋']
+        self.assertEqual([(j['status'], j['prompt']) for j in batch], [('done', '一鍋火鍋\n' + self.MORE)] * 2)
+
+    def test_a_job_that_is_taken_out_of_the_line_keeps_its_own_words(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, gone, last), before = self.lined_up(*({'prompt': text, **self.LARGE} for text in ('一碗拉麵', '一盤水餃', '一杯茶')))
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.assertEqual(self.main.call('/api/unqueue', {'ids': [gone]})[0], 200)
+        self.main.control('ollama_url', delay=0)
+        self.assertEqual([self.main.wait(jid)['status'] for jid in (first, last)], ['done', 'done'])
+        trash = next(j for j in self.main.call('/api/jobs?trash=1')[1]['trash'] if j['id'] == gone)
+        self.assertEqual((trash['prompt'], trash['stage'], 'expanded' in trash['options']), ('一盤水餃', '已取消', False))
+        self.assertEqual((self.main.job(last)['prompt'], self.main.control('ollama_url')['loaded']), ('一杯茶\n' + self.MORE, False))
+
+    def test_a_stop_during_the_words_of_the_next_job_ends_only_the_first_one(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, second), before = self.lined_up({'prompt': '一碗拉麵', **self.LARGE}, {'prompt': '一盤水餃', **self.LARGE})
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.main.call('/api/stop', {'key': first})
+        self.main.control('ollama_url', delay=0)
+        self.assertEqual(self.main.wait(first)['stage'], '已停止')
+        done = self.main.wait(second)
+        self.assertEqual((done['status'], done['prompt'], self.main.control('ollama_url')['loaded']), ('done', '一盤水餃\n' + self.MORE, False))
+
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
         listed = json.loads(re.search(r'data-large-models="(\[.*?\])" data-', page)[1])

@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -349,7 +349,7 @@ class StageClock:
         self.started = self.since = time.monotonic()
         self.name, self.spent = 'wait', {}
         self.texts, self.more = 1, 0  # How many were written in this job, and the seconds after the first one. A large model also writes for the next pictures.
-        self.words = None  # Where the words of a later picture in a batch come from: the same as before, or ready for this one.
+        self.words = None  # Where the words of a later picture come from: the same as the one before in its batch, or ready for this one.
 
     def enter(self, name):
         if name == self.name:
@@ -490,7 +490,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
-    with one_text() if vary else nullcontext():
+    with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
         text, name = put_details(opts, prompt, pictures, number)
@@ -504,10 +504,12 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
         elif run:
             run.update(changed)
+        if is_large(opts.get('helper')) and 'write_note' not in opts:
+            write_waiting(jid, opts, clock)
     return text
 
 
-WRITTEN_AT_ONCE = 8  # Texts of a batch while a large model is there. Loading it again takes longer than one more text.
+WRITTEN_AT_ONCE = 8  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
 WRITTEN_WITHIN = 45  # Seconds. After that the first picture does not wait for one more.
 
 
@@ -516,7 +518,7 @@ class Dropped(Exception):
 
 
 class Further:
-    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch."""
+    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch or taking the other job out of the line."""
     def __init__(self, job, wanted):
         self._job, self._wanted, self.jid = job, wanted, job.jid if job else ''
 
@@ -548,6 +550,43 @@ def write_further(jid, run, number):
         pass
     finally:
         noctq_stop.current.reset(token)
+
+
+def write_waiting(jid, opts, clock=None):
+    """The words of the jobs in line that the same large model writes, as long as it is there. Each of them would load it again."""
+    began, wrote, written = time.monotonic(), clock.texts if clock else 1, 0
+    until = began + WRITTEN_WITHIN - (clock.more if clock else 0)
+
+    def waits(other):
+        return any(job['id'] == other for job in line)
+    for other in [job['id'] for job in line]:
+        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until:
+            break
+        row = get(other)
+        theirs = json.loads(row['options']) if row else {}
+        # An edit has a picture to look at first, and a batch with words of its own writes all of them when it is its turn.
+        if not theirs.get('expand') or row['reference'] or any(theirs.get(k) for k in ('vary', 'missed', 'style_only', 'style_ref')) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
+            continue
+        token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
+        try:
+            progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
+            _, name = put_details(theirs, row['prompt'])
+        except Dropped:  # It was taken out of the line, and the model went with its question.
+            break
+        finally:
+            noctq_stop.current.reset(token)
+        if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
+            break
+        if waits(other):
+            theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
+            try:
+                update(other, prompt=name, options=json.dumps(theirs, ensure_ascii=False))
+            except sqlite3.OperationalError:
+                log.warning('The words for %s were not stored', other)  # The picture of the moment matters more.
+                break
+            written += 1
+    if clock and written:
+        clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
 
 
 def write_missed(opts, text, pictures=()):
@@ -608,6 +647,7 @@ async def process(jid, opts, reference, prompt):
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
     clock, res, reason = StageClock(), None, None
+    clock.words = live.get(jid, {}).get('words')
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
@@ -918,6 +958,8 @@ async def serve_line():
             plan = opts.pop('line', None) or {}
             # The list is in the order of drawing, and the time that is left counts from here.
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
+            if plan.get('written'):  # See write_waiting(). The page then expects less time.
+                progress(jid, words='ready')
             begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')))
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
