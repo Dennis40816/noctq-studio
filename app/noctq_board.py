@@ -70,6 +70,7 @@ from noctq_replay_route import mount_replay
 from noctq_seed import ancestors, clear_of, embedded
 from noctq_autobackup import mount_autobackup
 from noctq_backup import mount_backup
+from noctq_pick import mount_pick
 from noctq_training import mount_training
 from noctq_vision import analyze as analyze_style
 from noctq_wide import run, view_url
@@ -1159,7 +1160,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'island.css', 'four.css', 'folders.js', 'wall.js', 'home.js', 'four.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'island.css', 'pick.css', 'four.css', 'folders.js', 'wall.js', 'home.js', 'four.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2298,6 +2299,7 @@ def create_app():
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
+    mount_pick(app, sys.modules[__name__])
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])

@@ -5581,7 +5581,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const good=pictures.filter(valid),failed=pictures.filter(f=>!valid(f)).map(f=>f.name),name=now.name;let had=now.pictures.map(p=>p.file),same=0;
   for(const [i,file] of good.entries()){
    adding='正在加入第 '+(i+1)+' / '+good.length+' 張';showFoot();
-   const next=await act('picture',{file:file.name,data:await bytes(file)},name),added=next?.pictures.find(p=>!had.includes(p.file));
+   const next=await(file.at?act('copy',{path:file.at},name):act('picture',{file:file.name,data:await bytes(file)},name)),added=next?.pictures.find(p=>!had.includes(p.file));
    if(next)had=next.pictures.map(p=>p.file);
    if(!next)failed.push(file.name);
    else if(!added)same++;
@@ -5606,6 +5606,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  el('trainAdd').onclick=()=>el('trainFile').click();
  el('trainPick').onclick=()=>el('trainFolder').click();
+ el('trainPc').onclick=()=>adding?toast('正在加入圖片，加完再選。'):noctqPick(files=>void add(files,true)); // The computer copies them itself, and the words beside them too.
  for(const id of ['trainFile','trainFolder'])el(id).onchange=()=>{const files=[...el(id).files];el(id).value='';void add(files,id==='trainFolder');};
  for(const [kind,data] of [['paste','clipboardData'],['drop','dataTransfer']])dialog.addEventListener(kind,e=>{
   const files=[...e[data]?.files??[]];if(!files.length)return;
