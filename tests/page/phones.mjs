@@ -1,9 +1,9 @@
 // What lies on top of something else, as a list of sentences for the page to answer. Words must be free of other words and of whatever would hide them,
-// and no two controls may share a place. A sheet or a panel may lie over the page, for the person has opened it.
+// and no two controls may share a place. A sheet or a panel may lie over the page, for the person has opened it. The island and the way home lie on the pictures.
 export const PHONES = [[390, 844], [360, 640], [844, 390], [740, 330]]; // upright and turned
 
 export const OVERLAPS = `(()=>{
-  const LAYER='.composer,#desktop:not(.wall)>#stage>#canvasToolbar,.drawer,#about.open,.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#islePill,#isleSheet,#isleShade,#setShade,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
+  const LAYER='.composer,#desktop:not(.wall)>#stage>#canvasToolbar,.drawer,#about.open,.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#newPicture,#islePill,#isleSheet,#isleShade,#setShade,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
     MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.tile-count,.fan-number,.batch-star,.batch-deeds,.batch-open,.train-card .icon,#reelAll,#talkDown,#runtimeOpen,.i-hit,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
   const out=new Set(),w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
   const name=e=>{const q=e.closest('[id]');return e.tagName.toLowerCase()+(q&&q!==e?' in #'+q.id:e.id?'#'+e.id:'')+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,14)+'"';},layer=e=>e.closest(LAYER),meant=e=>!!e.closest(MEANT);

@@ -696,7 +696,7 @@ for(const box of [writeFew,writeMost])box.onchange=()=>{
 writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;e.preventDefault();if(e.target===writeFew){writeMost.focus();writeMost.select();}else writeMost.blur();};
 // On a phone all of this waits behind one tile. The tile says what is chosen.
 function showWriting(short,own,writing){
- const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
+ const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'自動補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
  if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
  el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
 }
@@ -4063,10 +4063,10 @@ function createStudio(){
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?base?.url??'':!job&&base?base.url:j?thumb(j):'');
   bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
-  const unsent=!home&&!!aside.text.trim(),way='主頁：畫一張新的圖'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
+  const unsent=!home&&!!aside.text.trim(),way='回主頁'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
  }
- el('newPicture').onclick=()=>toHome(true);
+ el('newPicture').onclick=()=>toHome();
  // keep: the picture that is changed next stays the same.
  function makeWay(goes,all=pictures(),keep=false){
   const at=all.findIndex(j=>j.id===job?.id);if(at<0||!goes(job))return;
@@ -4151,7 +4151,7 @@ function createStudio(){
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
-// On home the keyboard of a phone comes only for whoever presses the box itself, or 畫新的.
+// On home the keyboard of a phone comes only for whoever presses the box itself, or 畫新的 in the panel.
 {const focus=prompt.focus.bind(prompt);prompt.focus=options=>{studio.make(true);if(!studio.home()||!finger.matches||options?.write||document.activeElement===prompt)focus(options);};}
 // The way back of a phone closes what lies over the page, one after the other. A dialog has this from the browser.
 function backCloses(node,isOpen,close){
