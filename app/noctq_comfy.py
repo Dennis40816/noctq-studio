@@ -230,6 +230,7 @@ def finished(graph, complete=bool):
             break
         except JobLost:
             noctq_steps.LOADED.emptied()
+            noctq_steps.told.get()('failed')
             if again:
                 raise
             again = True
@@ -238,6 +239,7 @@ def finished(graph, complete=bool):
         # A stop request that raced with the end of the job is reported as a stop.
         if not status.get('completed'):
             noctq_stop.check(api, pid)
+        noctq_steps.told.get()('failed')
         raise explain_status(status)
     return record, round(time.monotonic() - started, 1), peak, again
 

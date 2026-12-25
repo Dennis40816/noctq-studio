@@ -2077,11 +2077,14 @@ const typicalSeconds=job=>paceOf(job).total;
 const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
 const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
-// For the first job of a kind: the times of another card, better than no number.
-function measuredFor(job){
+// For the first job of a kind: the times of another card, better than no number. drawnFor: without the writing.
+function drawnFor(job){
  const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
- if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
- return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
+ return !row||o.refine||o.extend?null:Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row));
+}
+function measuredFor(job){
+ const drawn=drawnFor(job),o=job.options??{};
+ return drawn==null||wrote(job)&&o.helper==='clip'?null:drawn+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){

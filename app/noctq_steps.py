@@ -25,7 +25,8 @@ AT_ONCE, WITHIN = 8, 45  # The texts that a large model writes while it is there
 # Seconds to load one file, measured on an RTX 5060 Ti with 16 GB. They count until this computer has pictures of its own to go by, see Times.
 SECONDS = {'B': 4.5, 'U': 3, 'L': .2, 'S': .2, 'V': .4, 'K': 1, 'C': 7, 'P': 6, 'O': 28, 'Q': 33}
 AFTER_LARGE, ENGINE, END = 4, 10, 3  # Seconds more: after a large model has left, for the start of Basalt itself, and for what comes after the drawing.
-LOOK = 2  # Seconds that an answer of ComfyUI about its last work stays good.
+LOOK = 2  # Seconds that an answer of ComfyUI about its work stays good.
+CHECK = 15  # Seconds after which the page asks again while models are kept. ComfyUI may have been started anew, or used in its own page, and nobody tells us.
 MARK = 'noctq'  # In the extra data of our own graphs, so that they are told from those of the ComfyUI page.
 told = ContextVar('noctq_step', default=lambda what, name='', **more: None)  # A running job hears here what it does, see Way.told().
 
@@ -67,7 +68,8 @@ class Loaded:
     def __init__(self):
         self.files = self.named = frozenset()  # named: only those of the newest graph.
         self.last = None  # The id of that graph.
-        self.writes, self._loaders, self._asked, self._known = False, {}, 0, True
+        self.writes, self._loaders, self._asked = False, {}, 0
+        self.busy = self._same = self._ours = False  # What ComfyUI said last, see _ask(). busy: it works for somebody else.
 
     def through(self, graph, send):
         """Send a graph, and note what it loads. Whoever listens hears at once which files are not there yet."""
@@ -91,20 +93,26 @@ class Loaded:
     def emptied(self):
         self.files = frozenset()
 
+    def _ask(self, api):
+        """Its last work and its work of this moment, and whether we sent them."""
+        now = time.monotonic()
+        if now - self._asked < LOOK:
+            return
+        self._asked = now
+        try:
+            queue = api('/queue', timeout=.3)
+            newest = next(iter(api('/history?max_items=1', timeout=.3).items()), None)
+            self.busy = any(MARK not in row[3] for key in ('queue_running', 'queue_pending') for row in queue.get(key) or ())
+            self._same, self._ours = bool(newest) and newest[0] == self.last, not newest or MARK in (newest[1].get('prompt') or [None] * 4)[3]
+        except (OSError, ValueError, RuntimeError, AttributeError, TypeError, IndexError):
+            self.busy = self._same = self._ours = False
+
     def known(self, api, kept):
         """False when somebody else may have worked in ComfyUI since our last graph. Then nobody can tell which models it has.
 
         Whoever has the card empties it before the next one gets it. So the graphs of another program of ours only count while we keep models."""
-        now = time.monotonic()
-        if now - self._asked >= LOOK:
-            try:
-                newest = next(iter(api('/history?max_items=1', timeout=.3).items()), None)
-                ours = not newest or MARK in (newest[1].get('prompt') or [None] * 4)[3]
-                self._known = bool(newest) and newest[0] == self.last or ours and not kept
-            except (OSError, ValueError, RuntimeError, AttributeError, TypeError, IndexError):
-                self._known = False
-            self._asked = now
-        return self._known
+        self._ask(api)
+        return not self.busy and (self._same or self._ours and not kept)
 
 
 LOADED = Loaded()
@@ -126,6 +134,7 @@ class Times:
 
     def __init__(self):
         self._seen, self._lock = defaultdict(lambda: deque(maxlen=5)), threading.Lock()
+        self.given = {}  # {kind: seconds} that the page goes by as long as no such picture was drawn here. The running job says the same as the plan before it.
 
     def add(self, key, seconds):
         with self._lock:
@@ -136,8 +145,9 @@ class Times:
         with self._lock:
             return next((median(self._seen[key]) for key in keys if key in self._seen), None)
 
-    def load(self, what, leaves):
-        known = self.of(('load', what, leaves))
+    def load(self, what, leaves, name):
+        """name: a large model has times of its own, because their sizes differ so much."""
+        known = self.of(('load', name, leaves), ('load', name)) if what in ('O', 'Q') else self.of(('load', what, leaves))
         usual = sum(SECONDS[c] for c in what) + (AFTER_LARGE if leaves in CONFIG.large else 0) if known is None else known
         return usual + (ENGINE if what == 'Q' and not _engine() else 0)
 
@@ -148,9 +158,13 @@ class Times:
             return
         for step in result.get('way', ()):
             key, seconds = step['key'], step.get('s')
-            if seconds is None:
+            if seconds is None or step.get('bad'):  # What came to nothing tells no time.
                 continue
-            if key == 'load':
+            if key == 'load' and step.get('what') in ('O', 'Q'):
+                seconds = max(1, seconds - ENGINE) if step.get('start') else seconds  # load() adds it again when the engine does not run.
+                self.add(('load', step['id'], step.get('leaves', '')), seconds)
+                self.add(('load', step['id']), seconds)
+            elif key == 'load':
                 self.add(('load', step.get('what', ''), step.get('leaves', '')), seconds)
             elif key == 'write':
                 self.add(words, seconds / step.get('times', 1))
@@ -234,7 +248,7 @@ class Card:
             what, back = letters(missing), missing <= self.first
         leaves, self.left, sure = before if seat(before) != seat(name) else '', '', self.sure
         self.sure = self.sure or not step.get('large')  # What the first graph names is there, whatever was there before.
-        return {'key': 'load', 'id': name, 'what': what, 'how': 'back' if back else 'load', 'usual': TIMES.load(what, leaves),
+        return {'key': 'load', 'id': name, 'what': what, 'how': 'back' if back else 'load', 'usual': TIMES.load(what, leaves, name),
                 **({'leaves': leaves} if leaves else {}), **({} if sure or step.get('large') else {'sure': False}), **({'later': True} if step.get('later') else {})}
 
     def do(self, job):
@@ -269,6 +283,7 @@ def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):
     look = opts.get('style') or (opts.get('wears') if opts.get('refine') or opts.get('extend_only') else None) or {}
     writer = opts.get('helper') or BUILT_IN
     kind = kind_of(opts, edit)
+    draw = draw or TIMES.given.get(kind)
     return {'what': 'edit' if edit else 'draw', 'count': count, 'vary': bool(opts.get('vary')) and count > 1, 'ready': ready, 'texts': texts, 'think': opts.get('think'), 'words': written_as(opts, edit),
             'writer': writer, 'write': bool(opts.get('expand')), 'missed': bool(opts.get('missed') and (opts.get('expand') or opts.get('expanded')) and not opts.get('style_only')),
             'files': frozenset(filter(None, (CONFIG.unet, CONFIG.clip, CONFIG.vae, opts.get('turbo') and CONFIG.turbo_lora, look.get('lora'), opts.get('pose') and CONFIG.pose_control))),
@@ -308,6 +323,9 @@ def pose():
     return [{'kind': 'image', 'stays': CONFIG.keep_warm_seconds > 0, 'steps': [{'key': 'pose', 'id': POSE, 'usual': 6, 'files': frozenset({CONFIG.pose_model or 'sdpose'})}, {'key': 'read', 'id': BUILT_IN, 'usual': 6, **_text(BUILT_IN)}]}]
 
 
+SOMEBODY = {'kind': 'other', 'stays': False, 'steps': []}  # Whoever has the card between two pictures leaves it empty for the second one.
+
+
 def talk(helper):
     return [{'kind': 'talk', 'stays': True, 'steps': [{'key': 'talk', 'id': helper, 'usual': None, **_text(helper, context=32768)}]}]
 
@@ -340,12 +358,14 @@ def total(rows):
 
 def answer(ask, card, first=(), why=None, until=None):
     """What POST /api/steps says. ask: {reference, options, count, ready, draw} for a picture, options as those of a job. {what, helper} for anything else, see OTHERS.
-    first: what this workbench does before. why: what it waits for. until: seconds after which the models leave, so the page asks again."""
+    first: what this workbench does before. why: what it waits for. until: seconds after which this may not be true any more, so the page asks again."""
     count, given = ask.get('count', 1), ask.get('options') or {}
     if type(count) is not int or count < 1 or not isinstance(given, dict):
         raise ValueError('資料格式不正確。')
     opts = {k: v for k, v in given.items() if k != 'helper' or v in CONFIG.large or v == CLIP and CONFIG.helper_clip}
     draw = ask.get('draw') if type(ask.get('draw')) in (int, float) else None
+    if draw:
+        TIMES.given[kind_of(opts, bool(ask.get('reference')))] = draw
     foretell(card, first)
 
     whole, helper = ask.get('whole') is True, opts.get('helper') or BUILT_IN
@@ -362,16 +382,22 @@ def answer(ask, card, first=(), why=None, until=None):
 def uses(chosen):
     """Which task takes which model, by what is chosen now, and what that costs: the seconds of the loads that it causes, those of the next picture too.
 
-    chosen: {writer, look, talk, tell, test}. The models of a training work in a program of their own, so ours leave the card for them."""
+    chosen: {writer, look, talk, tell, test, keep}. The models of a training work in a program of their own, so ours leave the card for them. Without tell and test their rows are left out.
+    keep: seconds that the models of a picture stay. With 0 every picture loads them, and the other tasks only cost what comes on top of that."""
+    keep = chosen.get('keep') != 0
     who = {k: chosen.get(k) if chosen.get(k) in CONFIG.large or chosen.get(k) == CLIP and CONFIG.helper_clip else BUILT_IN for k in ('writer', 'look', 'tell', 'test')}
     one = task_of({'preset': 'quality'}, False)
 
-    def loads(jobs, again=True):
-        card = Card('image', one['files'])
-        return round(sum(row['usual'] for row in foretell(card, [*jobs, *(picture(one) if again else ())], True) if row['key'] == 'load'), 1)
+    def start(warm=keep):
+        return Card('image', one['files']) if warm else Card()
 
-    def row(key, ids, jobs, again=True, **more):
-        return {'key': key, 'ids': ids, 'cost': loads(jobs, again), **more}
+    def loads(jobs, again=True, warm=keep):
+        jobs = [*jobs[:-1], *({**job, 'stays': job['stays'] and keep} for job in jobs[-1:])]
+        return sum(row['usual'] for row in foretell(start(warm), [*jobs, *(picture(one) if again else ())], True) if row['key'] == 'load')
+    usual = loads([])
+
+    def row(key, ids, jobs, again=True, warm=keep, **more):
+        return {'key': key, 'ids': ids, 'cost': round(max(0, loads(jobs, again, warm) - usual), 1), **more}
 
     def alone(jobs):
         return [{**job, 'kind': 'train', 'stays': False} for job in jobs]
@@ -381,15 +407,15 @@ def uses(chosen):
     tell, test = words(who['tell'], key='tell', stays=True), words(who['test'], key='test', stays=True)
     both = [{**tell[0], 'kind': 'train', 'steps': [{**tell[0]['steps'][0], 'stays': who['tell'] == who['test']}, *test[0]['steps']], 'stays': False}]
     return [
-        row('draw', [IMAGE], [], stays=True), row('edit', [IMAGE], [], stays=True),
-        row('write', [who['writer']], picture(write), False, way=tidy(foretell(Card('image', one['files']), picture(write)))),
-        row('look', [who['look']], picture({**one, 'look': who['look']})[1:]),
+        *({'key': key, 'ids': [IMAGE], 'cost': round(usual, 1)} for key in ('draw', 'edit')),
+        row('write', [who['writer']], picture(write), False, way=tidy(foretell(start(), picture(write)))),
+        row('look', [who['look']], picture({**one, 'look': who['look']})[1:], warm=True),  # It comes right after a picture.
         row('again', [who['writer'], IMAGE], picture(missed), False),
         *([row('pose', [POSE, BUILT_IN], pose())] if CONFIG.pose_control else []),
-        row('read', [who['writer']], words(who['writer'])),
+        row('read', [who['writer']], words(who['writer']), gone=not words(who['writer'])[0]['stays']),
         *([row('talk', [talker], talk(talker))] if talker else []),
-        row('tell', [who['tell']], alone(tell)),
-        {**row('test', [who['test']], both), 'cost': round(loads(both) - loads(alone(tell)), 1), 'same': who['tell'] == who['test']},
+        *([row('tell', [who['tell']], alone(tell))] if chosen.get('tell') else []),
+        *([{**row('test', [who['test']], both), 'cost': round(loads(both) - loads(alone(tell)), 1), 'same': who['tell'] == who['test']}] if chosen.get('tell') and chosen.get('test') else []),
         {'key': 'cut', 'ids': [IMAGE]}, {'key': 'train', 'ids': [IMAGE]}, {'key': 'try', 'ids': [IMAGE]}]
 
 
@@ -397,7 +423,7 @@ def uses(chosen):
 class Way:
     """What one job really does, in ms from its start. A load is a step of its own.
 
-    seen: [{key, id, from, to}], to is None while it goes on. plan: the rows of foretell(), reckoned again when the card is ours."""
+    seen: [{key, id, from, to}], to is None while it goes on. bad: it came to nothing, and the job went on without it or once more. plan: the rows of foretell(), reckoned again when the card is ours."""
 
     def __init__(self, plan=lambda card: [], card=None, changed=lambda: None, clock=time.monotonic):
         self._plan, self._changed, self._clock, self._began, self._lock = plan, changed, clock, clock(), threading.RLock()
@@ -419,6 +445,10 @@ class Way:
     def enter(self, key, name='', at=None, **more):
         with self._lock:
             now, last = self.now() if at is None else at, self.seen[-1] if self.seen else None
+            if last and last.get('bad') and key == 'load' and (last['key'], last['id']) == (key, name):  # Another try is the same step.
+                last.pop('bad')
+                last.update(to=None, **more)
+                return self._changed()
             if last and last['to'] is None:
                 if (last['key'], last['id']) == (key, name):
                     last.update(more)
@@ -430,12 +460,14 @@ class Way:
                     self.seen.pop()
             if key == 'load':
                 planned = next((r for r in self.rows if r['key'] == 'load' and r['id'] == name), {})
-                more = {**{k: planned[k] for k in ('leaves', 'how') if k in planned}, **({'what': engine_letter(name)} if name in CONFIG.large else {}), **more}
+                never = {s['id'] for s in self.seen if s.get('bad') and s['key'] == 'load'}  # Those were not there, so they do not leave either.
+                more = {**{k: planned[k] for k in ('leaves', 'how') if k in planned and planned[k] not in never}, **({'what': engine_letter(name), 'start': name.startswith('basalt') and not _engine()} if name in CONFIG.large else {}), **more}
             self.seen.append({'key': key, 'id': name, 'from': now, 'to': None, **{k: v for k, v in more.items() if v}})
         self._changed()
 
     def told(self, what, name='', **more):
-        """What a running job says, from any thread: 'card' when the card is ours, 'graph' for every graph that goes to ComfyUI, or the key of a step."""
+        """What a running job says, from any thread: 'card' when the card is ours, 'graph' for every graph that goes to ComfyUI, 'failed' when the step of the moment came to nothing,
+        'made' for every text of several that is ready, or the key of a step."""
         if what == 'card':
             self.ready(Card('image', LOADED.files) if more['warm'] else Card(left=self._left))
             with self._lock:
@@ -444,6 +476,12 @@ class Way:
             self._changed()
         elif what == 'graph':
             self.graph(more['missing'])
+        elif what in ('failed', 'made'):
+            with self._lock:
+                last = self.seen[-1] if self.seen else {'to': 0}
+                if last['to'] is None and (what == 'failed' or last['key'] == 'write'):
+                    last.update({'to': self.now(), 'bad': True} if what == 'failed' else more)
+            self._changed()
         else:
             self.enter(what, name, **more)
 
@@ -504,6 +542,8 @@ class Way:
         """For the result of the picture: the seconds of every step, and what was planned and fell away."""
         out, names = [], noctq_names.HELPERS
         for s in self.seen:
-            out.append({k: v for k, v in {**s, 's': round((s['to'] - s['from']) / 1000, 1), 'model': names.get(s['id']) if s['id'] in CONFIG.large or s['id'] == CLIP else None}.items() if v and k not in ('from', 'to') or k == 's'})
+            out.append({k: v for k, v in {**s, 's': round((s['to'] - s['from']) / 1000, 1), 'model': names.get(s['id']) if s['id'] in CONFIG.large or s['id'] == CLIP else None}.items() if v and k not in ('from', 'to', 'made') or k == 's'})
+            if s.get('bad') and s['key'] == 'load' and s['id'] != IMAGE and not any(o['key'] == 'write' and o['id'] == s['id'] for o in self.seen):  # So nothing was written either.
+                out.append({'key': 'write', 'id': s['id'], 'state': 'none', **({'model': out[-1]['model']} if 'model' in out[-1] else {})})
         ready = next((r for r in self.rows if r.get('state') == 'skip'), None)
         return [{'key': 'write', 'id': ready['id'], 'state': 'skip'}, *out] if ready and not any(s['key'] == 'write' for s in out) else out

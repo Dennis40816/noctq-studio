@@ -196,9 +196,11 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
     try:
         answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))[0]
-    except BaseException:
+    except BaseException as exc:
         if there:
             there.clear()  # chat() has unloaded it.
+        if isinstance(exc, (RuntimeError, OSError, ValueError, asyncio.TimeoutError)):  # Not when somebody stopped it.
+            noctq_steps.told.get()('failed')
         raise
     if there is not None:
         there[:] = [model]

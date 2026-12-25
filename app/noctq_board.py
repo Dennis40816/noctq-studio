@@ -502,6 +502,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
         update(jid, **changed)
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
+                noctq_steps.told.get()('made', made=1)
                 began = time.monotonic()
                 write_further(jid, run, number + 1)
                 if clock:
@@ -549,6 +550,7 @@ def write_further(jid, run, number):
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
+            noctq_steps.told.get()('made', made=1 + len(ready))
     except Dropped:
         pass
     finally:
@@ -1834,23 +1836,42 @@ def times_before():
             continue  # One damaged row must not hide the others.
 
 
+OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
+
+
+def comes_between(now):
+    """Who gets the card after the work of this moment and before the next picture, in a few words, or ''. Whoever it is needs other models."""
+    waits, asked = now['waiting'], noctq_talk.waiting - (now['state'] == 'busy' and now['mine'] and now['task'] == 'talk')
+    ours = ('image', 'vision') if vision_active else ('image',)
+    own = next((n for n, t in enumerate(waits) if t['mine'] and t['task'] in ours), -1)  # This work may stand in line itself. Whoever is before it does not count.
+    asked -= sum(t['mine'] and t['task'] == 'talk' for t in waits[:own + 1])
+    if asked > 0:  # Some of them are not in line yet, but they will be before the picture ends.
+        return '對話也在等'
+    return '還有別的工作在等' if any(not t['mine'] or t['task'] not in noctq_steps.SAME_MODELS for t in waits[own + 1:]) else ''
+
+
 def next_card():
     """What a new picture finds: (the card, the jobs that come before it, why it waits). Whatever this workbench does by itself makes way."""
     drawn = taken() and active
     first = [row for row in map(get, [*([drawn] if drawn else []), *(job['id'] for job in line)]) if row]
     jobs = [noctq_steps.picture(noctq_steps.task_of(json.loads(row['options']), bool(row['reference'])))[0] for row in first]
+    now = LEASE.describe()
     if first or vision_active:
+        between = comes_between(now)
+        if between:  # A question stood in line before the next picture did. Those that are left of a batch come after it too.
+            jobs[1:1] = [noctq_steps.SOMEBODY, *(jobs[:1] if batch and batch['current'] == drawn and batch['left'] else [])]
         many = sum(job['count'] for job in line) + (1 + (batch['left'] if batch and batch['current'] == drawn else 0) if drawn else 0)
-        return noctq_steps.Card('image', noctq_steps.LOADED.files) if active else noctq_steps.Card(), jobs, f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完'
+        stays = active or CONFIG.keep_warm_seconds and now['state'] == 'busy' and now['mine'] and now['task'] == 'image'  # A model in ComfyUI reads, and the settings keep it.
+        return noctq_steps.Card('image', noctq_steps.LOADED.files) if stays else noctq_steps.Card(), jobs, (f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完') + (between and '，' + between)
     if active:
         return noctq_steps.Card(), [], None  # A repeat that started by itself. It is stopped, and a stop empties the card.
     if noctq_talk.waiting:
         return noctq_steps.Card(), [], '等對話答完'
-    now = LEASE.describe()
     if now['state'] == 'busy' and not (looker.busy or ahead.running):  # Whoever it is empties the card before the next one gets it.
         who = '這裡' if now['mine'] else f"「{now['environment']}」"
         return noctq_steps.Card(), [], (who + '在訓練，' + ('做完這一步就讓出來' if now['mine'] else '要等它練完') if now['task'] == 'train' else f"{who}正在用顯示卡（{now['label']}）")
-    return card_now(sure=False), [], None
+    card = card_now(sure=False)
+    return card, [], OUTSIDE if noctq_steps.LOADED.busy and not card.sure else None
 
 
 async def plan_steps(req):
@@ -1860,7 +1881,8 @@ async def plan_steps(req):
             return {'uses': noctq_steps.uses(b['uses']), 'on': card_now(sure=False).who()}
         card, jobs, why = next_card()
         until = LEASE.kept('until') if not why else None
-        return noctq_steps.answer(b, card, jobs, why, until and max(0, round(until - time.monotonic(), 1)))
+        left = noctq_steps.CHECK if why == OUTSIDE else until and max(0, min(noctq_steps.CHECK, round(until - time.monotonic(), 1)))
+        return noctq_steps.answer(b, card, jobs, why, left)
     try:
         b = await body(req)
         return reply(await asyncio.to_thread(work))

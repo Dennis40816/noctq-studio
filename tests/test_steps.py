@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -14,9 +15,11 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import alone  # noqa: E402, F401
+import noctq_comfy  # noqa: E402
 import noctq_steps as steps  # noqa: E402
 from lab import Environment, picture, png  # noqa: E402
 from noctq_config import CONFIG  # noqa: E402
+from noctq_lease import Lease  # noqa: E402
 
 BIG, FAST = 'big:35b', 'fast.basalt'
 PICTURE = frozenset((CONFIG.unet, CONFIG.clip, CONFIG.vae))
@@ -105,6 +108,32 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual((rows['write']['ids'], loads(rows['write']['way']), rows['test']['same']), (['ollama'], 'O BUV', False))
         self.assertGreater(rows['test']['cost'], 20, 'two large models take turns')
         self.assertLess({r['key']: r for r in steps.uses({'tell': 'ollama', 'test': 'ollama'})}['test']['cost'], 1)
+        self.assertFalse({'tell', 'test'} & {r['key'] for r in steps.uses({'writer': 'ollama'})}, 'nobody knows yet which ones a training takes')
+
+    def test_the_table_when_nothing_is_kept(self):
+        rows = {row['key']: row for row in steps.uses({'writer': 'ollama', 'look': 'builtin', 'tell': 'builtin', 'test': 'builtin', 'keep': 0})}
+        self.assertEqual((rows['draw']['cost'], rows['edit']['cost']), (7.9, 7.9), 'every picture loads its models')
+        self.assertEqual(rows['write']['cost'], 32, 'only what comes on top of that')
+        self.assertEqual(steps.uses({'writer': 'builtin', 'keep': 0})[2]['cost'], 0, 'the text model would be loaded for the picture too')
+        for seconds in (0, 300):  # What the settings say about the models after a text.
+            with self.subTest(seconds), mock.patch.object(CONFIG, 'keep_warm_seconds', seconds):
+                read = next(row for row in steps.uses({'writer': 'builtin', 'keep': 300}) if row['key'] == 'read')
+                self.assertEqual((read['gone'], read['cost']), (not seconds, 3.4 if seconds else 7.9))
+
+    def test_somebody_comes_between_two_pictures(self):
+        plain = steps.task_of({}, False)
+        first = steps.picture(plain)[0]
+        self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first])['steps']), '')
+        self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first, steps.SOMEBODY])['steps']), 'BUV')
+        self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first, steps.SOMEBODY, first])['steps']), '', 'the one after it has brought them back')
+
+    def test_the_running_job_says_the_same_time_as_the_plan(self):
+        """The page knows the usual time of a kind that was never drawn here, and the server alone does not."""
+        opts = {'preset': 'quality', 'aspect': '1:1'}
+        before = steps.answer({'options': opts, 'draw': 37}, self.there())['steps']
+        self.assertEqual([r['usual'] for r in before], [34, 3])
+        self.assertEqual([r['usual'] for r in self.plan(**opts)], [34, 3])
+        self.assertEqual([r['usual'] for r in self.plan(**{**opts, 'preset': 'draft'})], [None, 3], 'another kind has no time')
 
     def test_times_come_from_the_last_pictures(self):
         opts = {'preset': 'quality', 'expand': True, 'expanded': True, 'helper': 'ollama'}
@@ -115,6 +144,30 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual([r['usual'] for r in self.plan(**opts)], [40, 9, 14, 12, 2], 'one that ComfyUI had to begin again tells nothing')
         steps.TIMES.learn({'preset': 'draft'}, False, {'warm_start': True, 'timing': {'prepare': 1, 'sample': 5, 'decode': .5, 'save': .5, 'total': 7}})
         self.assertEqual([r['usual'] for r in self.plan(preset='draft')], [6, 1], 'a picture from before the steps were kept')
+
+    def loaded(self, helper, seconds, **more):
+        steps.TIMES.learn({'helper': helper}, False, {'timing': {'total': 99}, 'way': [{'key': 'load', 'id': helper, 'what': steps.engine_letter(helper), 'leaves': 'image', 's': seconds, **more}]})
+
+    def first(self, helper, card=None):
+        return self.plan(card, expand=True, helper=helper)[0]['usual']
+
+    def test_every_large_model_has_times_of_its_own(self):
+        with mock.patch.object(CONFIG, 'large', {'ollama': BIG, 'ollama:small:4b': 'small:4b', 'basalt:fast': FAST}):
+            self.loaded('ollama:small:4b', 6)
+            self.assertEqual((self.first('ollama:small:4b'), self.first('ollama')), (6, 28), 'a small one says nothing about a large one')
+            self.assertEqual(self.first('ollama:small:4b', steps.Card()), 6, 'whoever was there before')
+
+    def test_what_came_to_nothing_tells_no_time(self):
+        self.loaded('ollama', 28.4)
+        for _ in range(3):
+            self.loaded('ollama', .3, bad=True)
+        self.assertEqual(self.first('ollama'), 28.4)
+
+    def test_the_start_of_the_engine_is_no_part_of_the_load(self):
+        self.loaded('basalt:fast', 44, start=True)
+        self.assertEqual(self.first('basalt:fast'), 34)
+        with mock.patch.object(steps, '_engine', lambda: False):
+            self.assertEqual(self.first('basalt:fast'), 44)
 
 
 class WayTest(unittest.TestCase):
@@ -163,6 +216,56 @@ class WayTest(unittest.TestCase):
                 view = self.way.view()
                 self.assertEqual((view['over'], view['now'], view['seen']), (over, 7000, [{'key': 'draw', 'id': 'image', 'from': 0, 'to': None}]))
 
+    def test_a_model_that_cannot_be_loaded(self):
+        self.at(0, 'told', 'load', 'ollama')
+        self.at(.03, 'told', 'failed')  # Not even fifty milliseconds. It is said all the same.
+        self.at(1, 'told', 'load', 'ollama')  # The second try is the same step.
+        self.at(2, 'told', 'failed')
+        self.assertEqual([(s['key'], s['from'], s['to'], s.get('bad')) for s in self.way.view()['seen']], [('load', 0, 2000, True)])
+        self.at(2, 'told', 'graph', missing=PICTURE)
+        self.at(14, 'told', 'draw', 'image')
+        self.at(26, 'close')
+        self.assertEqual([(s['key'], s.get('state'), s.get('bad'), s.get('leaves'), s.get('s')) for s in self.way.kept()],
+                         [('load', None, True, 'image', 2), ('write', 'none', None, None, None), ('load', None, None, None, 12), ('draw', None, None, None, 12)], 'nobody had to leave for the picture models')
+
+    def test_how_many_texts_of_a_batch_are_ready(self):
+        self.at(0, 'told', 'write', 'ollama')
+        self.at(5, 'told', 'made', made=1)
+        self.assertEqual(self.way.view()['seen'][-1]['made'], 1)
+        self.at(9, 'told', 'made', made=2)
+        self.at(9, 'told', 'write', 'ollama', times=2)
+        self.at(9, 'close')
+        self.assertEqual([(s['key'], s['times'], 'made' in s) for s in self.way.kept()], [('write', 2, False)])
+
+    def test_a_drawing_that_is_lost_with_comfyui(self):
+        heard, record = [], ({'status': {'completed': True}, 'outputs': {'9': 1}}, 0)
+        token = steps.told.set(lambda what, name='', **more: heard.append(what))
+        self.addCleanup(steps.told.reset, token)
+        with mock.patch.object(noctq_comfy, 'submit', lambda graph: 'id'), mock.patch.object(noctq_comfy, 'wait_for', mock.Mock(side_effect=[noctq_comfy.JobLost(), record])):
+            self.assertTrue(noctq_comfy.finished({})[-1], 'it was sent again')
+        self.assertEqual(heard, ['graph', 'failed', 'graph'])
+        # Then the list has both drawings, and says of the first one that it is lost.
+        self.at(0, 'told', 'draw', 'image')
+        self.at(8, 'told', 'failed')
+        self.at(8, 'told', 'graph', missing=PICTURE)
+        self.at(20, 'step', 1)
+        self.at(30, 'close')
+        self.assertEqual([(s['key'], s.get('bad')) for s in self.way.kept()], [('draw', True), ('load', None), ('draw', None)])
+
+    def test_what_comfyui_says_about_its_work(self):
+        ours, other = [1, 'mine', {}, {steps.MARK: True}, []], [2, 'theirs', {}, {'client_id': 'page'}, []]
+
+        def known(kept, newest=ours, running=()):
+            loaded = steps.Loaded()
+            loaded.last = 'mine'
+            answers = {'/queue': {'queue_running': list(running), 'queue_pending': []}, '/history?max_items=1': {newest[1]: {'prompt': newest}} if newest else {}}
+            return loaded.known(lambda route, timeout: answers[route], kept), loaded.busy
+        self.assertEqual(known(True), (True, False))
+        self.assertEqual(known(True, other), (False, False), 'somebody drew in its page')
+        self.assertEqual(known(True, None), (False, False), 'it was started again')
+        self.assertEqual(known(True, ours, [other]), (False, True), 'somebody draws in its page at this moment')
+        self.assertEqual(known(True, ours, [ours]), (True, False), 'our own work is no surprise')
+
     def test_a_graph_that_is_refused_loads_nothing(self):
         loaded = steps.LOADED
 
@@ -179,7 +282,8 @@ class TruthTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.main = Environment(cls.temporary.name, ollama=True, basalt=True, basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'}, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors')
+        cls.main = Environment(cls.temporary.name, ollama=True, basalt=True, basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'}, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors',
+                               vision_models={'second:35b': 'Second', 'gone:35b': 'Gone'})  # The last one is only in the settings.
         cls.main.start()
         cls.main.control(loading=.15)  # A load of no time at all would not be noted.
         cls.main.control('ollama_url', delay=.15)
@@ -278,6 +382,106 @@ class TruthTest(unittest.TestCase):
         urllib.request.urlopen(urllib.request.Request(self.main.settings['comfy_url'] + '/prompt', data=json.dumps({'prompt': graph}).encode()), timeout=5).close()
         time.sleep(steps.LOOK + 1)
         self.assertEqual([(r['key'], r.get('sure')) for r in self.ask(options={})[:2]], [('load', False), ('draw', None)])
+        self.assertLessEqual(self.main.call('/api/steps', {'options': {}})[1]['until'], steps.CHECK, 'nobody tells the page about that, so it asks again')
+        # As long as that work runs, a press would fail. So the plan says what it has to wait for.
+        self.main.control(steps_delay=.2)
+        urllib.request.urlopen(urllib.request.Request(self.main.settings['comfy_url'] + '/prompt', data=json.dumps({'prompt': graph}).encode()), timeout=5).close()
+        time.sleep(steps.LOOK + .5)
+        out = self.main.call('/api/steps', {'options': {}})[1]
+        self.assertEqual((out['steps'][0]['key'], out['steps'][0].get('note'), out['until']), ('wait', 'ComfyUI 的頁面正在跑別的工作，做完才能開始', steps.CHECK))
+        self.main.control(steps_delay=.01)
+        deadline = time.monotonic() + 30
+        while self.ask(options={})[0]['key'] == 'wait' and time.monotonic() < deadline:
+            time.sleep(.3)
+        self.assertEqual(self.ask(options={})[0]['key'], 'load')
+
+    def test_a_large_model_that_is_gone(self):
+        self.press('BUV')
+        self.press('O BUV', expand=True, helper='ollama:second:35b')
+        usual = self.ask(options={'expand': True, 'helper': 'ollama:second:35b'})[0]['usual']
+        since = time.time()
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵', preset='quality', keep_warm=300, expand=True, helper='ollama:gone:35b'))
+        self.assertEqual((job['status'], self.loaded(since)), ('done', 'BUV'), 'the picture comes all the same')
+        way = job['result']['way']
+        self.assertEqual([(s['key'], s['id'], s.get('bad'), s.get('state')) for s in way[:3]], [('load', 'ollama:gone:35b', True, None), ('write', 'ollama:gone:35b', None, 'none'), ('load', 'image', None, None)], way)
+        self.assertNotIn('leaves', way[2], 'it was never there')
+        told = {helper: self.ask(options={'expand': True, 'helper': helper})[0]['usual'] for helper in ('ollama:gone:35b', 'ollama:second:35b')}
+        self.assertEqual(told, {'ollama:gone:35b': steps.SECONDS['O'], 'ollama:second:35b': usual}, 'the error tells no time, neither of this model nor of another one')
+
+    def test_who_gets_the_card_before_the_next_picture(self):
+        self.addCleanup(self.main.control, steps_delay=.01)
+        self.main.control('ollama_url', answer='好的。')
+
+        def talks():
+            self.main.call('/api/talk', {'model': 'ollama', 'messages': [{'role': 'user', 'content': '夕陽要怎麼畫？'}]}, raw=True)
+
+        def another():
+            with Lease(self.main.settings['gpu_lease_dir'], 'other').hold('image', wait=60):
+                time.sleep(.3)
+        for who, task, says in ((talks, 'talk', '對話也在等'), (another, 'image', '還有別的工作在等')):
+            with self.subTest(task):
+                self.main.control(steps_delay=.15)
+                first = self.main.submit(prompt='一碗拉麵', preset='quality', keep_warm=300)
+                self.main.wait(first, ('running',), where=lambda j: j['step'] > 1)
+                work = threading.Thread(target=who)
+                work.start()
+                deadline = time.monotonic() + 10
+                while not self.main.call('/api/gpu-status')[1]['lease']['waiting'] and time.monotonic() < deadline:
+                    time.sleep(.05)
+                told = self.ask(options={})
+                self.assertEqual((told[0]['note'], loads(told)), ('前面還有 1 張，' + says, 'BUV'))
+                since = time.time()
+                second = self.main.submit(prompt='一碗熱湯', preset='quality', keep_warm=300)
+                after = self.ask(options={})
+                self.assertEqual((after[0]['note'], loads(after)), ('前面還有 2 張，' + says, ''), 'the second one brings the models back for the third')
+                self.main.control(steps_delay=.01)
+                job = self.main.wait(second, seconds=60)
+                work.join()
+                self.assertEqual(self.loaded(since), 'O BUV' if task == 'talk' else 'BUV')
+                self.assertEqual(tidy([s['what'] for s in job['result']['way'] if s['key'] == 'load']), 'BUV')
+
+    def test_the_time_of_the_drawing_is_there_from_the_beginning(self):
+        self.main.control(loading=1)
+        self.addCleanup(self.main.control, loading=.15)
+        self.main.call('/api/gpu-release', {})
+        body = {'preset': 'ultra', 'aspect': '1:1'}
+        self.main.call('/api/steps', {'options': body, 'draw': 82})
+        jid = self.main.submit(prompt='一碗拉麵', keep_warm=300, **body)
+        plan = self.main.wait(jid, ('running',), where=lambda j: j.get('way', {}).get('seen', [{}])[-1:] and j['way']['seen'][-1]['key'] == 'load')['way']['plan']
+        self.assertEqual([(r['key'], r.get('usual')) for r in plan if r['key'] == 'draw'], [('draw', 79)])
+        self.main.wait(jid)
+
+    def test_a_batch_that_is_stopped_while_the_words_are_written(self):
+        self.main.control('ollama_url', answer=LONG, delay=.8)
+        self.addCleanup(self.main.control, 'ollama_url', delay=.15)
+        jid = self.main.submit(prompt='一碗拉麵', preset='quality', keep_warm=300, expand=True, helper='ollama', count=4, vary=True)
+        self.main.wait(jid, ('running',), where=lambda j: j['stage'].startswith('補寫第 2 份'))
+        self.main.call('/api/stop', {'key': jid})
+        way = self.main.wait(jid, ('failed',), where=lambda j: 'over' in j.get('way', ()))['way']
+        self.assertEqual((way['seen'][-1]['key'], way['seen'][-1]['to'], way['seen'][-1].get('made')), ('write', None, 1), way)
+
+    def test_the_built_in_model_reads_and_stays(self):
+        """A workbench whose settings keep the models after a text too."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder, 'keeps', keep_warm_seconds=300)
+            env.start()
+            try:
+                env.wait(env.submit(prompt='一碗拉麵', preset='quality'))
+                env.control(steps_delay=.2, writer=PAIR)
+                work = threading.Thread(target=lambda: env.call('/api/describe', {'upload': png(picture()), 'bilingual': True, 'helper': 'builtin'}))
+                work.start()
+                deadline = time.monotonic() + 10
+                while env.call('/api/gpu-status')[1]['lease']['state'] != 'busy' and time.monotonic() < deadline:
+                    time.sleep(.05)
+                time.sleep(.5)  # Until its graph has begun.
+                rows = env.call('/api/steps', {'whole': True, 'options': {'preset': 'quality'}})[1]['steps']
+                self.assertEqual((rows[0]['key'], loads(rows)), ('wait', 'UV'), 'the text model is there already')
+                work.join()
+                since = time.time()
+                env.wait(env.submit(prompt='一碗熱湯', preset='quality'))
+                self.assertEqual(sorted(file for at, files in env.control()['loaded_at'] if at >= since for file in files), sorted([CONFIG.unet, CONFIG.vae]))
+            finally:
+                env.stop()
 
     def test_the_line_and_what_waits(self):
         self.main.control(steps_delay=.1)

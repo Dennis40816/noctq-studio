@@ -40,7 +40,7 @@ const models=(()=>{
   settingsWindow.tell('modelBox',short,!failed&&!!bad.length);put('modelState',long);el('modelState').dataset.verdict=failed||bad.length?'no':later.length||!found?'':'yes';
   put('modelCard',[el('leaseLine').textContent,el('leaseModel').textContent].filter(Boolean).join('\n'));el('modelRelease').hidden=el('gpuRelease').hidden;el('modelRelease').disabled=el('gpuRelease').disabled;
   el('modelFiles').hidden=!found;if(found){drawRows();drawChoice();}
-  void taskSteps.table(chosen());
+  if(found||failed)void taskSteps.table(chosen()); // Before that nobody knows which models a training takes.
  }
  // An answer that is older than a choice of the person does not count.
  async function look(){
