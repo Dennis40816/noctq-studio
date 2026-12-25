@@ -657,6 +657,21 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
         self.assertEqual(self.main.wait(jid)['stage'], '已停止')
 
+    def test_a_stop_at_the_end_of_a_graph_is_not_lost(self):
+        """ComfyUI has just finished the words or a picture. The picture stays, but nothing new begins."""
+        for how, status in (({'expand': True}, 'failed'), ({'count': 3}, 'done')):
+            with self.subTest(how=how):
+                before = self.main.control(history_errors=99)['prompt']
+                jid = self.main.submit(**how)
+                self.main.wait(jid, ('running',), where=lambda _: self.main.control()['history_errors'] < 95)
+                self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
+                self.main.wait(jid, ('running',), where=lambda _: self.main.call('/api/jobs')[1]['stop']['problem'])
+                self.main.control(history_errors=0)
+                self.assertEqual(self.main.wait(jid)['status'], status)
+                while self.main.call('/api/jobs')[1]['active']:
+                    time.sleep(.05)
+                self.assertEqual(self.main.control()['prompt'], before + 1)
+
     def test_an_edit_never_reuses_the_seed_of_its_base(self):
         first = self.main.wait(self.main.submit(seed=42))
         second = self.main.wait(self.main.submit(previous=first['id'], seed=42))

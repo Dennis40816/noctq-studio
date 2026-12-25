@@ -720,7 +720,7 @@ async def process(jid, opts, reference, prompt):
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
     finally:
-        if generation.requested.is_set() and not reason:
+        if generation.stopping() and not reason:
             reason = '已依要求停止'
         noctq_stop.current.reset(token)
         notify.reset(told)
@@ -1255,7 +1255,7 @@ async def trained_styles(req):
 
 def stop_state():
     if generation is not None and active == generation.jid:
-        return {'key': generation.jid, 'requested': generation.requested.is_set(), 'problem': generation.problem}
+        return {'key': generation.jid, 'requested': generation.stopping(), 'problem': generation.problem}
     if vision_active and vision_state and assistant_task is not None and not assistant_task.done():
         return {'key': vision_state['started'], 'requested': bool(vision_state.get('stopping'))}
     return None
