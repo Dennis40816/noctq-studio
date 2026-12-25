@@ -70,7 +70,7 @@ class PageTest(unittest.TestCase):
                 env.start()
                 if away:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
-                if name == 'trash':
+                if name in ('trash', 'shelves'):
                     env.fill_trash(230)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
@@ -95,7 +95,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'dialogs', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'dialogs', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

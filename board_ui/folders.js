@@ -51,10 +51,12 @@ const noctqFolders=(()=>{
    if(news)again();
   }catch{}finally{if(asking===placed)asking=null;} // The next answer asks once more.
  }
+ // The newest page is a run without gaps, and what is older goes on from its last row. So it counts only a row that lies within it.
  function settle(j,to){
-  const row={...j};if(to)row.folder=to;else delete row.folder;
+  const row={...j},page=firstPage('jobs'),last=page.at(-1);if(to)row.folder=to;else delete row.folder;
   forget([j.id]);pool.delete(j.id);
-  if(to)pool.set(j.id,row);else{past.jobs.rows.push(row);if(j.folder)data.recent++;}
+  if(to){pool.set(j.id,row);if(!j.folder&&page.some(x=>x.id===j.id))data.recent--;}
+  else{past.jobs.rows.push(row);if(j.folder&&(data.has_more!==true||!last||j.created>last.created||j.created===last.created&&j.id>last.id))data.recent++;}
   data.jobs=data.jobs.map(x=>x.id===j.id?row:x);
  }
  function again(){data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});studio.sync(data);draw();}

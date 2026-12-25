@@ -5,7 +5,7 @@
 /* The head of the library says where one is. The places take the room that is there, and scroll. */
 .history .side-head{flex-wrap:nowrap;padding-block:8px}
 .history h2{margin-right:8px;flex:none}
-.places{display:flex;gap:4px;min-width:0;margin-right:auto;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.places{display:flex;gap:4px;min-width:0;margin-right:auto;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none}
 .place{display:flex;align-items:center;gap:8px;flex:none;max-width:190px;height:44px;padding:0 12px 0 6px;border:0;border-radius:12px;background:none;color:var(--dim)}
 .place:hover{background:var(--hover)}
 .place[aria-pressed=true]{background:var(--press);color:var(--text)}
@@ -53,7 +53,7 @@
 #folderDeed .row span{overflow:hidden;text-overflow:ellipsis}
 #canvasFolder{min-width:0;color:var(--hue)}
 #canvasFolder span{overflow:hidden;text-overflow:ellipsis;max-width:16em}
-.batch-places{align-self:center;min-width:0;overflow-x:auto;scrollbar-width:none}
+.batch-places{align-self:center;min-width:0;overflow:auto hidden;scrollbar-width:none}
 
 @media(pointer:coarse){
  :is(#foldersOpen,#folderEdit,#trash){min-width:44px;height:44px}
@@ -88,4 +88,8 @@
 @media(max-width:380px){
  #previewDeeds:not([hidden])>*{min-width:44px} /* six in a row */
  #previewDeeds:not([hidden])>.button{padding:0 14px}
+}
+@media(max-width:739px) and (max-height:500px){
+ #previewDeeds:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px} /* a small phone that is turned has no room for six beside each other */
+ #previewDeeds:not([hidden])>*{height:44px}
 }
