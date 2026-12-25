@@ -684,6 +684,7 @@ dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 .shared-say{display:flex;align-items:baseline;gap:10px;margin:0 10px 6px;color:var(--dim);font-size:13px}
 .shared-say[hidden]{display:none}
 .shared-say span{min-width:0}
+.shared-say button{min-width:44px;margin:0 -10px;padding-inline:10px} /* Room for a finger beside a short word. */
 #draftsList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
 #draftsList li{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;border-radius:12px;background:var(--field,#ffffff0a)}
 .draft-use{display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;padding:8px 10px;border:0;border-radius:12px;background:none;color:var(--text);text-align:left}
@@ -693,6 +694,10 @@ dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 .draft-use b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:450;overflow-wrap:anywhere}
 .draft-use small{color:var(--dim)}
 #draftsList .icon{width:44px;height:44px}
+#draftsList .dropped{grid-template-columns:minmax(0,1fr) auto}
+#draftsList .dropped .draft-use{opacity:.55;background:none}
+#draftsList .dropped .text-action{min-width:56px;min-height:44px}
+@media(max-width:820px),(max-width:960px) and (max-height:500px){#draftsNote{margin-top:18px}} /* The head sticks there, and reaches below itself. */
 #settingsDialog{width:min(880px,calc(100vw - 28px));height:min(680px,calc(100dvh - 28px));overflow:hidden} /* It keeps its size, whatever a group holds and whatever arrives a moment later. */
 dialog>form,dialog[open]:is(#styleDialog,#drawDialog,#trainDialog){display:grid;gap:14px}
 dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
@@ -1294,7 +1299,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-actions .button{min-height:32px;font-size:13px}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
-:is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
+:is(.batch-dialog,#trainDialog,#picDialog,#draftsDialog) #toast{top:auto;bottom:24px}
 #diagnoseDialog>#toast{top:12px;bottom:auto} /* not on the button that sends */
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2);translate:-50%;width:max-content;max-width:min(640px,calc(100vw - 24px));min-height:44px}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px);bottom:auto;min-height:44px}} /* below the head of the conversation */

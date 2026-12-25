@@ -20,9 +20,10 @@ function touchComposer(){composerRevision++;if(restoreController)restoreControll
 // What the phone and the computer share, see shared.js and draft.js. draftBox: this box, as they see it.
 // awayBase: the base picture that the words belong to while the page does not have it, {id, gone, parts}. regionWaits: the names of an area that is still on its way.
 let draftBox=null,awayBase=null,regionWaits=null;
+const NOT_HERE='照片還沒傳到。等它出現，或先移除它再送出。';
 const isTile=s=>!!(s?.waits||s?.shut),ownPhoto=s=>!!(s?.file||s?.waits); // A sign in place of a photo that is on its way, or of a picture in a folder.
 let regionView=null;
-function clearRegion(){if(regionFile||regionWaits)touchComposer();regionFile=regionWaits=null;el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='只重畫選起來的地方。';}
+function clearRegion(){if(regionFile||regionWaits)touchComposer();regionFile=regionWaits=null;draftBox?.arrived();el('regionFile').value='';el('regionClear').hidden=true;el('regionStatus').textContent='只重畫選起來的地方。';}
 el('regionClear').onclick=()=>{clearRegion();controls(true);};
 el('regionFile').onchange=()=>{
  const input=el('regionFile'),f=input.files?.[0];
@@ -390,7 +391,7 @@ function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
 function hideToast(){
- const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open],#draftsDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says.
 function toast(t,undo=false,label='復原'){
@@ -437,7 +438,7 @@ function showNotice(text,label='',action=null,failed=false){
 }
 el('noticeClose').onclick=hideNotice;
 function save(){
- keepOnce();const now=noctqShared.keep({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:slots[0]?previous?.id??null:awayBase?.id??null,shut:!!slots[0]?.shut,rest:draftBox?.rest()??null,pin,images:slots.filter(ownPhoto).length+(regionFile||regionWaits?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked});
+ keepOnce();const now=noctqShared.keep({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:slots[0]?previous?.id??null:awayBase?.id??null,shut:!!slots[0]?.shut,rest:draftBox?.rest()??null,mine:draftBox?.mine()??null,pin,images:slots.filter(ownPhoto).length+(regionFile||regionWaits?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked});
  try{localStorage.setItem(storage,JSON.stringify(now));}catch{}
  noctqShared.touched();
 }
@@ -450,7 +451,7 @@ function setSlot(i,f,label,url,keepView=false){
  const old=slots[i];
  if(old?.blob)URL.revokeObjectURL(old.url);
  slots[i]=f||url?{file:f,url:url??URL.createObjectURL(f),label:label??f.name,blob:!url}:null;
- const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
+ draftBox?.arrived();const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
  box.classList.toggle('has-file',!!s);img.hidden=!s;
  if(s)img.src=s.url;else img.removeAttribute('src');
  el('name'+n).textContent=s?.label??'';el('name'+n).title=s?.label??'';
@@ -1105,7 +1106,7 @@ let artOrder=artUsed();
 const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)));return list.map((x,i)=>[x,at(x),i]).sort((a,b)=>a[1]===b[1]?a[2]-b[2]:a[1]-b[1]).map(x=>x[0]);};
 function setArt(next){
  if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
- touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
+ touchComposer();art=next;artPicked=true;draftBox?.chose();controls(true);save();planAhead();}
 // A base picture that has no style keeps the look it has. What was chosen for new pictures waits until it leaves. Gives the name of what waits.
 function layAside(){
  if(artPicked||!art.key)return '';
@@ -1331,13 +1332,13 @@ async function priorFile(url,label,signal){
 let reuse=null;
 const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&reuse.slots[1]===slots[1]&&reuse.region===regionFile?reuse.id:null;
 function snapshotDraft(){
- return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.shut??s.url,label:s.label,look:s.look,waits:s.waits}),
+ return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.shut??s.url,label:s.label,look:s.look,waits:s.waits,shut:!!s.shut}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
   writes:{...writes},wroteAs,lengths:{...lengths},helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
- d.slots.forEach((s,i)=>{if(s?.waits)draftBox.photo(i,s);else if(s){setSlot(i,s.file,s.label,s.url);slots[i].look=s.look;}});previous=d.previous;pin=d.pin;
+ d.slots.forEach((s,i)=>{if(s?.waits)draftBox.photo(i,s);else if(s){setSlot(i,s.file,s.label,s.url);slots[i].look=s.look;if(s.shut)draftBox.close();}});previous=d.previous;pin=d.pin;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
@@ -2587,7 +2588,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted){setButton();void poll();}
 el('form').onsubmit=async e=>{
  e.preventDefault();if(submit.disabled)return;
  const text=effectiveEdit();if(!text&&!wordless()){err('請先填提示詞。');return}
- if(draftBox.waiting()){err('照片還沒傳到。等它出現，或先移除它再送出。');return;}
+ if(draftBox.waiting()){err(NOT_HERE);return;}
  if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
  if(!quantity.validity.valid){reveal(quantity);quantity.reportValidity();return;}
  const total=quantity.valueAsNumber;
@@ -4038,7 +4039,8 @@ function createStudio(){
   const words=prompt.value.trim(),j=editable();
   if(words){
    const base=previous&&slots[0]&&!slots[0].file&&data.jobs.find(x=>x.id===previous.id&&x.result);
-   if(base&&base.id!==job?.id&&!pinned()){job=base;resultView=true;zoom.reset();}else if(ownPhoto(slots[0])&&job&&reuse?.id!==job.id){job=null;resultView=false;}
+   if(slots[0]?.shut){if(resultView&&job?.id===previous?.id)draftBox.openBase();else{job=null;resultView=false;}} // Its sign is shown until he opens it himself.
+   else if(base&&base.id!==job?.id&&!pinned()){job=base;resultView=true;zoom.reset();}else if(ownPhoto(slots[0])&&job&&reuse?.id!==job.id){job=null;resultView=false;}
   }else if(j&&!(slots[0]&&intent==='edit'&&(previous?.id===j.id||keptBase()))&&!(ownPhoto(slots[0])&&!job)){if(j===job)resultView=true;asPrevious(j,true);return;}
   else if(j&&!resultView&&j===job)resultView=true;
   caret();
@@ -4054,7 +4056,7 @@ function createStudio(){
   if(slots[0]){caret();return;}
   const j=editable(),was=left;left=null;
   if(was&&(!was.previous||data.jobs.some(x=>x.id===was.previous.id&&!x.archived_at))){
-   intent='edit';previous=was.previous;if(was.base.waits)draftBox.photo(0,was.base);else{setSlot(0,was.base.file,was.base.label,was.base.file?undefined:was.base.shut??was.base.url,true);slots[0].look=was.base.look;}
+   intent='edit';previous=was.previous;if(was.base.waits)draftBox.photo(0,was.base);else{setSlot(0,was.base.file,was.base.label,was.base.file?undefined:was.base.shut??was.base.url,true);slots[0].look=was.base.look;if(was.base.shut)draftBox.close();}
    if(was.second?.waits)draftBox.photo(1,was.second);else if(was.second)setSlot(1,was.second.file,was.second.label,was.second.file?undefined:was.second.url);
    pin=was.pin;if(was.region){regionFile=was.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
    controls(true);count();save();paint(resultView);caret();
@@ -4119,7 +4121,7 @@ function createStudio(){
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false,keep=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
-  job=j;report.hidden=true;paint(output);if(resultView&&!keep)followBase(j);if(!info.hidden)fillInfo(j);
+  job=j;report.hidden=true;if(slots[0]?.shut&&output&&previous?.id===j.id)draftBox.openBase();paint(output);if(resultView&&!keep)followBase(j);if(!info.hidden)fillInfo(j);
  }
  // After a pull the same picture is there again.
  let place=null;try{place=JSON.parse(sessionStorage.getItem(placeKey));sessionStorage.removeItem(placeKey);}catch{}

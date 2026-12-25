@@ -7,7 +7,7 @@ draftBox=(()=>{
  const tile=sign=>URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320"><rect width="480" height="320" fill="#1b1d27"/><g fill="none" stroke="#8b90a5" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">'+sign+'</g></svg>'],{type:'image/svg+xml'}));
  const COMING=tile('<path d="M240 100v96m-40-38 40 40 40-40M170 232h140"/>'),CLOSED=tile('<path d="M160 108h56l20 24h84v84H160z"/>');
  // rest: what stays in the box after a job was sent. It is no draft before he changes something of it.
- let rest=saved.rest?{...saved.rest,pictures:[null,null],area:null}:null,theirs=null,device='';
+ let rest=saved.rest?{...saved.rest,pictures:[null,null],area:null}:null,theirs=null,device='',mine=saved.mine?{...saved.mine,art:savedArt(saved.mine.art),artBefore:saved.mine.artBefore&&{art:savedArt(saved.mine.artBefore.art)}}:null;
 
  // ---------- what stands in the box ----------
  const nameOf=blob=>{const is=files.now(blob);if(is===undefined)throw NOT_YET;return is;};
@@ -59,7 +59,7 @@ draftBox=(()=>{
    if(slots[i]!==s)return;
    const file=blob instanceof File?blob:new File([blob],s.label,{type:blob.type});files.know(file,s.waits);
    if(wroteAs&&!wroteAs.file&&i===0)wroteAs.file=file;
-   s.file=file;s.url=URL.createObjectURL(file);s.blob=true;s.waits='';show(i);
+   s.file=file;s.url=URL.createObjectURL(file);s.blob=true;s.waits='';show(i);arrived();
   });
  }
  function show(i){el('thumb'+(i+1)).src=slots[i].url;controls(true);studio?.refresh();noctqShared.tell();noctqShared.touched();}
@@ -71,7 +71,7 @@ draftBox=(()=>{
    if(regionWaits!==w)return;
    const png=(blob,name,is)=>{const f=new File([blob],name,{type:'image/png'});files.know(f,is);return f;};
    regionWaits=null;regionFile=png(mask,'選區.png',w.mask);if(pose)regionFile.pose=png(pose,'pose.png',w.pose);
-   el('regionStatus').textContent='已帶回選區。';controls(true);noctqShared.tell();noctqShared.touched();
+   el('regionStatus').textContent='已帶回選區。';controls(true);noctqShared.tell();noctqShared.touched();arrived();
   });
  }
  function lookFrom(a){
@@ -79,17 +79,42 @@ draftBox=(()=>{
   const names=a.once?.pictures??[],now=savedArt({...a,once:a.once&&{...a.once,pictures:names}}),once=now.once;
   if(once?.waits){
    once.names=names;
-   void Promise.all(names.map(files.bring)).then(all=>{if(art.once!==once&&artBefore?.art.once!==once)return;once.pictures=all;delete once.waits;delete once.names;keepOnce();controls(true);noctqShared.touched();});
+   void Promise.all(names.map(files.bring)).then(all=>{if(art.once!==once&&artBefore?.art.once!==once)return;once.pictures=all;delete once.waits;delete once.names;keepOnce();controls(true);noctqShared.touched();arrived();});
   }
   return now;
+ }
+ // What the button said was missing is here now, or was taken out.
+ const arrived=()=>{if(el('error').textContent===NOT_HERE&&!coming().length)err();};
+
+ // ---------- the style that he chose here ----------
+ // A style is no sentence, so nothing on the workbench holds it. When the first words come from the other device, the choice of this one is kept here.
+ // mine: {art, artPicked, artBefore, count, stays}. stays: the sentence has no style of its own, so the box goes on with this one, and it goes along with the first thing that is written here.
+ // Without stays the sentence has another one. Then this one waits until the sentence is over.
+ const onceOf=m=>[m.art,m.artBefore?.art].map(a=>a?.once).find(once=>once?.pictures||once?.waits);
+ function chosen(){
+  const style=artPicked&&!!art.key||art.key==='once'||artBefore?.art.key==='once';
+  return style||quantity.value!=='1'?{style,art,artPicked,artBefore,count:quantity.value,stays:true}:null;
+ }
+ // Its pictures get a place of their own, for the ones of the sentence take the usual one.
+ function putAway(){
+  mine.stays=false;const once=onceOf(mine),all=once?.pictures;if(!all)return;
+  void Promise.all(all.map(pictureFile)).then(async files=>{if(once.pictures===all)once.pictures=files;if(mine&&onceOf(mine)===once)await lookPictures.put('mine',files);}).catch(()=>{});
+ }
+ if(mine&&!mine.stays){const once=onceOf(mine);if(once?.waits)void lookPictures.read('mine').catch(()=>[]).then(files=>{once.pictures=files;delete once.waits;});}
+ // The sentence is over.
+ function giveBack(count){
+  const m=mine;mine=null;if(!m)return;if(count||!m.stays)quantity.value=m.count;
+  if(m.stays)return;void lookPictures.put('mine',[]).catch(()=>{});if(!m.style)return;
+  if(slots[0]&&!m.artPicked)artBefore={art:m.artBefore?.art??m.art};else{art=m.art;artPicked=m.artPicked;artBefore=m.artBefore;}
  }
  const parts=b=>{const y=slots[0]?b.pictures?.[1]:null;if(!y)setSlot2();else if((slots[1]?.waits||slots[1]?.file&&files.now(slots[1].file))!==y.name)photo(1,y);area(slots[0]?b.area:null);};
  const setSlot2=()=>{if(slots[1])setSlot(1);};
  // The base picture is another one of the workbench. In a folder it stays closed: it may be nothing for whoever stands beside this screen.
- function base(j,b,shut=!!j.folder){
-  setBase(j,true);const s=slots[0];if(shut){s.shut=s.url;s.url=CLOSED;el('thumb1').src=CLOSED;}
+ function base(j,b,shut=!!j.folder&&(studio?.onWall()!==false||studio.current()!==j.id)){ // Not when he looks at it on the canvas.
+  setBase(j,true);if(shut)close();
   if(b)parts(b);
  }
+ const close=()=>{const s=slots[0];s.shut=s.url;s.url=CLOSED;el('thumb1').src=CLOSED;};
  const openBase=()=>{const s=slots[0];if(!s?.shut)return;s.url=s.shut;delete s.shut;show(0);save();};
  const found=id=>data.jobs.find(j=>j.id===id&&j.result&&!j.archived_at&&!j.missing);
  function pictures(row){
@@ -118,19 +143,29 @@ draftBox=(()=>{
   if(typeof s.role==='string'&&window.noctqRole){window.noctqRole.value=s.role;window.noctqRefreshRoles?.();}
  }
  const drawn=()=>{controls(true);count();save();if(restoredDraft)studio?.refresh();};
- function put(row){
-  const b=row.body,s=b.settings??{};device=noctqShared.by(row);rest=null;
+ function put(row,before,asked){
+  const b=row.body,s=b.settings??{},styled=!!(b.art?.key||s.artBefore),here=row.key==='new'||isId(row.key)&&previous?.id===row.key;device=noctqShared.by(row);rest=null;
+  if(asked)composerRevision++; // A job that is on its way must not empty the box for it.
+  if(!before&&!mine)mine=chosen();
+  if(mine?.stays&&(asked||styled||mine.style&&!mine.artPicked&&!here))putAway();
   setWords(b.prompt??'');intent=b.intent==='style'?'style':'edit';adoptedStyle=b.adoptedStyle??'';wantedNegative=b.negative??null;
   const was=[art,artBefore];pictures(row);
   const same=(have,want)=>{try{return sameValue(artOf(have),want?.key?want:null)}catch{return false}};
   art=same(was[0],b.art)?was[0]:lookFrom(b.art);artPicked=s.artPicked===true;artBefore=!s.artBefore?null:same(was[1]?.art,s.artBefore.art)?was[1]:{art:lookFrom(s.artBefore.art)};
-  choices(s);drawn();
+  choices(s);if(mine?.stays)goesOn(s);drawn();
+ }
+ function goesOn(s){if(mine.style)({art,artPicked,artBefore}=mine);if(!(s.count>1))quantity.value=mine.count;}
+ // The first thing that is written here takes the choice along.
+ function add(body,now){
+  if(!mine?.stays)return;
+  if(mine.style){body.art=now.art;body.settings={...body.settings,artPicked:now.settings.artPicked,artBefore:now.settings.artBefore};}
+  body.settings={...body.settings,count:now.settings.count};mine=null;
  }
  // Sent or cleared elsewhere. A finished base picture stays, and the next one is a single picture again, as after 送出.
  function clear(){
   setWords('');wordsBack=null;rest=null;setSlot2();if(regionFile||regionWaits)clearRegion();size.value='';quantity.value='1';
   if(awayBase||slots[0]?.file||slots[0]?.waits){previous=pin=null;setSlot(0,null,null,null,true);}
-  adoptedStyle='';intent='edit';drawn();
+  adoptedStyle='';intent='edit';giveBack(true);drawn();
  }
 
  // ---------- after a reload ----------
@@ -138,7 +173,7 @@ draftBox=(()=>{
  function restore({key,body:b}){
   if(key==='photo'&&b.pictures?.[0]&&!slots[0]){photo(0,b.pictures[0]);parts(b);}
   else if(isId(key)&&!slots[0])awayBase={...(awayBase?.id===key?awayBase:{}),id:key,parts:b};
-  more(b.settings);drawn();
+  more(b.settings);if(mine?.stays&&!(b.settings?.count>1))quantity.value=mine.count;drawn();
  }
  // The list of pictures is here for the first time.
  function first(){
@@ -155,24 +190,28 @@ draftBox=(()=>{
 
  const coming=()=>[...slots.filter(s=>s?.waits).map(s=>[s.waits,s.since]),...(regionWaits?[[regionWaits.mask,regionWaits.since]]:[]),...(art.once?.names??[]).map(name=>[name,0])];
  const own=()=>[...slots.map(s=>s?.file),regionFile,regionFile?.pose,...(artPictures()??[])].filter(x=>x instanceof Blob);
- let composing=false;prompt.addEventListener('compositionstart',()=>{composing=true;});for(const kind of ['compositionend','blur'])prompt.addEventListener(kind,()=>{composing=false;});
+ let composing=false;prompt.addEventListener('compositionstart',()=>{composing=true;});for(const kind of ['compositionend','blur'])prompt.addEventListener(kind,()=>{if(composing){composing=false;noctqShared.plan(0);}});
  const box=noctqShared.addBox({
   name:'picture',line:'draftSay',mine:key=>!key.startsWith('talk:'),within:node=>el('form').contains(node),
-  read,put,clear,restore,words:b=>({prompt:b?.prompt??'',adoptedStyle:b?.adoptedStyle??''}),
+  read,put,add,clear,restore,over(){if(mine){giveBack(false);controls(true);save();}},composing:()=>composing,words:b=>({prompt:b?.prompt??'',adoptedStyle:b?.adoptedStyle??''}),
   calm:()=>restoredDraft&&!sending&&!restoring&&!assisting&&!reading&&!composing&&!document.querySelector('#drawDialog[open],#styleDialog[open]')&&!window.noctqUnapplied?.(),
   sent:()=>err(),
   lost(){
    const late=coming().filter(([,since])=>Date.now()-since>900);
    if(late.length)return [late.some(([name])=>files.here(name))?'照片正在傳過來。':'照片還'+(device?'在'+device+'上':'沒傳到')+'，傳完就會出現。'];
    if(slots[0]?.shut)return ['底圖在資料夾裡','顯示',openBase];
-   return awayBase?.gone&&read()?['原本的底圖不在了，這句現在沒有底圖。']:null;
+   if(!awayBase?.gone||!read())return null;
+   const more=[awayBase.parts?.pictures?.[1]&&'第二張圖',awayBase.parts?.area?.mask&&'選區'].filter(Boolean); // The box does not show them, and a job without a base picture cannot use them.
+   return ['原本的底圖不在了，這句現在沒有底圖'+(more.length?'，'+more.join('和')+'也不會用到':'')+'。'];
   },
   title:({body:b})=>b.prompt?.trim()||b.adoptedStyle?.trim()||'只有圖片，還沒寫字',
   picture:({body:b,base:j})=>{const name=b.pictures?.find(Boolean)?.name;return name?files.here(name)?'/api/shared/picture/'+name:'':j&&!j.folder&&!j.archived_at?j.result?.thumb_url??'':'';},
  });
- return {box,first,polled,photo,openBase,rest:()=>rest,
+ return {box,first,polled,photo,openBase,close,arrived,rest:()=>rest,mine:()=>mine,
+  // He chose another style by hand, in place of the one that waits.
+  chose(){if(mine&&!mine.stays)mine=null;},
   // A job was sent, and he typed nothing new.
-  rests(){rest=null;try{rest=material(whole());}catch(e){if(e!==NOT_YET)throw e;}},
+  rests(){giveBack(false);rest=null;try{rest=material(whole());}catch(e){if(e!==NOT_YET)throw e;}},
   waiting:()=>coming().length>0,named:()=>files.settled(own()),
   // A reload would lose a picture: what is left of the last job is not kept, and one that was just added is on its way to the disk.
   unsafe:()=>{const all=[...slots.map(s=>s?.file),regionFile].filter(Boolean);return all.length>0&&(!read()||all.some(f=>{const is=files.now(f);return !is||!files.stored(is);}));}};
