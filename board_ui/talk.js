@@ -1,5 +1,5 @@
 // The conversation beside the canvas. A question goes to a large model through POST /api/talk, and the answer comes back word by word.
-// Questions, answers and pictures stay in this browser. The workbench keeps none of them.
+// This browser keeps the conversations that it has made, and the workbench gets a copy of them. So the phone and the computer show the same, see shared.js and app/noctq_shared.py.
 'use strict';
 // BEGIN PURE
 // An answer is read as the Markdown that language models write, and becomes a tree: a text, or [tag, children, attributes].
@@ -162,17 +162,18 @@ function createTalk(){
  const named=talk=>{talk?.turns.forEach((t,i)=>{t.id??=talk.id+'.'+i;});return talk;}; // An older record has no names in it.
  // True when it is stored. gone: the turn was taken back.
  async function keep(talk,turn,gone=false){
-  let kept,others=false;
+  let kept,others=false;share(talk,turn,gone);
+  if(!gone&&!storable(turn)){live.add(turn);return true;} // The workbench has it. Its pictures are still on their way to this browser.
   try{
    await store('readwrite',s=>{
     const r=s.get(talk.id);
     r.onsuccess=()=>{
      const there=named(r.result),turns=[...(there??talk).turns];
-     for(const t of new Set([...talk.turns.filter(t=>live.has(t)),turn])){
+     for(const t of new Set([...talk.turns.filter(t=>live.has(t)&&storable(t)),turn])){
       const at=turns.findIndex(x=>x.id===t.id);
       if(t===turn&&gone){if(at>=0)turns.splice(at,1);}else if(at<0)turns.push(t);else turns[at]=t;
      }
-     others=!!there&&there.changed!==talk.changed;kept={id:talk.id,changed:Math.max(Date.now(),(there?.changed??0)+1),turns};
+     others=!!there&&there.changed!==talk.changed;kept={id:talk.id,changed:Math.max(Date.now(),(there?.changed??0)+1),turns:inOrder(turns),...(talk.store&&talk.turns.every(t=>turns.includes(t)||turns.some(x=>x.id===t.id))?{store:talk.store,rev:talk.rev}:{})};
      if(turns.length)s.put(kept);else s.delete(talk.id);
     };
    });
@@ -186,8 +187,8 @@ function createTalk(){
  }
  function adopt(talk,kept){
   const ours=new Map(talk.turns.map(t=>[t.id,t])),newer=t=>t===run?.turn||t===run?.next||live.has(t);
-  talk.turns=kept.turns.map(t=>{const mine=ours.get(t.id);ours.delete(t.id);return !mine?t:newer(mine)?mine:Object.assign(mine,t,{pictures:mine.pictures});});
-  talk.turns.push(...[...ours.values()].filter(newer));talk.changed=kept.changed;if(talk===now)show();
+  talk.turns=kept.turns.map(t=>{const mine=ours.get(t.id);ours.delete(t.id);return !mine?t:newer(mine)?mine:Object.assign(mine,t,{pictures:storable(mine)?mine.pictures:t.pictures});});
+  talk.turns.push(...[...ours.values()].filter(newer));talk.turns=inOrder(talk.turns);talk.changed=kept.changed;if(talk===now)show();
  }
  // Looks what the other tabs did with a conversation.
  async function meet(talk){
@@ -205,19 +206,182 @@ function createTalk(){
  const freed=(turn,signal)=>navigator.locks.request(LOCK+turn.id,{mode:'shared',...(signal?{signal}:{})},()=>{});
  function follow(turn){if(away.has(turn.id))return;away.add(turn.id);void freed(turn).then(()=>{away.delete(turn.id);look();});}
  // What comes back lets go of the lock. free: only when no other tab has it, else null.
- const claim=(turn,signal,free=false)=>new Promise((ok,bad)=>{
+ const claim=({id},signal,free=false)=>new Promise((ok,bad)=>{
   if(!navigator.locks)ok(()=>{});
-  else navigator.locks.request(LOCK+turn.id,free?{ifAvailable:true}:{signal},lock=>lock?new Promise(free=>{own.add(turn.id);ok(()=>{own.delete(turn.id);free();});}):ok(null)).catch(bad);
+  else navigator.locks.request(LOCK+id,free?{ifAvailable:true}:{signal},lock=>lock?new Promise(free=>{own.add(id);ok(()=>{own.delete(id);free();});}):ok(null)).catch(bad);
  });
  tabs.onmessage=e=>{if(e.data===now.id||!now.turns.length)look();};
  window.addEventListener('focus',look);
+ // ---------- what the phone and the computer share ----------
+ // Turns go to the workbench by themselves, see shared.js, and it keeps them in their order. A turn is shared when it is asked, when its answer has ended, and when it is taken back.
+ // kept: what the workbench has of a turn, {store, rev, place, mark, names}. mark: how the turn was then, so one that changed later is known, also after a reload or an older version.
+ // rev and store of a conversation: how far this page has read it there. heads: what the workbench says about every conversation.
+ // Pictures of a turn are Blobs, or {name,w,h} as long as their bytes are not here. A conversation comes into the store of this browser when all of them are.
+ const GONE='noctq.talkGone',owing=new Map(),facts=new WeakMap(),heads=new Map(),since=new Map();let taken=read(localStorage,GONE)??[],moving=[],moved=null,headsOf='',asking=null,wanted=[];
+ const here=()=>noctqShared.on(),isBlob=b=>b instanceof Blob,storable=t=>t.pictures.every(isBlob);
+ const busy=t=>t===run?.turn||t===run?.next;
+ const markOf=t=>JSON.stringify(t===run?.turn?[t.ask,'cut',0,t.question?.length]:[t.ask,t.end,t.answer?.length??0,t.question?.length]);
+ const known=t=>t.kept?.store===noctqShared.store(),owes=t=>!known(t)||t.kept.mark!==markOf(t);
+ const inOrder=turns=>turns.map((t,i)=>[t,t.kept?.place??Infinity,i]).sort((a,b)=>a[1]===b[1]?a[2]-b[2]:a[1]-b[1]).map(x=>x[0]);
+ // The name and the size of a picture, or undefined while they are found out.
+ function fact(b){
+  if(!isBlob(b))return b;
+  if(!facts.has(b)){facts.set(b,undefined);void Promise.all([noctqShared.pictures.name(b),talkRoom.sizeOf(b)]).then(([name,[w,h]])=>({name,w,h}),()=>null).then(f=>{facts.set(b,f);noctqShared.touched();noctqShared.plan(0);});}
+  return facts.get(b);
+ }
+ const learned=async turn=>{for(const b of turn.pictures)if(isBlob(b))while(fact(b)===undefined)await new Promise(ok=>setTimeout(ok,20));};
+ // Its place in the outbox. gone: he took the question back.
+ function share(talk,turn,gone=false){
+  if(gone){owing.delete(turn);if(turn.ask){taken.push({id:turn.id,key:talk.id,ask:turn.ask,n:noctqShared.next(),was:turn.kept?.rev??0});write(localStorage,GONE,taken);}}
+  else owing.set(turn,talk);
+  noctqShared.plan(0);
+ }
+ function rowOf(talk,turn,old){
+  const pictures=turn.pictures.map(fact);if(pictures.includes(undefined))return null;
+  const {kept,id,sent,on,refused,...body}=turn,was=known(turn)?kept.rev:0,mark=markOf(turn);if(turn===run?.turn)Object.assign(body,{end:'cut',answer:''});
+  if(sent?.mark!==mark||sent.was!==was)turn.sent={n:noctqShared.next(),was,mark,names:pictures.map(p=>p?.name??'')}; // What is sent once more has its old number.
+  return {id,kind:'turn',key:talk.id,n:turn.sent.n,was,body:{...body,id,pictures:pictures.filter(Boolean)},...(old&&!known(turn)?{again:true,when:Math.max(1,Math.round(talk.changed))}:{})};
+ }
+ noctqShared.parts.push({
+  rows(){
+   const rows=taken.map(x=>({...x,kind:'turn',body:null}));
+   for(const [turn,talk] of owing){if(!owes(turn)){owing.delete(turn);continue;}const row=rowOf(talk,turn,false);if(row)rows.push(row);}
+   const talk=!run&&moving[0]; // The older conversations go one by one, and never while an answer is written.
+   if(talk){const all=talk.turns.filter(t=>owes(t)&&!t.refused).map(t=>rowOf(talk,t,true));if(!all.length)void movedOne(talk);else if(!all.includes(null))rows.push(...all);}
+   return rows;
+  },
+  answered(row,sent,out){
+   if(!sent.body){taken=taken.filter(x=>x.id!==sent.id||x.n!==sent.n);write(localStorage,GONE,taken);return;}
+   const talk=[...owing.values(),...moving].find(t=>t.turns.some(x=>x.id===sent.id&&x.sent?.n===sent.n)),turn=talk?.turns.find(x=>x.id===sent.id&&x.sent?.n===sent.n);if(!turn)return;
+   turn.kept={store:out.store,rev:row.rev,place:row.now?.place??(turn.kept?.store===out.store?turn.kept.place:row.rev),mark:turn.sent.mark,names:turn.sent.names};
+   if(row.at!==turn.id)rename(talk,turn,row.at); // Both devices asked it anew. Both are there.
+   if(row.now&&!busy(turn)&&!sent.again&&(row.now.how||row.now.last!==noctqShared.writer()))apply(talk,row.now);
+   if(owing.has(turn)){if(!owes(turn))owing.delete(turn);void keepAll(talk,[turn]);}
+  },
+  refused(row){for(const [turn] of owing)if(turn.id===row.id)owing.delete(turn);for(const talk of moving)for(const t of talk.turns)if(t.id===row.id)t.refused=true;taken=taken.filter(x=>x.id!==row.id);},
+  news(out,about){
+   if(about.fresh||about.moved)heads.clear();headsOf=out.store;
+   for(const h of out.talks)if(h.how)heads.delete(h.id),void forget(h.id);else{heads.set(h.id,h);if(h.ended)void forget(h.id);}
+   if(out.talks.length||about.fresh)void store('readwrite',s=>s.put({id:HEADS,changed:0,turns:[],store:out.store,heads:[...heads.values()]})).catch(()=>{});
+   const h=heads.get(now.id);if(h&&!h.ended&&(now.store!==out.store||h.rev>(now.rev??0)))void refresh();
+   if(about.fresh||about.moved){void moveAll();if(missing){const id=missing;missing='';if(!now.turns.length&&heads.has(id))void openTalk(id,true);}}
+   listSoon();
+  },
+ });
+ const HEADS='shared';let missing=''; // missing: the conversation that was open before a reload, when this browser does not have it.
+ noctqShared.pictures.holders.push(async name=>{for(const talk of await talks())for(const t of talk.turns){const i=t.kept?.names?.indexOf(name)??-1;if(i>=0&&isBlob(t.pictures[i]))return t.pictures[i];}return null;});
+ const talks=async()=>(await store('readonly',s=>s.getAll())).filter(t=>t.turns.length).map(named);
+ function rename(talk,turn,id){const old=turn.id;turn.id=id;void store('readwrite',s=>{s.get(talk.id).onsuccess=e=>{const r=e.target.result,t=r?.turns.find(t=>t.id===old);if(t){t.id=id;s.put(r);}};}).catch(()=>{});}
+ // What another device wrote goes into the conversation. An answer that is being written here stays as it is.
+ function apply(talk,row){
+  const turn=talk.turns.find(t=>t.id===row.id);if(turn&&known(turn)&&turn.kept.rev===row.rev)return;
+  const kept={store:headsOf||noctqShared.store(),rev:row.rev,place:row.place};
+  if(row.how){if(turn&&!busy(turn)){talk.turns.splice(talk.turns.indexOf(turn),1);owing.delete(turn);live.delete(turn);removed.add(turn.id);}return;}
+  if(turn&&(busy(turn)||owing.has(turn)&&owes(turn))){turn.kept={...turn.kept,...kept};return;}
+  if(turn?.ask===row.body.ask&&turn?.end==='cut'&&row.body.end==='cut'&&(turn.answer?.length??0)>(row.body.answer?.length??0)){turn.kept={...turn.kept,...kept};return;}
+  const names=row.body.pictures??[],same=turn&&turn.pictures.length===names.length&&turn.pictures.every((b,i)=>!isBlob(b)||(turn.kept?.names?.[i]??facts.get(b)?.name)===names[i].name),next=turn??{};
+  if(row.body.ask&&turn?.ask!==row.body.ask)since.set(row.body.ask,Date.now());
+  const pictures=same?turn.pictures:names.map(p=>({...p}));for(const key of Object.keys(next))delete next[key];
+  Object.assign(next,row.body,{id:row.id,pictures});next.kept={...kept,mark:markOf(next),names:names.map(p=>p.name)};if(!turn)talk.turns.push(next);live.add(next);
+ }
+ const removed=new Set(); // Turns that were taken back elsewhere, until the store of this browser has let go of them.
+ // The turns that changed there since this page looked last. False when they could not be had.
+ async function pull(talk){
+  if(!here())return false;
+  const at=noctqShared.store(),r=await fetch('/api/shared/talk/'+talk.id+'?'+new URLSearchParams({since:talk.store===at?talk.rev??0:0,store:at}),{cache:'no-store',signal:AbortSignal.timeout(15000)}).catch(()=>null);
+  if(!r?.ok)return false;
+  const out=await r.json();for(const row of out.turns)apply(talk,row);
+  talk.turns=inOrder(talk.turns);talk.store=out.store;talk.rev=out.rev;talk.changed||=Date.parse(out.changed)||0;
+  if(out.turns.length){void keepAll(talk);if(talk===now&&!panel.hidden)show();}
+  return true;
+ }
+ async function refresh(){const talk=now;if(await pull(talk)&&talk===now){if(!talk.turns.length&&!run)render();else if(!panel.hidden)void resume();}}
+ // Into the store of this browser, when every picture is here. Until then the page has it, and the workbench.
+ async function keepAll(talk,some=talk.turns.filter(t=>live.has(t)&&!busy(t))){
+  if(!talk.turns.every(storable)||!some.length&&!removed.size)return;
+  const gone=[...removed];await store('readwrite',s=>{s.get(talk.id).onsuccess=e=>{
+   const there=named(e.target.result),turns=(there?.turns??[]).filter(t=>!gone.includes(t.id));
+   for(const t of some){const {sent,...plain}=t,i=turns.findIndex(x=>x.id===t.id);if(i<0)turns.push(plain);else turns[i]=plain;}
+   if(turns.length)s.put({id:talk.id,changed:there?.changed??talk.changed,turns:inOrder(turns),...(talk.turns.every(t=>turns.some(x=>x.id===t.id))?{store:talk.store,rev:talk.rev}:{})});else s.delete(talk.id);
+  };}).then(()=>{for(const t of some)live.delete(t);for(const id of gone)removed.delete(id);},()=>{});
+ }
+ // Deleted on another device, or here. What was never sent stays.
+ async function forget(id){
+  const mine=[run?.talk,...waits.map(x=>x.talk)].some(t=>t?.id===id);if(mine||[...owing].some(([t,talk])=>talk.id===id&&owes(t)))return;
+  if(now.id===id&&now.turns.length){const h=heads.get(id);now=fresh();if(!panel.hidden)render();else log.replaceChildren();if(h&&!ours.delete(id))toast('這段對話已經刪除。',()=>void deleted(id,false));}
+  await store('readwrite',s=>s.delete(id)).catch(()=>{});
+ }
+ const ours=new Set(); // Deleted here a moment ago.
+ async function tellTalk(id,what){
+  const r=await fetch('/api/shared/talk/'+id,{method:'POST',headers:{...HEAD,...noctqShared.asks()},signal:AbortSignal.timeout(15000),body:JSON.stringify(what)}).catch(()=>null);
+  if(!r?.ok){toastError(r?(await r.json().catch(()=>({}))).error||'沒有完成，請再試一次。':'連不上工作台，沒有改動這段對話。');return false;}
+  await noctqShared.after(r);return true;
+ }
+ const deleted=async(id,on)=>{if(on)ours.add(id);const done=await tellTalk(id,{deleted:on});listed='';if(!now.turns.length)void renderStart();return done;};
+ function forever(id,name){
+  const dlg=el('purgeDialog');el('purgeTitle').textContent='永久刪除「'+shorten(name,30)+'」';el('purgeText').textContent='永久刪除這段對話和裡面的圖？這不能復原。舊的備份裡還會有。';el('purgeConfirm').textContent='永久刪除';dlg.returnValue='cancel';
+  dlg.addEventListener('close',()=>{if(dlg.returnValue==='purge')void tellTalk(id,{forever:true}).then(()=>{listed='';if(!now.turns.length)void renderStart();});},{once:true});dlg.showModal();
+ }
+ // Every conversation that this browser has and the workbench does not. One tab does it, the newest first, and what was moved stays here as it was.
+ async function moveAll(){
+  if(moved)return;
+  const work=async()=>{
+   const all=(await talks().catch(()=>[])).filter(talk=>!heads.get(talk.id)?.ended).map(talk=>({...talk,turns:talk.turns.filter(t=>!away.has(t.id)&&![...owing.keys(),run?.turn,run?.next].some(x=>x?.id===t.id))})).filter(talk=>talk.turns.some(owes)).sort((a,b)=>b.changed-a.changed);
+   if(!all.length)return;moving=all;listSoon();void noctqShared.sync();await new Promise(ok=>{moved=ok;});
+  };
+  moved=()=>{};try{if(navigator.locks)await navigator.locks.request('noctq.shared.move',{ifAvailable:true},lock=>lock&&work());else await work();}finally{moved=null;}
+ }
+ async function movedOne(talk){
+  if(moving[0]!==talk)return;moving.shift();const marks=new Map(talk.turns.map(t=>[t.id,t.kept]));
+  await store('readwrite',s=>{s.get(talk.id).onsuccess=e=>{const r=named(e.target.result);if(r){for(const t of r.turns)if(marks.get(t.id))t.kept=marks.get(t.id);s.put(r);}};}).catch(()=>{});
+  if(now.id===talk.id)for(const t of now.turns)if(marks.get(t.id)&&!known(t))t.kept=marks.get(t.id);
+  if(moving.length)noctqShared.plan(0);else moved?.();listSoon();
+ }
+ // The list follows the news, but not under a pointer.
+ function listSoon(ms=0){clearTimeout(asking);asking=setTimeout(()=>{if(panel.hidden||now.turns.length)return;if(log.querySelector('.talk-row:hover,.talk-row:focus-within'))return listSoon(1500);void renderStart();},ms);}
+ async function openTalk(id,quiet=false){
+  let talk=[run,...waits].find(x=>x?.talk.id===id)?.talk??named(await store('readonly',s=>s.get(id)).catch(()=>null))??{id,changed:0,turns:[]};const was=now;
+  if(!talk.turns.length&&!(await brief(pull(talk))&&talk.turns.length)){if(!quiet)toast('連上工作台之後才看得到這段對話。');return false;}
+  if(now!==was)return false;
+  now=talk;if(panel.hidden)log.replaceChildren();else render();return true;
+ }
+ // A picture whose bytes are not here yet. It comes from the workbench, the newest first, and takes its place then.
+ function bringLater(p,done){wanted.push([p,done]);if(wanted.length===1)queueMicrotask(()=>{const all=wanted.reverse();wanted=[];for(const [p,done] of all)void noctqShared.pictures.bring(p.name).then(blob=>{facts.set(blob,{name:p.name,w:p.w,h:p.h});done(blob);});});}
+ // The words in the box. Their key follows the conversation that is open.
+ let composing=false;box.addEventListener('compositionstart',()=>{composing=true;});for(const kind of ['compositionend','blur'])box.addEventListener(kind,()=>{composing=false;});
+ const words=noctqShared.addBox({
+  name:'talk',line:'talkSay',mine:key=>key.startsWith('talk:'),within:node=>panel.contains(node),
+  fits:row=>row.key==='talk:new'?!now.turns.length:!now.turns.length||row.key==='talk:'+now.id,
+  read(){
+   if(owed||pending)return undefined;
+   const all=pictures.map(x=>x.blob?fact(x.blob):x.waits);if(all.includes(undefined))return undefined;
+   const has=all.map((f,i)=>f&&{...f,...(pictures[i].told?{told:pictures[i].told}:{})}).filter(Boolean);
+   return box.value.trim()||has.length?{key:'talk:'+(now.turns.length?now.id:'new'),body:{prompt:box.value,pictures:has,settings:{}}}:null;
+  },
+  put(row){
+   const id=row.key.slice(5),text=row.body.prompt??'',old=box.value,on=document.activeElement===box,from=box.selectionStart,to=box.selectionEnd;
+   if(id!=='new'&&!now.turns.length&&now.id!==id)void openTalk(id,true);
+   box.value=text;if(on)box.setSelectionRange(caretAfter(old,text,from),caretAfter(old,text,to));
+   const want=row.body.pictures??[],nameOf=x=>x.waits?.name??facts.get(x.blob)?.name;
+   for(const x of [...pictures])if(!want.some(p=>p.name===nameOf(x)))drop(x);
+   for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p);
+   device=noctqShared.by(row);renderForm();remember();
+  },
+  clear(){box.value='';letGo();renderForm();remember();},
+  restore(){},words:b=>({prompt:b?.prompt??''}),
+  calm:()=>!pending&&!composing&&!owed,
+  lost:()=>{const x=pictures.find(x=>x.waits&&Date.now()-x.at>900);return x?[noctqShared.pictures.here(x.waits.name)?'照片正在傳過來。':'照片還'+(device?'在'+device+'上':'沒傳到')+'，傳完就會出現。']:null;},
+  title:({body:b})=>b.prompt?.trim()||'只有圖片，還沒寫字',picture:({body:b})=>{const name=b.pictures?.[0]?.name;return name&&noctqShared.pictures.here(name)?'/api/shared/picture/'+name:'';},
+ });
+ let device='';
+
  // The words of a draft stay in the session of the tab, its pictures in a record without turns. A tab that was duplicated gets a record of its own.
  const DRAFT='draft.',last=read(sessionStorage,'noctq.talk'),tab=performance.getEntriesByType('navigation')[0]?.type==='reload'&&last?.tab||crypto.randomUUID();
  let owed=last?.pictures||0; // So many are still on their way out of the store.
- const remember=()=>write(sessionStorage,'noctq.talk',{open:!panel.hidden,id:now.turns.length?now.id:'',draft:box.value,...(owed?{tab:last.tab,pictures:owed}:{tab,pictures:pictures.length})});
+ const remember=()=>{noctqShared.touched();write(sessionStorage,'noctq.talk',{open:!panel.hidden,id:now.turns.length?now.id:'',draft:box.value,...(owed?{tab:last.tab,pictures:owed}:{tab,pictures:pictures.filter(x=>x.blob).length})});};
  function keepPictures(){
-  const id=DRAFT+tab;remember();
-  void store('readwrite',s=>pictures.length?s.put({id,changed:Date.now(),turns:[],pictures:pictures.map(x=>x.blob),told:pictures.map(x=>x.told)}):s.delete(id)).catch(()=>{});
+  const id=DRAFT+tab,all=pictures.filter(x=>x.blob);remember();
+  void store('readwrite',s=>all.length?s.put({id,changed:Date.now(),turns:[],pictures:all.map(x=>x.blob),told:all.map(x=>x.told)}):s.delete(id)).catch(()=>{});
  }
 
  // ---------- the answer on the page ----------
@@ -240,13 +404,15 @@ function createTalk(){
   blocks.forEach((b,i)=>{b.grows=open&&i===blocks.length-1;if(old[i]?.src!==b.src||old[i].grows!==b.grows)put(view.answer,i,treeOf(b,b.grows));});
   trim(view.answer,blocks.length);view.blocks=blocks;
  }
- const thumb=blob=>{
-  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='';img.src=URL.createObjectURL(blob);
+ // done: gets the bytes of a picture that was only a name.
+ const thumb=(blob,done)=>{
+  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='';
+  if(isBlob(blob))img.src=URL.createObjectURL(blob);else{img.hidden=true;b.classList.add('is-coming');bringLater(blob,got=>{img.src=URL.createObjectURL(got);img.hidden=false;b.classList.remove('is-coming');done?.(got);});}
   b.onclick=()=>openImagePreview({title:'附上的圖片',result:{url:img.src,size:[img.naturalWidth,img.naturalHeight]}},b);b.append(img);return b;
  };
  function build(turn){
   const node=make('article','turn'),asked=make('div','asked'),answer=make('div','answer'),wait=make('div','talk-wait'),more=make('i','dot'),note=make('p','talk-note'),deeds=make('div','talk-deeds'),fit=make('div','talk-fit');
-  if(turn.pictures.length){const row=make('div','asked-pictures');row.append(...turn.pictures.map(b=>{const t=thumb(b);urls.push(t.firstChild.src);return t;}));asked.append(row);}
+  if(turn.pictures.length){const row=make('div','asked-pictures');row.append(...turn.pictures.map((p,i)=>{const t=thumb(p,blob=>{if(turn.pictures[i]===p){turn.pictures[i]=blob;const talk=now.turns.includes(turn)&&now;if(talk)void keepAll(talk);}});if(isBlob(p))urls.push(t.firstChild.src);return t;}));asked.append(row);}
   if(turn.cast)asked.append(noctqDiagnose.card(turn));
   else if(turn.question){
    const words=make('p','',turn.question);asked.append(words);
@@ -277,7 +443,7 @@ function createTalk(){
  }
  // What did not go along with a question, and what one can do about it.
  function drawFit(v,turn,last){
-  const free=last&&!run&&!away.has(turn.id),wait=turn.end==='waits',words=[wait?'上一題答完就送出診斷。':'',turn.lost?.length?after(turn.lost.map(castName).join('、'))+'的原檔不在，只附了文字。':'',turn.fit?'為了讀得下，'+fitWords(turn.fit)+'。':''].filter(Boolean).join('\n');
+  const free=last&&!run&&!away.has(turn.id),wait=turn.end==='waits',words=[wait?'上一題答完就送出診斷。':'',turn.lost?.some(Boolean)?after(turn.lost.filter(Boolean).map(castName).join('、'))+'的原檔不在，只附了文字。':'',turn.lost?.some(x=>!x)?'有一張附上的圖不在電腦上，這次沒有附上。':'',turn.fit?'為了讀得下，'+fitWords(turn.fit)+'。':''].filter(Boolean).join('\n');
   const key=JSON.stringify([words,wait,free,!!turn.long,!!turn.blind]);if(v.fit.dataset.key===key)return;v.fit.dataset.key=key;v.fit.replaceChildren();
   if(words)v.fit.append(make('p','',words));
   if(wait)v.fit.append(btn('取消',()=>callOff(turn),'text-action'));
@@ -324,7 +490,7 @@ function createTalk(){
  function render(){
   for(const url of urls)URL.revokeObjectURL(url);urls=[];views=new Map();log.replaceChildren();down.hidden=true;
   if(!now.turns.length)void renderStart();
-  else{log.append(...now.turns.map(t=>build(t).node));for(const t of now.turns)draw(t);toTop(now.turns.at(-1),top=>{log.scrollTop=top;});void meet(now);}
+  else{log.append(...now.turns.map(t=>build(t).node));for(const t of now.turns)draw(t);toTop(now.turns.at(-1),top=>{log.scrollTop=top;});const talk=now;void meet(talk).then(()=>{if(talk===now)void refresh();});}
   renderForm();remember();
  }
  // Another tab changed this conversation. What is looked at stays where it is.
@@ -335,26 +501,34 @@ function createTalk(){
   now.turns.forEach((t,i)=>{const {node}=views.get(t)??build(t);if(log.children[i]!==node)log.insertBefore(node,log.children[i]??null);});
   for(const t of now.turns)draw(t);
  }
+ let binOpen=false;
  async function renderStart(){
   const turn=++listing;let past=[];
-  try{past=(await store('readonly',s=>s.getAll())).filter(t=>t.turns.length&&!unsaved.has(t.id)).map(named);}catch{}
+  try{
+   const all=await store('readonly',s=>s.getAll());past=all.filter(t=>t.turns.length&&!unsaved.has(t.id)).map(named);
+   if(!headsOf)for(const h of all.find(t=>t.id===HEADS)?.heads??[])if(!heads.has(h.id))heads.set(h.id,h); // As they were the last time, for a page without a connection.
+  }catch{}
   const theirs=await elsewhere();if(turn!==listing||now.turns.length)return;
-  past=[...past,...unsaved.values()].sort((a,b)=>b.changed-a.changed);
-  const waiting=talk=>run?.talk.id!==talk.id&&talk.turns.at(-1).end==='waits',answered=talk=>[run,...waits].some(x=>x?.talk.id===talk.id)||waiting(talk)||talk.turns.some(t=>theirs.has(t.id)),same=listed;
+  past=[...past,...unsaved.values()].filter(talk=>!heads.get(talk.id)?.ended);
+  const have=new Set(past.map(talk=>talk.id)),bin=[...heads.values()].filter(h=>h.ended).sort((a,b)=>a.ended<b.ended?1:-1),when=talk=>Date.parse(heads.get(talk.id)?.changed)||talk.changed;
+  past.push(...[...heads.values()].filter(h=>!h.ended&&!have.has(h.id)).map(h=>({id:h.id,changed:Date.parse(h.changed),head:h,turns:[{...h.begins,question:h.begins?.question??'',end:h.end,pictures:[]}]})));
+  past.sort((a,b)=>when(b)-when(a));
+  const waiting=talk=>run?.talk.id!==talk.id&&talk.turns.at(-1).end==='waits',answered=talk=>[run,...waits].some(x=>x?.talk.id===talk.id)||heads.get(talk.id)?.asking||waiting(talk)||talk.turns.some(t=>theirs.has(t.id)),same=listed;
   for(const t of past.flatMap(talk=>talk.turns))if(theirs.has(t.id))follow(t);
-  listed=JSON.stringify(past.map(talk=>[talk.id,waiting(talk)||answered(talk)||talk.changed,waiting(talk)]));
+  listed=JSON.stringify(past.map(talk=>[talk.id,waiting(talk)||answered(talk)||when(talk),waiting(talk)]).concat(bin.map(h=>h.id),moving.length));
   if(listed===same&&log.querySelector('.talk-start'))return; // Somebody may be about to click in it.
   const start=make('div','talk-start'),words=make('div','talk-hello');
-  words.append(make('h3','','想問什麼？'),make('p','','可以貼圖片給它看，也可以請它寫提示詞，直接拿來畫。'),make('p','quiet','對話只存在這個瀏覽器。清除瀏覽器資料時會一起消失。'));start.append(words);
+  words.append(make('h3','','想問什麼？'),make('p','','可以貼圖片給它看，也可以請它寫提示詞，直接拿來畫。'),make('p','quiet',!here()?'對話先存在這個瀏覽器。':moving.length?'正在把這個瀏覽器的對話存到電腦，還有 '+moving.length+' 段。':'對話存在這台電腦上，手機和電腦看得到同樣的內容。'));start.append(words);
   if(past.length){
    const list=make('section');list.append(make('h4','','先前的對話'));
    for(const talk of past){
-    const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],pic=first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(talk.changed).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+    const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],head=heads.get(talk.id),pic=head?head.picture?.folder?null:head.picture:first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(when(talk)).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
     if(pic){const img=make('img');img.alt='';setThumb(img,'/api/thumb/'+pic.id+(pic.of==='result'?'':'?of='+pic.of),'/'+(pic.of==='result'?'image':pic.of)+'/'+pic.id);open.append(img);}
     open.type='button';open.append(make('span','',shorten(first.topic?'診斷：'+first.topic:first.shown??first.question,90)||'圖片'),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
-    open.onclick=()=>{now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();caret(box);};row.append(open);
+    open.onclick=async()=>{if(talk.head){if(await openTalk(talk.id))caret(box);return;}now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();caret(box);};row.append(open);
     if(!going){
      const drop=btn('×',async()=>{
+      if(heads.has(talk.id)){if(await deleted(talk.id,true)){tabs.postMessage(talk.id);toast('已刪除這段對話。',()=>{back();void deleted(talk.id,false);});}caret(box);return;}
       const said=()=>{tabs.postMessage(talk.id);look();};
       unsaved.delete(talk.id);await store('readwrite',s=>s.delete(talk.id)).catch(()=>{});said();caret(box);
       toast('已刪除這段對話。',()=>{back();void store('readwrite',s=>{ // Another tab can have asked something in it since then.
@@ -365,6 +539,14 @@ function createTalk(){
     list.append(row);
    }
    start.append(list);
+  }
+  if(bin.length){
+   const fold=make('details','talk-bin');fold.open=binOpen;fold.addEventListener('toggle',()=>{binOpen=fold.open;});fold.append(make('summary','','刪掉的對話 · '+bin.length));
+   for(const h of bin){
+    const name=shorten(h.begins?.topic?'診斷：'+h.begins.topic:h.begins?.shown??h.begins?.question??'',90)||'圖片',row=make('div','bin-row');
+    row.append(make('span','',name),btn('復原',()=>void deleted(h.id,false),'text-action'),btn('永久刪除',()=>forever(h.id,name),'text-action danger-outline'));fold.append(row);
+   }
+   start.append(fold);
   }
   log.replaceChildren(start);
  }
@@ -387,13 +569,15 @@ function createTalk(){
   const turn=now.turns.at(-1);
   if(!run&&turn?.end==='waits'&&!away.has(turn.id)){await ask(turn);return;} // The page was loaded again meanwhile.
   if(run||turn?.end!=='cut'||!turn.ask||away.has(turn.id)||sought.has(turn.ask))return;
-  sought.add(turn.ask);await ask(turn,null,true);
+  const {ask:id}=turn;sought.add(id);await ask(turn,null,true);
+  // Asked on another device a moment ago. The workbench may hear of the question later than of the turn.
+  if(!run&&turn.end==='cut'&&turn.ask===id&&Date.now()-since.get(id)<60000)setTimeout(()=>{sought.delete(id);if(now.turns.at(-1)===turn&&!panel.hidden)void resume();},2500);
  }
  // late: the question was asked before, and only its answer is wanted. instead: the questions that this one cut in on.
  async function ask(turn,before=null,late=false,talk=now,instead=[]){
   waits=waits.filter(x=>x.turn.id!==turn.id||x.free?.()); // It waits no longer, whoever asks it.
   const mine=run={talk,turn,before,instead,next:null,stop:new AbortController(),state:null,since:Date.now(),kept:Date.now(),lost:false,heard:0,cut:null},{signal}=mine.stop;let over=false,nobody=false,free=()=>{};
-  if(!late)Object.assign(turn,{ask:crypto.randomUUID(),answer:'',end:'cut',error:'',detail:'',full:0,long:false,blind:false,lost:null}); // What is kept is cut off until the end has come.
+  if(!late)Object.assign(turn,{ask:turn.end==='waits'?turn.id:crypto.randomUUID(),answer:'',end:'cut',error:'',detail:'',full:0,long:false,blind:false,lost:null}); // What is kept is cut off until the end has come.
   signal.addEventListener('abort',()=>{if(!over&&!mine.next)for(const id of [turn.ask,...mine.instead])void tellStop(id);}); // The question that cut in tells it itself.
   for(const t of talk.turns)draw(t);renderForm();tick();
   const clock=setInterval(()=>{if(!turn.answer)draw(turn);},1000),pause=talk.turns.some(t=>t.pictures.length)?10000:2000; // The browser writes the pictures again every time.
@@ -411,13 +595,14 @@ function createTalk(){
    free=await claim(turn,signal,late);if(!free){free=()=>{};nobody=true;throw Error();} // Another tab was faster.
    live.add(turn);let words='';
    if(!late){
-    if(!before)await brief(keep(talk,turn));
+    if(before)share(talk,turn);else await brief(keep(talk,turn));
     await brief(meet(talk));
     const open=talk.turns.slice(0,talk.turns.indexOf(turn)).filter(t=>away.has(t.id));
     if(open.length){ // What another tab still writes belongs to this question.
      hear({state:'wait',text:'另一個分頁還在回答上一題'});for(const t of open)await freed(t,signal);
      await brief(meet(talk));
     }
+    await brief(pull(talk).then(()=>learned(turn)).then(()=>noctqShared.sync())); // What was asked on another device belongs to it, and that one can follow.
     words=await compose();
    }
    // One connection. It throws when that breaks. False: the workbench does not know the question.
@@ -458,7 +643,7 @@ function createTalk(){
   over=true;const stopped=turn.end==='stopped',cut=turn.end==='cutin';let gone=false;
   clearInterval(clock);clearTimeout(painting);painting=0;run=null;ended={at:Date.now(),model:turn.model,warm:!!turn.answer||(stopped||cut)&&mine.state?.state==='read'};
   if(!turn.answer&&before){const note=stopped||cut?'':endNote(turn);Object.assign(turn,before);if(note)toastError(note);} // The earlier answer is still good.
-  else if(!turn.answer&&stopped&&!turn.cast&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
+  else if(!turn.answer&&stopped&&signal.aborted&&!turn.cast&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
    gone=true;talk.turns.splice(talk.turns.indexOf(turn),1);views.get(turn)?.node.remove();views.delete(turn);box.value=turn.question;turn.pictures.forEach((blob,i)=>hold(blob,turn.told?.[i]));
   }
   live.add(turn);const kept=keep(talk,turn,gone).then(ok=>{if(ok||gone)live.delete(turn);free();});
@@ -510,10 +695,11 @@ function createTalk(){
    void batch.then(()=>{if(misses!==before)return;if(batch===adding&&draft===box.value&&talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
   }
   const question=box.value.trim();if(!question&&!pictures.length)return;
-  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
+  if(pictures.some(x=>x.waits&&!noctqShared.pictures.here(x.waits.name))){toast('照片還沒傳到。等它出現，或先移除它再送出。');return;}
+  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob??{name:x.waits.name,w:x.waits.w,h:x.waits.h}),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
   whole=false;
   if(!now.turns.length){log.replaceChildren();listing++;}
-  now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);if(run)cutIn(turn);else void ask(turn);toTop(turn);remember();back();
+  words.asked();now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);if(run)cutIn(turn);else void ask(turn);toTop(turn);remember();back();
  }
  // The answer stops where it is, and this is asked at once. The model sees what it had written until then.
  function cutIn(turn){
@@ -532,7 +718,7 @@ function createTalk(){
  let counting=0;const roomLine=el('talkRoom');
  function count(){
   clearTimeout(counting);if(!panel.hidden)counting=setTimeout(async()=>{
-   const talk=now,draft={id:'',question:box.value,pictures:pictures.map(x=>x.blob),told:pictures.map(x=>x.told)},{used,fit}=await talkRoom.plan([...talk.turns.map(t=>t===run?.turn||t===run?.next?{...t,on:true}:t),draft],model.value,talkLevels.sent(model.value),{whole});
+   const talk=now,draft={id:'',question:box.value,pictures:pictures.map(x=>x.blob??x.waits),told:pictures.map(x=>x.told)},{used,fit}=await talkRoom.plan([...talk.turns.map(t=>t===run?.turn||t===run?.next?{...t,on:true}:t),draft],model.value,talkLevels.sent(model.value),{whole});
    if(talk!==now)return;const share=Math.round(used*100),text=whole&&used>1?'會全部附上，約是模型讀得下的 '+share+'%，可能讀不完。':fit?'這次放不下全部。'+fitWords(fit)+'。':used>.7&&(box.value.trim()||pictures.length)?'這次送出約占模型讀得下的 '+share+'%。':'';
    const [say,b]=roomLine.children;if(say.textContent!==text)say.textContent=text;b.textContent=whole?'放不下的不附':'全部附上';b.hidden=!fit&&!(whole&&used>1);roomLine.hidden=!text;
   },200);
@@ -568,10 +754,12 @@ function createTalk(){
   });
  }
  // told: what was asked for when it was drawn. That stands for the picture when it has no room any more.
- function hold(blob,told=''){
-  const tile=make('div','ref has-file'),view=thumb(blob),x={blob,tile,told},drop=btn('×',()=>{pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(view.firstChild.src);tile.remove();showTiles();keepPictures();caret(box);},'ref-remove');
-  drop.setAttribute('aria-label','移除這張圖');tile.append(view,drop);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
+ // waits: its name and size, when the bytes are still on another device or on the workbench.
+ function hold(blob,told='',waits=null){
+  const x={blob,told:told??'',waits,at:Date.now()},tile=x.tile=make('div','ref has-file'),view=thumb(blob??waits,got=>{x.blob=got;x.waits=null;if(pictures.includes(x)){keepPictures();noctqShared.tell();}}),off=btn('×',()=>{drop(x);caret(box);},'ref-remove');
+  off.setAttribute('aria-label','移除這張圖');tile.append(view,off);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
  }
+ function drop(x){pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(x.tile.querySelector('img').src);x.tile.remove();showTiles();keepPictures();}
  const showTiles=()=>{el('talkPictures').hidden=!el('talkPictures').childElementCount;renderForm();};
  function letGo(){for(const x of pictures)URL.revokeObjectURL(x.tile.querySelector('img').src);pictures=[];el('talkPictures').replaceChildren();showTiles();keepPictures();}
  const shownPicture=()=>{const photo=el('canvasPhoto');return !photo.hidden&&photo.complete&&photo.naturalWidth?photo:null;},add=el('talkAdd');
@@ -673,7 +861,7 @@ function createTalk(){
   try{
    const part=read(sessionStorage,PART);sessionStorage.removeItem(PART);
    if(part){const talk=named(await store('readonly',s=>s.get(part.id))),turn=talk?.turns.find(t=>t.id===part.turn);if(turn?.end==='cut'&&part.answer.length>turn.answer.length){turn.answer=part.answer;await keep(talk,turn);}}
-   if(last?.id)now=named(await store('readonly',s=>s.get(last.id)))??now;
+   if(last?.id){const kept=named(await store('readonly',s=>s.get(last.id)));if(kept)now=kept;else if(heads.has(last.id))void openTalk(last.id,true);else missing=last.id;}
   }catch{}
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();void pickUp();
  })();
