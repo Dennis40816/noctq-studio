@@ -1,0 +1,109 @@
+"""What a test starts ends with it."""
+import contextlib
+import os
+import subprocess
+import sys
+import time
+
+WINDOWS = sys.platform == 'win32'
+
+if WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    class Limits(ctypes.Structure):
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Only the flags matter here.
+        _fields_ = [('times', ctypes.c_int64 * 2), ('flags', wintypes.DWORD), ('sizes', ctypes.c_size_t * 2),
+                    ('active', wintypes.DWORD), ('affinity', ctypes.c_size_t), ('classes', wintypes.DWORD * 2),
+                    ('io', ctypes.c_uint64 * 6), ('memory', ctypes.c_size_t * 4)]
+
+    class Members(ctypes.Structure):
+        # JOBOBJECT_BASIC_PROCESS_ID_LIST
+        _fields_ = [('assigned', wintypes.DWORD), ('count', wintypes.DWORD), ('ids', ctypes.c_size_t * 4096)]
+
+    class Thread(ctypes.Structure):
+        # THREADENTRY32
+        _fields_ = [('size', wintypes.DWORD), ('usage', wintypes.DWORD), ('id', wintypes.DWORD), ('owner', wintypes.DWORD), ('priority', wintypes.LONG), ('delta', wintypes.LONG), ('flags', wintypes.DWORD)]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.restype = kernel.GetCurrentProcess.restype = kernel.OpenProcess.restype = kernel.OpenThread.restype = kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD
+    kernel.QueryInformationJobObject.argtypes = wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p
+    kernel.AssignProcessToJobObject.argtypes = wintypes.HANDLE, wintypes.HANDLE
+    kernel.TerminateJobObject.argtypes = kernel.WaitForSingleObject.argtypes = wintypes.HANDLE, wintypes.DWORD
+    kernel.OpenProcess.argtypes = kernel.OpenThread.argtypes = wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
+    kernel.Thread32First.argtypes = kernel.Thread32Next.argtypes = wintypes.HANDLE, ctypes.c_void_p
+    kernel.SetThreadPriority.argtypes = wintypes.HANDLE, ctypes.c_int
+    kernel.CloseHandle.argtypes = wintypes.HANDLE,
+
+    def hurry(ids):
+        """Lets the threads of these processes run before all others."""
+        snapshot, thread = kernel.CreateToolhelp32Snapshot(4, 0), Thread(ctypes.sizeof(Thread))
+        more = kernel.Thread32First(snapshot, ctypes.byref(thread))
+        while more:
+            if thread.owner in ids and (handle := kernel.OpenThread(0x20, False, thread.id)):  # THREAD_SET_INFORMATION
+                kernel.SetThreadPriority(handle, 15)  # THREAD_PRIORITY_TIME_CRITICAL
+                kernel.CloseHandle(handle)
+            more = kernel.Thread32Next(snapshot, ctypes.byref(thread))
+        kernel.CloseHandle(snapshot)
+else:
+    import signal
+
+
+class Together:
+    """Programs that end together. Windows ends them also when this process is killed, because that closes the job."""
+
+    def __init__(self):
+        if not WINDOWS:
+            self.groups = []
+            return
+        self.job, limits = kernel.CreateJobObjectW(None, None), Limits(flags=0x2000)  # KILL_ON_JOB_CLOSE
+        if not (self.job and kernel.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits))):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def add(self, process=None):
+        """A program that was just started, or this one. Whatever it starts from now on belongs to it."""
+        if WINDOWS:
+            if not kernel.AssignProcessToJobObject(self.job, int(process._handle) if process else kernel.GetCurrentProcess()) and not (process and process.poll() is not None):
+                raise ctypes.WinError(ctypes.get_last_error())
+        elif process:
+            self.groups.append(process.pid)
+
+    def members(self):
+        """The numbers of the processes that still run. Only Windows knows them."""
+        found = Members()
+        if not kernel.QueryInformationJobObject(self.job, 3, ctypes.byref(found), ctypes.sizeof(found), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return list(found.ids[:found.count])
+
+    def end(self, seconds=3):
+        """Ends all of them. Nothing of them runs afterwards, and it waits a moment until Windows has cleared them away too."""
+        if not WINDOWS:
+            for group in self.groups:
+                with contextlib.suppress(OSError):
+                    os.killpg(group, signal.SIGKILL)
+            self.groups.clear()
+            return
+        ids = self.members()
+        handles = [handle for pid in ids if (handle := kernel.OpenProcess(0x100000, False, pid))]  # SYNCHRONIZE
+        hurry(ids)  # A browser has threads of the lowest priority, and each must run once more to end. On a busy computer hundreds of ended browsers stood in line for that, some for minutes.
+        kernel.TerminateJobObject(self.job, 1)
+        deadline = time.monotonic() + seconds
+        for handle in handles:
+            kernel.WaitForSingleObject(handle, max(0, int((deadline - time.monotonic()) * 1000)))
+            kernel.CloseHandle(handle)
+
+    def run(self, command, timeout=None, **options):
+        """Like subprocess.run with its output, and nothing that the program started stays, however it ends."""
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', start_new_session=not WINDOWS, **options) as process:
+            try:
+                self.add(process)
+                out, error = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.end()
+                out, error = process.communicate()
+                error += f'\nIt was ended after {timeout} s.'
+            finally:
+                process.kill()
+                self.end()
+            return subprocess.CompletedProcess(command, process.returncode, out, error)
