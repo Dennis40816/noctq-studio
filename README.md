@@ -91,7 +91,7 @@
 
 ### 8 步加速（選用）
 
-加上一個 640 MiB 的 LoRA，文字生圖只要約三分之一的時間。設定好之後預設使用。要用完整步數時，在「更多」→「進階」把「步數」改成「完整」。
+加上一個 640 MiB 的 LoRA，文字生圖只要約三分之一的時間。設定好之後，放大精修會自動使用。作圖預設仍是完整步數，想要快時在「進階」把「步數」改成「加速」。
 
 ```powershell
 .\Setup-NoctQ.ps1 --set turbo_lora=chatrlabs-omni-turbo-8step-fp32.safetensors --write --force

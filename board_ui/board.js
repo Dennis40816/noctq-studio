@@ -227,7 +227,7 @@ function timingText(result){
 // END PURE
 // The server owns the list of qualities and their pixel sizes. Older servers have no list.
 const aspect=el('aspect');
-let ownLimits=null,limits=DEFAULT_LIMITS,wantedNegative=null,negativePrompt='',presets=DEFAULT_PRESETS,optionsState='todo',wantedPreset='quality',wantedAspect='16:9',backdrop='',allSteps=false;
+let ownLimits=null,limits=DEFAULT_LIMITS,wantedNegative=null,negativePrompt='',presets=DEFAULT_PRESETS,optionsState='todo',wantedPreset='quality',wantedAspect='16:9',backdrop='',allSteps=true; // Every step is the usual way: with eight, 3 of 12 pictures of a difficult pose had a hand too many or a person missing, with all of them none.
 const usesText=()=>!slots[0]||intent==='style';
 // One base picture and nothing else. Only then can it grow or lose its background.
 const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
@@ -432,7 +432,7 @@ function showNotice(text,label='',action=null,failed=false){
  clearTimeout(noticeEnds);if(!failed&&matchMedia(PHONE).matches)noticeEnds=setTimeout(hideNotice,8000);
 }
 el('noticeClose').onclick=hideNotice;
-function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked}));}catch{}}
+function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked,defaults:DEFAULTS}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
 function setSlot(i,f,label,url,keepView=false){
@@ -684,7 +684,9 @@ const knownLength=detail=>typeof detail==='string'&&(Object.hasOwn(WRITING,detai
 const writingTime=(detail,who=helper.value)=>{const span=spanOf(detail);return (isLarge(who)?SWAP:0)+(span?WRITING.usual+Math.max(0,Math.ceil((span[0]-180)/SPAN_ROUND.text))*SPAN_ROUND.seconds:WRITING[detail]??WRITING.usual);};
 const SPAN_ROUND={text:100,seconds:3},SWAP=35;
 // A new picture, a new look and an edit each keep their own length, as they keep their own switch. typedSpan: the two boxes stay open, also when they say what the list has.
-let lengths={new:'usual',look:'usual',edit:'usual'},typedSpan=false;
+// The owner wants at least 400 characters for a new picture. A page that was saved before that has no `defaults` and gets the new ones once.
+const DEFAULTS=2;
+let lengths={new:'400-600',look:'usual',edit:'usual'},typedSpan=false;
 const lengthNow=()=>lengths[writeKind()];
 const withLength=body=>lengthNow()==='usual'?body:{...body,detail:lengthNow()};
 const lengthChanged=()=>{touchComposer();count();save();setButton();planAhead();};
@@ -806,13 +808,13 @@ function renderBackdrop(){
 function renderSteps(){
  if(preset.options.length!==offered().length)renderChoices();
  const own=usesText()&&ownNegative();
- el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||!allSteps;
+ el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||allSteps;
  for(const x of document.getElementsByName('steps')){x.checked=(x.value==='turbo')===turboNow();x.disabled=own;}
  el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':'';
 }
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
-el('stepsChip').onclick=()=>{setSteps(false);caret();};
+el('stepsChip').onclick=()=>{setSteps(true);caret();};
 function setBackdrop(value){touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
 for(const x of document.getElementsByName('backdrop'))x.onchange=()=>setBackdrop(x.value);
 el('backdropChip').onclick=()=>{setBackdrop('');caret();};
@@ -1253,7 +1255,7 @@ el('realExample').onclick=()=>{
 };
 const testSeed=el('testSeed');
 // A dot on 更多 when something in there differs from the defaults.
-const deepChanged=()=>testSeed.value!==''||wantedNegative!==null&&wantedNegative!==negativePrompt||!!PAGE.turboLora&&allSteps;
+const deepChanged=()=>testSeed.value!==''||wantedNegative!==null&&wantedNegative!==negativePrompt||!!PAGE.turboLora&&!allSteps;
 function markExtras(){examples.classList.toggle('changed',!!backdropNow()||deepChanged());}
 examples.addEventListener('toggle',()=>{if(examples.open&&deepChanged())el('extraMore').open=true;});
 // A field that has to be looked at may be behind several doors.
@@ -1273,9 +1275,11 @@ el('example').onclick=()=>{
 };
 function scrollCompose(){studio?.library(false);caret();prompt.scrollIntoView({block:'nearest',behavior:'instant'});}
 // While a picture is edited, the base picture is the finished one on the canvas, unless the person keeps it.
-// pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays, a finished picture does not.
+// pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays until the picture made from it is there, a finished picture does not.
 let pin=null;
 const pinned=()=>pin??!!slots[0]?.file;
+// The picture that was made from the file in the box, its second try, or one of a series. The next change goes on with it, as with any other picture.
+const madeOfFile=j=>pin===null&&!!slots[0]?.file&&!!j&&reuse?.slots[0]===slots[0]&&[j.id,j.options?.redraw_of,...(seriesOf(j)??[]).map(x=>x.id)].includes(reuse.id);
 function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);return wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
@@ -1304,10 +1308,11 @@ function swapBase(j){
 }
 // A sentence keeps what it was written for, whatever the person looks at or lands meanwhile. Only a new version of that same picture goes on with it.
 function followBase(j,lands=false){
- if(prompt.value.trim()&&!(lands&&j?.options?.previous&&j.options.previous===previous?.id))return;
- if(!j?.result||j.archived_at||j.missing||!slots[0]||intent!=='edit'||previous?.id===j.id||pinned()||tied()||restoring||assisting||reading)return;
- const before=slots[0].file?{...snapshotDraft(),pin:null}:null;
- swapBase(j);if(before)toast('底圖已換成正在看的圖。',undoBase(before));
+ const own=madeOfFile(j);
+ if(prompt.value.trim()&&!(lands&&(own||j?.options?.previous&&j.options.previous===previous?.id)))return;
+ if(!j?.result||j.archived_at||j.missing||!slots[0]||intent!=='edit'||previous?.id===j.id||pinned()&&!own||tied()||restoring||assisting||reading)return;
+ const before=slots[0].file?{...snapshotDraft(),pin:own||null}:null; // Taken back on purpose, the file stays.
+ swapBase(j);if(before)toast(own?'接著改新的這張。':'底圖已換成正在看的圖。',undoBase(before),own?'改回原照片':undefined);
 }
 // A picture that was only looked at and then thrown away gives the base back to the one before it.
 function leaveBase(){
@@ -1361,7 +1366,7 @@ async function restore(j,images=0){
   if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')||ownSize(j.options?.aspect,ownLimits)?j.options.aspect:'16:9';
   renderChoices();
   size.value=j.options?.extend??'';backdrop=j.options?.backdrop??'';art=artFrom(j.options?.style,a?null:examples);artPicked=true;artBefore=null;
-  allSteps=!j.options?.turbo&&!(!a&&ownNegative());
+  allSteps=!j.options?.turbo||!!j.options.refine; // A picture is always made larger the fast way, so that says nothing about the choice.
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
   if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
@@ -1383,7 +1388,7 @@ async function sendNow(body){
  try{
   const seed=testSeed.value===''?{}:{seed:Number(testSeed.value)};
   const sent={prompt:'',preset:preset.value,...seed,...body,...(body.file?{file:undefined,upload:await bytes(body.file)}:{})};
-  const j=await postCandidate(withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),!!PAGE.turboLora&&!allSteps));
+  const j=await postCandidate(withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),!!PAGE.turboLora&&(!allSteps||!!sent.refine))); // Measured: a picture that is made larger is as sharp with the few steps.
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
   if(j.status==='waiting')linedUp();else studio?.show(j);
   draw();
@@ -3987,7 +3992,7 @@ function createStudio(){
  const subject=()=>resultView?{previous:job.id}:previous?.id?{previous:previous.id}:{file:slots[0].file};
  function renderDeeds(){
   const w=photo.naturalWidth,h=photo.naturalHeight,larger=refineSize(limits.refine,w,h),p=presets[preset.value];
-  el('refineNow').hidden=!larger;el('refineNote').textContent=larger?'構圖不變，細節重新畫過，放大到 '+larger.join(' × ')+(PAGE.turboLora&&!allSteps?'。約 20 秒。':'。約 1 分鐘。'):'';
+  el('refineNow').hidden=!larger;el('refineNote').textContent=larger?'構圖不變，細節重新畫過，放大到 '+larger.join(' × ')+(PAGE.turboLora?'。約 20 秒。':'。約 1 分鐘。'):'';
   el('extendRatios').replaceChildren(...Object.keys(ASPECT_NAMES).filter(ratio=>extendSize(p,w,h,ratio)).map(ratio=>btn(ratio,()=>act({extend:ratio}),'button direct')));
   el('extendRatios').parentElement.hidden=!el('extendRatios').children.length;setButton();
  }
@@ -4199,7 +4204,7 @@ backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
  document.addEventListener('touchcancel',rest);
 }
 const saved=load();art=savedArt(saved.art);artPicked=saved.artPicked===true;artBefore=saved.artBefore?{art:savedArt(saved.artBefore.art)}:null;pin=saved.pin??null;
-const startDraft={images:Number(saved.images)||0};varyWords.checked=saved.vary!==false;{const kept=saved.writes??{new:saved.writeDetails,look:saved.writeDetails};for(const kind in writes)if(typeof kept[kind]==='boolean')writes[kind]=kept[kind];}for(const kind in lengths){const kept=saved.lengths?.[kind]??saved.writeLength;if(knownLength(kept))lengths[kind]=kept;}if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
+const startDraft={images:Number(saved.images)||0};varyWords.checked=saved.vary!==false;{const kept=saved.writes??{new:saved.writeDetails,look:saved.writeDetails};for(const kind in writes)if(typeof kept[kind]==='boolean')writes[kind]=kept[kind];}for(const kind in lengths){const kept=saved.lengths?.[kind]??saved.writeLength;if(knownLength(kept)&&(saved.defaults===DEFAULTS||kept!=='usual'))lengths[kind]=kept;}if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.defaults!==DEFAULTS||saved.allSteps!==false;
 controls(true);count();poll();
 
 

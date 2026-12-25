@@ -296,6 +296,7 @@ const flows = {
   },
   // A wide window: the picture has its side for itself, whatever is written, waited for or said. And the pictures of one press stand side by side until one is chosen.
   async column() {
+    await p.run(`lengths.new='usual';save()`); // This is about the pictures. A long text only takes longer.
     const lies = e => `(r=>[r.x,r.y,r.width,r.height].map(Math.round).join())(document.querySelector('${e}').getBoundingClientRect())`, picture = lies('#canvasPhoto'), row = lies('#canvasToolbar'), bar = lies('#nextRow .bar');
     // What lies at the middle of each of these belongs to it, and the message touches none of them.
     const free = ids => `(()=>{const t=document.querySelector('#toast').getBoundingClientRect();return ${JSON.stringify(ids)}.filter(id=>{const e=document.querySelector(id),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !e.contains(hit)||r.top<t.bottom&&r.bottom>t.top&&r.left<t.right&&r.right>t.left;})})()`;
@@ -821,7 +822,10 @@ const flows = {
     await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'the file comes back'); assert.deepEqual(await pin(), kept);
     await p.click('#basePin'); assert.equal(await p.run(`pinned()||slots[0].label!=='dropped.png'`), false, 'it is still the picture on the canvas');
     await p.type('#prompt', ''); await tile(1); await same(1, 'let go, it makes way like any other'); await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`); assert.deepEqual(await pin(), kept, 'and comes back as it was');
-    await tile(1); await make('make it blue'); await differs(-1, '和畫面的圖不同', 'a new version does not take its place either'); await p.click('#baseUse'); await same(0);
+    // The next change goes on with the new picture. One press goes back to the photograph, which then stays.
+    await make('make it blue'); await same(0, 'on with the new version'); assert.deepEqual(await pin(), free);
+    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'back to the photograph'); assert.deepEqual(await pin(), kept);
+    await make('make it red'); await differs(-1, '和畫面的圖不同', 'kept on purpose, a new version does not take its place'); await p.click('#baseUse'); await same(0); await p.click('#basePin'); assert.deepEqual(await pin(), free);
     // An area belongs to one picture. It shows on the canvas, stays while other pictures are looked at, and only goes when the person says so.
     const clear = async () => { await p.click('#regionPanel summary'); await p.click('#regionClear'); await p.run(`document.querySelector('#regionPanel').open=false`); };
     await make('make it round'); await paint('#drawApply'); await p.until(shown('#canvasVeil'), 'the area lies on the picture'); assert.equal(await p.run('studio.current()===previous.id'), true);
@@ -1273,6 +1277,7 @@ const flows = {
     await p.click('#rm1'); await p.run('studio.show(data.jobs[2])'); await p.click('#modeEdit'); await p.type('#prompt', '天空改成紫色'); assert.equal(await p.run(on), false);
   },
   async batch() {
+    await p.run(`lengths.new='usual';save()`); // This is about the pictures. A long text only takes longer.
     await p.click('#setOpen');
     await tidy('how it is drawn');
     await p.click('#countMenu [data-count="4"]');
@@ -2588,33 +2593,31 @@ const flows = {
     const choose = value => p.run(`{const x=document.querySelector('#preset');x.value=${JSON.stringify(value)};x.onchange();}`);
     const last = 'data.jobs[0]', open = async () => { await p.click('#exampleMenu summary'); await p.until(`document.querySelector('#exampleMenu').open`); };
     const sizes = () => p.run(`[...document.querySelector('#preset').options].map(x=>x.value).join()`);
-    assert.equal(await sizes(), 'ultra,quality', 'the small size saves no time with eight steps');
+    assert.equal(await sizes(), 'ultra,quality,draft', 'with every step the small size saves time');
     await make('a red fox');
-    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true], 'eight steps are the usual way');
-    await p.click('#canvasInfo');
-    assert.match(await p.run(text('#infoDeep')), /步數8（加速）/);
-    await p.key('Escape', 27);
-    // Every step on request. The choice stays in sight and one click takes it back.
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null], 'every step is the usual way');
+    // The fast way on request. The choice stays in sight and one click takes it back.
     await open();
     await tidy('the small menu');
     await p.click('#extraMore summary');
     await tidy('steps');
-    await p.click('label:has([name="steps"][value="all"])');
+    await p.click('label:has([name="steps"][value="turbo"])');
     await p.click('#exampleMenu summary');
     assert.equal(await p.run(shown('#stepsChip')), true);
-    await tidy('all steps');
-    // It does with every step. A choice that was made stays, also when it no longer saves time.
-    assert.equal(await sizes(), 'ultra,quality,draft');
+    await tidy('the fast way');
+    assert.equal(await sizes(), 'ultra,quality', 'the small size saves no time with eight steps');
+    // A choice that was made stays, also when it no longer saves time.
+    await p.click('#stepsChip'); assert.equal(await p.run(shown('#stepsChip')), false);
     await choose('draft');
-    await p.click('#stepsChip');
+    await p.run(`document.querySelector('[name="steps"][value="turbo"]').click()`);
     assert.equal(await sizes() + await p.run(`document.querySelector('#preset').value`), 'ultra,quality,draftdraft');
     await choose('quality');
     assert.equal(await sizes(), 'ultra,quality');
-    await p.run(`document.querySelector('[name="steps"][value="all"]').click()`);
     await make('a blue owl');
-    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null]);
-    await p.click('#stepsChip');
-    assert.equal(await p.run(shown('#stepsChip')), false);
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true]);
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoDeep')), /步數8（加速）/);
+    await p.key('Escape', 27);
     // Own words to avoid need every step, and the page says so.
     await open();
     await p.type('#negativeText', 'clouds');
@@ -2623,11 +2626,16 @@ const flows = {
     await p.click('#negativeReset');
     assert.equal(await p.run(`document.querySelector('[name="steps"][value="turbo"]').checked`), true);
     await p.click('#exampleMenu summary');
+    // The choice is kept. A page that was saved before every step became the usual way gets the new ways once, and a length that somebody chose stays.
+    const kept = () => p.run(`[allSteps,lengths.new]`), again = async change => { await p.run(`{const s=JSON.parse(localStorage.getItem(storage));(${change})(s);save=()=>{};localStorage.setItem(storage,JSON.stringify(s));}`); await p.go(await p.run('location.href')); await p.until(`typeof allSteps==='boolean'&&data.jobs.length>1`); };
+    await again('s=>{}'); assert.deepEqual(await kept(), [false, '400-600']);
+    await again(`s=>{delete s.defaults;s.allSteps=false;s.lengths={new:'usual',look:'usual',edit:'usual'};}`); assert.deepEqual(await kept(), [true, '400-600'], 'an older page gets the new ways');
+    await again(`s=>{delete s.defaults;s.lengths={new:'800-1000',look:'usual',edit:'usual'};}`); assert.deepEqual(await kept(), [true, '800-1000'], 'a chosen length stays');
     // Taking the settings of an older picture back gives the same picture again.
-    await p.run(`restore(data.jobs.find(j=>j.options.typed==='a blue owl'))`);
-    await p.until(shown('#stepsChip'), 'the older picture had every step');
     await p.run(`restore(data.jobs.find(j=>j.options.typed==='a red fox'))`);
-    await p.until(`!${shown('#stepsChip')}`, 'and this one did not');
+    await p.until(`!${shown('#stepsChip')}`, 'the older picture had every step');
+    await p.run(`restore(data.jobs.find(j=>j.options.typed==='a blue owl'))`);
+    await p.until(shown('#stepsChip'), 'and this one did not');
     // The buttons under the picture take the short way too.
     await p.run(`studio.show(data.jobs.find(j=>j.options.typed==='a red fox'))`);
     await p.run(`document.querySelector('#cutoutNow').click()`);
