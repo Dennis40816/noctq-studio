@@ -698,7 +698,6 @@ const flows = {
     await tidy('two pictures');
     await select(); // the second picture came first
     await p.until(shown('#canvasMask'), 'the selection can be opened again from the canvas');
-    await p.run(`document.querySelector('#writeDetails').click()`); // the helper would put it in other words
     await p.type('#prompt', 'Paint the middle red');
     for (const [value, words] of [['person', /人物.*五官.*髮型/], ['art', /畫法/]]) {
       await p.pick('.v154-roles select', value);
@@ -771,6 +770,18 @@ const flows = {
     const before = await asked(); await sleep(1600);
     assert.equal(await asked(), before, 'nothing is written ahead any more');
     assert.equal(await p.run(`document.querySelector('#keepWarm').value`), '300', 'the models stay for the next picture');
+    // An edit is sent as it was typed. A new picture and an edit each keep their own choice, also after the page was loaded again.
+    const on = `document.querySelector('#writeDetails').checked`, sent = '[data.jobs[0].prompt,!!data.jobs[0].options.expanded]';
+    await p.click('#canvasEdit'); await p.type('#prompt', '天空改成橘色');
+    assert.deepEqual(await p.run(`[${on},${note},${shown('#writeLength')}]`), [false, '照原句改', false]); await tidy('an edit in plain words');
+    await p.click('#submit'); await p.until(finished(4)); assert.deepEqual(await p.run(sent), ['天空改成橘色', false], 'nobody else writes in it');
+    await p.type('#prompt', '加上一艘小船'); await p.click('#writeDetails'); assert.deepEqual(await p.run(`[${on},${shown('#writeLength')}]`), [true, true]);
+    await p.click('#submit'); await p.until(finished(5)); assert.equal((await p.run(sent))[1], true, 'with the switch it is written first');
+    await p.go(HOME); await p.type('#prompt', '海面平靜'); assert.equal(await p.run(on), true, 'the choice stays'); await p.click('#writeDetails'); assert.equal(await p.run(on), false);
+    await p.click('#rm1'); await p.type('#prompt', '一座山'); assert.equal(await p.run(on), true, 'and a new picture has its own');
+    // An edit that was written first is brought back as it was made. The next picture is an edit as ever.
+    await p.run('restore(data.jobs[0])'); await p.until(`document.querySelector('#prompt').value==='加上一艘小船'&&!!slots[0]`); assert.equal(await p.run(on), true);
+    await p.click('#rm1'); await p.run('studio.show(data.jobs[2])'); await p.click('#canvasEdit'); await p.type('#prompt', '天空改成紫色'); assert.equal(await p.run(on), false);
   },
   async batch() {
     await p.click('#countMenu summary');
