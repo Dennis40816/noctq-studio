@@ -69,7 +69,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(pick.far('Z:\\a'), '\\\\?\\Z:\\a')
         self.assertEqual(pick.far('\\\\?\\Z:\\a'), '\\\\?\\Z:\\a')
         self.assertEqual([s['path'] for s in pick.trail(share + '\\a\\b')], [share + '\\', share + '\\a', share + '\\a\\b'])
-        self.assertEqual([(s['name'], s['path']) for s in pick.trail('C:\\Users\\a')], [('C:', 'C:\\'), ('Users', 'C:\\Users'), ('a', 'C:\\Users\\a')])
+        self.assertEqual([(s['name'], s['path']) for s in pick.trail('C:\\Photos\\a')], [('C:', 'C:\\'), ('Photos', 'C:\\Photos'), ('a', 'C:\\Photos\\a')])
         (self.root / 'dot').mkdir()
         os.mkdir(pick.far(str(self.root) + '\\ends with a dot.'))
         self.assertEqual(pick.count(str(self.root) + '\\ends with a dot.'), 0)
