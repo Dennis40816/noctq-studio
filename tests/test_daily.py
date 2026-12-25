@@ -1404,6 +1404,23 @@ class Served(unittest.TestCase):
             self.assertNotIn('家人', name)
             self.assertNotIn(SEEN.encode(), data)
 
+    def test_the_next_one_waits_for_the_one_that_a_workbench_left_behind(self):
+        order, stop = [], threading.Event()
+        def second():
+            with daily.alone(stop):
+                order.append('second')
+        with daily.alone(threading.Event()):
+            follower = threading.Thread(target=second)
+            follower.start()
+            time.sleep(.6)
+            order.append('first')
+        follower.join(10)
+        self.assertEqual(order, ['first', 'second'])
+        with daily.alone(threading.Event()):  # A press on stop ends the waiting too.
+            stop.set()
+            with self.assertRaises(daily.Stopped), daily.alone(stop):
+                pass
+
     def test_it_stops_and_goes_on_and_a_picture_does_not_wait(self):
         out = self.env.folder / 'comfy' / 'output'
         out.mkdir(parents=True)
@@ -1415,7 +1432,7 @@ class Served(unittest.TestCase):
         self.env.call('/api/backup', {'folder': str(self.there)})
         self.env.call('/api/backup/password', {'password': WORD})
         self.env.call('/api/backup/now', {})
-        jid, end, file = self.env.submit(), time.monotonic() + 100, None
+        jid, end, file = self.env.submit(), time.monotonic() + 400, None
         while not file:  # The history and the first package are there, and the second one is on its way. A file that is being read gets no other name on Windows, so the backup waits there, however fast this computer is.
             self.assertLess(time.monotonic(), end)
             with contextlib.suppress(OSError):

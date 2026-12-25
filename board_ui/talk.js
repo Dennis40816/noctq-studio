@@ -107,15 +107,16 @@ function waitWords(state,seconds,usual){
  const long=seconds>=5?'已 '+formatDuration(seconds):'';
  switch(state?.state){
   case 'wait':return /^正在/.test(state.text??'')?{title:state.text,detail:long}:{title:'排隊中',detail:state.text??''};
-  case 'load':return {title:'正在載入模型',detail:seconds<usual?'約剩 '+formatDuration(roundLeft(usual-seconds)):'比平常久一點',part:Math.min(.97,seconds/usual)};
+  case 'lost':return {title:'連線斷了，正在接回去',detail:'電腦上會繼續回答'};
+  case 'load':return {title:state.text||'正在載入模型',detail:seconds<usual?'約剩 '+formatDuration(roundLeft(usual-seconds)):'比平常久一點',part:Math.min(.97,seconds/usual)};
   case 'read':return {title:'正在讀你的問題',detail:long};
   case 'think':return {title:'正在思考',detail:long};
   default:return {title:'正在準備',detail:long};
  }
 }
 // How an answer ended, when there is something to say about it.
-function endNote({answer,end,error,full,think},last=true){
- if(end==='error')return error||'這次沒有寫出答案。';
+function endNote({answer,end,error,detail,full,think},last=true){
+ if(end==='error')return (error||'這次沒有寫出答案。')+(detail?'\n模型的程式說：'+detail:'');
  if(end==='stopped')return '已停止';
  if(end==='cut')return answer?'連線中斷，只收到一部分。':'連線中斷了，沒有收到回答。';
  if(!answer)return think&&end==='length'?'想到長度上限，還沒寫出答案。請選低一點的思考強度，再問一次。':'這次沒有寫出答案。';
@@ -187,7 +188,7 @@ function createTalk(){
   const kept=named(await store('readonly',s=>s.get(talk.id)).catch(()=>null));
   if(kept?.changed>talk.changed)take(talk,kept);
   const theirs=await elsewhere();for(const t of talk.turns)if(theirs.has(t.id))follow(t);
-  if(talk===now)for(const t of now.turns)draw(t);
+  if(talk===now){for(const t of now.turns)draw(t);void resume();}
  }
  const look=()=>{if(now.turns.length)void meet(now);else if(!panel.hidden)void renderStart();};
  // The turns that another tab is answering now.
@@ -197,10 +198,10 @@ function createTalk(){
  }
  const freed=(turn,signal)=>navigator.locks.request(LOCK+turn.id,{mode:'shared',...(signal?{signal}:{})},()=>{});
  function follow(turn){if(away.has(turn.id))return;away.add(turn.id);void freed(turn).then(()=>{away.delete(turn.id);look();});}
- // What comes back lets go of the lock.
- const claim=(turn,signal)=>new Promise((ok,bad)=>{
+ // What comes back lets go of the lock. free: only when no other tab has it, else null.
+ const claim=(turn,signal,free=false)=>new Promise((ok,bad)=>{
   if(!navigator.locks)ok(()=>{});
-  else navigator.locks.request(LOCK+turn.id,{signal},()=>new Promise(free=>{own.add(turn.id);ok(()=>{own.delete(turn.id);free();});})).catch(bad);
+  else navigator.locks.request(LOCK+turn.id,free?{ifAvailable:true}:{signal},lock=>lock?new Promise(free=>{own.add(turn.id);ok(()=>{own.delete(turn.id);free();});}):ok(null)).catch(bad);
  });
  tabs.onmessage=e=>{if(e.data===now.id||!now.turns.length)look();};
  window.addEventListener('focus',look);
@@ -258,11 +259,11 @@ function createTalk(){
   paint(v,turn.answer,going);v.answer.hidden=!turn.answer;
   v.wait.hidden=!going||!!turn.answer;v.more.hidden=!going||!turn.answer;
   if(!v.wait.hidden){
-   const w=waitWords(run.state,(Date.now()-run.since)/1000,usual());
+   const w=waitWords(run.lost?{state:'lost'}:run.state,(Date.now()-run.since)/1000,usual());
    if(v.title.textContent!==w.title)v.title.textContent=w.title;v.detail.textContent=w.detail;
    v.bar.hidden=w.part===undefined;v.bar.value=w.part??0;
   }
-  const note=going?'':theirs&&turn.end==='cut'?'另一個分頁正在回答這一題。':endNote(turn,last);v.note.textContent=note;v.note.hidden=!note;v.note.classList.toggle('error',turn.end==='error');
+  const note=going?run.lost&&turn.answer?'連線斷了，正在接回去。電腦上會繼續寫。':'':theirs&&turn.end==='cut'?'另一個分頁正在回答這一題。':endNote(turn,last);v.note.textContent=note;v.note.hidden=!note;v.note.classList.toggle('error',turn.end==='error');
   const [copies,prompts,asks]=v.deeds.children;v.deeds.hidden=going;copies.hidden=!turn.answer;
   prompts.hidden=!turn.answer||v.blocks.some(b=>b.kind==='code');asks.hidden=!last||!!run||theirs;
   seeEnd();
@@ -335,45 +336,90 @@ function createTalk(){
  }
 
  // ---------- asking ----------
- async function ask(turn,before=null){
-  const mine=run={talk:now,turn,before,stop:new AbortController(),state:null,since:Date.now(),kept:Date.now()},{talk}=mine,{signal}=mine.stop;let told=false,free=()=>{};
-  Object.assign(turn,{answer:'',end:'cut',error:'',full:0}); // What is kept is cut off until the end has come.
+ // The computer goes on with a question when the connection breaks, as it does on a phone whose screen goes dark. The page comes back for the answer, also after a reload.
+ // The workbench says something every five seconds. After a longer silence the connection is dead, even when nobody has said so.
+ const SILENT=16000,HEAD={'Content-Type':'application/json','X-NoctQ-Board':'1'},sought=new Set();
+ const doors=[[window,'online'],[window,'pageshow'],[document,'visibilitychange']];
+ const rest=(ms,signal)=>new Promise(ok=>{ // It ends early when the page is looked at again, or when the network is back.
+  const all=[...doors,[signal,'abort']],end=()=>{clearTimeout(clock);for(const [on,what] of all)on.removeEventListener(what,end);ok();},clock=setTimeout(end,ms);
+  for(const [on,what] of all)on.addEventListener(what,end);
+ });
+ for(const [on,what] of doors)on.addEventListener(what,()=>{if(run?.heard&&Date.now()-run.heard>7000&&!document.hidden)run.cut?.abort();});
+ async function tellStop(id){
+  for(let n=0;n<4;n++){try{if((await fetch('/api/talk/'+id+'/stop',{method:'POST',keepalive:true,headers:HEAD,body:'{}'})).ok)return;}catch{}await new Promise(ok=>setTimeout(ok,1500));}
+ }
+ // The last question of this conversation was cut off here. The answer may still be written, or be whole by now.
+ async function resume(){
+  const turn=now.turns.at(-1);
+  if(run||turn?.end!=='cut'||!turn.ask||away.has(turn.id)||sought.has(turn.ask))return;
+  sought.add(turn.ask);await ask(turn,null,true);
+ }
+ // late: the question was asked before, and only its answer is wanted.
+ async function ask(turn,before=null,late=false){
+  const mine=run={talk:now,turn,before,stop:new AbortController(),state:null,since:Date.now(),kept:Date.now(),lost:false,heard:0,cut:null},{talk}=mine,{signal}=mine.stop;let over=false,nobody=false,free=()=>{};
+  if(!late)Object.assign(turn,{ask:crypto.randomUUID(),answer:'',end:'cut',error:'',detail:'',full:0}); // What is kept is cut off until the end has come.
+  signal.addEventListener('abort',()=>{if(!over)void tellStop(turn.ask);});
   for(const t of talk.turns)draw(t);renderForm();tick();
   const clock=setInterval(()=>{if(!turn.answer)draw(turn);},1000),pause=talk.turns.some(t=>t.pictures.length)?10000:2000; // The browser writes the pictures again every time.
   const stage=m=>m?.state+(/^正在/.test(m?.text??'')?m.text:'');
   const hear=m=>{
+   if(m.done||m.error)over=true;
    if(m.state){if(stage(m)!==stage(mine.state))mine.since=Date.now();mine.state=m;draw(turn);} // Its text says who is in the way.
    else if(m.text){const first=!turn.answer;turn.answer=m.anew?m.text:turn.answer+m.text;if(first)draw(turn);else soon();if(Date.now()-mine.kept>pause){mine.kept=Date.now();void keep(talk,turn);}}
-   if(m.done){turn.end=m.done==='length'?'length':'stop';turn.full=m.full||0;if(m.load>=1)write(localStorage,LOADS,{...read(localStorage,LOADS),[turn.model]:m.load});}
-   if(m.error){turn.end='error';turn.error=m.error;}
+   if(m.done){turn.end=['length','stopped'].includes(m.done)?m.done:'stop';turn.full=m.full||0;if(m.load>=1)write(localStorage,LOADS,{...read(localStorage,LOADS),[turn.model]:m.load});}
+   if(m.error){turn.end='error';turn.error=m.error;turn.detail=m.detail||'';}
   };
   try{
-   free=await claim(turn,signal);live.add(turn);
-   if(!before)await brief(keep(talk,turn));
-   await brief(meet(talk));
-   const open=talk.turns.slice(0,talk.turns.indexOf(turn)).filter(t=>away.has(t.id));
-   if(open.length){ // What another tab still writes belongs to this question.
-    hear({state:'wait',text:'另一個分頁還在回答上一題'});for(const t of open)await freed(t,signal);
+   free=await claim(turn,signal,late);if(!free){free=()=>{};nobody=true;throw Error();} // Another tab was faster.
+   live.add(turn);let words='';
+   if(!late){
+    if(!before)await brief(keep(talk,turn));
     await brief(meet(talk));
+    const open=talk.turns.slice(0,talk.turns.indexOf(turn)).filter(t=>away.has(t.id));
+    if(open.length){ // What another tab still writes belongs to this question.
+     hear({state:'wait',text:'另一個分頁還在回答上一題'});for(const t of open)await freed(t,signal);
+     await brief(meet(talk));
+    }
+    const messages=[];
+    for(const t of talk.turns.slice(0,talk.turns.indexOf(turn)+1)){
+     if(t!==turn&&!t.answer)continue;
+     messages.push({role:'user',content:t.question,...(t.pictures.length?{images:await Promise.all(t.pictures.map(bytes))}:{})});
+     if(t!==turn)messages.push({role:'assistant',content:t.answer});
+    }
+    words=JSON.stringify({id:turn.ask,model:turn.model,messages,plain:plain.checked,think:turn.think});
    }
-   const messages=[];
-   for(const t of talk.turns.slice(0,talk.turns.indexOf(turn)+1)){
-    if(t!==turn&&!t.answer)continue;
-    messages.push({role:'user',content:t.question,...(t.pictures.length?{images:await Promise.all(t.pictures.map(bytes))}:{})});
-    if(t!==turn)messages.push({role:'assistant',content:t.answer});
-   }
-   const r=await fetch('/api/talk',{method:'POST',signal,headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({model:turn.model,messages,plain:plain.checked,think:turn.think})});
-   told=true;if(!r.ok)hear({error:(await r.json().catch(()=>null))?.error||'工作台沒有接受這個問題，請再試一次。'});
-   else{
-    const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let held='';
-    for(;;){
-     const {done,value}=await reader.read();if(done)break;
-     const lines=(held+value).split('\n');held=lines.pop();for(const line of lines)if(line.trim())hear(JSON.parse(line));
+   // One connection. It throws when that breaks. False: the workbench does not know the question.
+   const line=async first=>{
+    const cut=mine.cut=new AbortController(),stop=()=>cut.abort();signal.addEventListener('abort',stop);
+    let limit=first&&words.length>2e5?180000:30000;mine.heard=Date.now(); // Pictures take their time to get there.
+    const dog=setInterval(()=>{if(Date.now()-mine.heard>limit)cut.abort();},1000);
+    try{
+     const r=await (first?fetch('/api/talk',{method:'POST',signal:cut.signal,headers:HEAD,body:words}):fetch('/api/talk/'+turn.ask,{signal:cut.signal,cache:'no-store'}));
+     if(r.status===404&&!first)return false;
+     if(!r.ok){const said=(await r.json().catch(()=>null))?.error;if(r.status===503||r.status>500&&!said)throw Error();hear({error:said||'工作台沒有接受這個問題，請再試一次。'});return true;}
+     limit=SILENT;mine.heard=Date.now();mine.lost=false;tries=0;draw(turn);
+     const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let held='';
+     for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      mine.heard=Date.now();const lines=(held+value).split('\n');held=lines.pop();for(const line of lines)if(line.trim())hear(JSON.parse(line));
+     }
+     if(!over)throw Error();return true;
+    }finally{clearInterval(dog);signal.removeEventListener('abort',stop);mine.heard=0;}
+   };
+   let tries=0;
+   for(let first=!late;!over&&!signal.aborted;){
+    try{
+     if(await line(first))break;
+     if(late||turn.answer){nobody=late;break;} // The workbench was started anew. What came until then is all there is.
+     first=true;
+    }catch{
+     if(over||signal.aborted)break;
+     first=false;mine.lost=true;draw(turn);await rest(Math.min(5000,400*2**tries++),signal);
     }
    }
-  }catch(e){if(!told&&!signal.aborted)hear({error:reason(e,'請再試一次。')});} // Later it is cut off, and the turn says so already.
+  }catch(e){if(!over&&!signal.aborted&&!nobody)hear({error:reason(e,'請再試一次。')});}
   if(signal.aborted&&!['stop','length'].includes(turn.end))turn.end='stopped';
-  const stopped=turn.end==='stopped';let gone=false;
+  over=true;const stopped=turn.end==='stopped';let gone=false;
   clearInterval(clock);clearTimeout(painting);painting=0;run=null;ended={at:Date.now(),model:turn.model,warm:!!turn.answer||stopped&&mine.state?.state==='read'};
   if(!turn.answer&&before){const note=stopped?'':endNote(turn);Object.assign(turn,before);if(note)toastError(note);} // The earlier answer is still good.
   else if(!turn.answer&&stopped&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
@@ -385,7 +431,7 @@ function createTalk(){
   if(now!==talk&&!now.turns.length)void renderStart(); // The list said that it was being answered.
   if(panel.hidden)leave();
   if(levelsOf(turn.model)===null)models.look(); // Its engine was closed until now, and has told how much it can think.
-  if(!stopped)tellEnd(talk,!!turn.answer&&['stop','length'].includes(turn.end));
+  if(!stopped&&!nobody)tellEnd(talk,!!turn.answer&&['stop','length'].includes(turn.end));
  }
  function tellEnd(talk,good){
   if(!seen())opener.classList.add('news');else if(now!==talk)toast(good?'上一段對話回答好了。':'上一段對話沒有回答完。');
