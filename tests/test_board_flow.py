@@ -1202,6 +1202,18 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
         self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (3, False))
 
+    def test_a_picture_that_is_drawn_again_loads_the_large_model_once(self):
+        """Its words are written, and then where the missed things are."""
+        self.answers('碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        self.main.control(seen=[json.dumps({'points': [{'want': '方塊是紅色', 'seen': seen, 'verdict': verdict}]}, ensure_ascii=False) for seen, verdict in (('方塊是藍色', 'no'), ('方塊是紅色', 'yes'))])
+        before = self.main.control('ollama_url')
+        first = self.main.submit(prompt='方塊改成紅色', upload=png(picture()), helper='ollama', follow='builtin', redraw=True)
+        again = self.main.wait(first, where=lambda j: j.get('result', {}).get('redrawn'))['result']['redrawn']
+        self.assertEqual(self.main.wait(again)['status'], 'done')
+        now = self.main.control('ollama_url')
+        self.assertGreater(now['chats'] - before['chats'], 1)
+        self.assertEqual((now['loads'] - before['loads'], now['loaded']), (1, False), 'and it is gone before the picture')
+
     ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
 
     def test_the_words_of_a_batch_are_written_while_the_large_model_is_there(self):

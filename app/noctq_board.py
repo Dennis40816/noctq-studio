@@ -611,7 +611,11 @@ async def process(jid, opts, reference, prompt):
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
             write = (lambda text, *a: write_details(jid, opts, text, *a, clock=clock)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
-            rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
+
+            def better(text, *a):
+                with one_text():  # A large model is loaded once for the words and for the missed points.
+                    return write_missed(opts, write(text, *a), *a)
+            rewrite = better if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
             elif reference:
