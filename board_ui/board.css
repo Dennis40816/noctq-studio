@@ -1586,6 +1586,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #talkText{max-height:calc(40dvh - 66px)}
  #talkForm>.row{flex-wrap:nowrap;gap:6px}
  #talkSend{flex:none;margin-left:auto}
+ #talkStop{flex:none;margin-left:auto}
+ #talkStop:not([hidden])+#talkSend{margin-left:0}
  #talk .pop>.sheet{position:absolute;inset:auto auto calc(100% + 12px) 0;max-height:44dvh} /* at the button that opened it */
  #talkRules>.sheet{width:min(320px,calc(100vw - 110px))}
  /* A model without levels needs no line that says so. */
