@@ -459,7 +459,7 @@ function createTalk(){
      if(await line(first)){
       if(!turn.long||turn.whole||mine.tight||signal.aborted)break;
       // It was more than we thought. The model is still there, so the same question goes out at once with less beside it.
-      mine.tight=first=true;over=false;Object.assign(turn,{ask:crypto.randomUUID(),end:'cut',error:'',detail:'',long:false});words=await compose(true);continue;
+      mine.tight=first=true;over=false;Object.assign(turn,{ask:crypto.randomUUID(),end:'cut',error:'',detail:'',long:false});void keep(talk,turn);words=await compose(true);continue;
      }
      if(late||turn.answer){nobody=late;break;} // The workbench was started anew. What came until then is all there is.
      first=true;
@@ -469,15 +469,15 @@ function createTalk(){
     }
    }
   }catch(e){if(!over&&!signal.aborted&&!nobody)hear({error:reason(e,'請再試一次。')});}
-  const {next}=mine,whole=['stop','length','error'].includes(turn.end);if(signal.aborted&&!whole)turn.end=next?'cutin':'stopped';
+  const {next}=mine,asked=turn.ask,whole=['stop','length','error'].includes(turn.end);if(signal.aborted&&!whole)turn.end=next?'cutin':'stopped';
   over=true;const stopped=turn.end==='stopped',cut=turn.end==='cutin';let gone=false;
   clearInterval(clock);clearTimeout(painting);painting=0;run=null;ended={at:Date.now(),model:turn.model,warm:!!turn.answer||(stopped||cut)&&mine.state?.state==='read'};
-  if(!turn.answer&&before)fallBack(turn,before,stopped||cut);
+  if(!turn.answer&&before)fallBack(turn,before,stopped||cut); // It brings the id of the earlier answer back too. The one that has to be stopped is in asked.
   else if(!turn.answer&&stopped&&!turn.cast&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
    gone=true;talk.turns.splice(talk.turns.indexOf(turn),1);views.get(turn)?.node.remove();views.delete(turn);box.value=turn.question;turn.pictures.forEach((blob,i)=>hold(blob,turn.told?.[i]));
   }
   live.add(turn);const kept=keep(talk,turn,gone).then(ok=>{if(ok||gone)live.delete(turn);free();});
-  if(next){void ask(next,null,false,talk,whole?[]:[turn.ask,...mine.instead]);return;}
+  if(next){void ask(next,null,false,talk,whole?[]:[asked,...mine.instead]);return;}
   if(!talk.turns.length){await brief(kept);if(now===talk&&!talk.turns.length)render();}
   for(const t of now.turns)draw(t);renderForm();remember();metricsNext=0;tick();void refreshHardware();
   if(now!==talk&&!now.turns.length)void renderStart(); // The list said that it was being answered.
@@ -538,7 +538,7 @@ function createTalk(){
   if(run.next){last.end='cutin';void keep(run.talk,last);}
   run.next=turn;run.stop.abort();for(const t of now.turns)draw(t);renderForm();
  }
- function again(turn){if(run)return;const {answer,end,error,detail,ask:id,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,detail,ask:id,full,model:by,think}:null);toTop(turn);back();}
+ function again(turn){if(run)return;const {answer,end,error,detail,ask:id,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,detail,ask:id,full,model:by,think}:turn.earlier);toTop(turn);back();}
  function renderForm(){
   const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words)b.textContent=words;
   b.disabled=!here&&!filled;el('talkStop').hidden=!here||!filled;
