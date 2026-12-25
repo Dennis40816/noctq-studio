@@ -199,7 +199,7 @@ test('the lease names the model, and its seconds go on between two answers', () 
   assert.equal(ui.leaseView({...lease, state: 'warm', use: null}).model, '模型：Qwen4');
   const stays = ui.leaseView({...lease, state: 'warm', mine: true, use: '留給訓練圖的描述', waiting: []});
   assert.deepEqual([stays.text, stays.model, stays.canRelease], ['模型仍留在顯存（已 58 秒）', '模型：Qwen4（留給訓練圖的描述）', true]);
-  assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '模型未回報', 'an older version does not say it');
+  assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '那邊沒有寫是哪個模型，不影響畫圖', 'another program does not have to say it');
 });
 
 test('the numbers of the card are the ones that were reported, and nothing else', () => {
