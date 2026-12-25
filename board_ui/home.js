@@ -50,7 +50,7 @@ const noctqHome=(()=>{
  // What belongs to the place goes into the history, for the case that the page is loaded again.
  function keep(){
   clearTimeout(later);later=0;const to=studio?.place(),was=state();if(!to||walking||placeStep(was,to))return;
-  put({...was,top:studio.top(),library:!by('history').hidden,folder:noctqFolders.open(),seed:testSeed.value,count:quantity.value});
+  put({...was,top:studio.top(),library:!by('history').hidden,folder:noctqFolders.open(),seed:testSeed.value,lent:noctqChain.lentNow(),count:quantity.value});
  }
  const soon=()=>{clearTimeout(later);later=setTimeout(keep,250);}; // Not only when the page goes: what is written then may come too late.
  // The wall comes back to where it was scrolled. Older pictures are fetched for it, until somebody scrolls.

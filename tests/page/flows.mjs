@@ -1085,6 +1085,35 @@ const flows = {
     await p.click('#newPicture'); assert.deepEqual(await p.run(`[slots[0],previous,${edits}]`), [null, null, false], 'no base any more');
     await tile(2); await is(2, 'at a picture the words are about that one'); await p.click('#newPicture'); await make('a paper boat'); assert.equal(await p.run(`data.jobs[0].reference_url??data.jobs[0].options.previous??null`), null, 'and a new one has none');
   },
+  // Changes add up, also for a photo of one's own.
+  async chain() {
+    const jobs = `data.jobs.map(j=>[(j.options.typed??j.prompt),data.jobs.findIndex(x=>x.id===j.options.previous)])`, on = `data.jobs.findIndex(j=>j.id===previous?.id)`;
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
+    await make('one'); assert.equal(await p.run(on), 0); await make('two');
+    assert.deepEqual(await p.run(jobs), [['two', 1], ['one', -1]], 'the second change keeps the first');
+    // Words that are typed while it is drawn go on from what comes.
+    await control({steps_delay: .15}); await send('three'); await p.until(`data.active&&prompt.value===''`); await p.type('#prompt', 'four'); await control({steps_delay: .01}); await p.until(finished(3));
+    await p.until(`${on}===0&&prompt.value==='four'`, 'on from the finished one'); await make('four'); assert.deepEqual(await p.run(`data.jobs[0].options.previous===data.jobs[1].id`), true);
+    // The first picture again. It was a file, and the page still has it. After a reload the workbench has it.
+    await p.click('#deeds summary'); await p.until(shown('#fromRoot')); await tidy('what can be done with a changed picture'); await p.click('#fromRoot');
+    await p.until(`slots[0]?.file?.name==='base.png'&&previous===null`, 'the file itself'); await make('five');
+    assert.deepEqual(await p.run(`[data.jobs[0].options.previous??null,familyOf(data.jobs[0])===familyOf(data.jobs[4])]`), [null, true], 'and all of them stay one group');
+    await pictures(); await p.run('studio.show(data.jobs[1])'); await p.click('#deeds summary'); await p.click('#fromRoot'); await p.until(`slots[0]?.file?.name==='原圖.png'`, 'the one that is kept'); await p.click('#undoArchive'); await p.until(`slots[0]?.file?.name!=='原圖.png'`, 'and back');
+    // One that was drawn from words has no file. The page may not have loaded it yet.
+    await p.click('#newPicture'); await make('a red fox'); assert.equal(await p.run("document.querySelector('#fromRoot').hidden"), true); await strip(0); await make('at night'); await make('with snow');
+    const [snow, night, fox] = await p.run('data.jobs.slice(0,3).map(j=>j.id)');
+    await p.run(`data={...data,jobs:data.jobs.filter(j=>j.id!=='${fox}')};studio.sync(data)`); await p.click('#deeds summary'); await p.click('#fromRoot'); await p.until(`previous?.id==='${fox}'`, 'the first one'); await p.run('listingTag=listingBody=null;void poll()'); await p.until('data.jobs.length===8'); await make('at noon');
+    assert.deepEqual(await p.run(`[data.jobs[0].options.previous,data.jobs.length]`), [fox, 9]); assert.ok(snow && night);
+    // A series from a photo goes on from its last picture.
+    await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.pick('#candidateCount', '2'); await p.run('quantity.oninput()');
+    await send('twice'); await p.until(`${finished(11)}&&!candidates&&${on}===0`, 'the last one is the base');
+    // A pin holds against new versions. A photo gets it with one press.
+    await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.click('#basePin'); assert.equal(await p.run(text('#basePinText')), '已固定');
+    await make('kept'); assert.deepEqual(await p.run('[previous,slots[0].label]'), [null, 'small.png']); await p.click('#basePin');
+    // A borrowed seed is used once. One that was typed stays.
+    await strip(0); await p.click('#canvasInfo'); await p.click('text=套用同樣設定'); await p.until(`testSeed.value!==''&&!restoring`); await make('borrowed'); assert.equal(await p.run('testSeed.value'), '');
+    await p.run(`testSeed.value='42';testSeed.oninput()`); await make('typed'); assert.equal(await p.run('testSeed.value'), '42');
+  },
   // The base picture that stays: by hand, because it is a file of one's own, or because work on it would be lost.
   async keep() {
     const on = `data.jobs.findIndex(j=>j.id===previous?.id)`, note = text('#baseNote'), tile = strip, sizes = [[390, 844], [360, 740], [1366, 768]];
@@ -1114,16 +1143,16 @@ const flows = {
     // A file of one's own was chosen on purpose.
     const drop = `(()=>{const t=new DataTransfer();t.items.add(new File([Uint8Array.from(atob('${fs.readFileSync(path.join(folder, 'small.png')).toString('base64')}'),c=>c.charCodeAt(0))],'dropped.png',{type:'image/png'}));document.querySelector('#desktop').dispatchEvent(new DragEvent('drop',{dataTransfer:t,bubbles:true,cancelable:true}))})()`;
     for (const [bring, name] of [[() => p.file('#file1', [path.join(folder, 'base.png')]), 'base.png'], [() => p.run(drop), 'dropped.png']]) {
-      await bring(); await p.until(`slots[0]?.label==='${name}'`); assert.deepEqual(await pin(), kept, name + ' stays by itself');
+      await bring(); await p.until(`slots[0]?.label==='${name}'`); assert.deepEqual([await pin(), await p.run('pinned()')], [free, true], name + ' stays by itself while others are looked at');
       await tile(0); await differs(-1, '和畫面的圖不同'); assert.equal(await p.run('slots[0].label'), name);
     }
     await p.type('#prompt', 'make it blue'); await p.click('#baseUse'); await same(0); assert.deepEqual([await pin(), await p.run('prompt.value')], [free, 'make it blue']);
-    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'the file comes back'); assert.deepEqual(await pin(), kept);
-    await p.click('#basePin'); assert.equal(await p.run(`pinned()||slots[0].label!=='dropped.png'`), false, 'it is still the picture on the canvas');
-    await p.type('#prompt', ''); await tile(1); await same(1, 'let go, it makes way like any other'); await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`); assert.deepEqual(await pin(), kept, 'and comes back as it was');
-    // The next change goes on with the new picture. One press goes back to the photograph, which then stays.
+    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'the file comes back'); assert.deepEqual(await pin(), free);
+    await p.click('#basePin'); assert.deepEqual(await pin(), kept, 'one press keeps it for good'); await p.click('#basePin'); assert.equal(await p.run(`pinned()||slots[0].label!=='dropped.png'`), false, 'it is still the picture on the canvas');
+    await p.type('#prompt', ''); await tile(1); await same(1, 'let go, it makes way like any other'); await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`); assert.equal(await p.run('pin'), false, 'and comes back as it was');
+    // The next change goes on with the new picture. One press goes back to the photograph, and another one keeps it for every change.
     await make('make it blue'); await same(0, 'on with the new version'); assert.deepEqual(await pin(), free);
-    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'back to the photograph'); assert.deepEqual(await pin(), kept);
+    await p.click('#undoArchive'); await p.until(`slots[0].label==='dropped.png'`, 'back to the photograph'); await p.click('#basePin'); assert.deepEqual(await pin(), kept);
     await make('make it red'); await differs(-1, '和畫面的圖不同', 'kept on purpose, a new version does not take its place'); await p.click('#baseUse'); await same(0); await p.click('#basePin'); assert.deepEqual(await pin(), free);
     // An area belongs to one picture. It shows on the canvas, stays while other pictures are looked at, and only goes when the person says so.
     const clear = async () => { await p.click('#regionPanel summary'); await p.click('#regionClear'); await p.run(`document.querySelector('#regionPanel').open=false`); };
@@ -1383,7 +1412,7 @@ const flows = {
     await tap('#basePin'); await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'let go');
     await write(); await p.pick('#size', '1:1'); await tile(0); assert.deepEqual(await p.run(now), [2, 0, 1, '要延伸，先不換', '固定底圖']); await p.run('studio.make(true)'); await clear('a wider format');
     await p.pick('#size', ''); await tap('#addImage'); await tap('#baseUse'); await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(`slots[0]?.label==='base.png'`); await tile(1);
-    assert.deepEqual(await p.run(now), [2, 1, -1, '和畫面的圖不同', '已固定'], 'a file of one\'s own'); await p.run('studio.make(true)'); await clear('a file of one\'s own');
+    assert.deepEqual(await p.run(now), [2, 1, -1, '和畫面的圖不同', '固定底圖'], 'a file of one\'s own'); await p.run('studio.make(true)'); await clear('a file of one\'s own');
   },
   // On a phone the keyboard covers half of the page. So it only comes when somebody taps a field.
   async keyboard() {
@@ -1434,6 +1463,10 @@ const flows = {
     await make('Change the middle to a red ball');
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact]`), [true, false]);
     await tidy('region result');
+    // That change is done, so the next sentence is about the whole picture. The same place is one press away, also when the message is gone.
+    assert.deepEqual(await p.run('[!!regionFile,previous?.id===data.jobs[0].id]'), [false, true], 'the circle was used'); assert.match(await p.run(text('#toastText')), /圈的地方改好了/);
+    await p.click('#undoArchive'); await p.until('!!regionFile', 'the same place again'); await p.click('#regionPanel summary'); await p.click('#regionClear'); assert.equal(await p.run('!!regionFile'), false); await p.key('Escape', 27);
+    await p.click('#regionPanel summary'); await p.until(shown('#regionAgain')); await tidy('the last circle'); await p.click('#regionAgain'); assert.deepEqual(await p.run('[!!regionFile,previous?.id===data.jobs[0].id]'), [true, true], 'on the new version');
     await p.click('#regionPanel summary'); await p.click('#regionReach'); await p.key('Escape', 27); assert.equal(await p.run(`document.querySelector('#regionPanel').open`), false);
     // A look goes onto the selection too, and says that only this part is drawn again.
     await p.click('#artMenu summary'); await p.click('.look:has([value="s:ink"])'); await p.until(`!document.querySelector('#artMenu').open`);
@@ -1441,7 +1474,7 @@ const flows = {
     await make('Change the middle to a blue ball');
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact,data.jobs[0].options.style.name]`), [true, true, '水墨畫']);
     assert.equal(await p.run('art.key'), 's:ink', 'the look stays for the next part');
-    await p.click('#baseUse'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
+    await p.until(`!regionFile&&art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
     await guessed(2);
   },
   async pose() {
