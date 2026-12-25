@@ -32,7 +32,7 @@
 <!-- island.js draws it, and board.js goes on writing #runtimeState, #stageBar, #emergencyStop, #stopMessage and all of #isleCard. -->
 <div id="isle" data-form="none" data-tone="run">
  <div id="isleShade"></div>
- <div id="islePill" class="i-glass" hidden>
+ <div id="islePill" hidden>
   <button id="runtimeOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
   <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><span id="isleGpu"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
  </div>
@@ -41,16 +41,16 @@
   <div id="isleScroll">
    <div id="isleLeft"><div id="islePic"></div><div id="isleAsked"></div><div id="isleWhat"></div></div>
    <ol id="isleWay" aria-label="步驟"></ol>
-   <section id="isleCard" aria-labelledby="hardwareLabel">
+   <section id="isleCard" aria-labelledby="hardwareLabel" tabindex="-1">
     <header><strong id="hardwareLabel">顯卡</strong><button type="button" class="i-more" data-act="rare" aria-expanded="false" aria-controls="isleRare"><span>細節</span><svg class="i-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></header>
-    <div class="meters">
+    <div class="i-meters"><div class="meters">
      <div><span>使用率</span><b id="gpuReadout"></b><progress id="gpuBar" aria-label="顯卡使用率" max="1" value="0"></progress></div>
      <div><span>顯存</span><b id="vramReadout"></b><progress id="vramBar" aria-label="顯存用量" max="1" value="0"></progress></div>
-     <div><span title="還沒被程式用掉的記憶體。改圖時留 8 GB 以上比較順，不夠時會慢一半左右，成品一樣。">電腦記憶體</span><b id="ramReadout"></b><progress id="ramBar" aria-label="電腦記憶體用量" max="1" value="0"></progress></div>
-    </div>
+     <div><span title="程式用掉的記憶體。改圖時留 8 GB 以上比較順，不夠時會慢一半左右，成品一樣。">電腦記憶體</span><b id="ramReadout"></b><progress id="ramBar" aria-label="電腦記憶體用量" max="1" value="0"></progress></div>
+    </div></div>
     <div class="holder"><div><p id="leaseLine"></p><p id="leaseModel"></p></div><button id="gpuRelease" type="button" class="i-act" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
     <div class="holder"><p id="outsideLine" hidden></p><button id="outsideFree" type="button" class="i-act" hidden title="請另一個 Ollama 卸載它的模型。Ollama 不會被關閉。">請它讓出</button></div>
-    <div id="isleRare" hidden><p id="runtimeQueue"></p><p id="flowModels"></p><p id="runtimeLoaded"></p><p id="runtimeTime"></p><a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a></div>
+    <div id="isleRare" hidden><p id="runtimeQueue"></p><p id="flowModels"></p><p id="runtimeLoaded"></p><p id="ramLeft"></p><p id="runtimeTime"></p><a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a></div>
    </section>
    <div id="isleNeeds"></div>
    <section id="isleSeries" aria-label="這一組"></section>
@@ -630,6 +630,10 @@
    <div id="phoneCard" hidden><svg id="phoneCode" role="img" aria-label="手機掃了就會打開工作台的圖"><path/></svg>
     <div><p id="phoneUrl"></p><button type="button" class="button" id="phoneCopy">複製網址</button><p id="phoneTip" class="quiet"></p></div></div>
    <p id="phoneHere" class="quiet" hidden>關掉之後，要到電腦上用原本的網址才能再打開。</p>
+  </div>
+  <div class="layer-part" id="alongPart" hidden>
+   <div class="phone-switch"><label for="alongOn">啟動時一起打開測試版</label><input type="checkbox" role="switch" class="toggle" id="alongOn" aria-describedby="alongState"></div>
+   <p id="alongState" class="quiet" role="status"></p>
   </div>
   <div class="folds">
    <details class="fold"><summary><span>怎麼設定</span><small>三個步驟，只做一次</small></summary>

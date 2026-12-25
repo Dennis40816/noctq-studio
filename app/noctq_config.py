@@ -215,13 +215,17 @@ class Config:
                 'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 
+    def along_off(self):
+        """This file is there while the switch in the settings is off. The commands of start_with stay where they are."""
+        return self.data_dir / 'start-with-off'
+
     def launch(self):
         """Values the PowerShell launchers need, so they never parse the settings twice."""
         return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
                 'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
                 'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe),
                 'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
-                'comfy_args': self.comfy_command(), 'start_with': self.start_with, 'source': str(self.source or '')}
+                'comfy_args': self.comfy_command(), 'start_with': [] if self.along_off().exists() else self.start_with, 'source': str(self.source or '')}
 
     def comfy_command(self):
         """--offline removes paid API nodes and stops the ComfyUI page from calling out."""

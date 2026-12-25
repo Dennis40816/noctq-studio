@@ -117,5 +117,13 @@ const phone=(()=>{
  // What the workbench knows already, for the word beside the name of the group. This does not run Tailscale.
  const open=()=>ask().then(found=>{if(!now.state&&!busy){now=found;how();}},()=>{});
  setTimeout(open,8000);
- return {open,look(){if(!power.disabled)draw();void act();}}; // While a press is under way, what it says stays.
+ // What starts along with the workbench. The switch is only there when the settings file names something.
+ const along=el('alongOn'),told=on=>{el('alongState').textContent=on?'下次啟動工作台時，會一起打開。':'下次啟動工作台時，不會一起打開。現在開著的不受影響。';};
+ async function side(on){
+  const r=await fetch('/api/start-with',{cache:'no-store',signal:AbortSignal.timeout(15000),...(on===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({on})})}),out=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(out.error||'沒有存下，請再試一次。');
+  el('alongPart').hidden=!out.there;along.checked=out.on;document.querySelector('label[for=alongOn]').textContent=out.test?'啟動時一起打開測試版':'啟動時一起執行設定檔裡的指令';told(out.on);
+ }
+ along.onchange=async()=>{const on=along.checked;along.disabled=true;try{await side(on);}catch(e){along.checked=!on;el('alongState').textContent=reason(e,'沒有存下，請再試一次。');}along.disabled=false;};
+ return {open,look(){if(!power.disabled)draw();void act();side().catch(()=>{});}}; // While a press is under way, what it says stays.
 })();

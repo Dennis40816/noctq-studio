@@ -153,8 +153,8 @@ const isleView=(()=>{
   return v;
  }
 
- // The card in one or two words. card: {share: of its memory, or null, busy, known: somebody says who has it, soon: the first answer is on its way, warned: a program that does not stand in the line fills it}
- const cardWord=c=>c.busy?'顯卡使用中':c.warned?'顯存被佔用':c.known?'顯卡空閒':c.soon||c.share!==null?'顯卡':'顯卡未回報';
+ // The card in one or two words. card: {share: of its memory, or null, busy, kept: a model stays on it, known: somebody says who has it, soon: the first answer is on its way, warned: a program that does not stand in the line fills it}
+ const cardWord=c=>c.warned?'顯存被佔用':c.busy?'顯卡使用中':c.kept?'模型還留著':c.known?'顯卡空閒':c.soon||c.share!==null?'顯卡':'顯卡未回報';
 
  // shown: the picture that the open page tells of. It stays there until the page is closed, or until new work begins.
  function viewOf(w){
@@ -248,9 +248,9 @@ function createIsland(){
  const still=t=>t.replace(/剩 [^，]+|快好了/,'剩');
  function drawPill(v){
   mark(isle,'data-tone',v.tone);const s=v.shape,own=v.kind==='draw',node=el('isleMark'),wide=v.rest?24:32;
-  if(own)part(node,'c'+fit(s,40,32),()=>chip(s,40,32),q=>{picture(q('img'),s.seen?'':s.src||(s.dim?q('img').getAttribute('src'):''));q('.i-chip').classList.toggle('dash',s.dash);turned(q('.to'),s.sharp?0:s.share);});
+  if(own)part(node,'c'+fit(s,38,28),()=>chip(s,38,28),q=>{picture(q('img'),s.seen?'':s.src||(s.dim?q('img').getAttribute('src'):''));q('.i-chip').classList.toggle('dash',s.dash);turned(q('.to'),s.sharp?0:s.share);});
   else part(node,'r'+wide+v.icon,()=>ring(v.icon,0,wide),q=>turned(q('.i-arc circle+circle'),v.share??0));
-  part(el('isleGpu'),v.card?'card':'',()=>v.card?ring('card',0,24):'',q=>{if(v.card){turned(q('circle+circle'),v.card.share);q('.i-ring').classList.toggle('full',!!v.card.tone);}});
+  part(el('isleGpu'),v.card?'card'+v.card.tone:'',()=>v.card?ring('card',0,24,v.card.tone):'',q=>{if(v.card)turned(q('circle+circle'),v.card.share);}); // A full disc instead of a ring says that something else crowds it.
   put(el('isleSay'),v.say);put(el('isleGhost'),ghostOf(v.say));put(el('isleStep'),v.step??'');put(el('isleOf'),v.of??'');put(el('isleMore'),v.more?'+'+v.more:'');
   const signs=v.signs.slice(0,2);part(el('isleSigns'),JSON.stringify(signs.map(x=>[x.icon,x.tone,x.src])),()=>signs.map(x=>ring(x.icon,0,24,x.tone??'',x.src)).join(''),()=>signs.forEach((x,i)=>turned(el('isleSigns').children[i].querySelector('circle+circle'),x.share??0)));
   const hold=v.stopping||performance.now()<holds;halt.hidden=!v.stop&&!hold;halt.disabled=!v.stop||hold; // For a moment after the stop the button stays where it was, so a second press hits nothing else.
@@ -278,7 +278,7 @@ function createIsland(){
   };
   const rooms=[free('[data-keep]'),...(soft&&!v.rest?[free('[data-keep]:not([data-keep=soft])')]:[])];
   // To try which parts have room lays the page out several times. So it is done only when something has changed that counts for it, and not with every second.
-  const key=JSON.stringify([tiny,lone,!!v.rest,!!v.card,v.dot,wide,innerHeight,rooms,ghostOf(v.say),(v.step??'').replace(/\d/g,'0'),v.of,v.more,v.signs.slice(0,2).map(x=>x.tone),halt.hidden,v.shape&&fit(v.shape,40,32)]);if(key===placed)return;placed=key;
+  const key=JSON.stringify([tiny,lone,!!v.rest,!!v.card,v.card?.tone,v.dot,wide,innerHeight,rooms,ghostOf(v.say),(v.step??'').replace(/\d/g,'0'),v.of,v.more,v.signs.slice(0,2).map(x=>x.tone),halt.hidden,v.shape&&fit(v.shape,38,28)]);if(key===placed)return;placed=key;
   let gaps=rooms[0];const set=()=>{const w=el('isleRow').offsetWidth,x=gaps.filter(g=>g[1]-g[0]>=w).map(g=>Math.min(Math.max(wide/2-w/2,g[0]),g[1]-w)).sort((a,b)=>Math.abs(a+w/2-wide/2)-Math.abs(b+w/2-wide/2))[0];if(x===undefined)return false;pill.style.width=w+'px';pill.style.translate=x+'px';pill.style.visibility='';return true;};
   for(const [name,on] of [['new',v.dot==='new'],['ask',v.dot==='ask'],['rest',!!v.rest]])pill.classList.toggle(name,on);
   const as=(small,alone)=>{pill.classList.toggle('small',small);pill.classList.toggle('lone',alone);};
@@ -297,18 +297,23 @@ function createIsland(){
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
   const vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,r=s?.ratio??1.8,w=two?Math.min(vw-16,880):Math.min(vw-16,560),h=Math.min(vh-16,two&&!low?820:9999),inner=w-32;
-  let next='stack',size,lw=0;
-  if(two){const most=low?h-52:Math.min(460,h-220),wide=low?Math.min(380,w*.46):360;size=s?fit({w:r,h:1},wide,most):[wide,Math.round(wide/r)];lw=low?Math.max(size[0],150):360;next='two';}
-  else if(s&&r<=1.1){size=fit({w:r,h:1},Math.min(inner*.54,inner-152),Math.min(420,vh*.44));next='side';}
-  else size=fit({w:r,h:1},inner,vh*.34);
+  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what,form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
+  // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
+  const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+10));
+  const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+14:0; // two lines of the sentence
+  let next='stack',size=[inner,0],lw=0,first=false,tight=false; // first: the card stands before everything else. tight: the finished stages stand below the others.
+  if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
+  else if(form){
+   const room=h-149,end=v.way.findIndex(x=>x.key==='end'),way=(end<0?Math.max(0,v.way.length-1):end)*34+65,above=room-68-tall-says-way,whole=fit(form,inner,vh*.34); // 149: the head and the foot. 34: a row of the way. 65: the one that runs.
+   if(r>1.1&&above>=Math.min(120,whole[1]))size=fit(form,inner,Math.min(vh*.34,above));
+   else{size=fit(form,Math.min(inner*.54,inner-152),Math.min(420,vh*.44));next='side';first=Math.max(size[1]+48,v.way.length*34+49)+20+says+tall>room;tight=first&&tall+way-14>room;}
+  }
   for(const [k,x] of Object.entries({'--w':w,'--h':h,'--pw':size[0],'--ph':size[1],'--lw':lw}))if(isle.style.getPropertyValue(k)!==x+'px')isle.style.setProperty(k,x+'px');
-  isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',two&&!s&&!v.curve&&!v.what);
-  const short=next==='side'&&vh<700,now=next+(low?'-low':short?'-short':'');if(now===kind)return;kind=now;isle.dataset.kind=next;
-  const [left,pic,said,what,card]=['isleLeft','islePic','isleAsked','isleWhat','isleCard'].map(el);
+  isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',bare);isle.toggleAttribute('data-tight',tight);
+  const now=next+(low?bare?'-low-bare':'-low':first?'-first':'');if(now===kind)return;kind=now;isle.dataset.kind=next;
   if(two){sheet.prepend(left);left.append(pic);(low?el('isleSeries'):pic).after(said,what);}
   else{scroller.prepend(pic);(next==='stack'?pic:el('isleWay')).after(said);el('isleSeries').after(what);} // On a phone the sentence is right below the picture, or below what stands beside it.
-  // The card can be seen without scrolling: below the picture, or first where the rest is too high for that.
-  if(low||short)scroller.prepend(card);else (two?el('isleWay'):said).after(card);
+  if(first||low&&bare)scroller.prepend(card);else (two?low?pic:el('isleWay'):said).after(card);
  }
  function drawPage(v){
   layout(v);const s=v.shape;
@@ -368,9 +373,9 @@ function createIsland(){
  const from=(a,b)=>{const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return {x:x.left-y.left,y:x.top-y.top,s:x.height/y.height};};
  function movement(back){
   // The page is laid out once and cut to the size of the pill at first. So the island grows out of itself, and nothing is laid out again while it moves.
-  const p=pill.getBoundingClientRect(),s=sheet.getBoundingClientRect(),t={duration:back?200:240,easing:EASE,fill:'both'},list=[],way=frames=>back?frames.reverse():frames;
+  const p=pill.getBoundingClientRect(),air=parseFloat(getComputedStyle(pill,'::before').top)||0,s=sheet.getBoundingClientRect(),t={duration:back?200:240,easing:EASE,fill:'both'},list=[],way=frames=>back?frames.reverse():frames;
   if(calmly()||!p.width)return [sheet.animate(way([{opacity:0},{opacity:1}]),{duration:120,fill:'both'})];
-  list.push(sheet.animate(way([{clipPath:`inset(${p.top-s.top}px ${s.right-p.right}px ${s.bottom-p.bottom}px ${p.left-s.left}px round ${p.height/2}px)`},{clipPath:'inset(0 0 0 0 round 28px)'}]),t));
+  list.push(sheet.animate(way([{clipPath:`inset(${p.top+air-s.top}px ${s.right-p.right}px ${s.bottom-p.bottom+air}px ${p.left-s.left}px round ${p.height/2-air}px)`},{clipPath:'inset(0 0 0 0 round 28px)'}]),t));
   // The small frame and the time have the same proportions in both forms, so they only grow. A copy flies above the part that scrolls.
   const small=pill.querySelector('.i-chip>b'),large=sheet.querySelector('.i-frame');
   if(small&&large){
@@ -445,7 +450,7 @@ function createIsland(){
   box(){hide();caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
  };
- sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
+ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(b.dataset.act==='show'&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 
  // ---- what is over, until it was seen ----
  // {id, job, kind: done, bad or halt, at, on: it lay on the canvas, batch, again, first, missed, back: its words are in the box again, last: the last step picture}
@@ -545,7 +550,7 @@ function createIsland(){
   const s=data.vision,helps=s?.stage==='prompt',thumb=reading&&el('thumb'+readingSlot),started=reading?visionStart:Date.parse(s?.started??'')||0;
   return {word:translatingStyle?'整理對照':helps?WORDS[s.task]??'整理提示詞':'讀圖',stage:s?.stage??'',started,usual:reading?visionTypical:null,picture:thumb?.naturalWidth?{w:thumb.naturalWidth,h:thumb.naturalHeight,src:thumb.src}:null};
  }
- let gap=0,card={share:null,busy:false,known:false,soon:true,warned:false},heardAt=Date.now(); // card: what showRuntime() has found out. heardAt: the last answer of the workbench.
+ let gap=0,card={share:null,busy:false,kept:false,known:false,soon:true,warned:false},heardAt=Date.now(); // card: what showRuntime() has found out. heardAt: the last answer of the workbench.
  function facts(){
   const now=Date.now(),lost=pollingError&&now-heardAt>10000?pollingError===true?'gone':pollingError:'',phone=innerWidth<=820||innerHeight<500,bringing=el('importDialog').hasAttribute('data-busy')&&!el('importDialog').open;
   sift(now);
@@ -558,9 +563,9 @@ function createIsland(){
  }
 
  // ---- painting. The numbers go on by a clock of its own, twice a second, while there is something to show ----
- let view={},heard='',due=false;
+ let view={},heard='',due=false,begins=0; // begins: work has just begun on the open page. Its picture lies where the card was, so for a moment a press there was meant for the card.
  function paint(){
-  view=viewOf(facts());pill.hidden=false;isle.toggleAttribute('data-rest',!!view.rest);if(!open&&!moves.length)isle.dataset.form='pill';
+  const rested=view.rest;view=viewOf(facts());if(open&&rested&&!view.rest)begins=performance.now()+600;pill.hidden=false;isle.toggleAttribute('data-rest',!!view.rest);if(!open&&!moves.length)isle.dataset.form='pill';
   if(!moves.length)drawPill(view);if(open)drawPage(view);
   // Read out is only what is new: an end, a failure, a wait, a lost connection. The stages are in #runtimeState, and the seconds nowhere.
   tell(view.heard||(view.tone!=='run'?[view.big,view.told,...view.sub].filter(Boolean).join('，'):view.big==='停了'?[view.big,...view.sub].join('，'):view.fresh?view.big:''));

@@ -140,6 +140,10 @@ class Settings(Case):
 
     def test_the_commands_that_start_along_are_texts(self):
         self.assertEqual((self.config().launch()['start_with'], self.config(start_with=[' a.ps1 -Preview ']).launch()['start_with']), ([], ['a.ps1 -Preview']))
+        config = self.config(start_with=['a.ps1'])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, 'data_dir', Path(folder)):
+            config.along_off().touch()
+            self.assertEqual((config.launch()['start_with'], config.start_with), ([], ['a.ps1']), 'the switch leaves them out, and forgets none')
         for wrong in ('a.ps1', [''], [['a.ps1']], [{'script': 'a.ps1'}], {}):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, 'start_with'):
                 self.config(start_with=wrong)

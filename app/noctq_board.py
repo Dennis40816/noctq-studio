@@ -60,6 +60,7 @@ from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
+from noctq_start_with import mount_start_with
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
 from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
@@ -2293,6 +2294,7 @@ def create_app():
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
     mount_phone(app, sys.modules[__name__])
+    mount_start_with(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])
