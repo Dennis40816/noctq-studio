@@ -77,9 +77,9 @@
 .i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
 #isleSub{font-size:14px;line-height:20px;color:var(--dim);min-height:20px;overflow-wrap:anywhere}
 /* The dot between two facts belongs to the second one. At the beginning of a line it is cut off, so no line begins or ends with one. */
-#isleSub,.i-facts{margin-left:-18px;clip-path:inset(0 0 0 18px)}
-:is(#isleSub,.i-facts)>span{position:relative;display:inline-block;max-width:100%;padding-left:18px}
-:is(#isleSub,.i-facts)>span::before{content:"·";position:absolute;left:0;width:18px;text-align:center;color:var(--faint)}
+#isleSub,.i-facts{margin-left:-14px;clip-path:inset(0 0 0 14px)}
+:is(#isleSub,.i-facts)>span{position:relative;display:inline-block;max-width:100%;padding-left:14px}
+:is(#isleSub,.i-facts)>span::before{content:"·";position:absolute;left:0;width:14px;text-align:center;color:var(--faint)}
 #stopMessage{font-size:14px;line-height:20px;color:var(--warn)}
 #stopMessage:not([hidden])+#isleSub,#isle:not([data-told]) #stopMessage{display:none}
 #isle:not([data-told]) #stopMessage+#isleSub{display:block}

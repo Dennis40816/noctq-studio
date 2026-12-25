@@ -68,7 +68,7 @@ const group = async id => { await p.click(`[aria-controls=${id}]`); await p.unti
 const room = `(r=>[r.x,r.y,r.width,r.height].map(Math.round).join())(document.querySelector('#canvasSurface').getBoundingClientRect())`;
 // The island at the top: a press opens its page, Escape closes it.
 const isle = {
-  open: async () => { await p.click('#runtimeOpen'); await p.until(shown('#isleSheet'), 'the page of the island'); await p.until(`!document.querySelector('.i-fly')`); },
+  open: async () => { await p.until(`document.querySelector('#isle').dataset.form==='pill'`, 'the island is closed'); await p.click('#runtimeOpen'); await p.until(shown('#isleSheet'), 'the page of the island'); await p.until(`!document.querySelector('.i-fly')`); },
   shut: async () => { await p.key('Escape', 27); await p.until(`!${shown('#isleSheet')}`, 'the page of the island is closed'); },
   press: async (deed, id = '') => { const key = `#isleSheet [data-act=${deed}]${id && `[data-id="${id}"]`}`; await p.until(`!!document.querySelector('${key}')`, deed + ' is there'); await p.click(key); },
   says: text('#isleSay'), told: text('#isleTell')
@@ -512,7 +512,9 @@ const flows = {
     // Closed its width stands still while it counts.
     await control({steps_delay: .15}); await p.run(`{window.wide=new Set();window.counting=setInterval(()=>{if(data.batch?.current===data.jobs[0].id&&/^剩 \\d+ 秒$/.test(document.querySelector('#isleSay').textContent))wide.add(${wide});},50);}`);
     await p.until(`!data.active&&!data.line?.length`, 'all of it is done', 60000); await p.run(`clearInterval(counting)`); assert.ok(await p.run(`wide.size`) <= 2, 'its width stands still: ' + await p.run(`[...wide].join()`));
-    await p.until(`/畫好了/.test(${isle.says})`); await isle.open(); assert.equal(await p.run(text('#isleBig')), '畫好了'); assert.match(await p.run(text('#isleRows')), /水墨/); await look('series-done-390'); await isle.shut();
+    await p.until(`/畫好了/.test(${isle.says})`); await isle.open(); assert.equal(await p.run(text('#isleBig')), '畫好了'); assert.match(await p.run(text('#isleRows')), /水墨/); await look('series-done-390');
+    // The series ended while another picture waited. That is told too, and a press opens its pictures.
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#isleNeeds .i-title')].map(e=>e.textContent)`), ['畫好了：四盞燈籠']); await p.click('#isleNeeds .i-hit'); await p.until(`${closed}&&document.querySelectorAll('.batch-dialog[open] .batch-card').length===4`, 'all four of them'); await p.key('Escape', 27); await p.until(`!document.querySelector('.batch-dialog[open]')`);
 
     // One that failed while something else is looked at. It stays until somebody saw it.
     await p.run(`changeArchive(data.jobs.slice(2).map(j=>j.id),true).then(()=>poll())`); await p.until(`data.jobs.length===2`, 'fewer pictures, so that the strip has room');

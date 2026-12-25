@@ -406,7 +406,7 @@ function createIsland(){
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
   show(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);read(id);},
   first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
-  group(b,id){hide();read(id);window.noctqBatchView.openVersions(id,tap);},
+  group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},

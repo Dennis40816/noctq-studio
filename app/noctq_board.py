@@ -863,10 +863,11 @@ def serve():
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False):
-    """Draw a stored job. The workbench is already claimed for it."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, waited=False):
+    """Draw a stored job. The workbench is already claimed for it. waited: it stood in the line."""
     global batch, last_batch
-    last_batch = None
+    if not waited:  # From the line it begins at once, and until then no page may have heard how the batch before it ended.
+        last_batch = None
     if count > 1:
         batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
@@ -908,7 +909,7 @@ async def serve_line():
             plan = opts.pop('line', None) or {}
             # The list is in the order of drawing, and the time that is left counts from here.
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
-            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')))
+            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')), waited=True)
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
