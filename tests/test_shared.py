@@ -83,6 +83,39 @@ class Rule(unittest.TestCase):
         self.assertEqual(put('d', 'phone', 4, seen), 'd.phone', 'the end of an older state ends its own words only')
         self.assertEqual(words(), {'d': {'prompt': 'b'}, 'd.phone': 'cleared'})
 
+    def test_two_sentences_of_one_page_stay_beside_the_same_one(self):
+        """He took the sentence of the computer into the box of the phone, and both wrote at once again."""
+        put, words = self.t.put, self.t.words
+        put('d', 'phone', 1, body={'prompt': 'boat'})
+        first = self.t.rows()['d']['rev']
+        put('d', 'desk', 1, first, {'prompt': 'boat of the computer'})
+        self.assertEqual(put('d', 'phone', 2, first, {'prompt': 'a long story'}, aside='d.phone.2'), 'd.phone.2')
+        self.assertEqual(put('d', 'phone', 3, first, {'prompt': 'a long story, and on'}, aside='d.phone.2'), 'd.phone.2', 'the answer was lost, and he wrote on')
+        seen = self.t.rows()['d']['rev']
+        put('d', 'desk', 2, seen, {'prompt': 'boat of the computer, more'})
+        for _ in 'twice':
+            self.assertEqual(put('d', 'phone', 4, seen, {'prompt': 'boat of the computer, second'}, aside='d.phone.4'), 'd.phone.4')
+        self.assertEqual(words(), {'d': {'prompt': 'boat of the computer, more'}, 'd.phone.2': {'prompt': 'a long story, and on'}, 'd.phone.4': {'prompt': 'boat of the computer, second'}})
+        put('d', 'phone', 5, seen, how='sent', aside='d.phone.4')
+        self.assertEqual((words()['d.phone.4'], words()['d']), ('sent', {'prompt': 'boat of the computer, more'}), 'the end goes where the words went')
+
+    def test_an_older_copy_gets_the_newer_words_again(self):
+        put, words = self.t.put, self.t.words
+        put('d', 'phone', 1, body={'prompt': 'a boat'})
+        newer = {'prompt': 'a boat at dusk'}
+        # Two pages have what the phone wrote later. The first one brings it back, and the second one makes no other row.
+        self.assertEqual(put('d', 'desk', 8, body=newer, again=True, seen={'phone': 5}, aside='d.desk.8'), 'd')
+        rev = self.t.rows()['d']['rev']
+        self.assertEqual(put('d', 'phone', 9, body=newer, again=True, seen={'phone': 5}, aside='d.phone.9'), 'd')
+        self.assertEqual((words(), self.t.rows()['d']['rev']), ({'d': newer}, rev))
+        # Somebody has written there meanwhile: both stay. And what is over stays so.
+        put('d', 'other', 1, rev, {'prompt': 'something else'})
+        self.assertEqual([put('d', 'desk', n, body=newer, again=True, seen={'phone': 5}, aside='d.desk.10') for n in (10, 11)], ['d.desk.10'] * 2)
+        self.assertEqual(words(), {'d': {'prompt': 'something else'}, 'd.desk.10': newer})
+        put('d', 'other', 2, how='sent')
+        self.assertEqual(put('d', 'phone', 12, body=newer, again=True, seen={'phone': 5}, aside='d.phone.12'), 'd')
+        self.assertEqual(words(), {'d': 'sent', 'd.desk.10': newer})
+
     def test_late_words_do_not_come_back_after_the_end(self):
         put, words = self.t.put, self.t.words
         self.assertEqual(put('d', 'phone', 2), 'd', 'the end has overtaken the words')
@@ -153,7 +186,13 @@ class Rule(unittest.TestCase):
         self.assertEqual((words()['t']['ask'], [*words()]), ('b', ['t']))
         # And from an older state, while the other device asks too. Both answers stay.
         turn('t', 'phone', 4, question='?', ask='c', end='cut', answer='')
-        self.assertEqual({id: t['ask'] for id, t in words().items()}, {'t': 'b', 't.phone': 'c'})
+        self.assertEqual({id: t['ask'] for id, t in words().items()}, {'t': 'b', 't.c': 'c'})
+        # Once more, so that the same page has asked twice beside the same turn. All three answers stay.
+        turn('t', 'phone', 5, question='?', ask='c', end='stop', answer='of c')
+        turn('t', 'phone', 6, question='?', ask='d', end='cut', answer='')
+        self.assertEqual({id: (t['ask'], t['answer']) for id, t in words().items()}, {'t': ('b', ''), 't.c': ('c', 'of c'), 't.d': ('d', '')})
+        self.t.put('t', 'phone', 7, kind='turn', key='talk', ask='d')
+        self.assertEqual({id: t if t == 'cleared' else t['ask'] for id, t in words().items()}, {'t': 'b', 't.c': 'c', 't.d': 'cleared'}, 'a question that is taken back is the one with its name')
 
     def test_a_question_that_was_taken_back_stays_away(self):
         turn, words = self.turn, self.t.words
@@ -657,6 +696,19 @@ class Talks(Served):
         self.write(self.turn('forever', 'f2', question='新的'))
         self.assertEqual((self.head('forever').get('how'), self.head('forever')['count']), (None, 1))
 
+    def test_what_only_one_browser_had_joins_the_deleted_ones(self):
+        """It comes late, from a page of before. The conversation stays deleted, and all of it can be taken back."""
+        change = lambda talk, **b: self.lab.call('/api/shared/talk/' + talk, b)
+        for talk, what in (('bin', {'deleted': True}), ('erased', {'forever': True})):
+            self.write(self.turn(talk, talk + '1', question='一'))
+            change(talk, **what)
+            self.write({**self.turn(talk, talk + '2', question='二'), 'when': 1.7e12, 'again': True}, writer='desk')
+            self.assertTrue(self.head(talk).get('ended'), 'it is still deleted')
+        change('bin', deleted=False)
+        change('erased', deleted=False)
+        self.assertEqual([[t['body']['question'] for t in self.talk(talk)['turns']] for talk in ('bin', 'erased')], [['一', '二'], ['二']])
+        self.assertEqual([self.head(talk)['ended'] for talk in ('bin', 'erased')], [None, None])
+
     def test_a_question_that_is_being_answered(self):
         self.lab.control('ollama_url', answer='一二三四五' * 6, pace=.1)
         origin = f'http://127.0.0.1:{self.lab.board_port}'
@@ -857,6 +909,35 @@ class Back(unittest.TestCase):
             self.assertEqual(([r['id'] for r in news['drafts']], [t['id'] for t in news['talks']]), (['lost'], ['talk']), 'a page hears of them')
             self.assertEqual([t['body']['question'] for t in shared.turns(here.c, 'talk', 0)], [1, 2, 3])
             self.assertEqual(shared.bring_back(here.c), (0, 0))
+            here.c.close()
+
+    def test_a_conversation_that_was_deleted_for_good_comes_back(self):
+        """The question before it says that the backups still have it. What was sent, cleared or taken back stays away."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(shared, 'FOLDER', Path(folder) / 'shared'):
+            path, here = Path(folder) / 'old.sqlite3', Table()
+            for talk in ('erased', 'binned', 'stays'):
+                for n in (1, 2):
+                    here.put(f'{talk}{n}', 'p', n, body={'question': f'{talk} {n}', 'ask': f'{talk}{n}'}, kind='turn', key=talk)
+            here.put('draft', 'p', 9, body={'prompt': 'then'})
+            shared.delete(here.c, 'binned', True)
+            with closing(sqlite3.connect(path)) as out:
+                here.c.backup(out)
+            for talk in ('erased', 'binned'):
+                shared.erase(here.c, talk)
+            here.put('stays2', 'p', 10, kind='turn', key='stays', ask='stays2')
+            here.put('draft', 'p', 11, how='sent')
+            rev, store = shared.newest(here.c), here.store
+            self.assertEqual([t['id'] for t in here.news()['talks'] if 'how' not in t], ['stays'])
+            here.c.execute('ATTACH ? AS old', (str(path),))
+            self.assertEqual(shared.bring_back(here.c), (0, 2))
+            news = {t['id']: t for t in here.news(rev, store)['talks']}
+            self.assertEqual({id: (t['count'], bool(t['ended'])) for id, t in news.items()}, {'erased': (2, False), 'binned': (2, True)}, 'every page hears of it, and what was among the deleted ones is there again')
+            self.assertEqual([t['body']['question'] for t in shared.turns(here.c, 'erased', 0)], ['erased 1', 'erased 2'])
+            self.assertEqual((here.words()['stays2'], here.words()['draft']), ('cleared', 'sent'))
+            self.assertEqual(shared.bring_back(here.c), (0, 0))
+            # A late request of a page from before changes nothing about it.
+            here.put('erased1', 'p', 1, body={'question': 'late', 'ask': 'erased1'}, kind='turn', key='erased')
+            self.assertEqual(here.words()['erased1']['question'], 'erased 1')
             here.c.close()
 
     def test_a_question_mark_in_a_name_is_no_picture(self):

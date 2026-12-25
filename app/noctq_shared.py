@@ -4,7 +4,7 @@ Every browser keeps its own as before. Here is the copy through which they hear 
 folder shared with one file per picture, under its SHA-256. An older release knows neither of them and leaves both alone.
 
 A write says from which state it was made (was), and how many its writer has sent (n). When somebody else has written since then, both
-stay: the later words get a row of their own beside the first. Nothing is ever replaced that its writer had not seen. The table has one
+stay: the later words get a row of their own beside the first (aside). Nothing is ever replaced that its writer had not seen. The table has one
 number that every write moves on (rev). A page keeps the number that it knows, and asks for what came after it.
 
 The words of a sentence that was sent or cleared are erased. Its row stays without them, so that a phone that comes back does not bring it again.
@@ -167,31 +167,51 @@ def goes(row, was_ours, key, body, ask):
     return 'write' if row['kind'] == DRAFT and now and key == row['key'] and alike(now, body) else 'beside'
 
 
-def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, device='', when=None, again=False):
+def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, device='', when=None, again=False, aside='', seen=None):
     """Store one write by the rule. Returns the id of the row in which it is. The caller has begun the transaction with BEGIN IMMEDIATE.
 
     body: None ends the row. Then how says why, and its words are erased. when: of an older turn that is moved here.
-    again: the page had this from here, or moves it here, and did not change it. It only counts when there is no such row."""
+    aside: the row for these words when they go beside this one. The page makes a new name for every sentence. So a request that comes again
+    finds the same row, and a second sentence of the same writer never comes into the place of his first one. A turn has the name of its question.
+    seen: the newest number of each writer that these words go back to, as in heard. A row that has nothing newer is an older state of them, also in an older copy of the history.
+    again: the page had this from here, or moves it here, and did not change it. It only counts when there is no such row, or an older state of it."""
     row = c.execute('SELECT * FROM shared WHERE id=?', (id,)).fetchone()
-    heard, asks = json.loads(row['heard'] or '{}') if row else {}, body and kind == TURN
+    heard, asks = json.loads(row['heard'] or '{}') if row else {}, body and kind == TURN and not again
     if row:
         if row['kind'] != kind:
             raise ValueError(WRONG)
-        if again:
+        asked = kind == TURN and (ask or (body or {}).get('ask'))
+        older = bool(seen) and all(last <= seen.get(who, 0) for who, last in heard.items())
+        ours, own, there = older or row['last'] == writer or row['rev'] == was, aside or f'{id}.{asked or writer}', json.loads(row['body']) if row['body'] else None
+        if again and not seen:
             return id
-        if n <= heard.get(writer, 0):  # It has arrived already, or something newer has overtaken it.
+        if (aside or asked or not ours) and c.execute('SELECT 1 FROM shared WHERE id=? AND kind=?', (own, kind)).fetchone():
+            what = 'beside'  # These words went there before, so what follows them does too.
+        elif again:
+            if body is None or there == body:
+                return id
+            if older:
+                what = 'write'
+            elif there is None or alike(there, body):
+                return id
+            else:
+                what = 'beside'
+        elif n <= heard.get(writer, 0):  # It has arrived already, or something newer has overtaken it.
             return id
-        ours, own = row['last'] == writer or row['rev'] == was, f'{id}.{writer}'
-        if not ours and kind == DRAFT and c.execute('SELECT 1 FROM shared WHERE id=?', (own,)).fetchone():
-            what = 'beside'  # The words of this writer went there before, so what follows them does too.
         else:
             what = goes(row, ours, key or row['key'], body, ask)
         if what == 'beside':
+            # The other device may have laid the same words beside it, for example when both send again what an older copy of the history does not have.
+            beside = () if asked or not body else c.execute('SELECT id, body FROM shared WHERE kind=? AND substr(id,1,?)=? AND body IS NOT NULL ORDER BY rev', (kind, len(id) + 1, id + '.')).fetchall()
+            own = own if any(r['id'] == own for r in beside) else next((r['id'] for r in beside if json.loads(r['body']) == body), own)
             return take(c, kind, own, writer, n, 0, body, key or row['key'], how, ask, device, when)
-        asks = asks and body.get('ask') not in (None, json.loads(row['body'] or '{}').get('ask'))
+        asks = asks and body.get('ask') not in (None, (there or {}).get('ask'))
         if what == 'leave':
             c.execute('UPDATE shared SET heard=? WHERE id=?', (written({**heard, writer: n}), id))
             return id
+        heard = {**heard, **seen} if older else heard
+    elif again:
+        heard = seen or {}
     text, rev = None if body is None else written(body), newest(c) + 1
     values = {'kind': kind, 'key': key or (row['key'] if row else ''), 'rev': rev, 'changed': when or stamp(), 'device': device, 'last': writer, 'heard': written({**heard, writer: n}),
               'how': how or CLEARED if body is None else None, 'pictures': text and names_in(text), 'body': text, **({} if row else {'id': id, 'place': rev})}
@@ -201,6 +221,8 @@ def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, dev
         c.execute(f"INSERT INTO shared({','.join(values)}) VALUES ({','.join('?' * len(values))})", (*values.values(),))
     if asks:  # A new question brings a deleted conversation back. The end of an answer that was still being written does not.
         c.execute('UPDATE shared SET ended=NULL, how=NULL, rev=? WHERE id=? AND kind=? AND ended IS NOT NULL', (rev + 1, values['key'], TALK))
+    elif again and kind == TURN:  # Only one browser had this, and its conversation was deleted for good on another device. It lies among the deleted ones, so that somebody sees it.
+        c.execute('UPDATE shared SET how=NULL, rev=? WHERE id=? AND kind=? AND how IS NOT NULL', (rev + 1, values['key'], TALK))
     return id
 
 
@@ -226,7 +248,7 @@ def turn_of(row, _=None):
 
 
 def draft_of(row, picture):
-    told = {key: row[key] for key in ('id', 'key', 'rev', 'changed', 'device', 'last')}
+    told = {**{key: row[key] for key in ('id', 'key', 'rev', 'changed', 'device', 'last')}, 'heard': json.loads(row['heard'] or '{}')}
     if not row['body']:
         return {**told, 'how': row['how']}
     based = {'base': picture(row['key'])} if re.fullmatch('[0-9a-f]{32}', row['key'] or '') else {}
@@ -378,18 +400,33 @@ def forget(db, names):
 def bring_back(c):
     """The rows of a backup, which is attached as old. Returns (sentences, conversations) that came.
 
-    What is here stays as it is, also when it is over. The others get new numbers, so that every page hears of them."""
+    What is here stays as it is, also when it is over. Only a conversation that was deleted for good comes back: whoever deletes it is told that the backups still have it.
+    What comes gets new numbers, so that every page hears of it."""
     held = {row[1] for row in c.execute('PRAGMA old.table_info(shared)')}
     if 'id' not in held:  # It was made by an older release.
         return 0, 0
     c.execute(MADE)
     names = [row[1] for row in c.execute('PRAGMA main.table_info(shared)') if row[1] in held and row[1] not in ('place', 'rev')]
-    kind, key, body, rev, drafts, talks = *map(names.index, ('kind', 'key', 'body')), newest(c), 0, set()
-    for row in c.execute(f"SELECT {','.join(names)} FROM old.shared WHERE kind<>? AND id NOT IN (SELECT id FROM main.shared) ORDER BY place, rev", (STORE,)).fetchall():
+    id, kind, key, body, heard, rev, drafts, talks = *map(names.index, ('id', 'kind', 'key', 'body', 'heard')), newest(c), 0, set()
+    here = {row[0]: row[1:] for row in c.execute('SELECT id, body IS NULL, heard FROM main.shared')}
+    erased = {row[0] for row in c.execute('SELECT id FROM main.shared WHERE kind=? AND how IS NOT NULL', (TALK,))}
+    for row in c.execute(f"SELECT {','.join(names)} FROM old.shared WHERE kind<>? ORDER BY place, rev", (STORE,)).fetchall():
+        if row[id] in here:
+            empty, since = here[row[id]]
+            if not (row[kind] == TURN and row[body] and row[key] in erased and empty):
+                continue
+            c.execute('DELETE FROM main.shared WHERE id=?', (row[id],))
+            then, since = json.loads(row[heard] or '{}'), json.loads(since or '{}')
+            row = [*row]
+            row[heard] = written({who: max(then.get(who, 0), since.get(who, 0)) for who in {**then, **since}})
         rev += 1
         c.execute(f"INSERT INTO main.shared({','.join(names)},place,rev) VALUES ({'?,' * len(names)}?,?)", (*row, rev, rev))
         drafts += bool(row[kind] == DRAFT and row[body])
         talks |= {row[key]} if row[kind] == TURN and row[body] else set()
+    for talk in talks & erased:
+        rev += 1
+        then = c.execute('SELECT ended FROM old.shared WHERE id=? AND kind=?', (talk, TALK)).fetchone()
+        c.execute('UPDATE main.shared SET how=NULL, ended=?, rev=? WHERE id=?', (then and then[0], rev, talk))
     return drafts, len(talks)
 
 
@@ -407,8 +444,10 @@ def checked(b, kind=None):
     found = {'kind': kind, 'id': has('id', '', str), 'writer': has('writer', '', str), 'n': has('n', 0, int), 'was': has('was', 0, int), 'device': has('device', '', str)}
     if not found['id'] or not found['writer'] or found['n'] <= 0 or kind not in (DRAFT, TURN) or kind == TURN and not b.get('key'):
         raise ValueError(WRONG)
-    when = has('when', None, int, float)
-    return {**found, 'key': has('key', '', str), 'body': has('body', None, dict), 'how': has('how', '', str), 'ask': has('ask', None, str), 'again': has('again', False, bool),
+    when, seen = has('when', None, int, float), has('seen', None, dict)
+    if seen and any(type(last) is not int for last in seen.values()):
+        raise ValueError(WRONG)
+    return {**found, 'key': has('key', '', str), 'body': has('body', None, dict), 'how': has('how', '', str), 'ask': has('ask', None, str), 'again': has('again', False, bool), 'aside': has('aside', '', str), 'seen': seen,
             'when': None if when is None else (datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(milliseconds=when)).isoformat()}
 
 
