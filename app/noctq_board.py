@@ -469,6 +469,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
+        progress(jid, stage='補寫畫面細節', step=0, total=0)
     with one_text() if vary else nullcontext():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
