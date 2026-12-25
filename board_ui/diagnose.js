@@ -30,9 +30,9 @@ function castOf(jobs,now){
  return items;
 }
 const cutAt=(text,most)=>most&&text.length>most?text.slice(0,most)+'（後面省略）':text;
-// What the model is told of one version. cast: what goes along. short: so many letters of the words that were written further.
+// What the model is told of one version. A job without any words of the person only has a title, which is nobody's request. cast: what goes along. short: so many letters of the words that were written further.
 function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>file,turbo=true,short=0}={}){
- const {job,tag,base,none}=item,o=job.options??{},r=job.result,seed=r?.seed??o.seed,style=o.style,typed=o.refine||o.extend_only||o.cutout_only?'':asked(job).trim(),name=castName(tag),like=liked?'我比較喜歡這張':'';
+ const {job,tag,base,none}=item,o=job.options??{},r=job.result,seed=r?.seed??o.seed,style=o.style,typed=o.refine||o.extend_only||o.cutout_only||o.style_only?'':asked(job).trim(),long=o.style_only?o.style_details?.trim()??'':o.expanded?job.prompt.trim():'',name=castName(tag),like=liked?'我比較喜歡這張':'';
  const twin=item.ask&&cast.find(x=>x.ask===item.ask&&Number(x.tag)<Number(tag)),other=twin&&Number.isInteger(seed)&&seed!==(twin.job.result?.seed??twin.job.options?.seed);
  const kind=kindName(job),steps=r?.steps?(turbo?r.turbo?'加速 ':'完整 ':'')+r.steps+' 步':'',head=twin?['文字和設定同'+castName(twin.tag)+(other?'，只換種子 '+seed:''),like]:[
   (kind==='生圖'?'新圖':kind)+(base?'，底圖是'+castName(base):'')+(job.reference2_url?'，參考圖是 R'+tag:''),
@@ -42,7 +42,7 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
   ...followPoints(r?.followed).map(p=>p.want+'，'+VERDICTS[p.verdict][1]+(p.verdict!=='yes'&&p.seen?'，看到的是'+p.seen.replace(/[。.]$/,''):'')),
   ...checks?.items.length?[checks.items.map(x=>[x.title,x.detail.split('。')[0]].filter(t=>t&&!t.startsWith('請')).join('：')).join('；')+(checks.share?'，'+checks.share:'')]:[]].join('；');
  return [[name,...head].filter(Boolean).join('｜'),
-  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),o.expanded&&job.prompt.trim()!==typed?'補寫後送出的：'+cutAt(job.prompt.trim(),short):'',!job.reference_url&&o.negative?'排除詞：'+o.negative:''],
+  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),long&&long!==typed?'補寫後送出的：'+cutAt(long,short):'',!job.reference_url&&o.negative?'排除詞：'+o.negative:''],
   saw?'工作台核對：'+saw:'',none?'沒有成品：'+none+(job.error&&none!=='已停止'?'，'+job.error.replace(/\s+/g,' ').trim():''):shown?'':'（這張只附文字，沒有附圖）'].filter(Boolean).join('\n');
 }
 // The names and values that this page really has.

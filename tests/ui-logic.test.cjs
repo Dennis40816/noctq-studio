@@ -589,6 +589,8 @@ test('the model is told what was asked, how, and what came of it', () => {
   // The version that has the same words was taken out, so this one says all of it.
   assert.match(ui.factsOf(cast.find(i => i.tag === '6'), cast.filter(i => i.tag !== '4'), tell), /我寫的：風箏再大/);
   assert.match(ui.factsOf(cast[0], cast, {...tell, turbo: false}), /，8 步，/);
+  // Without any words only the style changes. The prompt of the job is its title then, and what was sent is the description of the style.
+  const alone = ui.castOf([drawnJob(1), edited(2, 1, {prompt: '改成水彩', options: {style: look, style_only: true, style_details: '柔和的水彩'}})], hex(2)); assert.match(ui.factsOf(alone[1], alone, tell), /^版本 2｜改畫風，.*\n我寫的：沒有寫字\n補寫後送出的：柔和的水彩$/);
 });
 
 test('the text for the model has every part, and only settings that the page has', () => {
