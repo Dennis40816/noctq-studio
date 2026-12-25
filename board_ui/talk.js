@@ -300,7 +300,14 @@ function createTalk(){
  down.onclick=()=>{const card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>24?card.top-box.top-16:Infinity,card.bottom-box.bottom+16):Math.min(log.clientHeight-72,lowest()+16)));log.focus({preventScroll:true});};
  log.onscroll=seeEnd;
  // The field below grows with a picture or more words, and a keyboard takes room too. Whoever was at the end stays there.
- let tall=0;new ResizeObserver(([{contentRect:{height}}])=>{if(height&&height<tall&&down.hidden)log.scrollTop+=Math.max(0,lowest());tall=height;seeEnd();}).observe(log);
+ // With new words at the end it is their card that stays, as far as its button allows: a phone that is turned would cut the button off at the top.
+ let tall=0;new ResizeObserver(([{contentRect:{height}}])=>{
+  if(height&&height<tall&&down.hidden){
+   log.scrollTop+=Math.max(0,lowest());const card=lastCard(),box=log.getBoundingClientRect();
+   if(card)log.scrollTop-=Math.max(0,Math.min(box.top+16-card.getBoundingClientRect().top,box.bottom-card.querySelector('[data-do=next]').getBoundingClientRect().bottom-2));
+  }
+  tall=height;seeEnd();
+ }).observe(log);
  log.onclick=e=>{
   const b=e.target.closest('[data-do]');if(!b)return;
   const words=(b.closest('.code')?.querySelector('pre')??b.closest('.next-step').querySelector('p')).textContent;

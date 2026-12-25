@@ -1390,6 +1390,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* The whole height, so that the pictures get what the words leave. */
  #diagnoseDialog[open]{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px 14px 12px;gap:10px}
  #diagnoseDialog>#diagnosePictures{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+ .exhibit-large{width:44px;height:44px}.exhibit-large::before{inset:8px}.exhibit-drop{width:44px}
  .next-step>.row>.button,.next-step>.row>.primary{min-height:44px}
  .next-step>.row>.primary{flex:1 0 100%}
  .next-step>.row>.button{flex:1}
