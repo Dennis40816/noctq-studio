@@ -1136,7 +1136,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 

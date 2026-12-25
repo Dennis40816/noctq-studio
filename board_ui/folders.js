@@ -192,10 +192,10 @@ const noctqFolders=(()=>{
  // The name of a folder that is there already means that one.
  function create(name,ids=null){
   const same=all().find(f=>f.name===name.trim().replace(/\s+/g,' '));
-  if(same)return ids?put(ids,same.id):go(same.id);
+  if(same)return ids?put(ids,same.id):(viewed()?go:show)(same.id);
   return act(async()=>{
    const made=await post('',{name,...(ids?.length?{ids}:{})}),from=made.moved,n=Object.keys(from).length;
-   if(!ids){await poll();go(made.id);return;}
+   if(!ids){await poll();(viewed()?go:show)(made.id);return;}
    data.folders=[{id:made.id,name:made.name,count:n,rows:n,cover:null},...all()];moved(Object.fromEntries(Object.keys(from).map(id=>[id,made.id])));toast('已放進新的「'+made.name+'」'+(n>1?'，'+n+' 張':''),n?back(from,made.id):false);nowhere();
   },ids?'沒有移動。':'沒有新增。');
  }
@@ -223,7 +223,7 @@ const noctqFolders=(()=>{
   }));
   if(typeof had==='string')[...grid.children].find(b=>b.dataset.place===had)?.focus({preventScroll:true});
  }
- const browse=()=>ask({title:'資料夾',act:go});
+ const browse=()=>ask({title:'資料夾',act:id=>(viewed()?go:show)(id)});
  const onlyPlace=jobs=>{const at=new Set(jobs.map(placeOf));return at.size===1?[...at][0]:null;};
  const moveTo=async(to,ids,typed=name.value)=>{let list;try{list=await ids();}catch(e){return toastError(reason(e,'請稍後再試。'));}return to===null?create(typed,list):put(list,to);};
  const ofGroup=(id,place)=>async()=>(await wholeFamily(id,place)).filter(eligible).map(j=>j.id);
@@ -294,5 +294,5 @@ const noctqFolders=(()=>{
   ready=true;draw();
  }
  document.addEventListener('DOMContentLoaded',start);
- return Object.freeze({join,keep,sizes,side,rows:lying,empty,asks,open:()=>open,draw:drawAll,card,bulk,canvas,places,one,group,several,show,says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
+ return Object.freeze({join,keep,sizes,side,rows:lying,empty,asks,open:()=>open,draw:drawAll,card,bulk,canvas,places,one,group,several,show,browse,into:(j,to)=>put([j.id],to),says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
 })();
