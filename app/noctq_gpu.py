@@ -9,6 +9,7 @@ import noctq_basalt
 import noctq_names
 import noctq_nvml
 import noctq_ollama
+import noctq_steps
 import noctq_stop
 from noctq_config import CONFIG
 from noctq_lease import Lease
@@ -62,6 +63,7 @@ def require_idle(api, needed=True):
 def free_when_idle(api):
     require_idle(api)
     api('/free', {'unload_models': True, 'free_memory': True})
+    noctq_steps.LOADED.emptied()
 
 
 def release_memory(api, *, wait_seconds=RELEASE_WAIT, read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep):
@@ -160,6 +162,7 @@ def image_slot(api, task='image', uses=None):
             baseline = used_vram_mib(quiet=True) or 0
         else:
             baseline = _idle_mib = admit_gpu(api, needed=task != 'train')
+        noctq_steps.told.get()('card', warm=held.warm)
         usable = detached = False
         try:
             yield held, baseline

@@ -50,14 +50,14 @@ async def chat(request):
         return web.json_response({'error': 'llama runner process has terminated: exit status 2'}, status=500)
     new = began(body)
     await asyncio.sleep(state['delay'])
-    if body.get('stream'):
-        return await letters(request, body, new)
     asked = str(body['messages'])
     answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer'].replace('<number>', (re.search(r'This is number ([0-9]+)', asked) or [0, '1'])[1])
+    if body.get('stream'):
+        return await letters(request, body, new, answer)
     return web.json_response({'message': {'content': answer, **({'thinking': state['thought']} if body.get('think') else {})}, 'done_reason': 'stop' if answer else 'length'})
 
 
-async def letters(request, body, new):
+async def letters(request, body, new, answer):
     reply = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson'})
     await reply.prepare(request)
 
@@ -67,14 +67,14 @@ async def letters(request, body, new):
     for letter in thought:
         await line(message={'role': 'assistant', 'content': '', 'thinking': letter}, done=False)
         await asyncio.sleep(state['pace'])
-    for letter in state['answer']:
+    for letter in answer:
         await line(message={'role': 'assistant', 'content': letter}, done=False)
         await asyncio.sleep(state['pace'])
     if state['error_line']:
         await line(error=state['error_line'])
     else:
-        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop', load_duration=31_200_000_000 if new else 0,
-                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + state['answer']))
+        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop' if answer or 'num_predict' not in body.get('options', {}) else 'length', load_duration=31_200_000_000 if new else 0,
+                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + answer))
     return reply
 
 

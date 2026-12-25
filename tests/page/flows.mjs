@@ -193,9 +193,8 @@ const flows = {
   async line() {
     const line = `JSON.stringify((data.line??[]).map(x=>x.text))`, box = `document.querySelector('#prompt').value`;
     // One and the same time: with an empty box, with words in it, and while the longer text is still to be written.
-    const pace = `${text('#sizenote')}.match(/約 .+秒/)?.[0]`, empty = await p.run(pace);
-    assert.match(empty ?? '', /秒/);
-    await p.type('#prompt', 'a harbour');
+    const pace = `document.querySelector('#wayBox .sum .w')?.textContent??''`; await p.until(`/約 .+秒/.test(${pace})`, 'the time before a word is typed'); const empty = await p.run(pace);
+    await p.type('#prompt', 'a harbour'); await sleep(500);
     assert.equal(await p.run(pace), empty);
     await p.type('#prompt', '');
     assert.equal(await p.run(`(o=>kindOf({options:{...o,expand:true}})===kindOf({options:{...o,expanded:true}})&&kindOf({options:o})!==kindOf({options:{...o,expand:true}}))({preset:'quality',detail:'full'})`), true);
@@ -898,12 +897,12 @@ const flows = {
     // A pause in the typing is enough: the details are there before the picture is asked for, and nothing in the box changes.
     const asked = async () => (await (await control({})).json()).asked.length, note = text('#shortTextNote');
     await p.type('#prompt', '一座海邊的燈塔');
-    assert.match(await p.run(note), /約多 12 秒/);
-    await p.until(`${note}==='已經先寫好了'`, 'the details are written ahead');
+    assert.equal(await p.run(note), '');
+    await p.until(`${note}==='已經先寫好了'`, 'the details are written ahead'); await p.until(`/寫好了/.test(${text('#wayBox')})`, 'the line knows it too');
     assert.equal(await p.run(`document.querySelector('#prompt').value`), '一座海邊的燈塔');
     await tidy('written ahead');
     // The words belong to one shape and one length. Another choice has them written again, without a key press.
-    const ready = await asked(); await p.pick('#aspect', '1:1'); assert.match(await p.run(note), /約多 12 秒/);
+    const ready = await asked(); await p.pick('#aspect', '1:1'); assert.equal(await p.run(note), '');
     await p.until(`${note}==='已經先寫好了'`, 'another shape'); assert.ok(await asked() > ready);
     const count = await asked();
     await p.click('#submit'); await p.until(finished(3));
@@ -912,7 +911,7 @@ const flows = {
     await p.type('#prompt', '一座山上的燈塔');
     await p.until(`${note}==='已經先寫好了'`);
     await p.type('#prompt', '一座山上的小屋');
-    assert.match(await p.run(note), /約多/);
+    assert.equal(await p.run(note), '');
     await p.run(`document.querySelector('#aheadCheck').click()`);
     const before = await asked(); await sleep(1600);
     assert.equal(await asked(), before, 'nothing is written ahead any more');
@@ -1463,16 +1462,14 @@ const flows = {
     assert.equal(await p.run(`[${text('#leaseLine')},${text('#leaseModel')}].join('|')`), '顯卡可用|');
     const other = {state: 'busy', environment: 'test', mine: false, task: 'vision', label: '讀圖', model: 'Qwen4', use: '看圖', seconds: 57, waiting: []}, card = value => p.run(`window.card=${JSON.stringify(value)}`);
     const below = `document.querySelector('#runtimeHardware').getBoundingClientRect().top`, place = await p.run(below);
-    const pace = text('#sizenote'), usual = await p.run(pace); assert.match(usual, /^1920 × 1080 · 約 .*秒$/);
+    assert.equal(await p.run(text('#sizenote')), '1920 × 1080');
     await card(other); await p.until(`${text('#leaseModel')}==='模型：Qwen4（看圖）'`, 'the model of the other workbench'); await tidy('the card of another workbench');
-    assert.equal(await p.run(pace), '1920 × 1080 · 等待顯卡', 'no time is promised while another program has the card');
     assert.match(await p.run(text('#leaseLine')), /^顯卡由「test」環境使用中（讀圖，已 5[78] 秒）$/);
     await p.run(`window.late=4000`); const started = await p.run(`reads`); await p.until(`/已 1 分 0[01] 秒/.test(${text('#leaseLine')})`, 'the seconds go on while the answer is late', 6000);
     assert.ok(await p.run(`reads`) - started <= 2 && await p.run('most') === 1, 'one reading at a time');
     assert.equal(await p.run(below), place, 'nothing below it moves');
     await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='模型未回報'`, 'an older version does not name it', 8000);
     await card({...other, state: 'warm', task: 'warm', use: null}); await p.until(`${text('#leaseModel')}==='模型：Qwen4'`, 'a model that is only kept'); assert.equal(await p.run(below), place);
-    assert.equal(await p.run(pace), usual, 'a model that is only kept is no reason to wait');
     await card({...other, mine: true, task: 'chat'}); await p.until(`/等待顯卡/.test(${pace})`, 'a chat of another program');
     await card(null); await p.until(`${text('#leaseLine')}==='顯卡可用'`); assert.equal(await p.run(pace), usual, 'the time is back with the card');
     await p.press(500, 300);
@@ -2077,6 +2074,66 @@ const flows = {
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo,${last}.options.backdrop]`), [8, true, 'none']);
   },
   // The same page on a phone.
+  // The steps of a task and the model of each one: the line below the start button, what it opens, the list of a picture, and the table in the settings.
+  async way() {
+    const line = `document.querySelector('#wayBox').innerText.replace(/\\s+/g,' ').trim()`, plan = `document.querySelector('#wayPlan').innerText.replace(/\\s+/g,' ').trim()`, list = `[...document.querySelectorAll('#infoWayList li')].map(x=>x.querySelector('b').textContent+':'+x.classList[0]).join()`;
+    const sizes = [[390, 844], [360, 740], [1366, 860]], size = async ([w, h]) => { if (w < 821) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await sleep(250); };
+    const see = async name => { // Every size of it: nothing lies on anything else, nothing is cut off, and a finger finds it.
+      for (const [w, h] of sizes) {
+        await size([w, h]); await tidy(`${name} at ${w}`);
+        assert.deepEqual(await p.run(OVERLAPS), [], `${name} at ${w}`); if (w < 821) assert.deepEqual(await p.run(SMALL), [], `${name} at ${w}`);
+        assert.deepEqual(await p.run(`[...document.querySelectorAll('.way-line,.way-line *,.way-list *,.way-uses *,.way-head *,.way-instead *')].filter(e=>e.checkVisibility()&&!e.closest('svg,.visually-hidden,.m')&&e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>e.className+' '+e.textContent.slice(0,20))`), [], `no text is cut off: ${name} at ${w}`);
+        if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `way-${name.replaceAll(' ', '-')}-${w}x${h}.png`));
+      }
+      await weights(name);
+    };
+    const writer = id => p.run(`{const x=document.querySelector('#helper');x.value='${id}';x.dispatchEvent(new Event('change'));}`);
+    const high = `[...document.querySelectorAll('.way-line,#wayBox')].map(e=>Math.round(e.getBoundingClientRect().height)).join()`;
+    // Nothing was typed and nothing is on the card: the time and the load stand there already.
+    await p.until(`/補寫.*畫圖.*核對 約 \\d+ 秒 先載入/.test(${line})`, 'the line before a word is typed');
+    assert.equal(await p.run(text('#sizenote')), '1920 × 1080', 'the size has no time any more');
+    // A large writer needs the card for itself. The line changes at once, and names the model and both loads.
+    await p.run(`HELPERS.ollama='去審查 Qwen3.6-35B'`); await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
+    await p.until(`/28 秒 補寫 Qwen3.6-35B 12 秒 畫圖.*核對.*換 2 次/.test(${line})`, 'the line with a large writer');
+    assert.equal(await p.run(text('#shortTextNote')), '', 'who writes, and how long, is not said twice');
+    await see('the line'); await size(sizes[0]); assert.equal(await p.run(high), '44,44', 'a finger finds it');
+    // The room to write in is as high as it was with the line about the size alone.
+    assert.deepEqual(await p.run(`[Math.round(innerHeight-document.querySelector('.composer').getBoundingClientRect().bottom)>=0,document.querySelector('#submit').getBoundingClientRect().bottom<=document.querySelector('#wayBox').getBoundingClientRect().top+1]`), [true, true]);
+    // A press shows the list, and what one could choose instead.
+    await p.click('#wayBox button'); await p.until(`document.querySelector('#wayDialog').open`);
+    assert.match(await p.run(plan), /約 .+畫好 換 2 次模型，共 40 秒/); assert.match(await p.run(plan), /載入 去審查 Qwen3\.6-35B.*補寫 去審查 Qwen3\.6-35B.*載入 生圖模型.*畫圖 生圖模型.*收尾.*核對/); assert.match(await p.run(plan), /改用內建模型寫 約 \d+ 秒 改用/); assert.match(await p.run(plan), /1920 × 1080/, 'the size is here on a phone');
+    await see('the plan');
+    await p.click('#wayPlan .way-do'); await p.until(`/^約 .+畫好 (先載入模型|不用換)/.test(${plan})&&!document.querySelector('#wayPlan .way-instead')`, 'the other choice'); assert.equal(await p.run('helper.value'), 'builtin');
+    // From there to the table of all tasks. It follows what is chosen.
+    await p.click('#wayPlan .way-more'); const row = key => `document.querySelector('#wayUses [data-key=${key}]')`;
+    await p.until(`!document.querySelector('#wayDialog').open&&document.querySelectorAll('#wayUses details').length===12`, 'the table'); // Without a pose model that row is not there.
+    assert.match(await p.run(`${row('write')}.innerText`), /補寫細節\s+官方 8B（內建）/); assert.match(await p.run(`${row('train')}.innerText`), /用整張卡/);
+    await writer('ollama'); await p.until(`/去審查 Qwen3.6-35B/.test(${row('write')}.innerText)&&/要離開\\s*約 40 秒/.test(${row('write')}.innerText)`, 'the table follows the choice');
+    await p.run(`${row('write')}.open=true`); assert.match(await p.run(`${row('write')}.innerText.replace(/\\s+/g,' ')`), /28 秒 補寫.*12 秒 畫圖.*改用內建模型/);
+    await see('the table'); await p.run(`${row('test')}.scrollIntoView({block:'center'});${row('test')}.open=true`); await see('the end of the table');
+    await p.run(`{const x=document.querySelector('#modelWriter');x.value='ollama';x.dispatchEvent(new Event('change'));}`); await p.until(`/${'(換|輪流)'}/.test(${row('tell')}.innerText+${row('test')}.innerText)`, 'the training too');
+    await p.key('Escape', 27); await p.until(`!document.querySelector('#settingsDialog').open`); await size(sizes[2]);
+    // While it is drawn: the step of the moment moves, the others wait.
+    await control({steps_delay: .9}); await control({delay: 2.5, answer: '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱，站在月台邊。夕陽從左側照來，主要顏色是紅與棕。'}, ollama); await p.click('#submit');
+    await p.until(shown('#canvasDetails')); await p.click('#canvasDetails'); await p.until(shown('#infoWayList li')); assert.equal(await p.run(`document.querySelector('#infoWay').open`), true, 'open while it runs');
+    await p.until(`/^載入:done,補寫:done,載入:done,畫圖:now,收尾:next,核對:next$/.test(${list})`, 'the steps of the running picture');
+    const count = `document.querySelector('#infoWayList .now .x').textContent`; await p.until(`/^[1-9]\\d* \\/ 25 步 · \\d+%$/.test(${count})`, 'the steps of the sampler');
+    assert.deepEqual(await p.run(`(()=>{const rows=taskSteps.of(data.jobs[0]),now=taskSteps.present(rows);return [now.words,now.state,taskSteps.remains(rows)>0]})()`), ['畫圖', 'now', true], 'what another part of the page asks');
+    // The next one waits for it, and the time counts from its turn.
+    await p.until(`/等顯卡 .*從輪到算起/.test(${line})`, 'the line while something is drawn');
+    await see('it is drawn'); await size(sizes[2]); await control({steps_delay: .02});
+    await p.until(finished(1)); await p.until(`/核對:done$/.test(${list})`, 'the check is over too');
+    assert.match(await p.run(text('#infoWaySum')), /^用了 .+，(換|先載入|不用換)/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
+    assert.equal(await p.run(`document.querySelector('#infoWayList .load small').textContent`), 'helper:test', 'the name that it had then'); await see('it is there'); await size(sizes[2]);
+    assert.doesNotMatch(await p.run(text('#infoTimings')), /秒|沿用/, 'the times are not said twice');
+    // Closed it is one line, which says how long it took.
+    await p.click('#infoWay summary'); assert.equal(await p.run(`document.querySelector('#infoWay').open`), false); await see('one line about it'); await size(sizes[2]); await p.click('#infoClose');
+    // Stopped: the step where it ended, and what was not reached.
+    await writer('builtin'); await control({steps_delay: .4}); await p.click('#canvasEdit').catch(() => {}); await p.type('#prompt', '一座橋'); await p.click('#submit'); await p.until(`data.jobs[0].step>1`); await p.click('#emergencyStop'); await p.until(`data.jobs[0].status==='failed'&&!data.active`, 'it is stopped');
+    await p.run(`studio.show(data.jobs[0])`); await p.run(`document.querySelector('#canvasInfo').click()`); await p.until(shown('#infoWayList li')); assert.match(await p.run(list), /(畫圖|改圖):halt,收尾:none(,核對:none)?$/); await see('it was stopped'); await size(sizes[2]);
+    // A picture from before this was kept has the sums of its stages, and says nothing about loads.
+    const old = await p.run(`(()=>{const rows=taskSteps.of({id:'x',options:{},result:{timing:{wait:0,write:41.2,prepare:9.4,sample:12,decode:1,save:.5,total:64}}});return [rows.map(r=>r.key).join(),taskSteps.used(rows)]})()`); assert.deepEqual(old, ['write,load,draw,end', '用了 1 分 4 秒']);
+  },
   async styles() {
     const look = key => `.look:has([value="${key}"])`, label = `${text('#artLabel')}`, last = 'data.jobs[0]';
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
@@ -2694,9 +2751,9 @@ const flows = {
       assert.equal(await p.run(chosen), name);
       await p.until(`document.querySelector('#trainChecker').value===${JSON.stringify(name)}`, 'the check follows as long as nobody chose another model for it');
     }
-    const both = `document.querySelector('#trainPairNote')`; await p.pick('#trainWriter', 'ollama'); await p.until(`document.querySelector('#trainChecker').value==='ollama'`);
-    await p.pick('#trainChecker', 'ollama:mine-qwen4:32k'); await p.until(`${both}.checkVisibility()`, 'it says that two large models take longer'); await tidy('two large models'); await look('two-models');
-    await p.pick('#trainWriter', 'builtin'); await p.until(`${both}.hidden&&document.querySelector('#trainChecker').value==='ollama:mine-qwen4:32k'`, 'one that somebody chose stays'); await p.pick('#trainChecker', 'builtin');
+    await p.pick('#trainWriter', 'ollama'); await p.until(`document.querySelector('#trainChecker').value==='ollama'`);
+    await p.pick('#trainChecker', 'ollama:mine-qwen4:32k'); await tidy('two large models'); await look('two-models');
+    await p.pick('#trainWriter', 'builtin'); await sleep(300); await p.until(`document.querySelector('#trainChecker').value==='ollama:mine-qwen4:32k'`, 'one that somebody chose stays'); await p.pick('#trainChecker', 'builtin');
     // The check marks a phrase, and a click takes over what the picture shows.
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
     await change(words(1), '第二張的描述'); await control({verdicts: '1｜錯', instead: '1｜模型看到的'});

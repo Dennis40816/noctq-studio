@@ -248,6 +248,11 @@ async def record(request):
     return web.json_response({pid: history[pid]} if pid in history else {})
 
 
+async def newest(request):
+    """The last pieces of work, as many as asked for."""
+    return web.json_response(dict(list(history.items())[-int(request.query.get('max_items', 200)):]))
+
+
 async def upload(request):
     part = await (await request.multipart()).next()
     (folder / 'input' / part.filename).write_bytes(await part.read())
@@ -289,7 +294,7 @@ async def start(app):
 
 app = web.Application(client_max_size=64 * 1024 ** 2)
 app.on_startup.append(start)
-app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history', newest), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
                 web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
 if __name__ == '__main__':
