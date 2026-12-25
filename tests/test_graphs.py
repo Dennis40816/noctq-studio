@@ -1,4 +1,5 @@
 """Every size and region shape, checked without a server or a model."""
+import hashlib
 import json
 import sys
 import tempfile
@@ -10,9 +11,11 @@ from PIL import Image, ImageChops, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
+import noctq_beside as beside
 import noctq_extend as extension
 import noctq_graph
 import noctq_large_region as region
+import noctq_reference
 import noctq_sizes as sizes
 from lab import picture
 from noctq_canvas import canvas
@@ -206,6 +209,91 @@ class EightSteps(WithTurbo):
             validate_graph(plain, (1920, 1080))
 
 
+class SeveralPictures(WithTurbo):
+    """What one and two pictures send stays the same to the byte. ComfyUI keeps what it encoded, and older pictures can be drawn again."""
+    BEFORE = {  # The first 16 digits of the SHA-256 of each graph, from the release before a third picture was possible.
+        '1 True': '0ede7df195fc987f',
+        '1 True alpha': '03b94417b3978cef',
+        '1 True like': '25cf087a0365e347',
+        '1 True posed': '26d7d81b9a562167',
+        '1 False': 'ef90d2701ca9e2ef',
+        '1 False alpha': 'e76160d2edceac3f',
+        '1 False like': '8a652dd5d308dbd2',
+        '1 False posed': 'bb76fdf6e3ced6ed',
+        '1 guided': 'fcec165e7b0101f7',
+        '2 True': '65f7466dd6f94361',
+        '2 True alpha': '297b459681e6a142',
+        '2 True like': 'af1425a88a40003f',
+        '2 True posed': '78d013d5e741c08c',
+        '2 False': 'b1089023a0b3ddf1',
+        '2 False alpha': 'a10cb048176f5f30',
+        '2 False like': '6b2d6118230f2018',
+        '2 False posed': 'e261c6a213b01ae9',
+        '2 guided': 'f21f2fbf2dde35b5',
+    }
+
+    def graph(self, pictures, turbo=False, **more):
+        names, seen = [f'{n:032x}.png' for n in range(1, pictures + 1)], [(1536, 864), (1152, 1152), (928, 1440), (1440, 928), (1152, 1152)]
+        return edit_graph('x', seed=7, prefix=PREFIX.format('Ref'), uploads=names, encoded=seen[:pictures], side=1152, **{**sizes.edit_sampling('quality', turbo), **more})
+
+    def test_one_and_two_pictures_send_what_they_always_sent(self):
+        self.enterContext(mock.patch.object(noctq_graph, 'CONFIG', mock.Mock(unet='u.safetensors', clip='c.safetensors', vae='v.safetensors', turbo_lora='t.safetensors', pose_control='p.safetensors')))
+        a, b = 'a' * 32 + '.png', 'b' * 32 + '.png'
+        made = {}
+        for count in (1, 2):
+            both = dict(prompt='x', seed=7, prefix=PREFIX.format('Ref'), uploads=[a, b][:count], encoded=[(1536, 864), (1152, 1152)][:count], side=1152)
+            for turbo in (True, False):
+                some = {**both, **sizes.edit_sampling('quality', turbo)}
+                made |= {f'{count} {turbo}': edit_graph(**some), f'{count} {turbo} alpha': edit_graph(**some, alpha=True),
+                         f'{count} {turbo} like': edit_graph(**some, canvas=(1920, 1088), lead=('y', sizes.lead_steps(some['steps']))),
+                         f'{count} {turbo} posed': noctq_graph.posed(edit_graph(**some), figure=b, base=a, mask=a)}
+            made[f'{count} guided'] = edit_graph(**both, steps=25, cfg=3.0, shaping=SHAPING, reuse=.1)
+        self.assertEqual({k: hashlib.sha256(json.dumps(g).encode()).hexdigest()[:16] for k, g in made.items()}, self.BEFORE)
+
+    def test_each_further_picture_reaches_the_words_and_the_model(self):
+        about = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+        for turbo in (True, False):
+            for pictures in (3, 4, 5):
+                with self.subTest(pictures=pictures, turbo=turbo):
+                    graph = self.graph(pictures, turbo)
+                    chain, at = [], graph['6']['inputs']['positive'][0]
+                    while graph[at]['class_type'] == 'ReferenceLatent':
+                        coded = graph[at]['inputs']['latent'][0]
+                        scaled = graph[coded]['inputs']['pixels'][0]
+                        chain.insert(0, graph[graph[scaled]['inputs']['image'][0]]['inputs']['image'])
+                        self.assertEqual(graph['5']['inputs'][f"images.image_{pictures - len(chain) + 1}"], [scaled, 0], 'the words see the same pictures in the same order')
+                        at = graph[at]['inputs']['conditioning'][0]
+                    self.assertEqual((at, chain), ('5', [f'{n:032x}.png' for n in range(1, pictures + 1)]))
+                    self.assertEqual(graph['37']['inputs'], {'width': 1536, 'height': 864, 'batch_size': 1}, 'node 37 stays the canvas')
+                    self.assertEqual({k: n for k, n in graph.items() if int(k) < 100} | {'5': 0, '6': 0}, {**self.graph(2, turbo), '5': 0, '6': 0})
+                    mode, _, assets, *_ = validate_graph(graph, (1536, 864))
+                    self.assertEqual((mode, len(assets)), ('reference', pictures))
+                    if pictures < 5:  # The description of the node names four.
+                        self.assertEqual(len(canvas(graph, about, Canvas.IDENT)['nodes']), len(graph))
+
+    def test_a_changed_link_of_a_further_picture_is_refused(self):
+        for ident, field, value in (('102', 'image', ['4', 0]), ('103', 'pixels', ['31', 0]), ('104', 'conditioning', ['5', 0]), ('104', 'latent', ['34', 0]),
+                                    ('5', 'images.image_3', ['32', 0]), ('6', 'positive', ['36', 0]), ('101', 'image', '../secret.png')):
+            graph = self.graph(3)
+            graph[ident]['inputs'][field] = value
+            with self.assertRaises(ValueError, msg=(ident, field)):
+                validate_graph(graph, (1536, 864))
+
+    def test_the_pictures_and_the_pose_have_places_of_their_own(self):
+        self.assertEqual([noctq_reference.slot(n) for n in range(1, 6)], [1, 2, 5, 6, 7], '3 and 4 are the figure and the mask of a pose')
+        both = noctq_graph.posed(self.graph(3), figure='c' * 32 + '.png', base=f'{1:032x}.png', mask='d' * 32 + '.png')
+        self.assertEqual({n['inputs']['image'] for n in both.values() if n['class_type'] in ('LoadImage', 'LoadImageMask')}, {*(f'{n:032x}.png' for n in (1, 2, 3)), 'c' * 32 + '.png', 'd' * 32 + '.png'})
+
+    def test_the_numbers_in_the_words(self):
+        said = '把 pic1 的人放進 PIC 3，pic12 和 epic2 不是，pic2的帽子，pic4 不在'
+        self.assertEqual(noctq_reference.with_numbers(said, 3), '把 <image1> 的人放進 <image3>，pic12 和 epic2 不是，<image2>的帽子，pic4 不在')
+
+    def test_the_part_that_counts(self):
+        image = picture((200, 100))
+        self.assertEqual([beside.cut(image, box).size for box in (None, [0, 0, 1, 1], [.25, .5, .75, 1], [.999, .999, 1, 1], [.1, .1, .1001, .1001])],
+                         [(200, 100), (200, 100), (100, 50), (1, 1), (1, 1)])
+
+
 class OneEncoder(WithTurbo):
     """At cfg 1 the excluded words do nothing, so the model reads the words and the pictures once."""
     def edit(self, pictures=1, turbo=True, **more):
@@ -359,7 +447,22 @@ class EditSize(unittest.TestCase):
             self.assertEqual(output(native, 'ultra'), native)
             graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[native], side=sizes.edit_side('ultra', [native]), seed=1, steps=25, cfg=1, prefix=PREFIX.format('Ref'))
             validate_graph(graph, native)
-        self.assertEqual(sizes.edit_side('quality', [(1920, 1080), (600, 600)]), sizes.EDIT['quality']['pair_side'])
+
+    def test_pictures_that_help_change_no_size_unless_the_person_wants_it_smaller(self):
+        def output(size, preset, helped, *others):
+            return sizes.encoded_size(size, sizes.edit_side(preset, [size, *others], helped))
+        one, more = (600, 600), [(1200, 800), (300, 900)]
+        for preset in ('draft', 'quality', 'ultra'):
+            for size in ((1920, 1080), (1376, 768), (1024, 1024), (2752, 1536)):
+                with self.subTest(preset=preset, size=size):
+                    alone, usual, small = output(size, preset, 'original'), output(size, preset, 'original', one), output(size, preset, 'small', one)
+                    self.assertEqual(usual, output(size, preset, 'original', one, *more), 'however many help')
+                    self.assertLessEqual(small[0] * small[1], usual[0] * usual[1])
+                    if alone[0] * alone[1] <= size[0] * size[1] * 1.02:  # Nothing is enlarged.
+                        self.assertEqual(usual, alone, 'the size of the same edit without them')
+        self.assertEqual([output((1920, 1080), 'quality', helped, one) for helped in sizes.HELPED], [(1920, 1088), (1536, 864)])
+        self.assertEqual(sizes.edit_side('quality', [(1024, 1024), one], None), sizes.EDIT['quality']['pair_side'], 'one of an older release is drawn again as it was')
+        self.assertEqual(sizes.edit_side('quality', [(1920, 1080)], None), 1440)
 
     def test_a_long_edit_repeats_steps_and_its_receipt_accepts_that(self):
         for preset, limits in sizes.EDIT.items():

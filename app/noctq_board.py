@@ -35,6 +35,7 @@ from noctq_maintenance import BUILD, Maintenance, announce_ready
 
 maintenance = Maintenance()
 import noctq_ahead
+import noctq_beside as beside
 import noctq_brothers as brothers
 import noctq_comfy
 import noctq_effort
@@ -61,7 +62,7 @@ from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
+from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
@@ -217,7 +218,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
 
 
 def state(row):
@@ -242,6 +243,8 @@ def state(row):
             r['reference_thumb_url'] = '/api/thumb/' + row['id'] + '?of=reference'
         if r['options'].get('reference2'):
             r['reference2_url'] = '/reference2/' + row['id']
+        if helpers := [helper_view(row, n, h) for n, h in enumerate(beside.of(r['options']), 1) if h['file'] == beside.file_name(row['id'], n)]:
+            r['helpers'] = helpers
         shown = [key for key in STYLE_FILES if r['options'].get(key)]
         if shown:
             r['style_urls'] = [f'/{key}/' + row['id'] for key in shown]
@@ -260,6 +263,12 @@ def state(row):
         log.warning('Unreadable history row %s', row['id'])
         r.update(options={}, missing=True, damaged=True)
     return r
+
+
+def helper_view(row, n, h):
+    """A picture that helped, for the page. pic: its number in the words, which counts the large picture."""
+    about = {k: h[k] for k in ('job', 'role', 'what', 'box', 'typed') if k in h}
+    return {'pic': n + bool(row['reference']), 'url': f"/helper/{row['id']}/{n}", 'thumb_url': f"/api/thumb/{row['id']}?of=helper&n={n}", **about}
 
 
 def reply(data, status=200, headers=None):
@@ -322,15 +331,23 @@ def reference_names(jid):
 
 def clone_references(source, target, opts, reference):
     """Give a new job its own copies, so deleting one job never breaks another."""
-    made, old, new = [], reference_names(source), reference_names(target)
+    made, old, new, helpers = [], reference_names(source), reference_names(target), beside.of(opts)
+
+    def copy(name, own):
+        try:
+            os.link(INBOX / name, INBOX / own)
+        except OSError:
+            shutil.copyfile(INBOX / name, INBOX / own)
+        made.append(INBOX / own)
     try:
+        for h, own in zip(helpers, beside.named(helpers, target)):
+            copy(h['file'], own['file'])
+        if opts.get('helpers'):
+            opts['helpers'] = beside.named(helpers, target)
         for key in old:
             if (reference if key == 'reference' else opts.get(key)) == old[key]:
-                try:
-                    os.link(INBOX / old[key], INBOX / new[key])
-                except OSError:
-                    shutil.copyfile(INBOX / old[key], INBOX / new[key])
-                made.append(INBOX / new[key])
+                if key != 'reference2':  # It is the first one that helps.
+                    copy(old[key], new[key])
                 if key != 'reference':
                     opts[key] = new[key]
     except OSError:
@@ -505,6 +522,8 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
         elif run:  # The first one may have failed before it had any words. The others are drawn from its files all the same.
             files = {key: name for key, name in reference_names(run['id']).items() if opts.get(key)}
+            if opts.get('helpers'):
+                files['helpers'] = beside.named(opts['helpers'], run['id'])
             run.update({**changed, 'options': json.dumps({**opts, **files}, ensure_ascii=False)})
     return text
 
@@ -619,7 +638,8 @@ async def process(jid, opts, reference, prompt):
         await settle(jid, status='running', stage=BEGINS)
         if batch and batch['current'] == jid and len(batch['ids']) > 1:
             await comfy_back(jid)
-        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
+        helpers = beside.of(opts)
+        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
             seed = opts['seed']
@@ -636,8 +656,8 @@ async def process(jid, opts, reference, prompt):
                     args['size'] = opts['size']
                 if opts.get('turbo'):
                     args['turbo'] = True
-                if opts.get('reference2'):
-                    args['reference2'] = opts['reference2']
+                if helpers:
+                    args.update(helpers=helpers, helper_size=opts.get('helper_size'))
                 if opts.get('region_mask'):
                     args['part'] = True
                 if opts.get('pose'):
@@ -647,9 +667,9 @@ async def process(jid, opts, reference, prompt):
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
                 res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
-            elif opts.get('style_ref'):
+            elif from_pictures(opts, reference):
                 like = [opts[key] for key in STYLE_FILES if opts.get(key)]
-                res = await asyncio.to_thread(draw_like, like, words, opts['style'], opts['preset'], opts['aspect'], seed, bool(opts.get('turbo')), rewrite, opts.get('staged'))
+                res = await asyncio.to_thread(draw_like, like, words, opts.get('style'), opts['preset'], opts['aspect'], seed, bool(opts.get('turbo')), rewrite, opts.get('staged'), helpers, opts.get('backdrop'))
             else:
                 res = await asyncio.to_thread(run, words, opts['preset'], seed, opts['aspect'], opts.get('negative'), rewrite, opts.get('backdrop'), opts.get('style'), bool(opts.get('turbo')))
         finally:
@@ -698,10 +718,15 @@ async def process(jid, opts, reference, prompt):
         looker.start()
 
 
+def from_pictures(opts, reference):
+    """A new picture that is drawn from others: the ones that the person chose for it, or those of an own style."""
+    return not reference and bool(beside.of(opts) or opts.get('style_ref'))
+
+
 def look_at(res, opts, reference):
     try:
         return inspect(res, INBOX / reference if reference else None,
-                       INBOX / opts['region_mask'] if opts.get('region_mask') else None, 2 if opts.get('reference2') else 1)
+                       INBOX / opts['region_mask'] if opts.get('region_mask') else None, 1 + len(beside.of(opts)))
     except DamagedPicture:
         raise
     except Exception:
@@ -738,10 +763,11 @@ def to_compare(jid):
     if not path or row['archived_at']:
         return None
     opts = json.loads(row['options'])
-    base, second, mask = reference_file(row), reference_file(row, True), None
+    base, mask = reference_file(row), None
+    helpers = [(file, h.get('box')) for n, h in enumerate(beside.of(opts), 1) if (file := helper_file(row, n))]
     if opts.get('region_mask'):
         mask = INBOX / reference_names(jid)['region_mask']
-    return followed.question(row['prompt'], opts, path, base, second, mask if mask and mask.is_file() else None)
+    return followed.question(row['prompt'], opts, path, base, helpers, mask if mask and mask.is_file() else None)
 
 
 def add_result(jid, **more):
@@ -832,7 +858,7 @@ def forget(jid):
     with db() as c:
         gone = c.execute('DELETE FROM jobs WHERE id=? AND result IS NULL', (jid,)).rowcount
     if gone:
-        discard([INBOX / name for name in (*reference_names(jid).values(), f'board-{jid}-roi.png')])
+        discard(INBOX.glob(f'board-{jid}*.png'))
 
 
 def taken():
@@ -1126,13 +1152,15 @@ def collect_result(jid, opts, reference=None):
             path.with_name(path.name.replace('_00001_', '_00002_')).unlink(missing_ok=True)
             path = extension.lay_back(path, picture, canvas, box)
             res.update(image_path=str(path), image_url=view_url(path.name))
-    elif opts.get('backdrop'):
-        res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
-    # ComfyUI scales a new picture itself, but not one that is drawn from the pictures of a style.
-    elif (wanted := opts.get('size') or opts.get('style_ref') and list(sizes.text_size(opts['preset'], opts['aspect'])[1])) and list(size) != wanted:
-        padded = path.with_name(path.name.replace('_00001_', '_00002_'))
-        padded = padded if padded.is_file() else fit(path, tuple(wanted))
-        res.update(image_path=str(padded), image_url=view_url(padded.name), size=wanted)
+    else:
+        if opts.get('backdrop'):
+            res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
+        # ComfyUI scales a new picture itself, but not one that is drawn from other pictures. A pattern keeps the size that it was drawn in.
+        wanted = opts.get('size') or from_pictures(opts, reference) and opts.get('backdrop') != 'tile' and list(sizes.text_size(opts['preset'], opts['aspect'])[1])
+        if wanted and list(size) != wanted:
+            padded = path.with_name(path.name.replace('_00001_', '_00002_'))
+            padded = padded if padded.is_file() else fit(path, tuple(wanted), bool(res.get('alpha')))
+            res.update(image_path=str(padded), image_url=view_url(padded.name), size=wanted)
     return res
 
 
@@ -1232,6 +1260,11 @@ async def health(req):
 
 async def options(req):
     return reply({**sizes.options(), 'styles': styles.listed()})
+
+
+async def picture_room(req):
+    """How many pictures one job can have, the large one included, or null when ComfyUI does not say. In a call of its own, because a ComfyUI that is away takes its time."""
+    return reply({'pictures': await asyncio.to_thread(noctq_comfy.picture_room)})
 
 
 async def trained_styles(req):
@@ -1538,10 +1571,9 @@ async def purge(req):
         return error(503, '無法刪除記錄，沒有更動原始圖片。')
 
 
-def reference_file(row, second=False, key=None):
+def reference_file(row, key='reference'):
     if not row:
         return None
-    key = key or ('reference2' if second else 'reference')
     name = reference_names(row['id'])[key]
     try:
         stored = row['reference'] if key == 'reference' else json.loads(row['options']).get(key)
@@ -1551,11 +1583,23 @@ def reference_file(row, second=False, key=None):
     return path if stored == name and path.is_file() else None
 
 
+def helper_file(row, n):
+    """This job's own copy of the picture that helped as number n, from 1."""
+    try:
+        helpers = beside.of(json.loads(row['options'])) if row else []
+    except (ValueError, AttributeError):
+        return None
+    name = beside.file_name(row['id'], n) if 0 < n <= len(helpers) else None
+    return INBOX / name if name and helpers[n - 1]['file'] == name and (INBOX / name).is_file() else None
+
+
 async def show_file(req):
     jid = req.match_info['id']
     row = get(jid) if ID.fullmatch(jid) else None
     if req.path.startswith('/image/'):
         path = result_file(row)
+    elif req.path.startswith('/helper/'):
+        path = helper_file(row, int(req.match_info['n']))
     else:
         path = reference_file(row, key=req.path.split('/')[1])
     if not path:
@@ -1583,11 +1627,11 @@ async def thumb(req):
     """Small previews live in memory only. A 3 MB PNG becomes about 15 KB."""
     jid, which = req.match_info['id'], req.query.get('of', 'result')
     try:
-        width = min(640, max(96, int(req.query.get('w', '320'))))
+        width, n = min(640, max(96, int(req.query.get('w', '320')))), int(req.query.get('n', '1'))
     except ValueError:
         return error(400, '縮圖寬度不正確。')
     row = get(jid) if ID.fullmatch(jid) else None
-    path = result_file(row) if which == 'result' else reference_file(row)
+    path = result_file(row) if which == 'result' else helper_file(row, n) if which == 'helper' else reference_file(row)
     if not path:
         raise web.HTTPNotFound()
     key = (path.name, path.stat().st_mtime_ns, width)
@@ -1738,25 +1782,41 @@ async def prompt_preview(req):
                         {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think)
 
 
+async def read_helpers(b):
+    """The pictures that help, as a request names them: [(what is stored of it, the picture, whether it was drawn here)]."""
+    rows = []
+    for about, kind, value in beside.asked(b):
+        if kind == 'upload':
+            rows.append((about, await decode(value, '參考圖'), False))
+            continue
+        row = get(value) if ID.fullmatch(value) else None
+        path = result_file(row)
+        if path is None:
+            raise ValueError('加的那張圖還沒畫好，請等它完成。' if row and row['status'] in ('waiting', 'queued', 'running') else '加的那張圖找不到了，請重新選圖。')
+        rows.append((about, await asyncio.to_thread(path.read_bytes), True))
+    return rows
+
+
 async def draft_pictures(b):
-    """The pictures of a draft, before any job owns a copy of them. Returns functions that open them."""
-    again, previous = b.get('reference_from'), b.get('previous')
+    """The pictures of a draft, before any job owns a copy of them. Returns functions that open them. The writer of a new picture sees none."""
+    again, previous, helpers = b.get('reference_from'), b.get('previous'), await read_helpers(b)
+    own = [lambda data=data, box=about.get('box'): beside.cut(load_small(data), box) for about, data, _ in helpers]
     if again:
         row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
-        second = json.loads(row['options']).get('reference2')
-        return [lambda name=name: stored(name) for name in (row['reference'], second) if name]
+        old = [] if own else [lambda h=h: beside.cut(stored(h['file']), h.get('box')) for h in beside.of(json.loads(row['options']))]
+        return [lambda: stored(row['reference']), *old, *own]
     if previous:
         path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
         if path is None:
             raise ValueError('原成品找不到，請重新選圖。')
-        raw = [await asyncio.to_thread(path.read_bytes)]
+        large = await asyncio.to_thread(path.read_bytes)
+    elif b.get('upload'):
+        large = await decode(b['upload'], '底圖')
     else:
-        raw = [await decode(b['upload'], '底圖')] if b.get('upload') else []
-    if b.get('upload2'):
-        raw.append(await decode(b['upload2'], '參考圖'))
-    return [lambda data=data: load_small(data) for data in raw]
+        return []
+    return [lambda: load_small(large), *own]
 
 
 def load_small(data):
@@ -1865,7 +1925,7 @@ def check_request(b):
     prompt = b.get('prompt', '')
     prompt = prompt.strip() if isinstance(prompt, str) else ''
     refining, extend, backdrop = b.get('refine') is True, b.get('extend') or None, b.get('backdrop') or None
-    style = styles.checked(b.get('style'))
+    style, helpers = styles.checked(b.get('style')), beside.asked(b)
     given = b.get('style_pictures')
     if given is not None and (not isinstance(given, list) or len(given) > len(STYLE_FILES) or not all(isinstance(x, str) for x in given)):
         raise ValueError('一個畫風最多附兩張參考圖。')
@@ -1919,30 +1979,31 @@ def check_request(b):
     if sum(sources) > 1:
         raise ValueError('請只用一張底圖。')
     has_first, has_mask = any(sources), b.get('region_mask') is not None
-    if b.get('upload2') and not has_first:
-        raise ValueError('請先選底圖。')
     if not has_first and size not in (None, '1920x1080'):
         raise ValueError('這個尺寸僅供參考圖模式使用。')
-    if preset == 'localfast' and not b.get('reference_from') and (not has_mask or b.get('upload2') or not has_first):
+    if preset == 'localfast' and not b.get('reference_from') and (not has_mask or helpers or not has_first):
         raise ValueError('快速局部改色需要一張底圖和選區。')
     if b.get('pose') and not has_mask:
         raise ValueError('照片的姿勢要和選區一起送出。')
     if has_mask and (not has_first or size):
         raise ValueError('選區改圖需要底圖，且不能另外指定輸出尺寸。')
-    if refining and (not has_first or has_mask or b.get('upload2') or size or extend):
+    if refining and (not has_first or has_mask or helpers or size or extend):
         raise ValueError('放大精修只需要一張底圖。')
-    if extend and (not has_first or has_mask or b.get('upload2') or size):
+    if extend and (not has_first or has_mask or helpers or size):
         raise ValueError('延伸畫面需要一張底圖，不能和選區、第二張圖或輸出尺寸一起用。')
     if backdrop not in (None, 'none', 'tile') or (backdrop == 'tile' and has_first):
         raise ValueError('無縫圖樣只支援文字生圖。')
-    if backdrop and has_first and (has_mask or b.get('upload2') or size or extend or refining):
+    if backdrop and has_first and (has_mask or helpers or size or extend or refining):
         raise ValueError('去背只需要一張底圖，不能和其他改圖方式一起用。')
+    helper_size = b.get('helper_size') or sizes.HELPED[0]
+    if helper_size not in sizes.HELPED:
+        raise ValueError('不支援的成品大小。')
     if style_only:
         writes = has_first and not extend and not backdrop and (not look or b.get('expand') == 'now')
     else:
         writes = not (refining or extend_only or (backdrop and has_first))
-    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step.
-    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or not (negative or '').strip())
+    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step. With pictures that help there is none either way.
+    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or bool(helpers) or not (negative or '').strip())
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
@@ -1956,6 +2017,7 @@ def check_request(b):
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
+        **({'helper_size': helper_size} if has_first else {}),  # It goes again when nothing helps, see store_references().
         'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 
@@ -2036,26 +2098,58 @@ def note_worn(b, opts, previous):
         opts['wears'] = None if b.get('plain') is True else worn(previous)
 
 
+def store_helpers(helpers, token, opts, made):
+    """Write the job's own copies of the pictures that help. Returns notes for the person. helpers come from read_helpers()."""
+    notes, kept = [], []
+    for n, (about, data, drawn) in enumerate(helpers, 1):
+        name = beside.file_name(token, n)
+        made.append(INBOX / name)
+        notes += encode_reference(data, INBOX / name, own=drawn)
+        kept.append({'file': name, **about})
+    if kept:
+        opts['helpers'] = kept
+    return notes
+
+
+def seeds_of(helpers):
+    """No picture starts from the noise of one that it is drawn from."""
+    return {seed for about, data, _ in helpers for seed in (*embedded(data), *ancestors(stored_options, about.get('job')))}
+
+
 async def store_references(b, token, opts, made):
     """Write this job's own copies. Every created file is listed in made, so a failure leaves nothing."""
-    again, previous = b.get('reference_from'), b.get('previous')
+    name = await store_pictures(b, token, opts, made)
+    if name and beside.of(opts):
+        # An older release knows one of them, by this name. Without a large picture it would take it for one.
+        opts['reference2'] = beside.file_name(token, 1)
+    else:
+        opts.pop('helper_size', None)
+    return name
+
+
+async def store_pictures(b, token, opts, made):
+    again, previous, helpers = b.get('reference_from'), b.get('previous'), await read_helpers(b)
     names = reference_names(token)
     if again:
         row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under') if old.get(k)})
-        opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
+        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under', *(() if helpers else ('reference2', 'helpers')))
+        opts.update({k: old.get(k) for k in kept if old.get(k)})
+        opts['base_seeds'] = sorted({*(old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))), *seeds_of(helpers)})
         opts['base_key'] = row['family'] or row['id']
         note_worn(b, opts, old.get('previous'))
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
+        notes = await asyncio.to_thread(store_helpers, helpers, token, opts, made)
+        if notes:
+            opts['notes'] = list(dict.fromkeys([*opts.get('notes', ()), *notes]))
         if opts['region_mask'] and opts['size']:
             raise ValueError('選區改圖不能另外指定輸出尺寸。')
-        if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or opts['reference2']):
+        if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or beside.of(opts)):
             raise ValueError('延伸畫面、去背與放大精修不能和選區或第二張圖一起用。')
         await asyncio.to_thread(check_shape, names['reference'], opts)
-        if opts['preset'] == 'localfast' and (not opts['region_mask'] or opts['reference2']):
+        if opts['preset'] == 'localfast' and (not opts['region_mask'] or beside.of(opts)):
             raise ValueError('快速局部改色需要一張底圖和選區。')
         return names['reference']
     if b.get('upload'):
@@ -2067,10 +2161,9 @@ async def store_references(b, token, opts, made):
             raise ValueError('原成品找不到，請重新選圖。')
         source = await asyncio.to_thread(path.read_bytes)
     else:
-        await store_style_pictures(b, token, opts, made)
+        await store_new(b, token, opts, made, helpers)
         return None
-    second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
-    opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
+    opts['base_seeds'] = sorted({*embedded(source), *seeds_of(helpers), *ancestors(stored_options, previous)})
     note_worn(b, opts, previous)
     mask, figure = b.get('region_mask'), await decode(b['pose'], '姿勢圖') if b.get('pose') else None
 
@@ -2095,36 +2188,33 @@ async def store_references(b, token, opts, made):
             opts['pose'] = names['pose']
             made.append(INBOX / names['pose'])
             store_figure(figure, base, INBOX / names['pose'])
-        if second:
-            opts['reference2'] = names['reference2']
-            made.append(INBOX / names['reference2'])
-            notes += encode_reference(second, INBOX / names['reference2'])
+        notes += store_helpers(helpers, token, opts, made)
         if notes:
             opts['notes'] = list(dict.fromkeys(notes))
     await asyncio.to_thread(write)
     return names['reference']
 
 
-async def store_style_pictures(b, token, opts, made):
-    """The pictures that go with a style. Only a new picture with its own background uses them, and the words of the style do the rest."""
-    given = b.get('style_pictures') if opts.get('style') else None
-    if not given:
-        return
-    if opts.get('backdrop'):
-        opts['notes'] = ['透明背景和無縫圖樣只用畫風的文字，沒有附上畫風的參考圖。']
-        return
-    names, seeds = reference_names(token), set()
-    sources = [await decode(text, '畫風的參考圖') for text in given]
+async def store_new(b, token, opts, made, helpers):
+    """The pictures that a new one is drawn from: those that help, and the ones that go with a style. A style has them only when the
+    picture has its own background, and its words do the rest."""
+    given, notes = b.get('style_pictures') if opts.get('style') else None, []
+    if given and opts.get('backdrop'):
+        notes.append('透明背景和無縫圖樣只用畫風的文字，沒有附上畫風的參考圖。')
+        given = None
+    names, seeds = reference_names(token), seeds_of(helpers)
+    sources = [await decode(text, '畫風的參考圖') for text in given or ()]
 
     def write():
-        notes = []
+        nonlocal notes
+        notes += store_helpers(helpers, token, opts, made)
         for key, source in zip(STYLE_FILES, sources):
             made.append(INBOX / names[key])
             notes += encode_reference(source, INBOX / names[key])
             opts[key] = names[key]
             seeds.update(embedded(source))
-        if (opts.get('negative') or '').strip():
-            notes.append('附上畫風參考圖時，模型不讀排除的內容。')
+        if (helpers or sources) and (opts.get('negative') or '').strip():
+            notes.append('附上畫風參考圖時，模型不讀排除的內容。' if not helpers else '從別的圖畫新圖時，模型不讀排除的內容。')
         if notes:
             opts['notes'] = list(dict.fromkeys(notes))
     await asyncio.to_thread(write)
@@ -2147,10 +2237,11 @@ async def add(req):
             active = token
             bump()
         reference = await store_references(b, token, opts, made)
+        await asyncio.to_thread(room_for, bool(reference) + len(beside.of(opts)) + sum(bool(opts.get(key)) for key in STYLE_FILES))
         if opts['region_mask'] and isinstance(b.get('region_exact'), bool):
             opts['region_exact'] = b['region_exact']
         separate_seed(opts, fixed)
-        if count > 1 and (reference or opts.get('style_ref')) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
+        if count > 1 and (reference or from_pictures(opts, reference)) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
             opts['staged'] = token
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
@@ -2270,7 +2361,7 @@ def create_app():
         _roi_installed = True
     INBOX.mkdir(parents=True, exist_ok=True)
     interrupted = boot()
-    app = web.Application(client_max_size=61 * 1024**2, middlewares=[guard])
+    app = web.Application(client_max_size=16 * BASE64_LIMIT, middlewares=[guard])  # Several pictures can help at once, each as large as the first.
     app.cleanup_ctx.append(lambda app: maintenance.install(app, sys.modules[__name__]))
 
     async def put_together():
@@ -2291,14 +2382,14 @@ def create_app():
         await asyncio.to_thread(LEASE.cool)
     app.cleanup_ctx.append(lifetime)
     app.add_routes([
-        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/trained-styles', trained_styles),
+        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/picture-room', picture_room), web.get('/api/trained-styles', trained_styles),
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.get('/api/families/{id}', relatives), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/trash/purge', purge),
-        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
+        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/helper/{id}/{n:[0-9]{1,3}}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)

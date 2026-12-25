@@ -17,6 +17,7 @@ from functools import partial
 
 from PIL import Image
 
+import noctq_beside as beside
 import noctq_names
 import noctq_stop
 import noctq_styles as styles
@@ -230,8 +231,10 @@ def with_lettering(points, more, words):
     return (kept + more)[-MAX_POINTS:]
 
 
-def question(prompt, opts, result, base=None, second=None, mask=None):
-    """(system prompt, text, pictures) for a finished picture, or None when there is nothing to compare."""
+def question(prompt, opts, result, base=None, helpers=(), mask=None):
+    """(system prompt, text, pictures) for a finished picture, or None when there is nothing to compare.
+
+    helpers: (file, the part of it that counts) of every picture that helped. They stand between the original and the result."""
     words = wanted(prompt, opts)
     if not words:
         return None
@@ -248,9 +251,9 @@ def question(prompt, opts, result, base=None, second=None, mask=None):
         if box:
             first, final = first.crop(box), final.crop(box)
     shown = [small(first)]
-    if second:
-        with Image.open(second) as image:
-            shown.append(small(image))
+    for path, box in helpers:
+        with Image.open(path) as image:
+            shown.append(small(beside.cut(image, box)))
     return EDIT, 'Edit request: ' + words, [*shown, small(final)]
 
 

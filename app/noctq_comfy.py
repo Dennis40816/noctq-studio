@@ -14,7 +14,7 @@ import uuid
 from contextvars import ContextVar
 
 import noctq_stop
-from noctq_canvas import canvas
+from noctq_canvas import canvas, slot_names
 from noctq_config import CONFIG
 from noctq_gpu import used_vram_mib
 
@@ -100,7 +100,7 @@ def staged_name(uid, slot):
 
 def clear_staged(uid):
     """Delete the pictures of one job from ComfyUI's input folder. No other file can match."""
-    for slot in range(1, 5):
+    for slot in range(1, 65):  # 3 and 4 belong to a pose, see edit() in noctq_reference.py.
         try:
             (CONFIG.comfy_input / staged_name(uid, slot)).unlink(missing_ok=True)
         except OSError as exc:
@@ -126,6 +126,20 @@ def node(kind, **inputs):
 def queued(pid):
     queue = api('/queue')
     return any(len(row) > 1 and row[1] == pid for key in ('queue_running', 'queue_pending') for row in queue.get(key, []))
+
+
+def picture_room():
+    """How many pictures one job can have, by the inputs that the node of the installed ComfyUI names: image_1, image_2 and so on. None when nobody says."""
+    kind = 'TextEncodeMingImageEdit'
+    try:
+        inputs = api('/object_info/' + kind, timeout=3)[kind]['input']
+        names = slot_names({**inputs.get('optional', {}), **inputs.get('required', {})}['images'][1]['template'])
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ComfyError):
+        return None
+    room = 0
+    while f'image_{room + 1}' in names:
+        room += 1
+    return room or None
 
 
 def shown(graph, pid):

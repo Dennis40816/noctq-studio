@@ -8,6 +8,7 @@ All: 20 APG and 21 FreSca when guidance shaping is on, 22 EasyCache when steps m
 28 says where the worked-out references are kept, 29 and 30 are the few-step LoRA and its noise schedule.
 An edit at cfg 1 encodes its words once: 31/32 the references at the size of the edit, 33/34 their latents,
 35/36 hand those to the model, 37 is the canvas. 38 has the words without the references and 39 draws the first steps from them.
+From the third reference on, each one has four numbers of its own from 101, see picture_nodes().
 60 is the LoRA of a trained style. 61-65 make a person follow the figure of a pose.
 """
 from noctq_config import CONFIG
@@ -26,6 +27,13 @@ POSE_STRENGTH = .7  # At 1.0 the pose is no closer, and more of the clothes chan
 
 def node(kind, **inputs):
     return {'class_type': kind, 'inputs': inputs}
+
+
+def picture_nodes(n):
+    """The ids of the nodes that load reference n, bring it to its size, encode it and hand it to the model. n counts from 1."""
+    if n < 3:  # The same as in every picture that is there already.
+        return ('4', '10')[n - 1], f'{30 + n}', f'{32 + n}', f'{34 + n}'
+    return tuple(str(101 + 4 * (n - 3) + k) for k in range(4))
 
 
 def _loaders():
@@ -153,34 +161,35 @@ def _led(graph, words, steps):
 
 
 def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None,
-               lead=None):
+               lead=None, tile=False):
     """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one, or the size of canvas.
 
     lead: (words, steps). These words draw the first steps alone, and the references join in for the rest. Only at cfg 1.
     """
     graph = _loaders()
-    graph['4'] = node('LoadImage', image=uploads[0])
-    if len(uploads) == 2:
-        graph['10'] = node('LoadImage', image=uploads[1])
-    loaded = ['4', '10'][:len(uploads)]
+    places = [picture_nodes(n) for n in range(1, len(uploads) + 1)]
+    for (load, *_), name in zip(places, uploads):
+        graph[load] = node('LoadImage', image=name)
     if cfg == 1:
-        for n, (picture, (width, height)) in enumerate(zip(loaded, encoded, strict=True)):
-            graph[f'{31 + n}'] = node('ImageScale', image=[picture, 0], upscale_method='lanczos', width=width, height=height, crop='disabled')
-            graph[f'{33 + n}'] = node('VAEEncode', pixels=[f'{31 + n}', 0], vae=['3', 0])
-            graph[f'{35 + n}'] = node('ReferenceLatent', conditioning=[f'{34 + n}' if n else '5', 0], latent=[f'{33 + n}', 0])
-        graph['5'] = _words(prompt, negative, cfg, **{f'images.image_{n}': [f'{30 + n}', 0] for n in range(1, len(loaded) + 1)})
+        last = '5'
+        for (load, scaled, coded, joined), (width, height) in zip(places, encoded, strict=True):
+            graph[scaled] = node('ImageScale', image=[load, 0], upscale_method='lanczos', width=width, height=height, crop='disabled')
+            graph[coded] = node('VAEEncode', pixels=[scaled, 0], vae=['3', 0])
+            graph[joined] = node('ReferenceLatent', conditioning=[last, 0], latent=[coded, 0])
+            last = joined
+        graph['5'] = _words(prompt, negative, cfg, **{f'images.image_{n}': [scaled, 0] for n, (_, scaled, *_) in enumerate(places, 1)})
         graph['37'] = node('EmptyLatentImage', width=(canvas or encoded[0])[0], height=(canvas or encoded[0])[1], batch_size=1)
-        positive = negative = [f'{34 + len(loaded)}', 0]
+        positive = negative = [last, 0]
         latent = ['37', 0]
     else:
         graph['5'] = node('TextEncodeQwenImage21', clip=['2', 0], vae=['3', 0], prompt=prompt, negative_prompt=negative, resolution=side,
-                          **{f'images.image_{n}': [picture, 0] for n, picture in enumerate(loaded, 1)})
+                          **{f'images.image_{n}': [load, 0] for n, (load, *_) in enumerate(places, 1)})
         positive, negative, latent = ['5', 0], ['5', 1], ['5', 2]
     graph['6'] = _sampler(graph, positive=positive, negative=negative, latent=latent, seed=seed, steps=steps, cfg=cfg,
-                          shaping=shaping, reuse=reuse, references=True, turbo=(canvas or encoded[0]) if turbo else None)
+                          shaping=shaping, reuse=reuse, tile=tile, references=True, turbo=(canvas or encoded[0]) if turbo else None)
     if lead:
         _led(graph, *lead)
-    graph['8'] = node('SaveImage', images=_decoded(graph, alpha=alpha), filename_prefix=prefix)
+    graph['8'] = node('SaveImage', images=_decoded(graph, tile=tile, alpha=alpha), filename_prefix=prefix)
     return graph
 
 

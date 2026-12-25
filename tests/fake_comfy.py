@@ -5,7 +5,7 @@ POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_re
 code. leaves ends it too, with the first question after that many pictures were collected. trip lets the picture with this number
 from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
 finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
-refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+refuses to describe its nodes. room is how many pictures its node for edits takes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
 import contextlib
@@ -232,7 +232,10 @@ async def object_info(request):
     kind = request.match_info['kind']
     if state['no_info']:
         return web.Response(status=500)
-    return web.json_response({kind: NODES[kind]} if kind in NODES else {})
+    about = json.loads(json.dumps({kind: NODES[kind]} if kind in NODES else {}))
+    if kind == 'TextEncodeMingImageEdit' and state.get('room'):
+        about[kind]['input']['required' if 'images' in about[kind]['input'].get('required', {}) else 'optional']['images'][1]['template']['names'] = [f'image_{n}' for n in range(1, state['room'] + 1)]
+    return web.json_response(about)
 
 
 async def loras(request):
