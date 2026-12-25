@@ -31,7 +31,7 @@ import noctq_ollama
 import noctq_restart
 from noctq_config import CONFIG
 from noctq_gpu import LEASE
-from noctq_helper import BUILT_IN, HELPER_WAIT, OLLAMA, OTHER_CLIP, current
+from noctq_helper import BUILT_IN, HELPER_WAIT, OLLAMA, OTHER_CLIP, current, still
 from noctq_lease import LeaseBusy, process_key
 from noctq_reference import flatten
 
@@ -529,7 +529,7 @@ def got(path):
 def fresh():
     """What a new training begins with. The choice of the person counts, as long as the settings file has that model."""
     own = noted(HOME / FRESH)
-    models = [name if (name := current(own.get(key))) in LOOKERS and (name != OTHER_CLIP or CONFIG.helper_clip) and (name != OLLAMA or CONFIG.vision_model) else current(DEFAULTS[key]) for key in MODELS]
+    models = [name if (name := still(own.get(key))) in LOOKERS and (name != OTHER_CLIP or CONFIG.helper_clip) and (name != OLLAMA or CONFIG.vision_model) else still(DEFAULTS[key]) for key in MODELS]
     thoughts = {key: own[key] if isinstance(own.get(key), dict) else {} for key in THOUGHTS}
     return {**dict(zip(MODELS, models)), **thoughts, **({'自動修正': measured(models[1]), '寫幾份': at_first(*models)} if own else {})}
 
@@ -547,7 +547,7 @@ def settings(folder):
     values = {**DEFAULTS, **own}
     if '檢查模型' not in own:
         values['檢查模型'] = values['描述模型']  # Until somebody chooses another one, the model that writes also checks.
-    values |= {k: current(values[k]) for k in ('描述模型', '檢查模型')}
+    values |= {k: still(values[k]) for k in ('描述模型', '檢查模型')}
     values['left'] = {'words': [], 'cut': [], **noted(folder / LEFT)}
     values['代號'] = values['代號'] or 'NQ' + (re.sub(r'[^A-Za-z0-9]', '', folder.name)[:12].upper() or 'STYLE')
     if not path.exists():
