@@ -453,7 +453,7 @@ function createIsland(){
    n.job=data.jobs.find(j=>j.id===n.id)??n.job;n.age=(now-n.at)/1000;if(open&&n.id===view.id)return true;
    if(n.seen||n.job.archived_at||n.job.missing)return false;
    if(n.kind==='halt')return n.batch?n.batch.done<n.batch.total:n.age<4;
-   if(n.kind==='bad')return !(n.age>4&&failureOnCanvas(n.id));
+   if(n.kind==='bad')return !(failureRead(n.id)&&n.age>1.5); // Its reason was on the screen.
    if(n.again)return n.age<60;
    return !((n.on||now2===n.id)&&!n.batch?.warned&&(n.age>1.8||!!data.active)); // It lies on the canvas.
   });

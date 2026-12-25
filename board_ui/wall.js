@@ -26,14 +26,15 @@ function wallRows(shapes,width,want,gap,ends=true){
 }
 // The first pictures fill the room beside the large one completely. Each gives up a narrow edge for that, never more than a fifth.
 // Returns how many found their place there, with it.
-function wallBeside(shapes,width,height,want,gap){
+// give: how much of it they may give up where there are too few of them to choose from.
+function wallBeside(shapes,width,height,want,gap,give=.24){
  let best={cost:Infinity,boxes:[]};if(width<want*.8||height<want*.6)return best;
  for(let rows=1;rows<=5;rows++)for(let n=rows;n<=Math.min(shapes.length,rows*6);n++){
   const total=shapes.slice(0,n).reduce((a,b)=>a+b,0),cuts=[0];let sum=0;
   for(let i=0;i<n&&cuts.length<rows;i++){sum+=shapes[i];if(sum>=total/rows*cuts.length-shapes[i]/2&&n-i-1>=rows-cuts.length)cuts.push(i+1);}
   if(cuts.length<rows)continue;cuts.push(n);
   const highs=cuts.slice(1).map((b,r)=>(width-gap*(b-cuts[r]-1))/shapes.slice(cuts[r],b).reduce((a,c)=>a+c,0));
-  const k=(height-gap*(rows-1))/highs.reduce((a,b)=>a+b,0),off=Math.abs(Math.log(k));if(off>.24)continue;
+  const k=(height-gap*(rows-1))/highs.reduce((a,b)=>a+b,0),off=Math.abs(Math.log(k));if(off>give)continue;
   const cost=off*4+highs.reduce((a,h)=>a+Math.abs(Math.log(h*k/want)),0)/rows;if(cost>=best.cost)continue;
   const boxes=[];let y=0;
   highs.forEach((h,r)=>{
@@ -61,13 +62,14 @@ const noctqWall=(()=>{
  function lay(slots,jobs,current,more){
   const desktop=page(),reel=document.getElementById('reel'),phone=narrow.matches,low=innerHeight<=500,style=getComputedStyle(desktop),side=parseFloat(style.getPropertyValue('--side'))||0;
   const width=desktop.clientWidth-2*side,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,a=big(shape,width,phone),gap=phone?4:8;
-  desktop.style.setProperty('--big-w',a.w+'px');desktop.style.setProperty('--big-h',a.h+'px');
+  desktop.style.setProperty('--big-w',a.w+'px');desktop.style.setProperty('--big-h',a.h+'px');desktop.classList.toggle('slim',a.w<240);
   const words=document.getElementById('about'),shelf=document.getElementById('folderRow'),under=low?60:phone?66:68,shelfHigh=shelf.hidden?0:shelf.offsetHeight||48;
   const shapes=jobs.map(shapeOf),key=JSON.stringify([width,a,shelfHigh,more,shapes,slots.map(s=>s.dataset.family)]);
   if(key===laid&&slots.every(s=>s.style.width))return;laid=key;
   const want=phone&&!low?Math.min(170,width*.36):low?120:Math.max(170,Math.min(240,width/6.2)),besideWide=width-a.w-gap;
   // Where the last pictures would be a row of one or two, more or fewer of them stand beside the large one.
-  const first=!phone||low?wallBeside(shapes,besideWide,a.h+under-(low?4:10),want*.95,gap).boxes:[],n=first.length;
+  const beside_=give=>wallBeside(shapes,besideWide,a.h+under-(low?4:10),want*.95,gap,give).boxes;let first=!phone||low?beside_():[];if(!first.length&&(!phone||low)&&!more&&shapes.length<12)first=beside_(.7);
+  const n=first.length;
   const rest=wallRows(shapes.slice(n),width,want,gap,!more),top=a.h+under+(shelfHigh?shelfHigh+(phone?0:6):phone?4:2);
   boxes=[...first.map(b=>({...b,x:b.x+a.w+gap})),...rest.boxes.map(b=>({...b,y:b.y+top}))];
   slots.forEach((slot,i)=>{const b=boxes[i];for(const [name,v] of [['left',b.x],['top',b.y],['width',b.w],['height',b.h]])if(slot.style[name]!==v+'px')slot.style[name]=v+'px';});

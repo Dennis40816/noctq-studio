@@ -537,8 +537,9 @@ const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16'];
 let shapesDrawn='';
 function nameSettings(){
  const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖';
- const usual=wantedPreset==='quality',told=[wide,style?.name,!usual&&preset.selectedOptions[0]?.textContent,many+' 張',testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · ');
- const words=el('setWords'),button=el('setOpen');if(words.textContent!==told)words.textContent=told;
+ const usual=wantedPreset==='quality',rest=[!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''],told=[wide,many+' 張',style?.name,...rest].filter(Boolean).join(' · '),seen=[wide,many+' 張',!news&&style?.name,...rest].filter(Boolean).join(' · ');
+ const words=el('setWords'),button=el('setOpen');if(words.textContent!==seen)words.textContent=seen;
+ {const b=el('artOpen'),name=style?.name||'畫風';b.hidden=!news;b.classList.toggle('on',!!style);if(b.lastChild.textContent!==name)b.lastChild.textContent=name;b.title=style?'畫風：'+name:'選畫風';b.setAttribute('aria-label',b.title);}
  button.title='怎麼畫：'+told;button.classList.toggle('changed',!!style||!usual||many!=='1'||(news?aspect.value!=='16:9':!!size.value));
  const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'背景、步數、種子';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
  // The shapes stand there as shapes. The two lists stay what holds the choice.
@@ -689,7 +690,7 @@ for(const box of [writeFew,writeMost])box.onchange=()=>{
 writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;e.preventDefault();if(e.target===writeFew){writeMost.focus();writeMost.select();}else writeMost.blur();};
 // On a phone all of this waits behind one tile. The tile says what is chosen.
 function showWriting(short,own,writing){
- const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
+ const now=lengthNow(),span=spanOf(now),told=!short?'先寫幾個字':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
  if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
  el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
 }
@@ -1136,7 +1137,8 @@ function lookItem(key,name,picture){
  if(picture){const img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=picture;shown.append(img);}
  radio.onchange=()=>setArt(key==='once'?art:key?{key,values:art.values}:{...NO_ART});
  // A mouse click is a decision, unless the look still has fields to fill or files to choose from. The arrow keys only walk through the list.
- label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry();if(!artKeys().length&&!(ownLooks.includes(entry)&&loraOffers(entry).length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
+ label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio&&key!==art.key)radio.onchange(); // The browser tells of the change only after this, and what follows asks for the new one.
+  if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry();if(!artKeys().length&&!(ownLooks.includes(entry)&&loraOffers(entry).length>1)){artMenu.open=false;prompt.focus({preventScroll:true});}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
  label.append(radio,shown,said);return label;
 }
@@ -1520,7 +1522,7 @@ function updateRow(t,j,group={}){
  trigger.setAttribute('aria-label',(many?'看這組 '+size+' 張':showTrash||narrow.matches&&j.result?'預覽成品':j.result?'在畫布上看':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
-  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('續改',()=>asPrevious(j),'button less'),save);}
+  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('改這張',()=>asPrevious(j),'button less'),save);}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
   else if(j.status==='waiting')a.append(btn('取消排隊',()=>void leaveLine([j.id])));
   if(eligible(j))a.append(many?familyIcon(j,size):archiveIcon(j));
@@ -1596,7 +1598,7 @@ const about=(()=>{
    const b=btn('',()=>studio.show(x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','第 '+(i+1)+' 張');if(x===j)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setPicture(img,x);b.append(img);}else if(x.status==='failed')b.append(...lacking(x));else b.classList.add('drawn');return b;
   }),...Array.from({length:Math.max(0,(series?.total??0)-mates.length)},()=>{const i=document.createElement('i');i.className='mate';return i;}));
-  if(row&&series?.total>1){const b=btn('',()=>studio.gather(j),'mate whole');setIcon(b,'整批一起看','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z');el('aboutMates').prepend(b);}
+  if(row&&series?.total>1){const b=btn('',()=>studio.gather(j),'mate whole');setIcon(b,'這 '+series.total+' 張一起看','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z');el('aboutMates').prepend(b);}
   if(row)bringAside(el('aboutMates'),el('aboutMates').querySelector('[aria-current]'));
   picture.hidden=!many||beside||row||!j.result;if(!picture.hidden)setPicture(picture,j);
   // The first and the last two, and the one that is shown. The rest is one press away.
@@ -1694,7 +1696,7 @@ function fillParts(j,same){
 }
 // The other pictures: the wall below the newest one, or one row while there are only a few. One place for a group, and one tab stop. Arrows move inside it.
 const WALL_LEAST=6,reel=el('reel'),tiles=new Map();
-const FOLDER='M4 6h5l2 2.500h9V18.500H4z',reelStands=()=>el('desktop').classList.contains('wall'); // The page scrolls there, so a finger spreads a group sideways.
+const SEEK='M10.500 4.500a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 15l5 5',FOLDER='M4 6h5l2 2.500h9V18.500H4z',reelStands=()=>el('desktop').classList.contains('wall'); // The page scrolls there, so a finger spreads a group sideways.
 reel.onkeydown=e=>{
  const all=[...reel.querySelectorAll('.tile')],at=all.indexOf(document.activeElement);
  if(at>=0&&e.key==='Delete'&&!e.repeat){e.preventDefault();const drop=all[at].parentElement.querySelector('.tile-drop');if(!drop.hidden)drop.click();return;}
@@ -1715,11 +1717,18 @@ function lacking(j){
 }
 // Brings one of a row into the middle of it. The page itself stays where it is, which scrollIntoView() does not promise.
 function bringAside(row,one){if(!one?.isConnected||row.hidden)return;const a=row.getBoundingClientRect(),b=one.getBoundingClientRect();row.scrollLeft+=b.left+b.width/2-a.left-a.width/2;}
+// What did not come out has no place on the wall. A word above the pictures leads there until it was read. Later it is found with the failed ones, under the three lines.
+const failures=(()=>{
+ const KEY='noctq.readFailed',DAY=864e5;let read=[];try{read=JSON.parse(localStorage.getItem(KEY))??[];}catch{}if(!Array.isArray(read))read=[];
+ const unread=()=>data.jobs.filter(j=>j.status==='failed'&&!wasStopped(j)&&!j.archived_at&&Date.now()-Date.parse(j.created)<DAY&&!read.includes(j.id));
+ return {unread,has:id=>read.includes(id),read(...jobs){const news=jobs.filter(j=>j.status==='failed'&&!read.includes(j.id)).map(j=>j.id);if(!news.length)return;read=[...news,...read].slice(0,200);try{localStorage.setItem(KEY,JSON.stringify(read));}catch{}}};
+})();
 let shelfKey='';
 function renderShelf(){
- const row=el('folderRow'),list=data.folders??[],all=reelStands(),key=JSON.stringify([all,list.map(f=>[f.id,f.name])]);if(key===shelfKey)return;shelfKey=key;
+ const row=el('folderRow'),list=data.folders??[],all=reelStands(),lost=all?failures.unread():[],key=JSON.stringify([all,lost.map(j=>j.id),list.map(f=>[f.id,f.name])]);if(key===shelfKey)return;shelfKey=key;
  const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');name.textContent=word;b.append(name);return b;};
- row.hidden=!list.length;row.replaceChildren(...(all?[shelf('圖庫','打開圖庫，可以搜尋','M10.500 4.500a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 15l5 5',()=>studio.library(true))]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))));
+ const bad=lost.length?[shelf('沒畫成 '+lost.length,lost.length>1?'看這 '+lost.length+' 筆沒畫成的':'看為什麼沒畫成','M12 8v5M12 16.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0',()=>lost.length>1?el('wayFailed').click():studio.show(lost[0]))]:[];bad[0]?.classList.add('lost');
+ row.hidden=!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))));
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
 // The first visit: the samples of the styles. One press takes the sentence and the style, and the box is open for the next word.
@@ -1734,8 +1743,8 @@ function renderSamples(){
 function renderReel(){
  renderShelf();renderSamples();
  const page=el('desktop'),onWall=reelStands(),now=data.jobs.find(j=>j.id===data.active),seen=data.jobs.find(j=>j.id===studio?.current()&&!j.folder),shown=seen&&familyOf(seen),first=now&&familyOf(now);
- // One that did not come out stands among the newest ones, so nobody has to look for it. Later it is found with the failed ones.
- const drawn=f=>!!f.shown.result||f.id===first,all=families(data.jobs.filter(j=>j===now||(j.result||j.status==='failed')&&!j.missing&&!j.archived_at&&!j.folder),data.families??{}).filter((f,i)=>drawn(f)||i<16),many=all.filter(drawn).length;
+ // While there are only a few, one that did not come out stands among them. On the wall failures say it.
+ const drawn=f=>!!f.shown.result||f.id===first,all=families(data.jobs.filter(j=>j===now||(j.result||j.status==='failed'&&!onWall)&&!j.missing&&!j.archived_at&&!j.folder),data.families??{}).filter((f,i)=>drawn(f)||i<16),many=all.filter(drawn).length;
  page.classList.toggle('few',!onWall&&many<WALL_LEAST);
  if(!onWall&&many>=WALL_LEAST){reel.hidden=true;el('reelMore').hidden=true;return;} // Nobody sees them now. They stay as they are for the way back.
  const list=onWall?all.filter(f=>f.id!==shown):[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)];
@@ -2447,7 +2456,8 @@ function tellAway(title,body,open){
 }
 const pageTitle=document.title;let titleMark='';
 window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}});
-const failureOnCanvas=id=>studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden;
+// The reason of one that did not come out was on the screen: on the canvas, in its details, or in the list of them.
+const failureRead=id=>failures.has(id)||studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden&&!studio.onWall();
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
@@ -3189,14 +3199,20 @@ const openMore=drawer(el('moreOpen'),el('moreBox')),openSet=drawer(el('setOpen')
 el('shortText').after(el('maskAdvice'));el('writeBox').append(el('shortText'));
 el('setOpen').addEventListener('click',()=>{if(!el('setBox').hidden&&finger.matches)prompt.blur();}); // The keyboard would leave no room for it.
 prompt.addEventListener('focus',()=>{if(finger.matches)openSet(false);});
+// The styles have a way of their own from the box: two presses, and one is chosen. Its list closes with the settings it stands in.
+{let direct=false;
+ el('artOpen').onclick=()=>{if(finger.matches)prompt.blur();if(artMenu.open&&direct){artMenu.open=false;return;}direct=el('setBox').hidden;openSet(true);artMenu.open=true;};
+ artMenu.addEventListener('toggle',()=>{if(!artMenu.open&&direct){direct=false;openSet(false);}});}
+// The line that is written in stays in sight when the keyboard comes up.
+addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.selectionEnd===prompt.value.length)prompt.scrollTop=prompt.scrollHeight;});
 {
  // Whatever is chosen in the drawer takes its place.
  el('moreBox').addEventListener('click',e=>{const way=e.target.closest('.way');if(way&&way.localName!=='summary')openMore(false);});
- el('wayPick').onclick=()=>{studio.library(true);if(!managing)el('manage').click();};
+ el('wayPick').onclick=()=>{studio.browse();if(!managing)el('manage').click();};
  el('wayLine').onclick=()=>el('lineOpen').click();
  el('wayFolders').onclick=()=>noctqFolders.browse();
  el('wayStars').onclick=()=>{studio.library(true);switchHistory(false);el('filter').value='starred';el('filter').dispatchEvent(new Event('change'));};
- el('wayFailed').onclick=()=>{studio.library(true);switchHistory(false);el('filter').value='failed';el('filter').dispatchEvent(new Event('change'));};
+ el('wayFailed').onclick=()=>{failures.read(...failures.unread());studio.library(true);switchHistory(false);el('filter').value='failed';el('filter').dispatchEvent(new Event('change'));};
  el('wayTrash').onclick=()=>{studio.library(true);switchHistory(true);};
  el('wayTrain').onclick=()=>el('trainOpen').click();
  // Something in there waits to be seen.
@@ -3302,7 +3318,9 @@ for(const [id,label,d] of [
  const action=el(id);action.replaceChildren();action.classList.add('inline-icon');setIcon(action,label,d);
 }
 // A finger that moves here scrolls nothing. Without this the browser waits for the end of a scroll, and for half a second it hears no press on a button.
-function noScroll(e){if(e.cancelable&&!(e.touches.length>1&&pageLarge()))e.preventDefault();}
+// Where the page goes on below the picture, one finger on it moves the page, as everywhere else.
+const ridesPage=e=>e.touches.length===1&&e.currentTarget.id==='canvasFrame'&&!!e.currentTarget.closest('.goes-on:not(.wall,.making)')&&el('canvasZoom').value==='fit';
+function noScroll(e){if(e.cancelable&&!(e.touches.length>1&&pageLarge())&&!ridesPage(e))e.preventDefault();}
 // Somebody has enlarged the page itself. Then two fingers belong to the browser, wherever they are, or there would be no way back.
 const pageLarge=()=>(window.visualViewport?.scale??1)>1.01;
 window.visualViewport?.addEventListener('resize',()=>document.documentElement.classList.toggle('page-large',pageLarge()));
@@ -3600,7 +3618,7 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
  if(touch)box.addEventListener('click',e=>{if(e.pointerType==='touch'&&free(e))touch();});
  return src=>{if(cover&&cover.dataset.of!==src){cover.remove();cover=null;}}; // for whoever puts another picture there
 }
-// The canvas is a view. Only a deliberate "續改" can replace the form's reference.
+// The canvas is a view. Only a deliberate 改這張 can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
 // cannot verify the requested edit. Do not penalize small but localized changes.
 async function compareVisible(base,output,stillSelected){
@@ -3637,19 +3655,20 @@ function createStudio(){
  let wall=true,mark=0,watched='';
  const finished=()=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&!j.folder)),hasWall=()=>finished().length>=WALL_LEAST;
  const newest=()=>data.jobs.find(j=>j.id===data.active&&j.id!==data.redrawing)??finished()[0]?.shown??null;
- const onWall=()=>desktop.classList.contains('wall');
+ const onWall=()=>desktop.classList.contains('wall'),staysOnWall=()=>wall&&!making&&!!job&&hasWall();
  // Where the picture lies on the screen, without the empty room beside it.
  function lying(){const r=el('canvasSurface').getBoundingClientRect(),s=Number(desktop.style.getPropertyValue('--shape'))||1.5,w=Math.min(r.width,r.height*s),h=w/s;return {left:r.left+(r.width-w)/2,top:r.top+(r.height-h)/2,width:w,height:h};}
  // One of three screens: the wall, one picture, or the examples of the first visit. The place in the list is kept.
  function arrange(){
-  const was=onWall(),now=wall&&!making&&!!job&&hasWall();
+  const was=onWall(),now=staysOnWall();
   if(was&&!now)mark=desktop.scrollTop;
   desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);
   // A wide window gives the words, what can be done, and the box a column beside the picture. So nothing lies on it, however much is written. Else there may be room at its right for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
   desktop.classList.toggle('roomy',!now&&!column&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
   const beside_=!now&&innerHeight<=500;if(el('about').hasAttribute('data-keep')!==beside_){el('about').toggleAttribute('data-keep',beside_);island?.look();} // It stands beside the picture there, so the island goes over the picture.
-  el('toWall').hidden=now||making&&!column||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
+  const set_=backToSet(),back_=set_?'這 '+set_.total+' 張':'全部';if(el('toWall').dataset.to!==back_){el('toWall').dataset.to=back_;el('toWall').querySelector('b').textContent=back_;el('toWall').querySelector('i').hidden=!!set_;el('toWall').setAttribute('aria-label',set_?'回到這 '+set_.total+' 張':'全部圖片');}
+  el('toWall').hidden=now||making&&!column||!hasWall()&&!set_;for(const id of ['bigOpen','reelAll','reelTop'])el(id).hidden=!now;el('bigDrop').hidden=!now||!job?.result||!eligible(job);
   if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
   setOut();
  }
@@ -3692,22 +3711,25 @@ function createStudio(){
    const img=document.createElement('img'),last=old?.querySelector('img:not([hidden])')?.src;if(last)cell.style.backgroundImage='url("'+last+'")'; // the last step, until the picture is there
    img.alt='';img.draggable=false;setThumb(img,j.result.thumb_url&&j.result.thumb_url+'?w=640',j.result.url);showClear(img,j.result);cell.append(img);
   }else cell.append(...lacking(j));
-  cell.onclick=()=>{const now=data.jobs.find(x=>x.id===j.id);if(!now)return;const from=cell.getBoundingClientRect(),src=cell.querySelector('img')?.currentSrc;show(now);if(src&&now.result)noctqWall.fly(src,from,lying(),frame);};
+  cell.onclick=()=>{const now=data.jobs.find(x=>x.id===j.id);if(!now)return;const from=cell.getBoundingClientRect(),src=cell.querySelector('img')?.currentSrc,key=abreast;show(now);fromSet=key;arrange();renderNext();if(src&&now.result)noctqWall.fly(src,from,lying(),frame);};
   return cell;
  }
- function gather(j){const s=seriesOf(j);if(!s||s.total<2)return;abreast=s.key;wall=making=false;if(job?.id!==j.id)follow(j);else paint(true);desktop.scrollTop=0;}
+ function gather(j){const s=seriesOf(j);if(!s||s.total<2)return;abreast=s.key;fromSet='';wall=making=false;if(job?.id!==j.id)follow(j);else paint(true);desktop.scrollTop=0;}
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
  function turnTo(by){
   const next=beside(by);if(!next)return;
-  wall=false;abreast='';follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
+  wall=false;abreast='';if(seriesOf(next)?.key!==fromSet)fromSet='';follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
  }
  const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
+ // Is there more than the screen shows? Then a finger on the picture moves the page along, up and down.
+ const goesOn=()=>desktop.scrollHeight-desktop.clientHeight>2,tellOn=()=>desktop.classList.toggle('goes-on',goesOn());
+ {const ends=new ResizeObserver(tellOn);for(const e of [desktop,...desktop.children,...el('stage').children])ends.observe(e);}
  let peeked=false; // The picture before was looked at: this touch does nothing else.
  // A finger may also start on the words below the picture, where the thumb is.
  const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about:not(.open)')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{
   if(Math.abs(x)>Math.abs(y))return turnTo(x<0?1:-1);
-  // Upwards: the others of its group, or the words below it.
-  if(y<0&&!(resultView&&groupAt(familyOf(job),placeOf(job))>1&&window.noctqGroup.open(frame)))desktop.scrollBy({top:-2*y,behavior:calm.matches?'auto':'smooth'});
+  // Upwards goes on below the picture, as everywhere, and the browser does that itself, see goesOn(). Where all of it is on the screen, the others of its group are spread out.
+  if(y<0&&!goesOn()&&resultView&&groupAt(familyOf(job),placeOf(job))>1)window.noctqGroup.open(frame);
  },{image:photo,near:beside,touch:()=>el('canvasLarge').click(),ground:desktop});
  // Held down, a changed picture shows what it was before. Let go, and it is itself again.
  {
@@ -3727,27 +3749,38 @@ function createStudio(){
  setIcon(el('canvasSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
  // The library, the info panel and the picture report share the right edge, one at a time.
  function openHistory(open){
-  history.hidden=!open;el('historyToggle').setAttribute('aria-expanded',String(open));
+  const was=!history.hidden;history.hidden=!open;el('historyToggle').setAttribute('aria-expanded',String(open));
   if(open){openMore(false);about.close();report.hidden=true;openInfo(false);}
+  else if(was&&managing&&!history.classList.contains('for-talk')){managing=false;selected.clear();draw();}
  }
  function openInfo(open){
   open=open&&!!job;info.hidden=!open;reveal.setAttribute('aria-expanded',String(open));
   if(open){el('deeds').open=false;fillInfo(job);history.hidden=true;el('historyToggle').setAttribute('aria-expanded','false');report.hidden=true;}
  }
- el('historyToggle').onclick=()=>{openHistory(history.hidden);if(!history.hidden)el(finger.matches?'historyClose':'search').focus({preventScroll:true})}; // The keyboard of a phone would cover half of it.
- setIcon(el('reelAll'),'找圖','M10.500 4.500a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 15l5 5');el('reelAll').onclick=()=>{openHistory(true);el('search').focus({preventScroll:true});};
+ // Its own button leads to all pictures. What was searched or filtered last time would look as if the others were gone.
+ function browseAll(){if(showTrash)switchHistory(false);if(el('filter').value!=='all'||el('search').value){el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;history.scrollTop=0;draw();}openHistory(true);}
+ el('historyToggle').onclick=()=>{if(history.hidden)browseAll();else openHistory(false);if(!history.hidden)el(finger.matches?'historyClose':'search').focus({preventScroll:true})}; // The keyboard of a phone would cover half of it.
+ setIcon(el('reelAll'),'圖庫',SEEK);el('reelAll').onclick=()=>{browseAll();el('search').focus({preventScroll:true});};
  el('historyClose').onclick=()=>{openHistory(false);el('moreOpen').focus({preventScroll:true});};
  reveal.onclick=()=>{openInfo(info.hidden);if(!info.hidden)el('infoClose').focus({preventScroll:true})};
  el('infoClose').onclick=()=>{openInfo(false);(making?prompt:el('moreOpen')).focus({preventScroll:true});};
  // Back to all pictures. The picture returns to its place there.
- function toWall(){
-  const from=lying(),src=resultView&&job?photo.currentSrc||photo.src:'',group=resultView&&job&&familyOf(job);
-  openHistory(false);openInfo(false);openMore(false);report.hidden=true;prompt.blur();making=writing=false;wall=true;abreast=watched='';job=newest();zoom.reset();paint(true);
-  if(!onWall()){desktop.scrollTop=0;return;}
-  const tile=tiles.get(group)?.parentElement.isConnected?tiles.get(group):group===familyOf(job??{})?el('canvasSurface'):null,to=tile?.getBoundingClientRect();
+ function toWall(top=false){
+  if(top)mark=0;const from=lying(),src=resultView&&job?photo.currentSrc||photo.src:'',group=resultView&&job&&familyOf(job);
+  openHistory(false);openInfo(false);openMore(false);report.hidden=true;prompt.blur();making=writing=false;wall=true;abreast=fromSet=watched='';job=newest();zoom.reset();paint(true);
+  if(!onWall()||top){desktop.scrollTop=0;if(!onWall())return;}
+  const tile=tiles.get(group)?.parentElement.isConnected?tiles.get(group):group===familyOf(job??{})?el('canvasSurface'):null;
+  // Whoever went on from one picture to the next finds the last one there, not the place where the first one was.
+  if(tile&&!top){const r=tile.getBoundingClientRect(),low=innerHeight-(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))||0);if(r.top<0&&r.bottom<r.height*.5||r.top>low-Math.min(60,r.height*.5))desktop.scrollTop+=r.top-Math.max(0,(low-r.height)/2);}
+  const to=tile?.getBoundingClientRect();
   if(src&&to&&to.bottom>0&&to.top<innerHeight)noctqWall.fly(src,from,tile===el('canvasSurface')?lying():to,tile===el('canvasSurface')?frame:tile);
  }
- el('home').onclick=e=>{e.preventDefault();mark=0;toWall();};el('toWall').onclick=toWall;
+ // One of the pictures of one press was opened among the others: the way back leads there first.
+ let fromSet='';
+ const backToSet=()=>{const s=fromSet&&job&&!onWall()?seriesOf(job):null;return s?.key===fromSet&&s.total>1?s:null;};
+ const goBackOne=()=>backToSet()?gather(job):toWall();
+ el('home').onclick=e=>{e.preventDefault();toWall(true);};el('toWall').onclick=goBackOne;
+ setIcon(el('reelTop'),'回到最上面','M12 19V5m-6 6 6-6 6 6');el('reelTop').onclick=()=>{desktop.scrollTo({top:0,behavior:calm.matches||desktop.scrollTop>innerHeight*6?'auto':'smooth'});el('moreOpen').focus({preventScroll:true});};
  // From the wall into one picture. It grows out of the place where it was pressed.
  function open(j,tile){
   const from=tile?tile.getBoundingClientRect():lying(),src=tile?tile.querySelector('img')?.currentSrc:photo.currentSrc;
@@ -3756,6 +3789,8 @@ function createStudio(){
   if(src)noctqWall.fly(src,from,lying(),frame);
  }
  el('bigOpen').onclick=()=>open(job);
+ // The large picture of the wall goes away like every other one there: with its group, and it can come back.
+ el('bigDrop').onclick=e=>{if(!(e.detail>1)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
  });
@@ -3768,8 +3803,8 @@ function createStudio(){
   else if(!history.hidden)el('historyClose').click();
   else if(!el('talk').hidden)el('talkClose').click();
   else if(making&&!el('setBox').hidden){openSet(false);el('setOpen').focus({preventScroll:true});}
-  else if(making)el('backToLook').click();
-  else if(!el('toWall').hidden)toWall();
+  else if(making)el(el('wideBar').hidden?'backToLook':'wideDone').click();
+  else if(!el('toWall').hidden)goBackOne();
   else return;
   e.preventDefault(); // Else a phone with a keyboard goes back one step more.
  });
@@ -3836,6 +3871,7 @@ function createStudio(){
   const src=resultView?output:base;
   const pair=resultView&&base?job.id:null;
   desktop.dataset.view=src||job||occupied()||making?'stage':'home';
+  if(onWall()&&!staysOnWall())arrange(); // First of all, or the wall is laid out without the picture that was pressed, and its place is lost.
   const own_=job?.result?.size;shaped(resultView&&own_?own_[0]/own_[1]:src&&photo.getAttribute('src')===src&&photo.naturalWidth?photo.naturalWidth/photo.naturalHeight:own_?own_[0]/own_[1]:job?waitShape(job):0);
   arrange();el('canvasToolbar').hidden=!src&&!job;reveal.hidden=!job;
   const light=src&&(resultView?job.result.thumb_url||src:job?.reference_thumb_url||src);
@@ -3853,17 +3889,21 @@ function createStudio(){
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
   el('canvasActions').hidden=!resultView;renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
-  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=everywhere<2;if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組並左右對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
+  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=everywhere<2;if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
   el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
-  el('canvasNext').hidden=!!src||job?.status!=='failed';if(job)el('canvasRetry').textContent=redoLabel(job,'帶回設定');
+  // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
+  const lost=job?.status==='failed'&&!resultView,why=lost&&!wasStopped(job)?job.error||'':'',below=lost&&!!src;
+  if(lost&&!onWall())failures.read(job);
+  el('lost').hidden=!below;(below?el('lost'):status.parentElement).append(el('canvasNext'));el('canvasNext').hidden=!lost;if(below)el('lostWhy').textContent=wasStopped(job)?'已停止，沒有成品。':why||'沒有畫成。';
+  if(job)el('canvasRetry').textContent=redoLabel(job,'帶回設定');
   showClear(photo,resultView?job.result:null);
   const pattern=resultView&&job.options?.backdrop==='tile';
   el('viewTiles').hidden=!pattern;if(!pattern)tiled=false;showTiles();
   // On a phone this menu also holds what stands beside it elsewhere, so it is there for every picture.
   const plain=!pattern&&(resultView?!job.result.alpha:!job&&!!slots[0]);el('deeds').hidden=!src||!plain&&!resultView;for(const id of ['refineNow','cutoutNow','extendDeed'])el(id).classList.toggle('unfit',!plain);
   el('deedRow').hidden=!resultView;
-  const gone=!resultView||!!job.archived_at||!eligible(job);el('canvasDrop').hidden=gone||related>1;el('dropMenu').hidden=gone||related<2;
+  const gone=!resultView&&!lost||!!job.archived_at||!eligible(job);el('bigDrop').title=related>1?allToTrash(related):'移到垃圾桶';el('bigDrop').setAttribute('aria-label',el('bigDrop').title);el('canvasDrop').hidden=gone||related>1;el('dropMenu').hidden=gone||related<2;
   if(!gone&&related>1){const kept=data.jobs.filter(j=>familyOf(j)===familyOf(job)&&placeOf(j)===placeOf(job)&&j.starred).length;el('dropAllText').textContent='移走整組 '+related+' 張';el('dropAllNote').textContent=kept?'收藏的 '+kept+' 張會留下。':'可以復原。';el('dropOneNote').textContent='同組的其他張留著。';}
   el('canvasSave').removeAttribute('href');
   if(resultView){
@@ -3874,14 +3914,18 @@ function createStudio(){
   if(src&&photo.getAttribute('src')===src&&!photo.hidden)return;
   el('canvasSize').textContent='';photo.hidden=true;
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
-  const quick=src&&narrow.matches&&resultView&&!job.result.alpha&&job.result.thumb_url&&el('canvasZoom').value==='fit'; // The small picture is there at once, also far from the computer.
-  el('canvasSurface').style.backgroundImage=quick?'url("'+job.result.thumb_url+'?w=640")':'';
+  // Something of it is there at once, also far from the computer: what was on the screen when it is the same picture, or the small one.
+  const same=!resultView&&(job?lastSeen.id&&job.options?.previous===lastSeen.id||base&&lastSeen.src===slots[0]?.url&&reuse?.id===job.id:false),clear=resultView?job.result.alpha:same&&lastSeen.alpha;
+  const quick=src&&!clear&&el('canvasZoom').value==='fit'?same?lastSeen.src:resultView?job.result.thumb_url&&job.result.thumb_url+'?w=640':job?.reference_thumb_url||'':'';
+  el('canvasSurface').style.backgroundImage=quick?'url("'+quick+'")':'';
   if(!src){
-   photo.removeAttribute('src');if(data.active)showRuntime();message(!job||job.id===data.active?'':job.status==='failed'?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(job.error&&!wasStopped(job)?'\n'+job.error:''):'排隊中，輪到後會自動開始。');return;
+   photo.removeAttribute('src');if(data.active)showRuntime();message(!job||job.id===data.active?'':lost?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(why?'\n'+why:''):'排隊中，輪到後會自動開始。');return;
   }
   photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.src=src;if(!el('canvasWaiting').hidden)showRuntime();
  }
+ let lastSeen={}; // the picture that was on the screen last, and whose it is
  photo.onload=()=>{
+  lastSeen={id:resultView?job.id:null,src:photo.currentSrc||photo.src,alpha:!!(resultView&&job.result.alpha)};
   photo.hidden=false;message('');shaped(photo.naturalWidth/photo.naturalHeight);zoom.refresh();el('canvasSurface').style.backgroundImage='';
   el('canvasSize').textContent=photo.naturalWidth+' × '+photo.naturalHeight;renderDeeds();
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
@@ -3928,7 +3972,8 @@ function createStudio(){
  setIcon(el('backToLook'),'收起','M6 9.500l6 6 6-6');el('backToLook').onclick=()=>{if(finger.matches)prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
  // The picture that the left half of the bar means: the one on the screen, or the one that is being changed.
- const editable=()=>resultView&&!job.archived_at?job:!resultView&&job&&!job.result?data.jobs.find(j=>j.id===job.options?.previous&&j.result&&!j.missing&&!j.archived_at)??null:null;
+ // Where the one before a change is looked at, it means that one, and never the changed one behind it.
+ const editable=()=>resultView?job.archived_at?null:job:job?data.jobs.find(j=>j.id===job.options?.previous&&j.result&&!j.missing&&!j.archived_at)??(job.result&&!job.archived_at?job:null):null;
  // A base picture that was fixed by hand, or that work belongs to, is the one that the bar means, whatever is looked at.
  const keptBase=()=>!!slots[0]&&intent==='edit'&&(pinned()||!!tied());
  const thumb=j=>j.result.thumb_url||j.result.url,put=(img,src)=>{img.hidden=!src;if(src&&img.getAttribute('src')!==src)img.src=src;};
@@ -3938,7 +3983,8 @@ function createStudio(){
   if(words){
    const base=previous&&slots[0]&&!slots[0].file&&data.jobs.find(x=>x.id===previous.id&&x.result);
    if(base&&base.id!==job?.id&&!pinned()){job=base;resultView=true;zoom.reset();}else if(slots[0]?.file&&job&&reuse?.id!==job.id){job=null;resultView=false;}
-  }else if(j&&!(slots[0]&&intent==='edit'&&(previous?.id===j.id||keptBase()))&&!(slots[0]?.file&&!job)){asPrevious(j,true);return;}
+  }else if(j&&!(slots[0]&&intent==='edit'&&(previous?.id===j.id||keptBase()))&&!(slots[0]?.file&&!job)){if(j===job)resultView=true;asPrevious(j,true);return;}
+  else if(j&&!resultView&&j===job)resultView=true;
   prompt.focus({preventScroll:true});
  }
  el('canvasEdit').onclick=begin;document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
@@ -3973,13 +4019,13 @@ function createStudio(){
   el('canvasAgain').hidden=!on;
   // The switch: the picture that is changed, or a new one.
   const base=slots[0];put(el('modePicture'),base?.url??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
-  el('modeEdit').lastChild.textContent=base&&other?'改別張':'改這張';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈一塊';el('circleOpen').classList.toggle('on',!!regionFile);
+  el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j||left?'改這張':'改照片';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈選';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
-  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,told=words||(waits?'畫好就能改':'想改哪裡？');
+  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?base?.url??'':!job&&base?base.url:j?thumb(j):'');
   bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
-  el('newPicture').hidden=!!words;foldRefs();sheet();
+  {const n=el('newPicture'),says=words?'畫新的。這句草稿先收起來，按復原就會回來':'畫新的';if(n.title!==says){n.title=says;n.setAttribute('aria-label',says);}}foldRefs();sheet();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
  }
  // Nothing is there yet for a new picture, so an empty sheet of its shape stands in its place.
@@ -3988,7 +4034,7 @@ function createStudio(){
   desktop.classList.toggle('fresh',news);el('freshSheet').hidden=!news;if(!news)return;
   desktop.style.setProperty('--fresh',String(size_[0]/size_[1]));el('freshSheet').firstChild.textContent=size_.join(' × ');
  }
- el('newPicture').onclick=()=>{if(slots[0]||slots[1])clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus({preventScroll:true});};
+ el('newPicture').onclick=()=>{if(prompt.value.trim())putWords('',null);if(slots[0]||slots[1])clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus({preventScroll:true});};
  // keep: the picture that is changed next stays the same.
  function makeWay(goes,all=pictures(),keep=false){
   const at=all.findIndex(j=>j.id===job?.id);if(at<0||!goes(job))return;
@@ -4002,7 +4048,7 @@ function createStudio(){
   if(whole)void trashFamily(group,el('canvasDrop'),null,place);else void archiveNow([id],true);
  }
  const BIN='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
- setIcon(el('canvasDrop'),'移到垃圾桶',BIN);setIcon(el('dropMenu').querySelector('summary'),'移到垃圾桶：這張或整組',BIN);
+ setIcon(el('canvasDrop'),'移到垃圾桶',BIN);setIcon(el('bigDrop'),'移到垃圾桶',BIN);setIcon(el('dropMenu').querySelector('summary'),'移到垃圾桶：這張或整組',BIN);
  el('canvasDrop').onclick=e=>{if(!(e.detail>1))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
  el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};
  {const sign=(id,name,path,word)=>named(el(id),name,path,word);
@@ -4013,7 +4059,7 @@ function createStudio(){
  // Without a base picture there is nothing of its own to show, so the person is back among the pictures.
  function source(){openInfo(false);zoom.reset();if(slots[0]){job=null;wall=false;paint(false);}else{wall=true;watched='';job=newest();paint(true);}}
  let writing=false;for(const kind of ['focus','pointerdown','input'])prompt.addEventListener(kind,()=>{writing=true;}); // The cursor may still stand there from the words that were sent.
- function show(j,output=true,hold=false){openHistory(false);openMore(false);if(making)el('wideDone').click();making=writing=wall=false;abreast='';openSet(false);refsOpen=false;follow(j,output,hold);foldRefs();settle();}
+ function show(j,output=true,hold=false){openHistory(false);openMore(false);if(making)el('wideDone').click();making=writing=wall=false;abreast=fromSet='';openSet(false);refsOpen=false;follow(j,output,hold);foldRefs();settle();}
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false,keep=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
@@ -4024,10 +4070,10 @@ function createStudio(){
  if(place?.seed)testSeed.value=place.seed;if(place?.count)quantity.value=place.count;
  function sync(next){
   if(place){const {id,library,folder}=place,j=next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);place=null;if(j&&!job)show(j);noctqFolders.at(folder);if(library)openHistory(true);}
-  noctqWall.visit(next.jobs.filter(j=>j.result));
+  noctqWall.visit(next.jobs.filter(j=>j.result));el('firstWait')?.remove();
   // Among all pictures the newest one is the current one, and so is one that is being drawn. A failure stays until it was read.
   // With a few pictures the one that is looked at stays: the page is a view of that one, not a wall.
-  if(wall&&!making&&(hasWall()||!next.jobs.find(j=>j.id===job?.id)?.result)){const j=newest();if(j&&!j.result)watched=j.id;if(j&&j.id!==job?.id&&!(watched===job?.id&&next.jobs.some(x=>x.id===job.id&&x.status==='failed')))follow(j);}
+  if(wall&&!making&&(hasWall()||!next.jobs.find(j=>j.id===job?.id)?.result)){const j=newest();if(j&&!j.result)watched=j.id;if(j&&j.id!==job?.id&&(hasWall()||!(watched===job?.id&&next.jobs.some(x=>x.id===job.id&&x.status==='failed'))))follow(j);}
   if(!job){if(desktop.dataset.view!==(slots[0]||occupied()||making?'stage':'home'))paint(false);settle();return;}
   const updated=next.jobs.find(j=>j.id===job.id);
   if(!updated||updated.archived_at||updated.missing){leaveBase();source();return}
@@ -4059,7 +4105,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,open,make,gather,setOut,making:()=>making,sheet,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>place?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ return {show,open,make,gather,browse:browseAll,setOut,making:()=>making,sheet,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>place?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
@@ -5930,7 +5976,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  const host=el('stage');
  const bar=document.createElement('section');bar.className='batch-strip';bar.hidden=true;bar.setAttribute('aria-label','批次候選');
  const barText=document.createElement('span');barText.setAttribute('role','status');
- const open=document.createElement('button');open.type='button';open.className='text-action';open.textContent='檢視本批';
+ const open=document.createElement('button');open.type='button';open.className='text-action';open.textContent='挑選';open.title='一次選幾張，拿來對照、下載或移走';
  const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='icon';dismiss.textContent='×';dismiss.title='收起批次列';dismiss.setAttribute('aria-label','收起批次列');
  dismiss.onclick=()=>{if(candidates){toast('批次還在進行，完成後才能收起。');return}dismissed=batch?.id;batch=null;sync()};
  // The one on the screen was chosen. The others of the series go to the trash, except the favourites, and can come back.
@@ -6088,7 +6134,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(!picks.length){if(group&&able.length>1)wholeTools(ids.map(find).filter(available),ids);return}
   const [a,b]=pictures;
   if(picks.length===2&&b){
-   tools.append(beside('左右對照',a,b,ids));
+   tools.append(beside('對照',a,b,ids));
   }else if(picks.length===1&&a?.reference_url==='/reference/'+a.id){const before=button('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
   if(a)tools.append(button('下載',()=>void saveAll(pictures),'download'));
   tools.append(button('移到資料夾',()=>noctqFolders.several(picks),'folder'),button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
