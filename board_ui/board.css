@@ -908,7 +908,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #recipePreview{white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;padding:12px 14px;border-radius:12px;background:var(--night);margin-top:6px}
 .recipe-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 #recipeNote{margin-right:auto;min-width:0;font-size:14px}
-#recipeUnsaved{margin:0;font-size:14px;text-align:right}
+#recipeUnsaved,#recipeMissing{margin:0;font-size:14px;text-align:right}
+#recipeNext{white-space:normal;overflow-wrap:anywhere;text-align:right}
 .recipe-footer select{width:auto}
 /* Training a style. Pictures are always on the left, their settings or numbers on the right, and the state with the main button below. Three tabs follow the work. */
 #trainDialog{width:min(1320px,96vw)}
@@ -1388,6 +1389,11 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #styleDialog[open]{grid-template-columns:minmax(0,1fr)}
  .recipe-footer{flex-wrap:wrap}
  #recipeNote:not(:empty){flex:1 0 100%}
+ .recipe-footer{gap:8px}
+ #recipeNote:empty{position:absolute}
+ .recipe-footer>#recipeMode{flex:1 1 60%}
+ .recipe-footer>:is(#recipeSave,#recipeApply){flex:1 1 40%}
+ #recipeSource{field-sizing:fixed;height:calc(8lh + 18px);resize:vertical;scrollbar-width:thin} /* a long text scrolls in it, and what comes below stays near */
  .prompt-option:has(>:is(select,[type=range])){flex:1;flex-wrap:wrap;gap:4px 10px}
  .prompt-option select{min-width:0;max-width:100%}
  #submit,#counter:not([hidden])+#submit{flex-basis:100%;margin:6px 0 0;min-height:46px}
@@ -1555,6 +1561,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop:not([data-view=home]):has(#prompt:focus):has(#thumb1:not([hidden]))>#stage{visibility:hidden} /* the box shows the same picture larger */
  #desktop:not([data-view=home]):has(#prompt:focus) :is(#reel,#said,#canvasToolbar,#wayOn){display:none!important}
  .train-foot{max-height:34dvh;overflow:auto;scrollbar-width:thin}
+ #styleDialog:has(.style-editor :is(input,textarea):focus)>:is(#recipeUnsaved,.recipe-footer){display:none}
 }
 /* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
 @media(min-width:560px) and (max-width:960px) and (max-height:500px){
@@ -1568,6 +1575,12 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop:not([data-view=home])>.composer{align-self:stretch;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-left:0}
  .box{gap:4px;padding:6px 8px}
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .looks{grid-template-columns:repeat(8,minmax(0,1fr))}
+ #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding:12px 14px}
+ .art-head #artNote{order:0;flex:1 1 0}
+ .recipe-footer{flex-wrap:nowrap}
+ .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
+ .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
  .batch-line{flex-direction:row;align-items:center;gap:14px}
  #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
  #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}

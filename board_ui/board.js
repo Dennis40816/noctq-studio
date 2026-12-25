@@ -1039,7 +1039,13 @@ const artAlone=()=>!!artNow()?.text&&(usesText()?!art.key.startsWith('s:'):!(wea
 const artLength=()=>artNow()?.text?.length??0;
 // artPicked: the person chose it and it was not used yet, so no picture changes it. artBefore: what new pictures go on with when the base picture leaves.
 let artPicked=false,artBefore=null;
-function setArt(next){touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
+// The looks that were chosen last, in this browser. The menu puts them first, and it changes the order only while it is closed.
+const ART_USED='noctq.artUsed',artUsed=()=>{try{const kept=JSON.parse(localStorage.getItem(ART_USED));return Array.isArray(kept)?kept:[];}catch{return [];}};
+let artOrder=artUsed();
+const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)));return list.map((x,i)=>[x,at(x),i]).sort((a,b)=>a[1]===b[1]?a[2]-b[2]:a[1]-b[1]).map(x=>x[0]);};
+function setArt(next){
+ if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
+ touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
 // The style of this base picture. One that has none leaves the choice as it was.
 function wearLook(j){
  if(artPicked)return;
@@ -1089,13 +1095,13 @@ function lookItem(key,name,picture){
 }
 let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
- const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
+ const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
  el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name+(now.lora?' · '+loraName(now.lora,now.name):''):'畫風';
  if(artListed!==listed){
   artListed=listed;
-  el('artLooks').replaceChildren(lookItem('','不指定'),...looks.map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
+  el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
+  el('artOwn').replaceChildren(lookItem('','不指定'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  el('artBroken').hidden=!brokenLooks.length;
@@ -1127,7 +1133,7 @@ function styleField(key,value=''){
 let menuTurn=0;
 artMenu.addEventListener('toggle',async()=>{
  const turn=++menuTurn;if(!artMenu.open)return;
- renderArt();void readOwnLooks().catch(()=>{});
+ artOrder=artUsed();renderArt();void readOwnLooks().catch(()=>{});
  while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
 });
 // A picture that has this shape already cannot grow to it.
@@ -5056,7 +5062,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   remove.hidden=!user;
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
-  const field=mode.value==='field',once=field&&!!source.value.trim()&&!asSaved()?(user?'改過的內容':'這個畫風')+'還沒儲存，按「用這個畫風」只會用這一次。要留下來，先'+(name.value.trim()?'':'填名稱，再')+'按「名稱與內容」裡的「'+saveButton.textContent+'」。':'';apply.textContent=field?'用這個畫風':'放進提示詞';
+  const field=mode.value==='field',once=field&&!!source.value.trim()&&!asSaved()?(user?'改過的內容':'這個畫風')+'還沒儲存，按「用這個畫風」只會用這一次。要留下來，先'+(name.value.trim()?'':'在「名稱與內容」填名稱，再')+'按「'+saveButton.textContent+'」。':'';apply.textContent=field?'用這個畫風':'放進提示詞';
   if(el('recipeUnsaved').textContent!==once)el('recipeUnsaved').textContent=once;el('recipeUnsaved').hidden=!once;if(once&&note.textContent===SAVED)notify('');
   el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'';
   let result='';
@@ -5067,12 +5073,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const final=intent==='style'&&adoptedStyle?composePrompt(result,intent,adoptedStyle):result;
    if(final.length+(field?before.length:0)>limits.prompt)throw Error('套用後超過 '+limits.prompt.toLocaleString()+' 字，請縮短文字。');
    el('recipeCount').textContent=final.length.toLocaleString()+' 字';
-   preview.textContent=final;el('recipeMissing').textContent='';apply.disabled=el('recipeReview').hidden=false;
+   preview.textContent=final;lacks('');apply.disabled=el('recipeReview').hidden=false;
    return result;
   }catch(e){
-   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).length:0;el('recipeMissing').textContent=empty?'還有 '+empty+' 個空欄'+(el('recipeAssist').hidden?'要填。':'。寫一句話再按「補空欄」，模型會填好。'):e.message;apply.disabled=el('recipeReview').hidden=true;return null;
+   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).map(x=>x.dataset.key):[];lacks(empty.length?'還有 '+empty.length+' 個空欄：'+empty.slice(0,3).join('、')+(empty.length>3?'…':''):e.message);apply.disabled=el('recipeReview').hidden=true;return null;
   }
  }
+ // What is still needed stands beside the button that waits for it. A press leads there.
+ function lacks(text){el('recipeNext').textContent=text;el('recipeMissing').hidden=!text;}
+ el('recipeNext').onclick=()=>{
+  const empty=source.value.trim()?inputs().find(x=>!x.value.trim()):null;if(!empty)el('recipeEdit').open=true;
+  const at=empty??source;at.scrollIntoView({block:'center'});at.focus({preventScroll:true});
+ };
  function rebuild(keep){
   revision++;report("");
   const savedValues=keep?values():Object.create(null);

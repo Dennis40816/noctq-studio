@@ -1633,8 +1633,8 @@ const flows = {
     // A new picture: the style joins the words and stays for the next picture.
     await open();
     await tidy('style list');
-    await p.run(`document.querySelector('#artOwn').scrollIntoView()`);
-    await p.until(`document.querySelectorAll('#artLooks .look').length>=16&&[...document.querySelectorAll('#artLooks img')].every(i=>i.naturalWidth>0)`, 'every style shows its example');
+    await p.run(`document.querySelector('#artLooks').lastChild.scrollIntoView()`);
+    await p.until(`document.querySelectorAll('#artLooks .look').length>=15&&[...document.querySelectorAll('#artLooks img')].every(i=>i.naturalWidth>0)`, 'every style shows its example');
     await p.click(look('s:ink'));
     await p.until(`!document.querySelector('#artMenu').open`, 'the list closes after a choice');
     assert.equal(await p.run(label), '水墨畫');
@@ -1915,12 +1915,12 @@ const flows = {
     const save = async (q, button) => { await q.run(`${said}=''`); await q.click('text=' + button); await q.until(`/^已儲存/.test(${said})`); }, odd = '夜/雨: 誰?.';
     await open(p, '#styleOpen'); assert.equal(await p.run(unsaved), '');
     await p.file('#shotFile', files); await p.until(`document.querySelectorAll('#recipeShots .shot').length===2`);
-    assert.match(await p.run(unsaved), /^這個畫風還沒儲存，.+只會用這一次。要留下來，先填名稱，再按.+「另存範本」。$/);
+    assert.match(await p.run(unsaved), /^這個畫風還沒儲存，.+只會用這一次。要留下來，先在「名稱與內容」填名稱，再按「另存範本」。$/);
     await p.type('#recipeName', odd); await p.type('#recipeSource', '下雨的夜景'); await tidy('a look that is not saved'); await look('unsaved');
     await save(p, '另存範本'); assert.equal(await p.run(unsaved), '', 'now it is');
     assert.deepEqual([disk()['夜雨 誰'][0].name, disk()['夜雨 誰'][1]], [odd, ['參考圖-1.png', '參考圖-2.png']]);
     // The window says so as soon as anything differs from what was saved, and the message after it too.
-    await p.type('#recipeSource', '下雪的夜景'); assert.match(await p.run(unsaved), /^改過的內容還沒儲存，.+先按「名稱與內容」裡的「更新範本」。$/);
+    await p.type('#recipeSource', '下雪的夜景'); assert.match(await p.run(unsaved), /^改過的內容還沒儲存，.+先按「更新範本」。$/);
     await p.type('#recipeSource', '下雨的夜景'); assert.equal(await p.run(unsaved), '');
     await p.click('#recipeSoft'); assert.deepEqual(await p.run(`[/還沒儲存/.test(${unsaved}),${said}]`), [true, ''], 'and the word about the last save is gone'); await look('changed');
     await p.click('text=用這個畫風'); assert.deepEqual(await p.run(`[art.key,/只用這一次/.test(${text('#toastText')})]`), ['once', true]);
@@ -2068,7 +2068,7 @@ const flows = {
       assert.equal((await Promise.all([q, r].map(x => x.run(toast)))).filter(x => /「同時 1」有圖片讀不出來/.test(x)).length, 1, 'the tab that moved it says so');
       assert.deepEqual([...q.problems, ...r.problems], []);
     } finally { await other.close(); }
-    await p.click('#artMenu summary'); await p.until(`ownLooks.length===10&&document.querySelectorAll('#artOwn .look').length===11`, 'the menu asks for what another browser brought');
+    await p.click('#artMenu summary'); await p.until(`ownLooks.length===10&&document.querySelectorAll('#artOwn .look').length===12`, 'the menu asks for what another browser brought');
     await tidy('the menu with looks that came over'); await p.until(`[...document.querySelectorAll('#artOwn .look img')].filter(i=>i.naturalWidth>0).length>=5`, 'with their pictures');
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'looks-menu.png'));
   },
