@@ -1812,6 +1812,9 @@ def check_request(b):
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
         'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
+        # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
+        **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
+           if has_first and writes and b.get('expand') not in (True, 'now') and follow and b.get('redraw') is True and count == 1 else {}),
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),

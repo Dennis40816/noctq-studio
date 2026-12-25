@@ -1595,8 +1595,9 @@ class Followed(unittest.TestCase):
 
     def test_an_edit_is_done_again_from_its_own_base(self):
         self.sees([('大衣是紅色', '大衣是米色', 'no')], [('大衣是紅色', '大衣是紅色', 'yes')])
-        first = self.main.submit(prompt='大衣改成紅色', upload=png(picture()), follow='builtin', redraw=True)
+        first = self.main.submit(prompt='大衣改成紅色', upload=png(picture()), follow='builtin', redraw=True, detail='300-500')
         again = self.repeated(first)
+        self.assertEqual((self.main.wait(first)['options'].get('expanded'), again['options']['detail']), (None, '300-500'), 'sent as typed, and written out the way that was chosen')
         # The words went out as they were typed, and that was not enough. This time the writer looks at the base as well.
         self.assertEqual((again['options']['expanded'], again['options']['typed']), (True, '大衣改成紅色'))
         self.assertTrue(again['prompt'].startswith('大衣改成紅色\n'), again['prompt'])

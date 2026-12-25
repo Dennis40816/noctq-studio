@@ -341,6 +341,21 @@ class ShortPrompts(unittest.TestCase):
         places.clear()
         self.assertEqual(expand._full(own + '路面映著燈光。', '300-360', silent, own), own + '路面映著燈光。', 'a model with nothing more to say')
         self.assertEqual(len(places), len(expand.PLACES), 'is asked once for every place')
+        # What is on the sign, and where the hand goes, is said to the end. The mark behind the own words stays.
+        self.assertEqual(expand._within(own + '一盞燈亮著。招牌上清楚寫著「晨光」。', 20, own), own + '招牌上清楚寫著「晨光」。')
+        self.assertEqual(expand._within('甲' * 70 + '。新的句子在這裡。', 1000, '甲' * 70), '甲' * 70 + '。新的句子在這裡。')
+
+        def broken(text, place=None):
+            places.append(place)
+            raise expand.Unchanged('補寫失敗') from RuntimeError('out of memory')
+        places.clear()
+        self.assertEqual(expand._full(own + '路面映著燈光。', '300-360', broken, own), own + '路面映著燈光。')
+        self.assertEqual(len(places), 1, 'a model that fails is not loaded again for every place')
+        # A style without words has the length as well.
+        letters = [c for c in map(chr, range(0x4e00, 0x9f00)) if c.encode('big5', 'ignore')]
+        said = iter(''.join(letters[n * 30:n * 30 + 30]) + '。' for n in range(99))
+        with mock.patch.object(expand, '_write', side_effect=lambda *a, **k: next(said)):
+            self.assertTrue(300 <= len(expand.restyle({'name': '水彩', 'text': '水彩'}, ['a.png'], 1, detail='300-360')) <= 360)
         with self.assertRaisesRegex(expand.Unchanged, '已經有 54 字'):
             expand._long_enough(own * 9, '50-80', False)
         expand._long_enough(own * 9, '50-80', True)
@@ -355,6 +370,14 @@ class ShortPrompts(unittest.TestCase):
                 ('树干粗壮，地面干燥，茶几上几本书。', '樹幹粗壯，地面乾燥，茶几上幾本書。'),
                 ('招牌写着「发财面馆」，后方是云层。', '招牌寫著「发财面馆」，後方是雲層。'),
                 ('皇后與茶几，窗台上一只杯子。', '皇后與茶几，窗台上一只杯子。'),
+                ('灯笼散发着温暖的黄光。', '燈籠散發著溫暖的黃光。'),
+                ('披头散发的女子，长发散落在肩上，头发光滑。', '披頭散髮的女子，長髮散落在肩上，頭髮光滑。'),
+                ('街头发生的事，灯头发光。', '街頭發生的事，燈頭發光。'),
+                ('墙面粉刷成米白色，桌面条纹，画面包含一碗汤面条。', '牆面粉刷成米白色，桌面條紋，畫面包含一碗湯麵條。'),
+                ('木桨划船，神采飞扬，干练的女子双手干净。', '木槳划船，神采飛揚，幹練的女子雙手乾淨。'),
+                ('天后宫的栏杆，积雪覆盖的屋顶。', '天后宮的欄杆，積雪覆蓋的屋頂。'),
+                ('房间里的书柜旁边挂着窗帘，墙上点着蜡烛。', '房間裡的書櫃旁邊掛著窗簾，牆上點著蠟燭。'),
+                ('雨の夜の写真。学校と国道の街灯が点いている。', '雨の夜の写真。学校と国道の街灯が点いている。'),
                 ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
             self.assertEqual(script.traditional(said), wanted)
         self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')

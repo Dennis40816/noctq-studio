@@ -441,12 +441,20 @@ def _behind(text, answer):
     return answer if answer.startswith(text.rstrip()) else text.rstrip() + '\n' + answer
 
 
+# What the program itself puts behind an answer: the letters on a sign, and where the hand goes that held the thing.
+OURS = re.compile(r'清楚寫著「|(?:reads|visible text reads) "|原本握著它的手已經鬆開|原本扶著或握著它|^ ?The hand that held it is open|^ ?If a hand held it')
+
+
 def _within(text, high, own):
-    """Not longer than this. Whole sentences go from the end. The words of the person stay, and one sentence behind them."""
-    pieces = re.findall(r'(?:[^。！？.!?]|\.(?=\d))+[。！？.!?]*["」』”]*\s*', text[len(own):])
-    while len(pieces) > 1 and len(own) + sum(map(len, pieces)) > high:
-        pieces.pop()
-    return (own + ''.join(pieces)).rstrip()
+    """Not longer than this. Whole sentences go from the end. The words of the person stay, and one sentence behind them.
+    The sentences of the program say what the picture must not lose, so they go last."""
+    rest = text[len(own):]
+    lead = re.match(r'[。！？.!?]*\s*', rest)[0]
+    pieces = re.findall(r'(?:[^。！？.!?]|\.(?=\d))+[。！？.!?]*["」』”]*\s*', rest[len(lead):])
+    while len(pieces) > 1 and len(own) + len(lead) + sum(map(len, pieces)) > high:
+        spare = [n for n, piece in enumerate(pieces) if not OURS.search(piece)]
+        pieces.pop(spare[-1] if spare else -1)
+    return (own + lead + ''.join(pieces)).rstrip()
 
 
 def _full(text, detail, further, own=''):
@@ -461,7 +469,9 @@ def _full(text, detail, further, own=''):
                 break
             try:
                 longer = _within(further(text, place), wanted[1], own)
-            except Unchanged:
+            except Unchanged as exc:
+                if exc.__cause__ is not None:  # The model itself failed. Every further round would load it again.
+                    break
                 longer = ''
             text, missed = (longer, 0) if len(longer) > len(text) else (text, missed + 1)  # nothing new there, or the next sentence is too long
         return text
@@ -568,4 +578,11 @@ def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
     """Say how the things in this picture look in the style. For an edit that names a style and nothing else."""
     system, reminder = _sized(RESTYLE_SYSTEM, detail)
     answer = _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
-    return traditional(answer, style['text'])
+    answer = traditional(answer, style['text'])
+    if not span(detail):
+        return answer
+    note = MORE_EDIT.strip() + RESTYLED
+
+    def further(done, place=None):
+        return _more(done, note, seed, helper, pictures[:1], again=True, style=style, place=place)
+    return _full(answer, detail, further)

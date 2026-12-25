@@ -52,7 +52,7 @@ function candidateNotice(){
 }
 quantity.oninput=()=>{touchComposer();setButton();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();countMenu.open=false;countMenu.querySelector('summary').focus();};
-quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity()){countMenu.open=false;countMenu.querySelector('summary').focus();}}};
+quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity()){const menu=narrow.matches?examples:countMenu;menu.open=false;menu.querySelector('summary').focus();}}};
 let studio=null,talk=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
@@ -1325,7 +1325,7 @@ async function restore(j,images=0){
   if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
   else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look};
   else if(wantsDetails())bringWrites(false);
-  setHelper(j.options?.helper??'',j.options?.think);
+  if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
   controls(true);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
@@ -2398,6 +2398,7 @@ el('form').onsubmit=async e=>{
   const details=writesDetails();
   let body=await draftBody(text);
   if(details)body=withLength(withHelper({...body,expand:true}));
+  else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if((mode==='style'||!used.slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim();
   if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
@@ -2653,13 +2654,13 @@ function fillPreview(job,open=()=>{},here=''){
  previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
  if(result.size)showClear(previewPhoto,result);else previewPhoto.classList.remove('clear');
- previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
+ previewWiped(result.url);previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
 }
 function turnPreview(by){
  const all=previewList(),at=previewAt(all),next=at<0?null:all[at+by];if(!next)return;
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
-wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;}});
+const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;}});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -3351,7 +3352,7 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null}={})
  const GAP=20,warm=[];
  let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
  const here=()=>cover??image,moved=e=>[e.clientX-from.x,e.clientY-from.y];
- const layer=j=>{const x=document.createElement('img');x.className='slide';x.alt='';x.draggable=false;if(j.result.size)showClear(x,j.result);x.src=smallOf(j);box.append(x);return x;};
+ const layer=j=>{const x=document.createElement('img');x.dataset.of=j.result.url;x.className='slide';x.alt='';x.draggable=false;if(j.result.size)showClear(x,j.result);x.src=smallOf(j);box.append(x);return x;};
  const ready=()=>{if(near)for(const by of [1,-1]){const j=near(by);if(j){const x=new Image();x.src=smallOf(j);warm.push(x);}}warm.splice(0,warm.length-4);};
  function uncover(){if(cover&&!image.hidden&&!from&&!land){cover.remove();cover=null;}}
  if(image){new MutationObserver(()=>{if(!image.hidden)void image.decode().catch(()=>{}).then(uncover);}).observe(image,{attributes:true,attributeFilter:['hidden']});image.addEventListener('error',()=>{cover?.remove();cover=null;});}
@@ -3390,6 +3391,7 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null}={})
  });
  box.addEventListener('pointercancel',()=>{from=null;back();});
  if(touch)box.addEventListener('click',e=>{if(e.pointerType==='touch'&&free(e))touch();});
+ return src=>{if(cover&&cover.dataset.of!==src){cover.remove();cover=null;}}; // for whoever puts another picture there
 }
 // The canvas is a view. Only a deliberate "續改" can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
@@ -3430,7 +3432,7 @@ function createStudio(){
   follow(next);tiles.get(familyOf(next))?.scrollIntoView({block:'nearest',inline:'center'});
  }
  const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
- wireWipe(frame,()=>(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnTo(x<0?1:-1);},{image:photo,near:beside,touch:()=>el('canvasLarge').click()});
+ const wiped=wireWipe(frame,()=>(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnTo(x<0?1:-1);},{image:photo,near:beside,touch:()=>el('canvasLarge').click()});
  // The canvas shows the base picture: the draft, or the finished picture that was taken for it.
  const atBase=()=>!job||resultView&&!!slots[0]&&intent==='edit'&&previous?.id===job.id;
  const expand='M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5';
@@ -3450,7 +3452,7 @@ function createStudio(){
  setIcon(el('reelAll'),'圖庫','M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z');el('reelAll').onclick=()=>{openHistory(true);el('historyClose').focus({preventScroll:true});};
  el('historyClose').onclick=()=>{openHistory(false);el('historyToggle').focus()};
  reveal.onclick=()=>{openInfo(info.hidden);if(!info.hidden)el('infoClose').focus({preventScroll:true})};
- el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:finger.matches?el('home'):prompt).focus()};
+ el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:finger.matches||narrow.matches?el('home'):prompt).focus()};
  el('home').onclick=e=>{e.preventDefault();openHistory(false);openInfo(false);if(!occupied())source();if(!finger.matches)prompt.focus({preventScroll:true})};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
@@ -3553,6 +3555,7 @@ function createStudio(){
    el('canvasSave').href=output;
    el('canvasSave').download=job.result.image_path?.split(/[\\/]/).pop()||'noct-q.png';
   }
+  wiped(src);
   if(src&&photo.getAttribute('src')===src&&!photo.hidden)return;
   el('canvasSize').textContent='';photo.hidden=true;
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
@@ -3632,6 +3635,7 @@ function createStudio(){
  }
  // After a pull the same picture is there again.
  let place=null;try{place=JSON.parse(sessionStorage.getItem(placeKey));sessionStorage.removeItem(placeKey);}catch{}
+ if(place?.seed)testSeed.value=place.seed;if(place?.count)quantity.value=place.count;
  function sync(next){
   if(place){const {id,library}=place,j=next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);place=null;if(j&&!job)show(j);if(library)openHistory(true);}
   if(!job){
@@ -3700,7 +3704,7 @@ backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
  const rest=()=>{from=null;far=0;sign.hidden=true;sign.classList.remove('due');};
  document.addEventListener('touchstart',e=>{
   if(busy)return;rest();
-  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,#fan')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
+  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,#styleAnswer,#fan')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
   from={x:e.touches[0].clientX,y:e.touches[0].clientY,on:false};
  },{passive:true});
  document.addEventListener('touchmove',e=>{
@@ -3708,13 +3712,13 @@ backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
   const x=e.touches[0].clientX-from.x,y=e.touches[0].clientY-from.y;
   if(!from.on){if(Math.max(Math.abs(x),y)<14&&y>-8)return;if(y<14||y<Math.abs(x)*1.4)return rest();from.on=true;from.y+=14;return;}
   far=Math.max(0,Math.min(88,y*.5));sign.hidden=!far;sign.style.translate='-50% '+far+'px';icon.style.rotate=far*4+'deg';
-  const due=far>=FULL,lost=slots.some(s=>s?.file)||!!regionFile,said=due?lost?'放開就重新載入，加入的圖要再選一次':'放開就重新載入':'';if(words.textContent!==said)words.textContent=said;
+  const due=far>=FULL,lost=reading||assisting?'，進行中的分析會中斷':styleText?'，分析結果不會留著':slots.some(s=>s?.file)||regionFile?'，加入的圖要再選一次':window.noctqUnapplied?.()?'，沒套用的選區不會留著':'',said=due?'放開就重新載入'+lost:'';if(words.textContent!==said)words.textContent=said;
   if(due!==sign.classList.contains('due')){sign.classList.toggle('due',due);if(due)navigator.vibrate?.(8);}
  },{passive:true});
  document.addEventListener('touchend',()=>{
   if(!from||far<FULL)return rest();
   busy=true;from=null;words.textContent='重新載入中…';sign.classList.add('busy');save();
-  try{sessionStorage.setItem(placeKey,JSON.stringify({id:studio.current(),library:!el('history').hidden}));}catch{}
+  try{sessionStorage.setItem(placeKey,JSON.stringify({id:studio.current(),library:!el('history').hidden,seed:testSeed.value,count:quantity.value}));}catch{}
   location.reload();
  });
  document.addEventListener('touchcancel',rest);
@@ -3812,6 +3816,7 @@ controls(true);count();poll();
   nearer();whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
  }
  el('maskZoom').onchange=()=>enlarge(Number(el('maskZoom').value));
+ new ResizeObserver(()=>{if(ready&&narrow.matches&&wide<1.005&&!touches.size)enlarge(1);}).observe(wrap);
  whole.onclick=()=>{el('maskZoom').value='1';enlarge(1);};
  // One press leads to what is chosen, and the next one back to the whole picture.
  const near=el('maskNear');
