@@ -209,7 +209,7 @@ const noctqFolders=(()=>{
   const went=new Set(Object.keys(places)),goes=j=>{const now=data.jobs.find(x=>x.id===j.id);return went.has(j.id)||!now||placeOf(now)!==placeOf(j);};moves++;
   const large=imagePreview.open&&went.has(previewJob?.id)?beside.large:null,at=large?.findIndex(j=>j.id===previewJob.id),next=large&&(large.slice(at+1).find(j=>!goes(j))??large.slice(0,at).reverse().find(j=>!goes(j)));
   // The words in the box were written for the picture that they stand under. It is still there, so it stays the one that is changed.
-  if(!undone&&went.has(studio.current()))studio.makeWay(goes,beside.canvas,!!prompt.value.trim()||!!slots[0]?.file);
+  if(!undone&&went.has(studio.current()))studio.makeWay(goes,beside.canvas,!!prompt.value.trim()||ownPhoto(slots[0]));
   for(const [id,to] of Object.entries(places)){const j=data.jobs.find(x=>x.id===id)??(data.trash??[]).find(x=>x.id===id);if(j&&!j.archived_at)settle(j,to);selected.delete(id);}
   again();
   if(large&&imagePreview.open){

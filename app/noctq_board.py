@@ -23,7 +23,7 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -35,9 +35,13 @@ from noctq_config import CONFIG
 from noctq_maintenance import BUILD, Maintenance, announce_ready
 
 maintenance = Maintenance()
+import noctq_after as after
 import noctq_ahead
+import noctq_beside as beside
+import noctq_brothers as brothers
 import noctq_comfy
 import noctq_effort
+import noctq_gaps
 import noctq_extend as extension
 import noctq_family as family
 import noctq_folders as folders
@@ -46,30 +50,34 @@ import noctq_graph
 import noctq_looks
 import noctq_names
 import noctq_ollama
+import noctq_onward as onward
 import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
+import noctq_shared as shared
 import noctq_sizes as sizes
+import noctq_steps
 import noctq_stop
 import noctq_styles as styles
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, thinking
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, still_there, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
 from noctq_start_with import mount_start_with
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
+from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
 from noctq_seed import ancestors, clear_of, embedded
 from noctq_autobackup import mount_autobackup
 from noctq_backup import mount_backup
+from noctq_pick import mount_pick
 from noctq_training import mount_training
 from noctq_vision import analyze as analyze_style
 from noctq_wide import run, view_url
@@ -92,22 +100,26 @@ redraw_wish = None  # The last finished picture, when it may be drawn once more 
 redraw_next = None  # The same picture after its check found that it misses something.
 redrawing = None  # That job while it runs. It makes way for whatever the user asks for.
 yielding = None  # The same job from the moment it has to go.
+mend_next = None  # A finished picture that came out broken and is drawn once more.
 assistant_task = None
 vision_active = False
 vision_state = None
 batch = None
 last_batch = None
-line = []  # Jobs that wait for the one before them: {id, text, count}. The database keeps them too.
+line = []  # Jobs that wait for the one before them: {id, text, count}, and needs when it is a change of a picture that is not there yet. The database keeps them too.
+recovering = set()  # Jobs of the last run that ComfyUI may still finish. Until that is known they count as failed in the database.
+stand = None, {}  # What standing() found, and for which state of the workbench.
 line_note = None  # Why the line does not move, when it is not the running job.
 serving = None
 live = {}
+ways = OrderedDict()  # {job: its noctq_steps.Way}, while it runs and after it failed. A finished picture has its own in its result.
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
 steps = 0
 placings = 0
 started = secrets.token_hex(4)
 tasks = set()
-thumbs = OrderedDict()  # {(job, 'result' or 'reference', width): (file, when it was changed, WebP)}
+thumbs = OrderedDict()  # {(job, 'result', 'reference' or 'helper1' and so on, width): (file, when it was changed, WebP)}
 THUMBS_MOST = 64 * 1024 * 1024
 purges = 0
 log = logging.getLogger('noctq-board')
@@ -148,19 +160,23 @@ def boot():
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
         have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
-        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS):
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS, *brothers.COLUMNS):
             if name not in have:
                 c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
         family.name_families(c)
+        brothers.prepare(c)
         folders.prepare(c)
+        known = shared.prepare(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
         waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
+    shared.tell(known[1], known[0])
     line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
+    recovering.update(row['id'] for row in interrupted)
     return interrupted
 
 
@@ -175,7 +191,11 @@ def get(jid):
 
 
 def update(jid, **fields):
+    """options: as text, or as the ones that a running job has in memory."""
     with db() as c:
+        if isinstance(opts := fields.get('options'), dict):
+            c.execute('BEGIN IMMEDIATE')
+            fields['options'] = brothers.still_under(c, jid, opts)
         c.execute('UPDATE jobs SET ' + ','.join(k + '=?' for k in fields) + ' WHERE id=?', (*fields.values(), jid))
     if fields.get('status') in ('done', 'failed'):
         live.pop(jid, None)
@@ -222,7 +242,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
 
 
 def state(row):
@@ -230,10 +250,20 @@ def state(row):
     r['starred'], r['family'] = bool(row['starred']), row['family'] or row['id']
     if row['folder']:
         r['folder'] = row['folder']
+    if row['batch']:
+        r['batch'], r['nth'] = row['batch'], row['nth']
+    if row['picked']:
+        r['picked'] = row['picked']
     if row['status'] in ('queued', 'running'):
         r.update(live.get(row['id'], {}))
+    if row['status'] == 'waiting' and standing().get(row['id'], ('',))[0] == 'stuck':
+        r['stage'] = after.FAILED
+    if row['id'] in ways:
+        r['way'] = ways[row['id']].view()
     try:
         r['options'] = json.loads(row['options'])
+        if r['options'].get('under'):
+            r['under'] = r['options']['under']
         if r['options'].get('previous') and not r['options'].get('style') and 'wears' not in r['options']:
             r['options']['wears'] = worn(r['options']['previous'])  # A job from before the style was kept.
         if row['reference']:
@@ -241,6 +271,8 @@ def state(row):
             r['reference_thumb_url'] = '/api/thumb/' + row['id'] + '?of=reference'
         if r['options'].get('reference2'):
             r['reference2_url'] = '/reference2/' + row['id']
+        if helpers := [helper_view(row, n, h) for n, h in enumerate(beside.of(r['options']), 1) if h['file'] == beside.file_name(row['id'], n)]:
+            r['helpers'] = helpers
         shown = [key for key in STYLE_FILES if r['options'].get(key)]
         if shown:
             r['style_urls'] = [f'/{key}/' + row['id'] for key in shown]
@@ -259,6 +291,12 @@ def state(row):
         log.warning('Unreadable history row %s', row['id'])
         r.update(options={}, missing=True, damaged=True)
     return r
+
+
+def helper_view(row, n, h):
+    """A picture that helped, for the page. pic: its number in the words, which counts the large picture."""
+    about = {k: h[k] for k in ('job', 'role', 'what', 'box', 'typed') if k in h}
+    return {'pic': n + bool(row['reference'] or json.loads(row['options']).get('needs')), 'url': f"/helper/{row['id']}/{n}", 'thumb_url': f"/api/thumb/{row['id']}?of=helper&n={n}", **about}
 
 
 def reply(data, status=200, headers=None):
@@ -292,6 +330,11 @@ def encode_reference(data, dest, edge=sizes.STAGE_EDGE, own=False):
                 raise ValueError('請選 1 億像素以下的圖片。')
             if getattr(im, 'is_animated', False):
                 raise ValueError('請選靜態圖片，不支援動畫。')
+            if own and as_it_is(im, edge):
+                im.load()  # A damaged file fails here.
+                with dest.open('xb') as dst:
+                    dst.write(owned_png.without_text(data))
+                return []
             notes = []
             before = im.size
             im.draft('RGB', (edge, edge))
@@ -319,17 +362,27 @@ def reference_names(jid):
             'pose': f'board-{jid}-pose.png', 'style_ref': f'board-{jid}-s1.png', 'style_ref2': f'board-{jid}-s2.png'}
 
 
+def own_copy(name, own):
+    """One more name for a stored picture. The file stays until its last name is gone."""
+    try:
+        os.link(INBOX / name, INBOX / own)
+    except OSError:
+        shutil.copyfile(INBOX / name, INBOX / own)
+    return INBOX / own
+
+
 def clone_references(source, target, opts, reference):
     """Give a new job its own copies, so deleting one job never breaks another."""
-    made, old, new = [], reference_names(source), reference_names(target)
+    made, old, new, helpers = [], reference_names(source), reference_names(target), beside.of(opts)
     try:
+        for h, own in zip(helpers, beside.named(helpers, target)):
+            made.append(own_copy(h['file'], own['file']))
+        if opts.get('helpers'):
+            opts['helpers'] = beside.named(helpers, target)
         for key in old:
             if (reference if key == 'reference' else opts.get(key)) == old[key]:
-                try:
-                    os.link(INBOX / old[key], INBOX / new[key])
-                except OSError:
-                    shutil.copyfile(INBOX / old[key], INBOX / new[key])
-                made.append(INBOX / new[key])
+                if key != 'reference2':  # It is the first one that helps.
+                    made.append(own_copy(old[key], new[key]))
                 if key != 'reference':
                     opts[key] = new[key]
     except OSError:
@@ -347,11 +400,12 @@ def discard(paths):
 class StageClock:
     """Where the seconds of one job went. Kept with the result, so slow stages are visible."""
 
-    def __init__(self):
-        self.started = self.since = time.monotonic()
+    def __init__(self, way):
+        self.started, self.way = time.monotonic(), way
+        self.since = self.started
         self.name, self.spent = 'wait', {}
         self.texts, self.more = 1, 0  # How many were written in this job, and the seconds after the first one. A large model also writes for the next pictures.
-        self.words = None  # Where the words of a later picture in a batch come from: the same as before, or ready for this one.
+        self.words = None  # Where the words of a later picture come from: the same as the one before in its batch, or ready for this one.
 
     def enter(self, name):
         if name == self.name:
@@ -359,6 +413,8 @@ class StageClock:
         now = time.monotonic()
         self.spent[self.name] = self.spent.get(self.name, 0) + now - self.since
         self.name, self.since = name, now
+        if name in ('decode', 'save', 'composite', 'check'):
+            self.way.enter('end', noctq_steps.IMAGE)
 
     def result(self):
         self.enter('end')
@@ -389,10 +445,15 @@ async def run_events(jid, ws, clock, steps=0):
                 node = None
                 clock.enter('prepare')
                 progress(jid, stage='載入模型與準備', step=0, total=0)
+            elif kind == 'execution_cached':
+                clock.way.cached(data.get('nodes') or ())
             elif kind == 'executing':
                 node = data.get('node')
-                if node == WRITER:
+                if node is None:
+                    noctq_comfy.over(data.get('prompt_id'))
+                elif node == WRITER and noctq_steps.LOADED.writes:  # A picture in 8 steps has a node with this number too.
                     clock.enter('write')
+                    clock.way.writes()
                     progress(jid, stage='補寫畫面細節', step=0, total=0)
                 elif node in SAMPLERS:
                     clock.enter('sample')
@@ -406,6 +467,7 @@ async def run_events(jid, ws, clock, steps=0):
                     progress(jid, stage='處理與儲存', step=0, total=0)
             elif (kind == 'progress' and node in SAMPLERS and data.get('node') == node and type(data.get('value')) is int
                   and type(data.get('max')) is int and 0 < data['value'] <= data['max'] <= 100):
+                clock.way.step(data['value'] + (led if node != LEADER else 0))
                 if node == LEADER:
                     led = data['max']
                     progress(jid, step=data['value'], total=max(steps, led), stage='取樣中')
@@ -491,25 +553,32 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
         progress(jid, stage='補寫畫面細節', step=0, total=0)
-    with one_text() if vary else nullcontext():
+    with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
         text, name = put_details(opts, prompt, pictures, number)
-        changed = {'options': json.dumps(opts, ensure_ascii=False), **({'prompt': name} if name else {})}
-        update(jid, **changed)
+        changed = {'prompt': name} if name else {}
+        update(jid, options=opts, **changed)
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
+                noctq_steps.told.get()('made', made=1)
                 began = time.monotonic()
                 write_further(jid, run, number + 1)
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
-        elif run:
-            run.update(changed)
+                    clock.way.enter('write', opts['helper'], times=clock.texts)
+        elif run:  # The first one may have failed before it had any words. The others are drawn from its files all the same.
+            files = {key: name for key, name in reference_names(run['id']).items() if opts.get(key)}
+            if opts.get('helpers'):
+                files['helpers'] = beside.named(opts['helpers'], run['id'])
+            run.update({**changed, 'options': json.dumps({**opts, **files}, ensure_ascii=False)})
+        if is_large(opts.get('helper')) and 'write_note' not in opts:
+            write_waiting(jid, opts, clock)
     return text
 
 
-WRITTEN_AT_ONCE = 8  # Texts of a batch while a large model is there. Loading it again takes longer than one more text.
-WRITTEN_WITHIN = 45  # Seconds. After that the first picture does not wait for one more.
+WRITTEN_AT_ONCE = noctq_steps.AT_ONCE  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
+WRITTEN_WITHIN = noctq_steps.WITHIN  # Seconds. After that the first picture does not wait for one more.
 
 
 class Dropped(Exception):
@@ -517,7 +586,7 @@ class Dropped(Exception):
 
 
 class Further:
-    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch."""
+    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch or taking the other job out of the line."""
     def __init__(self, job, wanted):
         self._job, self._wanted, self.jid = job, wanted, job.jid if job else ''
 
@@ -541,14 +610,66 @@ def write_further(jid, run, number):
             opts = json.loads(run['options'])
             opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
             progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
-            _, name = put_details(opts, run['prompt'], (), number + len(ready))
+            with noctq_steps.for_others():
+                _, name = put_details(opts, run['prompt'], (), number + len(ready))
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
+            noctq_steps.told.get()('made', made=1 + len(ready))
     except Dropped:
         pass
     finally:
         noctq_stop.current.reset(token)
+
+
+def write_waiting(jid, opts, clock=None):
+    """The words of the jobs in line that the same large model writes, as long as it is there. Each of them would load it again."""
+    began, wrote, written = time.monotonic(), clock.texts if clock else 1, 0
+    until = began + WRITTEN_WITHIN - (clock.more if clock else 0)
+
+    def waits(other):
+        return any(job['id'] == other for job in line)
+
+    def behind():
+        """The jobs in line, also one that joins while the words of another one are written."""
+        seen = set()
+        while other := next((job['id'] for job in line if job['id'] not in seen), None):
+            seen.add(other)
+            yield other
+    for other in behind():
+        # To load the model again would only make the picture of the moment late.
+        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there():
+            break
+        try:
+            row = get(other)
+            theirs = json.loads(row['options']) if row else {}
+            if not noctq_steps.early(theirs, bool(row and row['reference'])) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
+                continue
+            token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
+            try:
+                noctq_steps.told.get()('made', made=wrote + written)
+                progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
+                with noctq_steps.for_others():
+                    _, name = put_details(theirs, row['prompt'])
+            finally:
+                noctq_stop.current.reset(token)
+            if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
+                break
+            if waits(other):
+                theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
+                update(other, prompt=name, options=theirs)
+                written += 1
+        except Dropped:  # It was taken out of the line.
+            break
+        except (noctq_stop.Stopped, noctq_stop.Detached):
+            raise
+        except Exception:  # Whatever is wrong with that job, it must not cost the picture of the moment.
+            log.exception('No words were written for the waiting job %s', other)
+            break
+    if clock and written:
+        clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
+    if clock:  # The plan may have counted on more or fewer of them.
+        clock.way.enter('write', opts['helper'], times=clock.texts, **noctq_steps.with_others(written))
 
 
 def write_missed(opts, text, pictures=()):
@@ -569,7 +690,7 @@ def note_sent(jid, opts, text):
         row = get(jid)
         if row and row['prompt'] != text:
             opts['sent'] = text
-            update(jid, options=json.dumps(opts, ensure_ascii=False))
+            update(jid, options=opts)
     except sqlite3.OperationalError:
         log.warning('The words sent for %s were not stored', jid)  # The picture matters more.
 
@@ -592,34 +713,95 @@ def still_worn(opts):
         return None
 
 
+BEGINS = '檢查顯卡與工作佇列'
+
+
+def card_now(sure=True):
+    """What is on the card and in ComfyUI, for the plan of a new picture. sure: False to ask ComfyUI whether somebody else used it."""
+    ours = looker.busy or ahead.running
+    kept = LEASE.kept() or ours and 'look' or None
+    if kept in ('talk', 'chat', 'vision'):
+        return noctq_steps.Card(kept, large=noctq_steps.large_of(noctq_steps.helper_of(LEASE.kept('model')), context=noctq_talk.CONTEXT if kept == 'talk' else 8192))
+    return noctq_steps.LOADED.card(kept, sure or bool(ours) or noctq_steps.LOADED.known(noctq_comfy.api, kept))
+
+
+def tasks_in_line():
+    """What the jobs in line will do, for a plan. Those that cannot start are not among them."""
+    return [noctq_steps.task_of(json.loads(row['options']), bool(row['reference']), job['count']) for job in moving() if (row := get(job['id']))]
+
+
+def follow_steps(jid, opts, reference):
+    """The steps of this job, with a plan that is reckoned again as soon as the card is ours."""
+    writes = opts.get('expand') and is_large(opts.get('helper'))
+    run = batch if writes and batch and batch['current'] == jid and opts.get('vary') else None
+    texts = min(WRITTEN_AT_ONCE, 1 + run['left']) if run else 1
+
+    def plan(card):
+        task = noctq_steps.task_of(opts, bool(reference), texts=texts)
+        return noctq_steps.foretell(card, noctq_steps.picture(noctq_steps.in_line([task, *tasks_in_line()])[0] if writes else task))
+    ways[jid] = way = noctq_steps.Way(plan, card_now(), bump)
+    while len(ways) > 50:
+        ways.popitem(last=False)
+    before = ''
+
+    def told(what, name='', **more):
+        """ComfyUI says nothing about a large model, so its load gets words of its own here."""
+        nonlocal before
+        way.told(what, name, **more)
+        stage = live.get(jid, {}).get('stage', '')
+        if name in CONFIG.large and what == 'load':
+            before = stage
+            progress(jid, stage='載入 ' + noctq_names.HELPERS[name], step=0, total=0)
+        elif name in CONFIG.large and stage.startswith('載入 '):
+            progress(jid, stage=before if before.startswith('補寫') else '補寫畫面細節')
+    return way, told
+
+
 async def process(jid, opts, reference, prompt):
     global active, generation, redrawing, yielding
     generation = noctq_stop.Generation(jid)
     token = noctq_stop.current.set(generation)
-    told = notify.set(lambda message: progress(jid, stage='等待顯卡：' + message))
+    way, doing = follow_steps(jid, opts, reference)
+
+    def waits(message):
+        way.enter('wait', note=message)
+        progress(jid, stage='等待顯卡：' + message)
+    told, stepped = notify.set(waits), noctq_steps.told.set(doing)
     sent = noctq_comfy.sending.set(lambda text: note_sent(jid, opts, text))
 
     def seconds_to_keep():
         if yielding == jid:
             return followed.KEEP  # The work that pushed it aside needs the same models.
-        more = line or batch and batch['current'] == jid and batch['left']
+        more = moving() or batch and batch['current'] == jid and batch['left']
         if more:
             return max(opts.get('keep_warm') or 0, KEEP_BETWEEN)
         kept = opts.get('keep_warm')
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
-    clock, res, reason = StageClock(), None, None
+    clock, res, reason, drawn, refused = StageClock(way), None, None, False, False
+    clock.words = live.get(jid, {}).get('words')
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
-        await settle(jid, status='running', stage='檢查顯卡與工作佇列')
-        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
+        await settle(jid, status='running', stage=BEGINS)
+        if batch and batch['current'] == jid and len(batch['ids']) > 1:
+            await comfy_back(jid)
+        if opts.pop('gaps', None):
+            progress(jid, stage='補上畫風的空格')
+            opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
+            await settle(jid, options=json.dumps(opts, ensure_ascii=False))
+        helpers = beside.of(opts)
+        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
             write = (lambda text, *a: write_details(jid, opts, text, *a, clock=clock)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
-            rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
+
+            def better(text, *a):
+                with one_text():  # A large model is loaded once for the words and for the missed points.
+                    return write_missed(opts, write(text, *a), *a)
+            rewrite = better if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
             elif reference:
@@ -630,8 +812,8 @@ async def process(jid, opts, reference, prompt):
                     args['size'] = opts['size']
                 if opts.get('turbo'):
                     args['turbo'] = True
-                if opts.get('reference2'):
-                    args['reference2'] = opts['reference2']
+                if helpers:
+                    args.update(helpers=helpers, helper_size=opts.get('helper_size'))
                 if opts.get('region_mask'):
                     args['part'] = True
                 if opts.get('pose'):
@@ -641,9 +823,9 @@ async def process(jid, opts, reference, prompt):
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
                 res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
-            elif opts.get('style_ref'):
+            elif from_pictures(opts, reference):
                 like = [opts[key] for key in STYLE_FILES if opts.get(key)]
-                res = await asyncio.to_thread(draw_like, like, words, opts['style'], opts['preset'], opts['aspect'], seed, bool(opts.get('turbo')), rewrite, opts.get('staged'))
+                res = await asyncio.to_thread(draw_like, like, words, opts.get('style'), opts['preset'], opts['aspect'], seed, bool(opts.get('turbo')), rewrite, opts.get('staged'), helpers, opts.get('backdrop'))
             else:
                 res = await asyncio.to_thread(run, words, opts['preset'], seed, opts['aspect'], opts.get('negative'), rewrite, opts.get('backdrop'), opts.get('style'), bool(opts.get('turbo')))
         finally:
@@ -656,28 +838,33 @@ async def process(jid, opts, reference, prompt):
         clock.enter('check')
         progress(jid, stage='檢查成品')
         await finish(jid, res, clock, opts, reference)
+        drawn = True
     except noctq_stop.Detached:
         reason = 'closing'
     except noctq_stop.Stopped:
         reason = '已依要求停止'
+        way.close('halt')
         if yielding == jid:  # Nobody asked for this one, so it leaves no trace.
             await asyncio.to_thread(forget, jid)
         else:
             await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
     except Exception as exc:
+        way.close('halt' if generation.dispatched else 'bad')
         if generation.dispatched:
             reason = '已要求停止'
             await settle(jid, status='failed', stage='停止後待確認', error='已要求停止，尚未確認顯卡作業是否結束。')
         else:
-            reason = plain_error(exc)
+            reason, refused = plain_error(exc), isinstance(exc, noctq_comfy.Refused)
             kept = pathlib.Path(res['image_path']) if res else None
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
     finally:
-        if generation.requested.is_set() and not reason:
+        stopped = generation.stopping() or generation.dispatched or noctq_stop.closing.is_set()
+        if generation.stopping() and not reason:
             reason = '已依要求停止'
         noctq_stop.current.reset(token)
         notify.reset(told)
+        noctq_steps.told.reset(stepped)
         noctq_comfy.sending.reset(sent)
         keep_warm.reset(warm)
         live.pop(jid, None)
@@ -686,15 +873,22 @@ async def process(jid, opts, reference, prompt):
         active = None
         if redrawing == jid:
             redrawing = yielding = None
-        next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn')
+        next_in_batch(jid, reason, drawn, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped, refused)
+        mend(jid, opts)
         bump()
+        serve()
         looker.start()
+
+
+def from_pictures(opts, reference):
+    """A new picture that is drawn from others: the ones that the person chose for it, or those of an own style."""
+    return not reference and bool(beside.of(opts) or opts.get('style_ref'))
 
 
 def look_at(res, opts, reference):
     try:
         return inspect(res, INBOX / reference if reference else None,
-                       INBOX / opts['region_mask'] if opts.get('region_mask') else None, 2 if opts.get('reference2') else 1)
+                       INBOX / opts['region_mask'] if opts.get('region_mask') else None, 1 + len(beside.of(opts)))
     except DamagedPicture:
         raise
     except Exception:
@@ -703,7 +897,7 @@ def look_at(res, opts, reference):
 
 
 async def finish(jid, res, clock=None, opts=None, reference=None):
-    global redraw_wish
+    global redraw_wish, mend_next
     if not result_file({'status': 'done', 'result': json.dumps(res)}):
         raise RuntimeError('找不到驗證過的輸出圖。')
     res['checks'] = await asyncio.to_thread(look_at, res, opts or {}, reference)
@@ -713,10 +907,22 @@ async def finish(jid, res, clock=None, opts=None, reference=None):
         res['owned_more'] = await asyncio.to_thread(owned_png.other_proofs, jid, res, OUT, DB)
     if clock:
         res['timing'] = clock.result()
+        clock.way.close()
+        res['way'] = clock.way.kept()
+        noctq_steps.TIMES.learn(opts or {}, bool(reference), res)
+    by_itself = bool(opts) and 'round' in opts
+    if by_itself:
+        res['behind'] = True  # Until it is known to be better than the one before, see weigh().
     await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
+    ways.pop(jid, None)
+    await hand_on(jid)
     if opts and opts.get('redraw_of'):
         await asyncio.to_thread(add_result, opts['redraw_of'], redrawn=jid)
-    if opts and opts.get('follow'):
+    if by_itself and not opts.get('follow'):
+        await asyncio.to_thread(weigh, jid)
+    if opts and opts.get('mend') and redraw.broken(res):
+        mend_next = jid  # Nothing to compare in it. process() draws it again at once.
+    elif opts and opts.get('follow'):
         keep = opts.get('keep_warm')
         if opts.get('redraw'):  # The next picture may start right after the check.
             redraw_wish = jid
@@ -731,10 +937,11 @@ def to_compare(jid):
     if not path or row['archived_at']:
         return None
     opts = json.loads(row['options'])
-    base, second, mask = reference_file(row), reference_file(row, True), None
+    base, mask = reference_file(row), None
+    helpers = [(file, h.get('box')) for n, h in enumerate(beside.of(opts), 1) if (file := helper_file(row, n))]
     if opts.get('region_mask'):
         mask = INBOX / reference_names(jid)['region_mask']
-    return followed.question(row['prompt'], opts, path, base, second, mask if mask and mask.is_file() else None)
+    return followed.question(row['prompt'], opts, path, base, helpers, mask if mask and mask.is_file() else None)
 
 
 def add_result(jid, **more):
@@ -751,12 +958,38 @@ ahead = noctq_ahead.Ahead(noctq_comfy.api)
 
 
 def idle():
-    return active is None and not line and not vision_active and not ahead.running and not noctq_talk.going() and not maintenance.draining and not noctq_stop.closing.is_set()
+    return active is None and not moving() and not vision_active and not ahead.running and not noctq_talk.going() and not maintenance.draining and not noctq_stop.closing.is_set()
+
+
+def tries_of(jid):
+    """The first picture of a request and what was drawn again of it without being asked, the oldest first."""
+    root = (stored_options(jid) or {}).get('redraw_of') or jid
+    with db() as c:
+        rows = c.execute("SELECT * FROM jobs WHERE id=? OR created>=(SELECT created FROM jobs WHERE id=?) AND json_extract(options,'$.redraw_of')=? AND json_extract(options,'$.round') IS NOT NULL ORDER BY created, id",
+                         (root, root, root)).fetchall()
+    return [row for row in map(dict, rows) if result_file(row) and not row['archived_at']]
+
+
+def weigh(jid):
+    """The better one of the tries stands in front. The others stay in their group behind it. Returns the row in front and all of them."""
+    tries = tries_of(jid)
+    if not tries:
+        return None, []
+    best = redraw.front([(row['id'], json.loads(row['result'])) for row in tries])
+    for row in tries:
+        behind, known = row['id'] != best, json.loads(row['result'])
+        if 'behind' in known and known['behind'] != behind:
+            add_result(row['id'], behind=behind)
+    if len(tries) > 1 and best != tries[0]['id'] and json.loads(tries[0]['result']).get('redrawn') != best:
+        add_result(tries[0]['id'], redrawn=best)
+    return next(row for row in tries if row['id'] == best), tries
 
 
 def told(jid, found):
     global redraw_next
-    if found['level'] == 'warn' and jid == redraw_wish:
+    weigh(jid)
+    noctq_steps.TIMES.add('look', found['seconds'])
+    if jid == redraw_wish:
         redraw_next = jid
 
 
@@ -768,9 +1001,25 @@ def redraw_missed():
         return
     with db() as c:
         newest = c.execute('SELECT id FROM jobs ORDER BY created DESC, id DESC LIMIT 1').fetchone()
+    row, tries = weigh(jid)
+    if row and newest['id'] == jid and missed_in(row):
+        first, done = json.loads(tries[0]['options']), sum(bool(json.loads(t['options']).get('missed')) for t in tries)
+        if done < redraw.times(first.get('redraw')):
+            more = {'redraw': first['redraw']} if done + 1 < redraw.times(first['redraw']) else {}
+            launch(repeat(row, reserve(automatic=True), missed_in(row), by_itself={'redraw_of': tries[0]['id'], 'round': done + 1, **more}))
+
+
+def mend(jid, opts):
+    """A black, flat or noisy picture, or a change that changed nothing, is drawn once more at once. The first one stays."""
+    global mend_next
+    if mend_next != jid:
+        return
+    mend_next = None
     row = get(jid)
-    if newest['id'] == jid and result_file(row) and not row['archived_at']:
-        launch(repeat(row, reserve(automatic=True), missed_in(row)))
+    if idle() and result_file(row) and not row['archived_at']:
+        launch(repeat(row, reserve(automatic=True), [], by_itself={'redraw_of': jid, 'round': 0, **({'redraw': opts['redraw']} if opts.get('redraw') else {})}))
+    elif opts.get('follow'):
+        looker.add(jid, opts['follow'], opts.get('keep_warm'))
 
 
 looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
@@ -797,16 +1046,25 @@ def missed_in(row):
     return redraw.missed(json.loads(row['result']).get('followed'))
 
 
-async def repeat(row, token, points=None, waits=False):
-    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight."""
+async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None):
+    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed. by_itself: options of one that nobody asked for."""
     global active, redrawing
     made = []
     try:
-        prompt, opts = redraw.again(row, points)
-        opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
+        prompt, opts = redraw.instead(row) if instead else redraw.again(row, points)
+        opts.update(by_itself or {})
+        plan = opts.pop('line', None) or {}
+        count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
+        if not fixed:
+            opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
         reference = row['reference'] and reference_names(token)['reference']
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
+        share(opts, token, reference, count)
+        if waits and plan:
+            opts['line'] = plan
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
+        if instead:
+            need_instead({row['id']: token})
     except (ValueError, KeyError, sqlite3.Error):
         log.exception('Could not draw %s again', row['id'])
         discard(made)
@@ -817,7 +1075,14 @@ async def repeat(row, token, points=None, waits=False):
     if waits:
         join_line(token, prompt, opts)
     else:
-        begin(token, prompt, reference, opts)
+        begin(token, prompt, reference, opts, count, fixed, get(token)['batch'])
+        serve()
+
+
+def share(opts, token, reference, count):
+    """The pictures of a batch read the same files in ComfyUI."""
+    if count > 1 and (reference or opts.get('needs') or from_pictures(opts, reference)) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
+        opts['staged'] = token
 
 
 def forget(jid):
@@ -825,7 +1090,7 @@ def forget(jid):
     with db() as c:
         gone = c.execute('DELETE FROM jobs WHERE id=? AND result IS NULL', (jid,)).rowcount
     if gone:
-        discard([INBOX / name for name in (*reference_names(jid).values(), f'board-{jid}-roi.png')])
+        discard(INBOX.glob(f'board-{jid}*.png'))
 
 
 def taken():
@@ -850,12 +1115,183 @@ async def clear_way(seconds=20, key=None):
 
 # ---------- the line of waiting jobs ----------
 def in_line(jid, prompt, opts):
-    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1)}
+    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1), **({'needs': opts['needs']} if opts.get('needs') else {})}
+
+
+def standing():
+    """{id: (ready, soon or stuck, the ways out)} for the waiting jobs that need the picture of another one, see noctq_after.py."""
+    global stand
+    needs = tuple((job['id'], job['needs']) for job in line if job.get('needs'))
+    if not needs:
+        return {}
+    if stand[0] != (now := (changes, needs, *recovering)):
+        try:
+            with db() as c:
+                stand = now, after.standing(c, line[:], recovering)
+        except sqlite3.OperationalError as exc:
+            log.warning('History is busy, the line looks again: %s', exc)
+    return stand[1]
+
+
+def moving():
+    """The jobs of the line that will be drawn without anybody's help. What cannot start blocks nothing."""
+    how = standing()
+    return [job for job in line if how.get(job['id'], ('',))[0] != 'stuck']
+
+
+def line_view():
+    how = standing()
+    return [{**job, **({'stuck': True, 'ways': how[job['id']][1]} if how.get(job['id'], ('',))[0] == 'stuck' else {})} for job in line]
+
+
+def need_instead(moves):
+    """Another job draws the picture that some of them need. {the one until now: the new one}. The database says it already."""
+    for job in line:
+        if job.get('needs') in moves:
+            job['needs'] = moves[job['needs']]
+    bump()
+
+
+def take_base(jid):
+    """The picture that this change waited for is there. Write its own copy, as store_pictures() does for one that is there at once."""
+    opts = stored_options(jid)
+    need = opts.get('needs')
+    if not need:
+        return
+    path = result_file(get(need))
+    if path is None:
+        raise ValueError('原成品找不到，請重新選圖。')
+    source, base = path.read_bytes(), INBOX / reference_names(jid)['reference']
+    base.unlink(missing_ok=True)  # From a try that was cut short.
+    notes = encode_reference(source, base, own=True)
+    check_shape(base.name, opts)
+    start_from(jid, need, base.name, {*embedded(source), *ancestors(stored_options, need)}, need, notes=notes)
+
+
+def start_from(jid, waited, reference, seeds, previous, under=None, needs=None, notes=()):
+    """Write into a waiting change with which picture it begins. waited: the one that it needed until now. needs: the new one is not there yet either.
+
+    Returns False when it needs another one by now."""
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        opts = json.loads(c.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()[0])
+        if opts.get('needs') != waited:
+            return False
+        # The person may have taken off the style of the picture that was meant. Then none comes back with another one.
+        if 'wears' in opts and (opts['wears'] or not worn(opts['previous'])):
+            opts['wears'] = worn(previous) if previous else None
+        for key in ('needs', 'before'):
+            opts.pop(key, None)
+        if needs:
+            opts['needs'] = needs
+        moved = previous != opts['previous']
+        if moved:
+            opts.pop('under', None)
+            opts.update({'under': under} if under else {}, previous=previous)
+        brothers.note_under(c, opts)
+        opts['base_seeds'] = sorted({*opts.get('base_seeds', ()), *seeds})
+        separate_seed(opts, (opts.get('line') or {}).get('fixed'))
+        if notes:
+            opts['notes'] = list(dict.fromkeys([*opts.get('notes', ()), *notes]))
+        c.execute('UPDATE jobs SET reference=?, options=? WHERE id=?', (reference, json.dumps(opts, ensure_ascii=False), jid))
+        if moved:  # What waits for this one stands below the same picture.
+            brothers.hang(c, c.execute('SELECT family FROM jobs WHERE id=?', (jid,)).fetchone()[0])
+    worn.cache_clear()
+    bump()
+    return True
+
+
+async def hand_on(jid):
+    """The changes that waited for this picture get their copies of it at once. So it can be deleted, and they are drawn all the same."""
+    for job in [job for job in line if job.get('needs') == jid]:
+        try:
+            await asyncio.to_thread(take_base, job['id'])
+            job.pop('needs', None)
+        except (ValueError, OSError, sqlite3.Error) as exc:  # It is tried again when it is its turn. Then the person hears why.
+            log.warning('No copy yet for %s: %s', job['id'], exc)
+
+
+skipping = asyncio.Lock()  # Pressed twice, the second one finds that the first has done it.
+SETTLED = '這件沒有在等前一張，或已經開始畫。'
+
+
+async def skip_failed(req):
+    """The picture that this change waits for has failed. Let it begin with the one that the failed one began with."""
+    jid = req.match_info['jid']
+    async with skipping:
+        job, (how, ways) = next((job for job in line if job['id'] == jid), None), standing().get(jid, ('', []))
+        if not job or how != 'stuck':
+            return error(409, SETTLED)
+        if 'before' not in ways:
+            return error(400, '再前面沒有圖可以用。可以補畫前一張，或把這件拿掉。' if ways else '這件在等的那件也還沒決定，請先處理那一件。' if any(j['id'] == job['needs'] for j in line) else
+                         '前一張已經永久刪除，再前面也沒有圖可以用。請把這件拿掉，文字會留在垃圾桶裡。')
+        waited = job['needs']
+
+        def write():
+            with db() as c:
+                start = after.earlier(c, jid, waited)
+            base = None
+            if start.get('reference'):
+                (INBOX / reference_names(jid)['reference']).unlink(missing_ok=True)
+                base = own_copy(start['reference'], reference_names(jid)['reference']).name
+                check_shape(base, stored_options(jid))
+            seeds, needs = start['base_seeds'] if 'base_seeds' in start else ancestors(stored_options, start.get('previous')), start.get('needs')
+            return start_from(jid, waited, base, seeds, start.get('previous'), start.get('under'), needs), needs
+        try:
+            changed, needs = await asyncio.to_thread(write)
+        except (ValueError, OSError) as exc:
+            return error(400, str(exc)[:300] if isinstance(exc, ValueError) else '再前一張的檔案找不到了，請重新選圖。')
+        if not changed:  # Somebody has the failed one drawn anew at this moment.
+            return error(409, SETTLED)
+        job.pop('needs', None)
+        job.update({'needs': needs} if needs else {})
+        bump()
+    serve()
+    return reply(state(get(jid)))
 
 
 async def free_now(key=None):
     """True when a new job may start at once. Otherwise it goes to the end of the line."""
-    return not line and not taken() and await clear_way(key=key)
+    return not moving() and not taken() and await clear_way(key=key)
+
+
+async def build_on(jid, prompt, opts, fixed=False):
+    """The picture that this change was sent after is there now, or it never came. See noctq_onward.py."""
+    found, skipped = await asyncio.to_thread(onward.source, opts['after'], stored_options,
+                                             lambda j: onward.newest_of(db, lambda i: result_file(get(i)), j, stored_options(j)))
+    if found and found != opts.get('previous'):
+        try:
+            await asyncio.to_thread(begin_with, jid, prompt, opts, found, fixed)
+        except (ValueError, OSError):
+            log.exception('Could not go on from %s', found)
+            onward.note(opts, onward.APART)
+            return
+    if skipped:
+        onward.note(opts, onward.SKIPPED)
+
+
+def begin_with(jid, prompt, opts, found, fixed):
+    """Put the finished picture in the place of the base picture that was sent along."""
+    names, source = reference_names(jid), result_file(get(found)).read_bytes()
+    base, spare, mask = INBOX / names['reference'], INBOX / f'board-{jid}-next.png', opts.get('region_mask')
+    try:
+        notes = encode_reference(source, spare, sizes.REGION_EDGE if mask else sizes.STAGE_EDGE, own=True)
+        if mask:
+            validate_mask_source(source)
+            with Image.open(spare) as new, Image.open(INBOX / mask) as drawn:
+                if new.size != drawn.size:
+                    raise ValueError('選區和前一張的大小不同。')
+        check_shape(spare.name, opts)
+        os.replace(spare, base)  # The old copy may be shared with another job.
+    finally:
+        spare.unlink(missing_ok=True)
+    for words in notes:
+        onward.note(opts, words)
+    opts.update(previous=found, base_seeds=sorted({*opts.get('base_seeds', ()), *embedded(source), *ancestors(stored_options, found)}))
+    onward.look_after(opts, prompt, worn(found), bool(opts.get('plain')))
+    separate_seed(opts, fixed)
+    with db() as c:
+        c.execute('UPDATE jobs SET family=(SELECT COALESCE(family,id) FROM jobs WHERE id=?) WHERE id=?', (found, jid))
 
 
 def join_line(jid, prompt, opts):
@@ -866,29 +1302,53 @@ def join_line(jid, prompt, opts):
 
 def serve():
     global serving
-    if line and (serving is None or serving.done()):
+    if moving() and (serving is None or serving.done()):
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False, waited=False):
-    """Draw a stored job. The workbench is already claimed for it. waited: it stood in the line."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False):
+    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself. waited: it stood in the line."""
     global batch, last_batch
     if not waited:  # From the line it begins at once, and until then no page may have heard how the batch before it ended.
         last_batch = None
     if count > 1:
-        batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
+        batch = {'id': token, 'group': group or token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
     launch(process(token, opts, reference, prompt))
+
+
+AWAY = 'ComfyUI 沒有回應，連上後會自動接著畫。'
+
+
+async def comfy_there():
+    try:
+        await asyncio.to_thread(noctq_comfy.api, '/queue')
+    except (noctq_comfy.ComfyError, OSError, ValueError) as exc:
+        if isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+            noctq_steps.LOADED.emptied()  # It ended. The next one begins with nothing.
+        return False
+    return True
+
+
+async def comfy_back(jid):
+    """The same for the next picture of a batch. It is there and waits, so the person sees why and can stop it."""
+    waited = False
+    while not await comfy_there():
+        noctq_stop.check()
+        if not waited:
+            waited = True
+            if jid in ways:
+                ways[jid].enter('wait', note=AWAY)
+            progress(jid, stage=AWAY)
+        await asyncio.sleep(.5)
+    if waited:
+        progress(jid, stage=BEGINS)
 
 
 async def comfy_answers():
     """Without ComfyUI every waiting job would fail one after another, so the line stands still until it is back."""
     global line_note
-    try:
-        await asyncio.to_thread(noctq_comfy.api, '/queue')
-        note = None
-    except (noctq_comfy.ComfyError, OSError, ValueError):
-        note = 'ComfyUI 沒有回應，連上後會自動接著畫。'
+    note = None if await comfy_there() else AWAY
     if note != line_note:
         line_note = note
         bump()
@@ -896,27 +1356,44 @@ async def comfy_answers():
 
 
 async def serve_line():
-    """Start the waiting jobs one after another, each as soon as the workbench is free."""
+    """Start the waiting jobs one after another, each as soon as the workbench is free. One that still needs a picture lets the others pass."""
     global active, line_note
-    while line and not noctq_stop.closing.is_set():
+    while moving() and not noctq_stop.closing.is_set():
         if taken() or maintenance.draining:
             await asyncio.sleep(.1)
             continue
         if not await comfy_answers() or not await clear_way() or maintenance.draining:
             await asyncio.sleep(.5)
             continue
-        if not line:
-            break
+        how = standing()
+        job = next((job for job in line if how.get(job['id'], ('ready',))[0] == 'ready'), None)
+        if not job:
+            await asyncio.sleep(.1)
+            continue
         # Nothing awaits between the last check and this claim.
-        job = line.pop(0)
+        line.remove(job)
         jid = active = job['id']
         try:
+            if job.get('needs'):
+                try:
+                    await asyncio.to_thread(take_base, jid)
+                except (ValueError, OSError) as exc:
+                    await settle(jid, status='failed', stage='未完成', error=plain_error(exc))
+                    active = None
+                    bump()
+                    continue
             row = get(jid)
             opts = json.loads(row['options'])
             plan = opts.pop('line', None) or {}
+            if opts.get('after'):
+                await build_on(jid, row['prompt'], opts, bool(plan.get('fixed')))
+            count = plan.get('count', 1)
+            first = {'batch': jid, 'nth': 0} if count > 1 and not row['batch'] else {}  # An older release put it into the line.
             # The list is in the order of drawing, and the time that is left counts from here.
-            await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
-            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')), waited=True)
+            await settle(jid, status='queued', stage='已送出', created=stamp(), options=opts, **first)
+            if plan.get('written'):  # See write_waiting(). The page then expects less time.
+                progress(jid, words='ready')
+            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'], waited=True)
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -946,20 +1423,33 @@ async def leave_line(req):
     line[:] = [job for job in line if job['id'] not in gone]
     for jid in gone:
         await settle(jid, status='failed', stage='已取消', error='已取消排隊，可以帶回設定。', archived_at=stamp())
-    bump()
+
+    def give_back():
+        with db() as c:
+            back = {jid: failed for jid in gone if (failed := brothers.give_place_back(c, jid))}
+            for jid, failed in back.items():
+                after.move(c, jid, failed)
+            return back
+    back = await asyncio.to_thread(give_back)
+    need_instead(back)
+    (placed if back else bump)()
     looker.start()
     return reply({'removed': gone})
 
 
-def next_in_batch(jid, reason, warned=False):
-    """Runs on the server, so closing or reloading the page no longer ends a batch."""
+def next_in_batch(jid, reason, drawn, warned=False, stopped=False, refused=False):
+    """Runs on the server, so closing or reloading the page no longer ends a batch.
+
+    A picture that failed is counted, and the next one is drawn. A person ends it early, or a ComfyUI without the model file, because no other
+    picture could be drawn either. drawn: the picture is there. A stop can come while it is checked."""
     global active, batch, last_batch
     if not batch or batch['current'] != jid:
         return
-    if not reason:
-        batch['done'] += 1
-        batch['warned'] += warned
-    if not reason and batch['left']:
+    batch['reason'] = reason or batch['reason']
+    batch['done'] += drawn
+    batch['warned'] += drawn and warned
+    batch['failed'] += not drawn and not stopped
+    if batch['left'] and not stopped and not refused:
         token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
         if batch.get('words'):  # Written while the large model was there.
             ready = batch['words'].pop(0)
@@ -968,20 +1458,22 @@ def next_in_batch(jid, reason, warned=False):
                 opts.pop(key, None)
             opts.update(ready)
         opts.pop('asked_seed', None)
+        opts['series'] = batch['id']
         opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
         made = []
         try:
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
-            insert(token, prompt, reference, opts)
+            insert(token, prompt, reference, opts, batch=batch['group'])
             batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
             active = token
             launch(process(token, opts, reference, prompt))
             return
         except (ValueError, sqlite3.Error) as exc:
             discard(made)
-            reason = plain_error(exc)
-    last_batch = {'id': batch['id'], 'ids': batch['ids'], 'total': batch['total'], 'done': batch['done'], 'warned': batch['warned'], 'reason': reason, 'ended': stamp()}
+            batch['reason'] = plain_error(exc)
+    # reason: why some are missing, or None. It is the last one that was told.
+    last_batch = {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, **({'reason': None} if batch['done'] == batch['total'] else {}), 'ended': stamp()}
     batch = None
 
 
@@ -1001,7 +1493,7 @@ def batch_view():
     # texts: how many the pictures after this one still need. The page counts their time.
     vary = in_batch('vary')
     texts = batch['left'] - len(batch.get('words', ())) if vary else 0
-    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
+    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
 
 
 def launch(work):
@@ -1038,6 +1530,7 @@ async def recover(rows):
         finally:
             noctq_stop.current.reset(token)
             active = generation = None
+            recovering.discard(jid)
             bump()
     looker.start()
 
@@ -1088,13 +1581,15 @@ def collect_result(jid, opts, reference=None):
             path.with_name(path.name.replace('_00001_', '_00002_')).unlink(missing_ok=True)
             path = extension.lay_back(path, picture, canvas, box)
             res.update(image_path=str(path), image_url=view_url(path.name))
-    elif opts.get('backdrop'):
-        res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
-    # ComfyUI scales a new picture itself, but not one that is drawn from the pictures of a style.
-    elif (wanted := opts.get('size') or opts.get('style_ref') and list(sizes.text_size(opts['preset'], opts['aspect'])[1])) and list(size) != wanted:
-        padded = path.with_name(path.name.replace('_00001_', '_00002_'))
-        padded = padded if padded.is_file() else fit(path, tuple(wanted))
-        res.update(image_path=str(padded), image_url=view_url(padded.name), size=wanted)
+    else:
+        if opts.get('backdrop'):
+            res['alpha' if opts['backdrop'] == 'none' else 'tile'] = True
+        # ComfyUI scales a new picture itself, but not one that is drawn from other pictures. A pattern keeps the size that it was drawn in.
+        wanted = opts.get('size') or from_pictures(opts, reference) and opts.get('backdrop') != 'tile' and list(sizes.text_size(opts['preset'], opts['aspect'])[1])
+        if wanted and list(size) != wanted:
+            padded = path.with_name(path.name.replace('_00001_', '_00002_'))
+            padded = padded if padded.is_file() else fit(path, tuple(wanted), bool(res.get('alpha')))
+            res.update(image_path=str(padded), image_url=view_url(padded.name), size=wanted)
     return res
 
 
@@ -1130,6 +1625,8 @@ async def guard(req, handler):
         res.headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
+    if shared.HEADER in req.headers:  # A page of an older release does not say it, and hears nothing of it.
+        res.headers[shared.HEADER] = shared.mark()
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
     res.headers['Cache-Control'] = res.headers.get('Cache-Control', 'no-cache' if req.path.startswith('/static/') else 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
@@ -1159,7 +1656,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'island.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1229,6 +1726,11 @@ async def options(req):
     return reply({**sizes.options(), 'styles': styles.listed()})
 
 
+async def picture_room(req):
+    """How many pictures one job can have, the large one included, or null when ComfyUI does not say. In a call of its own, because a ComfyUI that is away takes its time."""
+    return reply({'pictures': await asyncio.to_thread(noctq_comfy.picture_room)})
+
+
 async def trained_styles(req):
     """The LoRA files that ComfyUI can load, without the one for fewer steps."""
     try:
@@ -1241,7 +1743,7 @@ async def trained_styles(req):
 
 def stop_state():
     if generation is not None and active == generation.jid:
-        return {'key': generation.jid, 'requested': generation.requested.is_set(), 'problem': generation.problem}
+        return {'key': generation.jid, 'requested': generation.stopping(), 'problem': generation.problem}
     if vision_active and vision_state and assistant_task is not None and not assistant_task.done():
         return {'key': vision_state['started'], 'requested': bool(vision_state.get('stopping'))}
     return None
@@ -1249,6 +1751,7 @@ def stop_state():
 
 async def stop_work(req):
     """scope 'rest' lets the current image finish and drops only the images after it."""
+    global yielding
     try:
         payload = await body(req)
     except (ValueError, TypeError):
@@ -1263,6 +1766,8 @@ async def stop_work(req):
         bump()
         return reply({'requested': True}, 202)
     if not current['requested']:
+        if active and active == redrawing:
+            yielding = active  # Nobody asked for this one, so it leaves no trace, and no other one follows.
         if generation is not None:
             generation.request()
         else:
@@ -1321,7 +1826,7 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
     """One page of the history or of the trash. Search runs over every row, not only the newest page.
 
     The history is what no folder has. folder: only this one, or 'any' of them. The first page also brings the newest pictures of the
-    folders in held, and the jobs in also wherever they are."""
+    folders in held, and the jobs in also wherever they are. Every page but that of the trash brings in brothers what the groups on it need besides."""
     key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
     where, values = [side, *(['starred = 1'] if starred else [])], []
     if not trash:
@@ -1350,8 +1855,13 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
         if trash:
             return {'trash': page, 'trash_more': more}
         found = {'jobs': page, 'has_more': more}
+
+        def beside(shown):
+            """Not in also: a page of an older release puts every row from there on its list once more with each answer."""
+            others = [state(dict(c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())) for jid in brothers.missing(c, shown)]
+            return {'brothers': others} if others else {}
         if before or query or starred or folder:
-            return {**found, 'groups': folders.groups_of(c, rows)} if folder else found
+            return {**found, **beside(page), **({'groups': folders.groups_of(c, rows)} if folder else {})}
         history = read_trash_snapshot(c)
         gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
         count, pictures = c.execute("SELECT COUNT(*), COUNT(CASE WHEN status='done' THEN 1 END) FROM jobs INDEXED BY jobs_places WHERE archived_at IS NULL AND folder IS NULL").fetchone()
@@ -1364,6 +1874,7 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
             row = c.execute('SELECT * FROM jobs WHERE id=? AND archived_at IS NULL', (jid,)).fetchone()
             if row and jid not in have:
                 around.setdefault('also', []).append(state(dict(row)))
+        around |= beside([*page, *(j for one in around.get('held', {}).values() for j in one['jobs']), *around.get('also', ())])
     return {**found, **around, 'count': count, 'pictures': pictures, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
@@ -1388,7 +1899,7 @@ async def listing(req):
 
     def around():
         return {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
-                'last_batch': last_batch, 'line': [*line], 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
+                'last_batch': last_batch, 'line': line_view(), 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
 
     def mark(now):
         seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
@@ -1397,7 +1908,7 @@ async def listing(req):
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
     while req.headers.get('If-None-Match') == (tag := mark(now := around())):
-        if time.monotonic() >= until:
+        if time.monotonic() >= until or req.headers.get(shared.HEADER, shared.mark()) != shared.mark():  # Another device wrote something. The page asks for it at /api/shared.
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
     # Two parts: everything else, and the steps. A page that has everything else gets only what the running picture says of itself.
@@ -1429,8 +1940,11 @@ async def archive(req):
 
     def write():
         with db() as c:
-            return [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
-                                                                   (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
+            moved = [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
+                                                                    (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
+            if not hide:
+                brothers.settle(c, moved)
+            return moved
     moved = await asyncio.to_thread(write)
     placed()
     return reply({'changed': len(moved), 'ids': moved})
@@ -1456,6 +1970,28 @@ async def star(req):
     return reply({'changed': changed, 'starred': on} if 'ids' in b else {'id': ids[0], 'starred': on})
 
 
+async def pick(req):
+    """Choose one of the pictures of a sentence, or take that back. Nothing is deleted. The one that was chosen before loses its mark.
+
+    picked: true, false, or the time of an older choice from was in an earlier answer, which brings that one back as it was."""
+    jid = req.match_info['jid']
+    try:
+        wish = (await body(req)).get('picked')
+        when = stamp() if wish is True else None if wish is False else datetime.datetime.fromisoformat(wish).isoformat()
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '無法辨識要選的圖。')
+
+    def write():
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return brothers.pick(c, jid, when)
+    was = await asyncio.to_thread(write)
+    if was is None:
+        return error(404, '找不到這張圖。')
+    bump()
+    return reply({'id': jid, 'picked': when, 'was': was})
+
+
 async def purge(req):
     global purges
     try:
@@ -1479,6 +2015,7 @@ async def purge(req):
             def capture(conn, targets):
                 nonlocal files, total, gone
                 gone = tuple(targets)
+                after.keep_ways(conn, gone)
                 for jid in gone:
                     row = conn.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()
                     staged.add(row and json.loads(row['options']).get('staged') or jid)
@@ -1511,10 +2048,9 @@ async def purge(req):
         return error(503, '無法刪除記錄，沒有更動原始圖片。')
 
 
-def reference_file(row, second=False, key=None):
+def reference_file(row, key='reference'):
     if not row:
         return None
-    key = key or ('reference2' if second else 'reference')
     name = reference_names(row['id'])[key]
     try:
         stored = row['reference'] if key == 'reference' else json.loads(row['options']).get(key)
@@ -1524,11 +2060,23 @@ def reference_file(row, second=False, key=None):
     return path if stored == name and path.is_file() else None
 
 
+def helper_file(row, n):
+    """This job's own copy of the picture that helped as number n, from 1."""
+    try:
+        helpers = beside.of(json.loads(row['options'])) if row else []
+    except (ValueError, AttributeError):
+        return None
+    name = beside.file_name(row['id'], n) if 0 < n <= len(helpers) else None
+    return INBOX / name if name and helpers[n - 1]['file'] == name and (INBOX / name).is_file() else None
+
+
 async def show_file(req):
     jid = req.match_info['id']
     row = await asyncio.to_thread(get, jid) if ID.fullmatch(jid) else None
     if req.path.startswith('/image/'):
         path = result_file(row)
+    elif req.path.startswith('/helper/'):
+        path = helper_file(row, int(req.match_info['n']))
     else:
         path = reference_file(row, key=req.path.split('/')[1])
     if not path:
@@ -1557,14 +2105,14 @@ making = {}  # Small pictures on their way. Whoever asks for the same one meanwh
 
 def small_copy(jid, which, width):
     row = get(jid) if ID.fullmatch(jid) else None
-    path = result_file(row) if which == 'result' else reference_file(row)
+    path = result_file(row) if which == 'result' else helper_file(row, int(which[6:])) if which.startswith('helper') else reference_file(row)
     if not path:
         return None
     changed = path.stat().st_mtime_ns
     return path, changed, make_thumb(path, width)
 
 
-def still_there(kept):
+def unchanged(kept):
     """Somebody may have replaced the file or taken it away. One look at the disk, and none at the history."""
     try:
         return kept[0].stat().st_mtime_ns == kept[1]
@@ -1585,14 +2133,14 @@ async def new_thumb(key):
 
 async def thumb(req):
     """Small previews live in memory only. A 3 MB PNG becomes about 15 KB, and about 150 KB when it fills the screen of a phone."""
-    jid, which = req.match_info['id'], 'result' if req.query.get('of', 'result') == 'result' else 'reference'
+    jid, which = req.match_info['id'], req.query.get('of', 'result')
     try:
-        width = min(2048, max(96, int(req.query.get('w', '320'))))
+        width, n = min(2048, max(96, int(req.query.get('w', '320')))), int(req.query.get('n', '1'))
     except ValueError:
         return error(400, '縮圖寬度不正確。')
-    key = (jid, which, width)
+    key = (jid, f'helper{n}' if which == 'helper' else which if which == 'result' else 'reference', width)
     kept = thumbs.get(key)
-    if not kept or not still_there(kept):
+    if not kept or not unchanged(kept):
         task = making.get(key)
         if task is None:
             task = making[key] = launch(new_thumb(key))
@@ -1744,25 +2292,42 @@ async def prompt_preview(req):
                         {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think)
 
 
+async def read_helpers(b):
+    """The pictures that help, as a request names them: [(what is stored of it, the picture, whether it was drawn here)]."""
+    rows = []
+    for about, kind, value in beside.asked(b):
+        if kind == 'upload':
+            rows.append((about, await decode(value, '參考圖'), False))
+            continue
+        row = get(value) if ID.fullmatch(value) else None
+        path = result_file(row)
+        if path is None:
+            raise ValueError('加的那張圖還沒畫好，請等它完成。' if row and row['status'] in ('waiting', 'queued', 'running') else '加的那張圖找不到了，請重新選圖。')
+        rows.append((about, await asyncio.to_thread(path.read_bytes), True))
+    return rows
+
+
 async def draft_pictures(b):
-    """The pictures of a draft, before any job owns a copy of them. Returns functions that open them."""
-    again, previous = b.get('reference_from'), b.get('previous')
+    """The pictures of a draft, before any job owns a copy of them. Returns functions that open them. The writer of a new picture sees none."""
+    again, previous, helpers = b.get('reference_from'), b.get('previous'), await read_helpers(b)
+    own = [lambda data=data, box=about.get('box'): beside.cut(load_small(data), box) for about, data, _ in helpers]
     if again:
         row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
-        second = json.loads(row['options']).get('reference2')
-        return [lambda name=name: stored(name) for name in (row['reference'], second) if name]
+        old = [] if own else [lambda h=h: beside.cut(stored(h['file']), h.get('box')) for h in beside.of(json.loads(row['options']))]
+        return [lambda: stored(row['reference']), *old, *own]
     if previous:
-        path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
+        row = get(previous) if isinstance(previous, str) and ID.fullmatch(previous) else None
+        path = result_file(row)
         if path is None:
-            raise ValueError('原成品找不到，請重新選圖。')
-        raw = [await asyncio.to_thread(path.read_bytes)]
+            raise ValueError('前一張還沒畫好，所以還不能先看補寫。可以直接送出，它會等前一張。' if after.expected(row) else '原成品找不到，請重新選圖。')
+        large = await asyncio.to_thread(path.read_bytes)
+    elif b.get('upload'):
+        large = await decode(b['upload'], '底圖')
     else:
-        raw = [await decode(b['upload'], '底圖')] if b.get('upload') else []
-    if b.get('upload2'):
-        raw.append(await decode(b['upload2'], '參考圖'))
-    return [lambda data=data: load_small(data) for data in raw]
+        return []
+    return [lambda: load_small(large), *own]
 
 
 def load_small(data):
@@ -1837,26 +2402,112 @@ def take_seed(key, opts, fixed):
 async def write_ahead(req):
     """Write the details of a draft that was not sent yet. It takes the body of a job, and only the time of an idle workbench."""
     try:
-        prompt, _, fixed, opts = check_request(await body(req))
+        b = await body(req)
+        prompt, _, fixed, opts = check_request(b)
     except (ValueError, AttributeError, TypeError) as exc:
         return error(400, str(exc) or '資料格式不正確。')
     key = key_for(prompt, opts)
+    if b.get('other') is True and not fixed:  # The person wants to see other words for the same sentence.
+        ahead.forget(key)
     if not fixed and (seed := ahead.seed(key)) is not None:
         opts['seed'] = seed
     # A larger model would push the image model out, and an edit has a picture to look at first.
-    ready = bool(key and not opts.get('helper') and active is None and not line and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
+    ready = bool(key and not opts.get('helper') and active is None and not moving() and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
     if ready:
         ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), lambda: idle() and noctq_ahead.card_is_ours(), CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
         looker.start()
-    return reply({'ready': ready})
+    return reply({'ready': ready, **({'text': ahead.words(key)} if ready else {})})
 
 
-def insert(token, prompt, reference, opts, waits=False):
+def times_before():
+    """How long the last pictures took, once after the start."""
+    with db() as c:
+        rows = c.execute("SELECT options, reference, result FROM jobs WHERE status='done' ORDER BY created DESC LIMIT 200").fetchall()
+    for row in reversed(rows):
+        try:
+            noctq_steps.TIMES.learn(json.loads(row['options']), bool(row['reference']), json.loads(row['result']))
+        except (ValueError, TypeError, AttributeError, KeyError):
+            continue  # One damaged row must not hide the others.
+
+
+OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
+
+
+def comes_between(now):
+    """Who gets the card after the work of this moment and before the next picture, in a few words, or ''. Whoever it is needs other models."""
+    waits, asked = now['waiting'], noctq_talk.waiting - (now['state'] == 'busy' and now['mine'] and now['task'] == 'talk')
+    ours = ('image', 'vision') if vision_active else ('image',)
+    own = next((n for n, t in enumerate(waits) if t['mine'] and t['task'] in ours), -1)  # This work may stand in line itself. Whoever is before it does not count.
+    asked -= sum(t['mine'] and t['task'] == 'talk' for t in waits[:own + 1])
+    if asked > 0:  # Some of them are not in line yet, but they will be before the picture ends.
+        return '對話也在等'
+    return '還有別的工作在等' if any(not t['mine'] or t['task'] not in noctq_steps.SAME_MODELS for t in waits[own + 1:]) else ''
+
+
+def next_card():
+    """What a new picture finds: (the card, the tasks that come before it, why it waits). Whatever this workbench does by itself makes way."""
+    drawn = taken() and active
+    rest = batch['left'] if drawn and batch and batch['current'] == drawn else 0
+    own = get(drawn) if drawn else None
+    first = [*([noctq_steps.task_of(json.loads(own['options']), bool(own['reference']), 1 + rest)] if own else []), *tasks_in_line()]
+    now = LEASE.describe()
+    if first or vision_active:
+        many, between = sum(task['count'] for task in first), comes_between(now)
+        if between:  # A question stood in line before the next picture did. Those that are left of a batch come after it too.
+            first[1:1] = [noctq_steps.SOMEBODY, *(first[:1] if rest else [])]
+        ours, card = now['state'] == 'busy' and now['mine'], noctq_steps.Card()
+        if active or ours and now['task'] == 'image' and (CONFIG.keep_warm_seconds or noctq_steps.LOADED.warm):  # A model in ComfyUI reads. It leaves what it found, or the settings keep it.
+            card = noctq_steps.LOADED.card()
+        elif ours and now['task'] == 'vision':
+            card = noctq_steps.Card(left=next((helper for helper, name in noctq_names.HELPERS.items() if helper in CONFIG.large and name == now['model']), ''))
+        return card, first, (f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完') + (between and '，' + between)
+    if active:
+        return noctq_steps.Card(), [], None  # A repeat that started by itself. It is stopped, and a stop empties the card.
+    if noctq_talk.waiting:
+        return noctq_steps.Card(), [], '等對話答完'
+    if now['state'] == 'busy' and not (looker.busy or ahead.running):  # Whoever it is empties the card before the next one gets it.
+        who = '這裡' if now['mine'] else f"「{now['environment']}」"
+        return noctq_steps.Card(), [], (who + '在訓練，' + ('做完這一步就讓出來' if now['mine'] else '要等它練完') if now['task'] == 'train' else f"{who}正在用顯示卡（{now['label']}）")
+    card = card_now(sure=False)
+    return card, [], OUTSIDE if noctq_steps.LOADED.busy and not card.sure else None
+
+
+async def plan_steps(req):
+    """What a new picture would do, step by step, and which models have to be loaded for it. Nothing is started. With 'uses' the same for every task, by the models that are chosen."""
+    def work():
+        if isinstance(b.get('uses'), dict):
+            return {'uses': noctq_steps.uses(b['uses']), 'on': card_now(sure=False).who()}
+        card, jobs, why = next_card()
+        until = LEASE.kept('until') if not why else None
+        left = noctq_steps.CHECK if why == OUTSIDE else until and max(0, min(noctq_steps.CHECK, round(until - time.monotonic(), 1)))
+        return noctq_steps.answer(b, card, jobs, why, left)
+    try:
+        b = await body(req)
+        return reply(await asyncio.to_thread(work))
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+        return error(400, str(exc) or '資料格式不正確。')
+
+
+def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None, draft=None):
+    """draft: the sentence that this job was made from. It ends together with this, so whatever happens to the answer, it does not wait any more on another device.
+    batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
-        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,family) VALUES (?,?,?,?,?,?,?,?)',
-                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出')), family.family_of(c, token, opts)))
-    bump()
+        if instead:
+            place = brothers.take_place(c, instead, stamp())
+        else:
+            place = dict(zip(('batch', 'nth'), (batch, brothers.next_place(c, batch)) if batch else brothers.beside(c, beside) if beside else ()))
+        after.aim(c, opts)
+        brothers.own_place(c, opts.get('previous'))  # It can be in the trash, while another picture stands at its place.
+        brothers.note_under(c, opts, place.get('batch'))
+        row = {'id': token, 'created': stamp(), 'prompt': prompt, 'reference': reference, 'options': json.dumps(opts, ensure_ascii=False),
+               **dict(zip(('status', 'stage'), ('waiting', '排隊中') if waits else ('queued', '已送出'))), 'family': family.family_of(c, token, opts, place.get('batch')), **place}
+        c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
+        if instead:
+            after.move(c, instead, token)
+        rev = shared.end(c, draft) if draft else 0
+    shared.tell(rev)
+    (placed if instead else bump)()
 
 
 def check_request(b):
@@ -1864,7 +2515,7 @@ def check_request(b):
     prompt = b.get('prompt', '')
     prompt = prompt.strip() if isinstance(prompt, str) else ''
     refining, extend, backdrop = b.get('refine') is True, b.get('extend') or None, b.get('backdrop') or None
-    style = styles.checked(b.get('style'))
+    style, helpers = styles.checked(b.get('style')), beside.asked(b)
     given = b.get('style_pictures')
     if given is not None and (not isinstance(given, list) or len(given) > len(STYLE_FILES) or not all(isinstance(x, str) for x in given)):
         raise ValueError('一個畫風最多附兩張參考圖。')
@@ -1912,36 +2563,38 @@ def check_request(b):
     if not is_length(detail):
         raise ValueError(f'補寫字數要是 {SHORTEST} 到 {LONGEST:,} 之間的範圍，例如 800-1000。')
     follow = checker(b['follow']) if b.get('follow') else None
+    wish, mends = b.get('redraw') if b.get('redraw') in (True, 2, 'all') else None, b.get('mend') is True and b.get('count', 1) == 1
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')
     sources = [bool(b.get(k)) for k in ('upload', 'previous', 'reference_from')]
     if sum(sources) > 1:
         raise ValueError('請只用一張底圖。')
     has_first, has_mask = any(sources), b.get('region_mask') is not None
-    if b.get('upload2') and not has_first:
-        raise ValueError('請先選底圖。')
     if not has_first and size not in (None, '1920x1080'):
         raise ValueError('這個尺寸僅供參考圖模式使用。')
-    if preset == 'localfast' and not b.get('reference_from') and (not has_mask or b.get('upload2') or not has_first):
+    if preset == 'localfast' and not b.get('reference_from') and (not has_mask or helpers or not has_first):
         raise ValueError('快速局部改色需要一張底圖和選區。')
     if b.get('pose') and not has_mask:
         raise ValueError('照片的姿勢要和選區一起送出。')
     if has_mask and (not has_first or size):
         raise ValueError('選區改圖需要底圖，且不能另外指定輸出尺寸。')
-    if refining and (not has_first or has_mask or b.get('upload2') or size or extend):
+    if refining and (not has_first or has_mask or helpers or size or extend):
         raise ValueError('放大精修只需要一張底圖。')
-    if extend and (not has_first or has_mask or b.get('upload2') or size):
+    if extend and (not has_first or has_mask or helpers or size):
         raise ValueError('延伸畫面需要一張底圖，不能和選區、第二張圖或輸出尺寸一起用。')
     if backdrop not in (None, 'none', 'tile') or (backdrop == 'tile' and has_first):
         raise ValueError('無縫圖樣只支援文字生圖。')
-    if backdrop and has_first and (has_mask or b.get('upload2') or size or extend or refining):
+    if backdrop and has_first and (has_mask or helpers or size or extend or refining):
         raise ValueError('去背只需要一張底圖，不能和其他改圖方式一起用。')
+    helper_size = b.get('helper_size') or sizes.HELPED[0]
+    if helper_size not in sizes.HELPED:
+        raise ValueError('不支援的成品大小。')
     if style_only:
         writes = has_first and not extend and not backdrop and (not look or b.get('expand') == 'now')
     else:
         writes = not (refining or extend_only or (backdrop and has_first))
-    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step.
-    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or not (negative or '').strip())
+    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step. With pictures that help there is none either way.
+    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or bool(helpers) or not (negative or '').strip())
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
@@ -1949,12 +2602,14 @@ def check_request(b):
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
-           if has_first and writes and b.get('expand') not in (True, 'now') and follow and b.get('redraw') is True and count == 1 else {}),
+           if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
-        **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
+        **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
+        **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'gaps': True} if style and b.get('style_gaps') is True and noctq_gaps.names(style['text']) else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
+        **({'helper_size': helper_size} if has_first else {}),  # It goes again when nothing helps, see store_references().
         'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 
@@ -1983,22 +2638,32 @@ async def compare(req):
 
 
 async def draw_again(req):
-    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed."""
+    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed.
+
+    instead: true draws one that failed anew at its place. One that is finished meanwhile keeps its place, and gets a brother."""
     missing = req.path == '/api/redraw'
     try:
-        jid = (await body(req)).get('id')
+        b = await body(req)
+        jid, instead = b.get('id'), b.get('instead') is True
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
-    if not row or row['archived_at'] or (not result_file(row) if missing else row['status'] not in ('done', 'failed')):
+    if instead and row and jid in recovering:  # ComfyUI may have finished it while the workbench was closed. Then nothing has to be drawn.
+        while jid in recovering and row['status'] == 'failed':
+            await asyncio.sleep(.1)
+            row = get(jid) or row
+        if row['status'] != 'failed':
+            return reply(state(row), 202)
+    needed = instead and any(job.get('needs') == jid for job in line)  # Taken out of the line, but a change still waits for it.
+    if not row or row['archived_at'] and not needed or (not result_file(row) if missing else row['status'] not in ('done', 'failed')):
         return error(404, '找不到這張成品。')
     points = missed_in(row) if missing else None
     if missing and not points:
         return error(400, '這張圖沒有核對出漏掉的地方。')
-    waits = not await free_now()
+    waits = bool((stored_options(jid) or {}).get('needs')) or not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token, points, waits)
+        await repeat(row, token, points, waits, instead and row['status'] == 'failed')
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)
@@ -2016,7 +2681,7 @@ def separate_seed(opts, fixed):
     """Change the seed when the base picture came from the same one. Remember what the user asked for."""
     seed = clear_of(opts['seed'], opts.get('base_seeds', ()))
     if seed != opts['seed']:
-        opts.update({'asked_seed': opts['seed']} if fixed else {}, seed=seed)
+        opts.update({'asked_seed': opts.get('asked_seed', opts['seed'])} if fixed else {}, seed=seed)  # It can move twice, when the base picture came later.
 
 
 def check_shape(name, opts):
@@ -2032,26 +2697,58 @@ def note_worn(b, opts, previous):
         opts['wears'] = None if b.get('plain') is True else worn(previous)
 
 
+def store_helpers(helpers, token, opts, made):
+    """Write the job's own copies of the pictures that help. Returns notes for the person. helpers come from read_helpers()."""
+    notes, kept = [], []
+    for n, (about, data, drawn) in enumerate(helpers, 1):
+        name = beside.file_name(token, n)
+        made.append(INBOX / name)
+        notes += encode_reference(data, INBOX / name, own=drawn)
+        kept.append({'file': name, **about})
+    if kept:
+        opts['helpers'] = kept
+    return notes
+
+
+def seeds_of(helpers):
+    """No picture starts from the noise of one that it is drawn from."""
+    return {seed for about, data, _ in helpers for seed in (*embedded(data), *ancestors(stored_options, about.get('job')))}
+
+
 async def store_references(b, token, opts, made):
     """Write this job's own copies. Every created file is listed in made, so a failure leaves nothing."""
-    again, previous = b.get('reference_from'), b.get('previous')
+    name = await store_pictures(b, token, opts, made)
+    if (name or opts.get('needs')) and beside.of(opts):
+        # An older release knows one of them, by this name. Without a large picture it would take it for one.
+        opts['reference2'] = beside.file_name(token, 1)
+    else:
+        opts.pop('helper_size', None)
+    return name
+
+
+async def store_pictures(b, token, opts, made):
+    again, previous, helpers = b.get('reference_from'), b.get('previous'), await read_helpers(b)
     names = reference_names(token)
     if again:
         row = get(again) if isinstance(again, str) and ID.fullmatch(again) else None
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous') if old.get(k)})
-        opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
+        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under', *(() if helpers else ('reference2', 'helpers')))
+        opts.update({k: old.get(k) for k in kept if old.get(k)})
+        opts['base_seeds'] = sorted({*(old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))), *seeds_of(helpers)})
         opts['base_key'] = row['family'] or row['id']
         note_worn(b, opts, old.get('previous'))
         made += await asyncio.to_thread(clone_references, again, token, opts, row['reference'])
+        notes = await asyncio.to_thread(store_helpers, helpers, token, opts, made)
+        if notes:
+            opts['notes'] = list(dict.fromkeys([*opts.get('notes', ()), *notes]))
         if opts['region_mask'] and opts['size']:
             raise ValueError('選區改圖不能另外指定輸出尺寸。')
-        if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or opts['reference2']):
+        if any(opts.get(k) for k in ('extend', 'refine', 'backdrop')) and (opts['region_mask'] or beside.of(opts)):
             raise ValueError('延伸畫面、去背與放大精修不能和選區或第二張圖一起用。')
         await asyncio.to_thread(check_shape, names['reference'], opts)
-        if opts['preset'] == 'localfast' and (not opts['region_mask'] or opts['reference2']):
+        if opts['preset'] == 'localfast' and (not opts['region_mask'] or beside.of(opts)):
             raise ValueError('快速局部改色需要一張底圖和選區。')
         return names['reference']
     if b.get('upload'):
@@ -2060,13 +2757,20 @@ async def store_references(b, token, opts, made):
     elif previous:
         path = result_file(get(previous)) if isinstance(previous, str) and ID.fullmatch(previous) else None
         if path is None:
-            raise ValueError('原成品找不到，請重新選圖。')
+            if not still_drawn(previous):
+                raise ValueError('原成品找不到，請重新選圖。')
+            if b.get('region_mask') is not None or b.get('pose'):
+                raise ValueError('前一張畫好之後才能圈選。')
+            opts.update(needs=previous, base_seeds=sorted(seeds_of(helpers)))
+            note_worn(b, opts, previous)
+            if notes := await asyncio.to_thread(store_helpers, helpers, token, opts, made):
+                opts['notes'] = list(dict.fromkeys(notes))
+            return None  # take_base() does the rest.
         source = await asyncio.to_thread(path.read_bytes)
     else:
-        await store_style_pictures(b, token, opts, made)
+        await store_new(b, token, opts, made, helpers)
         return None
-    second = await decode(b['upload2'], '參考圖') if b.get('upload2') else None
-    opts['base_seeds'] = sorted({*embedded(source), *(embedded(second) if second else ()), *ancestors(stored_options, previous)})
+    opts['base_seeds'] = sorted({*embedded(source), *seeds_of(helpers), *ancestors(stored_options, previous)})
     note_worn(b, opts, previous)
     mask, figure = b.get('region_mask'), await decode(b['pose'], '姿勢圖') if b.get('pose') else None
 
@@ -2091,36 +2795,33 @@ async def store_references(b, token, opts, made):
             opts['pose'] = names['pose']
             made.append(INBOX / names['pose'])
             store_figure(figure, base, INBOX / names['pose'])
-        if second:
-            opts['reference2'] = names['reference2']
-            made.append(INBOX / names['reference2'])
-            notes += encode_reference(second, INBOX / names['reference2'])
+        notes += store_helpers(helpers, token, opts, made)
         if notes:
             opts['notes'] = list(dict.fromkeys(notes))
     await asyncio.to_thread(write)
     return names['reference']
 
 
-async def store_style_pictures(b, token, opts, made):
-    """The pictures that go with a style. Only a new picture with its own background uses them, and the words of the style do the rest."""
-    given = b.get('style_pictures') if opts.get('style') else None
-    if not given:
-        return
-    if opts.get('backdrop'):
-        opts['notes'] = ['透明背景和無縫圖樣只用畫風的文字，沒有附上畫風的參考圖。']
-        return
-    names, seeds = reference_names(token), set()
-    sources = [await decode(text, '畫風的參考圖') for text in given]
+async def store_new(b, token, opts, made, helpers):
+    """The pictures that a new one is drawn from: those that help, and the ones that go with a style. A style has them only when the
+    picture has its own background, and its words do the rest."""
+    given, notes = b.get('style_pictures') if opts.get('style') else None, []
+    if given and opts.get('backdrop'):
+        notes.append('透明背景和無縫圖樣只用畫風的文字，沒有附上畫風的參考圖。')
+        given = None
+    names, seeds = reference_names(token), seeds_of(helpers)
+    sources = [await decode(text, '畫風的參考圖') for text in given or ()]
 
     def write():
-        notes = []
+        nonlocal notes
+        notes += store_helpers(helpers, token, opts, made)
         for key, source in zip(STYLE_FILES, sources):
             made.append(INBOX / names[key])
             notes += encode_reference(source, INBOX / names[key])
             opts[key] = names[key]
             seeds.update(embedded(source))
-        if (opts.get('negative') or '').strip():
-            notes.append('附上畫風參考圖時，模型不讀排除的內容。')
+        if (helpers or sources) and (opts.get('negative') or '').strip():
+            notes.append('附上畫風參考圖時，模型不讀排除的內容。' if not helpers else '從別的圖畫新圖時，模型不讀排除的內容。')
         if notes:
             opts['notes'] = list(dict.fromkeys(notes))
     await asyncio.to_thread(write)
@@ -2128,30 +2829,43 @@ async def store_style_pictures(b, token, opts, made):
         opts['base_seeds'] = sorted(seeds)
 
 
+def still_drawn(jid):
+    """Whether a change can wait for this picture. One that started by itself and already makes way will never be there."""
+    row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
+    return after.expected(row) and jid != yielding
+
+
 async def add(req):
-    global active
+    global active, redrawing
     token, made = uuid.uuid4().hex, []
     try:
         b = await body(req)
         prompt, count, fixed, opts = check_request(b)
+        draft = shared.end_of(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
         key = written_key(prompt, opts, fixed)
-        waits = not await free_now(key)
+        needs = still_drawn(b.get('previous'))
+        if needs and b['previous'] == redrawing:
+            redrawing = None  # Somebody wants it now, so nothing pushes it away any more.
+        waits = needs or not await free_now(key)
         take_seed(key, opts, fixed)
         if not waits:
             active = token
             bump()
         reference = await store_references(b, token, opts, made)
+        await asyncio.to_thread(room_for, bool(reference or opts.get('needs')) + len(beside.of(opts)) + sum(bool(opts.get(key)) for key in STYLE_FILES))
         if opts['region_mask'] and isinstance(b.get('region_exact'), bool):
             opts['region_exact'] = b['region_exact']
         separate_seed(opts, fixed)
-        if count > 1 and (reference or opts.get('style_ref')) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
-            opts['staged'] = token
+        share(opts, token, reference, count)
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, token if count > 1 else None, draft=draft)
         made = []
+        if opts.get('after') and not waits:  # The picture became ready on the way.
+            await build_on(token, prompt, opts, fixed)
+            await settle(token, options=json.dumps(opts, ensure_ascii=False))
         # Answer before the first await inside process() can change the row.
         answer = reply(state(get(token)), 202)
         if waits:
@@ -2266,7 +2980,7 @@ def create_app():
         _roi_installed = True
     INBOX.mkdir(parents=True, exist_ok=True)
     interrupted = boot()
-    app = web.Application(client_max_size=61 * 1024**2, middlewares=[guard])
+    app = web.Application(client_max_size=16 * BASE64_LIMIT, middlewares=[guard])  # Several pictures can help at once, each as large as the first.
     app.cleanup_ctx.append(lambda app: maintenance.install(app, sys.modules[__name__]))
 
     async def put_together():
@@ -2277,6 +2991,8 @@ def create_app():
         if interrupted or line:
             launch(resume(interrupted))
         launch(put_together())
+        launch(asyncio.to_thread(times_before))
+        launch(asyncio.to_thread(shared.tidy, db))
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -2287,17 +3003,18 @@ def create_app():
         await asyncio.to_thread(LEASE.cool)
     app.cleanup_ctx.append(lifetime)
     app.add_routes([
-        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/trained-styles', trained_styles),
+        web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/picture-room', picture_room), web.get('/api/trained-styles', trained_styles),
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.get('/api/families/{id}', relatives), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
-        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead),
-        web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
-        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
+        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead), web.post('/api/steps', plan_steps),
+        web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/jobs/{jid}/skip', skip_failed), web.post('/api/trash/purge', purge),
+        web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/helper/{id}/{n:[0-9]{1,3}}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
+    mount_pick(app, sys.modules[__name__])
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
@@ -2306,6 +3023,7 @@ def create_app():
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])
+    shared.mount_shared(app, sys.modules[__name__])
     return app
 
 

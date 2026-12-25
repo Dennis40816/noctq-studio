@@ -19,8 +19,9 @@ import noctq_basalt
 import noctq_effort
 import noctq_names
 import noctq_ollama
+import noctq_steps
 import noctq_stop
-from noctq_comfy import ComfyError, api, clear_staged, finished, upload
+from noctq_comfy import ComfyError, api, beside, clear_staged, finished, upload
 from noctq_config import CONFIG
 from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
@@ -28,7 +29,7 @@ from noctq_lease import Together
 
 BUILT_IN, OTHER_CLIP, OLLAMA, BASALT = 'builtin', 'clip', 'ollama', 'basalt'
 WRITER = '30'
-NEXT_ROUND = 60  # Seconds that a large model stays after a text that was only shown, because the next round often follows.
+NEXT_ROUND = 60  # Seconds that a large model stays after an answer that was only shown, because the next question often follows.
 _there = ContextVar('noctq_large_model_that_is_loaded', default=None)
 _think = ContextVar('noctq_how_much_it_thinks', default=None)
 TOGETHER = Together(LEASE)
@@ -99,7 +100,7 @@ def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature,
 
 
 def _generate(*args, **options):
-    record, *_ = finished(text_graph(*args, **options))
+    record, *_ = finished(beside(text_graph(*args, **options)))
     answer = (record.get('outputs', {}).get('31', {}).get('text') or [''])[0]
     return answer if isinstance(answer, str) else ''
 
@@ -126,11 +127,10 @@ def smaller(picture, look):
 
 
 async def stoppable(work):
-    """Run it, and end it when the user stops the job."""
+    """Run it, and end it when the user stops the job. What is done already counts: whoever asked has to know that the model is still there. The next question or the picture notices the stop."""
     task = asyncio.ensure_future(work)
     try:
-        while not task.done():
-            await asyncio.wait({task}, timeout=.3)
+        while not (await asyncio.wait({task}, timeout=.3))[0]:
             noctq_stop.check()
         return task.result()
     finally:
@@ -162,7 +162,13 @@ def one_text():
     finally:
         _there.reset(token)
         for model in there:
+            noctq_steps.told.get()('load', noctq_steps.IMAGE)  # What comes next needs the picture models back. They come as soon as this one has left.
             noctq_ollama.unload(model)
+
+
+def still_there():
+    """Whether the large model of the text that is written now is loaded. It leaves with a question that is given up in its middle."""
+    return bool(_there.get())
 
 
 @contextmanager
@@ -194,16 +200,25 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
     if not model:  # The settings changed while the job waited in line.
         raise RuntimeError('這個助手已經不在設定裡。請改選別的助手。')
     there = _there.get()
+    if there != [model]:
+        noctq_steps.told.get()('load', current(helper))
     if not there:
         release_memory(api)
     elif there != [model]:
         noctq_ollama.unload(there.pop())
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
     try:
-        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think)))[0]
-    except BaseException:
+        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))[0]
+    except noctq_effort.TooLong:
+        if there is not None:
+            there[:] = [model]
+        noctq_steps.told.get()('failed')
+        raise
+    except BaseException as exc:
         if there:
             there.clear()  # chat() has unloaded it.
+        if isinstance(exc, (RuntimeError, OSError, ValueError, asyncio.TimeoutError)):  # Not when somebody stopped it.
+            noctq_steps.told.get()('failed')
         raise
     if there is not None:
         there[:] = [model]
@@ -228,7 +243,7 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
 async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0, odds=None, first=None, think=None, seat=None):
     """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
 
-    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card.
+    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card. Without it one that is asked alone stays for NEXT_ROUND.
     LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
@@ -238,6 +253,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         think = noctq_effort.usable(model, think or _think.get())
         stage('gpu')
         together = seat is not None and model in noctq_basalt.MODELS
+        stays = keep or (0 if together else NEXT_ROUND)
         card = partial(TOGETHER.hold_async, keep=keep, free=partial(noctq_ollama.unload, model)) if together else LEASE.hold_async
         async with card('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT, uses=noctq_names.helper(helper, bool(png)), model=model) as held:
             if not held.warm:
@@ -252,10 +268,16 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
             elif held.model not in (None, model):
                 await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
-            answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
-                                                       temperature=temperature, seed=seed, keep=bool(keep), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
-            if keep and not together:
-                held.keep(keep, lambda: noctq_ollama.unload(model), model)
+            late = None
+            try:
+                answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
+                                                           temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
+            except noctq_effort.TooLong as exc:
+                late = exc  # Told when the card is given back, because the model stays as after an answer.
+            if not together:
+                held.keep(stays, lambda: noctq_ollama.unload(model), model)
+        if late:
+            raise late
     else:
         stage('analyze')
         if schema:

@@ -1,5 +1,7 @@
 """Every size and region shape, checked without a server or a model."""
+import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -10,9 +12,13 @@ from PIL import Image, ImageChops, ImageDraw, PngImagePlugin
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
+import noctq_beside as beside
+import noctq_comfy
 import noctq_extend as extension
 import noctq_graph
+import noctq_helper
 import noctq_large_region as region
+import noctq_reference
 import noctq_sizes as sizes
 from lab import picture
 from noctq_canvas import canvas
@@ -206,6 +212,91 @@ class EightSteps(WithTurbo):
             validate_graph(plain, (1920, 1080))
 
 
+class SeveralPictures(WithTurbo):
+    """What one and two pictures send stays the same to the byte. ComfyUI keeps what it encoded, and older pictures can be drawn again."""
+    BEFORE = {  # The first 16 digits of the SHA-256 of each graph, from the release before a third picture was possible.
+        '1 True': '0ede7df195fc987f',
+        '1 True alpha': '03b94417b3978cef',
+        '1 True like': '25cf087a0365e347',
+        '1 True posed': '26d7d81b9a562167',
+        '1 False': 'ef90d2701ca9e2ef',
+        '1 False alpha': 'e76160d2edceac3f',
+        '1 False like': '8a652dd5d308dbd2',
+        '1 False posed': 'bb76fdf6e3ced6ed',
+        '1 guided': 'fcec165e7b0101f7',
+        '2 True': '65f7466dd6f94361',
+        '2 True alpha': '297b459681e6a142',
+        '2 True like': 'af1425a88a40003f',
+        '2 True posed': '78d013d5e741c08c',
+        '2 False': 'b1089023a0b3ddf1',
+        '2 False alpha': 'a10cb048176f5f30',
+        '2 False like': '6b2d6118230f2018',
+        '2 False posed': 'e261c6a213b01ae9',
+        '2 guided': 'f21f2fbf2dde35b5',
+    }
+
+    def graph(self, pictures, turbo=False, **more):
+        names, seen = [f'{n:032x}.png' for n in range(1, pictures + 1)], [(1536, 864), (1152, 1152), (928, 1440), (1440, 928), (1152, 1152)]
+        return edit_graph('x', seed=7, prefix=PREFIX.format('Ref'), uploads=names, encoded=seen[:pictures], side=1152, **{**sizes.edit_sampling('quality', turbo), **more})
+
+    def test_one_and_two_pictures_send_what_they_always_sent(self):
+        self.enterContext(mock.patch.object(noctq_graph, 'CONFIG', mock.Mock(unet='u.safetensors', clip='c.safetensors', vae='v.safetensors', turbo_lora='t.safetensors', pose_control='p.safetensors')))
+        a, b = 'a' * 32 + '.png', 'b' * 32 + '.png'
+        made = {}
+        for count in (1, 2):
+            both = dict(prompt='x', seed=7, prefix=PREFIX.format('Ref'), uploads=[a, b][:count], encoded=[(1536, 864), (1152, 1152)][:count], side=1152)
+            for turbo in (True, False):
+                some = {**both, **sizes.edit_sampling('quality', turbo)}
+                made |= {f'{count} {turbo}': edit_graph(**some), f'{count} {turbo} alpha': edit_graph(**some, alpha=True),
+                         f'{count} {turbo} like': edit_graph(**some, canvas=(1920, 1088), lead=('y', sizes.lead_steps(some['steps']))),
+                         f'{count} {turbo} posed': noctq_graph.posed(edit_graph(**some), figure=b, base=a, mask=a)}
+            made[f'{count} guided'] = edit_graph(**both, steps=25, cfg=3.0, shaping=SHAPING, reuse=.1)
+        self.assertEqual({k: hashlib.sha256(json.dumps(g).encode()).hexdigest()[:16] for k, g in made.items()}, self.BEFORE)
+
+    def test_each_further_picture_reaches_the_words_and_the_model(self):
+        about = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+        for turbo in (True, False):
+            for pictures in (3, 4, 5):
+                with self.subTest(pictures=pictures, turbo=turbo):
+                    graph = self.graph(pictures, turbo)
+                    chain, at = [], graph['6']['inputs']['positive'][0]
+                    while graph[at]['class_type'] == 'ReferenceLatent':
+                        coded = graph[at]['inputs']['latent'][0]
+                        scaled = graph[coded]['inputs']['pixels'][0]
+                        chain.insert(0, graph[graph[scaled]['inputs']['image'][0]]['inputs']['image'])
+                        self.assertEqual(graph['5']['inputs'][f"images.image_{pictures - len(chain) + 1}"], [scaled, 0], 'the words see the same pictures in the same order')
+                        at = graph[at]['inputs']['conditioning'][0]
+                    self.assertEqual((at, chain), ('5', [f'{n:032x}.png' for n in range(1, pictures + 1)]))
+                    self.assertEqual(graph['37']['inputs'], {'width': 1536, 'height': 864, 'batch_size': 1}, 'node 37 stays the canvas')
+                    self.assertEqual({k: n for k, n in graph.items() if int(k) < 100} | {'5': 0, '6': 0}, {**self.graph(2, turbo), '5': 0, '6': 0})
+                    mode, _, assets, *_ = validate_graph(graph, (1536, 864))
+                    self.assertEqual((mode, len(assets)), ('reference', pictures))
+                    if pictures < 5:  # The description of the node names four.
+                        self.assertEqual(len(canvas(graph, about, Canvas.IDENT)['nodes']), len(graph))
+
+    def test_a_changed_link_of_a_further_picture_is_refused(self):
+        for ident, field, value in (('102', 'image', ['4', 0]), ('103', 'pixels', ['31', 0]), ('104', 'conditioning', ['5', 0]), ('104', 'latent', ['34', 0]),
+                                    ('5', 'images.image_3', ['32', 0]), ('6', 'positive', ['36', 0]), ('101', 'image', '../secret.png')):
+            graph = self.graph(3)
+            graph[ident]['inputs'][field] = value
+            with self.assertRaises(ValueError, msg=(ident, field)):
+                validate_graph(graph, (1536, 864))
+
+    def test_the_pictures_and_the_pose_have_places_of_their_own(self):
+        self.assertEqual([noctq_reference.slot(n) for n in range(1, 6)], [1, 2, 5, 6, 7], '3 and 4 are the figure and the mask of a pose')
+        both = noctq_graph.posed(self.graph(3), figure='c' * 32 + '.png', base=f'{1:032x}.png', mask='d' * 32 + '.png')
+        self.assertEqual({n['inputs']['image'] for n in both.values() if n['class_type'] in ('LoadImage', 'LoadImageMask')}, {*(f'{n:032x}.png' for n in (1, 2, 3)), 'c' * 32 + '.png', 'd' * 32 + '.png'})
+
+    def test_the_numbers_in_the_words(self):
+        said = '把 pic1 的人放進 PIC 3，pic12 和 epic2 不是，pic2的帽子，pic4 不在'
+        self.assertEqual(noctq_reference.with_numbers(said, 3), '把 <image1> 的人放進 <image3>，pic12 和 epic2 不是，<image2>的帽子，pic4 不在')
+
+    def test_the_part_that_counts(self):
+        image = picture((200, 100))
+        self.assertEqual([beside.cut(image, box).size for box in (None, [0, 0, 1, 1], [.25, .5, .75, 1], [.999, .999, 1, 1], [.1, .1, .1001, .1001])],
+                         [(200, 100), (200, 100), (100, 50), (1, 1), (1, 1)])
+
+
 class OneEncoder(WithTurbo):
     """At cfg 1 the excluded words do nothing, so the model reads the words and the pictures once."""
     def edit(self, pictures=1, turbo=True, **more):
@@ -271,6 +362,55 @@ class OneEncoder(WithTurbo):
                 encoded = sizes.encoded_size(size, side)
                 self.assertEqual(sizes.encoded_size(size, sizes.side_of(size, encoded)), encoded)
         self.assertIsNone(sizes.side_of((1920, 1080), (1024, 1024)))
+
+
+class BesideAText(WithTurbo):
+    """A graph for a text also names the loaders of the last picture, so ComfyUI keeps the models."""
+    def test_every_kind_of_picture_leaves_loaders_that_fit(self):
+        text = lambda **more: text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **more)
+        edit = lambda pictures, **more: edit_graph('red', uploads=[c * 32 + '.png' for c in 'bc'[:pictures]], encoded=[(1376, 768)] * pictures, side=1024, seed=1, prefix=PREFIX.format('Ref'), **more)
+        kinds = {'tile': text(tile=True, **sizes.text_sampling('quality', False))}
+        for turbo in (False, True):
+            kinds |= {('new', turbo): text(**sizes.text_sampling('quality', turbo)), ('edit', turbo): edit(1, **sizes.edit_sampling('quality', turbo)), ('pair', turbo): edit(2, **sizes.edit_sampling('quality', turbo)),
+                      ('refine', turbo): refine_graph('a fox', upload='b' * 32 + '.png', render=(2752, 1536), seed=1, prefix=PREFIX.format('Ref'), **sizes.refine_sampling(turbo))}
+        kinds |= {(*(kind if isinstance(kind, tuple) else (kind,)), 'trained'): noctq_graph.trained(json.loads(json.dumps(graph)), {'lora': 'a.safetensors', 'strength': .8}) for kind, graph in kinds.items()}
+        for kind, graph in kinds.items():
+            named = {n['class_type']: n['inputs'] for n in graph.values()}
+            for uploads in ((), ('b' * 32 + '.png',)):
+                with self.subTest(kind=kind, pictures=len(uploads)), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True), mock.patch.object(noctq_comfy, '_drawn', (nodes := noctq_comfy.loaders(graph), noctq_comfy.dated(nodes))):
+                    question = noctq_helper.text_graph('s', 't', 1, pictures=uploads, temperature=.2, tokens=10, look=.8)
+                    both = noctq_comfy.beside(question)
+                    self.assertEqual({k: both[k] for k in question}, question, 'the question stays as it is')
+                    more = [n for k, n in both.items() if k not in question]
+                    self.assertEqual(sorted(n['class_type'] for n in more), sorted(n['class_type'] for n in graph.values() if n['class_type'] in noctq_comfy.LOADERS and n['class_type'] != 'CLIPLoader'), 'the text model is named already')
+                    for n in more:
+                        links = {k: v for k, v in n['inputs'].items() if isinstance(v, list)}
+                        self.assertTrue(all(v[0] in both for v in links.values()), n)
+                        if not links:
+                            self.assertEqual(n['inputs'], named[n['class_type']])
+        question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
+        with mock.patch.object(noctq_comfy, '_drawn', ({}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True):
+            self.assertEqual(noctq_comfy.beside(question), question, 'nothing was drawn yet')
+        with mock.patch.object(noctq_comfy, '_drawn', ({'101': noctq_comfy.node('VAELoader', vae_name='x')}, [])):
+            self.assertFalse(noctq_comfy.KEEPS_LAST, 'it is off until it was measured on a real card')
+            self.assertIs(noctq_comfy.beside(question), question, 'and then nothing changes')
+
+    def test_a_style_with_another_file_under_its_name_is_loaded_again(self):
+        """ComfyUI only knows the name, so it has to forget what it loaded."""
+        graph = noctq_graph.trained(text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling('quality', False)), {'lora': 'a.safetensors', 'strength': .8})
+        question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
+        record = {'status': {'completed': True}, 'outputs': {'9': {'images': [{'filename': 'x.png'}]}}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(noctq_comfy.CONFIG, 'comfy_output', Path(folder)), mock.patch.object(noctq_comfy, '_drawn', ({}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True), \
+                mock.patch.object(noctq_comfy, 'finished', return_value=(record, 1, 0, False)):
+            file = Path(folder) / 'loras/a.safetensors'
+            file.parent.mkdir()
+            file.write_bytes(b'first')
+            noctq_comfy.execute(graph, '9')
+            self.assertIn('LoraLoaderModelOnly', [n['class_type'] for n in noctq_comfy.beside(question).values()])
+            os.utime(file, (1, 1))
+            self.assertEqual(noctq_comfy.beside(question), question)
+            noctq_comfy.execute(graph, '9')
+            self.assertNotEqual(noctq_comfy.beside(question), question, 'the new one stays like any other')
 
 
 class NewKinds(unittest.TestCase):
@@ -359,7 +499,22 @@ class EditSize(unittest.TestCase):
             self.assertEqual(output(native, 'ultra'), native)
             graph = edit_graph('x', uploads=['c' * 32 + '.png'], encoded=[native], side=sizes.edit_side('ultra', [native]), seed=1, steps=25, cfg=1, prefix=PREFIX.format('Ref'))
             validate_graph(graph, native)
-        self.assertEqual(sizes.edit_side('quality', [(1920, 1080), (600, 600)]), sizes.EDIT['quality']['pair_side'])
+
+    def test_pictures_that_help_change_no_size_unless_the_person_wants_it_smaller(self):
+        def output(size, preset, helped, *others):
+            return sizes.encoded_size(size, sizes.edit_side(preset, [size, *others], helped))
+        one, more = (600, 600), [(1200, 800), (300, 900)]
+        for preset in ('draft', 'quality', 'ultra'):
+            for size in ((1920, 1080), (1376, 768), (1024, 1024), (2752, 1536)):
+                with self.subTest(preset=preset, size=size):
+                    alone, usual, small = output(size, preset, 'original'), output(size, preset, 'original', one), output(size, preset, 'small', one)
+                    self.assertEqual(usual, output(size, preset, 'original', one, *more), 'however many help')
+                    self.assertLessEqual(small[0] * small[1], usual[0] * usual[1])
+                    if alone[0] * alone[1] <= size[0] * size[1] * 1.02:  # Nothing is enlarged.
+                        self.assertEqual(usual, alone, 'the size of the same edit without them')
+        self.assertEqual([output((1920, 1080), 'quality', helped, one) for helped in sizes.HELPED], [(1920, 1088), (1536, 864)])
+        self.assertEqual(sizes.edit_side('quality', [(1024, 1024), one], None), sizes.EDIT['quality']['pair_side'], 'one of an older release is drawn again as it was')
+        self.assertEqual(sizes.edit_side('quality', [(1920, 1080)], None), 1440)
 
     def test_a_long_edit_repeats_steps_and_its_receipt_accepts_that(self):
         for preset, limits in sizes.EDIT.items():

@@ -3,11 +3,11 @@
 POST /api/talk answers with one JSON object per line. A question with an id goes on by itself until it is answered or stopped: a phone
 loses its connection whenever its screen goes dark. GET /api/talk/ID brings all that has come so far, and then the rest. A question can
 name others that it takes the place of, because somebody cut in. Without an id
-the question ends with its connection. The browser keeps the conversation. An answer stays in the memory here for a while and nothing of it
-goes into a file or a log, so of an error only the kind is logged.
+the question ends with its connection. The pages keep the conversation, see noctq_shared.py. An answer stays in the memory here for a while and
+nothing of it goes into a file or a log, so of an error only the kind is logged.
 
-A picture of a question is base64, or the name of one in the history: {id, of, tag, area}. Then it is made here, see shot(), and a phone
-does not have to fetch it and send it back.
+A picture of a question is base64, or the name of one in the history or of one that the browsers share: {id, of, tag, area}. Then it is
+made here, see shot(), and a phone does not have to fetch it and send it back.
 """
 import asyncio
 import base64
@@ -24,6 +24,8 @@ import noctq_basalt
 import noctq_effort
 import noctq_names
 import noctq_ollama
+import noctq_script
+import noctq_shared as shared
 from noctq_comfy import api
 from noctq_gpu import LEASE, roomy
 from noctq_helper import chosen, is_large
@@ -38,12 +40,19 @@ SIGN = 5  # Seconds of silence until the page hears that its connection is still
 HELD = 86400  # Seconds that a finished answer waits for a page that lost its connection.
 SIDE = 32  # The models count a picture in squares of so many pixels. Every square is one token.
 waiting = 0  # Questions that are open.
+asked = {}  # {id: Question}
 log = logging.getLogger('noctq-board.talk')
 
 
 def going():
     """Nothing that starts by itself may push the model out: a question is open, or its model stays for the next one."""
     return waiting > 0 or LEASE.kept() == 'talk'
+
+
+def asked_now(key):
+    """Whether this question is being answered."""
+    q = asked.get(key) if isinstance(key, str) else None
+    return bool(q and q.work and not q.work.done())
 
 
 async def let_go():
@@ -66,19 +75,24 @@ def contexts():
 
 
 def named(want):
-    """Whether this is the name of a picture in the history, see shot()."""
-    return (isinstance(want, dict) and isinstance(want.get('id'), str) and bool(re.fullmatch('[0-9a-f]{32}', want['id'])) and want.get('of') in ('result', 'reference', 'reference2')
+    """Whether this is the name of a picture in the history, or of one that the browsers share, see shot()."""
+    return (isinstance(want, dict) and isinstance(want.get('id'), str)
+            and bool(re.fullmatch(shared.NAME, want['id']) if want.get('of') == 'shared' else re.fullmatch('[0-9a-f]{32}', want['id']) and want.get('of') in ('result', 'reference', 'reference2'))
             and isinstance(want.get('tag'), str) and type(want.get('area')) in (int, float) and want['area'] > 0)
 
 
 def shot(board, want):
-    """One picture of the history as base64, with its number in a black bar above it. None when its file is gone.
+    """One picture as base64, with its number in a black bar above it when it has one. None when its file is gone.
 
     An engine puts all pictures of a question before its words, so only the picture itself can say which one it is. The bar covers nothing of it.
     area: how many tokens it may take, with the bar. It is never made larger than it is."""
-    row = board.get(want['id'])
     try:
-        with Image.open(board.result_file(row) if want['of'] == 'result' else board.reference_file(row, key=want['of'])) as source:
+        if want['of'] == 'shared':
+            path = shared.path_of(want['id'])
+        else:
+            row = board.get(want['id'])
+            path = board.result_file(row) if want['of'] == 'result' else board.reference_file(row, key=want['of'])
+        with Image.open(path) as source:
             picture = flatten(ImageOps.exif_transpose(source))
     except (AttributeError, OSError, ValueError, SyntaxError):  # There is no file, or it is none that can be read.
         return None
@@ -107,7 +121,7 @@ async def bring(board, messages, tell):
         m['images'][n] = await asyncio.to_thread(shot, board, want)
         if not m['images'][n]:
             lost.append(want['tag'])
-            m['content'] += f'\n（編號 {want["tag"]} 的圖檔已經不在，所以沒有附上。）'
+            m['content'] += f'\n（{"編號 " + want["tag"] + " 的" if want["tag"] else "這裡有一張圖，"}圖檔已經不在，所以沒有附上。）'
     for m in messages:
         if 'images' in m:
             m['images'] = [i for i in m['images'] if i]
@@ -229,8 +243,8 @@ def said(exc, model):
 class Question:
     """One question and what has come of it. Its work goes on whoever listens, and everybody who listens gets all of it."""
 
-    def __init__(self, model=None):
-        self.model = model
+    def __init__(self, model=None, simplified=False):
+        self.model, self.simplified = model, simplified  # Simplified characters stay when somebody asked for them.
         self.parts, self.anew, self.end, self.ended, self.work, self.lost = [], 0, None, 0, None, []
         self.news = asyncio.Event()  # Another one after every piece.
         self.tell('wait', '正在準備')
@@ -241,6 +255,9 @@ class Question:
 
     async def send(self, part):
         if 'text' not in part:
+            words = ''.join(self.parts)
+            if not self.simplified and (right := noctq_script.traditional(words)) != words:  # A few slip in, even with the rule. The page takes this text in the place of its own.
+                self.parts, self.anew = [right], self.anew + 1
             self.end = {**part, **({'lost': self.lost} if self.lost else {})}
         else:
             if part.get('anew'):  # What came before was only a thought.
@@ -282,7 +299,7 @@ class Question:
 
 
 def mount_talk(app, board):
-    asked, closing = {}, []  # {id: Question}
+    closing = []
 
     async def end_at_once(key):
         """What it still writes is not wanted any more. One that was ended before it arrived does not begin."""
@@ -362,7 +379,7 @@ def mount_talk(app, board):
         now = asyncio.get_running_loop().time()
         for old in [k for k, q in asked.items() if q.ended and now - q.ended > HELD]:
             del asked[old]
-        q = Question(model)
+        q = Question(model, any(m['role'] == 'user' and re.search('[簡简][體体]', m['content']) for m in messages))
         if key:
             asked[key] = q
         q.work = asyncio.ensure_future(go(q, model, messages, think, [k for k in b.get('instead') or () if isinstance(k, str) and k != key]))

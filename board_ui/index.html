@@ -9,11 +9,28 @@
 <link rel="manifest" href="/static/app.webmanifest">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <link rel="stylesheet" href="/static/folders.css?v={{assets}}">
+<link rel="stylesheet" href="/static/steps.css?v={{assets}}">
 <link rel="stylesheet" href="/static/wall.css?v={{assets}}">
+<link rel="stylesheet" href="/static/home.css?v={{assets}}">
+<link rel="stylesheet" href="/static/simple.css?v={{assets}}">
 <script defer src="/static/folders.js?v={{assets}}"></script>
+<script defer src="/static/steps.js?v={{assets}}"></script>
 <script defer src="/static/wall.js?v={{assets}}"></script>
+<script defer src="/static/home.js?v={{assets}}"></script>
+<script defer src="/static/four.js?v={{assets}}"></script>
+<script defer src="/static/chain.js?v={{assets}}"></script>
+<script defer src="/static/apart.js?v={{assets}}"></script>
+<script defer src="/static/repair.js?v={{assets}}"></script>
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
+<link rel="stylesheet" href="/static/four.css?v={{assets}}">
+<link rel="stylesheet" href="/static/pick.css?v={{assets}}">
+<script defer src="/static/pick.js?v={{assets}}"></script>
+<script defer src="/static/shared.js?v={{assets}}"></script>
+<script defer src="/static/plan.js?v={{assets}}"></script>
+<script defer src="/static/take.js?v={{assets}}"></script>
+<script defer src="/static/howto.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
+<script defer src="/static/draft.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/room.js?v={{assets}}"></script>
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
@@ -62,7 +79,7 @@
  <p id="isleTell" class="visually-hidden" role="status"></p>
 </div>
 
-<main id="desktop" data-view="home">
+<main id="desktop" data-view="">
 <p id="firstWait">讀取中…</p>
 <section id="stage" aria-label="畫布">
  <div id="canvasSurface">
@@ -75,20 +92,20 @@
   <i id="growLine" aria-hidden="true" hidden></i>
   <figure id="beforePeek" hidden><img alt="改之前的圖"><figcaption>改之前</figcaption></figure>
   <div id="canvasSet" role="group" aria-label="這一批的圖" hidden></div>
+  <button type="button" id="setMore" class="four-more" hidden></button>
   <button type="button" id="bigOpen" aria-label="打開這張圖" hidden></button>
   <button type="button" id="bigDrop" class="tile-drop" hidden></button>
   <button type="button" id="bigCount" title="看整組圖" hidden></button>
-  <div id="freshSheet" hidden><span></span></div>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>現在補</button></div></section>
  <section id="lost" aria-label="為什麼沒有畫成" hidden><p id="lostWhy" role="status"></p></section>
  <div id="canvasToolbar" hidden>
   <button type="button" id="toWall" class="ghost named" aria-label="全部圖片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span><b>全部</b><i>圖片</i></span></button>
   <select id="canvasZoom" class="plain-select" aria-label="畫布縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
   <div class="canvas-tools">
    <button type="button" id="viewResult" class="ghost named" aria-pressed="true" hidden></button>
-   <button type="button" id="canvasAgain" class="ghost named direct" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400"/></svg><span>再來一張</span></button>
+   <button type="button" id="canvasAgain" class="ghost named direct" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400"/></svg><span>再畫一張</span></button>
    <button id="canvasStar" class="ghost star" type="button" hidden></button>
    <details id="intoMenu" class="pop" hidden><summary id="canvasInto" class="ghost"></summary><div class="sheet deeds"></div></details>
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
@@ -105,7 +122,9 @@
       <button type="button" id="canvasMask" class="way" hidden>修改選區</button>
       <button type="button" id="viewReport" class="way" hidden aria-pressed="false" aria-controls="styleAnswer">中英分析</button>
      </div>
+     <button type="button" id="fromRoot" class="deed" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
      <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
+     <button type="button" id="sameAgain" class="deed direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
      <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
      <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
      <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
@@ -130,6 +149,10 @@
 </section>
 
 <nav id="folderRow" aria-label="資料夾" hidden></nav>
+
+<nav id="homeWays" data-keep aria-label="常用"></nav>
+
+<button type="button" id="newPicture" class="i-glass" data-keep title="回主頁" aria-label="回主頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.200 12 4.500l8 6.700M6 9.800V19.500h4.300v-5h3.400v5H18V9.800"/></svg></button>
 
 <section class="composer" id="composer" aria-label="輸入區">
  <div class="said">
@@ -161,35 +184,36 @@
     </div></section>
     <section aria-labelledby="moreBench"><h3 id="moreBench">工作台<span id="environmentLabel" hidden></span></h3><div class="ways">
      <button id="talkOpen" class="way" type="button" aria-controls="talk" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-4.4 0-8 2.8-8 6.4 0 1.9 1 3.6 2.6 4.8L6 19.5l3.3-1.9c.9.2 1.8.3 2.7.3 4.4 0 8-2.8 8-6.4S16.4 5 12 5Z"/></svg><span>對話</span></button>
-     <button type="button" class="way" id="wayTrain" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01"/></svg><span>訓練畫風</span></button>
+     <button type="button" class="way" id="wayTrain" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 9.500 12 5l9.500 4.500L12 14zM6.500 11.500V16c0 1.300 2.500 2.500 5.500 2.500s5.500-1.200 5.500-2.500v-4.500M21.500 9.500V15"/></svg><span>訓練畫風</span></button>
      <button id="settingsOpen" class="way" type="button" title="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg><span>設定</span></button>
      <button type="button" class="way" id="wayCard" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3m4-3v3m-4 13v3m4-3v3M2.5 10h3m-3 4h3m13-4h3m-3 4h3"/></svg><span>顯卡</span></button>
     </div></section>
    </div>
    <div class="bar" role="group" aria-label="下一句">
     <button type="button" id="canvasEdit" hidden><span id="barMark"><img id="barPicture" alt="" hidden><span>新</span></span><span id="barWords">想改哪裡？</span><strong id="barOn" hidden>接著寫</strong></button>
-    <button type="button" id="newPicture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>畫新的</span></button>
    </div>
    <button type="button" id="moreOpen" class="round" aria-expanded="false" aria-controls="moreBox" title="選單" aria-label="選單"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.500h14M5 12h14M5 16.500h14"/></svg></button>
  </div>
 
  <form id="form" class="box">
   <div id="panelHead" data-keep>
+   <h1 id="homeTitle">想畫什麼？</h1>
    <div id="modeSwitch" class="switch" role="group" aria-label="這句話要做什麼"><button type="button" id="modeEdit" aria-pressed="false"><img id="modePicture" alt="" hidden><span>改這張</span></button><button type="button" id="modeNew" aria-pressed="true">畫新的</button></div>
    <span id="counter" hidden>0 / 4,000</span>
    <div id="promptBar" hidden><button type="button" id="promptBack" class="ghost" title="復原" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.500 11.500 9 16M5 11.500h9.500a5 5 0 0 1 0 10H11"/></svg><span>復原</span></button><button type="button" id="promptClear" class="ghost" title="清空提示詞"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.500h11v13H9L3.500 12zM12 9.500l5 5M17 9.500l-5 5"/></svg><span>清空</span></button><button type="button" id="writeWide" class="ghost" hidden></button></div>
    <button type="button" id="backToLook" class="ghost" hidden></button>
   </div>
+  <p id="draftSay" class="shared-say" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <div class="attach" id="refGrid" hidden>
    <div class="ref" id="drop1"><button type="button" id="pick1" title="加入底圖" aria-label="加入底圖"><img id="thumb1" alt="底圖" hidden><span>底圖</span></button><button type="button" id="rm1" class="ref-remove" aria-label="移除底圖" hidden>×</button><span class="visually-hidden" id="name1"></span><input id="file1" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div id="baseBox" hidden><span id="baseNote" role="status"></span><div><button type="button" id="basePin" class="ghost named" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-.8 6.2 3.3 3.3v1.5h-11v-1.5l3.3-3.3zM12 15v5.5"/></svg><span id="basePinText">固定底圖</span></button><button type="button" id="baseUse" class="text-action" hidden>改用這張</button><button type="button" id="backToDraft" class="text-action" hidden>返回草稿</button></div></div>
    <div class="attach-tools">
-    <fieldset id="intentChooser" class="switch" hidden><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改原圖</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>只借風格</span></label></fieldset><button type="button" class="tip" aria-label="說明：改原圖：保留原圖，只改你寫的地方。&#10;只借風格：用這張圖的畫法，畫全新的內容。&#10;底圖會跟著你正在看的成品換。&#10;固定底圖：看別張圖時，底圖不換。自己加入的圖會先固定。"></button>
     <details id="regionPanel" class="pop" hidden><summary class="ghost named">局部</summary>
      <div class="sheet">
       <div class="with-tip"><strong>只改一部分</strong><button type="button" class="tip" aria-label="說明：塗出要改的地方，其他地方不動。&#10;適合換髮色、換衣服、修手或修臉。選了畫風也會照用。"></button></div>
       <button id="drawOpen" type="button" class="button" aria-haspopup="dialog">在圖上畫選區</button>
+      <button id="regionAgain" type="button" class="button" hidden>上次圈的</button>
       <div class="with-tip" id="poseBox" hidden><input type="file" id="poseFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="選擇姿勢照片"><button type="button" class="button" id="posePick">照一張照片的姿勢</button><button type="button" class="tip" aria-label="說明：選一張有人物的照片，底圖的人會擺出同樣的姿勢。&#10;範圍和文字會先準備好，你看過、改好再畫。&#10;底圖不只一個人時，先圈出要改的那個人。"></button></div>
       <label for="regionFile">或選一張和底圖一樣大的遮罩圖，白色的地方會改</label>
       <input id="regionFile" type="file" accept="image/png">
@@ -209,6 +233,7 @@
     <span id="mode" class="visually-hidden">文字生圖</span>
    </div>
   </div>
+  <div id="takeRow" hidden><span id="takeAsks">拿來</span><div id="takeFirst"><fieldset id="intentChooser" class="switch"><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改這張</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>學畫風</span></label></fieldset><button type="button" id="takeWords" class="ghost named">寫成文字</button><button type="button" class="tip" aria-label="說明：改這張：保留這張圖，只改你寫的地方。&#10;學畫風：讀出這張的畫法，用它畫全新的內容。圖片不會送去生圖。&#10;寫成文字：把看到的寫成中英文，要用哪幾段由你選。&#10;底圖會跟著你正在看的成品換。&#10;固定底圖：看別張圖時，底圖不換。自己加入的圖會先固定。"></button></div><div id="takeSecond" class="switch" role="group" aria-labelledby="takeAsks" hidden></div></div>
   <p id="intentHint" class="quiet" hidden></p>
   <div class="style-adopted" id="adoptedStyle" hidden>
    <div class="row between"><span>已採用風格，圖片不會送去生圖。</span><button type="button" id="keepStyle" class="text-action">存成畫風</button><button type="button" id="removeStyle" class="text-action">移除</button></div>
@@ -220,20 +245,21 @@
   <div id="wideBar" hidden><span id="wideCount" role="status"></span><button type="button" id="wideBack" class="button" hidden>復原</button><button type="button" id="wideClear" class="button">清空</button><button type="button" id="wideCopy" class="button">複製</button><button type="button" id="wideDone" class="ghost"></button><button type="button" id="wideGo" class="primary"></button></div>
   <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。你寫的內容不會被改掉。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;先看補寫：只寫文字，改好再畫。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫。Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。"></select></label><button type="button" id="writePreview" class="text-action" title="只補寫文字，不會送出生圖">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
   <p id="editHint" class="quiet" hidden></p>
+  <div id="afterRow" hidden><span id="afterSays" role="status"></span><button type="button" id="afterFlip" class="text-action">分開改</button></div>
+  <div id="apartRow" hidden><span id="apartSays"></span><button type="button" id="apartHere" class="text-action">拿來這裡</button><button type="button" id="apartBack" class="text-action">回到那張</button></div>
   <div class="row prompt-help" id="promptHelp" hidden><button id="promptTranslate" class="text-action" type="button">產生中英對照</button><button id="promptRestore" class="text-action" type="button" hidden>還原原文</button><span id="promptHelpStatus" class="quiet" role="status"></span></div>
 
+  <div id="setShade"></div>
   <div id="setBox" class="drawer" role="group" aria-label="怎麼畫" hidden>
-   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">比例</strong></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div>
+   <h2 id="setTitle">怎麼畫</h2>
+   <h3 class="set-group always">一直用</h3>
+   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">形狀</strong></div><div id="shapeQuick" class="switch" role="group" aria-labelledby="shapeTitle"></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div>
    <label class="opt" id="aspectRow"><span class="visually-hidden">比例</span><select id="aspect" class="plain-select"><option value="16:9">16:9</option></select></label>
    <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
    </section>
-   <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
-     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
-     <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫的句子和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
-   </section>
-   <section id="qualityBox"><div class="with-tip"><strong>畫質</strong><button type="button" class="tip" id="presetTip" aria-label="說明：細節越多，畫得越久。"></button></div><label class="opt"><span class="visually-hidden">畫質</span><select id="preset" class="plain-select"><option value="quality">品質優先</option><option value="draft">較快</option></select></label></section>
-   <details id="artMenu" class="pop"><summary class="plain-select" title="畫風"><strong>畫風</strong><span id="artLabel">不套用</span></summary>
+   <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks"><div id="artQuick" class="switch" role="group" aria-label="常用畫風"></div>
+   <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><b>全部</b><span id="artLabel" class="visually-hidden">不套用</span></summary>
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風。&#10;匯入：讀回匯出的畫風，或單獨的 LoRA。可以傳檔案，也可以從工作台那台電腦上選。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="artImport" class="text-action" aria-haspopup="dialog">匯入</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
      <p id="artBroken" hidden></p>
@@ -243,45 +269,66 @@
      <datalist id="artNames"></datalist>
     </div>
    </details>
-   <details id="writeMenu" class="pop"><summary class="plain-select" title="補寫"><strong>補寫</strong><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
-   <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>其他</strong><span id="moreLabel">更多</span></summary>
+   </div></section>
+   <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks"><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div>
+   <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><b>其他</b><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
+   </div></section>
+   <h3 class="set-group this-time">只有這次</h3>
+   <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
+     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
+     <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫的句子和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
+   </section>
+   <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>進階</strong><span id="moreLabel">更多</span></summary>
     <div class="sheet extras">
-     <div class="with-tip sheet-head"><strong>其他</strong></div>
-     <section><button type="button" id="example" class="text-action">帶入範例</button><button type="button" id="realExample" class="text-action">寫實範例</button></section>
-     <section id="backdropBox"><div class="with-tip"><strong id="backdropTitle">背景</strong><button type="button" class="tip" id="backdropHint" aria-label="說明：透明：只留下主體，存成透明 PNG。&#10;無縫圖樣：上下左右接得起來，適合布料、桌布和材質。"></button></div><div class="switch" role="radiogroup" aria-labelledby="backdropTitle" aria-describedby="backdropHint"><label><input type="radio" name="backdrop" value="" checked><span>一般</span></label><label><input type="radio" name="backdrop" value="none"><span id="backdropNone">透明</span></label><label id="backdropTile"><input type="radio" name="backdrop" value="tile"><span>無縫圖樣</span></label></div></section>
-     <details id="extraMore" class="more"><summary>進階：步數、排除詞、種子</summary>
+     <div class="with-tip sheet-head"><strong>進階</strong></div>
+     <input type="search" id="findSetting" autocomplete="off" placeholder="找設定，舊名字也可以" aria-label="找設定">
+     <div id="findSaid" role="status" hidden></div>
+     <section id="qualityBox"><div class="with-tip"><strong>畫質</strong><button type="button" class="tip" id="presetTip" aria-label="說明：細節越多，畫得越久。"></button></div><label class="opt"><span class="visually-hidden">畫質</span><select id="preset" class="plain-select"><option value="quality">品質優先</option><option value="draft">較快</option></select></label></section>
      <section id="stepsBox" hidden><div class="with-tip"><strong id="stepsTitle">步數</strong><button type="button" class="tip" aria-label="說明：完整：姿勢、手和人數比較不會畫錯，一張約 40 秒。&#10;加速：一張約 18 秒，適合先試構圖。&#10;放大精修固定用加速，成品一樣清楚。"></button></div><div class="switch" role="radiogroup" aria-labelledby="stepsTitle" aria-describedby="stepsHint"><label><input type="radio" name="steps" value="turbo"><span>加速</span></label><label><input type="radio" name="steps" value="all" checked><span>完整</span></label></div><small id="stepsHint" class="quiet"></small></section>
-     <section id="negativeBox" hidden><div class="with-tip"><label for="negativeText"><strong>排除詞</strong><span id="negativeState" class="quiet"></span></label><button type="button" class="tip" id="negativeHint" aria-label="說明：請模型避開這些內容。清空就不使用。&#10;改了之後會用完整步數，比較慢。"></button></div><textarea id="negativeText" rows="4" maxlength="1000" lang="en" aria-describedby="negativeHint"></textarea><div class="row"><button type="button" class="text-action" id="negativeReset" hidden>恢復預設</button></div></section>
-     <section><div class="with-tip"><label for="testSeed"><strong id="seedSummary">種子</strong></label><button type="button" class="tip" aria-label="說明：同一個數字會畫出同樣的構圖。&#10;留白就每次都不同。"></button></div><div class="row"><input type="number" id="testSeed" min="0" max="4294967295" step="1" placeholder="留白隨機"><button id="seed42" type="button" class="text-action">用 42</button><button id="seedClear" type="button" class="text-action">恢復隨機</button></div></section>
-     </details>
+     <section id="negativeBox" hidden><div class="with-tip"><label for="negativeText"><strong>不要出現</strong><span id="negativeState" class="quiet"></span></label><button type="button" class="tip" id="negativeHint" aria-label="說明：請模型避開這些內容。清空就不使用。&#10;改了之後會用完整步數，比較慢。"></button></div><textarea id="negativeText" rows="3" maxlength="1000" lang="en" aria-describedby="negativeHint"></textarea><div class="row"><button type="button" class="text-action" id="negativeReset" hidden>恢復預設</button></div></section>
+     <section id="seedBox"><div class="with-tip"><label for="testSeed"><strong id="seedSummary">種子</strong></label><button type="button" class="tip" aria-label="說明：同一個數字會畫出同樣的構圖。&#10;留白就每次都不同。"></button></div><div class="row"><input type="number" id="testSeed" min="0" max="4294967295" step="1" placeholder="留白隨機"><button id="seed42" type="button" class="text-action">用 42</button><button id="seedClear" type="button" class="text-action">恢復隨機</button></div><div class="lasts"><span>種子用多久</span><div id="seedLasts" class="switch" role="group" aria-label="種子用多久"><button type="button" data-lasts="1">每次都用</button><button type="button" data-lasts="0">只有這次</button></div></div></section>
+     <section id="backdropBox"><div class="with-tip"><strong id="backdropTitle">背景</strong><button type="button" class="tip" id="backdropHint" aria-label="說明：透明：只留下主體，存成透明 PNG。&#10;無縫圖樣：上下左右接得起來，適合布料、桌布和材質。"></button></div><div class="switch" role="radiogroup" aria-labelledby="backdropTitle" aria-describedby="backdropHint"><label><input type="radio" name="backdrop" value="" checked><span>一般</span></label><label><input type="radio" name="backdrop" value="none"><span id="backdropNone">透明</span></label><label id="backdropTile"><input type="radio" name="backdrop" value="tile"><span>無縫圖樣</span></label></div><div class="lasts"><span>背景用多久</span><div id="backdropLasts" class="switch" role="group" aria-label="背景用多久"><button type="button" data-lasts="0">只有這次</button><button type="button" data-lasts="1">每次都用</button></div></div></section>
+     <section id="exampleBox"><strong>範例</strong><div class="row"><button type="button" id="example" class="text-action">帶入範例</button><button type="button" id="realExample" class="text-action">寫實範例</button></div></section>
     </div>
    </details>
-   <p class="foot"><span id="sizenote"></span><span id="draftNote"></span></p>
+   <p class="foot"><button type="button" id="setUsual" class="text-action">全部照平常</button><span id="sizenote"></span><span id="draftNote"></span></p>
+   <div id="wayBox"></div>
+   <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
+  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-expanded="false" aria-controls="addsMore"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><div id="addsMore" hidden><p id="addsText" tabindex="0"></p><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div></div></div>
+  <div id="setRow">
+   <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
+   <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>
+  </div>
   <div class="tools">
-   <button type="button" id="addImage" class="ghost" title="加入底圖" aria-label="加入底圖"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-   <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span></button>
-   <button type="button" id="artOpen" class="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01"/></svg><span>畫風</span></button>
-   <button type="button" id="circleOpen" class="ghost" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.200c4.900 0 8.700 2.300 8.700 5.400S16.900 15 12 15 3.300 12.700 3.300 9.600 7.100 4.200 12 4.200z" stroke-dasharray="3.400 2.500"/><path d="M6.800 14.600c-1.900.700-2.300 2.500-.800 3.200 1.500.700 1.700 1.900.500 2.900"/></svg><span>圈選</span></button>
-   <button type="button" id="backdropChip" class="chip" hidden></button>
-   <button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button>
-   <button id="submit" class="primary" type="submit">開始生圖</button>
+   <div id="chips">
+   <button type="button" id="addImage" class="ghost" title="加入底圖" aria-label="加入底圖"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>加圖片</span></button>
+   <button type="button" id="homeArt" class="ghost" aria-haspopup="true" aria-expanded="false"></button>
+   <button type="button" id="circleOpen" class="ghost" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.200c4.900 0 8.700 2.300 8.700 5.400S16.900 15 12 15 3.300 12.700 3.300 9.600 7.100 4.200 12 4.200z" stroke-dasharray="3.400 2.500"/><path d="M6.800 14.600c-1.900.700-2.300 2.500-.800 3.200 1.500.700 1.700 1.900.500 2.900"/></svg><span>圈一塊</span></button>
+   </div>
+   <button id="submit" class="primary" type="submit">開始畫</button>
   </div>
  </form>
+
+ <section id="homeLow" aria-label="畫好的圖">
+  <header><button type="button" id="homeOn" class="ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19 4 20zM13.500 7l3.500 3.500"/></svg><b hidden>接著寫</b><span>接著改</span></button><p id="homeTry" hidden>先試一張</p><button type="button" id="homeAll" class="ghost"></button></header>
+  <div id="homeRow"></div>
+ </section>
 </section>
 
 <nav id="reel" aria-label="成品" hidden></nav>
 <button type="button" id="reelMore" class="button" hidden>較早的圖</button>
 <button type="button" id="reelAll" class="round" hidden></button>
 <button type="button" id="reelTop" class="round" hidden></button>
-<section id="samples" aria-label="範例" hidden></section>
+<section id="samples" class="drawer" role="dialog" aria-label="全部範例" tabindex="-1" hidden></section>
 
 <aside id="info" class="side" aria-labelledby="infoTitle" hidden>
  <div class="side-head"><h2 id="infoTitle">這張圖</h2><button id="infoClose" class="icon" type="button" aria-label="收合資訊">×</button></div>
  <div class="side-body">
   <p id="infoFailure" class="error" hidden></p>
   <div id="infoChecks" class="checks" hidden></div>
+  <details id="infoWay" class="more" hidden><summary><b>步驟</b> <span id="infoWaySum"></span></summary><div id="infoWayList"></div></details>
   <section id="infoFollowed" hidden><div class="row between"><div class="with-tip"><h3>有沒有照指令做</h3><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。&#10;這是模型看圖判斷的，可能看錯。"></button></div><button type="button" id="infoLook" class="text-action">看圖核對</button></div><ul id="infoPoints" hidden></ul><p id="infoLookNote" class="quiet" role="status"></p><button type="button" id="infoRedraw" class="text-action" hidden></button></section>
   <section id="infoSaid" hidden><h3>你寫的</h3><p id="infoTyped"></p><div class="row"><button type="button" id="infoTypedMore" class="text-action" aria-expanded="false" hidden>全文</button></div></section>
   <details id="infoSent" class="more"><summary id="infoPromptLabel">提示詞</summary><p id="infoPrompt" tabindex="0" role="region" aria-label="完整提示詞"></p><div class="row"><button type="button" id="infoCopy" class="icon"></button></div></details>
@@ -300,6 +347,7 @@
  <button type="button" id="talkDown" class="button" hidden>往下看 ↓</button>
  <p id="talkCard"><span id="talkCardText" role="status"></span><button type="button" id="talkFree" class="text-action" hidden></button></p>
  <form id="talkForm" class="box">
+  <p id="talkSay" class="shared-say" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <p id="talkRoom" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
@@ -444,7 +492,7 @@
     <div id="trainCutRow">
      <div class="row train-tally"><h3 id="trainPicturesTitle">圖片</h3><button type="button" class="tip" aria-label="說明：加入圖片後，讓模型替每張寫描述，看過再訓練。&#10;描述只寫畫面裡有什麼，不寫畫風。"></button><small id="trainCount" class="quiet"></small></div>
      <div class="row train-cut"><label><input type="checkbox" id="trainCut"> 去背，只學主體</label><button type="button" class="tip" aria-label="說明：學人物的畫法時用，背景幾乎不會學進去。&#10;原圖不會改。要學整張畫面時不要勾。"></button><button type="button" id="trainCutNow" class="text-action" hidden></button></div>
-     <div class="row train-tools"><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainPick" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg><span>選資料夾</span></button><details id="trainAll" class="pop down"><summary class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16"/></svg>整批處理</summary><div class="sheet deeds"><button type="button" id="trainAgain" class="deed"></button><button type="button" id="trainCheck" class="deed"></button><button type="button" id="trainDrop" class="deed" hidden></button><button type="button" id="trainClear" class="deed"></button><button type="button" id="trainEmpty" class="deed" hidden>全部移除</button></div></details></div>
+     <div class="row train-tools"><button type="button" id="trainDoubts" class="text-action" aria-pressed="false" hidden></button><button type="button" id="trainPick" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg><span>選資料夾</span></button><button type="button" id="trainPc" class="button" aria-haspopup="dialog" title="工作台那台電腦上的資料夾，不用從這台裝置傳"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v11.5h-17zM8.5 20h7M12 16.5V20"/></svg>從電腦選資料夾</button><details id="trainAll" class="pop down"><summary class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3.5 8v9.5a3 3 0 0 0 3 3H16"/></svg>整批處理</summary><div class="sheet deeds"><button type="button" id="trainAgain" class="deed"></button><button type="button" id="trainCheck" class="deed"></button><button type="button" id="trainDrop" class="deed" hidden></button><button type="button" id="trainClear" class="deed"></button><button type="button" id="trainEmpty" class="deed" hidden>全部移除</button></div></details></div>
      <label id="trainSlide" hidden>去背後 <input type="range" id="trainSplit" min="0" max="100" value="50" aria-label="比較去背前後，向右露出更多去背後的圖"> 原圖</label>
     </div>
     <div id="trainGrid"><button type="button" id="trainAdd">＋<span>加入圖片</span></button></div>
@@ -458,7 +506,6 @@
      <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
      <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
      <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>
-     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
     </div>
      <div class="row" id="trainFixRow"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
      <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
@@ -514,11 +561,17 @@
  </div>
  <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button><button type="button" id="trainUse" class="primary"></button></div>
 </dialog>
+<dialog id="wayDialog" aria-label="這張圖的步驟"><form method="dialog"><button class="image-preview-close" aria-label="關閉步驟" title="關閉（Esc）" autofocus>×</button></form><div id="wayPlan"></div></dialog>
 <dialog id="queueDialog" aria-labelledby="queueTitle">
  <div class="queue-head"><h2 id="queueTitle">排隊清單</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉排隊清單" title="關閉（Esc）" autofocus>×</button></form></div>
  <p id="queueNote" class="quiet" role="status"></p>
  <ol id="queueList"></ol>
  <div class="actions"><button type="button" id="queueAll" class="text-action danger-outline" hidden>取消全部排隊</button></div>
+</dialog>
+<dialog id="draftsDialog" aria-labelledby="draftsTitle">
+ <div class="queue-head"><h2 id="draftsTitle">沒送出的</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉沒送出的" title="關閉（Esc）" autofocus>×</button></form></div>
+ <p id="draftsNote" class="quiet" role="status"></p>
+ <ol id="draftsList"></ol>
 </dialog>
 <dialog id="importDialog" aria-labelledby="importTitle"><form id="importForm" novalidate>
  <div class="answer-head"><h2 id="importTitle">匯入畫風</h2><button type="button" class="image-preview-close" id="importClose" aria-label="關閉匯入" title="關閉（Esc）">×</button></div>
@@ -542,17 +595,18 @@
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><form method="dialog" id="settingsLayers" class="layers">
  <nav class="layer-list" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">工作台設定</h2>
-  <button type="button" class="layer-go" aria-controls="drawBox"><span>畫圖時</span><small>核對、補寫、中英對照</small></button>
+  <button type="button" class="layer-go" aria-controls="drawBox"><span>自動做的事</span><small>檢查、再畫、先補寫</small></button>
   <button type="button" class="layer-go" aria-controls="modelBox"><span>模型</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="backupBox"><span>備份</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="phoneBox"><span>從手機連線</span><small></small></button>
   <button type="button" class="layer-go" aria-controls="settingsMore"><span>其他</span><small>動畫、開發用</small></button>
  </nav>
  <section id="drawBox" class="layer" aria-labelledby="drawBoxTitle">
-  <h3 id="drawBoxTitle" class="layer-name">畫圖時</h3>
+  <h3 id="drawBoxTitle" class="layer-name">自動做的事</h3>
   <div class="layer-part" role="group" aria-labelledby="afterTitle"><h4 id="afterTitle" class="layer-title">畫完之後</h4>
    <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div>
-   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div>
+   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒畫到就再畫一張</label><select id="redrawTimes" class="plain-select" aria-label="最多再畫幾次"><option value="1">1 次</option><option value="2">2 次</option><option value="all">直到都畫到</option></select><button type="button" class="tip" aria-label="說明：比較好的那張放在前面，每張都會留著。&#10;一次畫多張時不再畫。&#10;有些要求模型畫不出來。選「直到都畫到」時，要自己按「不用了」。"></button></div>
+   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="mendCheck" checked> 壞掉的圖馬上重畫</label><button type="button" class="tip" aria-label="說明：全黑、只有一片單色、像雜訊，或改了卻完全沒變的圖，會換種子再畫一次。&#10;第一張會留著。"></button></div>
   </div>
   <div class="layer-part" role="group" aria-labelledby="typingTitle"><h4 id="typingTitle" class="layer-title">打字的時候</h4>
    <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div>
@@ -573,6 +627,7 @@
    </div>
    <p id="modelNote" class="error" role="status" hidden></p>
   </div>
+  <div class="layer-part" role="group" aria-labelledby="usesTitle"><h4 id="usesTitle" class="layer-title">每件事用哪個模型</h4><div id="wayUses"></div></div>
   <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
    <div class="row between"><p id="modelCard" class="quiet"></p><button type="button" class="button" id="modelRelease" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
    <div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div>

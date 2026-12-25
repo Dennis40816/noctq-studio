@@ -47,11 +47,27 @@ def validate_mask(payload, base, destination, *, max_side=REGION_EDGE):
             box, solid = plan_roi(mask, CONTEXT)
             if shrink(solid, 1).getbbox() is None:
                 raise ValueError("選區過窄，請擴大一點。")
-            check_roi(box)
+            check_roi(widened(box, size))
             with destination.open("xb") as stream:
                 solid.save(stream, format="PNG")
     except (binascii.Error, UnidentifiedImageError, Image.DecompressionBombError) as exc:
         raise ValueError("無法讀取灰階 PNG 遮罩。") from exc
+
+
+def widened(box, size):
+    """A crop that is too small or too long for the model takes more of the picture around it. Only the crop grows, not what is changed.
+
+    A crop that is fine stays exactly as it is, so older packages give the same picture."""
+    (left, top, right, bottom), (width, height) = box, size
+
+    def grow(low, high, goal, limit):
+        goal = min(limit, max(high - low, goal))
+        low = min(max(0, low - (goal - (high - low)) // 2), limit - goal)
+        return low, low + goal
+    w, h = right - left, bottom - top
+    left, right = grow(left, right, max(128, -(-max(h, 128) * 2 // 5)), width)
+    top, bottom = grow(top, bottom, max(128, -(-(right - left) * 2 // 5)), height)
+    return left, top, right, bottom
 
 
 def check_roi(box):
@@ -91,7 +107,7 @@ def region_plan(ref):
     if max(size) <= 1024:
         return dict(_region_roi=(0, 0, *size), _region_dimensions=size, _region_source=ref.name)
     with Image.open(mask_path) as mask:
-        box, _ = plan_roi(mask, CONTEXT)
+        box = widened(plan_roi(mask, CONTEXT)[0], size)
     return dict(_region_roi=box, _region_dimensions=check_roi(box), _region_source=ref.stem + "-roi.png")
 
 

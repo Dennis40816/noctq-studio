@@ -8,6 +8,11 @@ WIDGETS = ('INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO', 'COMFY_DYNAMICCOMBO_V3'
 WIDTH, WIDE, GAP, TITLE = 270, 400, 100, 30
 
 
+def slot_names(template):
+    """The names of the slots of an input that grows, such as the pictures of an encoder. ComfyUI lists them, or says how they begin and how many there can be."""
+    return list(template['names']) if 'names' in template else [f"{template['prefix']}{n}" for n in range(template['max'])]
+
+
 def _fields(spec, given, order=None, prefix=''):
     """Every input in the order of the page, as (name, type, options, is a widget)."""
     for group in ('required', 'optional'):
@@ -20,7 +25,7 @@ def _fields(spec, given, order=None, prefix=''):
                 # The page shows the slots in use and an empty one behind them.
                 inner = options['template']['input']
                 item = next(iter({**inner.get('required', {}), **inner.get('optional', {})}.values()))[0]
-                slots = [f'{name}.{n}' for n in options['template'].get('names', ())]
+                slots = [f'{name}.{n}' for n in slot_names(options['template'])]
                 used = max((i for i, slot in enumerate(slots, 1) if slot in given), default=0)
                 yield from ((slot, item, {'optional': True}, False) for slot in slots[:used + 1])
                 continue

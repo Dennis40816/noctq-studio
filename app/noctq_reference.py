@@ -1,4 +1,4 @@
-"""Edit one or two reference images. Also runs as a small local MCP server on stdin."""
+"""Edit a reference image, with or without pictures that help, or draw a new one from them. Also runs as a small local MCP server on stdin."""
 import io
 import json
 import pathlib
@@ -8,18 +8,19 @@ import sys
 
 from PIL import Image, ImageOps, PngImagePlugin
 
+import noctq_beside as beside
 import noctq_extend as extension
 import noctq_names
 import noctq_sizes as sizes
 import noctq_stop
-from noctq_comfy import api, clear_staged, execute, upload
+from noctq_comfy import api, clear_staged, execute, picture_room, upload
 from noctq_config import CONFIG
 from noctq_gpu import image_slot
 from noctq_graph import edit_graph, posed, refine_graph, trained
 from noctq_owned_png import output_uid
 from noctq_quality import load
 from noctq_styles import compose, compose_like, scene
-from noctq_wide import view_url
+from noctq_wide import CUTOUT as TRANSPARENT, view_url
 
 INBOX = CONFIG.data_dir / 'references'
 OUT = CONFIG.comfy_output
@@ -29,7 +30,23 @@ NAME = 'reference_edit'
 CROP_LIMIT = .03
 CUTOUT = ('RGBA image with transparent background: cut out {} from the picture and keep it exactly as it is, same position, size, '
           'colours and light. Remove everything else. No background, no shadow, alpha channel.')
-PIC = re.compile(r'(?i)(?<![a-z0-9_])pic\s*([12])(?![a-z0-9_])')
+PIC = re.compile(r'(?i)(?<![a-z0-9_])pic\s*([1-9][0-9]*)(?![a-z0-9_])')
+
+
+def with_numbers(text, pictures):
+    """The model knows its pictures as <image1>, <image2> and so on. A number without a picture stays as it was typed."""
+    return PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= pictures else m[0], text)
+
+
+def slot(n):
+    """The place of picture n among the uploads of a job. 3 and 4 belong to the figure and the mask of a pose."""
+    return n if n < 3 else n + 2
+
+
+def room_for(pictures):
+    """Raise when the installed ComfyUI cannot take so many. It would leave one out, or fail long after the job waited for the card."""
+    if pictures > 2 and (room := picture_room()) and pictures > room:
+        raise ValueError(f'這次用到 {pictures} 張圖，目前的 ComfyUI 一次最多讀 {room} 張。請拿掉 {pictures - room} 張再試。')
 
 
 def transparent(image):
@@ -58,12 +75,26 @@ def _file(name):
     return path
 
 
+def as_it_is(image, edge=sizes.STAGE_EDGE):
+    """Whether an open file is a PNG that already shows what flatten() and thumbnail() would make of it. Packing it again takes longer than reading it."""
+    return image.format == 'PNG' and image.mode == 'RGB' and max(image.size) <= edge and not transparent(image) and image.getexif().get(0x0112, 1) == 1
+
+
+def packed(picture):
+    """What ComfyUI gets of a picture from stored(), or of one that was made from it."""
+    return getattr(picture, 'packed', None) or extension.png(picture)
+
+
 def stored(name):
-    with Image.open(_file(name), formats=['PNG', 'JPEG', 'WEBP']) as source:
+    """The picture as RGB. packed: its file, when that shows the same pixels, or None. A job can wait for the card for a long time, and another picture may have that name by then."""
+    data = _file(name).read_bytes()
+    with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as source:
         if source.width * source.height > sizes.MAX_PIXELS or getattr(source, 'is_animated', False):
             raise ValueError('參考圖必須是 1 億像素以下的靜態圖。')
         image = flatten(ImageOps.exif_transpose(source))
+        same = as_it_is(source)
     image.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
+    image.packed = data if same else None
     return image
 
 
@@ -74,8 +105,8 @@ def to_canvas(image, wanted):
     return ImageOps.pad(image, wanted, method=Image.Resampling.LANCZOS, color=(18, 18, 18))
 
 
-def fit(path, wanted):
-    """Bring the edited image to the requested canvas. The original stays as _00001_."""
+def fit(path, wanted, alpha=False):
+    """Bring the edited image to the requested canvas. The original stays as _00001_. alpha: its background is transparent, and stays so."""
     target = path.with_name(path.name.replace('_00001_.png', '_00002_.png'))
     with Image.open(path, formats=['PNG']) as image:
         meta = PngImagePlugin.PngInfo()
@@ -83,7 +114,7 @@ def fit(path, wanted):
             if isinstance(value, str):
                 meta.add_text(key, value)
         with target.open('xb') as output:
-            to_canvas(image.convert('RGB'), wanted).save(output, 'PNG', pnginfo=meta, compress_level=3)
+            (ImageOps.fit(image.convert('RGBA'), wanted, method=Image.Resampling.LANCZOS) if alpha else to_canvas(image.convert('RGB'), wanted)).save(output, 'PNG', pnginfo=meta, compress_level=3)
     with Image.open(target, formats=['PNG']) as check:
         if check.size != wanted:
             raise RuntimeError('成品尺寸和設定不同，沒有採用。')
@@ -102,8 +133,9 @@ def edit(a, rewrite=None, staged=None):
 
     staged names the uploads. The pictures of one batch share it: ComfyUI then finds what it already encoded.
     kept: the picture is in this style already, so it is not redrawn for it.
+    helpers: the pictures that help, as noctq_beside.of() gives them. helper_size: see edit_side() in noctq_sizes.py.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept', 'helpers', 'helper_size'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
@@ -116,25 +148,26 @@ def edit(a, rewrite=None, staged=None):
         raise ValueError('種子必須是 0–4294967295 的整數。')
     if wanted is not None and (not isinstance(wanted, list) or len(wanted) != 2 or any(type(x) is not int or not 256 <= x <= 2048 for x in wanted)):
         raise ValueError('輸出尺寸每邊需為 256–2048。')
-    names = [a['reference']] + ([a['reference2']] if a.get('reference2') else [])
-    pictures = [stored(name) for name in names]
+    name, helpers = a['reference'], beside.of(a)
+    pictures = [stored(name), *(beside.cut(stored(h['file']), h.get('box')) for h in helpers)]
+    room_for(len(pictures))
     extend, sent = a.get('extend'), pictures
     if extend:
-        if extend not in sizes.ASPECTS or len(pictures) == 2 or wanted:
+        if extend not in sizes.ASPECTS or helpers or wanted:
             raise ValueError('延伸畫面只支援一張底圖。')
         canvas, box = extension.plan(pictures[0].size, extend, preset)
         sent, side = [extension.on_canvas(pictures[0], canvas, box)], extension.side_of(canvas)
     else:
-        side = sizes.edit_side(preset, [p.size for p in pictures])
+        side = sizes.edit_side(preset, [p.size for p in pictures], a.get('helper_size', 'original'))
     cutout = a.get('cutout')
-    if cutout and (extend or len(pictures) == 2 or wanted):
+    if cutout and (extend or helpers or wanted):
         raise ValueError('去背只支援一張底圖。')
     sampling = sizes.edit_sampling(preset, bool(a.get('turbo')))
     uid, needed = output_uid(), False
     staged = staged or uid
     try:
         with image_slot(api, uses=noctq_names.drawing(a.get('style'))) as (held, baseline):
-            uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(sent, 1)]
+            uploads = [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(sent, 1)]
             pose = {k: upload(_part_of(a['pose'][k], a['pose'].get('box')), staged, n) for n, k in ((3, 'figure'), (4, 'mask'))} if a.get('pose') else None
             details = a.get('details') or ''
             if rewrite and prompt.strip():
@@ -146,14 +179,13 @@ def edit(a, rewrite=None, staged=None):
                 prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
             if cutout:
                 prompt = CUTOUT.format('the main subject' if a.get('keep') else prompt)
-            # The model knows its references as <image1> and <image2>.
-            prompt = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], prompt)
+            prompt = with_numbers(prompt, len(pictures))
             graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
             if pose:
                 posed(graph, base=uploads[0], **pose)
             image, seconds, peak, retried = execute(trained(graph, a.get('style')), '8')
         # The replay package of a cropped region edit contains the staged bytes. It goes when the job is deleted for good.
-        needed = names[0].endswith('-roi.png')
+        needed = name.endswith('-roi.png')
     except noctq_stop.Detached:
         needed = True  # ComfyUI still works on it.
         raise
@@ -170,28 +202,37 @@ def edit(a, rewrite=None, staged=None):
     return {**({'extended': {'box': list(box), 'kept': bool(a.get('keep'))}} if extend else {}), **({'alpha': True} if cutout else {}),
             'image_url': view_url(path.name), 'image_path': str(path), 'size': size, 'render_size': rendered, 'seed': seed,
             'steps': sampling['steps'], 'cfg': sampling['cfg'], **({'turbo': True} if a.get('turbo') else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline), 'warm_start': held.warm, 'retried': retried,
-            'source': names[0], 'encode_side': side, 'reference_sizes': [list(p.size) for p in pictures]}
+            'source': name, 'encode_side': side, 'reference_sizes': [list(p.size) for p in pictures]}
 
 
-def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=None, staged=None):
-    """A new picture in the manner of one or two stored pictures. It gets the size of any other new picture.
+def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=None, staged=None, helpers=(), backdrop=None):
+    """A new picture from stored pictures. It gets the size of any other new picture.
 
-    rewrite(prompt) may return a better text, as in noctq_wide.run(). The pictures only say how to draw.
+    helpers: pictures that the person chose for this one, as noctq_beside.of() gives them. They are pic1 and so on.
+    names: the pictures of an own style, which come behind them and only say how to draw. So does a helper that beside.manner() names.
+    rewrite(prompt) may return a better text, as in noctq_wide.run(). It does not see the pictures.
     """
-    pictures, sampling = [stored(name) for name in names], sizes.edit_sampling(preset, turbo)
+    pictures = [*(beside.cut(stored(h['file']), h.get('box')) for h in helpers), *(stored(name) for name in names)]
+    room_for(len(pictures))
+    like = [*beside.manner(helpers), *range(len(helpers) + 1, len(pictures) + 1)]
+    sampling, alpha, tile = sizes.edit_sampling(preset, turbo), backdrop == 'none', backdrop == 'tile'
     render, output = sizes.text_size(preset, aspect)
+    if tile:
+        output = render  # Cropping would break the match between opposite edges.
     side = sizes.EDIT[preset]['pair_side']
     encoded = [sizes.encoded_size(p.size, side) for p in pictures]
     uid, needed = output_uid(), False
     staged = staged or uid
     try:
         with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
-            uploads = [upload(extension.png(picture), staged, n) for n, picture in enumerate(pictures, 1)]
+            uploads = [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(pictures, 1)]
             prompt = rewrite(prompt) if rewrite and prompt.strip() else prompt
-            text = compose_like(prompt, style, len(pictures))
-            text = PIC.sub(lambda m: f'<image{m[1]}>' if int(m[1]) <= len(pictures) else m[0], text)
+            text = compose_like(prompt, style, like) if like else compose(prompt, style, editing=False)
+            text = with_numbers(TRANSPARENT.format(text) if alpha else text, len(pictures))
+            # The words alone draw the first steps only when no picture has a thing to show. A person or a dress that joins later would be too late.
+            lead = (scene(prompt, style) if style else prompt, sizes.lead_steps(sampling['steps'])) if len(like) == len(pictures) else None
             graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render,
-                               lead=(scene(prompt, style), sizes.lead_steps(sampling['steps'])), **sampling)
+                               lead=lead, alpha=alpha, tile=tile, **sampling)
             image, seconds, peak, retried = execute(trained(graph, style), '8')
     except noctq_stop.Detached:
         needed = True  # ComfyUI still works on it.
@@ -202,10 +243,12 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
     path = OUT / image['filename']
     size = load(path).size
     if size != output:
-        path = fit(path, output)
+        path = fit(path, output, alpha)
+    seen = [list(p.size) for p in pictures]
     return {'image_url': view_url(path.name), 'image_path': str(path), 'size': list(output), 'render_size': list(size), 'seed': seed,
             'steps': sampling['steps'], 'cfg': sampling['cfg'], **({'turbo': True} if turbo else {}), 'seconds': seconds, 'sampled_gpu_mib': max(peak, baseline),
-            'warm_start': held.warm, 'retried': retried, 'style_sizes': [list(p.size) for p in pictures]}
+            'warm_start': held.warm, 'retried': retried, **({'alpha': True} if alpha else {'tile': True} if tile else {}),
+            **({'helper_sizes': seen[:len(helpers)]} if helpers else {}), **({'style_sizes': seen[len(helpers):]} if names else {})}
 
 
 def refine(name, prompt, seed, turbo=False, rewrite=None, style=None):
@@ -214,7 +257,7 @@ def refine(name, prompt, seed, turbo=False, rewrite=None, style=None):
     render, uid, needed = sizes.refine_size(picture.size), output_uid(), False
     try:
         with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
-            uploads = [upload(extension.png(picture), uid, 1)]
+            uploads = [upload(packed(picture), uid, 1)]
             prompt = rewrite(prompt, uploads) if rewrite else prompt
             graph = refine_graph(prompt, upload=uploads[0], render=render, seed=seed, prefix='NoctQ_Ref_' + uid, **sampling)
             image, seconds, peak, retried = execute(trained(graph, style), '9')
