@@ -41,13 +41,13 @@ function candidateNotice(){
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),pace=b?job&&paceOf(job):planned?paceOf(plannedJob()):null,each=pace?.total;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
- if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',batchSeconds(pace,b.left,b.texts)+(countdown?.id===b.current?countdown.left:batchSeconds(pace,1,job.options?.expand?1:0)),Date.now()):batchCountdown;
+ if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
-  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked?quantity.valueAsNumber:1))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{touchComposer();setButton();};
@@ -627,7 +627,8 @@ function addFile(i,f){
  if(i===1&&!slots[0]){err('先放入底圖，再加參考圖。');return}
  err();epoch++;
  if(i===0){previous=pin=null;if(regionFile){clearRegion();toast('已更換底圖，並移除舊選區。');}}
- setSlot(i,f);controls();save();
+ setSlot(i,f);const aside=i===0?layAside():'';controls();save();
+ if(aside)ownWay('改圖時維持這張圖原本的樣子，',aside);
 }
 el('addImage').onclick=()=>el(slots[0]?'pick2':'pick1').click();
 for(let i=0;i<2;i++){
@@ -1069,13 +1070,19 @@ const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)
 function setArt(next){
  if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
  touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
-// The style of this base picture. One that has none leaves the choice as it was.
+// A base picture that has no style keeps the look it has. What was chosen for new pictures waits until it leaves. Gives the name of what waits.
+function layAside(){
+ if(artPicked||!art.key)return '';
+ const name=artBefore?'':artEntry()?.name??'';artBefore??={art};art={...NO_ART};return name;
+}
+const ownWay=(text,name)=>toast(text+'畫風「'+name+'」先收起來。',()=>{if(artBefore)setArt({...artBefore.art});},'套用畫風');
+// The style of this base picture.
 function wearLook(j){
- if(artPicked)return;
+ if(artPicked)return '';
  const look=lookOf(j);
- if(!look){if(artBefore){art=artBefore.art;artBefore=null;}return;}
+ if(!look)return layAside();
  const own=artFrom(look),entry=own.key==='once'&&[GAME_LOOK,...ownLooks].find(x=>x.name===look.name&&!styleTemplates.fields(x.text).length);
- artBefore??={art};art=entry?{key:'m:'+entry.name,values:{}}:own;
+ artBefore??={art};art=entry?{key:'m:'+entry.name,values:{}}:own;return '';
 }
 function takeOffLook(){if(artBefore&&!artPicked)art=artBefore.art;artBefore=null;}
 // Which file of the look the next pictures are drawn with. The look keeps the choice.
@@ -1144,7 +1151,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
+ el('artNote').textContent=now?.problem??(!now?usesText()?'選一種畫風，提示詞照平常寫就好。':'改圖時維持這張圖原本的樣子。選一種畫風，整張圖就會重新畫成它。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -1237,17 +1244,18 @@ function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true
 // pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays, a finished picture does not.
 let pin=null;
 const pinned=()=>pin??!!slots[0]?.file;
-function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);wearLook(j);}
+function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);return wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
  const hadDraft=!!prompt.value.trim(),before=regionFile||slots[0]?.file?snapshotDraft():null,area=!!regionFile;
  if(!slots[0]||intent!=='edit')pin=null;
  epoch++;intent='edit';
- setBase(j,keepView);controls();
+ const aside=setBase(j,keepView);controls();
  const now=artNow(),worn=now?.text?wearsArt()?'，會維持它的畫風「'+now.name+'」':'，會改成「'+now.name+'」畫風':'',off=!before&&worn&&!wearsArt();
  err();count();save();scrollCompose();
  // On a phone the base stands above the box, so there is only something to say when more has changed.
- if(!narrow.matches||worn||area||hadDraft||before)toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
+ if(aside&&!before)ownWay('改圖時維持這張圖原本的樣子，'+(hadDraft?'草稿也還在。':''),aside);
+ else if(!narrow.matches||worn||area||hadDraft||before)toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
 }
 // The wider format and the cut-out of this base picture that were already sent. A job that failed did not use them up.
 const shapeSent=()=>!!reuse&&reuse.slots[0]===slots[0]&&reuse.size===size.value&&reuse.backdrop===backdrop&&data.jobs.find(j=>j.id===reuse.id)?.status!=='failed';
@@ -1352,7 +1360,8 @@ async function copy(text,msg){try{await navigator.clipboard.writeText(text);toas
 function btn(label,fn,cls='button'){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b;}
 const asked=j=>j.options?.typed||j.prompt;
 const sentText=j=>j.options?.sent||j.prompt;
-const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style?'改畫風':'改圖':'生圖';
+// The same words as on the button that sent it. An edit that keeps the style of its picture is an edit; only a style that is new for the picture changes it.
+const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style&&!j.options.kept?j.options.style_only?'改畫風':'改圖並換畫風':'改圖':'生圖';
 function makeRow(j){
  const f=el('card').content.cloneNode(true),node=f.querySelector('.job'),q=x=>node.querySelector(x);
  const t={node,q,staticKey:null,dynKey:null};node.id='job-'+j.id;
@@ -1553,7 +1562,7 @@ function showFollowed(j){
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing);
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
-setIcon(el('infoCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');
+setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
 function fillInfo(j){
  const key=JSON.stringify([j.id,noctqFolders.says(j),j.status,j.stage,j.error,j.missing,j.archived_at,j.result,j.prompt,j.options,lookState(j.id),otherOf(j)?.id,data.redrawing]);
  if(key===infoKey)return;
@@ -1561,14 +1570,13 @@ function fillInfo(j){
  holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
 }
 function fillParts(j,same){
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;el('infoTypedCopy').onclick=()=>copy(said,'已複製你寫的文字。');
+ const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  {const words=el('infoTyped'),more=el('infoTypedMore'),clip=open=>{words.classList.toggle('open',open);more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));};
  clip(false);requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});more.onclick=()=>clip(!words.classList.contains('open'));}
 
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
- el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
- el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>{replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});if(narrow.matches){studio.info(false);studio.make(true);}}; // The panel lies over the box there.
+ el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
@@ -1600,16 +1608,26 @@ reel.onkeydown=e=>{
  e.preventDefault();const next=all[Math.max(0,Math.min(all.length-1,to))];next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});
 };
 const reelStands=()=>getComputedStyle(reel).flexDirection==='column';
+// Why there is no picture, in a word. The drawing of it stands on the picture it was to be made from.
+const noPicture=j=>j.result?j.missing?'原檔不在':'':j.status==='failed'?wasStopped(j)?'已停止':'沒畫成':j.status==='running'?'處理中':'排隊中';
+function lacking(j){
+ const parts=[],word=noPicture(j),base=j.reference_thumb_url||j.reference_url;
+ if(base){const x=document.createElement('img');x.alt='';x.draggable=false;x.className='was';setThumb(x,base,j.reference_url);parts.push(x);}
+ const said=document.createElement('span'),name=document.createElement('small');said.className='lack';
+ setIcon(said,'',{已停止:'M7 7h10v10H7z',沒畫成:'M12 5v8m0 5v.01',原檔不在:'M12 5v8m0 5v.01',排隊中:'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18'}[word]??'M12 3a9 9 0 1 0 9 9');
+ said.removeAttribute('aria-label');said.removeAttribute('title');name.textContent=word;said.append(name);parts.push(said);
+ return parts;
+}
 function renderReel(){
  const now=data.jobs.find(j=>j.id===data.active),seen=data.jobs.find(j=>j.id===studio?.current()&&!j.folder),shown=seen&&familyOf(seen),first=now&&familyOf(now);
- const all=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder),data.families??{}),list=[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)].slice(0,16);
+ const all=families(data.jobs.filter(j=>j===now||!j.missing&&!j.archived_at&&!j.folder),data.families??{}),list=[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)].slice(0,16);
  reel.hidden=!list.length;
  for(const [id,tile] of tiles)if(!list.some(f=>f.id===id)){tile.parentElement.remove();tiles.delete(id);}
  list.forEach((f,i)=>{
   // A group that is drawn on keeps its newest finished picture as the cover, and the progress lies on it.
   const j=f.shown,run=f.id===first&&!now.result?now:null;let tile=tiles.get(f.id);
   if(!tile){
-   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(k)studio.show(k);};tiles.set(f.id,tile);
+   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(!k)return;studio.show(k);if(k.status==='failed')studio.info(true);};tiles.set(f.id,tile);
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.press(tile,e),'tile-count');count.tabIndex=-1;
    const drop=btn('',e=>{if(e.detail>1)return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
@@ -1618,12 +1636,12 @@ function renderReel(){
   const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1;if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
   slot.classList.toggle('stacked',many);if(many)window.noctqGroup?.wire(tile);
   drop.hidden=!!run||!eligible(j);tile.dataset.job=run?.id??j.id;
-  const part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(needsLook(j)?' warned':''),key=[cls,tile.dataset.job,j.id,f.size].join();
+  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':''),key=[cls,none,tile.dataset.job,j.id,f.size].join();
   if(tile.key!==key){
    tile.key=key;tile.className=cls;tile.replaceChildren();
    if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);tile.append(x);}
-   if(run)tile.append(document.createElement('span'));
-   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':'')+words+(many?'（這組 '+f.size+' 張）':''));
+   if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
+   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    count.hidden=!many;count.textContent=f.size;count.setAttribute('aria-label','看這組最近幾張，共 '+f.size+' 張');
    drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
   }
@@ -1948,18 +1966,34 @@ function medianDuration(values){
  return !list.length?null:list.length%2?list[m]:(list[m]+list[m-1])/2;
 }
 // What earlier jobs of one kind took, wait for the card left out: the whole job, one step, and what follows the last step.
-// more: older jobs of the kind. The pictures of a batch often have no text of their own, so the time of one text may be further back.
+// more: older jobs of the kind. Three kinds of pictures take different times, so each has a number of its own: right after its words were written (new),
+// with other words that were ready (ready), and with the same words as the picture before (same). first: loading the writer and one text. next: one more text.
 function jobPace(jobs,more=jobs){
  const rows=jobs.map(j=>({t:j.result?.timing,steps:j.result?.steps,seconds:j.result?.seconds})),number=x=>Number.isFinite(x)?x:0;
  const after=t=>number(t.decode)+number(t.save)+number(t.composite)+number(t.check);
- const write=number(medianDuration(more.map(j=>j.result?.timing).filter(t=>t?.write>0).slice(0,5).map(t=>t.write/(t.texts||1))));
- const drawing=medianDuration(rows.map(r=>r.t?.total>0?r.t.total-number(r.t.wait)-number(r.t.write):r.seconds));
- return {write,total:drawing&&drawing+write,
+ const all=more.map(j=>{const t=j.result?.timing;return {t,as:t?.write>0?'new':t?.words??'same',draw:t?.total>0?t.total-number(t.wait)-number(t.write):j.result?.seconds};});
+ const drawn=as=>medianDuration(all.filter(r=>r.as===as).slice(0,5).map(r=>r.draw)),fresh=drawn('new'),ready=drawn('ready'),same=drawn('same');
+ const wrote=all.filter(r=>r.as==='new').map(r=>r.t),first=number(medianDuration(wrote.slice(0,5).map(t=>t.write-number(t.more))));
+ const draw={new:fresh??ready??same,ready:ready??fresh??same,same:same??ready??fresh};
+ return {first,next:medianDuration(wrote.filter(t=>t.texts>1).slice(0,5).map(t=>t.more/(t.texts-1))),draw,total:draw.new&&draw.new+first,
   sample:medianDuration(rows.map(r=>number(r.t?.sample))),step:medianDuration(rows.map(r=>r.t?.sample>0&&r.steps>0?r.t.sample/r.steps:NaN)),
   tail:medianDuration(rows.map(r=>r.t?after(r.t):NaN))};
 }
-// So many pictures, and so many texts for them.
-const batchSeconds=(pace,pictures,texts)=>(pace.total-pace.write)*pictures+pace.write*(texts||0);
+// So many pictures, each with words of its own. A large model writes several before it leaves the card, see WRITTEN_AT_ONCE and WRITTEN_WITHIN on the server.
+// text: what one more text takes when nobody has measured it yet.
+const nextText=(pace,text)=>pace.next??Math.min(pace.first,text);
+const textsAtOnce=(large,next)=>large?Math.min(8,1+Math.ceil(45/Math.max(next,1))):1;
+function ownSeconds(pace,pictures,large,text){
+ const next=nextText(pace,text),loads=Math.ceil(pictures/textsAtOnce(large,next));
+ return loads*(pace.draw.new+pace.first)+(pictures-loads)*(pace.draw.ready+next);
+}
+const batchSeconds=(pace,pictures,vary,large,text)=>vary?ownSeconds(pace,pictures,large,text):pace.draw.new+pace.first+(pictures-1)*pace.draw.same;
+// What follows the picture of the moment. further: this one is still at its words, so a large model writes for the others too before it leaves.
+function restSeconds(pace,b,large,further,text){
+ if(!b.vary)return b.left*pace.draw.same;
+ const next=nextText(pace,text),ready=b.left-b.texts,now=further?Math.min(b.texts,Math.max(0,textsAtOnce(large,next)-1-ready)):0;
+ return (ready+now)*pace.draw.ready+now*next+ownSeconds(pace,b.texts-now,large,text);
+}
 // One countdown for the whole job. A new estimate makes it faster or holds it still. It goes up only when it was far off.
 function steadyLeft(held,id,target,now){
  if(!Number.isFinite(target))return held?.id===id?{...held,left:Math.max(0,(held.end-now)/1000)}:null;
@@ -2034,6 +2068,8 @@ function paceOf(job){
  return jobPace(same.slice(0,5),same);
 }
 const typicalSeconds=job=>paceOf(job).total;
+const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
+const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number.
 function measuredFor(job){
@@ -2053,7 +2089,7 @@ function secondsLeft(job,now){
   return pace?Math.max(0,pace*(total-step)-(now-r.at)/1000)+tail:null;
  }
  if(/解碼|儲存|貼回|檢查成品/.test(stage))return Math.min(tail,countdown?.id===job.id?Math.max(0,(countdown.end-now)/1000):tail);
- const before=usual.total?usual.total-(startedAt.written?usual.write:0):job.id===data.active&&measuredFor(job);
+ const before=usual.total?startedAt.written?usual.draw[startedAt.written]:usual.total:job.id===data.active&&measuredFor(job);
  return before?Math.max((usual.sample??0)+tail,before-(now-startedAt.at)/1000):null;
 }
 function samplingEstimate(job,now){
@@ -2063,8 +2099,8 @@ function samplingEstimate(job,now){
  // The wait for the card belongs to someone else's work, so the clock of this job starts after it.
  if(splitStage(job.stage).detail){countdown=null;startedAt={id:job.id,at:now};return [used,'輪到後會自動開始'].filter(Boolean).join(' · ');}
  // A large model writes for the next pictures too. How many it manages is not known, so this picture counts down after that.
- if(job.options?.expanded&&/^補寫第/.test(job.stage||'')){countdown=null;startedAt={id:job.id,at:now,written:true};return used;}
- if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand};
+ if(furtherWords(job)){countdown=null;startedAt={id:job.id,at:now,written:'new'};return used;}
+ if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand?candidates.vary?'ready':'same':null};
  countdown=steadyLeft(countdown,job.id,secondsLeft(job,now),now);
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }
@@ -2353,7 +2389,7 @@ async function poll(hold=0){
    maxRows=PAGE_ROWS;
    if(finished.status==='done')toast('已完成，已切到成品。');
   }
-  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
+  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());if(lookOf(j))art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
@@ -2456,7 +2492,7 @@ function bulkUI(){
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
  el('selectVisible').textContent=list.length&&list.every(j=>selected.has(j.id))?'取消本頁選取':'選取本頁';
- el('selectVisible').disabled=archiving||!list.length;
+ el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
 }
 function switchHistory(trash){
  if(showTrash===trash)return;
@@ -3610,7 +3646,7 @@ function createStudio(){
  let making=false;
  const told=wireTold(el('aboutWords'),el('aboutFacts'),el('aboutMore'));
  function make(on){if(making===on)return;making=on;renderNext();}
- setIcon(el('aboutCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');el('aboutCopy').onclick=()=>void copy(asked(job),'已複製提示詞。');
+ 
  setIcon(el('backToLook'),'看圖和提示詞','M15 5l-7 7 7 7').append('看圖');el('backToLook').onclick=()=>{prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
  // The way on from a finished picture. While a picture is edited, the box itself says when it would change another one.
@@ -5030,7 +5066,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
- let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
+ let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false,outdated=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -5040,7 +5076,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // Nothing in the window changes while a look is on its way to its folder.
  async function storing(work){
   const at=document.activeElement;dialog.inert=true;
-  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed)void readOwnLooks().catch(()=>{});}
+  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed){outdated=true;void readOwnLooks().catch(()=>{});}}
   finally{dialog.inert=false;at?.focus({preventScroll:true});}
  }
  const shotBox=el('recipeShots'),shotAdd=el('shotAdd'),shotFile=el('shotFile');
@@ -5197,6 +5233,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const old=memory.get(memoryKey());
   if(old){for(const input of inputs())if(old[input.dataset.key])input.value=old[input.dataset.key];refresh();updateFill();}
   deleteArmed='';
+  if(unsaved?.key===memoryKey()){const left=unsaved;unsaved=null;bringBack(left);}
   dialog.querySelector('.style-editor').scrollTop=0;
  }
  // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
@@ -5246,13 +5283,22 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   });
  };
  el('styleClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
+ // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
+ // After another tab saved the same one, the window was asked to be opened anew, and then shows what that tab saved.
+ const changed=()=>!!source.value.trim()&&(coverChanged||!asSaved());
+ function bringBack({item,filled,files,newFiles,face,newFace}){
+  open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
+  refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
+ }
+ dialog.onclose=()=>{
+  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
    const entry=chosen(),same=asSaved();
    setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...styleTemplates.drawn(look()),text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
+   done=true;const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
    dialog.close();scrollCompose();const said='已選畫風「'+artNow().name+'」';
    if(same)toast(said+'，尚未送出。');else toast(said+'。只用這一次，還沒存。',()=>void keepMade(made),'存起來');return;
   }
@@ -5260,7 +5306,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(result!==before)originalPrompt={before,applied:result};
   written={text:result}; // the fields were read here, and the look in the text stays as it is
   prompt.value=result;prompt.dispatchEvent(new Event('input',{bubbles:true}));
-  dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
+  done=true;dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
  };
  // A look that was used without being saved. It is saved as the window would have done it, and what is chosen for the next picture is then the saved one.
  async function keepMade({item,was,filled,files,newFiles,cover:face,newCover,worn}){
@@ -5580,7 +5626,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(!j)return '目前歷史未載入或記錄已移除';
   if(j.archived_at)return '在垃圾桶，無法選用';
   if(j.missing)return '原檔不可用';
-  return ({queued:'等候中',running:'處理中',done:'已完成',failed:'失敗'})[j.status]||'狀態未確認';
+  return j.status==='done'?'已完成':noPicture(j);
  }
  function sourceLabel(j){
   if(!j?.reference_url)return '沒有底圖';
@@ -5655,7 +5701,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const show=button('',()=>showResult(id),'view-'+id);show.className='batch-open';show.title='在畫布查看';show.append(imageFor(j));
    const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star star';showStar(star,j);
    thumb.append(show,star);
-  }else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
+  }else if(j&&!j.archived_at){const none=document.createElement('div');none.className='batch-open none';none.append(...lacking(j));thumb.append(none);} // laid out like a picture
+  else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
   const deeds=document.createElement('div');deeds.className='batch-deeds';
   if(pickable(id)){
    thumb.append(pick);
@@ -5670,7 +5717,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   card.append(thumb,line);
   if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
   if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
-  if(mode==='batch'&&j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
+  if(j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
   return card;
  }
  let cards=new Map();
@@ -5713,7 +5760,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   tools.append(button('移到資料夾',()=>noctqFolders.several(picks),'folder'),button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function say(){
-  const here=currentIds().length,all=groupAt(versionRoot,versionPlace),words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(loading&&here<all?'。正在載入更早的…':'');
+  const here=currentIds().length,all=groupAt(versionRoot,versionPlace),lost=currentIds().map(find).filter(j=>j?.status==='failed').length,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&here<all?'。正在載入更早的…':'');
   if(note.textContent!==words)note.textContent=words;
  }
  function render(){

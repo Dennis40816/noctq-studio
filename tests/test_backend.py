@@ -34,6 +34,7 @@ import noctq_comfy as comfy
 import noctq_effort as effort
 import noctq_expand as expand
 import noctq_script as script
+import noctq_script as script
 import noctq_followed as followed
 import noctq_gpu as gpu
 import noctq_helper as helper
@@ -286,14 +287,15 @@ class ShortPrompts(unittest.TestCase):
 
     def test_every_picture_of_a_batch_goes_another_way(self):
         lines = [[line for line in vary.direction(n, '一碗拉麵').splitlines() if line.startswith('- ')] for n in range(1, 101)]
-        self.assertEqual({len(found) for found in lines}, {5})
+        self.assertEqual({len(found) for found in lines}, {6})
+        self.assertEqual({found.pop() for found in lines}, {f'- {vary.KNOWN}.'}, 'the subject is the same in all of them')
         self.assertEqual(len({tuple(found) for found in lines}), 100)
         self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
         self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
 
     def test_what_the_request_says_is_never_changed(self):
         said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
-                                      'colours': 'The large colours:'}[name] in vary.direction(2, request, *how)]
+                                      'colours': 'these colours:'}[name] in vary.direction(2, request, *how)]
         everything = ['camera', 'light', 'surroundings', 'colours']
         for request, missing in (('一碗拉麵', []), ('夜晚的老街', ['light']), ('雨中的車站', ['light']), ('貓的特寫', ['camera']), ('一隻狗，白底', ['surroundings']), ('水墨畫，山谷', ['colours']),
                                  ('a fox at sunset, wide shot', ['camera', 'light']), ('穿紅色大衣的女子', [])):
@@ -302,6 +304,12 @@ class ShortPrompts(unittest.TestCase):
         self.assertEqual(said('一位旅人', None, ''), ['camera', 'light', 'surroundings'])
         self.assertIn('The motifs:', vary.direction(1, '海浪紋', 'tile'))
         self.assertEqual(said('海浪紋', 'tile') + said('一隻狗', 'none'), ['colours'] * 2, 'no place and no camera')
+        for n in range(1, 61):  # A colour, a pose or a material without an owner ended up on the subject.
+            told = vary.direction(n, '海邊的一隻柴犬')
+            self.assertIn('- The background, and clothes that the request does not describe, have these colours:', told)
+            self.assertIn(vary.KNOWN, told)
+            self.assertNotIn(vary.KNOWN, vary.direction(n, '海邊的一隻柴犬', 'none') + vary.direction(n, '海浪紋', 'tile'))
+            self.assertNotRegex(told, r'(?i)\bpose|material|everything else|\brare\b|empty')
 
     def test_only_the_first_answer_gets_the_direction(self):
         for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
@@ -314,6 +322,7 @@ class ShortPrompts(unittest.TestCase):
                 expand.expand(text, '16:9', 7, detail=detail, number=3)
             self.assertGreater(len(asked), 1)
             self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
+            self.assertEqual([f'The request again: {text}' in request for request in asked], [len(text) < 9] + [False] * (len(asked) - 1), 'a short one stands at the end as well')
 
     def test_a_length_in_numbers(self):
         for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
@@ -378,6 +387,22 @@ class ShortPrompts(unittest.TestCase):
                 ('天后宫的栏杆，积雪覆盖的屋顶。', '天后宮的欄杆，積雪覆蓋的屋頂。'),
                 ('房间里的书柜旁边挂着窗帘，墙上点着蜡烛。', '房間裡的書櫃旁邊掛著窗簾，牆上點著蠟燭。'),
                 ('雨の夜の写真。学校と国道の街灯が点いている。', '雨の夜の写真。学校と国道の街灯が点いている。'),
+                ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
+            self.assertEqual(script.traditional(said), wanted)
+        self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')
+        self.assertEqual(script.traditional('头发很长。', '招牌寫著「发财面馆」'), '頭髮很長。', 'letters on a sign say nothing about the writer')
+        with mock.patch.object(expand, '_write', return_value='女子的头发垂在肩后，手里拿着一把黑色雨伞，伞面反射霓虹灯的光。'):
+            self.assertIn('女子的頭髮垂在肩後，手裡拿著一把黑色雨傘，傘面反射霓虹燈的光。', expand.expand('雨夜的老街', '16:9', 1))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'the characters come from Windows')
+    def test_simplified_characters_of_a_model_become_traditional(self):
+        for said, wanted in (
+                ('头发湿润，几缕碎发贴着额角，发出微光。', '頭髮濕潤，幾縷碎髮貼著額角，發出微光。'),
+                ('皇后站在宫殿后面，手里拿着怀表。', '皇后站在宮殿後面，手裡拿著懷錶。'),
+                ('木制的桌面上有一只白色杯子，旁边放着面粉。', '木製的桌面上有一隻白色杯子，旁邊放著麵粉。'),
+                ('树干粗壮，地面干燥，茶几上几本书。', '樹幹粗壯，地面乾燥，茶几上幾本書。'),
+                ('招牌写着「发财面馆」，后方是云层。', '招牌寫著「发财面馆」，後方是雲層。'),
+                ('皇后與茶几，窗台上一只杯子。', '皇后與茶几，窗台上一只杯子。'),
                 ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
             self.assertEqual(script.traditional(said), wanted)
         self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')
@@ -968,10 +993,12 @@ class Streamed(unittest.TestCase):
                     try:
                         await ollama.write(session, 'big:35b', [{'role': 'user', 'content': word}], context=9, stay=9, take=take)
                     except RuntimeError as exc:
-                        self.assertNotIn(word, repr([exc, exc.__cause__, exc.__context__, vars(exc)]))
+                        # Ollama can quote the question. Only detail has that, for the page that asked. Nothing that is written into a log does.
+                        self.assertNotIn(word, repr([exc, exc.__cause__, exc.__context__, {k: v for k, v in vars(exc).items() if k != 'detail'}]))
+                        self.assertLessEqual(len(exc.detail), 300)
                         return len(parts), str(exc)
             return len(parts), None
-        memory, other = '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。', 'Ollama 沒有完成這次回答。'
+        memory, other = '記憶體不夠載入這個模型，請關掉不用的大程式再試一次。', 'Ollama 沒有完成這次回答。'
         for name, body, status, wanted in (('whole', begun + end + begun + line(done=True), 200, (3, None)), ('cut off', begun, 200, (1, other)), ('nothing', b'', 200, (0, other)),
                                            ('no JSON', begun + word.encode() + end, 200, (1, other)), ('no object', b'"' + word.encode() + b'"' + end, 200, (0, other)),
                                            ('a very long line', line(message={'content': word * 40000}) + line(done=True), 200, (2, None)), ('no Ollama', word.encode() * 20000, 404, (0, other)),
@@ -979,30 +1006,35 @@ class Streamed(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(asyncio.run(asked(body, status)), wanted)
 
-    def test_a_page_that_waits_hears_a_sign_of_life_until_the_first_word(self):
+    def test_a_page_hears_a_sign_of_life_until_the_end(self):
         import noctq_talk
         sent, closed = [], []
 
         async def scenario():
-            page = mock.Mock()
-            page.transport.is_closing = lambda: bool(closed)
-            out = noctq_talk.Reply(page)
-            out.stream = mock.Mock(write=mock.AsyncMock(side_effect=lambda line: sent.append(json.loads(line))))
-            work = asyncio.ensure_future(asyncio.sleep(9))
-            watch = asyncio.ensure_future(out.watch(work))
-            out.tell('load')
+            async def write(part):
+                sent.append(part)
+            q = noctq_talk.Question()
+            q.tell('load')
+            page = asyncio.ensure_future(q.listen(write, lambda: bool(closed)))
             await asyncio.sleep(.5)
             self.assertGreater(len(sent), 2)
             self.assertEqual([p for p in sent if p != {'state': 'load'}], [])
             before = len(sent)
-            await out.send({'text': '好'})
-            await asyncio.sleep(.3)
-            self.assertEqual(sent[before:], [{'text': '好'}])
-            self.assertFalse(work.done())
+            await q.send({'text': '好'})
+            await asyncio.sleep(.5)
+            self.assertEqual(sent[before], {'text': '好'})
+            self.assertGreater(len(sent), before + 2, 'also between two words, so that the page can tell a dead connection from a slow model')
+            self.assertEqual([p for p in sent[before + 1:] if p != {'on': True}], [])
             closed.append(True)
-            await asyncio.wait({work}, timeout=2)
-            self.assertTrue(work.cancelled(), 'the page is gone')
-            await watch
+            await asyncio.wait_for(page, 2)
+            late = []
+
+            async def again(part):
+                late.append(part)
+            await q.send({'text': '啊'})
+            await q.send({'done': 'stop'})
+            await q.listen(again, lambda: False, late=True)
+            self.assertEqual(late, [{'state': 'load'}, {'text': '好啊', 'anew': True}, {'done': 'stop'}])
         with mock.patch.multiple(noctq_talk, SIGN=.1, LOOK=.02):
             asyncio.run(scenario())
 
