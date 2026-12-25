@@ -298,10 +298,11 @@ function createIsland(){
  let kind='',holding=false;
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
-  const vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,r=s?.ratio??1.8,w=two?Math.min(vw-16,880):Math.min(vw-16,560),h=Math.min(vh-16,two&&!low?820:9999),inner=w-32;
-  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what,form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
+  const vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,w=two?Math.min(vw-16,880):Math.min(vw-16,560),h=Math.min(vh-16,two&&!low?820:9999),inner=w-32;
+  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;
   // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
   const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+10));
+  const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,4);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
   const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+14:0; // two lines of the sentence
   let next='stack',size=[inner,0],lw=0,first=false,tight=false; // first: the card stands before everything else. tight: the finished stages stand below the others.
   if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
@@ -321,7 +322,8 @@ function createIsland(){
   layout(v);const s=v.shape;
   put(el('isleBig'),v.big);isle.toggleAttribute('data-told',!!v.told);part(el('isleSub'),v.sub.map(x=>x.replace(/\d/g,'0')).join('|'),()=>joined(v.sub),()=>[...el('isleSub').children].forEach((n,i)=>put(n,v.sub[i])));
   // The frame has the right shape from the first moment on, also when nothing is drawn yet.
-  if(s)part(el('islePic'),['p',v.id,s.w,s.h,s.exact,s.under,s.base].join(),()=>{
+  if(s&&v.series)drawSet(v);
+  else if(s)part(el('islePic'),['p',v.id,s.w,s.h,s.exact,s.under,s.base].join(),()=>{
    const [bw,bh]=fit(s,60,60);
    return '<div class="i-held"><button type="button" class="i-frame" data-act="'+(v.id?'show':'box')+'" data-id="'+(v.id??'')+'" aria-label="到畫面上看這張圖"><span class="i-wait">'+icon('pen')+'</span>'+(s.under?'<img class="i-under" alt="" src="'+safe(s.under)+'">':'')+'<img class="i-now" alt="目前畫到這裡的樣子" hidden>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</button>'
     +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span></p>';
@@ -334,8 +336,19 @@ function createIsland(){
   drawWay(v);drawSeries(v);drawWhat(v);drawRows(el('isleNeeds'),v.needs);drawRows(el('isleRows'),v.after);
   el('isleAfter').hidden=!v.after.length;el('lineOpen').hidden=!v.lined;
   const foot=performance.now()<holds?[{do:'stop',icon:'stop',word:'停止中',off:true}]:v.foot; // The same here: no other button comes under the finger at once.
-  part(el('isleFoot'),JSON.stringify(foot),()=>foot.map(b=>'<button type="button" class="i-act'+(b.main?' main':'')+(b.only?' only':'')+'" data-act="'+b.do+'" data-id="'+(v.id??'')+'"'+(b.off?' disabled':'')+(b.only?' aria-label="'+b.word+'" title="'+b.word+'"':'')+'>'+(b.icon?icon(b.icon):'')+(b.only?'':'<span>'+b.word+'</span>')+'</button>').join(''));
+  part(el('isleFoot'),JSON.stringify(foot),()=>foot.map(b=>'<button type="button" class="i-act'+(b.main?' main':'')+(b.only?' only':'')+'" data-act="'+b.do+'" data-id="'+(v.id??'')+'"'+(b.off?' disabled':'')+(b.only?' aria-label="'+b.word+'" title="'+b.word+'"':'')+'>'+(b.icon?icon(b.icon):'')+(b.only?'':'<span>'+b.word+'</span>')+'</button>').join(''),()=>{for(const b of el('isleFoot').children)mark(b,'data-id',v.id??'');}); // The next picture has the same buttons.
   edges();
+ }
+ // The pictures of one press are seen together, see four.js.
+ function drawSet(v){
+  const s=v.shape,all=v.series.frames.map(f=>data.jobs.find(j=>j.id===f.id)),n=all.length,[bw,bh]=fit(s,44,44);
+  part(el('islePic'),['set',v.series.frames[0].id,s.name,s.up,s.exact,s.base].join(),()=>'<div class="i-held"><div class="i-frame four" role="group" aria-label="這一批的圖"></div><button type="button" class="four-more" data-act="set" data-id="'+(v.id??'')+'"></button>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span>'
+   +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</p>',q=>{
+   const frame=q('.i-frame'),lay=noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,4),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
+   noctqFour.fill(frame,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
+   noctqFour.rest(q('.four-more'),n,lay,left,top);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
+   if(s.base){q('.i-before').hidden=!holding;mark(q('.i-base'),'aria-pressed',String(!!holding));}
+  });
  }
  const edges=()=>{const more=scroller.scrollHeight-scroller.clientHeight;scroller.classList.toggle('longer',more-scroller.scrollTop>4);scroller.classList.toggle('still',more<=1);};
  const MARKS={done:'做完了',now:'正在做',next:'還沒做',bad:'沒有成功',halt:'停在這裡'};
@@ -348,8 +361,8 @@ function createIsland(){
  function drawSeries(v){
   const s=v.series,node=el('isleSeries');if(!s)return part(node,'',()=>'');
   const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
-  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header><ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="show" data-id="'+f.id+'"'+(['done','now'].includes(f.state)?'':' disabled')+' aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>',
-   q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
+  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="show" data-id="'+f.id+'"'+(['done','now'].includes(f.state)?'':' disabled')+' aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
+   q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];if(!tile)return;picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }
  function drawWhat(v){
@@ -442,7 +455,8 @@ function createIsland(){
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
-  show(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);read(id);},
+  show(b,id){const j=jobOf(id);if(!j)return;hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
+  cell(b,id){read(view.id);hide();studio.pick(id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
   first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},
@@ -452,7 +466,7 @@ function createIsland(){
   box(b,id){const j=jobOf(id);hide();studio.toBox(j&&{...j,reference_url:studio.box('change').text.trim()&&j.reference_url?j.reference_url:''});caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
  };
- sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(b.dataset.act==='show'&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
+ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(['show','cell','set'].includes(b.dataset.act)&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 
  // ---- what is over, until it was seen ----
  // {id, job, kind: done, bad or halt, at, on: it lay on the canvas, batch, again, first, missed, back: its words are in the box again, last: the last step picture}
