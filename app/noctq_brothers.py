@@ -30,8 +30,11 @@ def prepare(c):
 
 # ---- one more picture
 def next_place(c, batch):
-    """Behind all that there are. The trash counts, so a picture that comes back from there finds its place free."""
-    return c.execute('SELECT IFNULL(MAX(nth) + 1, 0) FROM jobs WHERE batch=?', (batch,)).fetchone()[0]
+    """Behind all that there are. The trash counts, so a picture that comes back from there finds its place free. So does a picture that
+    is gone for good while something that was made from it is left. That would stand below the new one otherwise."""
+    return c.execute("""SELECT IFNULL(MAX(place) + 1, 0) FROM (SELECT nth AS place FROM jobs WHERE batch=:batch UNION ALL
+                     SELECT CASE WHEN json_valid(options) AND json_extract(options, '$.under.batch')=:batch THEN json_extract(options, '$.under.nth') END
+                     FROM jobs WHERE family IN (SELECT family FROM jobs WHERE batch=:batch))""", {'batch': batch}).fetchone()[0]
 
 
 def beside(c, jid):
@@ -89,8 +92,9 @@ def give_place_back(c, jid):
 
 
 def settle(c, ids):
-    """These came out of the trash. One whose place was taken meanwhile gets the next free one."""
+    """These came out of the trash or of a backup. One whose place was taken meanwhile gets the next free one, and a choice that was made meanwhile stays."""
     for jid in ids:
+        c.execute('UPDATE jobs SET picked=NULL WHERE id=? AND picked IS NOT NULL AND EXISTS (SELECT 1 FROM jobs b WHERE b.batch=jobs.batch AND b.id<>jobs.id AND b.picked IS NOT NULL)', (jid,))
         row = c.execute("""SELECT batch, family FROM jobs a WHERE id=? AND batch IS NOT NULL AND EXISTS
                         (SELECT 1 FROM jobs b WHERE b.batch=a.batch AND b.nth=a.nth AND b.id<>a.id AND b.archived_at IS NULL)""", (jid,)).fetchone()
         if row:

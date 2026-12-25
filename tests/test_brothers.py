@@ -489,6 +489,17 @@ class OlderRelease(unittest.TestCase):
         self.start()
         self.assertEqual(self.marks(), {'e2': ('e1', 0), 'e3': ('e1', 1)}, 'one that is alone is a single picture')
 
+    def test_a_place_is_free_only_when_nothing_is_left_of_it(self):
+        """The last one is deleted for good, and a version of it is still there. That one must not stand below the next picture."""
+        for jid in ('e1', 'e2', 'e3'):
+            self.job(jid, previous='base', staged='e1')
+        self.job('v3', '加帽子', previous='e3')
+        self.start()
+        self.c.execute("DELETE FROM jobs WHERE id='e3'")
+        self.assertEqual((brothers.beside(self.c, 'e1'), self.under()), (('e1', 3), {'v3': ('e1', 2)}))
+        self.c.execute("DELETE FROM jobs WHERE id='v3'")
+        self.assertEqual(brothers.beside(self.c, 'e1'), ('e1', 2))
+
     def test_a_damaged_row_stops_nothing(self):
         self.job('a', again_of='b')
         self.job('b', again_of='a')

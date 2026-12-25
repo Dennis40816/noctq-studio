@@ -1077,7 +1077,7 @@ class Restore(Bench):
         self.filled()
         for n in (2, 3):
             self.job(n, '換成晚上')
-        marks = [f'ALTER TABLE jobs ADD COLUMN {name}' for name in ('family TEXT', 'folder TEXT', 'batch TEXT', 'nth INTEGER', 'picked TEXT')]
+        marks = [f'ALTER TABLE jobs ADD COLUMN {name}' for name in ('archived_at TEXT', 'family TEXT', 'folder TEXT', 'batch TEXT', 'nth INTEGER', 'picked TEXT')]
 
         def ask(*lines):
             with contextlib.closing(sqlite3.connect(self.db)) as c, c:
@@ -1096,6 +1096,12 @@ class Restore(Bench):
         ask(*marks)
         self.assertFalse(self.restore()['failed'])
         self.assertEqual(ask('SELECT batch, nth, picked FROM jobs WHERE batch IS NOT NULL ORDER BY id'), [(two, 0, None), (two, 1, '2026-12-25T00:00:00+00:00')])
+        # The chosen one was deleted for good, and another one was drawn and chosen. The backup brings the old one back, behind the new one.
+        ask(f"DELETE FROM jobs WHERE id='{3:032x}'")
+        self.job(4, '換成晚上')
+        ask(f"UPDATE jobs SET family='{two}', batch='{two}', nth=1, picked='2026-12-26T00:00:00+00:00' WHERE id='{4:032x}'")
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(ask('SELECT nth, picked FROM jobs WHERE batch IS NOT NULL ORDER BY id'), [(0, None), (2, None), (1, '2026-12-26T00:00:00+00:00')])
 
     def test_a_picture_comes_back_into_its_folder(self):
         def ask(*lines):
