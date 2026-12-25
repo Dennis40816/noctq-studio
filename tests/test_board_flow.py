@@ -1695,6 +1695,17 @@ class Line(unittest.TestCase):
         self.assertTrue(all(j['status'] == 'done' and 'line' not in j['options'] for j in made))
         self.assertTrue(all(j['result']['warm_start'] for j in made[:3]))  # The models stay between them.
 
+    def test_the_end_of_a_batch_is_told_although_another_job_begins_at_once(self):
+        first = self.main.submit(count=2)
+        after = self.main.submit(prompt='a green teapot')
+        self.main.wait(after)
+        last = self.main.call('/api/jobs')[1]['last_batch']
+        self.assertEqual((last['id'], last['done'], last['total'], last['reason']), (first, 2, 2, None))
+        # What is sent to a free workbench forgets it, as before.
+        self.rest()
+        self.main.wait(self.main.submit())
+        self.assertIsNone(self.main.call('/api/jobs')[1]['last_batch'])
+
     def test_a_waiting_job_can_be_taken_out_and_keeps_its_picture(self):
         self.busy()
         jid = self.main.submit(prompt='make it blue', upload=png(picture()))

@@ -2327,7 +2327,7 @@ async function poll(hold=0){
    if(j){studio?.advance(j.options.redraw_of,j);island?.again(j,j.options.missed??[]);}
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
-  if(before&&!candidates&&next.last_batch?.id===before.id){
+  if(before&&candidates?.id!==before.id&&next.last_batch?.id===before.id){
    const {done:n,total,reason}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張後停止。':n+' 張候選都畫好了。');
    island?.series(next.last_batch);
   }
@@ -5540,7 +5540,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
 (() => {
  'use strict';
  const idOk=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
- let loading=false,toolsKey='',dismissed=null,batch=null,order=[],selected=new Set(),versionRoot=null,versionPlace='',mode='batch',lastKey='',opener=null;
+ let loading=false,toolsKey='',dismissed=null,batch=null,order=[],selected=new Set(),versionRoot=null,versionPlace='',mode='batch',lastKey='',opener=null,ofIsland=null;
  const host=el('stage');
  const bar=document.createElement('section');bar.className='batch-strip';bar.hidden=true;bar.setAttribute('aria-label','批次候選');
  const barText=document.createElement('span');barText.setAttribute('role','status');
@@ -5606,7 +5606,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  // Nothing else can run during a batch, so its jobs are the ones created right after the first.
  function follow(){
-  const view=data.batch||data.last_batch;if(!view||view.total<2||view.id===dismissed)return;
+  const view=ofIsland??(data.batch||data.last_batch);if(!view||view.total<2||!ofIsland&&view.id===dismissed)return;
   if(batch?.id!==view.id){batch={id:view.id,ids:[]};order=[];selected.clear();}
   batch.total=view.total;const here=new Set([...jobs(),...(data.trash??[])].map(j=>j.id)),ids=view.ids.filter(id=>here.has(id));
   if(ids.length<=batch.ids.length)return;
@@ -5739,9 +5739,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(batch){const done=batch.ids.map(find).filter(available).length;barText.textContent='批次候選：完成 '+done+' / '+batch.total+' 張';}
   render();
  }
+ // The island opens the series that it tells of. That one stays on the sheet, although another may have begun meanwhile.
+ function openBatch(view,trigger){
+  if(dialog.open)return;
+  ofIsland=view;follow();mode='batch';selected.clear();opener=trigger;if(currentIds().length)openSheet();else ofIsland=null;
+ }
  open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;openSheet()};
- dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey=toolsKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null});
- window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions,pictures});
+ dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey=toolsKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;if(ofIsland){ofIsland=null;if(batch?.id===dismissed)batch=null;sync();}});
+ window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions,openBatch,pictures});
 })();
 
 ;(()=>{
