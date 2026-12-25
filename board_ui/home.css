@@ -194,6 +194,11 @@ span.sq{background:#ffffff08}
 .wide[data-view=home]>.composer>#form{flex:1 1 0;height:auto;padding-top:10px}
 .wide[data-view=home] #form::before{inset:0}
 
+@media(pointer:coarse){
+ [data-view=home] #setBox :is(.tip,#preset){min-width:44px;min-height:44px}
+ [data-view=home] #setBox .tip{margin-left:-6px}
+ [data-view=home] .art-head .text-action{min-width:44px}
+}
 @media(prefers-reduced-motion:no-preference){
  html:not(.motion-off) [data-view=home] #setBox:not(:has(>.pop[open])){animation:rise .2s var(--ease)}
 }
