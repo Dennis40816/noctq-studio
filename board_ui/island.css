@@ -1,35 +1,42 @@
 /* The island: one pill near the top, and the page that grows out of it.
    It is the only thing here that is half transparent. Nothing in it moves without end, or the blur would be painted anew all the time while the graphics card is busy.
-   A page without a header sets --isle-top. */
-:root{--isle-size:40px;--isle-top:calc(env(safe-area-inset-top,0px) + (var(--bar) - var(--isle-size))/2)}
+   --isle-air: how much higher the place to press is than what can be seen of the pill, above and below.
+   --isle-room: the line at the top of the page that the page leaves for it, always, so nothing moves when work begins or ends. */
+:root{--isle-size:40px;--isle-air:0px;--isle-room:calc(env(safe-area-inset-top,0px) + 52px);--isle-top:calc(var(--isle-room) - 46px)}
 #isle{--ease:cubic-bezier(.2,.8,.2,1);--line:#ffffff1f;--fill:#ffffff1c;position:fixed;inset:0;z-index:70;pointer-events:none;font-variant-numeric:tabular-nums}
 #isle button{border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #isle :focus-visible{outline-color:var(--moon)}#isleSheet:focus-visible{outline:0}
 #isle svg{display:block;flex:none}
 #isle .i-svg{width:20px;height:20px;stroke-width:1.75}
-.i-glass{background:#14151af0;box-shadow:inset 0 0 0 1px #ffffff1f}
+#islePill::before{content:"";position:absolute;inset:var(--isle-air) 0;border-radius:inherit}
+.i-glass,#islePill::before{background:#14151af0;box-shadow:inset 0 0 0 1px #ffffff1f}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
- #islePill{background:rgb(16 17 22/.62);-webkit-backdrop-filter:blur(14px) saturate(1.3) brightness(.6);backdrop-filter:blur(14px) saturate(1.3) brightness(.6)}
+ #islePill::before{background:rgb(16 17 22/.62);-webkit-backdrop-filter:blur(14px) saturate(1.3) brightness(.6);backdrop-filter:blur(14px) saturate(1.3) brightness(.6)}
  #isleSheet{background:rgb(16 17 22/.74);-webkit-backdrop-filter:blur(24px) saturate(1.4) brightness(.55);backdrop-filter:blur(24px) saturate(1.4) brightness(.55)}
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){#isle .i-glass{background:#14151a;-webkit-backdrop-filter:none;backdrop-filter:none}}
-@media(forced-colors:active){.i-glass{border:1px solid}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){#isle .i-glass,#isle #islePill::before{background:#14151a;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(forced-colors:active){.i-glass,#islePill::before{border:1px solid}}
 
 /* ---- closed ---- */
 #islePill{position:absolute;top:var(--isle-top);left:0;height:var(--isle-size);border-radius:22px;overflow:hidden;white-space:nowrap;font-size:15px;line-height:1.4;pointer-events:auto;transition:width .22s var(--ease),translate .22s var(--ease)}
 #isleRow{display:flex;align-items:center;gap:8px;width:max-content;height:100%;padding:0 14px 0 8px}
 #isleRow,#isleRow>*{pointer-events:none}
-#isleRow>.off:not(#isleSigns),#isleSigns.off:not(:has(.need)){display:none!important}
+#isleRow>.off:not(:has(.need)){display:none!important}
 #isleSigns.off>:not(.need){display:none} /* What needs the person never goes away. */
 #isleRow:has(#emergencyStop:not([hidden],.off)){padding-right:0}
 /* While somebody writes or looks closely, or when the news is old: the picture alone. */
 #islePill.small>#isleRow{padding:0 6px;justify-content:center;min-width:44px}
-#islePill.small>#isleRow>:not(#isleMark){display:none}
+#islePill.small>#isleRow>:not(#isleMark,#isleGpu),#islePill.lone #isleGpu{display:none}
+/* Nothing runs: the card alone, in the colours of the page. Its thin edge says that it can be pressed. */
+#islePill.rest{color:var(--dim);font-size:14px}
+#islePill.rest::before{background:color-mix(in srgb,var(--night) 80%,transparent);-webkit-backdrop-filter:none;backdrop-filter:none}
+#islePill.rest #isleMark .i-ring{color:inherit}
 #islePill.small{overflow:visible}
-#islePill.small:is(.new,.ask)::after{content:"";position:absolute;right:1px;top:1px;width:10px;height:10px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px #14151a;pointer-events:none}
-#islePill.ask::after{background:var(--warn)!important}
-#isle #runtimeOpen{position:absolute;inset:0;border-radius:inherit}
-#runtimeOpen:hover{background:var(--hover)}
+#islePill:is(.small.new,.small.ask,.lone:has(#isleGpu .need))::after{content:"";position:absolute;right:1px;top:calc(var(--isle-air) + 1px);width:10px;height:10px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px #14151a;pointer-events:none}
+#islePill:is(.ask,.lone:has(#isleGpu .need))::after{background:var(--warn)!important}
+#isle #runtimeOpen{position:absolute;inset:0;padding:var(--isle-air) 0;background-clip:content-box;border-radius:inherit}
+#isleRow{position:relative}
+@media(hover:hover){#isle #runtimeOpen:hover{background-color:var(--hover)}}
 #isleMark{display:grid;place-items:center;flex:none}
 .i-say{display:inline-grid;align-items:center}
 .i-say>*{grid-area:1/1;font-weight:600}
@@ -38,7 +45,7 @@
 #isleSigns{display:flex;gap:4px;align-items:center}
 #isleSigns:empty,#isleRow>span:empty{display:none}
 #isle #emergencyStop{position:relative;pointer-events:auto;width:var(--isle-size);height:var(--isle-size);margin-left:-4px;display:grid;place-items:center;border-radius:50%}
-#emergencyStop::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--fill)}
+#emergencyStop::before{content:"";position:absolute;inset:calc(6px + var(--isle-air)/3);border-radius:50%;background:var(--fill)}
 #emergencyStop::after{content:"";position:relative;width:10px;height:10px;border-radius:2px;background:var(--text)}
 #emergencyStop:hover:not(:disabled)::before{background:#ffffff30}
 #emergencyStop:disabled{opacity:.45}
@@ -61,6 +68,9 @@
 #isle .i-arc{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:2.5;rotate:-90deg}
 .i-arc circle:first-child{stroke:#ffffff30}
 .i-arc circle+circle{stroke:var(--hue);transition:stroke-dashoffset .5s linear}
+#isleGpu .i-ring{color:var(--dim)}
+#isle[data-tone=need] .rest .i-arc circle+circle{stroke:var(--warn)}
+#isleGpu .need{color:#241a08}
 #isle .i-ring .i-svg{width:calc(var(--r,32px)*.5);height:calc(var(--r,32px)*.5)}
 .i-ring.need{color:#241a08}
 .i-ring.need::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--warn)}
@@ -71,7 +81,7 @@
 #isleShade{position:absolute;inset:0;background:#0000004d;opacity:0;transition:opacity .2s}
 #isle[data-form=page]>#isleShade{opacity:1;pointer-events:auto}
 #isle:is([data-form=page],[data-form=going])>#islePill{visibility:hidden!important}
-#isleSheet{position:absolute;top:var(--isle-top);left:50%;translate:-50%;width:var(--w);max-height:var(--h);border-radius:28px;pointer-events:auto;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);outline:0;overflow:hidden}
+#isleSheet{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;translate:-50%;width:var(--w);max-height:var(--h);border-radius:28px;pointer-events:auto;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);outline:0;overflow:hidden}
 #isleHead{position:relative;padding:14px 64px 12px 16px;touch-action:none;user-select:none}
 .i-big{font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.01em}
 .i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
@@ -96,7 +106,7 @@
 #isleFoot:empty{display:none}
 #isle .i-act{flex:1 1 auto;min-width:0;min-height:44px;padding:0 14px;border-radius:22px;background:var(--fill);display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;white-space:nowrap}
 #isle .i-act:hover:not(:disabled){background:#ffffff2c}
-#isle .i-act:disabled{color:var(--dim)}
+#isle .i-act:is(:disabled,[aria-disabled=true]){color:var(--dim)}
 #isle .i-act.main{background:var(--moon);color:var(--on-moon)}
 #isle .i-act.main:disabled{opacity:.6}
 #isle .i-act.only{flex:0 0 44px;padding:0}
@@ -121,7 +131,7 @@
 #isle .i-base[aria-pressed=true]{box-shadow:0 0 0 2px var(--moon)}
 .i-cap{margin-top:8px;font-size:14px;line-height:20px;display:flex;flex-wrap:wrap;gap:0 10px}
 .i-cap span{color:var(--dim);white-space:nowrap}
-#isle .i-curve{display:block;width:100%;height:auto;stroke-width:.8;overflow:visible}
+#isle .i-curve{display:block;width:min(100%,var(--pw));height:auto;stroke-width:.8;overflow:visible}
 .i-curve .low{stroke:#ffffff30;stroke-width:.4}
 .i-curve .to{stroke:var(--hue)}
 .i-curve circle{fill:var(--text);stroke:none}
@@ -135,6 +145,7 @@
 :is(.done,.bad,.halt)>.i-m::before{display:none}
 #isle .i-m .i-svg{width:16px;height:16px}
 #isleWay .done{color:var(--dim)}
+#isle[data-tight] #isleWay{display:grid}#isle[data-tight] #isleWay .done{order:1}#isle[data-tight] #isleWay li::before{display:none}
 #isleWay .now{color:var(--text);min-height:65px;align-content:start} /* As high as with a bar, so nothing below it moves when the next stage begins. */
 .now>.i-n{font-weight:600}
 .now>.i-m::before{width:10px;height:10px;box-shadow:none;background:var(--hue);outline:3px solid #b3a6ff40}
@@ -148,6 +159,34 @@
 .i-bar{grid-column:2/-1;height:4px;border-radius:2px;background:#ffffff24;margin:5px 0 4px;overflow:hidden}
 .i-bar>i{display:block;height:100%;border-radius:2px;background:var(--hue);transform-origin:0 50%;transition:transform .5s linear}
 .i-num{grid-column:2/-1;display:flex;justify-content:space-between;gap:8px;font-size:13px;line-height:18px;color:var(--dim);white-space:nowrap}
+
+/* The card */
+#isleCard{display:grid;gap:10px;padding:12px;border-radius:14px;background:#ffffff0d;font-size:13px;line-height:18px;font-weight:400}
+#isleCard>header{display:flex;align-items:center;justify-content:space-between;gap:12px;height:20px;font-size:14px}
+#isle #isleCard .i-more{margin:-12px 0;padding-left:12px}
+#isle[data-rest] :is(#isleHead>#stopMessage+#isleSub,.idle>.holder:has(#leaseLine)){display:none} /* The head says it already. */
+.i-meters{container-type:inline-size}
+.meters{display:grid;grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr) minmax(min-content,7fr);gap:12px}
+.meters>div{display:grid;grid-template-rows:18px 20px 4px;align-items:center;min-width:0;white-space:nowrap}
+.meters span{color:var(--dim)}
+.meters b{font-size:14px}
+.meters progress{height:4px}
+/* Nothing runs, so there is room for large figures. */
+#isle[data-rest] #isleCard{font-size:14px;line-height:20px}
+#isle[data-rest] .meters>div{grid-template-rows:20px 25px 4px}
+#isle[data-rest] .meters b{font-size:16px}
+@container (max-width:264px){.meters{grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr);row-gap:8px}.meters>:last-child{grid-column:2}}
+@container (max-width:286px){#isle[data-rest] .meters{grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr);row-gap:8px}#isle[data-rest] .meters>:last-child{grid-column:2}}
+#isleCard .low{color:var(--warn)}
+.holder{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px} /* As high as with its button, so nothing below it moves. */
+.holder:not(:has(>:not([hidden]))){display:none}
+.holder p,#isleRare p{overflow-wrap:anywhere}
+.holder p:empty,#isleRare p:empty{display:none}
+#leaseModel{color:var(--dim)}
+#outsideLine{color:var(--warn)}
+#isleCard .i-act{flex:none;font-size:14px}
+#isleRare:not([hidden]){display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim);white-space:pre-wrap}
+#comfyHome{justify-self:start;display:flex;align-items:center;min-height:44px}
 
 /* The series */
 #isleSeries>header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;font-size:14px;line-height:20px;margin-bottom:8px}
@@ -167,9 +206,14 @@
 @media(pointer:fine){#isle[data-kind=two] .i-strip{flex-wrap:wrap;overflow:visible;margin:0;padding:3px 0}}
 
 /* What is drawn */
-#isleWhat p{overflow-wrap:anywhere}
+:is(#isleAsked,#isleWhat) p{overflow-wrap:anywhere}
 .i-asked{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .i-asked.all{display:block}
+/* On a phone two lines right below the picture, and the way to all of it beside them. */
+#isle:not([data-kind=two]) #isleAsked{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px;margin-top:-6px}
+#isle:not([data-kind=two]) #isleAsked:empty{display:none}
+#isle:not([data-kind=two]) #isleAsked>.i-more{margin:-10px 0}
+#isle:not([data-kind=two]) .i-asked:not(.all){-webkit-line-clamp:2}
 #isle .i-more{color:var(--dim);font-size:14px;min-height:44px;margin:-6px 18px -6px 0;display:inline-flex;align-items:center;gap:4px}
 #isle .i-more:hover:not(:disabled){color:var(--text)}
 #isle .i-more:disabled{color:var(--faint)}
@@ -202,9 +246,6 @@
 .i-do.word::after{content:"";position:absolute;inset:-4px 0}
 .i-to{color:var(--faint)}
 #isle .i-to .i-svg{width:18px;height:18px}
-.i-row.thin{min-height:48px;color:var(--dim)}
-.i-row.thin .i-title{font-weight:450;font-size:14px;display:inline}
-.i-row.thin small{display:inline;margin-left:10px}
 #isleNeeds .i-row{background:#ffffff0d;border-radius:14px;padding:6px 14px 6px 6px}
 #isleNeeds .i-row.need{background:#f3c37b14}
 #isleNeeds .i-hit{inset:0;border-radius:inherit}
@@ -219,7 +260,7 @@
 #isle[data-kind=two] #isleFoot{margin:0 20px 0 4px;padding:12px 0 16px}
 #isle[data-kind=two] .i-act:not(.only){flex:0 1 auto;padding:0 18px}
 #isle[data-low] #isleHead{padding:8px 60px 8px 16px}
-#isle[data-low][data-kind=two] #isleLeft{padding:12px 0 12px 12px}
+#isle[data-low][data-kind=two] #isleLeft{padding:12px 20px 12px 12px}
 #isle[data-low][data-kind=two] #isleHead{padding:10px 60px 8px 4px}
 #isle[data-low][data-kind=two] #isleFoot{padding:8px 0 10px}
 #isle[data-low] #isleShut{top:6px}
@@ -231,10 +272,10 @@
 #isle[data-bare][data-kind=two] #isleFoot{margin-left:20px}
 #isle[data-bare] #isleLeft{display:none}
 
+@media(pointer:coarse){:root{--isle-size:44px;--isle-air:3px}}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
- :root{--isle-size:44px}
+ :root{--isle-size:44px;--isle-air:3px;--isle-room:calc(env(safe-area-inset-top,0px) + 48px)}
  #isleStep{display:none}
- #emergencyStop::before{inset:7px}
 }
 /* A message lies in the bar of the page, see wall.css. Below the open island it goes to the edge. */
 body:has(>#isle[data-form=page])>#toast{top:auto!important;bottom:28px!important}

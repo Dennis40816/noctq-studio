@@ -15,9 +15,10 @@ const NOW = new Date(2026, 11, 25, 14).getTime(), text = {'16:9': [1920, 1080], 
 const presets = {quality: {label: '高品質', text, render: {'1:1': [1024, 1024]}, edit_side: 1440, edit_least: 1024, edit_pair_side: 896}};
 const limits = {refine: 2752 * 1536}, own = {least: 256, most: 4096, shape: 3};
 const job = (more = {}, options = {}) => ({id: 'a', status: 'running', stage: '取樣中', step: 10, total: 25, preview: 3, created: new Date(NOW - 22000).toISOString(), prompt: '一隻貓', reference_url: null, ...more, options: {preset: 'quality', aspect: '3:4', seed: 7, ...options}});
+const FREE = {share: .1, busy: false, kept: false, known: true, soon: false, warned: false};
 // Everything that the page knows. Without a change nothing goes on.
 const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
-  slow: () => false, base: () => null, preview: j => '/api/preview/' + j.id, log: () => ({}), left: null, batchLeft: null, pressed: false, onCanvas: false, between: false, news: [], training: null, trained: null, reading: null, talk: null, backup: null, bring: null, held: '', gpu: null, phone: false, alone: 0, close: false, ...more});
+  slow: () => false, base: () => null, preview: j => '/api/preview/' + j.id, log: () => ({}), left: null, batchLeft: null, pressed: false, onCanvas: false, between: false, news: [], training: null, trained: null, reading: null, talk: null, backup: null, bring: null, card: FREE, trains: false, phone: false, close: false, ...more});
 const drawn = (more = {}, data = {}, one = job()) => world({left: 40, ...more}, {jobs: [one], active: one.id, stop: {key: one.id}, ...data});
 const view = w => plain(ui.viewOf(w)), deeds = v => v.foot.map(b => b.do), states = v => v.way.map(r => r.key + ':' + r.state);
 const run = {name: '水墨', step: 'train', done: 400, total: 1000, text: ''}, far = {going: true, step: 'train', phase: 'train', done: 420, total: 1000, left: 3900, after: 0, loss: [420, .064], curve: [[10, .2], [420, .064]], age: 0};
@@ -71,7 +72,7 @@ test('the way has the stages of this picture, and no time that nobody saw', () =
 
 test('one glance: what, how far, how long still', () => {
   const v = view(drawn());
-  assert.deepEqual([v.form, v.tone, v.say, v.big, v.step, v.sub], ['pill', 'run', '剩 40 秒', '剩 40 秒', '10 / 25', ['繪製中', '已用 22 秒']]);
+  assert.deepEqual([v.tone, v.say, v.big, v.step, v.sub], ['run', '剩 40 秒', '剩 40 秒', '10 / 25', ['繪製中', '已用 22 秒']]);
   assert.deepEqual([v.shape.name, v.shape.up, v.shape.w, v.shape.h, v.shape.share, v.shape.src], ['3:4', '直式', 1248, 1664, .4, '/api/preview/a']);
   assert.deepEqual([deeds(v), v.stop, v.more, v.signs], [['stop', 'show'], true, 0, []]);
   assert.deepEqual(v.what.facts, ['生圖', '高品質', '種子 7', 'NoctQ_V4']);
@@ -85,9 +86,25 @@ test('one glance: what, how far, how long still', () => {
   assert.deepEqual([[59.7, '1 分'], [61, '1 分 01 秒'], [3700, '1 小時 1 分']].map(([s, said]) => [ui.span(s), said]).filter(([a, b]) => a !== b), []);
 });
 
-test('nothing is there when nothing goes on', () => {
-  assert.equal(view(world()).form, 'none');
-  assert.equal(view(world({gpu: {util: 1, used_mib: 1024, total_mib: 16384}})).form, 'none', 'the card alone is no news');
+test('while nothing runs the island is a quiet sign of the card', () => {
+  const card = more => view(world({card: {...FREE, ...more}})), said = v => [v.rest, v.say, v.big, v.share, v.tone, deeds(v)];
+  assert.deepEqual(said(card()), [true, '顯卡空閒', '顯卡空閒', .1, 'run', []]);
+  assert.deepEqual(said(card({share: .8, kept: true})), [true, '模型還留著', '模型還留著', .8, 'run', []], 'a full ring is not called free');
+  assert.equal(card({kept: true, busy: true}).say, '顯卡使用中');
+  assert.deepEqual(said(card({busy: true})), [true, '顯卡使用中', '顯卡使用中', .1, 'run', []], 'another program has it');
+  assert.deepEqual(deeds(view(world({card: {...FREE, busy: true}, trains: true}))), ['train'], 'a training that the page does not know yet');
+  // Nothing is made up: neither before the first answer, nor without one.
+  const none = {share: null, known: false}; assert.deepEqual([card({...none, soon: true}), card(none), card({...none, share: .3})].map(v => [v.say, v.share]), [['顯卡', 0], ['顯卡未回報', 0], ['顯卡', .3]]);
+  // A program that does not stand in the line fills it. That is said here, and once to whoever listens, also while somebody uses it: the colour never says it alone.
+  const full = card({warned: true}); assert.deepEqual([full.say, full.tone, full.dot, full.sub], ['顯存被佔用', 'need', 'ask', []]); assert.deepEqual([{busy: true}, {kept: true}].map(more => card({warned: true, ...more})).map(v => [v.say, v.tone]), Array(2).fill(['顯存被佔用', 'need']));
+  assert.equal(view(world({card: FREE, close: true})).small, undefined, 'its words stay, for it lies on nothing');
+});
+
+test('beside work the card is a ring, and it never takes the place of the work', () => {
+  const v = view(drawn({card: {...FREE, share: .9, busy: true}})); assert.deepEqual([v.rest, v.say, v.card, v.after], [undefined, '剩 40 秒', {share: .9, tone: ''}, []]);
+  assert.deepEqual(view(drawn({card: {...FREE, share: null, warned: true}})).card, {share: 0, tone: 'need'});
+  assert.deepEqual([view(world()).card, view(drawn({lost: 'gone'})).card], [null, null], 'at rest it is the sign itself, and without the workbench nobody knows');
+  assert.deepEqual([view(drawn({close: true})), view(drawn())].map(v => [!!v.small, !!v.lone]), [[true, true], [false, false]], 'who looks closely keeps the picture alone');
 });
 
 test('a series: which one of how many, all of them small, and the time of all', () => {
@@ -106,7 +123,7 @@ test('a series: which one of how many, all of them small, and the time of all', 
 
 test('a stop is one press, and it is told until it is sure', () => {
   const pressed = view(drawn({pressed: true})); assert.deepEqual([pressed.say, pressed.stop, pressed.stopping, pressed.foot[0]], ['停止中', false, true, {do: 'stop', icon: 'stop', word: '停止中', off: true}]);
-  const stuck = view(drawn({}, {stop: {key: 'a', problem: 'ComfyUI 沒有回答。'}})); assert.deepEqual([stuck.say, stuck.told, stuck.tone, stuck.stop, deeds(stuck)], ['還沒停下來', 'ComfyUI 沒有回答。', 'need', true, ['stop', 'card']]);
+  const stuck = view(drawn({}, {stop: {key: 'a', problem: 'ComfyUI 沒有回答。'}})); assert.deepEqual([stuck.say, stuck.told, stuck.tone, stuck.stop, deeds(stuck)], ['還沒停下來', 'ComfyUI 沒有回答。', 'need', true, ['stop']]);
   assert.deepEqual(deeds(view(drawn({}, {stop: null}))), ['show'], 'what cannot be stopped has no button for it');
 });
 
@@ -132,14 +149,12 @@ test('what waits is counted, listed, and can be taken out one by one', () => {
   assert.deepEqual([rows(4).after.length, rows(9).after.map(r => r.title).slice(3)], [4, ['還有 6 件在排隊']]);
   // Between two of them it does not go away.
   const gap = view(world({between: true}, {jobs: [waiting(0), waiting(1)], line: line(2)})); assert.deepEqual([gap.say, gap.stop, gap.stopping, gap.more], ['換下一件', undefined, true, 1]);
-  const still = view(world({}, {line_note: '排隊先停在這裡。', line: line(1), jobs: [waiting(0)]})); assert.deepEqual([still.say, still.tone, still.sub, deeds(still)], ['排隊停住了', 'need', ['排隊先停在這裡。'], ['line', 'card']]);
+  const still = view(world({}, {line_note: '排隊先停在這裡。', line: line(1), jobs: [waiting(0)]})); assert.deepEqual([still.say, still.tone, still.sub, deeds(still)], ['排隊停住了', 'need', ['排隊先停在這裡。'], ['line']]);
 });
 
 test('a training runs for hours beside other work', () => {
-  const alone = view(world({training: {run, far}, phone: true, alone: 3})); assert.deepEqual([alone.say, alone.big, alone.sub, alone.loss, !!alone.small, deeds(alone)], ['剩 1 小時 5 分', '剩 1 小時 5 分', ['訓練「水墨」', '約 15:05 做完'], .064, false, ['train', 'trainStop']]);
+  const alone = view(world({training: {run, far}, phone: true})); assert.deepEqual([alone.say, alone.big, alone.sub, alone.loss, !!alone.small, deeds(alone)], ['剩 1 小時 5 分', '剩 1 小時 5 分', ['訓練「水墨」', '約 15:05 做完'], .064, false, ['train', 'trainStop']]);
   assert.deepEqual(states(alone), ['ready:done', 'train:now', 'try:next']); assert.deepEqual([alone.way[1].count, alone.way[1].percent], ['420 / 1000 步', '42%']);
-  assert.equal(view(world({training: {run, far}, phone: true, alone: 9})).small, true, 'on a phone it makes itself small');
-  assert.equal(view(world({training: {run, far}, alone: 9})).small, false);
   const beside = view(drawn({training: {run, far}})); assert.deepEqual([beside.kind, beside.signs, beside.after.map(r => [r.title, r.sub, r.note, r.open])], ['draw', [{icon: 'train', share: .42}], [['訓練「水墨」', ['第 420 / 1000 步', '42%', '剩 1 小時 5 分'], '先把顯卡讓給這張圖', 'train']]]);
   // While it waits for the card, or is being stopped, nobody knows when it is done.
   assert.deepEqual([{text: '等顯示卡空下來，會自己接著做。'}, {stopping: true}].map(more => view(world({training: {run: {...run, ...more}, far}})).sub), [['訓練「水墨」'], ['訓練「水墨」']]);
@@ -157,9 +172,9 @@ test('without the workbench no number goes on', () => {
 
 test('the order of what goes first', () => {
   const talk = {question: '你好？', model: 'Qwen', title: '正在思考', detail: '已 12 秒', part: 0}, reading = {word: '讀圖', stage: 'analyze', started: NOW - 5000, usual: 20, picture: null}, bad = {id: 'z', kind: 'bad', age: 99, job: job({id: 'z', status: 'failed', stage: '失敗', error: 'x'})};
-  const more = {talk, reading, news: [bad], training: {run, far}, backup: {do: 'backup', done: 3, total: 9}, held: '顯卡由「test」環境使用中'}, kinds = [];
-  for (const gone of [null, 'job', 'reading', 'talk', 'news', 'training', 'backup', 'held']) { if (gone === 'news') more.news = []; else if (gone === 'held') more.held = ''; else if (gone) more[gone] = null; const v = view(gone === null ? drawn(more) : world(more)); kinds.push(v.kind ?? v.form); }
-  assert.deepEqual(kinds, ['draw', 'read', 'talk', 'draw', 'train', 'backup', 'card', 'none']);
+  const more = {talk, reading, news: [bad], training: {run, far}, backup: {do: 'backup', done: 3, total: 9}, card: {...FREE, busy: true}}, kinds = [];
+  for (const gone of [null, 'job', 'reading', 'talk', 'news', 'training', 'backup']) { if (gone === 'news') more.news = []; else if (gone) more[gone] = null; const v = view(gone === null ? drawn(more) : world(more)); kinds.push(v.kind); }
+  assert.deepEqual(kinds, ['draw', 'read', 'talk', 'draw', 'train', 'backup', 'card']);
   const read = view(world({reading})); assert.deepEqual([read.say, read.big, states(read)], ['讀圖，剩 15 秒', '剩 15 秒', ['prepare:done', 'gpu:done', 'loading:done', 'analyze:now', 'release:next']]);
   // Everything that is not first is a row.
   assert.deepEqual(view(drawn({talk, backup: {do: 'restore', done: 3, total: 9}, training: {run, far}})).after.map(r => r.open), ['train', 'talk', 'backup']);

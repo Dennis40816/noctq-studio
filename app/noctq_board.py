@@ -4,6 +4,7 @@ import base64
 import binascii
 import datetime
 import functools
+import gzip
 import hashlib
 import html
 import io
@@ -59,6 +60,7 @@ from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
+from noctq_start_with import mount_start_with
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
 from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
@@ -100,10 +102,13 @@ serving = None
 live = {}
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
+steps = 0
 placings = 0
 started = secrets.token_hex(4)
 tasks = set()
-thumbs = OrderedDict()
+thumbs = OrderedDict()  # {(job, 'result' or 'reference', width): (file, when it was changed, WebP)}
+THUMBS_MOST = 64 * 1024 * 1024
+purges = 0
 log = logging.getLogger('noctq-board')
 
 
@@ -190,8 +195,9 @@ async def settle(jid, **fields):
 
 def progress(jid, **fields):
     """Steps change many times a second and matter only while the job runs, so they stay in memory."""
+    global steps
     live.setdefault(jid, {}).update(fields)
-    bump()
+    steps += 1
 
 
 def output_path(row):
@@ -1117,10 +1123,14 @@ async def guard(req, handler):
     finally:
         if writing:
             maintenance.writes -= 1
+    if (away(req) and not outside and isinstance(res, web.Response) and isinstance(res.body, bytes) and len(res.body) > 2000
+            and res.content_type in ('application/json', 'text/html')):
+        res.body = await asyncio.to_thread(gzip.compress, res.body, 1)
+        res.headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
-    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else res.headers.get('Cache-Control', 'no-store')
+    res.headers['Cache-Control'] = res.headers.get('Cache-Control', 'no-cache' if req.path.startswith('/static/') else 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
     res.headers['Content-Security-Policy'] = ("default-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
                                               "base-uri 'none'; form-action 'self'")
@@ -1169,13 +1179,35 @@ def render_page():
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
 
+packed = {}  # The scripts and the style sheets, compressed once. {name: (the tag they were read under, data)}
+
+
+def away(req):
+    """A page on another device takes less, and waits less. On this computer packing would only cost time."""
+    return req.host != ADDR and 'gzip' in req.headers.get('Accept-Encoding', '')
+
+
+def pack(name, tag):
+    if packed.get(name, ('',))[0] != tag:
+        packed[name] = tag, gzip.compress((WEB / name).read_bytes(), 6)
+    return packed[name][1]
+
+
 async def page(req):
     name = req.match_info.get('name', 'index.html')
     if name not in ('index.html', *ASSETS, *KINDS) and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
-    return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    if name not in ASSETS:
+        return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    tag = await asyncio.to_thread(asset_tag)
+    # It stays in the browser only under the address that names what is in it now. A page from before an update must not keep the new file under the old address.
+    kept = {'Cache-Control': 'private, max-age=31536000, immutable'} if req.query.get('v') == tag else {}
+    if away(req):
+        return web.Response(body=await asyncio.to_thread(pack, name, tag), content_type='text/css' if name.endswith('.css') else 'text/javascript',
+                            headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', **kept})
+    return web.FileResponse(WEB / name, headers=kept)
 
 
 async def health(req):
@@ -1352,7 +1384,7 @@ async def listing(req):
 
     def mark(now):
         seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
-        return '"' + hashlib.sha256(seen.encode()).hexdigest()[:24] + '"'
+        return f'"{hashlib.sha256(seen.encode()).hexdigest()[:24]}-{steps}"'
 
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
@@ -1360,6 +1392,9 @@ async def listing(req):
         if time.monotonic() >= until:
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
+    # Two parts: everything else, and the steps. A page that has everything else gets only what the running picture says of itself.
+    if req.headers.get('X-NoctQ-Steps') == '1' and req.headers.get('If-None-Match', '').partition('-')[0] == tag.partition('-')[0]:
+        return reply({'steps': live}, headers={'ETag': tag})
     turn = f'{started}-{placings}'
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
     return reply({**now, **found, 'placed': turn, 'owned_png_purge': True}, headers={'ETag': tag})
@@ -1414,6 +1449,7 @@ async def star(req):
 
 
 async def purge(req):
+    global purges
     try:
         payload = await body(req)
         if payload.get('confirm') is not True:
@@ -1450,7 +1486,12 @@ async def purge(req):
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
             return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
-        done = await asyncio.to_thread(commit_then_remove)
+        try:
+            done = await asyncio.to_thread(commit_then_remove)
+        finally:  # Nothing that was deleted for good stays in memory.
+            purges += 1
+            thumbs.clear()
+            making.clear()
         placed()
         return reply(done)
     except TrashChanged:
@@ -1477,7 +1518,7 @@ def reference_file(row, second=False, key=None):
 
 async def show_file(req):
     jid = req.match_info['id']
-    row = get(jid) if ID.fullmatch(jid) else None
+    row = await asyncio.to_thread(get, jid) if ID.fullmatch(jid) else None
     if req.path.startswith('/image/'):
         path = result_file(row)
     else:
@@ -1499,28 +1540,61 @@ def make_thumb(path, width):
         image = im.convert('RGBA' if transparent(im) else 'RGB')
     image.thumbnail((width, width * 2), Image.Resampling.LANCZOS, reducing_gap=2)
     buffer = io.BytesIO()
-    image.save(buffer, 'WEBP', quality=82, method=3)
+    image.save(buffer, 'WEBP', quality=82 if width <= 640 else 90, method=2)  # A large one is looked at, not only recognised.
     return buffer.getvalue()
 
 
-async def thumb(req):
-    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB."""
-    jid, which = req.match_info['id'], req.query.get('of', 'result')
-    try:
-        width = min(640, max(96, int(req.query.get('w', '320'))))
-    except ValueError:
-        return error(400, '縮圖寬度不正確。')
+making = {}  # Small pictures on their way. Whoever asks for the same one meanwhile waits for it.
+
+
+def small_copy(jid, which, width):
     row = get(jid) if ID.fullmatch(jid) else None
     path = result_file(row) if which == 'result' else reference_file(row)
     if not path:
-        raise web.HTTPNotFound()
-    key = (path.name, path.stat().st_mtime_ns, width)
-    if key not in thumbs:
-        thumbs[key] = await asyncio.to_thread(make_thumb, path, width)
-        while len(thumbs) > 600:
+        return None
+    changed = path.stat().st_mtime_ns
+    return path, changed, make_thumb(path, width)
+
+
+def still_there(kept):
+    """Somebody may have replaced the file or taken it away. One look at the disk, and none at the history."""
+    try:
+        return kept[0].stat().st_mtime_ns == kept[1]
+    except OSError:
+        return False
+
+
+async def new_thumb(key):
+    before = purges
+    made = await asyncio.to_thread(small_copy, *key)
+    thumbs.pop(key, None)
+    if made and before == purges:  # Something was deleted for good meanwhile: maybe this one, so it is not kept.
+        thumbs[key] = made
+        while len(thumbs) > 1 and sum(len(kept[2]) for kept in thumbs.values()) > THUMBS_MOST:
             thumbs.popitem(last=False)
-    thumbs.move_to_end(key)
-    return web.Response(body=thumbs[key], content_type='image/webp')
+    return made
+
+
+async def thumb(req):
+    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB, and about 150 KB when it fills the screen of a phone."""
+    jid, which = req.match_info['id'], 'result' if req.query.get('of', 'result') == 'result' else 'reference'
+    try:
+        width = min(2048, max(96, int(req.query.get('w', '320'))))
+    except ValueError:
+        return error(400, '縮圖寬度不正確。')
+    key = (jid, which, width)
+    kept = thumbs.get(key)
+    if not kept or not still_there(kept):
+        task = making.get(key)
+        if task is None:
+            task = making[key] = launch(new_thumb(key))
+            task.add_done_callback(lambda _: making.pop(key, None))
+        kept = await asyncio.shield(task)
+        if not kept:
+            raise web.HTTPNotFound()
+    if key in thumbs:
+        thumbs.move_to_end(key)
+    return web.Response(body=kept[2], content_type='image/webp')
 
 
 async def preview(req):
@@ -2220,6 +2294,7 @@ def create_app():
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
     mount_phone(app, sys.modules[__name__])
+    mount_start_with(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])

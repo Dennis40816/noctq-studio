@@ -38,7 +38,7 @@ const models=(()=>{
   const [short,long]=failed?['讀不到模型的狀態','讀不到模型的狀態，會自己再試。']:!found?['正在確認…','正在確認模型有沒有到齊…']:bad.length?['還缺 '+bad.length+' 項','還缺 '+bad.length+' 項：'+names(bad)+'。補好會自己變綠。']
    :later.length?['有 '+later.length+' 項還不能確認','有 '+later.length+' 項要用到時才能確認：'+names(later)+'。']:['都準備好了','需要的模型都準備好了。'];
   settingsWindow.tell('modelBox',short,!failed&&!!bad.length);put('modelState',long);el('modelState').dataset.verdict=failed||bad.length?'no':later.length||!found?'':'yes';
-  put('modelCard',[el('leaseLine').textContent,el('leaseModel').textContent].filter(Boolean).join('\n'));el('modelRelease').hidden=el('gpuRelease').hidden;el('modelRelease').disabled=el('gpuRelease').disabled;
+  put('modelCard',[el('leaseLine').textContent,el('leaseModel').textContent].filter(Boolean).join('\n'));el('modelRelease').hidden=el('gpuRelease').hidden;el('modelRelease').disabled=releasing;
   el('modelFiles').hidden=!found;if(found){drawRows();drawChoice();}
  }
  // An answer that is older than a choice of the person does not count.
