@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -363,20 +363,29 @@ test('the page needs no inline style or script', () => {
 
 test('earlier jobs of a kind say how long the whole job, one step and the end take', () => {
   const job = (total, wait, sample) => ({result: {seconds: 16, steps: 8, timing: {wait, total, sample, decode: 1.5, save: .5}}});
-  assert.deepEqual(plain(ui.jobPace([job(24, 0, 12), job(66, 42, 12), job(25, 0, 16)])), {write: 0, total: 24, sample: 12, step: 1.5, tail: 2});
-  assert.deepEqual(plain(ui.jobPace([])), {write: 0, total: null, sample: null, step: null, tail: null});
+  assert.deepEqual(plain(ui.jobPace([job(24, 0, 12), job(66, 42, 12), job(25, 0, 16)])), {first: 0, next: null, draw: {new: 24, ready: 24, same: 24}, total: 24, sample: 12, step: 1.5, tail: 2});
+  assert.deepEqual(plain(ui.jobPace([])), {first: 0, next: null, draw: {new: null, ready: null, same: null}, total: null, sample: null, step: null, tail: null});
 });
 
-test('the time of a batch counts every text that is written for it', () => {
-  const job = (total, write, texts) => ({result: {seconds: 9, timing: {total, ...(write ? {write} : {}), ...(texts ? {texts} : {})}}});
-  // A large model wrote four texts in the first picture. The five latest pictures wrote nothing.
-  const own = [job(10), job(10), job(10), job(10), job(10), job(70, 60, 4)], pace = ui.jobPace(own.slice(0, 5), own);
-  assert.deepEqual([pace.write, pace.total], [15, 25], 'one text, and one picture with a text');
-  assert.deepEqual([[4, 4], [4, 1], [3, 0], [1, undefined]].map(([pictures, texts]) => ui.batchSeconds(pace, pictures, texts)), [100, 55, 30, 10]);
-  // The built-in model writes one before each picture.
-  const each = ui.jobPace([job(16, 6), job(16, 6), job(10)]);
-  assert.deepEqual([each.write, each.total, ui.batchSeconds(each, 4, 4), ui.batchSeconds(each, 4, 1)], [6, 16, 64, 46]);
-  assert.equal(ui.batchSeconds(ui.jobPace([job(10)]), 4, 1), 40, 'nothing was written');
+test('the time of a batch counts every text, and loading a large model once', () => {
+  const job = (total, more = {}) => ({result: {seconds: 9, timing: {total, ...more}}}), all = jobs => ui.jobPace(jobs.slice(0, 5), jobs);
+  // A large model: 30 seconds for loading and the first text, 4 for each of the next three. Then four pictures.
+  const own = [job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(58, {write: 42, more: 12, texts: 4})];
+  const shared = [job(8, {words: 'same'}), job(8, {words: 'same'}), job(8, {words: 'same'}), job(46, {write: 30})];
+  for (const jobs of [own, [...own, ...shared], [...shared, ...own]]) {
+    const pace = all(jobs);
+    assert.deepEqual([pace.first, pace.next, pace.total, ui.batchSeconds(pace, 4, true, true, 6)], [30, 4, 46, 94], 'what else was drawn changes nothing');
+  }
+  assert.equal(ui.batchSeconds(all([...own, ...shared]), 4, false, true, 6), 70);
+  assert.equal(ui.batchSeconds(all(shared), 4, true, true, 6), 46 + 3 * (16 + 6), 'nobody has measured one more text yet');
+  assert.equal(ui.batchSeconds(all(own), 9, true, true, 6), 2 * 46 + 7 * 16, 'it is loaded again after eight texts');
+  // The built-in model writes one before each picture. With the same words, only the first picture waits for it.
+  const each = [job(16, {write: 6}), job(16, {write: 6})], one = [job(7, {words: 'same'}), job(16, {write: 6})];
+  assert.deepEqual([ui.batchSeconds(all([...each, ...one]), 4, true, false, 6), ui.batchSeconds(all([...one, ...each]), 4, false, false, 6)], [64, 37]);
+  assert.equal(ui.batchSeconds(all([job(10)]), 4, false, false, 6), 40, 'nothing was written');
+  // What is left after the picture of the moment.
+  const pace = all([...own, ...shared]), left = (b, further) => ui.restSeconds(pace, {left: 3, ...b}, true, further, 6);
+  assert.deepEqual([left({vary: false, texts: 0}), left({vary: true, texts: 0}), left({vary: true, texts: 2}, true), left({vary: true, texts: 1}, false)], [24, 36, 44, 24 + 46]);
 });
 
 test('the countdown never goes up for a small correction, and it ends with the job', () => {

@@ -1221,7 +1221,8 @@ class Helpers(unittest.TestCase):
         self.assertEqual({(j['status'], j['options']['typed'], j['options']['helper'], j['options']['expanded']) for j in jobs}, {('done', '一碗拉麵', 'ollama', True)})
         self.assertEqual(len({j['options']['seed'] for j in jobs}), 4)
         *later, first = [j['result']['timing'] for j in jobs]
-        self.assertEqual(first['texts'], 4)
+        self.assertEqual((first['texts'], [t.get('words') for t in later], 'words' in first), (4, ['ready'] * 3, False))
+        self.assertTrue(.9 <= first['more'] < first['write'], first)
         self.assertGreaterEqual(first['write'], 1.2, 'the seconds of all four texts')
         self.assertLess(first.get('wait', 0), 1.2, 'nobody waited for the card in that time')
         self.assertFalse([t for t in later if 'write' in t or 'texts' in t], 'their words were there')
@@ -1233,7 +1234,7 @@ class Helpers(unittest.TestCase):
         jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', count=6, vary=True)
         self.main.wait(jid, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before + 2)
         started, run = time.monotonic(), self.main.call('/api/jobs')[1]['batch']
-        self.assertEqual((run['left'], run['texts']), (5, 5), 'the page counts the time of the texts that are still to be written')
+        self.assertEqual((run['left'], run['vary'], run['texts']), (5, True, 5), 'the page counts the time of the texts that are still to be written')
         self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
         job = self.main.wait(jid)
         self.assertEqual((job['status'], job['prompt']), ('done', '一碗拉麵\n' + self.ANOTHER.replace('<number>', '1')))
