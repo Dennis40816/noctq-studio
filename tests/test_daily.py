@@ -295,7 +295,7 @@ class Backup(Bench):
         turns = []
 
         @contextlib.contextmanager
-        def eased():  # Once for writing a copy, and once for reading it again.
+        def eased(file):  # Once for writing a copy, and once for reading it again.
             turns.append(1)
             if len(turns) == 6:
                 (self.there / '.me.part').write_bytes(b'something else')
@@ -304,6 +304,16 @@ class Backup(Bench):
             out = self.back_up()
         self.assertIn('不完整', out['problem'])
         self.assertEqual([name.partition('/')[0] for name in self.names()], ['備份清單', '設定', '讀我.txt', '重新安裝清單'], 'the third copy got no name')
+
+    @unittest.skipUnless(os.name == 'nt', 'only Windows has this')
+    def test_only_a_large_file_waits_for_the_others(self):
+        said, kernel = [], mock.Mock()
+        kernel.SetThreadPriority.side_effect = lambda thread, mode: said.append(mode)
+        for size, modes in ((daily.LARGE - 1, []), (daily.LARGE, [0x10000, 0x20000])):
+            (self.home / 'a file').write_bytes(bytes(size))
+            with mock.patch.object(daily, '__name__', '__main__'), mock.patch.object(daily.ctypes, 'WinDLL', lambda name: kernel), (self.home / 'a file').open('rb') as file, daily.eased(file):
+                file.read()
+            self.assertEqual(said, modes)
 
     def test_a_training_that_is_running_comes_along_later(self):
         self.filled()
