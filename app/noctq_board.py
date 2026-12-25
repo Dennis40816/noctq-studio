@@ -101,6 +101,7 @@ serving = None
 live = {}
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
+steps = 0
 placings = 0
 started = secrets.token_hex(4)
 tasks = set()
@@ -193,8 +194,9 @@ async def settle(jid, **fields):
 
 def progress(jid, **fields):
     """Steps change many times a second and matter only while the job runs, so they stay in memory."""
+    global steps
     live.setdefault(jid, {}).update(fields)
-    bump()
+    steps += 1
 
 
 def output_path(row):
@@ -1379,7 +1381,7 @@ async def listing(req):
 
     def mark(now):
         seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
-        return '"' + hashlib.sha256(seen.encode()).hexdigest()[:24] + '"'
+        return f'"{hashlib.sha256(seen.encode()).hexdigest()[:24]}-{steps}"'
 
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
@@ -1387,6 +1389,9 @@ async def listing(req):
         if time.monotonic() >= until:
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
+    # Two parts: everything else, and the steps. A page that has everything else gets only what the running picture says of itself.
+    if req.headers.get('X-NoctQ-Steps') == '1' and req.headers.get('If-None-Match', '').partition('-')[0] == tag.partition('-')[0]:
+        return reply({'steps': live}, headers={'ETag': tag})
     turn = f'{started}-{placings}'
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
     return reply({**now, **found, 'placed': turn, 'owned_png_purge': True}, headers={'ETag': tag})

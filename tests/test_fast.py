@@ -146,6 +146,42 @@ class Fast(unittest.TestCase):
         file.unlink()
         self.assertEqual(self.get(job['result']['thumb_url'])[0], 404)
 
+    # ---------- the step of the running picture ----------
+    def listing(self, tag='', **headers):
+        code, data, head = self.get('/api/jobs', **({'If-None-Match': tag} if tag else {}), **headers)
+        return code, json.loads(gzip.decompress(data) if head['Content-Encoding'] else data) if data else None, head['ETag'], len(data)
+
+    def test_a_step_sends_only_the_step(self):
+        star = self.main.wait(self.main.submit())['id']
+        self.main.control(steps_delay=.3)
+        self.addCleanup(self.main.control, steps_delay=.01)
+        jid = self.main.submit(prompt='a boat')
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        _, whole, tag, _ = self.listing()
+        shown, seen, short = {j['id']: j for j in whole['jobs']}, [], {'X-NoctQ-Steps': '1'}
+        for _ in range(4):
+            before = tag
+            code, answer, tag, size = self.listing(tag, **short, **{'X-NoctQ-Wait': '3'})
+            self.assertEqual((code, list(answer), list(answer['steps'])), (200, ['steps'], [jid]))
+            self.assertLess(size, 400)
+            self.assertNotEqual(tag, before)
+            shown[jid].update(answer['steps'][jid])
+            seen.append(shown[jid]['step'])
+            _, now, same, _ = self.listing()
+            if same == tag:  # No step came between the two questions, so both have to say the same.
+                self.assertEqual(shown, {j['id']: j for j in now['jobs']})
+        self.assertEqual(seen, sorted(seen))
+        self.assertGreater(seen[-1], seen[0])  # The same step may come twice, because its preview is news as well.
+        self.assertIn('jobs', self.listing(tag.replace('-', '-9'))[1], 'a page that does not ask for the step alone gets everything')
+        self.assertIn('jobs', self.listing('"0-0"', **short)[1], 'and so does one that had something else')
+        _, _, tag, _ = self.listing()
+        self.main.call('/api/star', {'id': star, 'on': True})
+        _, answer, tag, _ = self.listing(tag, **short)
+        self.assertTrue(next(j for j in answer['jobs'] if j['id'] == star)['starred'])
+        self.main.control(steps_delay=.01)
+        self.main.wait(jid)
+        self.assertEqual(next(j for j in self.listing(tag, **short)[1]['jobs'] if j['id'] == jid)['status'], 'done', 'the end is no step')
+
 
 class Memory(unittest.IsolatedAsyncioTestCase):
     """How the small pictures are kept, without a workbench."""
