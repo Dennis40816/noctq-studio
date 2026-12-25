@@ -41,6 +41,7 @@ kbd{font:600 12px/1 var(--face);background:var(--hover);border-radius:5px;paddin
 progress{appearance:none;display:block;width:100%;height:3px;border:0;border-radius:3px;background:var(--press);overflow:hidden}
 progress::-webkit-progress-bar{background:var(--press)}
 progress::-webkit-progress-value{background:var(--hue);transition:width .4s}
+#stageBar::-webkit-progress-value{transition:none} /* A width that glides lays the page out anew in every frame, for as long as a picture is drawn. */
 
 /* Four kinds of control. Only .primary is filled, and a view never shows two. */
 .primary{border:0;border-radius:999px;background:var(--moon);color:var(--on-moon);font-weight:600;min-height:40px;padding:0 22px;white-space:nowrap}
@@ -122,7 +123,7 @@ option{background:var(--raised2);color:var(--text)}
 .extras .switch input{width:auto}
 
 /* Light falls from the picture into the room. */
-#glow{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#glow{position:fixed;inset:0;overflow:hidden;pointer-events:none;will-change:transform}
 #glowImage{position:absolute;left:50%;top:44%;width:70vw;height:70vh;object-fit:cover;transform:translate(-50%,-50%);filter:blur(90px) saturate(1.25);opacity:.34}
 #glow:has(>[hidden]){display:none}
 #glow::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 30%,var(--night) 92%)}
@@ -201,7 +202,9 @@ option{background:var(--raised2);color:var(--text)}
 #canvasPhoto.behind{visibility:hidden}
 .blank{position:relative;display:grid;justify-items:center;gap:18px}
 #canvasNext{justify-content:center}
-.blank:has(>#canvasNext:not([hidden]))>#canvasStatus::first-line{color:var(--text);font:600 20px/1.8 var(--display)}
+/* What follows :has() ends in a name, never in ::first-line or only in :not(). Else every small change makes the browser look at the whole page again. */
+.blank:has(>#canvasNext:not([hidden]))>#canvasStatus{--first:var(--text);--first-font:600 20px/1.8 var(--display)}
+#canvasStatus::first-line{color:var(--first,inherit);font:var(--first-font,inherit)}
 #canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
 .checks{display:grid;gap:2px}
@@ -1464,7 +1467,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools>.pop>summary>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .tools>.opt>select{position:absolute;inset:0;width:100%;min-width:0;height:100%;opacity:0;cursor:pointer}
  .tools>.opt:has(select:focus-visible){outline:2px solid var(--hue);outline-offset:2px}
- .tools>.opt:has(select:disabled)>:not(select){opacity:.45}
+ .tools>.opt:has(select:disabled)>:is(#ratioMark,.tile-icon,.tile-word){opacity:.45}
  .tile-icon,.tools>#addImage>svg{display:block;flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
  .tools #ratioMark{display:block;box-sizing:border-box;margin:4px 0;scale:1.35;border-color:currentColor}
  .tile-word{display:inline}
@@ -1568,7 +1571,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #wideCount.over{color:var(--error)}
  #wideBar>.button{min-height:44px;padding-inline:14px}
  #wideDone{background:var(--moon);color:var(--on-moon)}
- .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
+ .batch-actions:has(>[data-batch-focus=more]):not(.all)>[data-batch-focus]:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
  #farBox:not([hidden]){display:grid;gap:18px}
  #farBox>section{display:grid;gap:8px;align-items:start}
  #varyRow{justify-content:start}
@@ -1655,7 +1658,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(max-width:340px){#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
 /* A phone on its side with the keyboard open has five lines of height. They belong to the words and to the button that sends them. */
 @media(max-width:960px) and (max-height:300px){
- body:has(#prompt:focus) .topbar,#desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:not(#submit,#counter){display:none!important}
+ body:has(#prompt:focus) .topbar,#desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:is(button,label,span,details,div):not(#submit,#counter){display:none!important}
  #desktop:has(#prompt:focus) #form>:is(#intentHint,#editHint,#shortText,#promptHelp,#adoptedStyle){display:none}
  #desktop:has(#prompt:focus) .tools>#submit{margin:0;min-height:40px}
  #desktop:has(#prompt:focus),#desktop:has(#prompt:focus) .composer{scroll-padding-bottom:56px}
