@@ -135,8 +135,17 @@
 
 /* The rest of 補寫 stands in the same row. What it holds is named only when it is chosen. */
 #setBox .picks>#writeMenu:not(.chosen)>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
-/* With two columns the steps and the way back to the usual stand side by side: on a turned phone and on a computer. */
-@media(min-width:600px) and (max-height:500px),(min-width:960px){
+/* A computer: the steps have the whole width, for every word. The way back to the usual stands at the right of the first heading. */
+@media(min-width:960px) and (min-height:501px){
+ [data-view=home] #setBox>.set-group.always{order:-2;grid-column:1;align-self:center}
+ [data-view=home] #setBox>.foot{order:-1;grid-column:2;align-self:center;padding:0 4px}
+ [data-view=home] #setUsual{min-height:32px}
+ [data-view=home] #setBox>#wayBox{grid-column:1/-1}
+ #setBox .picks>#writeMenu>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
+ #setBox .picks>#writeMenu.chosen>summary{box-shadow:inset 0 0 0 1.5px var(--text)}
+}
+/* A turned phone has two columns, so the steps and the way back stand side by side. */
+@media(min-width:600px) and (max-height:500px){
  [data-view=home] #setBox>#wayBox{grid-column:1;min-width:0}
  [data-view=home] #setBox>.foot{order:1;grid-column:2;align-self:center;padding:0 4px}
  [data-view=home] #setBox>#setEnd{order:2}
