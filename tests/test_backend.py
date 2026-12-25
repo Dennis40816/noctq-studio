@@ -1019,10 +1019,10 @@ class Streamed(unittest.TestCase):
             await asyncio.sleep(.5)
             self.assertGreater(len(sent), 2)
             self.assertEqual([p for p in sent if p != {'state': 'load'}], [])
-            before = len(sent)
             await q.send({'text': '好'})
             await asyncio.sleep(.5)
-            self.assertEqual(sent[before], {'text': '好'})
+            before = sent.index({'text': '好'})  # One more sign can have come just before it.
+            self.assertEqual([p for p in sent[:before] if p != {'state': 'load'}], [])
             self.assertGreater(len(sent), before + 2, 'also between two words, so that the page can tell a dead connection from a slow model')
             self.assertEqual([p for p in sent[before + 1:] if p != {'on': True}], [])
             closed.append(True)
