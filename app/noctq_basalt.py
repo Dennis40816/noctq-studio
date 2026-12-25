@@ -144,7 +144,7 @@ async def learn(session, again=False):
         async with session.get(HOST + '/v1/models', headers=key(), timeout=ClientTimeout(total=SLOW)) as reply:
             for row in (await reply.json())['data']:
                 if row['id'] in MODELS and isinstance(found := (row.get('reasoning') or {}).get('supported_efforts'), list):
-                    await asyncio.to_thread(noctq_effort.keep, row['id'], found)
+                    await asyncio.to_thread(noctq_effort.keep, row['id'], [*found, *(['none'] if silenced(row['id']) else [])])
     except (ClientError, asyncio.TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # The question goes on without it.
 
@@ -296,12 +296,15 @@ def told(words, detail='', ended=False):
     return exc
 
 
-def how_much(level, model=None):
-    """The level in the words of the engine.
+def silenced(model):
+    """Whether a thought of this model can be stopped after its first token. Some models always think, and their engine then knows no level without it.
+    "reasoning-wrap-up": "bare" among the options says so. The other way to stop, "model", lets it write a sentence about that first."""
+    return option(model, 'reasoning-wrap-up') == 'bare'
 
-    Some models always think, and without a level they only think less. With "reasoning-wrap-up": "bare" among its options such a model stops after one token and answers.
-    The other way to stop it, "model", lets it write a sentence about that first."""
-    return {'reasoning_effort': level} if level else {'enable_thinking': False, **({'reasoning_budget_tokens': 1} if option(model, 'reasoning-wrap-up') == 'bare' else {})}
+
+def how_much(level, model=None):
+    """The level in the words of the engine."""
+    return {'reasoning_effort': level} if level else {'enable_thinking': False, **({'reasoning_budget_tokens': 1} if silenced(model) else {})}
 
 
 async def write(session, model, asked, *, take, think=None):

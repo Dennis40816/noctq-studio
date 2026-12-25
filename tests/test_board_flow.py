@@ -2334,7 +2334,7 @@ class TwoModelsOfBasalt(unittest.TestCase):
 
     def test_each_has_its_name_its_levels_and_its_own_settings(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
-        self.assertIn(f'["basalt:{self.FAST}", "{self.FAST}", "Fast", ["off", "low", "high", "xhigh"]], ["basalt:{self.MUSE}", "{self.MUSE}", "Muse", ["off", "low", "medium", "high", "xhigh"]]]', page)
+        self.assertIn(f'["basalt:{self.FAST}", "{self.FAST}", "Fast", ["off", "low", "high", "xhigh"]], ["basalt:{self.MUSE}", "{self.MUSE}", "Muse", ["off", "low", "medium", "high", "xhigh"]]]', page, 'the second one has the level "off" from us, because it can be stopped')
         self.assertIn(f'{{"basalt:{self.FAST}": 32768, "basalt:{self.MUSE}": 65536}}', page, 'the page knows how much each of them can read')
         fast, muse = self.fast()['config']['models']
         self.assertEqual(set(fast), {'alias', 'model'}, 'the first one has what it always had')

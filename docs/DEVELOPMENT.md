@@ -196,7 +196,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - Basalt 的模型可以有自己的設定：`"basalt_models": {"檔案": {"name": "顯示的名字", "options": {"spec": 0}}}`。只寫名字的舊格式照樣能用。
   - `options` 寫進引擎設定檔裡這個模型的那一項，所以比 `engine` 優先。換模型時引擎不用重新啟動。寫錯的設定只會讓這個模型載不進去。
   - 要知道某個模型實際的值，用 `noctq_basalt.option(model, key)`，不要直接讀 `basalt_options`。
-  - 有些模型一定會先思考，例如 Muse Glimmer。它的 `reasoning-wrap-up` 設成 `bare` 時，沒有選思考強度的題目會帶 `reasoning_budget_tokens: 1`，它想一個 token 就開始回答。短的題目另外加 `CLOSING` 個 token，結束思考的標記才不會用掉回答的長度。
+  - 有些模型一定會先思考，例如 Muse Glimmer。它的 `reasoning-wrap-up` 設成 `bare` 時，沒有選思考強度的題目會帶 `reasoning_budget_tokens: 1`，它想一個 token 就開始回答。引擎不會替它列出 `none`，所以 `learn()` 會補上，網頁才有「不思考」可以選。短的題目另外加 `CLOSING` 個 token，結束思考的標記才不會用掉回答的長度。
   - 選了思考強度時只送 `reasoning_effort`。引擎的 `answer-room` 會留下回答的長度。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。

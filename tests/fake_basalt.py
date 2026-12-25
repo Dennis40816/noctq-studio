@@ -21,8 +21,8 @@ assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entr
 assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
 EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
-ALWAYS = 'Muse'  # A model with such a name has one level more, and thinks without one too.
-efforts = lambda name: ('xhigh', 'high', 'medium', 'low', 'none') if name.startswith(ALWAYS) else EFFORTS
+ALWAYS = 'Muse'  # A model with such a name always thinks, so it has no level "none".
+efforts = lambda name: ('xhigh', 'high', 'medium', 'low') if name.startswith(ALWAYS) else EFFORTS
 state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'why': 'D:/a/private/path does not fit', 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
          'most': 0, 'seats': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
 
