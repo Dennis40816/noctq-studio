@@ -69,7 +69,7 @@ button.way-line:focus-visible{outline-offset:-2px}
 @container(min-width:300px){
  .way-list li{grid-template-columns:28px minmax(0,1fr) minmax(0,1.15fr) 62px}
  .way-list .b{display:block;grid-column:3;grid-row:1;position:relative;height:10px;margin-top:9px;border-radius:3px;background:#ffffff0a}
- .way-list .b i{position:absolute;top:0;bottom:0;left:var(--a);width:max(3px,var(--l));border-radius:3px;overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff50}
+ .way-list .b i{position:absolute;top:0;bottom:0;left:min(var(--a),100% - 3px);width:max(3px,var(--l));border-radius:3px;overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff50}
  .way-list .b i::after{content:"";position:absolute;inset:0;background:var(--text);opacity:.72;transform-origin:0 50%;transform:scaleX(var(--f))}
  .way-list .load .b i::before{content:"";position:absolute;inset:0;background:var(--hatch);opacity:.25}
  .way-list .b.note{height:auto;margin-top:3px;background:none;font-size:13px;line-height:20px;color:var(--dim);white-space:nowrap}
