@@ -179,7 +179,7 @@ function createTalk(){
    });
   }catch{
    if(talk.turns.length)unsaved.set(talk.id,talk);else unsaved.delete(talk.id);
-   if(!warned){warned=true;toastError('這個瀏覽器沒有存下對話，關掉分頁就會消失。');}
+   if(!warned&&(!here()||pollingError)){warned=true;toastError('這個瀏覽器沒有存下對話，關掉分頁就會消失。');}
    return false;
   }
   unsaved.delete(talk.id);if(others)adopt(talk,kept);else talk.changed=kept.changed;
@@ -210,7 +210,7 @@ function createTalk(){
   if(!navigator.locks)ok(()=>{});
   else navigator.locks.request(LOCK+id,free?{ifAvailable:true}:{signal},lock=>lock?new Promise(free=>{own.add(id);ok(()=>{own.delete(id);free();});}):ok(null)).catch(bad);
  });
- tabs.onmessage=e=>{if(e.data===now.id||!now.turns.length)look();};
+ tabs.onmessage=e=>{if(document.hidden)void noctqShared.again();if(e.data===now.id||!now.turns.length)look();};
  window.addEventListener('focus',look);
  // ---------- what the phone and the computer share ----------
  // Turns go to the workbench by themselves, see shared.js, and it keeps them in their order. A turn is shared when it is asked, when its answer has ended, and when it is taken back.
@@ -315,12 +315,12 @@ function createTalk(){
  async function tellTalk(id,what){
   const r=await fetch('/api/shared/talk/'+id,{method:'POST',headers:{...HEAD,...noctqShared.asks()},signal:AbortSignal.timeout(15000),body:JSON.stringify(what)}).catch(()=>null);
   if(!r?.ok){toastError(r?(await r.json().catch(()=>({}))).error||'沒有完成，請再試一次。':'連不上工作台，沒有改動這段對話。');return false;}
-  await noctqShared.after(r);return true;
+  await noctqShared.after(r);tabs.postMessage(id);return true;
  }
  const deleted=async(id,on)=>{if(on)ours.add(id);const done=await tellTalk(id,{deleted:on});listed='';if(!now.turns.length)void renderStart();return done;};
  function forever(id,name){
   const dlg=el('purgeDialog');el('purgeTitle').textContent='永久刪除「'+shorten(name,30)+'」';el('purgeText').textContent='永久刪除這段對話和裡面的圖？這不能復原。舊的備份裡還會有。';el('purgeConfirm').textContent='永久刪除';dlg.returnValue='cancel';
-  dlg.addEventListener('close',()=>{if(dlg.returnValue==='purge')void tellTalk(id,{forever:true}).then(()=>{listed='';if(!now.turns.length)void renderStart();});},{once:true});dlg.showModal();
+  dlg.addEventListener('close',()=>{if(dlg.returnValue==='purge')void tellTalk(id,{forever:true}).then(ok=>{if(ok)toast('已永久刪除這段對話。');listed='';if(!now.turns.length)void renderStart();});},{once:true});dlg.showModal();
  }
  // Every conversation that this browser has and the workbench does not. One tab does it, the newest first, and what was moved stays here as it was.
  async function moveAll(){
@@ -337,8 +337,9 @@ function createTalk(){
   if(now.id===talk.id)for(const t of now.turns)if(marks.get(t.id)&&!known(t))t.kept=marks.get(t.id);
   if(moving.length)noctqShared.plan(0);else moved?.();listSoon();
  }
- // The list follows the news, but not under a pointer.
- function listSoon(ms=0){clearTimeout(asking);asking=setTimeout(()=>{if(panel.hidden||now.turns.length)return;if(log.querySelector('.talk-row:hover,.talk-row:focus-within'))return listSoon(1500);void renderStart();},ms);}
+ // The list follows the news, but not under a pointer that moves. After a tap a phone goes on saying that the finger is there.
+ let pointed=0;for(const kind of ['pointermove','pointerdown'])log.addEventListener(kind,()=>{pointed=Date.now();});
+ function listSoon(ms=0){clearTimeout(asking);asking=setTimeout(()=>{if(panel.hidden||now.turns.length)return;if(Date.now()-pointed<3000&&log.querySelector('.talk-row:hover')||log.querySelector('.talk-row :focus-visible'))return listSoon(1000);void renderStart();},ms);}
  async function openTalk(id,quiet=false){
   let talk=[run,...waits].find(x=>x?.talk.id===id)?.talk??named(await store('readonly',s=>s.get(id)).catch(()=>null))??{id,changed:0,turns:[]};const was=now;
   if(!talk.turns.length&&!(await brief(pull(talk))&&talk.turns.length)){if(!quiet)toast('連上工作台之後才看得到這段對話。');return false;}
@@ -528,7 +529,7 @@ function createTalk(){
     open.onclick=async()=>{if(talk.head){if(await openTalk(talk.id))caret(box);return;}now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();caret(box);};row.append(open);
     if(!going){
      const drop=btn('×',async()=>{
-      if(heads.has(talk.id)){if(await deleted(talk.id,true)){tabs.postMessage(talk.id);toast('已刪除這段對話。',()=>{back();void deleted(talk.id,false);});}caret(box);return;}
+      if(heads.has(talk.id)){if(await deleted(talk.id,true))toast('已刪除這段對話。',()=>{back();void deleted(talk.id,false);});caret(box);return;}
       const said=()=>{tabs.postMessage(talk.id);look();};
       unsaved.delete(talk.id);await store('readwrite',s=>s.delete(talk.id)).catch(()=>{});said();caret(box);
       toast('已刪除這段對話。',()=>{back();void store('readwrite',s=>{ // Another tab can have asked something in it since then.

@@ -256,6 +256,7 @@ const noctqShared=(()=>{
    seen=what.read()??null;
    if(same&&!sameValue(what.words(held?.body),what.words(seen?.body))){looking=false;seen=held?.body?{key:held.key,body:{...seen?.body,...what.words(held.body)}}:null;note();looking=true;} // The older version wrote last, or the page went before it could tell.
   };
+  own.mirrors=()=>mirror;
   own.unsent=()=>!!b.held&&(b.held.dirty||b.held.again);
   own.waits=()=>offer&&waited&&Date.now()-waited>TOUCHED?offer:null;own.held=()=>b.held;own.ready=()=>ready;
   boxes.push(own);return own;
@@ -267,14 +268,15 @@ const noctqShared=(()=>{
  function persist(){
   if(!booted)return;
   const held=Object.fromEntries(boxes.map(({what,b})=>[what.name,b.held]));
-  unstored=!write(localStorage,RECORD+writer,{changed:Date.now(),store,last,boxes:held,left,state});
+  unstored=!write(localStorage,RECORD+writer,{changed:Date.now(),store,last,boxes:held,left,state,...(boxes.some(box=>box.mirrors())?{mirror:true}:{})});
  }
  // What board.js stores for itself, and for the version before. The older one drops the name, so this page sees that it wrote last.
  function keep(now){state=now;persist();return {...now,writer:writer||saved?.writer};}
  let saved=null;
  const mine=read(sessionStorage,'noctq.writer');
  // What the page begins with: what this tab had, else what was written last in this browser.
- function begin(kept){saved=kept;const own=mine&&kept.writer&&read(localStorage,RECORD+mine)?.state;return own||kept;}
+ function begin(kept){saved=kept;const own=mine&&kept.writer&&read(localStorage,RECORD+mine)?.state;older=!own&&!kept.writer;return state=own||kept;}
+ let older=false; // The version before wrote last. It kept no pictures.
  // A tab holds a lock with its name for as long as it is there. Right after a reload the page before may still have it.
  const take=(name,ms=0)=>new Promise(ok=>{
   if(!navigator.locks)return ok(true);
@@ -287,7 +289,7 @@ const noctqShared=(()=>{
    if(mine&&(await take(mine)||await take(mine,1500)))own=records().find(r=>r.name===mine)??{name:mine};
    else for(const r of records())if(await take(r.name)){own=r;break;}
   }catch{}
-  const alive=!own&&!!saved?.writer&&!!read(localStorage,RECORD+saved.writer),same=!own&&!alive||own?.name===mine||own?.name===saved?.writer||!saved?.writer; // alive: another tab has the words that this page shows.
+  const alive=!!saved?.writer&&(own?!!own.mirror:!!read(localStorage,RECORD+saved.writer)),same=!alive&&(!own||own.name===mine||own.name===saved?.writer||!saved?.writer); // alive: another tab has the words that this page shows.
   writer=own?.name??crypto.randomUUID();if(!own)await take(writer);write(sessionStorage,'noctq.writer',writer);
   store=own?.store??'';left=own?.left??[];last=own?.last??0;
   // What was closed before the workbench had it goes there as it is, under its old name.
@@ -353,6 +355,8 @@ const noctqShared=(()=>{
  }
  // Something was changed there by a request of its own. The page has the news when this ends, also when another look was on its way already.
  async function after(r){for(let n=0;n<2&&Number(r.headers.get(HEADER)?.split('-').at(-1))>rev;n++){answered(r);await sync();}}
+ // For a tab in the background, which does not look by itself.
+ async function again(){if(busy)await busy;heard='';await sync();}
  // The screen goes dark, or the tab goes away: the last words leave at once. Larger ones than the browser takes with it go the next time.
  function flush(){
   if(!booted)return;look();persist();if(!on||busy&&!document.hidden)return;
@@ -403,5 +407,5 @@ const noctqShared=(()=>{
  }
  ready.then(()=>el('draftsDialog').addEventListener('close',()=>{listed=null;}));
 
- return {pictures,addBox,parts,begin,keep,touched,sync,flush,asks,answered,after,plan,next,by,openList,tell,on:()=>on&&!first,ready,store:()=>store,writer:()=>writer};
+ return {pictures,addBox,parts,begin,keep,touched,sync,flush,asks,answered,after,again,plan,next,by,openList,tell,older:()=>older,on:()=>on&&!first,ready,store:()=>store,writer:()=>writer};
 })();

@@ -681,7 +681,7 @@ dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 #queueList b{font-weight:450}
 #queueList small{color:var(--dim)}
 /* What the phone and the computer share: one line in the box, and the list of what was not sent. */
-.shared-say{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;color:var(--dim);font-size:13px}
+.shared-say{display:flex;align-items:baseline;gap:10px;margin:0 10px 6px;color:var(--dim);font-size:13px}
 .shared-say[hidden]{display:none}
 .shared-say span{min-width:0}
 #draftsList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
