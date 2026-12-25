@@ -390,12 +390,14 @@ class WayTest(unittest.TestCase):
 
 class TruthTest(unittest.TestCase):
     """The heart: before every press the workbench is asked what it will load, and then the stand-ins say what they really loaded."""
+    keeps = '1'
 
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.main = Environment(cls.temporary.name, ollama=True, basalt=True, basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'}, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors',
-                               vision_models={'second:35b': 'Second', 'gone:35b': 'Gone'})  # The last one is only in the settings.
+        with mock.patch.dict(os.environ, NOCTQ_KEEPS_LAST=cls.keeps):  # It is off as shipped, see ShippedTest.
+            cls.main = Environment(cls.temporary.name, ollama=True, basalt=True, basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'}, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors',
+                                   vision_models={'second:35b': 'Second', 'gone:35b': 'Gone'})  # The last one is only in the settings.
         cls.main.start()
         cls.main.control(loading=.15)  # A load of no time at all would not be noted.
         cls.main.control('ollama_url', delay=.15)
@@ -579,11 +581,11 @@ class TruthTest(unittest.TestCase):
 
     def test_the_built_in_model_reads_and_stays(self):
         """A workbench whose settings keep the models after a text too."""
-        self.reads_and_stays('')
+        with mock.patch.dict(os.environ, NOCTQ_KEEPS_LAST='1'):
+            self.reads_and_stays('')
 
     def test_the_same_when_a_text_names_only_its_own_model(self):
-        with mock.patch.dict(os.environ, NOCTQ_KEEPS_LAST='0'):
-            self.reads_and_stays('UV')
+        self.reads_and_stays('UV')
 
     def reads_and_stays(self, loads_after):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -683,6 +685,25 @@ class TruthTest(unittest.TestCase):
             self.assertEqual(self.main.call('/api/steps', wrong)[0], 400, wrong)
         rows = self.main.call('/api/steps', {'uses': {'writer': 'ollama', 'tell': 'nobody'}})[1]['uses']
         self.assertEqual([r['ids'] for r in rows if r['key'] in ('write', 'tell')], [['ollama'], ['builtin']], 'a model that is not there counts as the built-in one')
+
+
+class ShippedTest(unittest.TestCase):
+    """The same as the workbench is shipped: a text names only its own model, so the others of the picture are loaded once more after it."""
+    keeps = ''
+    setUpClass, tearDownClass = classmethod(TruthTest.setUpClass.__func__), classmethod(TruthTest.tearDownClass.__func__)
+    loaded, ask, press, shown = TruthTest.loaded, TruthTest.ask, TruthTest.press, TruthTest.shown
+
+    def test_what_is_foretold_is_what_is_loaded(self):
+        self.main.control('ollama_url', answer=LONG)
+        first = self.press('BUV')
+        self.press('')
+        self.press('UV', expand=True)
+        self.press('', previous=first, prompt='把背景改成晚上')
+        self.press('C BUV', expand=True, helper='clip')
+        self.press('O BUV', expand=True, helper='ollama')
+        self.press('UV UV', expand=True, count=2, vary=True)
+        self.press('', checks='', follow='builtin')
+        self.press('UV')
 
 
 if __name__ == '__main__':

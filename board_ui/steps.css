@@ -2,9 +2,12 @@
 .way-i{width:20px;height:20px;stroke-width:1.75}
 .way-line,.way-list,.way-uses{--hatch:repeating-linear-gradient(135deg,currentColor 0 1.5px,transparent 1.5px 5px);font-variant-numeric:tabular-nums}
 
-/* ---- The line below the start button. It takes the place that the size and the lower edge had, so what is written keeps its room. */
-.foot{position:relative;align-items:center;min-height:44px;margin:2px 0 -14px} /* The shadow of the box stays below it. */
-#wayBox{min-width:0;height:44px}
+/* ---- The line in the settings, below the size. Its room stays while it is empty, so nothing jumps. */
+#setBox>#wayBox{display:block;flex:none;min-width:0;height:44px;padding:0} /* The settings are never wider because of it, see fit(). */
+#wayBox>.way-line{width:100%;padding-inline:4px}
+@media(min-width:960px) and (min-height:501px){[data-view=home] #setBox>#wayBox{grid-column:1/-1}}
+/* A turned phone: it stands beside the last row, so the button that starts covers nothing of it. The size comes below both. */
+@media(min-width:600px) and (max-height:500px){[data-view=home] #setBox>.foot{order:1;grid-column:1/-1}[data-view=home] #setBox>#setEnd{order:2}}
 .way-line{display:flex;align-items:stretch;gap:5px;max-width:100%;height:44px;padding:5px 12px;border:0;border-radius:14px;background:none;text-align:left;color:var(--text);font-size:13px;white-space:nowrap}
 button.way-line:hover{background:var(--hover)}
 button.way-line:active{background:var(--press)}
@@ -146,22 +149,11 @@ button.way-line:focus-visible{outline-offset:-2px}
  .way-uses summary::after{grid-column:6}
 }
 
-/* ---- A phone. The room for the line comes from the gaps above it. The size stands in the sheet that the line opens, except while somebody types one. */
+/* ---- A phone. */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
- .foot{display:grid;justify-content:stretch;gap:0;margin:0 0 -8px}
- #wayBox{display:block;order:-1} /* Its room stays also while it is empty, so nothing jumps. */
- .way-line{width:100%;padding-inline:8px}
- .foot>span:not(#wayBox){justify-self:center;line-height:18px;padding-bottom:4px}
- #form:not(:has(#ownRow:not([hidden])))~.foot>#sizenote{display:none}
- #form>.tools{padding-top:0}
- .tools>#submit,.tools>#counter:not([hidden])+#submit,#promptBar:not([hidden])~#submit{margin-top:0}
  #wayDialog{padding:16px 16px 8px}
  #wayDialog>form{margin:-6px -6px 0 6px}
 }
-@media(max-width:820px) and (min-height:781px){.tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){height:52px}}
-@media(max-width:820px) and (min-height:521px) and (max-height:780px){.tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){height:50px}}
-@media(max-width:820px) and (max-height:780px),(max-width:960px) and (max-height:500px){.foot{margin-top:-2px}}
-@media(max-width:820px) and (max-height:520px),(max-width:960px) and (max-height:500px){#form>.tools{padding-bottom:4px}} /* with the keyboard, or turned */
 @media(prefers-reduced-motion:no-preference){
  html:not(.motion-off) .way-list .arc circle+circle{transition:stroke-dashoffset .5s linear}
  html:not(.motion-off) .way-list .free{animation:turn 1.6s linear infinite}

@@ -4,6 +4,7 @@ import base64
 import binascii
 import datetime
 import functools
+import gzip
 import hashlib
 import html
 import io
@@ -44,6 +45,7 @@ import noctq_extend as extension
 import noctq_family as family
 import noctq_folders as folders
 import noctq_followed as followed
+import noctq_graph
 import noctq_looks
 import noctq_names
 import noctq_ollama
@@ -63,6 +65,7 @@ from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
+from noctq_start_with import mount_start_with
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
 from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
@@ -107,10 +110,13 @@ live = {}
 ways = OrderedDict()  # {job: its noctq_steps.Way}, while it runs and after it failed. A finished picture has its own in its result.
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
+steps = 0
 placings = 0
 started = secrets.token_hex(4)
 tasks = set()
-thumbs = OrderedDict()
+thumbs = OrderedDict()  # {(job, 'result', 'reference' or 'helper1' and so on, width): (file, when it was changed, WebP)}
+THUMBS_MOST = 64 * 1024 * 1024
+purges = 0
 log = logging.getLogger('noctq-board')
 
 
@@ -203,8 +209,9 @@ async def settle(jid, **fields):
 
 def progress(jid, **fields):
     """Steps change many times a second and matter only while the job runs, so they stay in memory."""
+    global steps
     live.setdefault(jid, {}).update(fields)
-    bump()
+    steps += 1
 
 
 def output_path(row):
@@ -509,7 +516,7 @@ def _details_for(opts, prompt, pictures, number):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
         return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')))
-    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number)
+    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')))
 
 
 def put_details(opts, prompt, pictures=(), number=0):
@@ -538,6 +545,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
+        progress(jid, stage='補寫畫面細節', step=0, total=0)
     with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
@@ -1198,10 +1206,11 @@ def serve():
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False, group=None):
-    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False):
+    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself. waited: it stood in the line."""
     global batch, last_batch
-    last_batch = None
+    if not waited:  # From the line it begins at once, and until then no page may have heard how the batch before it ended.
+        last_batch = None
     if count > 1:
         batch = {'id': token, 'group': group or token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
@@ -1282,7 +1291,7 @@ async def serve_line():
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=opts, **first)
             if plan.get('written'):  # See write_waiting(). The page then expects less time.
                 progress(jid, words='ready')
-            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'])
+            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'], waited=True)
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -1507,10 +1516,14 @@ async def guard(req, handler):
     finally:
         if writing:
             maintenance.writes -= 1
+    if (away(req) and not outside and isinstance(res, web.Response) and isinstance(res.body, bytes) and len(res.body) > 2000
+            and res.content_type in ('application/json', 'text/html')):
+        res.body = await asyncio.to_thread(gzip.compress, res.body, 1)
+        res.headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
-    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else res.headers.get('Cache-Control', 'no-store')
+    res.headers['Cache-Control'] = res.headers.get('Cache-Control', 'no-cache' if req.path.startswith('/static/') else 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
     res.headers['Content-Security-Policy'] = ("default-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
                                               "base-uri 'none'; form-action 'self'")
@@ -1538,7 +1551,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'steps.css', 'folders.js', 'steps.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
+ASSETS = ('board.css', 'folders.css', 'steps.css', 'wall.css', 'home.css', 'island.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1548,15 +1561,36 @@ def asset_tag():
     return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ASSETS if (WEB / n).is_file())).hexdigest()[:12]
 
 
+@functools.cache
+def page_tag():
+    """What an open page is made of: its files, the models it offers and the settings it was given. It stays the same while this program runs."""
+    given = {k: v for k, v in CONFIG.public().items() if k != 'build'}
+    return hashlib.sha256(b'\0'.join((asset_tag().encode(), (WEB / 'index.html').read_bytes(), json.dumps(given, sort_keys=True).encode()))).hexdigest()[:12]
+
+
 def render_page():
     source, own = (WEB / 'index.html').read_text(encoding='utf-8'), ''
     try:
         own = json.dumps(noctq_looks.listed())
     except OSError as exc:  # The page opens all the same, and its menu asks for them again.
         log.warning('The styles of the person cannot be seen: %s', exc)
-    values = dict(CONFIG.public(), assets=asset_tag(), looks=own)
+    values = dict(CONFIG.public(), assets=asset_tag(), page=page_tag(), looks=own, contexts=json.dumps(noctq_talk.contexts()))
     values['large-models'] = json.dumps([[*row, noctq_effort.levels(row[1])] for row in json.loads(values['large-models'])], ensure_ascii=False)
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
+
+
+packed = {}  # The scripts and the style sheets, compressed once. {name: (the tag they were read under, data)}
+
+
+def away(req):
+    """A page on another device takes less, and waits less. On this computer packing would only cost time."""
+    return req.host != ADDR and 'gzip' in req.headers.get('Accept-Encoding', '')
+
+
+def pack(name, tag):
+    if packed.get(name, ('',))[0] != tag:
+        packed[name] = tag, gzip.compress((WEB / name).read_bytes(), 6)
+    return packed[name][1]
 
 
 async def page(req):
@@ -1565,7 +1599,15 @@ async def page(req):
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
-    return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    if name not in ASSETS:
+        return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    tag = await asyncio.to_thread(asset_tag)
+    # It stays in the browser only under the address that names what is in it now. A page from before an update must not keep the new file under the old address.
+    kept = {'Cache-Control': 'private, max-age=31536000, immutable'} if req.query.get('v') == tag else {}
+    if away(req):
+        return web.Response(body=await asyncio.to_thread(pack, name, tag), content_type='text/css' if name.endswith('.css') else 'text/javascript',
+                            headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', **kept})
+    return web.FileResponse(WEB / name, headers=kept)
 
 
 async def health(req):
@@ -1753,7 +1795,7 @@ async def listing(req):
 
     def mark(now):
         seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
-        return '"' + hashlib.sha256(seen.encode()).hexdigest()[:24] + '"'
+        return f'"{hashlib.sha256(seen.encode()).hexdigest()[:24]}-{steps}"'
 
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
@@ -1761,9 +1803,12 @@ async def listing(req):
         if time.monotonic() >= until:
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
+    # Two parts: everything else, and the steps. A page that has everything else gets only what the running picture says of itself.
+    if req.headers.get('X-NoctQ-Steps') == '1' and req.headers.get('If-None-Match', '').partition('-')[0] == tag.partition('-')[0]:
+        return reply({'steps': live}, headers={'ETag': tag})
     turn = f'{started}-{placings}'
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
-    return reply({**now, **found, 'placed': turn, 'owned_png_purge': True}, headers={'ETag': tag})
+    return reply({**now, **found, 'placed': turn, 'page': page_tag(), 'owned_png_purge': True}, headers={'ETag': tag})
 
 
 async def relatives(req):
@@ -1840,6 +1885,7 @@ async def pick(req):
 
 
 async def purge(req):
+    global purges
     try:
         payload = await body(req)
         if payload.get('confirm') is not True:
@@ -1877,7 +1923,12 @@ async def purge(req):
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
             return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
-        done = await asyncio.to_thread(commit_then_remove)
+        try:
+            done = await asyncio.to_thread(commit_then_remove)
+        finally:  # Nothing that was deleted for good stays in memory.
+            purges += 1
+            thumbs.clear()
+            making.clear()
         placed()
         return reply(done)
     except TrashChanged:
@@ -1913,7 +1964,7 @@ def helper_file(row, n):
 
 async def show_file(req):
     jid = req.match_info['id']
-    row = get(jid) if ID.fullmatch(jid) else None
+    row = await asyncio.to_thread(get, jid) if ID.fullmatch(jid) else None
     if req.path.startswith('/image/'):
         path = result_file(row)
     elif req.path.startswith('/helper/'):
@@ -1937,28 +1988,61 @@ def make_thumb(path, width):
         image = im.convert('RGBA' if transparent(im) else 'RGB')
     image.thumbnail((width, width * 2), Image.Resampling.LANCZOS, reducing_gap=2)
     buffer = io.BytesIO()
-    image.save(buffer, 'WEBP', quality=82, method=3)
+    image.save(buffer, 'WEBP', quality=82 if width <= 640 else 90, method=2)  # A large one is looked at, not only recognised.
     return buffer.getvalue()
 
 
+making = {}  # Small pictures on their way. Whoever asks for the same one meanwhile waits for it.
+
+
+def small_copy(jid, which, width):
+    row = get(jid) if ID.fullmatch(jid) else None
+    path = result_file(row) if which == 'result' else helper_file(row, int(which[6:])) if which.startswith('helper') else reference_file(row)
+    if not path:
+        return None
+    changed = path.stat().st_mtime_ns
+    return path, changed, make_thumb(path, width)
+
+
+def unchanged(kept):
+    """Somebody may have replaced the file or taken it away. One look at the disk, and none at the history."""
+    try:
+        return kept[0].stat().st_mtime_ns == kept[1]
+    except OSError:
+        return False
+
+
+async def new_thumb(key):
+    before = purges
+    made = await asyncio.to_thread(small_copy, *key)
+    thumbs.pop(key, None)
+    if made and before == purges:  # Something was deleted for good meanwhile: maybe this one, so it is not kept.
+        thumbs[key] = made
+        while len(thumbs) > 1 and sum(len(kept[2]) for kept in thumbs.values()) > THUMBS_MOST:
+            thumbs.popitem(last=False)
+    return made
+
+
 async def thumb(req):
-    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB."""
+    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB, and about 150 KB when it fills the screen of a phone."""
     jid, which = req.match_info['id'], req.query.get('of', 'result')
     try:
-        width, n = min(640, max(96, int(req.query.get('w', '320')))), int(req.query.get('n', '1'))
+        width, n = min(2048, max(96, int(req.query.get('w', '320')))), int(req.query.get('n', '1'))
     except ValueError:
         return error(400, '縮圖寬度不正確。')
-    row = get(jid) if ID.fullmatch(jid) else None
-    path = result_file(row) if which == 'result' else helper_file(row, n) if which == 'helper' else reference_file(row)
-    if not path:
-        raise web.HTTPNotFound()
-    key = (path.name, path.stat().st_mtime_ns, width)
-    if key not in thumbs:
-        thumbs[key] = await asyncio.to_thread(make_thumb, path, width)
-        while len(thumbs) > 600:
-            thumbs.popitem(last=False)
-    thumbs.move_to_end(key)
-    return web.Response(body=thumbs[key], content_type='image/webp')
+    key = (jid, f'helper{n}' if which == 'helper' else which if which == 'result' else 'reference', width)
+    kept = thumbs.get(key)
+    if not kept or not unchanged(kept):
+        task = making.get(key)
+        if task is None:
+            task = making[key] = launch(new_thumb(key))
+            task.add_done_callback(lambda _: making.pop(key, None))
+        kept = await asyncio.shield(task)
+        if not kept:
+            raise web.HTTPNotFound()
+    if key in thumbs:
+        thumbs.move_to_end(key)
+    return web.Response(body=kept[2], content_type='image/webp')
 
 
 async def preview(req):
@@ -2813,6 +2897,7 @@ def create_app():
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])
     mount_phone(app, sys.modules[__name__])
+    mount_start_with(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])

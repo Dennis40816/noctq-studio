@@ -11,10 +11,21 @@ An edit at cfg 1 encodes its words once: 31/32 the references at the size of the
 From the third reference on, each one has four numbers of its own from 101, see picture_nodes().
 60 is the LoRA of a trained style. 61-65 make a person follow the figure of a pose.
 """
+import re
+
 from noctq_config import CONFIG
 
 NEGATIVE = ('blurry subject, extra limbs, duplicate animal, malformed paws, oversharpening halos, '
             'oversaturation, text, watermark')
+
+
+def to_avoid(negative):
+    """What the person added to the excluded words, for the writer of the details. The usual ones are only about flaws of a picture."""
+    usual = {word.strip().casefold() for word in NEGATIVE.split(',')}
+    words = [word.strip() for word in re.split('[,，、;；\n]', negative or '')]
+    return '、'.join(dict.fromkeys(word for word in words if word and word.casefold() not in usual))
+
+
 # APG keeps CFG 3 from oversaturating. FreSca strengthens fine detail. Both need cfg above 1.
 SHAPING = {'eta': 1.0, 'norm_threshold': 10.0, 'momentum': 0.3, 'scale_low': 1.0, 'scale_high': 2.0, 'freq_cutoff': 8}
 

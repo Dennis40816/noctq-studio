@@ -377,7 +377,7 @@ class BesideAText(WithTurbo):
         for kind, graph in kinds.items():
             named = {n['class_type']: n['inputs'] for n in graph.values()}
             for uploads in ((), ('b' * 32 + '.png',)):
-                with self.subTest(kind=kind, pictures=len(uploads)), mock.patch.object(noctq_comfy, '_drawn', (nodes := noctq_comfy.loaders(graph), noctq_comfy.dated(nodes))):
+                with self.subTest(kind=kind, pictures=len(uploads)), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True), mock.patch.object(noctq_comfy, '_drawn', (nodes := noctq_comfy.loaders(graph), noctq_comfy.dated(nodes))):
                     question = noctq_helper.text_graph('s', 't', 1, pictures=uploads, temperature=.2, tokens=10, look=.8)
                     both = noctq_comfy.beside(question)
                     self.assertEqual({k: both[k] for k in question}, question, 'the question stays as it is')
@@ -389,17 +389,18 @@ class BesideAText(WithTurbo):
                         if not links:
                             self.assertEqual(n['inputs'], named[n['class_type']])
         question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
-        with mock.patch.object(noctq_comfy, '_drawn', ({}, [])):
+        with mock.patch.object(noctq_comfy, '_drawn', ({}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True):
             self.assertEqual(noctq_comfy.beside(question), question, 'nothing was drawn yet')
-        with mock.patch.object(noctq_comfy, '_drawn', ({'101': noctq_comfy.node('VAELoader', vae_name='x')}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', False):
-            self.assertIs(noctq_comfy.beside(question), question, 'one line takes all of this back')
+        with mock.patch.object(noctq_comfy, '_drawn', ({'101': noctq_comfy.node('VAELoader', vae_name='x')}, [])):
+            self.assertFalse(noctq_comfy.KEEPS_LAST, 'it is off until it was measured on a real card')
+            self.assertIs(noctq_comfy.beside(question), question, 'and then nothing changes')
 
     def test_a_style_with_another_file_under_its_name_is_loaded_again(self):
         """ComfyUI only knows the name, so it has to forget what it loaded."""
         graph = noctq_graph.trained(text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling('quality', False)), {'lora': 'a.safetensors', 'strength': .8})
         question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
         record = {'status': {'completed': True}, 'outputs': {'9': {'images': [{'filename': 'x.png'}]}}}
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(noctq_comfy.CONFIG, 'comfy_output', Path(folder)), mock.patch.object(noctq_comfy, '_drawn', ({}, [])), \
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(noctq_comfy.CONFIG, 'comfy_output', Path(folder)), mock.patch.object(noctq_comfy, '_drawn', ({}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', True), \
                 mock.patch.object(noctq_comfy, 'finished', return_value=(record, 1, 0, False)):
             file = Path(folder) / 'loras/a.safetensors'
             file.parent.mkdir()

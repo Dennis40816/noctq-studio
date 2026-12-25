@@ -5,7 +5,7 @@ stand in board_ui/steps.js. foretell() only reckons, and touches neither the car
 the files that every graph names (LOADED notes the real ones), the models that this process keeps (Lease.kept), and the steps of the
 task, in the order in which noctq_board.process() takes them. tests/test_steps.py compares it with what a stand-in really loads.
 
-A text and a check also name the loaders of the last picture, see KEEPS_LAST in noctq_comfy.py. Those load nothing, but what is there stays.
+With KEEPS_LAST in noctq_comfy.py a text and a check also name the loaders of the last picture. Those load nothing, but what is there stays.
 """
 import copy
 import math
@@ -553,7 +553,7 @@ class Way:
             if last and last['to'] is None:
                 if (last['key'], last['id']) == (key, name):
                     last.update(more)
-                    return
+                    return self._changed()  # The steps of the sampler alone do not bring the page this list again.
                 last['to'] = now
                 if last['key'] == key == 'load' and last['id'] == IMAGE and 'what' not in last:  # It was only announced. The next text needs the large model again.
                     now = self.seen.pop()['from']
@@ -604,6 +604,7 @@ class Way:
                 at = self.seen.pop()['from']
                 self.graph(missing)
                 self.seen[-1]['from'] = at
+            self._changed()
 
     def writes(self):
         """The text model begins to write, so it is there."""
@@ -622,6 +623,7 @@ class Way:
                 if len(self.seen) > 1 and self.seen[-2]['key'] == 'load':
                     begun = max(self.seen[-2]['from'], at - (now - at) // (value - count) * count)
                     self.seen[-2]['to'] = self.seen[-1]['from'] = begun
+            self._changed()
 
     def close(self, over='done'):
         """The job is over: done, bad or halt. The step where it did not go on stays open, so the page can tell which one it was."""

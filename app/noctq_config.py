@@ -27,6 +27,7 @@ DEFAULTS = {
     'comfy_input': '',
     'comfy_args': [],
     'python': '',
+    'start_with': [],
     'tailscale_exe': '',
     'ollama_url': 'http://127.0.0.1:18190',
     'ollama_exe': '',
@@ -141,6 +142,9 @@ class Config:
             raise ConfigError('comfy_args must be a list of strings.')
         self.comfy_args = list(merged['comfy_args'])
         self.python = _path(merged['python'], base) if merged['python'] else Path(sys.executable)
+        if any(not isinstance(command, str) or not command.strip() for command in merged['start_with']):
+            raise ConfigError('start_with must be a list of commands, each a text as you would type it in PowerShell.')
+        self.start_with = [command.strip() for command in merged['start_with']]
         self.tailscale_exe = _path(merged['tailscale_exe'], base) if merged['tailscale_exe'] else None
         self.ollama_exe = _path(merged['ollama_exe'], base) if merged['ollama_exe'] else None
         self.ollama_models = _path(merged['ollama_models'], base) if merged['ollama_models'] else None
@@ -153,12 +157,14 @@ class Config:
             raise ConfigError('vision_models must hold Ollama model tags, each with the name to show or an empty text.')
         self.basalt_exe = _path(merged['basalt_exe'], base) if merged['basalt_exe'] else None
         self.basalt_options = merged['basalt_options']
-        self.basalt_models, called = {}, {}  # The name of the file without its ending is the name of the model.
-        for file, name in merged['basalt_models'].items():
+        self.basalt_models, self.basalt_own, called = {}, {}, {}  # The name of the file without its ending is the name of the model.
+        for file, said in merged['basalt_models'].items():
             path = _path(file, base)
-            if path.suffix != '.basalt' or not _TAG.fullmatch(path.stem) or path.stem in self.basalt_models or not isinstance(name, str):
-                raise ConfigError('basalt_models must hold .basalt files, each with the name to show or an empty text.')
-            self.basalt_models[path.stem], called['basalt:' + path.stem] = path, name.strip()
+            said = {'name': said} if isinstance(said, str) else said if isinstance(said, dict) and not set(said) - {'name', 'options'} else {'name': None}
+            name, own = said.get('name', ''), said.get('options', {})
+            if path.suffix != '.basalt' or not _TAG.fullmatch(path.stem) or path.stem in self.basalt_models or not isinstance(name, str) or not isinstance(own, dict):
+                raise ConfigError('basalt_models must hold .basalt files, each with the name to show, an empty text, or {"name": ..., "options": {...}}.')
+            self.basalt_models[path.stem], self.basalt_own[path.stem], called['basalt:' + path.stem] = path, own, name.strip()
         self.training_model = merged['training_model'].strip()
         if self.training_model and not _TAG.fullmatch(self.training_model):
             raise ConfigError('training_model must be an Ollama model tag, or the name of a file in basalt_models.')
@@ -211,13 +217,17 @@ class Config:
                 'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 
+    def along_off(self):
+        """This file is there while the switch in the settings is off. The commands of start_with stay where they are."""
+        return self.data_dir / 'start-with-off'
+
     def launch(self):
         """Values the PowerShell launchers need, so they never parse the settings twice."""
         return {'environment': self.environment, 'build': self.build, 'sandbox': self.sandbox,
                 'board_port': self.board_port, 'comfy_port': self.comfy_port, 'ollama_port': self.ollama_port,
                 'ollama_autostart': bool(self.ollama_autostart and self.ollama_exe),
                 'python': str(self.python), 'comfy_main': str(self.comfy_dir / 'main.py'),
-                'comfy_args': self.comfy_command(), 'source': str(self.source or '')}
+                'comfy_args': self.comfy_command(), 'start_with': [] if self.along_off().exists() else self.start_with, 'source': str(self.source or '')}
 
     def comfy_command(self):
         """--offline removes paid API nodes and stops the ComfyUI page from calling out."""

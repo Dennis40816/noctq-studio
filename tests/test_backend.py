@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import alone  # noqa: E402, F401
 import noctq_ahead
+import noctq_graph
 import noctq_basalt
 import noctq_comfy as comfy
 import noctq_effort as effort
@@ -311,6 +312,22 @@ class ShortPrompts(unittest.TestCase):
             self.assertIn(vary.KNOWN, told)
             self.assertNotIn(vary.KNOWN, vary.direction(n, '海邊的一隻柴犬', 'none') + vary.direction(n, '海浪紋', 'tile'))
             self.assertNotRegex(told, r'(?i)\bpose|material|everything else|\brare\b|empty')
+
+    def test_the_writer_leaves_out_what_the_person_does_not_want(self):
+        self.assertEqual(noctq_graph.to_avoid(noctq_graph.NEGATIVE), '')
+        self.assertEqual(noctq_graph.to_avoid(None), '')
+        self.assertEqual(noctq_graph.to_avoid(noctq_graph.NEGATIVE + ', glasses，雨傘、 雨傘\nText'), 'glasses、雨傘')
+        for text in ('一碗拉麵', '老街上有一位旅人慢慢走著。' * 8):
+            for avoid in ('', '雨傘'):
+                asked = []
+
+                def answer(system, request, **_):
+                    asked.append(request)
+                    return f'畫面第{len(asked)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+                with mock.patch.object(expand, 'ask_during_job', answer):
+                    expand.expand(text, '16:9', 7, detail='200-300', avoid=avoid)
+                self.assertGreater(len(asked), 1)
+                self.assertEqual({'does not want to see this in the picture: 雨傘' in request for request in asked}, {bool(avoid)}, 'every round hears of it')
 
     def test_only_the_first_answer_gets_the_direction(self):
         for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
@@ -1125,10 +1142,10 @@ class Streamed(unittest.TestCase):
             await asyncio.sleep(.5)
             self.assertGreater(len(sent), 2)
             self.assertEqual([p for p in sent if p != {'state': 'load'}], [])
-            before = len(sent)
             await q.send({'text': '好'})
             await asyncio.sleep(.5)
-            self.assertEqual(sent[before], {'text': '好'})
+            before = sent.index({'text': '好'})  # One more sign can have come just before it.
+            self.assertEqual([p for p in sent[:before] if p != {'state': 'load'}], [])
             self.assertGreater(len(sent), before + 2, 'also between two words, so that the page can tell a dead connection from a slow model')
             self.assertEqual([p for p in sent[before + 1:] if p != {'on': True}], [])
             closed.append(True)
@@ -1143,6 +1160,43 @@ class Streamed(unittest.TestCase):
             self.assertEqual(late, [{'state': 'load'}, {'text': '好啊', 'anew': True}, {'done': 'stop'}])
         with mock.patch.multiple(noctq_talk, SIGN=.1, LOOK=.02):
             asyncio.run(scenario())
+
+
+class PicturesOfAGroup(unittest.TestCase):
+    def test_a_picture_is_made_for_the_model(self):
+        import noctq_talk
+        with tempfile.TemporaryDirectory() as folder:
+            files = {name: Path(folder) / f'{name}.png' for name in ('large', 'clear', 'thin', 'broken')}
+            Image.new('RGB', (3840, 2160), 'red').save(files['large'])
+            Image.new('RGBA', (400, 400), (0, 0, 0, 0)).save(files['clear'])
+            Image.new('RGB', (20, 3000), 'red').save(files['thin'])
+            files['broken'].write_bytes(b'\x89PNG and nothing else')
+            board = types.SimpleNamespace(get=lambda jid: jid if jid in files else None, result_file=lambda row: files.get(row), reference_file=lambda row, key: files.get(row))
+
+            def made(name, tag='12', area=1600, of='result'):
+                data = noctq_talk.shot(board, {'id': name, 'of': of, 'tag': tag, 'area': area})
+                return data and Image.open(io.BytesIO(base64.b64decode(data)))
+            large = made('large')
+            self.assertAlmostEqual(large.width * large.height / 1024, 1600, delta=10)
+            bar = large.height - round(large.width * 9 / 16)
+            self.assertAlmostEqual(bar / large.height, 1 / 17, delta=.005)
+            self.assertGreater(large.getpixel((large.width // 2, bar + 6))[0], 240, 'the picture begins right below the bar')
+            self.assertNotEqual(made('large', 'B5').crop((0, 0, 200, bar)).tobytes(), large.crop((0, 0, 200, bar)).tobytes(), 'every number looks different')
+            self.assertEqual(made('large', '').size, (round(3840 * (1600 * 1024 / (3840 * 2160 * 17 / 16)) ** .5), round(2160 * (1600 * 1024 / (3840 * 2160 * 17 / 16)) ** .5)), 'without a number there is no bar')
+            clear = made('clear', of='reference')
+            self.assertEqual((clear.size, clear.getpixel((200, 300))), ((400, 428), (255, 255, 255)), 'it is not enlarged, and what is transparent is white')
+            self.assertEqual(made('thin', area=10).width, 8)
+            self.assertEqual((made('broken'), made('gone')), (None, None))
+
+    def test_an_engine_says_that_there_is_no_room(self):
+        import noctq_ollama
+        for words, found in (('request (40960 tokens) exceeds the available context size (32768 tokens)', {'read': 40960, 'context': 32768}), ('the input length exceeds the context length', {}), ('prompt is too long for this context', {}),
+                             ('prompt (40000 tokens) leaves no room to answer in the context (32768); requests are never truncated', {'read': 40000, 'context': 32768}),
+                             ('context deadline exceeded', None), ('model requires more system memory (30 GiB) than is available (9 GiB)', None), ('', None)):
+            with self.subTest(words):
+                self.assertEqual(noctq_basalt.too_long(words), found)
+                self.assertEqual((noctq_ollama.why(words).long, noctq_basalt.told('x', {'error': {'message': words}}).long), (found, found))
+                self.assertEqual(str(noctq_ollama.why(words)) == noctq_basalt.TOO_LONG, found is not None)
 
 
 class Weighed(unittest.TestCase):

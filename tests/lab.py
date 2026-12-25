@@ -125,7 +125,7 @@ class Environment:
         if basalt:  # The workbench starts it by itself, as it does with the real one.
             engine = self.folder / 'basalt.cmd'
             engine.write_text(f'@"{sys.executable}" -B -X utf8 "{ROOT / "tests/fake_basalt.py"}" %*\n', encoding='utf-8')
-            self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast'})
+            self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast', **(basalt if isinstance(basalt, dict) else {})})
         if tailscale is not None:  # What it says at first, see fake_tailscale.py.
             self.settings.update(tailscale_exe=str(stand_in(self.folder, **tailscale)))
         path = self.folder / 'settings.json'

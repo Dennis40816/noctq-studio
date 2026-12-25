@@ -1,8 +1,8 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "thought", "delay", "pace", "fail", "stuck", "starting", "loading", "slow", "slots"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "thought", "delay", "pace", "fail", "why", "stuck", "starting", "loading", "slow", "slots"} and returns what the workbench asked for last.
 slots: so many questions at the same time find room, although the settings ask for more.
-pace: seconds between two letters. Without it an answer comes line by line. thought: what a model that shall think writes before its answer.
+fail: the status of an error, and why its words. pace: seconds between two letters. Without it an answer comes line by line. thought: what a model that shall think writes before its answer.
 """
 import asyncio
 import json
@@ -15,12 +15,16 @@ from aiohttp import web
 
 config = json.loads(open(sys.argv[3], encoding='utf-8').read())
 known = [entry['alias'] for entry in config['models']]
+said = {entry['alias']: {**config['engine'], **entry} for entry in config['models']}  # What an entry says wins.
+OWN = {'spec', 'kv', 'max-context', 'max-running', 'vram-reserve-mib', 'reasoning-wrap-up'}
 # The real one does not start with a setting that it does not know, or with one of these beside a model that lacks it.
-assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entry) == {'model', 'alias'} for entry in config['models'])
+assert set(config) <= {'version', 'models', 'engine', 'server'} and all(set(entry) - OWN == {'model', 'alias'} for entry in config['models'])
 assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
 EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
-state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
+ALWAYS = 'Muse'  # A model with such a name always thinks, so it has no level "none".
+efforts = lambda name: ('xhigh', 'high', 'medium', 'low') if name.startswith(ALWAYS) else EFFORTS
+state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'why': 'D:/a/private/path does not fit', 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
          'most': 0, 'seats': [], 'loaded_at': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
 
 
@@ -53,22 +57,22 @@ async def health(request):
 
 
 async def status(request):
-    slots = config['engine'].get('max-running', 1) if state['loaded'] else 1
+    slots = said[state['loaded']].get('max-running', 1) if state['loaded'] else 1
     return web.json_response({'service': 'basalt', 'loaded': bool(state['loaded']), 'concurrency': {'serving': min(slots, state.get('slots') or slots), 'requested': slots}})
 
 
 async def models(request):
-    return web.json_response({'object': 'list', 'data': [{'id': name, 'reasoning': {'supported_efforts': EFFORTS, 'default_effort': 'high'}} for name in known]})
+    return web.json_response({'object': 'list', 'data': [{'id': name, 'reasoning': {'supported_efforts': efforts(name), 'default_effort': 'high'}} for name in known]})
 
 
 async def chat(request):
     body = await request.json()
     if body['model'] not in known:
         return web.json_response({'error': {'message': 'model not found'}}, status=404)
-    if body.get('reasoning_effort') not in (None, *EFFORTS):
+    if body.get('reasoning_effort') not in (None, *efforts(body['model'])):
         return web.json_response({'error': {'message': 'unknown reasoning effort'}}, status=400)
     if state['fail']:
-        return web.json_response({'error': {'message': 'D:/a/private/path does not fit'}}, status=state['fail'])
+        return web.json_response({'error': {'message': state['why']}}, status=state['fail'])
     if state['loaded'] != body['model']:
         state['loaded_at'].append(time.time())
     state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
@@ -90,7 +94,12 @@ async def chat(request):
         while asyncio.get_running_loop().time() < until:  # It says that it is alive, and so it notices when nobody listens.
             await send({})
             await asyncio.sleep(.1)
-        thought = state['thought'] if 'reasoning_effort' in body and body.get('enable_thinking') is not False else ''
+        thought, room = state['thought'] if 'reasoning_effort' in body and body.get('enable_thinking') is not False else '', body.get('max_tokens', 9999)
+        if body['model'].startswith(ALWAYS):  # It counts the thought and the answer together, and what has no room is not written.
+            budget = body.get('reasoning_budget_tokens') or 9999
+            thought = state['thought'][:budget] + ('' if len(state['thought']) <= budget or said[body['model']].get('reasoning-wrap-up') == 'bare' else 'I should answer now.')
+            thought = thought[:room]
+            answer = answer[:room - len(thought)]
         for letter in thought:
             await send({'reasoning_content': letter})
             await asyncio.sleep(state['pace'])

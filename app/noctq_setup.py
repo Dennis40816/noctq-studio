@@ -157,11 +157,16 @@ def detect(data, base):
 def write_settings(path, data, force):
     settings.Config(data, base=path.parent)
     slim = {k: v for k, v in data.items() if k.startswith('_') or v != settings.DEFAULTS[k]}
+    if path.exists() and not force:
+        raise SetupError(f'{path.name} 已存在，沒有覆蓋。確定要改寫請加 --force，舊檔會先備份。')
+    return replace_file(path, json.dumps(slim, ensure_ascii=False, indent=2) + '\n')
+
+
+def replace_file(path, text, newline=None):
+    """Write all of it or nothing. Returns where the file from before is kept."""
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = None
     if path.exists():
-        if not force:
-            raise SetupError(f'{path.name} 已存在，沒有覆蓋。確定要改寫請加 --force，舊檔會先備份。')
         stamp = time.strftime('%Y%m%d-%H%M%S')
         backup = path.with_name(f'{path.name}.{stamp}.bak')
         count = 1
@@ -171,11 +176,154 @@ def write_settings(path, data, force):
         shutil.copy2(path, backup)
     fresh = path.with_name(path.name + f'.{os.getpid()}.tmp')
     try:
-        fresh.write_text(json.dumps(slim, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        fresh.write_text(text, encoding='utf-8', newline=newline)
         os.replace(fresh, path)
     finally:
         fresh.unlink(missing_ok=True)
     return backup
+
+
+def with_key(text, key, value):
+    """The same JSON object with this value for one key, or without the key when the value is None. Every other letter of the text stays."""
+    between, read = re.compile(r'[\s,:]*'), json.JSONDecoder().raw_decode
+    first = text.index('{') + 1
+    entries, at = [], between.match(text, first).end()
+    while text[at] != '}':
+        name, end = read(text, at)
+        _, end = read(text, between.match(text, end).end())
+        entries.append((name, at, end))
+        at = between.match(text, end).end()
+    n = max((n for n, entry in enumerate(entries) if entry[0] == key), default=None)  # The last one counts in JSON.
+    if value is None:
+        if n is None:
+            return text
+        # Its comma goes with it.
+        start, end = (entries[n - 1][2], entries[n][2]) if n else (entries[0][1], entries[1][1] if len(entries) > 1 else entries[0][2])
+        return text[:start] + text[end:]
+    fresh = '\n  '.join(f'{json.dumps(key)}: {json.dumps(value, ensure_ascii=False, indent=2)}'.split('\n'))
+    if n is not None:
+        start, end = entries[n][1:]
+    elif entries:
+        start = end = entries[-1][2]
+        fresh = ',\n  ' + fresh
+    else:
+        start = end = first
+        fresh = '\n  ' + fresh + '\n'
+    return text[:start] + fresh.replace('\n', '\r\n' if '\r\n' in text else '\n') + text[end:]
+
+
+def change_start_with(path, action, command):
+    """Add a command to start_with, or take it out. Nothing else in the file changes. Returns what happened, for the person who asked."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        now = settings.Config(data, base=path.parent).start_with
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    command = command.strip()
+    left = [known for known in now if known.casefold() != command.casefold()]
+    if action == 'add':
+        if left != now:
+            return f'已經有這個指令：{command}'
+        left.append(command)
+    elif left == now:
+        raise SetupError(f'沒有這個指令：{command}\n' + ('現在有：\n' + '\n'.join(now) if now else '現在一個都沒有。'))
+    backup = replace_file(path, with_key(text, 'start_with', left or None), newline='')
+    return ('已加入：' if action == 'add' else '已拿掉：') + f'{command}\n下次執行 Start-NoctQ.ps1 時生效。原來的設定檔備份為 {backup.name}'
+
+
+def add_basalt_model(path, file, name=None, options=()):
+    """Add a model file of Basalt to basalt_models, or change its name and its own options. Nothing else in the file changes. Returns what happened, and quotes nothing that was there."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        settings.Config(data, base=path.parent)
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    own = {}
+    for pair in options:
+        key, mark, value = pair.partition('=')
+        if not mark or not key.strip():
+            raise SetupError(f'--option 看不懂「{pair}」。格式是 鍵=值，例如 kv=int8 或 spec=0。')
+        try:
+            own[key.strip()] = json.loads(value)
+        except ValueError:
+            own[key.strip()] = value.strip()
+    full, models = Path(os.path.abspath(path.parent / Path(file).expanduser())), dict(data.get('basalt_models') or {})
+    if not full.is_file():
+        raise SetupError(f'找不到模型檔，沒有改動：{full}')
+    known = next((at for at in models if Path(at).name.casefold() == full.name.casefold()), None)
+    before = models.get(known, '')
+    before = {'name': before} if isinstance(before, str) else before
+    after = {'name': before.get('name', '') if name is None else name.strip(), 'options': {**before.get('options', {}), **own}}
+    models[known or str(file).replace('\\', '/')] = after if after['options'] else after['name']
+    if known and models == data['basalt_models']:
+        return f'已經有這個模型，設定也一樣：{full.stem}'
+    try:
+        settings.Config({**data, 'basalt_models': models}, base=path.parent)
+    except ValueError as exc:
+        raise SetupError(f'沒有改動：{exc}') from None
+    backup = replace_file(path, with_key(text, 'basalt_models', models), newline='')
+    return ('已更新模型：' if known else '已加入模型：') + f'{after["name"] or full.stem}\n重新啟動工作台後生效。原來的設定檔備份為 {backup.name}'
+
+
+def add_ollama_model(path, tag, name=None):
+    """Put a model of Ollama into the menus, or change its name there. It is not made the main one. Returns what happened, and quotes nothing that was there."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        settings.Config(data, base=path.parent)
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    tag, more = tag.strip(), dict(data.get('vision_models') or {})
+    was, known = more.get(tag), tag in more or tag == data.get('vision_model')
+    more[tag] = (was or '') if name is None else name.strip()
+    if more.get(tag) == was:
+        return f'已經有這個模型，名稱也一樣：{tag}'
+    try:
+        settings.Config({**data, 'vision_models': more}, base=path.parent)
+    except ValueError as exc:
+        raise SetupError(f'沒有改動：{exc}') from None
+    backup = replace_file(path, with_key(text, 'vision_models', more), newline='')
+    return ('已更新模型：' if known else '已加入模型：') + f'{more[tag] or tag}\n重新啟動工作台後生效。原來的設定檔備份為 {backup.name}'
+
+
+def drop_model(path, word):
+    """Take the models whose tag, file or name holds this word out of the menus. The files of the models stay. When the main one goes, the next one takes its place. Returns what happened, and names only the models that it is about."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        settings.Config(data, base=path.parent)
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    word = word.strip().casefold()
+    if not word:
+        raise SetupError('--drop-model 要寫模型名稱，或名稱裡的一段文字，例如 qwen3.6。')
+    main, more, trains = data.get('vision_model', ''), dict(data.get('vision_models') or {}), data.get('training_model', '')
+    files = data.get('basalt_models') or {}
+    named = {Path(at).stem for at in files}
+    packs = [at for at, how in files.items() if word in Path(at).stem.casefold() or word in str(how.get('name', '') if isinstance(how, dict) else how).casefold()]
+    gone = [tag for tag in dict.fromkeys((main, *more, trains)) if tag and tag not in named and word in tag.casefold()]
+    if not gone and not packs:
+        raise SetupError(f'選單裡沒有名稱含有「{word}」的模型，沒有改動。')
+    left = {tag: name for tag, name in more.items() if tag not in gone}
+    new = {'vision_models': left}
+    if main in gone:
+        new['vision_model'] = next(iter(left), '')
+    if trains in gone or trains in {Path(at).stem for at in packs}:
+        new['training_model'] = ''
+    if packs:
+        new['basalt_models'] = {at: how for at, how in files.items() if at not in packs}
+    for key, value in new.items():
+        if key in data and data[key] != value:
+            text = with_key(text, key, value)
+    if new.get('vision_model') and 'vision_model' not in data:
+        text = with_key(text, 'vision_model', new['vision_model'])
+    checked = settings.Config(json.loads(text.removeprefix('\ufeff')), base=path.parent)
+    backup = replace_file(path, text, newline='')
+    heir = next(iter(checked.large.values()), '')
+    return ('已從選單拿掉：' + '、'.join([*gone, *(Path(at).stem for at in packs)]) + '\n' + (f'原本選它的地方改用：{heir}' if heir else '原本選它的地方改用內建模型。')
+            + f'\n模型檔沒有刪除。重新啟動工作台後生效。原來的設定檔備份為 {backup.name}')
 
 
 # ------------------------------------------------------------------ checks
@@ -603,9 +751,17 @@ def parse(argv):
     parser.add_argument('--force', action='store_true', help='搭配 --write，備份後改寫現有設定檔')
     parser.add_argument('--verify-hash', action='store_true', help='核對模型的 SHA-256，需要較長時間')
     parser.add_argument('--download', action='store_true', help='下載缺少的模型，可續傳')
+    parser.add_argument('--start-with', choices=('add', 'remove'), help='給 Start-NoctQ.ps1 的 -With 和 -Without 用。指令放在環境變數 NOCTQ_COMMAND')
+    parser.add_argument('--basalt-model', metavar='檔案', help='把一個 .basalt 模型檔加進設定檔，或改它的名字和設定。別的設定不變，舊檔會先備份')
+    parser.add_argument('--ollama-model', metavar='名稱', help='把 Ollama 裡的一個模型加進選單，或改它顯示的名字。別的設定不變，舊檔會先備份')
+    parser.add_argument('--drop-model', metavar='名稱', help='把名稱含有這段文字的模型從選單拿掉，Ollama 和 Basalt 都算。模型檔不會刪除，舊的設定檔會先備份')
+    parser.add_argument('--name', help='搭配 --basalt-model 或 --ollama-model，選單上顯示的名字')
+    parser.add_argument('--option', action='append', default=[], metavar='鍵=值', help='搭配 --basalt-model，只給這個模型的 Basalt 設定，可重複使用')
     args = parser.parse_args(argv)
     if args.force and not args.write:
         parser.error('--force 要和 --write 一起使用')
+    if args.option and not args.basalt_model or args.name is not None and not (args.basalt_model or args.ollama_model):
+        parser.error('--option 要和 --basalt-model 一起使用，--name 要和 --basalt-model 或 --ollama-model 一起使用')
     return args
 
 
@@ -615,6 +771,14 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8', errors='replace')
     args = parse(argv)
     path = settings.settings_path()
+    if args.start_with or args.basalt_model or args.ollama_model or args.drop_model is not None:
+        try:
+            print(change_start_with(path, args.start_with, os.environ['NOCTQ_COMMAND']) if args.start_with
+                  else drop_model(path, args.drop_model) if args.drop_model is not None else add_ollama_model(path, args.ollama_model, args.name) if args.ollama_model else add_basalt_model(path, args.basalt_model, args.name, args.option))
+        except (SetupError, OSError) as exc:
+            note(str(exc))
+            return 1
+        return 0
     existed = path.is_file()
     checks, written, backup = [], False, None
     try:

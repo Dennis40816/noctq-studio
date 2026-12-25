@@ -1,5 +1,5 @@
 'use strict';
-/* The steps of a task and the model of each one, in three sizes: the line below the start button, the list of a running or a finished picture, and the table in the settings.
+/* The steps of a task and the model of each one, in three sizes: the line in the settings of the next picture, the list of a running or a finished picture, and the table in the settings.
    The server reckons the plan and writes down what really happens, see app/noctq_steps.py. This file gives the steps their names and their signs, and draws them.
    For another part of the page: taskSteps.show(node, job) draws the list of a job into a node and keeps it moving. docs/DEVELOPMENT.md has the rest. */
 const taskSteps=(()=>{

@@ -14,6 +14,7 @@ import noctq_names
 import noctq_stop
 from noctq_expand import Unchanged, frame
 from noctq_gpu import LEASE, image_slot, keep_warm
+from noctq_graph import to_avoid
 from noctq_lease import SAME_MODELS
 
 STAYS = 120  # Seconds that the models stay at least, for the picture that will probably follow.
@@ -23,7 +24,7 @@ log = logging.getLogger('noctq-board.ahead')
 
 def key_of(prompt, opts):
     """Everything that the writer is told about a picture that begins with words, apart from the seed."""
-    return json.dumps([prompt, frame(opts['aspect']), *(opts.get(k) for k in ('helper', 'think', 'backdrop', 'style', 'detail')), bool(opts.get('more'))],
+    return json.dumps([prompt, frame(opts['aspect']), *(opts.get(k) for k in ('helper', 'think', 'backdrop', 'style', 'detail')), bool(opts.get('more')), to_avoid(opts.get('negative'))],
                       ensure_ascii=False, sort_keys=True) if opts.get('aspect') else None
 
 

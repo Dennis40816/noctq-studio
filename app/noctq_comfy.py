@@ -29,8 +29,8 @@ UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer aga
 log = logging.getLogger('noctq-board')
 sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
 # Whether a text and a check name the loaders of the last picture too, so that ComfyUI keeps its models. See beside(). It was never measured on a
-# real card. This line alone decides: False, or NOCTQ_KEEPS_LAST=0 for one start, and every graph is as it was before. The plan of the steps goes by it too.
-KEEPS_LAST = os.environ.get('NOCTQ_KEEPS_LAST') != '0'
+# real card, so it is off: every graph names only what it needs itself. This line alone decides. NOCTQ_KEEPS_LAST=1 turns it on for one start, to measure it. The plan of the steps goes by it too.
+KEEPS_LAST = os.environ.get('NOCTQ_KEEPS_LAST') == '1'
 LOADERS = 'UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'
 _drawn = {}, []  # The loaders of the last picture and what dated() said of them, see beside().
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open

@@ -1,6 +1,7 @@
 """A stand-in for tailscale.exe, for the few commands that the workbench uses: python fake_tailscale.py FOLDER words...
 
-FOLDER/says.json is written by the test: {"state", "name", "https", "auth", "down", "fail", "hang", "waits", "empty"}.
+FOLDER/says.json is written by the test: {"state", "name", "https", "auth", "down", "fail", "hang", "linger", "waits", "empty"}.
+hang: seconds before it does anything. linger: seconds until it ends after it has answered.
 FOLDER/serves.json is what 'serve' keeps, in the form of the real one (ServeConfig in ipn/serve.go).
 FOLDER/asked.txt has one line of JSON for every call.
 The words, the output and the messages follow the source of Tailscale 1.106 (cmd/tailscale/cli/serve_v2.go and serve_legacy.go, status.go),
@@ -16,7 +17,7 @@ CONSENT = '\nServe is not enabled on your tailnet.\nTo enable, visit:\n\n       
 
 
 def says():
-    return {'state': 'Running', 'name': 'my-pc.yak-bebop.ts.net', 'https': True, 'auth': '', 'down': False, 'fail': '', 'hang': 0, 'waits': True, 'empty': '{}',
+    return {'state': 'Running', 'name': 'my-pc.yak-bebop.ts.net', 'https': True, 'auth': '', 'down': False, 'fail': '', 'hang': 0, 'linger': 0, 'waits': True, 'empty': '{}',
             **json.loads((HOME / 'says.json').read_text('utf-8'))}
 
 
@@ -89,6 +90,8 @@ if now['down']:
     fail('Failed to connect to local Tailscale daemon for /localapi/v0/status; not running? Error: dial tcp: connect: No connection could be made because the target machine actively refused it.')
 if words == ['status', '--peers=false', '--json']:
     status(now)
+    sys.stdout.flush()
+    time.sleep(now['linger'])
 elif words == ['serve', 'status', '--json']:
     print(json.dumps(serves(), indent=2) if serves() else now['empty'])
 elif words[0] == 'serve':
