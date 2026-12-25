@@ -1060,6 +1060,27 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
 
 
+@contextlib.contextmanager
+def alone(stop):
+    """One backup or restore at a time. A workbench that ends at once leaves its own behind for a while, and that one still tidies up the files that the next one uses."""
+    PLACE.mkdir(parents=True, exist_ok=True)
+    with (PLACE / 'busy').open('a+b') as file:  # The system lets go of it when the process ends, however it ends.
+        while True:
+            file.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if stop.wait(.2):
+                    raise Stopped from None
+        yield
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     job, stop = json.loads(sys.stdin.readline()), threading.Event()
@@ -1082,7 +1103,10 @@ def main():
     threading.Thread(target=wait, daemon=True).start()
     try:
         job['password'] = job.get('password') or secret.revealed(PLACE / PASSWORD)
-        out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+        with alone(stop):
+            out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+    except Stopped:
+        out = {'text': '已停止。', 'stopped': True, 'changed': True}
     except Trouble as exc:
         out = {'problem': str(exc)}
     except Exception as exc:
