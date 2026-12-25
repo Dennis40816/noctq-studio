@@ -8,36 +8,25 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/app.webmanifest">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
+<link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 <script defer src="/static/phone.js?v={{assets}}"></script>
+<script defer src="/static/island.js?v={{assets}}"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">跳到提示詞</a>
 <div id="glow" aria-hidden="true"><img id="glowImage" alt="" hidden></div>
 
 <header class="topbar">
- <div class="brand-side">
+ <div class="brand-side" data-keep>
   <a class="brand" id="home" href="#composer" title="回到空白畫布">Noct‑Q</a>
   <span id="environmentLabel" hidden></span>
  </div>
- <section class="runtime" data-state="ready" aria-label="工作進度">
-   <button id="runtimeOpen" type="button" aria-label="看顯卡在做什麼"></button>
-  <i class="dot" aria-hidden="true"></i>
-  <div class="runtime-copy">
-   <strong id="runtimeState" role="status">連線中</strong>
-   <span id="runtimeStep"></span>
-   <span id="runtimeETA" hidden></span>
-   <span id="runtimeModel"></span>
-   <span id="stopMessage" role="status" hidden></span>
-  </div>
-  <div id="barDock"><progress id="stageBar" hidden aria-label="取樣進度"></progress></div>
-  <button id="emergencyStop" type="button" hidden title="停止目前的任務與後續候選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg><span id="stopLabel">停止</span></button>
- </section>
- <nav class="top-nav" aria-label="工作台">
+ <nav class="top-nav" aria-label="工作台" data-keep>
   <details id="machine" class="pop down">
    <summary class="ghost" title="顯卡狀態"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3m4-3v3m-4 13v3m4-3v3M2.5 10h3m-3 4h3m13-4h3m-3 4h3"/></svg><span class="visually-hidden">顯卡狀態</span></summary>
    <div class="sheet telemetry">
@@ -65,18 +54,36 @@
  </nav>
 </header>
 
+<!-- island.js draws it, and board.js goes on writing #runtimeState, #stageBar, #emergencyStop and #stopMessage. -->
+<div id="isle" data-form="none" data-tone="run">
+ <div id="isleShade"></div>
+ <div id="islePill" class="i-glass" hidden>
+  <button id="runtimeOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
+  <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
+ </div>
+ <section id="isleSheet" class="i-glass" role="dialog" aria-labelledby="isleBig" tabindex="-1" hidden>
+  <header id="isleHead"><div class="i-big"><b id="isleBig"></b></div><p id="stopMessage" hidden></p><p id="isleSub"></p><progress id="stageBar" class="visually-hidden" hidden aria-label="取樣進度"></progress><button id="isleShut" type="button" aria-label="收起"></button></header>
+  <div id="isleScroll">
+   <div id="isleLeft"><div id="islePic"></div><div id="isleWhat"></div></div>
+   <ol id="isleWay" aria-label="步驟"></ol>
+   <div id="isleNeeds"></div>
+   <section id="isleSeries" aria-label="這一組"></section>
+   <section id="isleAfter" aria-labelledby="isleNext"><header><h3 id="isleNext">其他工作</h3><button type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button></header><div id="isleRows"></div></section>
+  </div>
+  <footer id="isleFoot"></footer>
+ </section>
+ <p id="runtimeState" class="visually-hidden" role="status">連線中</p>
+ <p id="isleTell" class="visually-hidden" role="status"></p>
+</div>
+
 <main id="desktop" data-view="home">
 <section id="stage" aria-label="畫布">
  <div id="canvasSurface">
   <div id="canvasFrame" tabindex="0" role="region" aria-label="圖片畫布，按兩下切換原尺寸，放大後拖曳或用方向鍵移動"><img id="canvasPhoto" alt="畫布上的圖片" hidden><img id="canvasVeil" alt="" hidden><div id="canvasTiles" role="img" aria-label="圖樣重複排列的樣子" hidden></div></div>
-  <section id="canvasWaiting" hidden aria-label="生成進度">
+  <section id="canvasWaiting" hidden aria-label="正在畫的圖">
    <img class="step-picture" alt="" hidden>
-   <div class="wait-words"><p id="canvasAsked"></p><button type="button" id="canvasWritten" class="sent-note" title="看完整文字" hidden></button></div>
-   <div class="wait-text"><strong id="canvasPhase" role="status"></strong><span id="canvasSteps"></span><span id="canvasEstimate"></span><button type="button" id="canvasDetails" class="ghost named" hidden>查看詳情</button><span id="stopDock"></span></div>
-   <div id="canvasMeter"></div>
+   <div class="wait-words"><p id="canvasAsked"></p></div>
   </section>
-  <button type="button" id="sentNote" class="sent-note" title="看完整文字" hidden></button>
-  <figure id="stepCorner" hidden><img class="step-picture" alt="目前畫到這一步的樣子" hidden><figcaption>目前畫到這裡</figcaption></figure>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
  </div>
  <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
@@ -129,12 +136,11 @@
   <div id="wayOn">
    <button type="button" id="backToLook" class="ghost named" hidden></button>
    <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" id="nextTip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
-   <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
-   <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button><button class="text-action" type="button" id="lineLast">取消最後一件</button></div>
+   <div id="candidateNote" hidden><span id="candidateState" role="status"></span></div>
   </div>
  </div>
 
- <form id="form" class="box">
+ <form id="form" class="box" data-keep>
   <div class="attach" id="refGrid" hidden>
    <div class="ref" id="drop1"><button type="button" id="pick1" title="加入底圖" aria-label="加入底圖"><img id="thumb1" alt="底圖" hidden><span>底圖</span></button><button type="button" id="rm1" class="ref-remove" aria-label="移除底圖" hidden>×</button><span class="visually-hidden" id="name1"></span><input id="file1" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>

@@ -1,0 +1,245 @@
+/* The island: one pill near the top, and the page that grows out of it.
+   It is the only thing here that is half transparent. Nothing in it moves without end, or the blur would be painted anew all the time while the graphics card is busy.
+   A page without a header sets --isle-top. */
+:root{--isle-size:40px;--isle-top:calc(env(safe-area-inset-top,0px) + (var(--bar) - var(--isle-size))/2)}
+#isle{--ease:cubic-bezier(.2,.8,.2,1);--line:#ffffff1f;--fill:#ffffff1c;position:fixed;inset:0;z-index:70;pointer-events:none;font-variant-numeric:tabular-nums}
+#isle button{border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#isle :focus-visible{outline-color:var(--moon)}#isleSheet:focus-visible{outline:0}
+#isle svg{display:block;flex:none}
+#isle .i-svg{width:20px;height:20px;stroke-width:1.75}
+.i-glass{background:#14151af0;box-shadow:inset 0 0 0 1px #ffffff1f}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ #islePill{background:rgb(16 17 22/.62);-webkit-backdrop-filter:blur(14px) saturate(1.3) brightness(.6);backdrop-filter:blur(14px) saturate(1.3) brightness(.6)}
+ #isleSheet{background:rgb(16 17 22/.74);-webkit-backdrop-filter:blur(24px) saturate(1.4) brightness(.55);backdrop-filter:blur(24px) saturate(1.4) brightness(.55)}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){#isle .i-glass{background:#14151a;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(forced-colors:active){.i-glass{border:1px solid}}
+
+/* ---- closed ---- */
+#islePill{position:absolute;top:var(--isle-top);left:0;height:var(--isle-size);border-radius:22px;overflow:hidden;white-space:nowrap;font-size:15px;line-height:1.4;pointer-events:auto;transition:width .22s var(--ease),translate .22s var(--ease)}
+#isleRow{display:flex;align-items:center;gap:8px;width:max-content;height:100%;padding:0 14px 0 8px}
+#isleRow,#isleRow>*{pointer-events:none}
+#isleRow>.off:not(#isleSigns),#isleSigns.off:not(:has(.need)){display:none!important}
+#isleSigns.off>:not(.need){display:none} /* What needs the person never goes away. */
+#isleRow:has(#emergencyStop:not([hidden],.off)){padding-right:0}
+/* While somebody writes or looks closely, or when the news is old: the picture alone. */
+#islePill.small>#isleRow{padding:0 6px;justify-content:center;min-width:44px}
+#islePill.small>#isleRow>:not(#isleMark){display:none}
+#islePill.small{overflow:visible}
+#islePill.small:is(.new,.ask)::after{content:"";position:absolute;right:1px;top:1px;width:10px;height:10px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px #14151a;pointer-events:none}
+#islePill.ask::after{background:var(--warn)!important}
+#isle #runtimeOpen{position:absolute;inset:0;border-radius:inherit}
+#runtimeOpen:hover{background:var(--hover)}
+#isleMark{display:grid;place-items:center;flex:none}
+.i-say{display:inline-grid;align-items:center}
+.i-say>*{grid-area:1/1;font-weight:600}
+#isleGhost{visibility:hidden}
+#isleStep,#isleOf,#isleMore{color:var(--dim);font-size:14px}
+#isleSigns{display:flex;gap:4px;align-items:center}
+#isleSigns:empty,#isleRow>span:empty{display:none}
+#isle #emergencyStop{position:relative;pointer-events:auto;width:var(--isle-size);height:var(--isle-size);margin-left:-4px;display:grid;place-items:center;border-radius:50%}
+#emergencyStop::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--fill)}
+#emergencyStop::after{content:"";position:relative;width:10px;height:10px;border-radius:2px;background:var(--text)}
+#emergencyStop:hover:not(:disabled)::before{background:#ffffff30}
+#emergencyStop:disabled{opacity:.45}
+#isle[data-tone=need] #isleSay{color:var(--warn)}
+#isle[data-tone=lost] #isleSay{color:var(--dim)}
+/* A small frame in the shape of the picture. Its edge is the progress. */
+.i-chip{position:relative;display:block;width:calc(var(--cw)*1px + 6px);height:calc(var(--ch)*1px + 6px)}
+.i-chip>b{position:absolute;inset:3px;border-radius:4px;overflow:hidden;background:#ffffff14;display:grid;place-items:center}
+.i-chip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#isle .i-edge{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:2;overflow:visible}
+.i-edge .all{stroke:#ffffff38}
+.i-edge .to{stroke:var(--hue);transition:stroke-dashoffset .5s linear}
+.dash>.i-edge .all{stroke:#ffffff70;stroke-dasharray:3 3}
+.dash>.i-edge .to{display:none}
+#isle[data-tone=need] #isleMark .all{stroke:var(--warn)}
+#isle:is([data-tone=need],[data-tone=lost]) #isleMark .to{display:none}
+#isle .i-chip .i-svg{width:14px;height:14px;color:var(--dim)}
+/* Everything that is no picture: a ring with its sign in it. */
+.i-ring{position:relative;display:grid;place-items:center;width:var(--r,32px);height:var(--r,32px);flex:none;color:var(--text)}
+#isle .i-arc{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:2.5;rotate:-90deg}
+.i-arc circle:first-child{stroke:#ffffff30}
+.i-arc circle+circle{stroke:var(--hue);transition:stroke-dashoffset .5s linear}
+#isle .i-ring .i-svg{width:calc(var(--r,32px)*.5);height:calc(var(--r,32px)*.5)}
+.i-ring.need{color:#241a08}
+.i-ring.need::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--warn)}
+#isle .i-ring.need .i-svg{position:relative;stroke-width:3}
+.i-ring>img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+
+/* ---- open ---- */
+#isleShade{position:absolute;inset:0;background:#0000004d;opacity:0;transition:opacity .2s}
+#isle[data-form=page]>#isleShade{opacity:1;pointer-events:auto}
+#isle:is([data-form=page],[data-form=going])>#islePill{visibility:hidden!important}
+#isleSheet{position:absolute;top:var(--isle-top);left:50%;translate:-50%;width:var(--w);max-height:var(--h);border-radius:28px;pointer-events:auto;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);outline:0;overflow:hidden}
+#isleHead{position:relative;padding:14px 64px 12px 16px;touch-action:none;user-select:none}
+.i-big{font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+.i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
+#isleSub{font-size:14px;line-height:20px;color:var(--dim);min-height:20px;overflow-wrap:anywhere}
+#isleSub>span{display:inline-block;max-width:100%}
+#isleSub>span:not(:last-child)::after{content:"·";margin:0 7px;color:var(--faint)}
+#stopMessage{font-size:14px;line-height:20px;color:var(--warn)}
+#stopMessage:not([hidden])+#isleSub,#isle:not([data-told]) #stopMessage{display:none}
+#isle:not([data-told]) #stopMessage+#isleSub{display:block}
+#isle[data-tone=need] #isleBig{color:var(--warn)}
+#isle #isleShut{position:absolute;right:8px;top:10px;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--dim)}
+#isleShut:hover{background:var(--fill)}
+#isleScroll{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:2px 16px 14px;display:grid;gap:20px 16px;grid-template-columns:minmax(0,1fr);align-content:start}
+#isleScroll.still{touch-action:none}
+#isleScroll.longer{-webkit-mask:linear-gradient(#000 calc(100% - 28px),#0000);mask:linear-gradient(#000 calc(100% - 28px),#0000)}
+#isle[data-kind=side] #isleScroll{grid-template-columns:var(--pw) minmax(0,1fr)}
+#isle[data-kind=side] #isleScroll>:not(#islePic,#isleWay){grid-column:1/-1}
+#isleScroll>:empty,#isleLeft>:empty,#isleLeft:empty{display:none}
+#isleFoot{display:flex;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--line);touch-action:none}
+#isleFoot:empty{display:none}
+#isle .i-act{flex:1 1 auto;min-width:0;min-height:44px;padding:0 14px;border-radius:22px;background:var(--fill);display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;white-space:nowrap}
+#isle .i-act:hover:not(:disabled){background:#ffffff2c}
+#isle .i-act:disabled{color:var(--dim)}
+#isle .i-act.main{background:var(--moon);color:var(--on-moon)}
+#isle .i-act.main:disabled{opacity:.6}
+#isle .i-act.only{flex:0 0 44px;padding:0}
+@media(max-width:359px){#isle .i-act:not(.only){padding:0 10px;font-size:14px}#isle .i-act:not(.only):has(+.i-act+.i-act)>.i-svg,#isle .i-act:not(.only)+.i-act:has(+.i-act)>.i-svg{display:none}}
+
+/* The picture */
+#islePic{min-width:0}
+.i-held{position:relative;width:max-content}
+#isle .i-frame{position:relative;display:block;width:var(--pw);height:var(--ph);border-radius:12px;overflow:hidden;background:#ffffff0f;transform-origin:0 0;-webkit-touch-callout:none}
+#isle .i-fly{position:absolute;z-index:3;margin:0;pointer-events:none}
+.i-frame::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff30;pointer-events:none}
+.i-frame.dash::after{box-shadow:none;border:1.5px dashed #ffffff66}
+.i-frame>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.i-frame>.i-under{opacity:.34}
+.i-frame.dim>img{opacity:.4}
+.i-frame>.i-before{opacity:1!important}
+.i-wait{position:absolute;inset:0;display:grid;place-items:center;color:#ffffff66}
+#isle .i-wait .i-svg{width:28px;height:28px}
+#isle .i-base{position:absolute;left:8px;bottom:8px;width:var(--bw);height:var(--bh);border-radius:7px;overflow:hidden;box-shadow:0 0 0 2px #0c0d12cc,0 0 0 3px #ffffff40}
+.i-base>img{width:100%;height:100%;object-fit:cover;display:block}
+.i-base>i{position:absolute;inset:auto 0 0;font-style:normal;font-size:11px;line-height:16px;text-align:center;background:#0c0d12d0;color:#fff}
+#isle .i-base[aria-pressed=true]{box-shadow:0 0 0 2px var(--moon)}
+.i-cap{margin-top:8px;font-size:14px;line-height:20px;display:flex;flex-wrap:wrap;gap:0 10px}
+.i-cap span{color:var(--dim);white-space:nowrap}
+#isle .i-curve{display:block;width:100%;height:auto;stroke-width:.8;overflow:visible}
+.i-curve .low{stroke:#ffffff30;stroke-width:.4}
+.i-curve .to{stroke:var(--hue)}
+.i-curve circle{fill:var(--text);stroke:none}
+
+/* The way */
+#isleWay{list-style:none;margin:0;padding:0;min-width:0;align-self:start}
+#isleWay li{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:8px;padding:6px 0;line-height:22px;color:var(--faint)}
+#isleWay li:not(:last-child)::before{content:"";position:absolute;left:9.25px;top:27px;bottom:-7px;width:1.5px;background:var(--line)}
+.i-m{width:20px;height:22px;display:grid;place-items:center}
+.i-m::before{content:"";width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #ffffff66}
+:is(.done,.bad,.halt)>.i-m::before{display:none}
+#isle .i-m .i-svg{width:16px;height:16px}
+#isleWay .done{color:var(--dim)}
+#isleWay .now{color:var(--text);min-height:65px;align-content:start} /* As high as with a bar, so nothing below it moves when the next stage begins. */
+.now>.i-n{font-weight:600}
+.now>.i-m::before{width:10px;height:10px;box-shadow:none;background:var(--hue);outline:3px solid #b3a6ff40}
+#isle[data-tone=lost] .now>.i-m::before{background:var(--faint);outline-color:#ffffff20}
+#isleWay .bad{color:var(--warn)}
+.i-n{white-space:nowrap}
+.i-t{color:var(--dim);font-size:14px;white-space:nowrap}
+.now>.i-t{color:var(--text)}
+.i-x{grid-column:2/-1;font-weight:400;font-size:13px;line-height:18px;color:var(--dim);overflow-wrap:anywhere}
+.i-x.warned{color:var(--warn)}
+.i-bar{grid-column:2/-1;height:4px;border-radius:2px;background:#ffffff24;margin:5px 0 4px;overflow:hidden}
+.i-bar>i{display:block;height:100%;border-radius:2px;background:var(--hue);transform-origin:0 50%;transition:transform .5s linear}
+.i-num{grid-column:2/-1;display:flex;justify-content:space-between;gap:8px;font-size:13px;line-height:18px;color:var(--dim);white-space:nowrap}
+
+/* The series */
+#isleSeries>header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;font-size:14px;line-height:20px;margin-bottom:8px}
+#isleSeries>header span{color:var(--dim)}
+.i-strip{position:relative;display:flex;gap:8px;overflow:auto hidden;scrollbar-width:none;margin:0 -16px;padding:3px 16px;list-style:none}
+.i-strip li{flex:none}
+#isle .i-tile{position:relative;display:block;width:var(--tw);height:var(--th);border-radius:8px;overflow:hidden;background:#ffffff12;color:var(--dim);font-size:14px}
+.i-tile>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.i-tile>i{position:absolute;inset:auto 5px 5px;height:3px;border-radius:2px;background:#0c0d12a0;overflow:hidden}
+.i-tile>i>u{display:block;height:100%;background:var(--hue);transform-origin:0 50%;transition:transform .5s linear}
+.i-tile.now{box-shadow:0 0 0 2px var(--hue)}
+.i-tile:is(.next,.none){box-shadow:inset 0 0 0 1px #ffffff2e}
+.i-tile.none{opacity:.6}
+.i-tile:is(.bad,.halt)>img{opacity:.4}
+#isle .i-tile.bad{color:var(--warn);box-shadow:inset 0 0 0 2px var(--warn)}
+#isle .i-tile>.i-svg{position:absolute;inset:0;margin:auto}
+@media(pointer:fine){#isle[data-kind=two] .i-strip{flex-wrap:wrap;overflow:visible;margin:0;padding:3px 0}}
+
+/* What is drawn */
+#isleWhat p{overflow-wrap:anywhere}
+.i-asked{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.i-asked.all{display:block}
+#isle .i-more{color:var(--dim);font-size:14px;min-height:44px;margin:-6px 18px -6px 0;display:inline-flex;align-items:center;gap:4px}
+#isle .i-more:hover:not(:disabled){color:var(--text)}
+#isle .i-more:disabled{color:var(--faint)}
+#isle .i-more .i-svg{width:16px;height:16px;transition:rotate .16s}
+#isle .i-more[aria-expanded=true] .i-svg{rotate:180deg}
+.i-sent{font-size:14px;line-height:1.6;color:var(--dim);padding:2px 0 8px}
+.i-given{display:flex;flex-wrap:wrap;gap:8px 14px;margin:6px 0 8px}
+.i-given figure{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+.i-given img{height:44px;border-radius:6px;display:block}
+.i-facts{font-weight:400;font-size:13px;line-height:20px;color:var(--dim);margin-top:4px}
+.i-facts span{display:inline-block;max-width:100%}
+.i-facts span:not(:last-child)::after{content:"·";margin:0 7px;color:var(--faint)}
+
+/* What else goes on */
+#isleAfter>header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}
+#isle #lineOpen{position:relative;color:var(--dim);font-size:14px;min-height:28px}
+#lineOpen::after{content:"";position:absolute;inset:-8px -12px}
+#lineOpen:hover{color:var(--text)}
+#isleNeeds{display:grid;gap:8px}
+.i-row{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;column-gap:10px;min-height:56px;padding:6px 0}
+#isleRows>.i-row+.i-row{border-top:1px solid var(--line)}
+.i-k{display:grid;align-items:center;justify-items:start}
+#isleNeeds .i-k{justify-items:center}
+.i-title{display:block;font-weight:600;line-height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.i-row small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:18px;color:var(--dim)}
+.i-row small span+span::before{content:"·";margin:0 6px;color:var(--faint)}
+#isle .i-hit{position:absolute;inset:0 -8px;border-radius:12px}
+.i-hit:hover{background:#ffffff0d}
+#isle .i-do{position:relative;min-width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;border-radius:50%;color:var(--dim)}
+#isle .i-do:hover{background:var(--fill)}
+#isle .i-do.word{margin-right:0;padding:0 14px;border-radius:22px;background:var(--fill);color:var(--text);font-weight:600;font-size:14px;height:36px}
+.i-do.word::after{content:"";position:absolute;inset:-4px 0}
+.i-to{color:var(--faint)}
+#isle .i-to .i-svg{width:18px;height:18px}
+.i-row.thin{min-height:48px;color:var(--dim)}
+.i-row.thin .i-title{font-weight:450;font-size:14px;display:inline}
+.i-row.thin small{display:inline;margin-left:10px}
+#isleNeeds .i-row{background:#ffffff0d;border-radius:14px;padding:6px 14px 6px 6px}
+#isleNeeds .i-row.need{background:#f3c37b14}
+#isleNeeds .i-hit{inset:0;border-radius:inherit}
+
+/* The desktop, and a phone on its side: the picture on the left and the way on the right, with the same parts. */
+#isle[data-kind=two]>#isleSheet{grid-template:auto minmax(0,1fr) auto/calc(var(--lw) + 56px) minmax(0,1fr)}
+#isle[data-low][data-kind=two]>#isleSheet{grid-template-columns:calc(var(--lw) + 32px) minmax(0,1fr)}
+#isle[data-kind=two] #isleLeft{grid-area:1/1/4/2;padding:20px 32px 20px 20px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;display:grid;gap:18px;align-content:start}
+#isle[data-kind=two] :is(#isleHead,#isleScroll,#isleFoot){grid-column:2}
+#isle[data-kind=two] #isleHead{padding:18px 64px 12px 4px}
+#isle[data-kind=two] #isleScroll{padding:2px 20px 14px 4px}
+#isle[data-kind=two] #isleFoot{margin:0 20px 0 4px;padding:12px 0 16px}
+#isle[data-kind=two] .i-act:not(.only){flex:0 1 auto;padding:0 18px}
+#isle[data-low] #isleHead{padding:8px 60px 8px 16px}
+#isle[data-low][data-kind=two] #isleLeft{padding:12px 0 12px 12px}
+#isle[data-low][data-kind=two] #isleHead{padding:10px 60px 8px 4px}
+#isle[data-low][data-kind=two] #isleFoot{padding:8px 0 10px}
+#isle[data-low] #isleShut{top:6px}
+#isle[data-low] .i-big{font-size:22px;line-height:28px}
+#isle[data-bare]>#isleSheet{grid-template-columns:minmax(0,1fr);width:min(var(--w),560px)}
+#isle[data-bare] :is(#isleHead,#isleScroll,#isleFoot){grid-column:1}
+#isle[data-bare][data-kind=two] :is(#isleHead,#isleScroll){padding-left:20px}
+#isle[data-bare][data-kind=two] #isleFoot{margin-left:20px}
+#isle[data-bare] #isleLeft{display:none}
+
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
+ :root{--isle-size:44px}
+ #isleStep{display:none}
+ #emergencyStop::before{inset:7px}
+}
+/* A message lies above the box on a phone, so it is neither on the island nor on what is typed, and below the page of the island. */
+@media(max-width:820px){:root[data-say] body:not(:has(dialog[open]))>#toast{top:auto;bottom:var(--say);left:50%;translate:-50%;max-width:calc(100vw - 24px)}}
+body:has(>#isle[data-form=page])>#toast{top:auto!important;bottom:28px!important}
+@media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(>#isle[data-form=page])>#toast{bottom:76px!important}}
+/* The line in the box still says what is read. Its time is on the island. */
+#visionElapsed,#visionETA,#visionNote{display:none}
+@media(prefers-reduced-motion:reduce){#isle *{transition:none!important}}
+.motion-off #isle *{transition:none!important}

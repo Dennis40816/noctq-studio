@@ -3,8 +3,8 @@
 export const PHONES = [[390, 844], [360, 640], [844, 390], [740, 330]]; // upright and turned
 
 export const OVERLAPS = `(()=>{
-  const LAYER='.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
-    MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.tile-count,.fan-number,.batch-star,.batch-deeds,.batch-open,.train-card .icon,#reelAll,#talkDown,#runtimeOpen,#runtime button,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
+  const LAYER='.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#islePill,#isleSheet,#isleShade,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
+    MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.tile-count,.fan-number,.batch-star,.batch-deeds,.batch-open,.train-card .icon,#reelAll,#talkDown,#runtimeOpen,.i-hit,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
   const out=new Set(),w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
   const name=e=>{const q=e.closest('[id]');return e.tagName.toLowerCase()+(q&&q!==e?' in #'+q.id:e.id?'#'+e.id:'')+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,14)+'"';},layer=e=>e.closest(LAYER),meant=e=>!!e.closest(MEANT);
   const unseen=e=>{for(let q=e;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q);if(s.clipPath==='inset(50%)'||s.pointerEvents==='none')return true;}return !e.checkVisibility({visibilityProperty:true,opacityProperty:true});};
