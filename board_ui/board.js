@@ -383,11 +383,11 @@ let toastSince=0;
 function hideToast(){
  const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
-// undo: true restores the last archived rows, a function undoes something else, or does what label says.
-function toast(t,undo=false,label='復原'){
+// undo: true restores the last archived rows, a function undoes something else, or does what label says. again: it has been said, and only stays longer.
+function toast(t,undo=false,label='復原',again=false){
  hideToast();undoAction=typeof undo==='function'?undo:null;
  el('toast').classList.remove('failed');el('toastText').setAttribute('role','status');el('toastClose').hidden=true;
- el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
+ if(!again||el('toastText').textContent!==t)el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
  // It lies on the picture of a phone, so it is short there: as long as it takes to read, or to change one's mind.
  toastSince=performance.now();toastTimer=setTimeout(hideToast,undo?finger.matches?5000:8000:finger.matches?Math.min(3600,1300+t.length*45):2600);
 }
@@ -398,6 +398,8 @@ function toastError(t){
  hideToast();el('toast').classList.add('failed');el('toastText').setAttribute('role','alert');
  el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;toastSince=performance.now()+800;
 }
+// Whether a failure stands there that came after this moment. What only went well does not take its place.
+const failedSince=t=>!el('toast').hidden&&el('toast').classList.contains('failed')&&toastSince-800>=t;
 el('toastClose').onclick=hideToast;
 // A description without one of its phrases. The others keep their commas, and the end its full stop.
 // Another phrase may hold the same words, so only a whole one is changed.
@@ -1388,14 +1390,24 @@ function showStar(control,j){
  control.setAttribute('aria-pressed',String(!!j.starred));control.title=j.starred?'取消收藏':'收藏';
 }
 const toggleStar=j=>setStars([j.id],!j.starred);
-async function setStars(ids,on){
- const rows=()=>data.jobs.filter(x=>ids.includes(x.id)),was=new Map(rows().map(x=>[x.id,x.starred])),put=to=>{for(const x of rows())x.starred=to(x);draw();studio.sync(data);};
- put(()=>on);
- try{
-  const r=await fetch('/api/star',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids,on})});
-  if(!r.ok)throw Error((await r.json()).error||'沒有存下收藏。');
-  put(()=>on);return true;
- }catch(e){put(x=>was.get(x.id)??!on);toast(reason(e,'沒有存下收藏，請再試一次。'));}
+// It shows at the press, and the workbench hears of one press after the other. When it refuses the last one, the page shows again what it has.
+const starring=new Map();let lastStar=Promise.resolve(); // {id: {kept: as the workbench has it, on: as it was pressed last, left: how many presses it has not answered}}
+const asPressed=jobs=>{for(const j of jobs??[]){const s=starring.get(j.id);if(s)j.starred=s.on;}};
+function setStars(ids,on){
+ const show=()=>{asPressed(data.jobs);draw();studio.sync(data);},mine=new Map();
+ for(const {id,starred} of data.jobs)if(ids.includes(id)){const s=starring.get(id)??{kept:!!starred,left:0};s.on=on;if(!mine.has(id))s.left++;starring.set(id,s);mine.set(id,s);}
+ show();
+ return lastStar=lastStar.then(async()=>{
+  let failed=null;
+  try{
+   const r=await fetch('/api/star',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids,on}),signal:AbortSignal.timeout(12000)});
+   if(!r.ok)throw Error((await r.json()).error||'沒有存下收藏。');
+  }catch(e){failed=e;}
+  for(const s of mine.values()){if(!failed)s.kept=on;if(!--s.left)s.on=s.kept;}
+  show();for(const [id,s] of mine)if(!s.left)starring.delete(id);
+  if(failed){toastError(reason(failed,'沒有存下收藏，請再試一次。'));listingTag=null;listingBody=null;void poll();} // Its list says whether it has it after all.
+  return !failed;
+ });
 }
 // Every PNG carries its prompt and workflow. This copy has the same pixels and none of the text.
 function cleanDownload(result){
@@ -1410,8 +1422,10 @@ function downloadPng(result){
  link.download=file||'noct-q.png';
  return setIcon(link,'下載 PNG','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
 }
-// One picture goes at once, because the message brings it back. The second click of a double click must not take the next one.
-const trashOne=(id,next)=>e=>{if(!(e.detail>1))void archiveNow([id],true,next);};
+// One picture goes at once, because the message brings it back. Neither the second click of a double click nor a key that is held takes the next one.
+let keyHeld=false;for(const type of ['keydown','keyup'])document.addEventListener(type,e=>{keyHeld=e.repeat;},true);
+const samePress=e=>e.detail>1||!e.detail&&keyHeld;
+const trashOne=(id,next)=>e=>{if(!samePress(e))void archiveNow([id],true,next);};
 function archiveIcon(job,permanent=false,next){
  const action=permanent?()=>openPurge('selected',[job.id]):trashOne(job.id,next);
  const control=btn('',action,'button inline-icon archive-row');
@@ -1426,7 +1440,7 @@ async function trashFamily(id,control,next=null,place=''){
 }
 const allToTrash=n=>'整組 '+n+' 張移到垃圾桶，收藏的會留下';
 function familyIcon(job,n){
- const control=btn('',e=>{if(!(e.detail>1))void trashFamily(familyOf(job),control,null,placeOf(job));},'button inline-icon archive-row');
+ const control=btn('',e=>{if(!samePress(e))void trashFamily(familyOf(job),control,null,placeOf(job));},'button inline-icon archive-row');
  return setIcon(control,allToTrash(n),'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
 // A see-through picture stands on a checkerboard of exactly its own shape.
@@ -1634,7 +1648,7 @@ function renderReel(){
    tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(!k)return;studio.show(k);if(k.status==='failed')studio.info(true);};tiles.set(f.id,tile);
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.press(tile,e),'tile-count');count.tabIndex=-1;
-   const drop=btn('',e=>{if(e.detail>1)return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
+   const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
    setIcon(drop,'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');drop.tabIndex=-1;slot.append(tile,count,drop);
   }
   const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1;if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
@@ -1924,13 +1938,17 @@ function asMoved(next,every=false){
 }
 // The canvas stays as it is until the server has answered.
 function sendOff(ids,from,rows=[]){
- const to=from==='jobs'?'trash':'jobs';
- for(const id of ids){const row=rows.find(j=>j.id===id);onTheWay.set(id,{from,to,row});if(row?.folder&&to==='jobs')noctqFolders.keep([row]);else if(row)past[to].rows.push(row);}
+ const to=from==='jobs'?'trash':'jobs',marks=new Map();
+ for(const id of ids){const row=rows.find(j=>j.id===id),mark={from,to,row};marks.set(id,mark);onTheWay.set(id,mark);if(row?.folder&&to==='jobs')noctqFolders.keep([row]);else if(row)past[to].rows.push(row);}
  data.recent||=1;data.recent_trash||=1; // as again() in folders.js
- data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});draw();
+ data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});draw();return marks;
 }
-const atItsPlace=ids=>{for(const id of ids)onTheWay.delete(id);};
-function putBack(ids,from,rows){if(from==='trash')forget(ids);sendOff(ids,from==='jobs'?'trash':'jobs',rows);atItsPlace(ids);listingTag=null;listingBody=null;void poll();}
+// marks: what sendOff() gave. A later press may have sent the same picture on its way again, and then only that one says where it is.
+const atItsPlace=(marks,ids=[...marks.keys()])=>{for(const id of ids)if(marks.has(id)&&onTheWay.get(id)===marks.get(id))onTheWay.delete(id);};
+function putBack(marks,from,rows){
+ const ids=[...marks].filter(([id,mark])=>onTheWay.get(id)===mark).map(([id])=>id);if(from==='trash')forget(ids);
+ if(ids.length)atItsPlace(sendOff(ids,from==='jobs'?'trash':'jobs',rows));listingTag=null;listingBody=null;void poll();
+}
 function oneByOne(work){archiving=true;atWork++;bulkUI();lastSent=lastSent.then(work).catch(console.error).finally(()=>{if(!--atWork){archiving=false;bulkUI();}});return lastSent;}
 function withOlder(next){
  const told=next;next=asMoved(next);const out={...next};
@@ -1940,7 +1958,7 @@ function withOlder(next){
   else side.rows=pastPage([...firstPage(name),...side.rows],told[name]??[],side.key).filter(j=>!other.has(j.id)); // The page ends where the server says, also when its last row has just left.
   out[side.size]=page.length;out[name]=[...page,...side.rows];
  }
- return asMoved(noctqFolders.join(out),true);
+ const all=asMoved(noctqFolders.join(out),true);asPressed(all.jobs);return all;
 }
 // Every picture of a group. The older ones may not have been loaded yet.
 async function wholeFamily(id,place=null){
@@ -2392,7 +2410,7 @@ async function poll(hold=0){
   if(data.active&&!next.active)settledAt=Date.now();
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
-  data=withOlder(next);lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
+  data=withOlder(next);dropViews();lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(ended){
    const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
@@ -2558,24 +2576,27 @@ el('archiveDialog').addEventListener('close',()=>{
 });
 // Where the keyboard goes when the control that had it is gone.
 const restingPlace=()=>document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'historyToggle':showTrash?'trash':'gallery');
+// The same button once more, in the row or the card that has come back.
+const cameBack=control=>{const mark=control?.dataset?.batchFocus,row=control?.closest?.('.job');return mark?document.querySelector('[data-batch-focus="'+mark+'"]'):row?el(row.id)?.querySelector('.archive-row'):null;};
 async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,kept=0){
  if(!ids.length||archiving&&!atWork)return; // Not while something is deleted for good.
+ const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
  const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- for(const id of ids)selected.delete(id);sendOff(ids,from);if(archive)toast(done(ids.length),true);
- if(!returnTo?.isConnected||document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
+ for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(archive&&!unread)toast(done(ids.length),true);
+ let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
  try{
   const {changed,ids:moved}=await changeArchive(ids,archive);
-  for(const id of ids)if(!moved.includes(id)){onTheWay.delete(id);listingTag=null;listingBody=null;}
+  const others=ids.filter(id=>!moved.includes(id));if(others.length){atItsPlace(marks,others);listingTag=null;listingBody=null;}
   forget(ids);
   await poll();
   if(archive&&changed)lastArchive={ids:moved,rows:rows.filter(j=>moved.includes(j.id)),expires:Date.now()+12000};
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
-  if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed);
+  if(!failedSince(since)){if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed,undefined,true);}
   if(document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
- }catch(e){for(const id of chosen)selected.add(id);putBack(ids,from,rows);toastError('變更沒有完成。'+reason(e,'請查看歷史再試一次。'));}
- finally{atItsPlace(ids);}
+ }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);toastError('變更沒有完成。'+reason(e,'請查看歷史再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
+ finally{atItsPlace(marks);}
  });
 }
 let pendingPurge=null;
@@ -2611,14 +2632,15 @@ el('purgeDialog').addEventListener('close',async()=>{
 });
 async function undoArchive(){
  if(archiving&&!atWork)return;
+ const since=performance.now();
  return oneByOne(async()=>{
  if(!lastArchive||lastArchive.expires<Date.now())return;
- const {ids,rows}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id));if(new Set(rows.map(familyOf)).size===rows.length)sendOff(ids,'trash',rows); // How many a group has, only the server knows.
+ const {ids,rows}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id)),marks=new Set(rows.map(familyOf)).size===rows.length?sendOff(ids,'trash',rows):new Map(); // How many a group has, only the server knows.
  try{
   const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();
   if(document.activeElement===el('undoArchive')||document.activeElement===document.body)restingPlace().focus({preventScroll:true});
-  toast('已復原 '+j.changed+' 筆');
- }catch(e){putBack(ids,'trash',gone);toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{atItsPlace(ids);}
+  if(!failedSince(since))toast('已復原 '+j.changed+' 筆');
+ }catch(e){putBack(marks,'trash',gone);toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{atItsPlace(marks);}
  });
 }
 el('undoArchive').onclick=()=>{const action=undoAction;if(action){hideToast();action();}else void undoArchive();};
@@ -2708,9 +2730,9 @@ function initCompare(){
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
 // A phone gets a finished picture with as many pixels as its screen has. All of it would be megabytes, and it comes as soon as somebody enlarges it.
-// url stays the picture itself: for the download, for 對照, for the area that is drawn and for whatever goes on from here.
+// url stays the picture itself: for the download, for 對照, for the area that is drawn and for whatever goes on from here. Somebody with a mouse gets it in a narrow window too, for the menu of the browser saves what stands there.
 const viewOf=({url,thumb_url,size,alpha})=>{
- if(!narrow.matches||!thumb_url||!size||alpha)return url;
+ if(!narrow.matches||!finger.matches||!thumb_url||!size||alpha)return url;
  const need=Math.min(screen.width,screen.height*size[0]/size[1])*devicePixelRatio;
  return thumb_url+'?w='+Math.min(2048,Math.ceil(need/200)*200);
 };
@@ -2721,6 +2743,8 @@ function holdView(src,later=false){
  if(!image.src){if(later)image.fetchPriority='low';image.onerror=()=>views.delete(src);image.src=src;}
  if(views.size>(narrow.matches?8:4))views.delete(views.keys().next().value);
 }
+// What was deleted for good does not stay there either.
+function dropViews(){for(const src of [...views.keys()]){const id=/[a-f0-9]{32}/.exec(src)?.[0];if(id&&![...data.jobs,...data.trash??[]].some(j=>j.id===id))views.delete(src);}}
 function keepBeside(beside){if(narrow.matches)for(const by of [1,-1]){const r=beside(by)?.result;if(r&&viewOf(r)!==r.url)holdView(viewOf(r),true);}}
 // Shows a picture as well as it is known, and better as soon as more of it has come. sources go from the smallest to the largest. Only when the largest cannot be read is the picture missing.
 function bringIn(photo,sources,shown=-1){
@@ -2759,7 +2783,7 @@ function fillPreview(job,open=()=>{},here=''){
  if(!el('previewDeeds').hidden){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';el('previewDrop').disabled=!eligible(job);}
  el('imagePreviewMenu').open=false;showChecks(el('previewChecks'),job);
  el('imagePreviewOriginal').href=result.url;
- previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
+ previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;previewPhoto.removeAttribute('src'); // The one before must not come back under this name.
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
  if(result.size)showClear(previewPhoto,result);else previewPhoto.classList.remove('clear');
  previewWiped(result.url);previewZoom.reset();delete previewPhoto.dataset.whole;bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',viewOf(result)]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
@@ -2774,10 +2798,10 @@ imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
 },true);
-el('previewStar').onclick=async()=>{const {id,starred}=previewJob;showStar(el('previewStar'),{starred:!starred});await toggleStar(previewJob);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);}};
+el('previewStar').onclick=async()=>{const {id}=previewJob,{starred}=data.jobs.find(j=>j.id===id)??previewJob;showStar(el('previewStar'),{starred:!starred});await setStars([id],!starred);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);}};
 el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();asPrevious(job);};
 el('previewDrop').onclick=e=>{
- if(e.detail>1||archiving&&!atWork)return;
+ if(samePress(e)||archiving&&!atWork)return;
  const {id}=previewJob,all=previewList(),at=previewAt(all),next=all[at+1]??all[at-1];
  if(next){fillPreview(next);if(previewLeads)studio.show(next);}else imagePreview.close();
  void archiveNow([id],true);
@@ -3754,7 +3778,7 @@ function createStudio(){
  }
  const BIN='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
  setIcon(el('canvasDrop'),'移到垃圾桶',BIN);setIcon(el('dropMenu').querySelector('summary'),'移到垃圾桶：這張或整組',BIN);
- el('canvasDrop').onclick=e=>{if(!(e.detail>1))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
+ el('canvasDrop').onclick=e=>{if(!samePress(e))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
  el('deedCompare').onclick=()=>{el('deeds').open=false;el('canvasCompare').click();};el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};el('deedInfo').onclick=()=>{el('deeds').open=false;reveal.click();};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
