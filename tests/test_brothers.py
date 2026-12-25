@@ -9,6 +9,7 @@ import unittest
 import uuid
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
@@ -24,7 +25,7 @@ class Workbench(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.lab = Environment(cls.temporary.name).start()
+        cls.lab = Environment(cls.temporary.name, together=True).start()
 
     @classmethod
     def tearDownClass(cls):
@@ -129,7 +130,7 @@ class Marks(Workbench):
         self.rest()
         second = next(j for j, n in self.places(first) if n)
         night = self.made(prompt='at night', previous=second)
-        self.assertEqual((night.get('batch'), night['under'], night['family']), (None, {'batch': first, 'nth': 1}, first))
+        self.assertEqual((night.get('batch'), night['under'], night['family']), (None, {'batch': first, 'nth': 1, 'id': second}, first))
         hat = self.made(prompt='with a hat', previous=night['id'])
         self.assertEqual(hat['under'], night['under'], 'a version of a version stands below the same brother')
         other = self.made(prompt='with a scarf', reference_from=hat['id'])
@@ -141,14 +142,14 @@ class Marks(Workbench):
             if j.get('batch') == snow:
                 self.assertEqual((j['under'], j['options']['previous']), (night['under'], night['id']))
         rain = self.made(prompt='in the rain', previous=snow)
-        self.assertEqual(rain['under'], {'batch': snow, 'nth': 0}, 'the nearest one counts')
+        self.assertEqual(rain['under'], {'batch': snow, 'nth': 0, 'id': snow}, 'the nearest one counts')
         # The brother is deleted for good. What was made from it still knows its place, and so does the next one.
         self.lab.call('/api/archive', {'ids': [second, night['id']], 'archive': True})
         self.lab.call('/api/trash/purge', {'mode': 'all', 'revision': self.now()['trash_revision'], 'confirm': True})
-        self.assertEqual(self.lab.job(hat['id'])['under'], {'batch': first, 'nth': 1})
-        self.assertEqual(self.again(hat['id'])['under'], {'batch': first, 'nth': 1})
-        self.assertEqual(self.made(prompt='with gloves', reference_from=hat['id'])['under'], {'batch': first, 'nth': 1})
-        self.assertEqual(self.made(prompt='with boots', previous=hat['id'])['under'], {'batch': hat['id'], 'nth': 0}, 'it got a brother a moment ago')
+        self.assertEqual(self.lab.job(hat['id'])['under'], night['under'])
+        self.assertEqual(self.again(hat['id'])['under'], night['under'])
+        self.assertEqual(self.made(prompt='with gloves', reference_from=hat['id'])['under'], night['under'])
+        self.assertEqual(self.made(prompt='with boots', previous=hat['id'])['under'], {'batch': hat['id'], 'nth': 0, 'id': hat['id']}, 'it got a brother a moment ago')
 
     def test_what_was_made_from_a_picture_learns_of_its_first_brother(self):
         one = self.made()
@@ -156,13 +157,37 @@ class Marks(Workbench):
         hat = self.made(prompt='with a hat', previous=night['id'])
         self.assertEqual([j.get('under') for j in (one, night, hat)], [None] * 3)
         two = self.again(one['id'])
-        self.assertEqual([self.lab.job(j['id']).get('under') for j in (one, night, hat, two)], [None, *[{'batch': one['id'], 'nth': 0}] * 2, None])
+        self.assertEqual([self.lab.job(j['id']).get('under') for j in (one, night, hat, two)], [None, *[{'batch': one['id'], 'nth': 0, 'id': one['id']}] * 2, None])
+
+    def test_a_version_that_is_still_being_made_learns_it_too(self):
+        """Its options are in memory meanwhile, and are written into the row when its words are there, and when they are sent."""
+        one = self.made()
+        self.lab.control(steps_delay=.05)
+        written = self.lab.submit(prompt='at night', previous=one['id'], expand=True)
+        self.lab.wait(written, ('running',), where=lambda j: '補寫' in j['stage'])
+        self.lab.call('/api/again', {'id': one['id']})
+        under = {'batch': one['id'], 'nth': 0, 'id': one['id']}
+        self.assertEqual((self.lab.job(written)['under'], 'expanded' in self.lab.job(written)['options']), (under, False), 'the row knows it before the words are there')
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual((self.lab.job(written)['status'], self.lab.job(written).get('under'), 'expanded' in self.lab.job(written)['options']), ('done', under, True))
+        # The last one of a batch, after its picture is gone for good.
+        two = self.made(prompt='two foxes')
+        self.lab.control(steps_delay=.05)
+        three = self.lab.submit(prompt='in the snow', previous=two['id'], count=2)
+        self.lab.wait(three, ('running',), where=lambda j: j['step'] >= 1)
+        self.lab.call('/api/again', {'id': two['id']})
+        self.lab.call('/api/archive', {'ids': [two['id']], 'archive': True})
+        self.lab.call('/api/trash/purge', {'mode': 'all', 'revision': self.now()['trash_revision'], 'confirm': True})
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual([j.get('under') for j in self.group(three) if j.get('batch') == three], [{'batch': two['id'], 'nth': 0, 'id': two['id']}] * 2)
 
     def test_a_picture_of_another_group_brings_nobody_in(self):
         """A dress that was borrowed from a picture ties nothing together, else one photo of a dress would make one group of half the library."""
         a, b = uuid.uuid4().hex, uuid.uuid4().hex
         self.assertEqual(family.links({'previous': a, 'helpers': [{'file': 'x.png', 'job': b, 'role': 'dress'}]}), [a])
-        self.assertEqual(family.links({'helpers': [{'job': b}]}, 'c' * 32), ['c' * 32])
+        self.assertEqual(family.links({'helpers': [{'job': b}]}), [])
         first = self.lab.submit(count=2)
         self.rest()
         fox, tea = self.made(prompt='a fox'), self.made(prompt='a green teapot')
@@ -190,6 +215,31 @@ class Marks(Workbench):
         self.assertEqual((more['nth'], 'folder' in more, now['spread'][first]), (3, False, {made: 3, '': 1}))
         self.assertEqual([(j['id'], j['folder']) for j in now['brothers']], [(jid, made) for jid in ids[::-1]])
         self.assertNotIn('also', now, 'a page of the release before would put them on its list again with every answer')
+
+    def test_a_folder_that_is_taken_back(self):
+        """The one that is drawn instead of a failed one goes back into the folder with the others."""
+        self.lab.control(trip=2)
+        first = self.lab.submit(count=3)
+        self.rest()
+        ids = [jid for jid, _ in self.places(first)]
+        folder = self.lab.call('/api/folders', {'name': '狐狸', 'ids': ids})[1]['id']
+        self.lab.call('/api/folders/delete', {'id': folder})
+        made = self.lab.wait(self.lab.call('/api/again', {'id': ids[1], 'instead': True})[1]['id'])
+        self.assertNotIn('folder', made)
+        self.lab.call('/api/folders/delete', {'id': folder, 'back': True})
+        self.assertEqual([(j['nth'], j['folder']) for j in self.now(Folders=folder)['held'][folder]['jobs']], [(n, folder) for n in (1, 2, 0)])
+
+    def test_the_picture_that_they_were_made_from_goes_meanwhile(self):
+        root = self.made()
+        base = self.made(prompt='at night', previous=root['id'])
+        self.lab.control(steps_delay=.05)
+        first = self.lab.submit(prompt='with a hat', previous=base['id'], count=4)
+        self.lab.wait(first)
+        self.lab.call('/api/archive', {'ids': [first, base['id']], 'archive': True})
+        self.lab.call('/api/trash/purge', {'mode': 'all', 'revision': self.now()['trash_revision'], 'confirm': True})
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual([(j['nth'], j['family']) for j in self.now()['jobs'] if j.get('batch') == first], [(n, root['id']) for n in (3, 2, 1)], 'the others know the group')
 
     def test_one_of_them_is_chosen(self):
         first = self.lab.submit(count=3)
@@ -263,10 +313,38 @@ class GoesOn(Workbench):
         self.lab.call('/api/archive', {'ids': [failed], 'archive': False})
         self.assertEqual([n for jid, n in self.places(first) if jid == failed], [2])
         night = self.made(prompt='at night', previous=made['id'])
-        self.assertEqual(night['under'], {'batch': first, 'nth': 2})
+        self.assertEqual(night['under'], {'batch': first, 'nth': 4, 'id': made['id']}, 'it does not stand below the one that failed')
         self.lab.call('/api/archive', {'ids': [made['id']], 'archive': False})
         self.assertEqual(self.places(first)[2:], [(failed, 2), (others[2], 3), (made['id'], 4)])
-        self.assertEqual(self.lab.job(night['id'])['under'], {'batch': first, 'nth': 4}, 'what was made from it goes along')
+        self.assertEqual(self.lab.job(night['id'])['under'], night['under'])
+
+    def test_a_failed_picture_comes_back_after_the_other_one_is_gone_for_good(self):
+        """What was made from that one is left. It must not stand below the one that failed."""
+        self.lab.control(trip=2)
+        first = self.lab.submit(count=3)
+        self.rest()
+        failed = self.places(first)[1][0]
+        made = self.lab.wait(self.lab.call('/api/again', {'id': failed, 'instead': True})[1]['id'])
+        night = self.made(prompt='at night', previous=made['id'])
+        self.lab.call('/api/archive', {'ids': [made['id']], 'archive': True})
+        self.assertEqual(self.lab.call('/api/trash/purge', {'mode': 'selected', 'ids': [made['id']], 'revision': self.now()['trash_revision'], 'confirm': True})[0], 200)
+        self.lab.call('/api/archive', {'ids': [failed], 'archive': False})
+        self.assertEqual((self.lab.job(failed)['nth'], self.lab.job(night['id'])['under']), (3, {'batch': first, 'nth': 1, 'id': made['id']}))
+
+    def test_without_the_model_file_the_rest_is_not_tried(self):
+        """Every other picture would get the same answer at once, and a hundred failed ones would stand in the library."""
+        self.lab.control(mode='missing-model')
+        first = self.lab.submit(count=30)
+        now, last = self.ended()
+        self.assertEqual(([last[k] for k in ('done', 'failed', 'total')], len(self.group(first))), ([0, 1, 30], 1))
+        self.assertIn('找不到指定的模型檔', last['reason'])
+
+    def test_a_stop_while_the_finished_picture_is_checked(self):
+        for left, said in ((2, (1, 0, '已依要求停止')), (0, (1, 0, None))):
+            total = left + 1
+            answer = self.lab.run(f"import noctq_board as b; b.batch = {{'id': 'a', 'group': 'a', 'ids': ['a'], 'current': 'a', 'total': {total}, 'left': {left}, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None}}\n"
+                                  "b.next_in_batch('a', '已依要求停止', True, False, True); import json; print(json.dumps([b.last_batch[k] for k in ('done', 'failed', 'reason')]))")
+            self.assertEqual(json.loads(answer), list(said), 'the picture is there, so it counts')
 
     def test_a_failed_picture_that_waits_for_its_turn(self):
         self.lab.control(trip=1)
@@ -374,7 +452,7 @@ class FarBehind(unittest.TestCase):
     """The list goes by time. The brothers of a new picture can be older than everything that a page has."""
 
     def setUp(self):
-        self.lab = Environment(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.lab = Environment(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)), together=True)
         self.addCleanup(self.lab.stop)
         self.lab.start()
 
@@ -411,13 +489,13 @@ class FarBehind(unittest.TestCase):
         self.assertEqual((set(now), 'picked' in now[d]), ({ids[201], ids[202], ids[5], ids[6], a, c, d}, True))
 
 
-class OlderRelease(unittest.TestCase):
-    """What an older release drew gets its marks, as far as they are certain."""
+class History(unittest.TestCase):
+    """One without a workbench."""
 
     def setUp(self):
         self.c = sqlite3.connect(':memory:')
         self.addCleanup(self.c.close)
-        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT)')
+        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT)')
         self.time = 0
 
     def job(self, jid, prompt='a fox', **opts):
@@ -425,6 +503,7 @@ class OlderRelease(unittest.TestCase):
         self.c.execute('INSERT INTO jobs(id,created,prompt,options) VALUES (?,?,?,?)', (jid, f'2026-01-01T00:{self.time:02}', prompt, json.dumps(opts, ensure_ascii=False)))
 
     def start(self):
+        self.enterContext(mock.patch.object(family, 'TOGETHER', True))
         family.name_families(self.c)
         brothers.prepare(self.c)
 
@@ -439,6 +518,10 @@ class OlderRelease(unittest.TestCase):
 
     def under(self):
         return {jid: (opts['under']['batch'], opts['under']['nth']) for jid, options in self.c.execute('SELECT id, options FROM jobs ORDER BY created') if 'under' in (opts := json.loads(options))}
+
+
+class OlderRelease(History):
+    """What an older release drew gets its marks, as far as they are certain."""
 
     def test_only_what_is_certain_gets_marks(self):
         self.job('base')
@@ -508,6 +591,110 @@ class OlderRelease(unittest.TestCase):
         self.c.execute("INSERT INTO jobs(id,created,prompt,options) VALUES ('broken','2026-01-02','x','{\"again_of\": ')")
         self.start()
         self.assertEqual({k: v for k, v in self.marks().items() if k in 'cd'}, {'c': ('c', 0), 'd': ('c', 1)})
+
+
+class TheOnePlace(History):
+    """One place never shows two pictures, wherever they come from."""
+
+    def end(self, **status):
+        self.c.execute("UPDATE jobs SET status='done'")
+        for jid, name in status.items():
+            self.c.execute('UPDATE jobs SET status=? WHERE id=?', (name, jid))
+
+    def add_back(self, *rows):
+        for row in rows:
+            self.c.execute(f"INSERT INTO jobs VALUES ({','.join('?' * len(row))})", row)
+        family.name_families(self.c)
+        brothers.came_back(self.c, [row[0] for row in rows])
+
+    def test_an_older_release_brought_one_back(self):
+        for jid in ('e1', 'e2', 'e3'):
+            self.job(jid, previous='base', staged='e1')
+        self.start()
+        self.job('n2', previous='base', staged='e1')
+        self.job('v2', '加帽子', previous='n2')
+        self.c.execute("UPDATE jobs SET batch='e1', nth=1, family='base' WHERE id='n2'")
+        self.end(e2='failed')
+        self.start()
+        self.assertEqual((self.marks(), self.under()), ({'e1': ('e1', 0), 'n2': ('e1', 1), 'e3': ('e1', 2), 'e2': ('e1', 3)}, {'v2': ('e1', 1)}), 'the finished one keeps the place')
+        written = self.c.total_changes
+        self.start()
+        self.assertEqual(self.c.total_changes, written)
+
+    def test_the_first_one_comes_back_from_a_time_without_brothers(self):
+        self.job('a')
+        self.job('v', '晚上', previous='a')
+        self.job('b', again_of='a')
+        self.start()
+        row = self.c.execute("SELECT * FROM jobs WHERE id='a'").fetchone()
+        self.c.execute("DELETE FROM jobs WHERE id='a'")
+        self.add_back([*row[:6], None, None, None, None])
+        self.assertEqual((self.marks(), self.under()), ({'a': ('a', 0), 'b': ('a', 1)}, {'v': ('a', 0)}), 'it stands where it stood')
+        # Its place belongs to another one by now.
+        self.c.execute("DELETE FROM jobs WHERE id='a'")
+        self.c.execute("UPDATE jobs SET nth=0 WHERE id='b'")
+        self.add_back([*row[:6], None, None, None, None])
+        self.assertEqual(self.marks()['a'], ('a', 1))
+        # So does a later one that something was made from.
+        self.job('w', '下雨', previous='b')
+        self.start()
+        row = self.c.execute("SELECT * FROM jobs WHERE id='b'").fetchone()
+        self.c.execute("DELETE FROM jobs WHERE id='b'")
+        self.job('c', again_of='a')
+        self.start()
+        self.add_back([*row[:6], None, None, None, None])
+        self.assertEqual((self.marks()['b'], self.marks()['c'], self.under()['w']), (('a', 0), ('a', 2), ('a', 0)))
+
+    def test_a_version_comes_back_after_its_picture_got_another_place(self):
+        self.job('a')
+        self.job('b', again_of='a')
+        self.job('v', '晚上', previous='b')
+        self.job('w', '下雨', previous='v')
+        self.start()
+        rows = [self.c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone() for jid in 'vw']
+        self.c.execute("DELETE FROM jobs WHERE id IN ('v', 'w')")
+        self.c.execute("UPDATE jobs SET nth=4 WHERE id='b'")
+        self.add_back(*rows)
+        self.assertEqual(self.under(), {'v': ('a', 4), 'w': ('a', 4)})
+        self.c.execute("DELETE FROM jobs WHERE id IN ('v', 'w')")
+        self.add_back(rows[1])  # What stands between them is gone. It still knows from which one it comes.
+        self.assertEqual(self.under(), {'w': ('a', 4)})
+
+
+class PageOfToday(unittest.TestCase):
+    """It shows a group as versions of one picture. So new pictures that were drawn at once stay apart until the page can show them side by side."""
+
+    def test_new_pictures_at_once_are_a_tile_each_and_come_together_later(self):
+        lab = Environment(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.addCleanup(lab.stop)
+        lab.start()
+
+        def drawn(**body):
+            first = lab.submit(**body)
+            until = time.monotonic() + 40
+            while (now := lab.call('/api/jobs')[1])['active'] and time.monotonic() < until:
+                time.sleep(.05)
+            return [j['id'] for j in now['jobs'] if j.get('batch') == first][::-1]
+        four, two = drawn(count=4), drawn(prompt='make it blue', upload=png(picture()), count=2)
+        style = drawn(prompt='一座風車', style={'name': '厚塗', 'text': '厚塗的插畫'}, style_pictures=[png(picture())], count=2)
+        night = lab.wait(lab.submit(prompt='at night', previous=four[1]))
+        rain = lab.wait(lab.submit(prompt='in the rain', previous=night['id']))
+        now = lab.call('/api/jobs')[1]
+        at = {j['id']: (j['family'], j.get('nth')) for j in now['jobs']}
+        self.assertEqual([at[jid] for jid in four + style], [(jid, n) for ids in (four, style) for n, jid in enumerate(ids)], 'a group each, and the marks are there already')
+        self.assertEqual((now['families'], at[two[0]][0]), ({four[1]: 3, at[two[1]][0]: 2}, at[two[1]][0]), 'only what belonged together before')
+        # One of them is deleted for good. What was made from it still knows its place, and the next one gets another.
+        lab.call('/api/archive', {'ids': [four[1]], 'archive': True})
+        lab.call('/api/trash/purge', {'mode': 'all', 'revision': lab.call('/api/jobs')[1]['trash_revision'], 'confirm': True})
+        more = lab.wait(lab.call('/api/again', {'id': four[3]})[1]['id'])
+        self.assertEqual((more['nth'], more['family'], rain['under']), (4, four[3], {'batch': four[0], 'nth': 1, 'id': four[1]}))
+        # The start with a page that shows them.
+        lab.board.kill()
+        lab.board.env = {**lab.board.env, 'NOCTQ_TOGETHER': '1'}
+        lab.board.start()
+        now = lab.call('/api/jobs')[1]
+        self.assertEqual({j['id'] for j in now['jobs'] if j['family'] == four[0]}, {four[0], *four[2:], more['id'], night['id'], rain['id']})
+        self.assertEqual(now['families'], {four[0]: 6, at[two[0]][0]: 2, style[0]: 2})
 
 
 if __name__ == '__main__':

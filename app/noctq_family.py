@@ -6,29 +6,38 @@ picture that somebody added, the name is the key of that file, and every edit of
 """
 import hashlib
 import json
+import os
 
-# The first try of a repeat, the picture that was drawn once more, the base picture, and the first one that was drawn from the same sentence.
+# The first try of a repeat, the picture that was drawn once more, and the base picture.
 # A picture that only helped with a change (options.helpers) is no link. One photo of a dress would tie half of the library together.
-LINKS = ('redraw_of', 'again_of', 'previous', 'batch')
+LINKS = ('redraw_of', 'again_of', 'previous')
+# Whether new pictures that were drawn at once are one group. They are one sentence, see noctq_brothers.py, and the page is going to show them
+# side by side. Until it can do that, each one is a group of its own as it always was: the tile of today shows a group as versions of one
+# picture, and its bin throws all of them away. At the first start with True, join() brings the older ones together.
+TOGETHER = os.environ.get('NOCTQ_TOGETHER') == '1'
 
 
 def key_of(data):
     return hashlib.sha256(data).hexdigest()[:32]
 
 
-def links(opts, batch=None):
-    """batch: from the column of the row, see noctq_brothers.py. The others are options."""
-    found = {**opts, 'batch': batch}
-    return [found[k] for k in LINKS if isinstance(found.get(k), str)]
+def links(opts):
+    return [opts[k] for k in LINKS if isinstance(opts.get(k), str)]
 
 
 def family_of(c, jid, opts, batch=None):
-    """The family of a new row. The caller holds the write lock, or the row it comes from could change its family meanwhile."""
-    made_from = links(opts, batch)
+    """The family of a new row. The caller holds the write lock, or the row it comes from could change its family meanwhile.
+
+    batch: from the column of the row. The others of its sentence know the group too, also when what they were made from is gone."""
+    made_from = links(opts)
     for link in made_from:
         row = c.execute('SELECT family FROM jobs WHERE id=?', (link,)).fetchone()
         if row:
             return row[0] or link
+    if batch and (TOGETHER or made_from):
+        row = c.execute('SELECT family FROM jobs WHERE batch=? AND family IS NOT NULL ORDER BY nth LIMIT 1', (batch,)).fetchone()
+        if row:
+            return row[0]
     return opts.get('base_key') or next(iter(made_from), jid)
 
 
@@ -59,6 +68,30 @@ def name_families(c):
         return settled[jid]
     c.executemany('UPDATE jobs SET family=? WHERE id=?', [(root(jid), jid) for jid in new])
     return len(new)
+
+
+def join(c, pairs):
+    """Make one family of all that share a batch. pairs: (family, batch) of the rows. The one whose first picture is the oldest gives its name.
+
+    What was made from such a picture comes along, because it has the same family."""
+    above = {}
+
+    def top(group):
+        while group in above:
+            group = above[group]
+        return group
+    first, sets = {}, {}
+    for group, batch in pairs:
+        if batch in first and top(group) != top(first[batch]):
+            above[top(group)] = top(first[batch])
+        first.setdefault(batch, group)
+    for group in {group for group, _ in pairs}:
+        sets.setdefault(top(group), []).append(group)
+    for groups in sets.values():
+        if len(groups) > 1:
+            began = {g: c.execute('SELECT MIN(created) FROM jobs WHERE family=?', (g,)).fetchone()[0] or '' for g in groups}
+            home = min(groups, key=lambda g: (began[g], g))
+            c.executemany('UPDATE jobs SET family=? WHERE family=?', [(home, g) for g in groups if g != home])
 
 
 def gather_added(db, folder, stop=lambda: False):

@@ -35,6 +35,10 @@ class ComfyUnavailable(ComfyError):
     """HTTP 5xx. ComfyUI has a problem of its own, so the same question may work a moment later."""
 
 
+class Refused(ComfyError):
+    """ComfyUI has no such model file or node, so it says the same about every other picture of a batch."""
+
+
 class JobLost(ComfyError):
     """ComfyUI answers, but it no longer knows the job. It was restarted."""
 
@@ -56,9 +60,9 @@ def _explain_http(code, body):
     text = '；'.join(details) or str((reply.get('error') or {}).get('message', '') if isinstance(reply.get('error'), dict)
                                     else reply.get('error') or body)
     if 'not in [' in text or 'not in list' in text:
-        return ComfyError('ComfyUI 找不到指定的模型檔。請執行 Setup-NoctQ.ps1 檢查模型。（' + text.split(' not in')[0][:160] + '）')
+        return Refused('ComfyUI 找不到指定的模型檔。請執行 Setup-NoctQ.ps1 檢查模型。（' + text.split(' not in')[0][:160] + '）')
     if 'does not exist' in text and 'ode' in text:
-        return ComfyError('ComfyUI 缺少需要的節點，請確認 ComfyUI 版本。（' + text[:160] + '）')
+        return Refused('ComfyUI 缺少需要的節點，請確認 ComfyUI 版本。（' + text[:160] + '）')
     return ComfyError(f'ComfyUI 不接受這次請求（HTTP {code}）：' + text[:300])
 
 

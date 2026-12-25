@@ -122,7 +122,7 @@ class FirstRelease(unittest.TestCase):
                 jobs = {j['id']: {k: j.get(k) for k in ('batch', 'nth', 'picked', 'under', 'family')} for j in workbench.call('/api/jobs')[1]['jobs']}
                 self.assertEqual({jid: jobs[jid] for jid in want}, want, 'nothing of it is lost')
                 self.assertEqual([(jobs[jid]['batch'], jobs[jid]['nth'], jobs[jid]['under']) for jid in (ADDED, TWICE, ORPHAN, SISTER)],
-                                 [(first, 2, None), (TWICE, 0, {'batch': first, 'nth': 0}), (TWICE, 1, {'batch': first, 'nth': 0}), (None, None, None)])
+                                 [(first, 2, None), *[(TWICE, n, {'batch': first, 'nth': 0, 'id': first}) for n in (0, 1)], (None, None, None)])
             finally:
                 workbench.stop()
 

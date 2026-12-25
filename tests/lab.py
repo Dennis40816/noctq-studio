@@ -108,7 +108,8 @@ def stand_in(folder, **said):
 class Environment:
     """One workbench plus its own ComfyUI stand-in. Two of them may share a lease folder."""
 
-    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, basalt=False, tailscale=None, **settings):
+    def __init__(self, folder, name='main', lease=None, supervised=False, ollama=False, basalt=False, tailscale=None, together=False, **settings):
+        """together: as it will be when the page can show the pictures of one sentence side by side, see noctq_family.py."""
         self.folder = Path(folder) / name
         self.folder.mkdir(parents=True)
         self.board_port, comfy_port, ollama_port, basalt_port = free_port(), free_port(), free_port(), free_port()
@@ -130,7 +131,7 @@ class Environment:
         path.write_text(json.dumps(self.settings), encoding='utf-8')
         self.downloads = self.folder / 'Downloads'
         self.downloads.mkdir()
-        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8'}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
+        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []

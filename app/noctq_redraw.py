@@ -33,7 +33,8 @@ def instead(row):
     """The same for a picture that failed, to draw it at its place. When it was itself drawn because another one missed something, it still is."""
     old = json.loads(row['options'])
     prompt, opts = again(row)
-    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'missed') if old.get(k)}}
+    # line: it was taken out of the line before it began. So all of its pictures are still to be drawn, and with the seed that was asked for.
+    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'missed', *(('line', 'asked_seed') if old.get('line') else ())) if old.get(k) is not None}}
 
 
 def stressed(text, points, editing):

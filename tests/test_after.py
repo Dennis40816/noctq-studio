@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -99,7 +100,7 @@ class TheFirstOneArrives(Waiting):
         self.fast()
         self.rest()
         first, second = self.lab.job(first), self.lab.job(second)
-        self.assertEqual((second['status'], second['family'], second['under']), ('done', first['id'], {'batch': first['id'], 'nth': 0}))
+        self.assertEqual((second['status'], second['family'], second['under']), ('done', first['id'], {'batch': first['id'], 'nth': 0, 'id': first['id']}))
         self.assertBeginsWith(second, first['result']['url'])
 
     def test_its_picture_can_be_deleted_meanwhile(self):
@@ -165,7 +166,7 @@ class TheFirstOneFails(Waiting):
         new, second, third = (self.lab.job(j) for j in (new['id'], second, third))
         self.assertEqual([j['status'] for j in (new, second, third)], ['done'] * 3)
         self.assertBeginsWith(second, new['result']['url'])
-        self.assertEqual((second['options']['previous'], second['under'], second['family']), (new['id'], {'batch': new['batch'], 'nth': new['nth']}, new['family']))
+        self.assertEqual((second['options']['previous'], second['under'], second['family']), (new['id'], {'batch': new['batch'], 'nth': new['nth'], 'id': new['id']}, new['family']))
 
     def test_from_the_picture_before_it(self):
         base = self.made(prompt='一條街道', seed=77)
@@ -179,6 +180,18 @@ class TheFirstOneFails(Waiting):
         self.assertIn(77, second['options']['base_seeds'])
         self.assertEqual(self.lab.job(first)['status'], 'failed', 'the other one stays as it is')
         self.assertEqual(self.lab.call(f"/api/jobs/{second['id']}/skip", {})[0], 409)
+
+    def test_what_stands_further_below_goes_along(self):
+        base = self.made(prompt='一條街道')
+        brother = self.lab.wait(self.lab.call('/api/again', {'id': base['id']})[1]['id'])
+        first, second = self.failed(prompt='換成夏天', previous=brother['id'])
+        third = self.lab.submit(prompt='貓戴帽子', previous=second)
+        self.assertEqual(self.lab.wait(self.lab.call('/api/again', {'id': first})[1]['id'])['status'], 'done', 'the failed one has a brother now')
+        self.assertEqual([self.lab.job(j)['under'] for j in (second, third)], [{'batch': first, 'nth': 0, 'id': first}] * 2)
+        self.slow()
+        self.running(prompt='a green teapot')
+        self.assertEqual(self.lab.call(f'/api/jobs/{second}/skip', {})[0], 200)
+        self.assertEqual([self.lab.job(j)['under'] for j in (second, third)], [{'batch': base['id'], 'nth': 1, 'id': brother['id']}] * 2)
 
     def test_from_a_file_that_the_failed_one_began_with(self):
         first, second = self.failed(prompt='換成夏天', upload=png(picture((800, 600), BLUE)))
@@ -223,8 +236,11 @@ class TheFirstOneFails(Waiting):
         self.assertEqual(self.lab.call(f'/api/jobs/{other}/skip', {})[0], 200, 'each one goes its own way')
         code, new = self.lab.call('/api/again', {'id': first, 'instead': True})
         self.assertEqual((code, new['status']), (202, 'waiting'), new)
-        # Taken out again, the first one is meant once more.
+        later, place = self.lab.submit(prompt='貓戴帽子', previous=second), {'batch': first, 'nth': 0}
+        self.assertEqual([self.lab.job(j).get('under') for j in (second, later)], [{**place, 'id': new['id']}] * 2)
+        # Taken out again, the first one is meant once more, also by what stands further below.
         self.assertEqual(self.lab.call('/api/unqueue', {'ids': [new['id']]})[0], 200)
+        self.assertEqual([self.lab.job(j).get('under') for j in (second, later)], [{**place, 'id': first}] * 2)
         self.assertEqual((self.stuck(second)['needs'], self.lab.job(second)['options']['previous'], self.lab.job(first)['status']), (first, first, 'failed'))
         new = self.lab.call('/api/again', {'id': first, 'instead': True})[1]
         self.fast()
@@ -250,6 +266,109 @@ class TheFirstOneFails(Waiting):
         self.assertBeginsWith(self.lab.job(third), self.lab.job(first)['result']['url'])
 
 
+    def purge(self, *ids):
+        self.lab.call('/api/archive', {'ids': ids, 'archive': True})
+        code, answer = self.lab.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': self.now()['trash_revision'], 'confirm': True})
+        self.assertEqual((code, answer.get('changed')), (200, len(ids)), answer)
+
+    def row(self, *words, **body):
+        """The first of them is drawn, and each of the others waits for the one before it."""
+        self.slow()
+        jobs = [self.running(prompt=words[0], **body)]
+        for text in words[1:]:
+            jobs.append(self.lab.submit(prompt=text, previous=jobs[-1]))
+        return jobs
+
+    def test_what_was_taken_out_learns_that_the_first_one_was_drawn_anew(self):
+        base = self.made(prompt='一條街道')
+        first, second, third = self.row('換成夏天', '再加一隻貓', '貓戴帽子', previous=base['id'])
+        fourth = self.lab.submit(prompt='貓戴眼鏡', previous=second)
+        self.lab.call('/api/unqueue', {'ids': [second]})
+        self.lab.call('/api/stop', {'key': first})
+        self.lab.wait(first)
+        self.fast()
+        new = self.lab.wait(self.lab.call('/api/again', {'id': first, 'instead': True})[1]['id'])
+        self.assertEqual([self.stuck(j)['ways'] for j in (third, fourth)], [['again', 'before']] * 2)
+        self.assertEqual(self.lab.call(f'/api/jobs/{third}/skip', {})[0], 200)
+        self.assertEqual(self.lab.wait(third)['status'], 'done', 'the picture before that one is there already')
+        self.assertBeginsWith(self.lab.job(third), new['result']['url'])
+        code, again = self.lab.call('/api/again', {'id': second, 'instead': True})
+        self.assertEqual(code, 202, again)
+        self.assertEqual([self.lab.wait(j)['status'] for j in (again['id'], fourth)], ['done'] * 2)
+        self.assertBeginsWith(self.lab.job(again['id']), new['result']['url'])
+        self.assertBeginsWith(self.lab.job(fourth), self.lab.job(again['id'])['result']['url'])
+        self.assertEqual(self.lab.call('/api/again', {'id': first, 'instead': True})[0], 404, 'nobody needs the first one any more')
+        self.assertEqual([j['id'] for j in self.group(new['id']) if j.get('batch') == new['batch']], [new['id']])
+
+    def test_the_one_that_it_needs_is_deleted_for_good(self):
+        first, second, third = self.row('一條街道', '再加一隻貓', '貓戴帽子')
+        self.lab.call('/api/unqueue', {'ids': [second]})
+        self.purge(second)
+        self.assertEqual(self.stuck(third)['ways'], ['before'], 'its words are gone, but the picture that it would have begun with is still to come')
+        code, job = self.lab.call(f'/api/jobs/{third}/skip', {})
+        self.assertEqual((code, job['options']['needs'], 'before' in job['options']), (200, first, False), job)
+        self.fast()
+        self.assertEqual(self.lab.wait(third)['status'], 'done')
+        self.assertBeginsWith(self.lab.job(third), self.lab.job(first)['result']['url'])
+
+    def test_all_before_it_are_deleted_for_good(self):
+        base = self.made(prompt='一條街道', seed=77)
+        for apart in (False, True):  # At once, and one after the other.
+            first, second, third = self.row('換成夏天', '再加一隻貓', '貓戴帽子', previous=base['id'])
+            self.lab.call('/api/unqueue', {'ids': [second]})
+            self.lab.call('/api/stop', {'key': first})
+            self.lab.wait(first)
+            for ids in ([second], [first]) if apart else ([first, second],):
+                self.purge(*ids)
+            self.assertEqual(self.stuck(third)['ways'], ['before'])
+            self.fast()
+            self.assertEqual(self.lab.call(f'/api/jobs/{third}/skip', {})[0], 200)
+            third = self.lab.wait(third)
+            self.assertEqual((third['status'], third['options']['previous'], third['family']), ('done', base['id'], base['family']))
+            self.assertBeginsWith(third, base['result']['url'])
+            self.assertIn(77, third['options']['base_seeds'])
+
+    def test_nothing_is_left_to_begin_with(self):
+        first, second = self.failed()
+        third = self.lab.submit(prompt='貓戴帽子', previous=second)
+        self.purge(first)
+        self.assertEqual([self.stuck(j)['ways'] for j in (second, third)], [[], []])
+        self.assertIn('永久刪除', self.lab.call(f'/api/jobs/{second}/skip', {})[1]['error'])
+        self.assertIn('請先處理那一件', self.lab.call(f'/api/jobs/{third}/skip', {})[1]['error'])
+        self.assertEqual(self.lab.call('/api/unqueue', {'ids': [second, third]})[0], 200)
+        self.assertEqual(self.now()['line'], [])
+
+    def test_pressed_more_than_once(self):
+        base = self.made(prompt='一條街道')
+        for _ in range(3):
+            first, second = self.failed(prompt='換成夏天', previous=base['id'])
+            self.stuck(second)
+            self.fast()
+            with ThreadPoolExecutor(3) as pool:
+                said = list(pool.map(lambda _: self.lab.call(f'/api/jobs/{second}/skip', {}), range(3)))
+            self.assertEqual(sorted(code for code, _ in said), [200, 409, 409], said)
+            self.assertEqual(self.lab.wait(second)['status'], 'done')
+            self.assertBeginsWith(self.lab.job(second), base['result']['url'])
+
+    def test_several_that_were_taken_out_before_they_began(self):
+        self.slow()
+        self.running(prompt='a green teapot')
+        first = self.lab.submit(prompt='三艘船', count=3, seed=50)
+        second = self.lab.submit(prompt='改成晚上', previous=first)
+        self.lab.call('/api/unqueue', {'ids': [first]})
+        self.stuck(second)
+        new = self.lab.call('/api/again', {'id': first, 'instead': True})[1]
+        self.assertEqual([(job['id'], job['count']) for job in self.now()['line']], [(second, 1), (new['id'], 3)])
+        self.fast()
+        self.lab.wait(new['id'], ('running', 'done'))
+        while not (now := self.now())['batch'] and now['active']:
+            time.sleep(.01)
+        self.assertEqual([now['batch'][k] for k in ('id', 'group', 'total')], [new['id'], first, 3])
+        self.rest()
+        self.assertEqual([(j['nth'], j['status'], j['options']['seed']) for j in self.group(new['id']) if j.get('batch') == first], [(n, 'done', 50 + n) for n in (2, 1, 0)])
+        self.assertBeginsWith(self.lab.job(second), self.lab.job(new['id'])['result']['url'])
+
+
 class AfterARestart(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
@@ -273,6 +392,23 @@ class AfterARestart(unittest.TestCase):
         self.assertEqual(self.lab.wait(self.third)['status'], 'done')
         self.assertTrue(self.lab.job(self.first)['result']['recovered'])
         self.assertEqual([self.lab.job(j)['options']['previous'] for j in (self.second, self.third)], [self.first, self.second])
+
+    def test_the_first_one_was_finished_while_the_workbench_was_closed(self):
+        """Until that is known it counts as failed, and a person may already have it drawn anew."""
+        self.lab.board.kill()
+        until = time.monotonic() + 30
+        while not list((self.lab.folder / 'comfy/output').glob(f'*{self.first}*')) and time.monotonic() < until:
+            time.sleep(.05)
+        time.sleep(.3)  # The file is written completely.
+        self.lab.comfy.kill()
+        self.lab.board.start()
+        self.assertEqual(self.lab.job(self.first)['status'], 'failed')
+        code, job = self.lab.call('/api/again', {'id': self.first, 'instead': True})
+        self.assertEqual((code, job['id'], job['status']), (202, self.first, 'done'), job)
+        now = self.lab.call('/api/jobs')[1]
+        self.assertEqual((now['trash_count'], len(now['jobs'])), (0, 3), 'nothing is drawn a second time')
+        self.lab.comfy.start()
+        self.assertEqual(self.lab.wait(self.third)['status'], 'done')
 
     def test_the_first_one_did_not_survive(self):
         self.lab.board.kill()

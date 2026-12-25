@@ -176,7 +176,11 @@ def get(jid):
 
 
 def update(jid, **fields):
+    """options: as text, or as the ones that a running job has in memory."""
     with db() as c:
+        if isinstance(opts := fields.get('options'), dict):
+            c.execute('BEGIN IMMEDIATE')
+            fields['options'] = brothers.still_under(c, jid, opts)
         c.execute('UPDATE jobs SET ' + ','.join(k + '=?' for k in fields) + ' WHERE id=?', (*fields.values(), jid))
     if fields.get('status') in ('done', 'failed'):
         live.pop(jid, None)
@@ -520,8 +524,8 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
         text, name = put_details(opts, prompt, pictures, number)
-        changed = {'options': json.dumps(opts, ensure_ascii=False), **({'prompt': name} if name else {})}
-        update(jid, **changed)
+        changed = {'prompt': name} if name else {}
+        update(jid, options=opts, **changed)
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
                 began = time.monotonic()
@@ -597,7 +601,7 @@ def note_sent(jid, opts, text):
         row = get(jid)
         if row and row['prompt'] != text:
             opts['sent'] = text
-            update(jid, options=json.dumps(opts, ensure_ascii=False))
+            update(jid, options=opts)
     except sqlite3.OperationalError:
         log.warning('The words sent for %s were not stored', jid)  # The picture matters more.
 
@@ -639,7 +643,7 @@ async def process(jid, opts, reference, prompt):
         kept = opts.get('keep_warm')
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
-    clock, res, reason = StageClock(), None, None
+    clock, res, reason, drawn, refused = StageClock(), None, None, False, False
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
@@ -690,6 +694,7 @@ async def process(jid, opts, reference, prompt):
         clock.enter('check')
         progress(jid, stage='檢查成品')
         await finish(jid, res, clock, opts, reference)
+        drawn = True
     except noctq_stop.Detached:
         reason = 'closing'
     except noctq_stop.Stopped:
@@ -703,7 +708,7 @@ async def process(jid, opts, reference, prompt):
             reason = '已要求停止'
             await settle(jid, status='failed', stage='停止後待確認', error='已要求停止，尚未確認顯卡作業是否結束。')
         else:
-            reason = plain_error(exc)
+            reason, refused = plain_error(exc), isinstance(exc, noctq_comfy.Refused)
             kept = pathlib.Path(res['image_path']) if res else None
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
@@ -721,7 +726,7 @@ async def process(jid, opts, reference, prompt):
         active = None
         if redrawing == jid:
             redrawing = yielding = None
-        next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped)
+        next_in_batch(jid, reason, drawn, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped, refused)
         bump()
         serve()
         looker.start()
@@ -846,9 +851,15 @@ async def repeat(row, token, points=None, waits=False, instead=False):
     made = []
     try:
         prompt, opts = redraw.instead(row) if instead else redraw.again(row, points)
-        opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
+        plan = opts.pop('line', None) or {}
+        count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
+        if not fixed:
+            opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
         reference = row['reference'] and reference_names(token)['reference']
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
+        share(opts, token, reference, count)
+        if waits and plan:
+            opts['line'] = plan
         await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
         if instead:
             need_instead({row['id']: token})
@@ -862,8 +873,14 @@ async def repeat(row, token, points=None, waits=False, instead=False):
     if waits:
         join_line(token, prompt, opts)
     else:
-        begin(token, prompt, reference, opts)
+        begin(token, prompt, reference, opts, count, fixed, get(token)['batch'])
         serve()
+
+
+def share(opts, token, reference, count):
+    """The pictures of a batch read the same files in ComfyUI."""
+    if count > 1 and (reference or opts.get('needs') or from_pictures(opts, reference)) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
+        opts['staged'] = token
 
 
 def forget(jid):
@@ -946,21 +963,27 @@ def take_base(jid):
     base.unlink(missing_ok=True)  # From a try that was cut short.
     notes = encode_reference(source, base, own=True)
     check_shape(base.name, opts)
-    start_from(jid, base.name, {*embedded(source), *ancestors(stored_options, need)}, need, notes=notes)
+    start_from(jid, need, base.name, {*embedded(source), *ancestors(stored_options, need)}, need, notes=notes)
 
 
-def start_from(jid, reference, seeds, previous, under=None, needs=None, notes=()):
-    """Write into a waiting change with which picture it begins. needs: that one is not there yet either."""
+def start_from(jid, waited, reference, seeds, previous, under=None, needs=None, notes=()):
+    """Write into a waiting change with which picture it begins. waited: the one that it needed until now. needs: the new one is not there yet either.
+
+    Returns False when it needs another one by now."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         opts = json.loads(c.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()[0])
+        if opts.get('needs') != waited:
+            return False
         # The person may have taken off the style of the picture that was meant. Then none comes back with another one.
         if 'wears' in opts and (opts['wears'] or not worn(opts['previous'])):
             opts['wears'] = worn(previous) if previous else None
-        opts.pop('needs', None)
+        for key in ('needs', 'before'):
+            opts.pop(key, None)
         if needs:
             opts['needs'] = needs
-        if previous != opts['previous']:
+        moved = previous != opts['previous']
+        if moved:
             opts.pop('under', None)
             opts.update({'under': under} if under else {}, previous=previous)
         brothers.note_under(c, opts)
@@ -969,8 +992,11 @@ def start_from(jid, reference, seeds, previous, under=None, needs=None, notes=()
         if notes:
             opts['notes'] = list(dict.fromkeys([*opts.get('notes', ()), *notes]))
         c.execute('UPDATE jobs SET reference=?, options=? WHERE id=?', (reference, json.dumps(opts, ensure_ascii=False), jid))
+        if moved:  # What waits for this one stands below the same picture.
+            brothers.hang(c, c.execute('SELECT family FROM jobs WHERE id=?', (jid,)).fetchone()[0])
     worn.cache_clear()
     bump()
+    return True
 
 
 async def hand_on(jid):
@@ -983,32 +1009,41 @@ async def hand_on(jid):
             log.warning('No copy yet for %s: %s', job['id'], exc)
 
 
+skipping = asyncio.Lock()  # Pressed twice, the second one finds that the first has done it.
+SETTLED = '這件沒有在等前一張，或已經開始畫。'
+
+
 async def skip_failed(req):
     """The picture that this change waits for has failed. Let it begin with the one that the failed one began with."""
     jid = req.match_info['jid']
-    job, (how, ways) = next((job for job in line if job['id'] == jid), None), standing().get(jid, ('', []))
-    if not job or how != 'stuck':
-        return error(409, '這件沒有在等前一張，或已經開始畫。')
-    if 'before' not in ways:
-        return error(400, '再前面沒有圖可以用。可以補畫前一張，或把這件拿掉。')
+    async with skipping:
+        job, (how, ways) = next((job for job in line if job['id'] == jid), None), standing().get(jid, ('', []))
+        if not job or how != 'stuck':
+            return error(409, SETTLED)
+        if 'before' not in ways:
+            return error(400, '再前面沒有圖可以用。可以補畫前一張，或把這件拿掉。' if ways else '這件在等的那件也還沒決定，請先處理那一件。' if any(j['id'] == job['needs'] for j in line) else
+                         '前一張已經永久刪除，再前面也沒有圖可以用。請把這件拿掉，文字會留在垃圾桶裡。')
+        waited = job['needs']
 
-    def write():
-        failed = get(job['needs'])
-        old, base = json.loads(failed['options']), None
-        if failed['reference']:
-            (INBOX / reference_names(jid)['reference']).unlink(missing_ok=True)
-            base = own_copy(failed['reference'], reference_names(jid)['reference']).name
-            check_shape(base, stored_options(jid))
-        needs = None if base else old['needs']
-        start_from(jid, base, old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous')), old.get('previous'), old.get('under'), needs)
-        return needs
-    try:
-        needs = await asyncio.to_thread(write)
-    except (ValueError, OSError) as exc:
-        return error(400, str(exc)[:300] if isinstance(exc, ValueError) else '再前一張的檔案找不到了，請重新選圖。')
-    job.pop('needs')
-    job.update({'needs': needs} if needs else {})
-    bump()
+        def write():
+            with db() as c:
+                start = after.earlier(c, jid, waited)
+            base = None
+            if start.get('reference'):
+                (INBOX / reference_names(jid)['reference']).unlink(missing_ok=True)
+                base = own_copy(start['reference'], reference_names(jid)['reference']).name
+                check_shape(base, stored_options(jid))
+            seeds, needs = start['base_seeds'] if 'base_seeds' in start else ancestors(stored_options, start.get('previous')), start.get('needs')
+            return start_from(jid, waited, base, seeds, start.get('previous'), start.get('under'), needs), needs
+        try:
+            changed, needs = await asyncio.to_thread(write)
+        except (ValueError, OSError) as exc:
+            return error(400, str(exc)[:300] if isinstance(exc, ValueError) else '再前一張的檔案找不到了，請重新選圖。')
+        if not changed:  # Somebody has the failed one drawn anew at this moment.
+            return error(409, SETTLED)
+        job.pop('needs', None)
+        job.update({'needs': needs} if needs else {})
+        bump()
     serve()
     return reply(state(get(jid)))
 
@@ -1030,12 +1065,12 @@ def serve():
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False):
-    """Draw a stored job. The workbench is already claimed for it."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, group=None):
+    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself."""
     global batch, last_batch
     last_batch = None
     if count > 1:
-        batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
+        batch = {'id': token, 'group': group or token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
     launch(process(token, opts, reference, prompt))
 
@@ -1107,8 +1142,8 @@ async def serve_line():
             count = plan.get('count', 1)
             first = {'batch': jid, 'nth': 0} if count > 1 and not row['batch'] else {}  # An older release put it into the line.
             # The list is in the order of drawing, and the time that is left counts from here.
-            await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False), **first)
-            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')))
+            await settle(jid, status='queued', stage='已送出', created=stamp(), options=opts, **first)
+            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'])
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -1143,7 +1178,7 @@ async def leave_line(req):
         with db() as c:
             back = {jid: failed for jid in gone if (failed := brothers.give_place_back(c, jid))}
             for jid, failed in back.items():
-                after.move(c, jid, failed, brothers.note_under)
+                after.move(c, jid, failed)
             return back
     back = await asyncio.to_thread(give_back)
     need_instead(back)
@@ -1152,20 +1187,19 @@ async def leave_line(req):
     return reply({'removed': gone})
 
 
-def next_in_batch(jid, reason, warned=False, stopped=False):
+def next_in_batch(jid, reason, drawn, warned=False, stopped=False, refused=False):
     """Runs on the server, so closing or reloading the page no longer ends a batch.
 
-    Only a person ends it early. A picture that failed is counted, and the next one is drawn."""
+    A picture that failed is counted, and the next one is drawn. A person ends it early, or a ComfyUI without the model file, because no other
+    picture could be drawn either. drawn: the picture is there. A stop can come while it is checked."""
     global active, batch, last_batch
     if not batch or batch['current'] != jid:
         return
-    if reason:
-        batch['reason'] = reason
-        batch['failed'] += not stopped
-    else:
-        batch['done'] += 1
-        batch['warned'] += warned
-    if batch['left'] and not stopped:
+    batch['reason'] = reason or batch['reason']
+    batch['done'] += drawn
+    batch['warned'] += drawn and warned
+    batch['failed'] += not drawn and not stopped
+    if batch['left'] and not stopped and not refused:
         token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
         if batch.get('words'):  # Written while the large model was there.
             ready = batch['words'].pop(0)
@@ -1179,7 +1213,7 @@ def next_in_batch(jid, reason, warned=False, stopped=False):
         try:
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
-            insert(token, prompt, reference, opts, batch=batch['id'])
+            insert(token, prompt, reference, opts, batch=batch['group'])
             batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
             active = token
             launch(process(token, opts, reference, prompt))
@@ -1188,7 +1222,7 @@ def next_in_batch(jid, reason, warned=False, stopped=False):
             discard(made)
             batch['reason'] = plain_error(exc)
     # reason: why some are missing, or None. It is the last one that was told.
-    last_batch = {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, 'ended': stamp()}
+    last_batch = {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, **({'reason': None} if batch['done'] == batch['total'] else {}), 'ended': stamp()}
     batch = None
 
 
@@ -1208,7 +1242,7 @@ def batch_view():
     # texts: how many the pictures after this one still need. The page counts their time.
     vary = in_batch('vary')
     texts = batch['left'] - len(batch.get('words', ())) if vary else 0
-    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
+    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
 
 
 def launch(work):
@@ -1688,6 +1722,7 @@ async def purge(req):
             def capture(conn, targets):
                 nonlocal files, total, gone
                 gone = tuple(targets)
+                after.keep_ways(conn, gone)
                 for jid in gone:
                     row = conn.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()
                     staged.add(row and json.loads(row['options']).get('staged') or jid)
@@ -2058,12 +2093,14 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
             place = brothers.take_place(c, instead, stamp())
         else:
             place = dict(zip(('batch', 'nth'), (batch, brothers.next_place(c, batch)) if batch else brothers.beside(c, beside) if beside else ()))
-        brothers.note_under(c, opts)
+        after.aim(c, opts)
+        brothers.own_place(c, opts.get('previous'))  # It can be in the trash, while another picture stands at its place.
+        brothers.note_under(c, opts, place.get('batch'))
         row = {'id': token, 'created': stamp(), 'prompt': prompt, 'reference': reference, 'options': json.dumps(opts, ensure_ascii=False),
                **dict(zip(('status', 'stage'), ('waiting', '排隊中') if waits else ('queued', '已送出'))), 'family': family.family_of(c, token, opts, place.get('batch')), **place}
         c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
         if instead:
-            after.move(c, instead, token, brothers.note_under)
+            after.move(c, instead, token)
     (placed if instead else bump)()
 
 
@@ -2203,6 +2240,12 @@ async def draw_again(req):
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
+    if instead and row and jid in recovering:  # ComfyUI may have finished it while the workbench was closed. Then nothing has to be drawn.
+        while jid in recovering and row['status'] == 'failed':
+            await asyncio.sleep(.1)
+            row = get(jid) or row
+        if row['status'] != 'failed':
+            return reply(state(row), 202)
     needed = instead and any(job.get('needs') == jid for job in line)  # Taken out of the line, but a change still waits for it.
     if not row or row['archived_at'] and not needed or (not result_file(row) if missing else row['status'] not in ('done', 'failed')):
         return error(404, '找不到這張成品。')
@@ -2406,8 +2449,7 @@ async def add(req):
         if opts['region_mask'] and isinstance(b.get('region_exact'), bool):
             opts['region_exact'] = b['region_exact']
         separate_seed(opts, fixed)
-        if count > 1 and (reference or opts.get('needs') or from_pictures(opts, reference)) and not opts.get('region_mask'):  # The replay package of a region needs files of its own.
-            opts['staged'] = token
+        share(opts, token, reference, count)
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
         await asyncio.to_thread(insert, token, prompt, reference, opts, waits, token if count > 1 else None)

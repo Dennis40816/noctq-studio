@@ -916,13 +916,12 @@ class Return:
             ended = "status IN ('done','failed')"
             values = [{'status': f"CASE WHEN {ended} THEN status ELSE 'failed' END", 'error': f"CASE WHEN {ended} THEN error ELSE '備份的時候還沒畫完。' END"}.get(n, n) for n in names]
             with c:
-                new = [jid for jid, in c.execute('SELECT id FROM old.jobs WHERE archived_at IS NULL AND id NOT IN (SELECT id FROM main.jobs)')] if 'batch' in has[0] & has[1] else []
+                new = [jid for jid, in c.execute('SELECT id FROM old.jobs WHERE id NOT IN (SELECT id FROM main.jobs)')]
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
                 if 'batch' in has[0]:
-                    brothers.mark_old(c)  # Nor which were drawn from the same sentence.
-                    brothers.settle(c, new)
+                    brothers.came_back(c, new)  # Nor which were drawn from the same sentence.
                 if 'folder' in has[0]:
                     self.places += bring_back(c)
 
