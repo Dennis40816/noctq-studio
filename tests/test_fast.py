@@ -5,12 +5,14 @@ import io
 import json
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -21,6 +23,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 import lab
 import noctq_board as board
+import noctq_history as history
 from lab import Environment, picture, png
 from test_phone import NAME
 
@@ -224,6 +227,24 @@ class Memory(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([key[0] for key in board.thumbs], ['a', 'c'])
             self.assertEqual(len((await self.ask('d', 2000)).body), 2000)
             self.assertEqual([key[0] for key in board.thumbs], ['d'], 'one that is larger than all the room is still shown')
+
+
+class Trash(unittest.TestCase):
+    def test_counting_it_does_not_walk_through_the_whole_history(self):
+        with closing(sqlite3.connect(':memory:')) as c:
+            c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, archived_at TEXT, status TEXT)')
+            c.execute('CREATE INDEX jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')  # As boot() makes it.
+            c.executemany('INSERT INTO jobs VALUES (?,?,?)', [(f'{n * 7919 % 5000:032x}', f'2026-01-{n % 28 + 1:02}' if n % 50 == 0 else None, 'done' if n % 100 else 'waiting') for n in range(5000)])
+            asked = []
+            c.set_trace_callback(asked.append)
+            found = history.read_trash_snapshot(c)
+            c.set_trace_callback(None)
+            how = ' '.join(row[3] for row in c.execute('EXPLAIN QUERY PLAN ' + asked[0]))
+            self.assertIn('jobs_trash', how)
+            # The revision comes from the rows in this order. Another order would refuse a deletion that somebody has confirmed.
+            rows = sorted(c.execute("SELECT id, archived_at FROM jobs WHERE archived_at IS NOT NULL AND status='done'"))
+            self.assertEqual((len(rows), found.ids), (50, frozenset(row[0] for row in rows)))
+            self.assertEqual(found.revision, history.hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest())
 
 
 if __name__ == '__main__':
