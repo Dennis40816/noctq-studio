@@ -182,7 +182,11 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - 列的欄位：`key` 是步驟，`id` 是模型，`usual` 是平常幾秒。載入另外有 `what`（檔案的代號，見 `letter()`）、`leaves`（誰要離開）和 `how`（`back` 是載回來）。`later` 是圖畫好後才做的。`sure: false` 是不能確定。`bad` 是那一步沒有成功，但工作繼續做，例如 Ollama 沒有那個模型。這種載入不算換模型，也不拿來估時間。
 - 正在畫的時候，下一張圖之前可能還有對話或別的工作台，見 `noctq_board.comes_between()`。它們用過後顯示卡是空的。
 - 沒有人會通知網頁 ComfyUI 重新啟動過，或有人在它自己的頁面畫圖。所以保留模型時，回覆裡有 `until`，網頁過那麼多秒會再問一次。
-- ComfyUI 預設只留下這張 graph 用到的模型，所以內建模型寫完字，生圖模型要再讀一次。`comfy_args` 有 `--cache-ram` 而且記憶體夠時不會，見 `keeps()`。
+- ComfyUI 預設只留下這張 graph 提到的模型。所以補寫和看圖的 graph 也提到上一張圖的載入節點，但不接到任何地方：在的會留著，不在的不會載入。見 `noctq_comfy.beside()`。`Loaded.through()` 和 `Card.before()` 照同一條規則算。
+- 要不要這樣做，只看 `noctq_comfy.KEEPS_LAST` 這一行。它還沒有在真的顯示卡上量過。改成 `False` 就完全回到原來的 graph，計畫也跟著變。只想比較一次時，用環境變數 `NOCTQ_KEEPS_LAST=0` 啟動。
+- `comfy_args` 有 `--cache-ram` 而且記憶體夠時，沒有提到的模型也會留著，見 `keeps()`。
+- 大模型寫字時，會連排隊中的新圖一起寫。哪些可以先寫由 `early()` 決定，工作台的 `write_waiting()` 和計畫的 `in_line()` 都用它。
+- 網頁上的秒數只有一個來源。「開始生圖」下面那一行、整批的時間和「畫質」的提示，都用 `/api/steps` 的計畫。正在畫的倒數用同一張清單，見 `taskSteps.remains()`。
 - 新增一種步驟時，改 `KEYS`、`STEPS` 和那件事的函式（例如 `picture()`、`words()`）。會載入模型的程式碼用 `noctq_steps.told.get()(…)` 說出它正在做什麼，沒有成功時說 `'failed'`。
 - `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。
 - 別的地方要畫同一張清單，呼叫 `taskSteps.show(節點, 工作)`。它自己會更新，並回傳每一列。`taskSteps.present(列)` 給只放得下一步的地方，`taskSteps.remains(列)` 是還要幾秒，不知道時是 `null`。

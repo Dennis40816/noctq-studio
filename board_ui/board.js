@@ -39,15 +39,15 @@ function candidateNotice(){
  quantity.disabled=sending;
  el('countLabel').textContent=(quantity.value||'?')+' 張';el('moreLabel').textContent=matchMedia(PHONE).matches&&quantity.value!=='1'?el('countLabel').textContent:'更多';
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
- const job=b&&data.jobs.find(j=>j.id===b.current),pace=b?job&&paceOf(job):planned?paceOf(plannedJob()):null,each=pace?.total;
+ const job=b&&data.jobs.find(j=>j.id===b.current),pace=b&&job&&paceOf(job),each=pace?.total,whole=planned&&taskSteps.expected();
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
- if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
+ if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail),countdown?.id===b.current&&!!job.way)+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
-  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+  planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{touchComposer();setButton();};
@@ -585,7 +585,7 @@ function controls(keepSize=false){
  if(regionFile||edit&&slots[1])size.value='';
  el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;renderOwn();
  if(!keepSize&&!edit)size.value='';
- preset.title=['畫質',presets[preset.value]?.note,paceText()].filter(Boolean).join('。');
+ showPace();
  el('regionPanel').querySelector('summary').textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';
  window.noctqSizeChanged?.();
  el('negativeBox').hidden=!negativePrompt||edit;renderNegative();renderBackdrop();renderArt();prompt.required=!wordless();
@@ -2009,12 +2009,11 @@ function ownSeconds(pace,pictures,large,text){
  const next=nextText(pace,text),loads=Math.ceil(pictures/textsAtOnce(large,next));
  return loads*(pace.draw.new+pace.first)+(pictures-loads)*(pace.draw.ready+next);
 }
-const batchSeconds=(pace,pictures,vary,large,text)=>vary?ownSeconds(pace,pictures,large,text):pace.draw.new+pace.first+(pictures-1)*pace.draw.same;
-// What follows the picture of the moment. further: this one is still at its words, so a large model writes for the others too before it leaves.
-function restSeconds(pace,b,large,further,text){
+// What follows the picture of the moment. further: this one is still at its words, so a large model writes for the others too before it leaves. counted: its own time holds those texts already.
+function restSeconds(pace,b,large,further,text,counted=false){
  if(!b.vary)return b.left*pace.draw.same;
  const next=nextText(pace,text),ready=b.left-b.texts,now=further?Math.min(b.texts,Math.max(0,textsAtOnce(large,next)-1-ready)):0;
- return (ready+now)*pace.draw.ready+now*next+ownSeconds(pace,b.texts-now,large,text);
+ return (ready+now)*pace.draw.ready+(counted?0:now*next)+ownSeconds(pace,b.texts-now,large,text);
 }
 // One countdown for the whole job. A new estimate makes it faster or holds it still. It goes up only when it was far off.
 function steadyLeft(held,id,target,now){
@@ -2083,10 +2082,7 @@ function measuredSeconds(){
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
  return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)));
 }
-function paceText(){
- const own=typicalSeconds(plannedJob()),known=measuredSeconds();
- return own?'這台電腦最近約 '+formatDuration(own):known?'模型載入後約 '+formatDuration(known)+'（RTX 5060 Ti 16 GB 實測）':'';
-}
+const showPace=()=>{const said=['畫質',presets[preset.value]?.note,taskSteps.pace()].filter(Boolean).join('。');if(preset.title!==said)preset.title=said;};
 function plannedJob(){
  const edit=!usesText();
  return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
@@ -2096,7 +2092,6 @@ function paceOf(job){
  const same=data.jobs.filter(j=>j.status==='done'&&j.result?.seconds>0&&kindOf(j)===kind);
  return jobPace(same.slice(0,5),same);
 }
-const typicalSeconds=job=>paceOf(job).total;
 const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
 const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
@@ -2112,8 +2107,9 @@ function measuredFor(job){
  const drawn=drawnFor(job),o=job.options??{};
  return drawn==null||wrote(job)&&o.helper==='clip'?null:drawn+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
-// Seconds until the picture is there, or null when nothing is known yet.
+// Seconds until the picture is there, or null when nothing is known yet. The list of the steps shows the same work, so its time counts wherever there is one.
 function secondsLeft(job,now){
+ const left=job.way&&!job.way.over?taskSteps.remains(taskSteps.of(job)):null;if(left!=null)return left;
  const {step,total}=job,usual=paceOf(job),stage=job.stage||'',tail=usual.tail??3;
  if(step>0&&total>=step&&stage==='取樣中'){
   if(sampleRun?.id!==job.id||step<sampleRun.last)sampleRun={id:job.id,first:step,from:now,last:step,at:now};
@@ -2133,8 +2129,8 @@ function samplingEstimate(job,now){
  const elapsed=(now-Date.parse(job.created))/1000,used=elapsed>=1?'已用 '+formatDuration(elapsed):'';
  // The wait for the card belongs to someone else's work, so the clock of this job starts after it.
  if(splitStage(job.stage).detail){countdown=null;startedAt={id:job.id,at:now};return [used,'輪到後會自動開始'].filter(Boolean).join(' · ');}
- // A large model writes for the next pictures too. How many it manages is not known, so this picture counts down after that.
- if(furtherWords(job)){countdown=null;startedAt={id:job.id,at:now,written:'new'};return used;}
+ // A large model writes for the next pictures too. How many it manages is not known, so without a plan this picture counts down after that.
+ if(furtherWords(job)&&!job.way){countdown=null;startedAt={id:job.id,at:now,written:'new'};return used;}
  if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand?candidates.vary?'ready':'same':job.words??null};
  countdown=steadyLeft(countdown,job.id,secondsLeft(job,now),now);
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));

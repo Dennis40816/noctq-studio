@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'batchNews', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'batchNews', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -382,27 +382,29 @@ test('earlier jobs of a kind say how long the whole job, one step and the end ta
 
 test('the time of a batch counts every text, and loading a large model once', () => {
   const job = (total, more = {}) => ({result: {seconds: 9, timing: {total, ...more}}}), all = jobs => ui.jobPace(jobs.slice(0, 5), jobs);
+  // From the first moment of its first picture. Before the start the server says it, see steps.js.
+  const batch = (pace, pictures, vary, large, text) => pace.total + ui.restSeconds(pace, {left: pictures - 1, vary, texts: vary ? pictures - 1 : 0}, large, true, text);
   // A large model: 30 seconds for loading and the first text, 4 for each of the next three. Then four pictures.
   const own = [job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(58, {write: 42, more: 12, texts: 4})];
   const shared = [job(8, {words: 'same'}), job(8, {words: 'same'}), job(8, {words: 'same'}), job(46, {write: 30})];
   for (const jobs of [own, [...own, ...shared], [...shared, ...own]]) {
     const pace = all(jobs);
-    assert.deepEqual([pace.first, pace.next, pace.total, ui.batchSeconds(pace, 4, true, true, 6)], [30, 4, 46, 94], 'what else was drawn changes nothing');
+    assert.deepEqual([pace.first, pace.next, pace.total, batch(pace, 4, true, true, 6)], [30, 4, 46, 94], 'what else was drawn changes nothing');
   }
-  assert.equal(ui.batchSeconds(all([...own, ...shared]), 4, false, true, 6), 70);
-  assert.equal(ui.batchSeconds(all(shared), 4, true, true, 6), 46 + 3 * (16 + 6), 'nobody has measured one more text yet');
-  assert.equal(ui.batchSeconds(all(own), 9, true, true, 6), 2 * 46 + 7 * 16, 'it is loaded again after eight texts');
+  assert.equal(batch(all([...own, ...shared]), 4, false, true, 6), 70);
+  assert.equal(batch(all(shared), 4, true, true, 6), 46 + 3 * (16 + 6), 'nobody has measured one more text yet');
+  assert.equal(batch(all(own), 9, true, true, 6), 2 * 46 + 7 * 16, 'it is loaded again after eight texts');
   // The built-in model writes one before each picture. With the same words, only the first picture waits for it.
   const each = [job(16, {write: 6}), job(16, {write: 6})], one = [job(7, {words: 'same'}), job(16, {write: 6})];
-  assert.deepEqual([ui.batchSeconds(all([...each, ...one]), 4, true, false, 6), ui.batchSeconds(all([...one, ...each]), 4, false, false, 6)], [64, 37]);
-  assert.equal(ui.batchSeconds(all([job(10)]), 4, false, false, 6), 40, 'nothing was written');
+  assert.deepEqual([batch(all([...each, ...one]), 4, true, false, 6), batch(all([...one, ...each]), 4, false, false, 6)], [64, 37]);
+  assert.equal(batch(all([job(10)]), 4, false, false, 6), 40, 'nothing was written');
   // What is left after the picture of the moment.
   const pace = all([...own, ...shared]), left = (b, further) => ui.restSeconds(pace, {left: 3, ...b}, true, further, 6);
   assert.deepEqual([left({vary: false, texts: 0}), left({vary: true, texts: 0}), left({vary: true, texts: 2}, true), left({vary: true, texts: 1}, false)], [24, 36, 44, 24 + 46]);
-  assert.equal(pace.total + left({vary: true, texts: 3}, true), ui.batchSeconds(pace, 4, true, true, 6), 'the countdown begins where the plan was');
+  assert.equal(ui.restSeconds(pace, {left: 3, vary: true, texts: 3}, true, true, 6, true), 36, 'the plan of the running picture holds the other texts already');
   assert.equal(left({left: 11, vary: true, texts: 9}, true), 2 * 12 + 5 * 16 + 46 + 3 * 16, 'eight texts at most before this picture, and the others later');
   const small = all([...each, ...one]);
-  assert.equal(small.total + ui.restSeconds(small, {left: 3, vary: true, texts: 3}, false, true, 6), ui.batchSeconds(small, 4, true, false, 6), 'the built-in model writes for one picture');
+  assert.equal(ui.restSeconds(small, {left: 3, vary: true, texts: 3}, false, true, 6), 48, 'the built-in model writes for one picture');
 });
 
 test('the countdown never goes up for a small correction, and it ends with the job', () => {
@@ -663,19 +665,23 @@ test('what is drawn of the steps has words for everything, and none that could b
   // A load for the check belongs to the time after the picture, like the check itself.
   const later = [{key: 'load', id: 'clip', model: '8B', usual: 7, leaves: 'image', later: true}, {key: 'look', id: 'clip', model: '8B', usual: 5, later: true}];
   assert.equal(steps.listHTML([...LARGE_PLAN.slice(0, 5), ...later]).match(/畫好之後才做/g).length, 2);
-  const uses = ['draw', 'write', 'read', 'tell', 'test', 'train'].map(key => ({key, ids: [['draw', 'train'].includes(key) ? 'image' : 'ollama'], cost: ['draw', 'train'].includes(key) ? 0 : 40})), table = steps.usesHTML({uses, on: 'image'}, {name: id => ({image: '生圖模型', ollama: 'Qwen4'})[id], keep: 300});
+  const uses = ['draw', 'write', 'read', 'tell', 'test', 'train'].map(key => ({key, ids: [['draw', 'train'].includes(key) ? 'image' : 'ollama'], cost: ['draw', 'train'].includes(key) ? 0 : 40, back: true})), table = steps.usesHTML({uses, on: 'image'}, {name: id => ({image: '生圖模型', ollama: 'Qwen4'})[id], keep: 300});
   assert.match(table, /現在在顯示卡上/); assert.match(table, /畫完會留 5 分鐘/); assert.match(table, /data-set="helper:builtin"/); assert.doesNotMatch(table, /undefined|NaN/);
 });
 
 test('the table of the tasks does not contradict itself', () => {
   const names = {name: id => ({image: '生圖模型', builtin: '官方 8B', clip: '8B', ollama: 'Qwen4'})[id], keep: 300}, row = (one, more = {}) => steps.usesHTML({uses: [{key: 'read', ids: ['builtin'], cost: 0, ...one}], on: ''}, {...names, ...more}).match(/<details[\s\S]*<\/details>/)[0];
   // The model of the image model is on the card beside it, however long it takes until the picture models are back.
-  let read = row({cost: 7.9, gone: true}); assert.doesNotMatch(read, /要離開|要換模型/); assert.match(read, /多載入/); assert.match(read, /看完就離開，下一張圖要再載入/);
-  assert.match(row({cost: 3.4}), /看完只要把生圖模型載回來/);
+  let read = row({cost: 7.9, gone: true, back: true}); assert.doesNotMatch(read, /要離開|要換模型/); assert.match(read, /多載入/); assert.match(read, /看完就離開，下一張圖要再載入/);
+  read = row({cost: 3.4, back: true}); assert.match(read, /看完只要把生圖模型載回來/); assert.match(read, /class="far">要載回來</);
+  read = row(); assert.match(read, /不用另外載入/); assert.match(read, /class="near">不用換</); assert.doesNotMatch(read, /載回來/);
   // Another one needs the card for itself, however quickly it is loaded. On a phone nobody sees the heading, so the words say what happens.
-  for (const id of ['ollama', 'clip']) { read = row({ids: [id], cost: 2}); assert.match(read, /class="near">要換模型</); assert.match(read, /class="far">要離開</); }
+  for (const id of ['ollama', 'clip']) { read = row({ids: [id], cost: 2, back: true}); assert.match(read, /class="near">要換模型</); assert.match(read, /class="far">要離開</); }
   // Only a model in Ollama or Basalt writes several texts before the picture models come back.
-  const write = id => row({key: 'write', ids: [id], cost: 19}); assert.match(write('ollama'), /會先寫好幾份再換回來/); assert.match(write('clip'), /每一張都要換過去，再換回來/); assert.doesNotMatch(write('clip'), /先寫好幾份/);
+  const write = id => row({key: 'write', ids: [id], cost: 19, back: true}); assert.match(write('ollama'), /會先寫好幾份再換回來/); assert.match(write('clip'), /每一張都要換過去，再換回來/); assert.doesNotMatch(write('clip'), /先寫好幾份/);
+  // The other text model leaves the picture models where they are, when a text names them. Then no word says that they go.
+  for (const key of ['read', 'write', 'look', 'again']) { read = row({key, ids: ['clip'], cost: 7, back: false}); assert.match(read, /class="near">多載入</); assert.match(read, /class="far">留著</); assert.doesNotMatch(read, /換|要離開|載回來/); }
+  const seats = back => steps.usesHTML({uses: [{key: 'read', ids: ['clip'], cost: 7, back}], on: ''}, names); assert.match(seats(true), /要自己用整張卡/); assert.doesNotMatch(seats(false), /要自己用整張卡/);
   // Nothing is kept: every picture loads its models, and the word in the row says the same as the sentence.
   const none = row({key: 'draw', ids: ['image'], cost: 7.9}, {keep: 0}); assert.match(none, /每次載入/); assert.match(none, /約 8 秒/); assert.match(none, /畫完就離開/); assert.doesNotMatch(none, /不用換|留著/);
 });

@@ -102,7 +102,7 @@ function lineHTML(rows,{tag='button',size=''}={}){
   const kind=look(r.state??'')+(r.later?' later':'')+(i>drawn&&drawn>=0?' after':'')+(r.key==='wait'?' wait':'');
   if(r.key==='load'){out.push(`<span class="swap ${kind}"><span class="w">${sign('swap')}</span><span class="u">${r.sure===false?'可能':brief(spent(r))}</span></span>`);return;}
   if(i&&shown[i-1].key!=='load')out.push(`<span class="to${i>drawn&&drawn>=0?' after':''}">${sign('to')}</span>`);
-  const under=r.state==='skip'?'寫好了':alone(r)?shortName(r.model):'';
+  const under=r.state==='skip'?r.note?'一起寫':'寫好了':alone(r)?shortName(r.model):''; // note: an earlier job writes these words too, when it is its turn.
   out.push(`<span class="${kind}"><span class="w">${sign(STEPS[r.key][1])}<b>${STEPS[r.key][0]}${times(r)>1?`<i> ×${times(r)}</i>`:''}</b></span><span class="u${alone(r)?' who':''}">${safe(under)}</span></span>`);
  });
  const short=answer(rows,true)+'<i>模型</i>',waits=rows.some(r=>r.key==='wait'),say=rows.filter(r=>r.key!=='end').map(spoken).join('；')+'。'+planned(rows)+'，'+answer(rows)+'。';
@@ -133,12 +133,13 @@ function beforeHTML(rows,{instead,size='',from=''}={}){
 // The table: which task takes which model, by what is chosen now. rows: what the server says to {uses}. name: the name of a model. keep: how long the models of a picture stay, in seconds.
 const TASKS={draw:'畫新圖',edit:'改圖',write:'補寫細節',look:'看圖核對',again:'沒照做時重畫',pose:'照片的姿勢',read:'分析圖片、中英對照',talk:'對話',tell:'寫描述',test:'檢查描述',cut:'去背',train:'訓練',try:'試畫'};
 const GROUPS=[['畫圖',['draw','edit','write','look','again','pose']],['看圖和文字',['read','talk']],['訓練',['tell','test','cut','train','try']]];
+// back: the picture models leave for it and are loaded again.
 function sayUse(r,keep){
- const large=r.ids.some(id=>alone({id})),held=keep?'畫完會留 '+span(keep).replace(' 分',' 分鐘')+'，下一張不用再載入。':'畫完就離開，下一張要再載入。';
+ const large=r.ids.some(id=>alone({id})),clip=r.ids.includes('clip'),beside=clip&&!r.back?'要先載入它，生圖模型留著。':!large&&!(r.cost>=.5)?'和畫圖是同一組模型，不用另外載入。':'',held=keep?'畫完會留 '+span(keep).replace(' 分',' 分鐘')+'，下一張不用再載入。':'畫完就離開，下一張要再載入。';
  return {draw:held,edit:'預設照你的原句改，不先補寫。'+held,
-  write:r.ids.includes('clip')?'一次畫多張時，每一張都要換過去，再換回來。':large?'一次畫多張時，會先寫好幾份再換回來。':'和畫圖是同一組模型。寫完只要把生圖模型載回來。',
-  look:'圖畫好後才看，不影響這張圖出來的時間。',again:'先把要求寫清楚再畫'+(large?'，所以又換一次。':'。'),pose:'姿勢模型只在這時載入，算在 20 到 30 秒裡。',
-  read:large?'每次都要換過去，再換回來。':r.gone?'和畫圖是同一組模型，但看完就離開，下一張圖要再載入。':'和畫圖是同一組模型。看完只要把生圖模型載回來。',talk:'答完會留 2 分鐘，接著問不用再載入。要畫圖時會馬上讓出。',
+  write:beside||(clip?'一次畫多張時，每一張都要換過去，再換回來。':large?'一次畫多張，或有別件在排隊時，會先寫好幾份再換回來。':'和畫圖是同一組模型。寫完只要把生圖模型載回來。'),
+  look:'圖畫好後才看，不影響這張圖出來的時間。',again:'先把要求寫清楚再畫'+(large?clip&&!r.back?'，所以要先載入它。':'，所以又換一次。':'。'),pose:'姿勢模型只在這時載入，算在 20 到 30 秒裡。',
+  read:large&&!clip?'看完會留 1 分鐘，接著看不用再載入。要畫圖時會馬上讓出。':r.gone?(large?'':'和畫圖是同一組模型，但')+'看完就離開，下一張圖要再載入。':beside||(clip?'要換過去，再換回來。':'和畫圖是同一組模型。看完只要把生圖模型載回來。'),talk:'答完會留 2 分鐘，接著問不用再載入。要畫圖時會馬上讓出。',
   tell:large?'整批只載入一次。':'和畫圖是同一組模型，但訓練的程式要自己載入一次。',test:r.same?'和寫描述用同一個，不用輪流。':'和寫描述的不同，所以兩個要輪流載入。',
   cut:'用畫圖的模型。',train:'開始時載入，約 1 分鐘。要畫圖時會先讓給圖，之後再載入一次。',try:'訓練先讓出顯示卡，畫完再載回來，約 30 秒。'}[r.key];
 }
@@ -148,12 +149,13 @@ function insteadOf(r,rows){
  return large&&['write','again','read'].includes(r.key)?['改用內建模型','helper:builtin']:large&&r.key==='tell'?['改用內建模型','writer:builtin']:null;
 }
 function usesHTML({uses:rows,on},{name,keep}){
- const large=[...new Set(rows.flatMap(r=>r.ids).filter(id=>alone({id})))],here='<br>現在在顯示卡上',box=(ids,words,note)=>`<div${ids.includes(on)?' class="on"':''}><b>${safe(words)}</b><small>${note}${ids.includes(on)?here:''}</small></div>`;
+ // The other text model stays out of the way of the picture models, unless they have to leave for its words.
+ const large=[...new Set(rows.flatMap(r=>r.ids).filter(id=>alone({id})&&(id!=='clip'||rows.some(r=>r.back&&r.ids.includes(id)&&['write','look','read'].includes(r.key)))))],here='<br>現在在顯示卡上',box=(ids,words,note)=>`<div${ids.includes(on)?' class="on"':''}><b>${safe(words)}</b><small>${note}${ids.includes(on)?here:''}</small></div>`;
  const seats=large.length?`<div class="way-seats">${box(['image','builtin','pose'],'生圖＋內建模型','一起放得下')}${sign('swap')}${box(large,large.map(name).join('、'),'要自己用整張卡')}</div>`:'';
  const row=r=>{
-  const special={train:'用整張卡',try:'訓練先讓開',test:r.same&&r.ids.some(id=>alone({id}))&&'不用再換'}[r.key]||null,swap=!special&&r.ids.some(id=>alone({id})),cost=r.cost>=.5?'約 '+brief(r.cost):'',other=insteadOf(r,rows);
+  const special={train:'用整張卡',try:'訓練先讓開',test:r.same&&r.ids.some(id=>alone({id}))&&'不用再換'}[r.key]||null,swap=!special&&r.back&&r.ids.some(id=>alone({id})),cost=r.cost>=.5?'約 '+brief(r.cost):'',other=insteadOf(r,rows);
   // Only another model that needs the card for itself changes the models. What belongs to the image model is loaded beside it or again. near: on a phone, where no heading says whom it is about.
-  const [near,far]=special?[special,special]:swap?['要換模型','要離開']:!cost?keep?['不用換','留著']:['不用多載','不用多載']:['draw','edit'].includes(r.key)?['每次載入','每次載入']:['多載入','要載回來'];
+  const [near,far]=special?[special,special]:swap?['要換模型','要離開']:!cost?keep?['不用換','留著']:['不用多載','不用多載']:['draw','edit'].includes(r.key)?['每次載入','每次載入']:['多載入',r.back?'要載回來':'留著'];
   return `<details data-key="${r.key}"><summary>${sign(STEPS[r.key][1])}<span class="n">${TASKS[r.key]}</span><span class="u">${safe([...new Set(r.ids.map(name))].join('、'))}</span><span class="c${swap?' swap':''}">${swap?sign('swap'):''}<span class="leave"><span class="near">${near}</span><span class="far">${far}</span></span><span class="cost">${cost}</span></span></summary><div class="open">${r.way?lineHTML(r.way,{tag:'div'}):''}<p>${sayUse(r,keep)}</p>${other?`<button type="button" class="way-do" data-set="${safe(other[1])}">${other[0]}</button>`:''}</div></details>`;
  };
  return `<div class="way-uses">${seats}${GROUPS.map(([title,keys],n)=>`<h5>${title}</h5>${n?'':'<div class="cols" aria-hidden="true"><span></span><span>事情</span><span>模型</span><span>生圖模型</span><span>多花</span></div>'}${rows.filter(r=>keys.includes(r.key)).map(row).join('')}`).join('')}</div>`;
@@ -222,14 +224,14 @@ const post=async body=>{
 function draft(){
  const job=plannedJob(),writes=willWrite()&&!longEnough(),many=quantity.validity.valid?quantity.valueAsNumber:1,look=artNow();
  return {reference:!!job.reference_url,count:many,ready:writes&&!otherHelper()&&aheadReady(),draw:measuredSeconds()||undefined,
-  options:{...job.options,reference2:!!job.reference2_url,expand:writes,vary:many>1&&usesText()&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
+  options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:many>1&&usesText()&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
 }
 // Anything that may change the answer calls this. It asks once the page is quiet, and only when the question or the card is a different one. While models are kept it asks again after some seconds, see until in noctq_steps.answer().
 function changed(){
  const running=data.jobs.find(j=>j.id===data.active);if(running?.way&&!heard.has(running))heard.set(running,performance.now());
  clearTimeout(wait);wait=setTimeout(ask,150);
 }
-const card=()=>{const l=hardware?.lease;return [l?.state,l?.mine,l?.task,l?.model,l?.environment,data.active,data.line?.length,!!data.looking?.now,!!data.analyzing,l?.waiting?.map(w=>w.environment+' '+w.task).join()];};
+const card=()=>{const l=hardware?.lease;return [l?.state,l?.mine,l?.task,l?.model,l?.environment,data.active,data.line?.filter(j=>!j.stuck).length,!!data.looking?.now,!!data.analyzing,l?.waiting?.map(w=>w.environment+' '+w.task).join()];};
 async function ask(again=false){
  if(document.hidden||!lastBoardRead||pollingError)return;
  const body=draft(),key=JSON.stringify([body,card()]);if(key===asked&&again!==true)return drawLine(); // The first word brings the line back, see idle().
@@ -239,12 +241,15 @@ async function ask(again=false){
  drawLine();
 }
 // While our own pictures are drawn, a line without a word in the composer would look like a second clock for the one that was just started. Its room stays.
-const idle=()=>(data.active||data.line?.length)&&!finalText().trim()&&!slots.some(Boolean);
+const idle=()=>(data.active||data.line?.some(j=>!j.stuck))&&!finalText().trim()&&!slots.some(Boolean);
 function drawLine(){
  const box=el('wayBox');if(put(box,plan&&!idle()?lineHTML(plan.steps):''))fit(box.firstElementChild);
  if(el('wayDialog').open)drawBefore();
+ candidateNotice();showPace(); // They name the same time.
 }
-const drawBefore=()=>{if(plan)put(el('wayPlan'),beforeHTML(plan.steps,{instead:plan.instead,size:el('sizenote').textContent,from:typicalSeconds(plannedJob())?'時間照這台電腦最近的圖估算':'畫圖的時間照 RTX 5060 Ti 16 GB 估算'}));};
+// The time of what stands in the composer: all its pictures, from the moment when the card is free. Every other place takes it from here.
+const expected=()=>plan&&total(plan.steps),pace=()=>plan&&expected()!=null?planned(plan.steps):'';
+const drawBefore=()=>{if(plan)put(el('wayPlan'),beforeHTML(plan.steps,{instead:plan.instead,size:el('sizenote').textContent,from:plan.own?'時間照這台電腦最近的圖估算':'畫圖的時間照 RTX 5060 Ti 16 GB 估算'}));};
 
 // ---------- the table ----------
 let usesAsked='',usesTurn=0,usesOf='';
@@ -279,5 +284,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){asked='';changed();}}); // Nothing was asked meanwhile.
  changed();
 });
-return {of,show,present,remains,total,used,answer,about,changed,table,put,sign,STEPS};
+return {of,show,present,remains,expected,pace,total,used,answer,about,changed,table,put,sign,STEPS};
 })();
