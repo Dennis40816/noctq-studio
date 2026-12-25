@@ -5143,8 +5143,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   // While others are being done, this one joins the line.
   let drawn='',asking=false,waits=false; // Asked for, and its turn has not come yet. From its first picture on, the run tells who waits.
   const single=(step,more={})=>{if(now.run?.going)toast('排進去了，輪到就會做。');else setSweep('');unsent=null;asking=waits=true;return act('run',{step,file,...more},name).then(out=>{asking=false;waits=waits&&!!out;if(!out&&shown?.file===file)fillPic();if(now?.name===name)void look(name);return out;});};
-  const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=key=>{
-   const was=list(key),on=!was.includes(file);
+  const list=(key,was=now.settings[key])=>now?.name===name?now.settings[key]:was,flip=(key,on=!list(key).includes(file))=>{ // A box says what is wanted itself: a second press may come before the answer to the first.
+   const was=list(key);
    void act('settings',()=>({[key]:[...list(key,was).filter(x=>x!==file),...(on?[file]:[])]}),name);
   };
   // With a hint that was typed for this picture, or that is still to be followed.
@@ -5176,7 +5176,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   // The same words serve the card and the large view, so that both always say the same.
   const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
   const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
-  const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
+  const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背',!el('picOnly').checked),picExam:()=>flip('考題',el('picExam').checked),picDrop:()=>away.onclick()};
   return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
    if(seen.older.length&&!p.older.length&&!p.words)wordings=[saved],at=0,which(); // Emptied, and what stood there before too.
    seen=p;const size=narrow.matches?words.value.length:0,told=size?size.toLocaleString()+' 字':'';if(long.textContent!==told){long.textContent=told;long.hidden=!told;}
