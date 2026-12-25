@@ -1034,12 +1034,14 @@ class BoardFlow(unittest.TestCase):
         self.assertIsNone(listing['active'])
         self.assertEqual((listing['last_batch']['done'], listing['last_batch']['total']), (1, 1))
 
-    def test_a_failure_ends_the_batch_and_says_why(self):
+    def test_every_picture_of_a_batch_is_tried_and_it_says_why_they_failed(self):
         self.main.control(mode='oom')
-        self.main.wait(self.main.submit(count=9))
-        last = self.main.call('/api/jobs')[1]['last_batch']
-        self.assertEqual((last['done'], last['total']), (0, 9))
-        self.assertIn('顯存不足', last['reason'])
+        before = self.main.control()['prompt']
+        self.main.submit(count=4)
+        listing = self.batch_end()
+        self.assertEqual([listing['last_batch'][k] for k in ('done', 'failed', 'total')], [0, 4, 4])
+        self.assertEqual((self.main.control()['prompt'], [j['status'] for j in listing['jobs'][:4]]), (before + 4, ['failed'] * 4))
+        self.assertIn('顯存不足', listing['last_batch']['reason'])
 
     def test_references_can_be_used_again_without_a_new_upload(self):
         size = (1200, 800)

@@ -136,7 +136,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 沒有排隊的程式 | `noctq_live_status.py` | 向 `other_ollama_url` 查詢已載入的模型。其他程式沒有名稱，只在租約空著而且顯存仍超過 `gpu_admission_mib` 時算數。只提醒，不擋工作 |
 | 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
 | 送進模型的文字 | `noctq_comfy.py` | 送出前回報節點裡的文字，存成該筆工作的 `options.sent` |
-| 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張成功才會送下一張 |
+| 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張結束後才送下一張。有一張失敗時，後面的照樣畫，`last_batch` 的 `failed` 是失敗的張數，`reason` 是最後一次失敗的原因。只有人按停止，或工作台關閉，才會提早結束。第二張起，如果 ComfyUI 沒有回應，就等到它連上再畫（`comfy_back`） |
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下，所以那一張永久刪除了也還知道。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶 |

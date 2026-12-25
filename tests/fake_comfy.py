@@ -2,8 +2,10 @@
 
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
-code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+code. leaves ends it too, with the first question after that many pictures were collected. trip lets the picture with this number
+from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
+finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
+refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
 import contextlib
@@ -30,7 +32,7 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -160,11 +162,12 @@ async def work():
             running.pop(pid, None)
             history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
             continue
-        encode = '5' if graph['4']['class_type'] == 'LoadImage' else '4'
+        encode, trips = '5' if graph['4']['class_type'] == 'LoadImage' else '4', state['trip'] > 0
         await tell(client, 'executing', {'node': encode, 'prompt_id': pid})
         await asyncio.sleep(.02)
         await tell(client, 'executing', {'node': '6', 'prompt_id': pid})
-        if state['mode'] == 'oom':
+        state['trip'] -= state['trip'] > 0
+        if state['mode'] == 'oom' or trips and not state['trip']:
             status = {'status_str': 'error', 'completed': False, 'messages': [['execution_error', {
                 'node_type': 'KSampler', 'exception_type': 'torch.OutOfMemoryError',
                 'exception_message': 'CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0'}]]}
@@ -245,6 +248,9 @@ async def record(request):
         state['history_errors'] -= 1
         return web.Response(status=500)
     pid = request.match_info['pid']
+    if state['leaves'] and any(o.get('images') for o in history.get(pid, {}).get('outputs', {}).values()):
+        state['leaves'] -= 1
+        state['left'] = not state['leaves']
     return web.json_response({pid: history[pid]} if pid in history else {})
 
 
@@ -283,11 +289,18 @@ async def socket(request):
     return ws
 
 
+@web.middleware
+async def leave(request, handler):
+    if state.get('left'):
+        os._exit(0)
+    return await handler(request)
+
+
 async def start(app):
     app['worker'] = asyncio.create_task(work())
 
 
-app = web.Application(client_max_size=64 * 1024 ** 2)
+app = web.Application(client_max_size=64 * 1024 ** 2, middlewares=[leave])
 app.on_startup.append(start)
 app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),

@@ -503,8 +503,9 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
                 write_further(jid, run, number + 1)
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
-        elif run:
-            run.update(changed)
+        elif run:  # The first one may have failed before it had any words. The others are drawn from its files all the same.
+            files = {key: name for key, name in reference_names(run['id']).items() if opts.get(key)}
+            run.update({**changed, 'options': json.dumps({**opts, **files}, ensure_ascii=False)})
     return text
 
 
@@ -592,6 +593,9 @@ def still_worn(opts):
         return None
 
 
+BEGINS = '檢查顯卡與工作佇列'
+
+
 async def process(jid, opts, reference, prompt):
     global active, generation, redrawing, yielding
     generation = noctq_stop.Generation(jid)
@@ -612,7 +616,9 @@ async def process(jid, opts, reference, prompt):
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
-        await settle(jid, status='running', stage='檢查顯卡與工作佇列')
+        await settle(jid, status='running', stage=BEGINS)
+        if batch and batch['current'] == jid and len(batch['ids']) > 1:
+            await comfy_back(jid)
         steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
@@ -674,6 +680,7 @@ async def process(jid, opts, reference, prompt):
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
     finally:
+        stopped = generation.requested.is_set() or generation.dispatched or noctq_stop.closing.is_set()
         if generation.requested.is_set() and not reason:
             reason = '已依要求停止'
         noctq_stop.current.reset(token)
@@ -686,7 +693,7 @@ async def process(jid, opts, reference, prompt):
         active = None
         if redrawing == jid:
             redrawing = yielding = None
-        next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn')
+        next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped)
         bump()
         looker.start()
 
@@ -875,19 +882,39 @@ def begin(token, prompt, reference, opts, count=1, fixed=False):
     global batch, last_batch
     last_batch = None
     if count > 1:
-        batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
+        batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
     launch(process(token, opts, reference, prompt))
+
+
+AWAY = 'ComfyUI 沒有回應，連上後會自動接著畫。'
+
+
+async def comfy_there():
+    try:
+        await asyncio.to_thread(noctq_comfy.api, '/queue')
+    except (noctq_comfy.ComfyError, OSError, ValueError):
+        return False
+    return True
+
+
+async def comfy_back(jid):
+    """The same for the next picture of a batch. It is there and waits, so the person sees why and can stop it."""
+    waited = False
+    while not await comfy_there():
+        noctq_stop.check()
+        if not waited:
+            waited = True
+            progress(jid, stage=AWAY)
+        await asyncio.sleep(.5)
+    if waited:
+        progress(jid, stage=BEGINS)
 
 
 async def comfy_answers():
     """Without ComfyUI every waiting job would fail one after another, so the line stands still until it is back."""
     global line_note
-    try:
-        await asyncio.to_thread(noctq_comfy.api, '/queue')
-        note = None
-    except (noctq_comfy.ComfyError, OSError, ValueError):
-        note = 'ComfyUI 沒有回應，連上後會自動接著畫。'
+    note = None if await comfy_there() else AWAY
     if note != line_note:
         line_note = note
         bump()
@@ -956,15 +983,20 @@ async def leave_line(req):
     return reply({'removed': gone})
 
 
-def next_in_batch(jid, reason, warned=False):
-    """Runs on the server, so closing or reloading the page no longer ends a batch."""
+def next_in_batch(jid, reason, warned=False, stopped=False):
+    """Runs on the server, so closing or reloading the page no longer ends a batch.
+
+    Only a person ends it early. A picture that failed is counted, and the next one is drawn."""
     global active, batch, last_batch
     if not batch or batch['current'] != jid:
         return
-    if not reason:
+    if reason:
+        batch['reason'] = reason
+        batch['failed'] += not stopped
+    else:
         batch['done'] += 1
         batch['warned'] += warned
-    if not reason and batch['left']:
+    if batch['left'] and not stopped:
         token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
         if batch.get('words'):  # Written while the large model was there.
             ready = batch['words'].pop(0)
@@ -985,8 +1017,9 @@ def next_in_batch(jid, reason, warned=False):
             return
         except (ValueError, sqlite3.Error) as exc:
             discard(made)
-            reason = plain_error(exc)
-    last_batch = {'id': batch['id'], 'ids': batch['ids'], 'total': batch['total'], 'done': batch['done'], 'warned': batch['warned'], 'reason': reason, 'ended': stamp()}
+            batch['reason'] = plain_error(exc)
+    # reason: why some are missing, or None. It is the last one that was told.
+    last_batch = {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, 'ended': stamp()}
     batch = None
 
 
@@ -1006,7 +1039,7 @@ def batch_view():
     # texts: how many the pictures after this one still need. The page counts their time.
     vary = in_batch('vary')
     texts = batch['left'] - len(batch.get('words', ())) if vary else 0
-    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
+    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
 
 
 def launch(work):

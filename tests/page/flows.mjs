@@ -364,7 +364,7 @@ const flows = {
     const box = `document.querySelector('#prompt').value`, chosen = `[${box},art.key,document.querySelector('#candidateCount').value]`, look = await p.run(`'s:'+looks[0].id`);
     const wear = key => p.run(`setArt({key:'${key}',values:{}})`), fails = async meanwhile => {
       await p.until(`data.active&&${box}===''`, 'it is on its way'); const id = await p.run('data.active'); await meanwhile();
-      await p.until(`!data.active&&data.jobs[0].id==='${id}'&&data.jobs[0].status==='failed'`, 'it fails');
+      await p.until(`!data.active&&data.jobs.find(j=>j.id==='${id}').status==='failed'`, 'it fails');
     };
     await control({mode: 'cut', steps_delay: .05});
     await send('a stone bridge'); await fails(() => p.type('#prompt', 'typed meanwhile'));
@@ -373,6 +373,7 @@ const flows = {
     assert.deepEqual(await p.run(chosen), ['a stone bridge', '', '1'], 'a style that was changed meanwhile stays');
     await wear(look); await p.pick('#candidateCount', '3'); await p.run('quantity.oninput()'); await send(''); await fails(async () => { });
     assert.deepEqual(await p.run(chosen), ['a stone bridge', look, '3'], 'untouched, all of it comes back');
+    assert.deepEqual(await p.run(`[data.last_batch.failed,data.jobs.filter(j=>j.batch===data.last_batch.id).length]`), [3, 3], 'every one of them was tried');
     await tidy('a batch that failed');
   },
   async edit() {

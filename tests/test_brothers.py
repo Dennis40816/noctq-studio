@@ -18,7 +18,9 @@ from lab import Environment, picture, png
 from test_folders import fill
 
 
-class Marks(unittest.TestCase):
+class Workbench(unittest.TestCase):
+    """One for all tests of a class."""
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -30,7 +32,7 @@ class Marks(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
-        self.lab.control(mode='ok', writer='')
+        self.lab.control(mode='ok', writer='', trip=0, leaves=0)
         self.addCleanup(self.rest)
 
     def rest(self):
@@ -63,6 +65,8 @@ class Marks(unittest.TestCase):
         batch = self.lab.job(jid)['batch']
         return sorted(((j['id'], j['nth']) for j in self.group(jid) if j.get('batch') == batch), key=lambda one: one[1])
 
+
+class Marks(Workbench):
     def test_new_pictures_drawn_at_once_are_one_group_from_the_first_second(self):
         self.lab.control(steps_delay=.05)
         first = self.lab.submit(count=4)
@@ -211,6 +215,159 @@ class Marks(unittest.TestCase):
         self.assertEqual(list(chosen()), [two], 'another group is another choice')
         for code, path, body in ((404, 'f' * 32, {'picked': True}), (400, one, {}), (400, one, {'picked': 'now'}), (400, one, {'picked': 1})):
             self.assertEqual(self.lab.call(f'/api/jobs/{path}/pick', body)[0], code, body)
+
+
+class GoesOn(Workbench):
+    """One picture that fails does not end the others, and neither does a ComfyUI that is away for a while."""
+
+    def ended(self):
+        until = time.monotonic() + 60
+        while time.monotonic() < until:
+            if last := (now := self.now())['last_batch']:
+                return now, last
+            time.sleep(.05)
+        self.fail('the batch did not end')
+
+    def comfy_again(self):
+        self.lab.comfy.kill()
+        self.lab.comfy.start()
+
+    def away(self):
+        """The picture that waits because ComfyUI is gone."""
+        until = time.monotonic() + 40
+        while time.monotonic() < until:
+            now = self.now()
+            job = next((j for j in now['jobs'] if j['id'] == now['active']), {})
+            if job.get('stage', '').startswith('ComfyUI 沒有回應'):
+                return now, job
+            time.sleep(.05)
+        self.fail('nothing waits: ' + str([(j['status'], j['stage'], j['error']) for j in now['jobs'][:4]]))
+
+    def test_the_others_are_drawn_when_one_fails(self):
+        self.lab.control(trip=3)
+        first = self.lab.submit(count=4, seed=7)
+        now, last = self.ended()
+        self.assertEqual([(j['nth'], j['status'], j['options']['seed']) for j in now['jobs'][:4]], [(3, 'done', 10), (2, 'failed', 9), (1, 'done', 8), (0, 'done', 7)])
+        self.assertEqual([last[k] for k in ('id', 'done', 'failed', 'total')], [first, 3, 1, 4])
+        self.assertIn('顯存不足', last['reason'], 'the page still tells that one is missing, and why')
+        # It is drawn at its place. The one that failed goes to the trash.
+        failed, others = now['jobs'][1]['id'], [now['jobs'][n]['id'] for n in (3, 2, 0)]
+        code, made = self.lab.call('/api/again', {'id': failed, 'instead': True})
+        self.assertEqual((code, made['nth'], made['batch'], made['family']), (202, 2, first, first))
+        self.assertEqual(self.places(first), [(others[0], 0), (others[1], 1), (made['id'], 2), (others[2], 3)])
+        self.assertEqual((self.now()['trash'][0]['id'], self.now()['families'][first]), (failed, 4))
+        self.assertEqual(self.lab.call('/api/again', {'id': failed, 'instead': True})[0], 404, 'pressed twice, it is drawn once')
+        self.assertEqual(self.lab.wait(made['id'])['status'], 'done')
+        # Taken back: the new one goes, the old one comes. When both are wanted, no place has two pictures.
+        self.lab.call('/api/archive', {'ids': [made['id']], 'archive': True})
+        self.lab.call('/api/archive', {'ids': [failed], 'archive': False})
+        self.assertEqual([n for jid, n in self.places(first) if jid == failed], [2])
+        night = self.made(prompt='at night', previous=made['id'])
+        self.assertEqual(night['under'], {'batch': first, 'nth': 2})
+        self.lab.call('/api/archive', {'ids': [made['id']], 'archive': False})
+        self.assertEqual(self.places(first)[2:], [(failed, 2), (others[2], 3), (made['id'], 4)])
+        self.assertEqual(self.lab.job(night['id'])['under'], {'batch': first, 'nth': 4}, 'what was made from it goes along')
+
+    def test_a_failed_picture_that_waits_for_its_turn(self):
+        self.lab.control(trip=1)
+        first = self.lab.submit(prompt='make it blue', upload=png(picture()), count=2)
+        self.ended()
+        folder = self.lab.call('/api/folders', {'name': '藍色', 'ids': [first]})[1]['id']
+        self.lab.control(steps_delay=.1)
+        self.lab.submit(prompt='a green teapot')
+        made = self.lab.call('/api/again', {'id': first, 'instead': True})[1]
+        self.assertEqual((made['status'], made['nth'], made['folder']), ('waiting', 0, folder), 'it stands where the other one stood, also in its folder')
+        self.assertEqual(self.lab.call('/api/unqueue', {'ids': [made['id']]})[0], 200)
+        self.assertEqual([(j['id'], j['nth']) for j in self.now(Folders=folder)['held'][folder]['jobs']], [(first, 0)], 'without it the one that failed is there again')
+        made = self.lab.call('/api/again', {'id': first, 'instead': True})[1]
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        done = next(j for j in self.now(Folders=folder)['held'][folder]['jobs'] if j['id'] == made['id'])
+        self.assertEqual((done['status'], done['nth'], self.lab.call(done['reference_url'], raw=True)[0]), ('done', 0, 200))
+
+    def test_a_single_picture_that_failed(self):
+        self.lab.control(trip=1)
+        failed = self.made()
+        self.assertEqual(failed['status'], 'failed')
+        self.lab.control(trip=1)
+        made = self.lab.wait(self.lab.call('/api/again', {'id': failed['id'], 'instead': True})[1]['id'])
+        self.assertEqual((made['status'], made['family'], [j['id'] for j in self.group(made['id'])]), ('failed', failed['family'], [made['id']]))
+        last = self.lab.wait(self.lab.call('/api/again', {'id': made['id'], 'instead': True})[1]['id'])
+        self.assertEqual((last['status'], last['nth']), ('done', 0))
+        more = self.lab.wait(self.lab.call('/api/again', {'id': last['id'], 'instead': True})[1]['id'])
+        self.assertEqual((more['nth'], len(self.group(last['id']))), (1, 2), 'a finished picture is never thrown away')
+        # Without the wish it is as it was: the failed one stays, and the new one stands behind it.
+        self.lab.control(trip=1)
+        failed = self.made(prompt='two foxes')
+        self.assertEqual(self.places(self.again(failed['id'])['id'])[0], (failed['id'], 0))
+
+    def test_what_was_missed_stays_the_reason_of_the_new_one(self):
+        first = self.made(prompt='小孩放風箏')
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute("UPDATE jobs SET result=json_set(result, '$.followed', json(?)) WHERE id=?", (json.dumps({'points': [{'want': '風箏', 'seen': '只有一條線', 'verdict': 'no'}]}), first['id']))
+        self.lab.control(trip=1)
+        failed = self.lab.wait(self.lab.call('/api/redraw', {'id': first['id']})[1]['id'])
+        made = self.lab.wait(self.lab.call('/api/again', {'id': failed['id'], 'instead': True})[1]['id'])
+        self.assertEqual((made['status'], made['nth'], made['options']['missed'], made['options']['redraw_of']), ('done', 1, ['風箏'], first['id']))
+        self.assertEqual(self.lab.wait(first['id'], where=lambda j: 'redrawn' in j['result'])['result']['redrawn'], made['id'])
+
+    def test_the_rest_waits_for_comfyui(self):
+        self.lab.control(leaves=1)
+        first = self.lab.submit(count=3)
+        now, job = self.away()
+        self.assertEqual([now['batch'][k] for k in ('done', 'failed', 'left', 'total')], [1, 0, 1, 3])
+        self.assertEqual((job['nth'], job['status']), (1, 'running'))
+        self.assertEqual(self.lab.job(self.lab.submit(prompt='a green teapot'))['status'], 'waiting', 'what is sent now comes after it')
+        time.sleep(1.5)
+        self.assertEqual(self.now()['active'], job['id'])
+        self.comfy_again()
+        now, last = self.ended()
+        self.assertEqual([last[k] for k in ('done', 'failed', 'reason')], [3, 0, None])
+        self.assertEqual([j['status'] for j in self.group(first)], ['done'] * 3)
+
+    def test_a_stop_ends_the_wait_and_the_batch(self):
+        self.lab.control(leaves=1)
+        first = self.lab.submit(count=3)
+        now, job = self.away()
+        self.assertEqual(self.lab.call('/api/stop', {'key': job['id']})[0], 202)
+        now, last = self.ended()
+        self.assertEqual([last[k] for k in ('done', 'failed', 'reason')], [1, 0, '已依要求停止'])
+        self.comfy_again()
+        time.sleep(1)
+        self.assertEqual([(j['status'], j['stage']) for j in self.group(first)], [('failed', '已停止'), ('done', '已完成')])
+        self.assertIsNone(self.now()['active'])
+        # While one is drawn, a stop means all of them as well.
+        self.lab.control(steps_delay=.1)
+        first = self.lab.submit(count=3)
+        self.lab.wait(first, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertEqual(self.lab.call('/api/stop', {'key': first})[0], 202)
+        now, last = self.ended()
+        self.assertEqual([last[k] for k in ('done', 'failed', 'reason')], [0, 0, '已依要求停止'])
+        time.sleep(1)
+        self.assertEqual(([j['id'] for j in self.group(first)], self.now()['active']), ([first], None))
+
+    def test_each_one_keeps_its_own_words(self):
+        """The words belong to a place in the row. One that fails takes its words with it."""
+        self.lab.control(trip=2, writer='第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        first = self.lab.submit(prompt='一碗蕎麥麵', expand=True, vary=True, count=3)
+        now, last = self.ended()
+        self.assertEqual([(j['nth'], j['status'], j['prompt'].split('\n')[1][:3]) for j in self.group(first)], [(2, 'done', '第3種'), (1, 'failed', '第2種'), (0, 'done', '第1種')])
+        self.lab.control(writer='')
+        failed = self.group(first)[1]
+        made = self.lab.wait(self.lab.call('/api/again', {'id': failed['id'], 'instead': True})[1]['id'])
+        self.assertEqual((made['status'], made['nth'], made['prompt']), ('done', 1, failed['prompt']), 'drawn once more, it has the words of its place')
+
+    def test_the_first_one_fails_before_it_has_any_words(self):
+        """The words come from the second picture then. The files are still those of the first one."""
+        self.lab.comfy.kill()
+        first = self.lab.submit(prompt='換上這件衣服', upload=png(picture(color=(20, 90, 20))), upload2=png(picture((640, 480), (90, 20, 20))), expand=True, count=3)
+        self.assertEqual(self.away()[1]['nth'], 1)
+        self.lab.comfy.start()
+        now, last = self.ended()
+        self.assertEqual([last[k] for k in ('done', 'failed')], [2, 1])
+        for job in self.group(first):
+            self.assertEqual(job['options']['reference2'], f"board-{job['id']}-2.png")
+            self.assertEqual(self.lab.call(job['reference2_url'], raw=True)[0], 200)
 
 
 class FarBehind(unittest.TestCase):
