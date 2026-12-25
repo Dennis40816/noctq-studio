@@ -56,6 +56,7 @@ INDEX = 'index.json'
 ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS)}
 DATE = re.compile(r'\d{4}-\d\d-\d\d \d{6}(-\d+)?')
 PART = 1 << 20
+LARGE = 1 << 18  # From here on a file is read and written only when nothing else wants the disk.
 SAVE, TELL = 10, .5  # Seconds between two notes on the disk, and between two lines for the page.
 ABOUT_FILES = f'''NoctQ 工作台的備份
 
@@ -134,7 +135,7 @@ def digest(value):
 
 
 def fingerprint(path):
-    with eased(), path.open('rb') as file:
+    with path.open('rb') as file, eased(file):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
@@ -151,9 +152,10 @@ def known(path):
 
 
 @contextlib.contextmanager
-def eased():
-    """Large files are read and written only when nothing else wants the disk. Not inside the workbench: there the page would wait too."""
-    if os.name != 'nt' or __name__ != '__main__':
+def eased(file):
+    """Large files are read and written only when nothing else wants the disk. Not inside the workbench: there the page would wait too.
+    A small one is done at once. On a busy computer each of them would wait for a second or more, and a backup has many."""
+    if os.name != 'nt' or __name__ != '__main__' or os.fstat(file.fileno()).st_size < LARGE:
         yield
         return
     kernel = ctypes.WinDLL('kernel32')
@@ -204,13 +206,13 @@ def carry(source, half, tick=lambda count: None):
         a = source.open('rb')
     except OSError as exc:
         raise Unreadable from exc
-    with eased(), a, half.open('wb') as b:
+    with a, eased(a), half.open('wb') as b:
         for part in pieces_of(a):
             tick(len(part))
             sha.update(part)
             b.write(part)
         settle(b)
-    with eased(), half.open('rb') as b:
+    with half.open('rb') as b, eased(b):
         back = hashlib.sha256()
         while part := b.read(PART):
             tick(0)
@@ -584,8 +586,8 @@ class Shelf:
             for n, piece in enumerate(pieces):
                 self.tick(text=piece.kind, done=done + n)
                 try:
-                    with eased():
-                        info, data = zipfile.ZipInfo.from_file(piece.path, piece.key, strict_timestamps=False), piece.path.read_bytes()
+                    with piece.path.open('rb') as file, eased(file):
+                        info, data = zipfile.ZipInfo.from_file(piece.path, piece.key, strict_timestamps=False), file.read()
                 except OSError:
                     lost.append(piece)
                     continue
