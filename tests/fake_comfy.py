@@ -117,6 +117,13 @@ def people(name):
 WRITTEN = '，置於畫面中央，表面紋理清楚可見。前景是木桌，背景是灰色牆面。柔和的日光從左側照來，主要顏色是灰與木褐。'
 
 
+async def end(client, pid, **record):
+    """Like ComfyUI: first the record, and then the message that no node runs any more."""
+    running.pop(pid, None)
+    history[pid] = record
+    await tell(client, 'executing', {'node': None, 'prompt_id': pid})
+
+
 async def work():
     while True:
         if not pending:
@@ -132,8 +139,7 @@ async def work():
             state['last_pose'] = graph
             outputs = {k: {'text': [people(graph[graph[n['inputs']['source'][0]]['inputs']['image'][0]]['inputs']['image'])]}
                        for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
-            running.pop(pid, None)
-            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue
         writer = next((k for k, n in graph.items() if n['class_type'] == 'TextGenerateV2'), None)
         if writer:
@@ -157,8 +163,7 @@ async def work():
                     usual = usual.replace('<number>', (re.search(r'This is number ([0-9]+)', graph[writer]['inputs']['prompt']) or [0, '1'])[1])
                 outputs = {k: {'text': [usual]}
                            for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
-            running.pop(pid, None)
-            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue
         encode = '5' if graph['4']['class_type'] == 'LoadImage' else '4'
         await tell(client, 'executing', {'node': encode, 'prompt_id': pid})
@@ -201,8 +206,7 @@ async def work():
                     data = target.read_bytes()
                     target.write_bytes(data[:len(data) // 2] + data[-12:])
                 outputs = {save: {'images': [{'filename': name, 'subfolder': '', 'type': 'output'}]}}
-        running.pop(pid, None)
-        history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+        await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
 
 
 async def prompt(request):

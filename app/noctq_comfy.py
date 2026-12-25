@@ -7,11 +7,13 @@ In the last case the job is cancelled, so no orphan keeps using the graphics car
 import hashlib
 import json
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
 from contextvars import ContextVar
+from weakref import WeakValueDictionary
 
 import noctq_stop
 from noctq_canvas import canvas
@@ -193,8 +195,18 @@ def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
     raise ComfyError('ComfyUI 沒有收到這張圖，佇列與歷史裡都找不到。請重新送出。')
 
 
-def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=time.sleep):
+_bells = WeakValueDictionary()  # One for every graph that somebody waits for.
+
+
+def over(pid):
+    """ComfyUI said that this graph is over, so the next look need not wait for POLL. Nothing depends on this message."""
+    if bell := _bells.get(pid):
+        bell.set()
+
+
+def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=None):
     """Return (history record, peak MiB). Raise only when the job can no longer finish."""
+    bell = _bells[pid] = threading.Event()
     started = last_contact = clock()
     next_queue_check, missing, peak = started + 2, 0, 0
     next_sample = started
@@ -225,7 +237,8 @@ def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=time.sleep):
             except (OSError, ValueError, ComfyError):
                 pass
             raise ComfyError(f'這次生圖超過 {limit // 60} 分鐘，已要求 ComfyUI 停止。')
-        sleep(POLL)
+        (sleep or bell.wait)(POLL)
+        bell.clear()  # When it rang too early, the look after this one comes after POLL again.
 
 
 def finished(graph, complete=bool):

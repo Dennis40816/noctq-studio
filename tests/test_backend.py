@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -462,6 +463,16 @@ class Talk(unittest.TestCase):
     def test_a_server_error_while_waiting_is_temporary(self):
         self.answers(server_error(), server_error(), {'p': {'outputs': {}}})
         self.assertEqual(comfy.wait_for('p', clock=self.clock, sleep=self.clock.sleep)[0], {'outputs': {}})
+
+    def test_the_message_of_the_end_saves_the_rest_of_the_nap(self):
+        self.answers({}, {'p': {'outputs': {}}})
+        with mock.patch.object(comfy, 'POLL', 20):
+            for pid in ('another', 'p'):
+                threading.Timer(.3, comfy.over, (pid,)).start()
+            started = time.monotonic()
+            self.assertEqual(comfy.wait_for('p')[0], {'outputs': {}})
+            self.assertLess(time.monotonic() - started, 15)
+        comfy.over('p')  # Nobody waits for it any more.
 
     def test_a_lasting_server_error_ends_the_job(self):
         self.answers(server_error())

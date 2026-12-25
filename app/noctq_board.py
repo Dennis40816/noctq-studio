@@ -384,7 +384,9 @@ async def run_events(jid, ws, clock, steps=0):
                 progress(jid, stage='載入模型與準備', step=0, total=0)
             elif kind == 'executing':
                 node = data.get('node')
-                if node == WRITER:
+                if node is None:
+                    noctq_comfy.over(data.get('prompt_id'))
+                elif node == WRITER:
                     clock.enter('write')
                     progress(jid, stage='補寫畫面細節', step=0, total=0)
                 elif node in SAMPLERS:

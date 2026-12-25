@@ -753,6 +753,21 @@ class BoardFlow(unittest.TestCase):
             asked = [env.wait(env.submit()) and env.control()['info'] for _ in range(2)]
             self.assertEqual((asked[0] > 5, asked[1] - asked[0]), (True, 0), asked)
 
+    def test_the_end_of_a_graph_is_heard_at_once(self):
+        code = """
+import asyncio, json
+from aiohttp import WSMessage, WSMsgType
+import noctq_board as board
+heard = []
+board.noctq_comfy.over = heard.append
+async def told():
+    for node in ('30', '31', '6', '9', None):
+        yield WSMessage(WSMsgType.TEXT, json.dumps({'type': 'executing', 'data': {'node': node, 'prompt_id': 'p'}}), None)
+clock = board.StageClock()
+asyncio.run(board.run_events('job', told(), clock))
+print(heard, clock.name)"""
+        self.assertEqual(self.main.run(code), "['p'] save")
+
     def test_the_icon_is_served_when_it_exists(self):
         icon = Path(__file__).resolve().parents[1] / 'board_ui/icon.svg'
         request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/static/icon.svg')
