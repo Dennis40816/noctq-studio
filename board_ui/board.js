@@ -4068,14 +4068,14 @@ backCloses(el('backToLook'),()=>!el('backToLook').hidden,()=>el('backToLook').cl
 backCloses(el('moreBox'),()=>!el('moreBox').hidden,()=>openMore(false));backCloses(el('setBox'),()=>!el('setBox').hidden&&studio.making(),()=>openSet(false));
 backCloses(about.box,()=>about.isOpen(),()=>about.close());
 backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
-// A pull from the top loads the page again, as in other apps. A list that is not at its top, a window, and an enlarged picture keep it for themselves.
+// A pull from the top loads the page again, as in other apps. What lies above the page closes with it instead, see windows.js, and an enlarged picture keeps it.
 {
  const sign=el('pullSign'),icon=sign.firstElementChild,words=sign.lastElementChild,FULL=64;let from=null,far=0,busy=false;
  const atTop=node=>{for(let n=node;n&&n!==document.body;n=n.parentElement)if(n.scrollTop>0)return false;return true;};
  const rest=()=>{from=null;far=0;sign.hidden=true;sign.classList.remove('due');};
  document.addEventListener('touchstart',e=>{
   if(busy)return;rest();
-  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,.drawer,#form,#about.open,#styleAnswer,#fan,#isle')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
+  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),[data-pulls],#form,#fan,#isle')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
   from={x:e.touches[0].clientX,y:e.touches[0].clientY,on:false};
  },{passive:true});
  document.addEventListener('touchmove',e=>{

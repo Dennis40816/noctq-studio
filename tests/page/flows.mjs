@@ -1374,10 +1374,10 @@ const flows = {
     for (const words of ['a stone bridge', 'a red fox']) await make(words);
     await tap('#canvasEdit'); for (const words of ['a blue scarf', 'at night', 'in the snow', 'in a forest', 'a darker sky']) await make(words);
     const library = async () => { await tap('#moreOpen'); await tap('#historyToggle'); };
-    // One movement: up, onto a picture, and off.
-    let from = await up(); assert.equal(await p.run(text('.fan-words')), '滑到一張再放開'); const third = await middle(cell(3)); await move(from, third); assert.deepEqual(await p.run(`[document.querySelectorAll('#fan .aim').length,document.querySelector('${cell(3)}').classList.contains('aim'),${text('.fan-words')}]`), [1, true, 'in the snow'], 'the one under the finger is marked, and its words can be read');
-    await lift(); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 2], 'letting go shows it');
-    // Or let go at once, and tap.
+    // The movement that spreads it out chooses nothing, wherever the finger goes and lets go. The next tap does.
+    let from = await up(); assert.equal(await p.run(text('.fan-words')), '點一張來看'); for (const n of [3, 5, 2]) await move(from, from = await middle(cell(n)));
+    await lift(); await sleep(300); assert.deepEqual(await p.run(`[${gone},${at},document.querySelector('#imagePreview').open]`), [false, 0, false], 'letting go on a picture leaves it spread out');
+    await tap(cell(3)); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 2], 'a tap shows it');
     await up(); await lift(); assert.equal(await p.run(open), true, 'it stays for a tap'); await tap(cell(1)); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 0]);
     // It goes with a tap beside it, which does nothing else, with a pull downwards, and with the way back.
     await up(); await lift(); await tap('#moreOpen'); assert.deepEqual(await p.run(`[${gone},${shown('#moreBox')}]`), [true, false], 'the tap beside it only puts it away'); await library(); await p.until(shown('#history'), 'the next one counts'); await tap('#historyClose');
@@ -1398,11 +1398,11 @@ const flows = {
     await tap('#jobs .stacked .preview'); await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===6`, 'a tap opens the group'); await tap('.batch-close'); await tap('#historyClose');
     // A tablet: the same. The finger goes towards the picture, and sideways is the strip.
     await p.phone(1180, 820); await p.go(HOME); await p.run(`document.querySelector('${tile}').scrollIntoView({block:'nearest'})`); await sleep(100); const c = await middle(tile); await touch('touchStart', c); await move(c, [c[0] - 70, c[1] + 4]); assert.equal(await p.run(gone), true, 'along the strip'); await lift();
-    await touch('touchStart', c); await move(c, [c[0] + 4, c[1] - 60]); await p.until(open, 'towards the canvas'); await move([c[0] + 4, c[1] - 60], await middle(cell(4))); await lift(); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 3]);
-    // Every phone: it is on the screen, every picture is large enough for a finger, and nothing lies on it. On a low one the pictures lie right above the finger, so a longer way would choose one.
+    await touch('touchStart', c); await move(c, [c[0] + 4, c[1] - 60]); await p.until(open, 'towards the canvas'); await move([c[0] + 4, c[1] - 60], await middle(cell(4))); await lift(); assert.deepEqual(await p.run(`[${gone},${at}]`), [false, 0]); await tap(cell(4)); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 3]);
+    // Every phone: it is on the screen, every picture is large enough for a finger, and nothing lies on it.
     for (const [width, height] of PHONES) for (const where of ['strip', 'library']) {
       await p.phone(width, height); await sleep(150); if (where === 'library') { await library(); await p.until(shown('#history')); await sleep(300); }
-      if (where === 'strip') { await up(height < 400 ? 28 : 60); await lift(); } else await tap('#jobs .job.stacked .job-family'); await p.until(open, `spread out, ${where} ${width}x${height}`);
+      if (where === 'strip') { await up(); await lift(); } else await tap('#jobs .job.stacked .job-family'); await p.until(open, `spread out, ${where} ${width}x${height}`);
       assert.deepEqual(await p.run(`(()=>{const f=document.querySelector('#fan').getBoundingClientRect(),out=[];if(f.left<0||f.top<0||f.right>innerWidth||f.bottom>innerHeight)out.push('it leaves the screen');for(const b of document.querySelectorAll('#fan button')){const r=b.getBoundingClientRect();if(r.width<52||r.height<44)out.push(r.width+' x '+r.height);if(![[.5,.5],[.1,.1],[.9,.9]].every(([x,y])=>b.contains(document.elementFromPoint(r.x+r.width*x,r.y+r.height*y))))out.push(b.textContent+' is covered');}return out})()`), [], `${where} ${width}x${height}`);
       assert.deepEqual(await p.run(OVERLAPS), [], `spread out, ${where} ${width}x${height}`);
       if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `phones-spread-${where}-${width}x${height}.png`));
@@ -1762,6 +1762,8 @@ const flows = {
       for (let n = 0; n < 2; n++) await p.run(`document.querySelector('#talkPictures .ref-remove').click()`); await p.run(`document.querySelector('#talkClose').click()`);
     }
     await p.phone(390, 844); await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await touched(); await p.click('#imagePreviewMenu summary'); await sleep(150); await tidy('more in the large view'); await p.click('#previewTalk'); await p.until(open); await there(1);
+    // On a phone it goes away with a pull downwards, and what waits for the question is there again.
+    await sleep(350); const [x, y] = await p.run(`(r=>[r.left+r.width/2,r.top+20])(document.querySelector('#talk').getBoundingClientRect())`), hand = fingersOf(p); await hand.push([x, y], [x, y + 240]); await p.until(`!${open}`, 'a pull closes the conversation'); await p.click('#moreOpen'); await p.click('#talkOpen'); await p.until(open); await there(1);
   },
   async words() {
     // The words of a picture: what was typed, what was written from it, and both. Each can be copied, or put into the box.
@@ -1840,6 +1842,18 @@ const flows = {
     await group(); await p.until(opened('.batch-dialog')); await sleep(200); await p.run(`document.querySelector('.batch-grid').scrollTop=60`); const inner = await p.run(`(r=>[r.left+r.width/2,r.top+r.height/2])(document.querySelector('.batch-grid').getBoundingClientRect())`), scrolled = await p.run(`document.querySelector('.batch-grid').scrollTop`);
     if (scrolled > 0) { await drag(inner, 200); await touch('touchEnd'); await sleep(300); assert.equal(await p.run(opened('.batch-dialog')), true, 'the list scrolls'); } await p.run(`document.querySelector('.batch-grid').scrollTop=0`); await sleep(100); await drag(inner, 220); await touch('touchEnd'); await p.until(`!${opened('.batch-dialog')}`, 'from the pictures');
     await p.click('#settingsOpen'); await p.until(opened('#settingsDialog')); await sleep(200); head = await at('#settingsDialog'); await drag(head, 240); await touch('touchEnd'); await p.until(`!${opened('#settingsDialog')}`, 'the settings as well');
+    // Panels, drawers and menus that are no windows. A short pull leaves them, a long one closes them and nothing below them, and the page is not loaded again.
+    await p.run(`window.before=1;document.activeElement?.blur()`); const pull = async (box, name, seen = shown(box)) => {
+      await p.until(seen, name + ' is open'); await sleep(350); const top = await p.run(`(r=>[r.left+r.width/2,r.top+14])(document.querySelector('${box}').getBoundingClientRect())`); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `pull-${name.replaceAll(' ', '-')}.png`));
+      await drag(top, 30, 6, 40); await sleep(150); await touch('touchEnd'); await sleep(350); assert.equal(await p.run(seen), true, name + ': a short pull changes nothing');
+      await drag(top, 230); await touch('touchEnd'); await p.until(`!(${seen})`, name + ' closes with a pull'); assert.equal(await p.run(`document.querySelector('${box}').style.translate`), ''); await sleep(100);
+    };
+    await p.click('#moreOpen'); await pull('#moreBox', 'more');
+    await p.click('#moreOpen'); await p.click('#historyToggle'); await pull('#history', 'library');
+    await p.run('studio.show(data.jobs.at(-1))'); await p.until(shown('#deeds>summary')); await p.click('#deeds>summary'); await pull('#deeds>.sheet', 'deeds', `document.querySelector('#deeds').open`);
+    await p.run('studio.info(true)'); await pull('#info', 'info');
+    await p.run('studio.make(true);document.activeElement?.blur()'); await p.until(shown('#setOpen')); if (!await p.run(shown('#setBox'))) await p.click('#setOpen'); await p.click('#artMenu>summary'); await pull('#artMenu>.sheet', 'styles', `document.querySelector('#artMenu').open`);
+    assert.equal(await p.run(shown('#setBox')), true, 'the settings below it stay'); await pull('#setBox', 'how to draw'); assert.deepEqual(await p.run(`[window.before,studio.making()]`), [1, true], 'only what lay on top went');
   },
   // The settings in layers: the list of the groups, one group, and what folds away in it. All of it with the keyboard too.
   async settings() {

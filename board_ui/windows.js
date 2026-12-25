@@ -1,5 +1,5 @@
-/* What every window has in common. A press beside it closes it, and on a phone a pull downwards does too.
-   Both do the same as the button that closes it, so whatever a window keeps for the next time is kept here as well. */
+/* What everything that opens has in common. A press beside a window closes it, and on a phone a pull downwards closes windows, panels, menus and drawers.
+   Both do the same as the button that closes it, so whatever is kept for the next time is kept here as well. */
 (() => {
  'use strict';
  // Beside it: the padding of a window belongs to the window.
@@ -14,19 +14,23 @@
  document.addEventListener('click',e=>{const d=down;down=null;if(d&&e.target===d&&d.open&&beside(d,e))d.close();});
 
  // ---- a finger
- const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,.sheet';
+ const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,#fan';
+ const layers=new Map(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;
  function rest(d){d.classList.remove('pulled');d.style.removeProperty('translate');d.style.removeProperty('--pull');}
  function leave(d,far,close){
-  const end=()=>{rest(d);if(close&&d.open)d.close();};if(still())return end();
+  const end=()=>{rest(d);const it=layers.get(d);if(close&&it.open())it.close();};if(still())return end();
   const to=close?innerHeight-d.getBoundingClientRect().top+far:0;
   d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:close?170:200,easing:close?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
  }
- const pulls=d=>{
+ // The innermost one that the finger is on. A menu that is not among them keeps the finger for itself.
+ const layerAt=node=>{const at=node.closest('dialog,.sheet,[data-pulls]');return layers.has(at)?at:null;};
+ const pulls=(d,open=()=>d.open,close=()=>d.close())=>{
+  layers.set(d,{open,close});if(d.localName!=='dialog')d.dataset.pulls='';
   d.addEventListener('touchstart',e=>{
    if(pull?.on)leave(d,pull.far,false);pull=null;
-   if(e.touches.length!==1||!narrow.matches||e.target.closest('dialog')!==d||e.target.closest(OWN))return;
+   if(e.touches.length!==1||!narrow.matches||layerAt(e.target)!==d||!open()||e.target.closest(OWN))return;
    for(let n=e.target;n;n=n.parentElement){if(n.scrollTop>0)return;if(n===d)break;} // It scrolls back first.
    const t=e.touches[0];pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[]};
   },{passive:true});
@@ -52,5 +56,10 @@
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
  };
  // The window of the folders is made when the page is ready.
- document.addEventListener('DOMContentLoaded',()=>{for(const d of document.querySelectorAll('dialog'))pulls(d);},{once:true});
+ document.addEventListener('DOMContentLoaded',()=>{
+  for(const d of document.querySelectorAll('dialog'))pulls(d);
+  for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
+  for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());
+  pulls(about.box,about.isOpen,about.close);
+ },{once:true});
 })();
