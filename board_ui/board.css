@@ -464,6 +464,9 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #reelAll,#previewDeeds,#about,#previewAbout,#backToLook,.when-narrow{display:none} /* for a finger, see the narrower windows */
 .unfit{display:none!important}
 /* What a picture was asked for, in letters that can be read at a glance. */
+/* Words that are cut short. A tap shows all of them, and a long text scrolls in its place. */
+.unfolds{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
+.unfolds.open{display:block;max-height:38dvh;overflow:auto;white-space:pre-line;scrollbar-width:thin}
 .told{display:grid;gap:6px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
 .told p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,4);overflow:hidden;white-space:pre-line}
 .told.steps p{--lines:2}
@@ -816,7 +819,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trialDialog{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:10px 14px 12px}
 #trialDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:8px;overflow:hidden}
 .trial-told{min-width:0}
-#trialWords{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#trialWords{-webkit-line-clamp:1}
 #trialStage{--cut:50%;position:relative;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:4px 8px;min-height:0}
 #trialStage .image-preview-frame{height:auto;margin:0}
 #trialStage>#trialOwnFrame{grid-area:2/1}
@@ -844,7 +847,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  #trialDialog{padding:8px}
  #trialZoom{display:none} /* two fingers, or two taps, do the same */
- #trialWords{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
+ #trialWords{-webkit-line-clamp:2}
+ #trialDialog>.image-preview-head{align-items:start}
  .trial-foot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px} /* The steps have a row of their own. */
  #trialSteps{grid-area:1/1/auto/-1;justify-self:center}
  #trialWays{justify-self:end}
@@ -978,13 +982,29 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .toggle:disabled{opacity:.4;cursor:default}
 #picDrop{align-self:start;margin-top:auto}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
- #picDialog{overflow:auto}
+ /* The picture stays at the top while its words are read and written. Only what is below it scrolls. */
+ #picDialog[open]{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);gap:8px;width:calc(100vw - 12px);height:calc(100dvh - 12px);max-height:none;padding:12px 14px;overflow:hidden}
  #picZoom{display:none} /* two taps on the picture do the same */
- #picTitle{overflow-wrap:anywhere}
- .pic-body{grid-template-columns:minmax(0,1fr);height:auto}
- .pic-stage{height:44dvh}
- .pic-panel{overflow:visible}
- .pic-panel textarea{min-height:240px}
+ #picTitle{font-size:17px;overflow-wrap:anywhere}
+ .pic-body{grid-template:auto minmax(0,1fr)/minmax(0,1fr);gap:10px;height:auto;min-height:0;margin:0}
+ .pic-stage{height:32dvh}
+ .pic-thumb{width:44px;height:44px}
+ .pic-panel textarea{min-height:min(240px,30dvh)}
+}
+/* The keyboard is open: the picture becomes a strip, and the words have the rest. */
+@media(max-width:559px) and (max-height:520px){
+ #picStrip,#picAt{display:none}
+ .pic-stage{height:72px}
+ .pic-panel textarea:not(#picHint){min-height:0;height:calc(100dvh - 220px)}
+}
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ #picDialog[open]{padding:8px 14px;gap:4px}
+ .pic-body{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:14px}
+ .pic-stage{height:auto}
+}
+@media(min-width:560px) and (max-width:960px) and (max-height:260px){
+ #picStrip,#picAt{display:none}
+ .pic-panel textarea:not(#picHint){min-height:0;height:calc(100dvh - 116px)}
 }
 #trainShots{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 #trainCutRow{position:sticky;top:-3px;z-index:3;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:center;padding:3px 0 8px;background:var(--raised);font-size:14px}
@@ -1038,7 +1058,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainScenes .waits .own{flex-basis:50%}
 .not-drawn{flex:1 1 50%;min-width:0;min-height:230px;display:grid;place-content:center;padding:16px 14px;color:var(--dim);font-size:14px;line-height:1.7;text-align:center;word-break:keep-all;overflow-wrap:anywhere}
 #trainScenes figure:has(.own){grid-column:1/-1}
-#trainScenes figcaption{font-size:13px;color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#trainScenes figcaption{font-size:13px;color:var(--dim)}
 .judge{margin:0;padding-left:18px;display:grid;gap:10px;color:var(--dim);font-size:14px;line-height:1.6}
 #trainVersions{display:grid}
 #trainVersions label{display:block}
@@ -1128,15 +1148,22 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainTabs[hidden]{display:none}
  #trainTabs button{justify-content:center;padding:4px 6px}
  .train-pane{grid-template-columns:minmax(0,1fr)}
+ .train-work{scrollbar-gutter:stable} /* or the pictures shrink when the page begins to scroll */
  .train-side{border:0;padding:3px}
  #trainParts{margin:0 0 6px}
  #trainPicturesTitle,#trainPicturesTitle+.tip{display:none}
- #trainShots{display:block} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
+ #trainDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);max-height:none;padding:12px 14px;gap:8px}
+ #trainShots{display:flex;flex-wrap:wrap;gap:0 8px} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
+ #trainShots>#trainGrid,#trainCutRow>:is(.train-tally,#trainSlide){flex:0 0 100%}
+ #trainPick>span{position:absolute;clip-path:inset(50%)}
  #trainCutRow{display:contents}
  #trainCutRow>*{margin-bottom:8px}
  #trainSlide:not([hidden]){position:sticky;top:-3px;z-index:3;padding:8px 0;background:var(--raised)}
- .train-tools{margin-left:0}
  .train-tools .button{min-height:40px}
+ #trainAll>.sheet{inset:auto 8px 8px;width:auto} /* at the thumb, like every other menu */
+ /* Three lines and how long all of it is. A tap opens them in large. */
+ .train-card textarea{height:calc(3lh + 18px);overflow:hidden;pointer-events:none}
+ .train-card .train-desk{cursor:pointer}
  .train-card .icon{width:40px;height:40px}
  .train-card>.icon{top:4px;right:4px}
  .train-menu{top:4px;right:48px}
@@ -1160,9 +1187,14 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  .train-foot{gap:8px}
  .train-foot .primary{flex:1 1 auto}
  .train-foot,.train-say,#trainNeeds{min-width:0;max-width:100%}
+ .train-cut{gap:4px}
  #trainNote.quiet:not(.whole){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} /* a tap shows all of it */
  #trainNeeds:not([open])>summary{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ /* What is missing scrolls in its own place, and the settings above keep theirs. */
+ #trainNeeds ul{max-height:20dvh}
+ .train-say:has(#trainNeeds[open])>#trainNote{display:none}
 }
+@media(max-width:380px){#trainAll>summary svg{display:none}} /* or the line above the pictures becomes two */
 #drawDialog{width:min(94vw,1200px)}
 .draw-head,.draw-tools,.maskRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #maskStats{margin:0 auto 0 0}
@@ -1498,6 +1530,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #reel:has(.tile){min-height:56px} /* or it is the first to give way */
  .looking .told:not(.steps){--lines:3}
  #about:not([hidden]){padding-top:2px}
+ #trainNote.quiet:not(.whole){-webkit-line-clamp:1}
  .ref>button:first-child{width:56px;height:56px}
  #prompt{min-height:56px;padding-top:4px;line-height:1.45}
  .foot{margin-top:2px}
@@ -1570,7 +1603,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .train-head h2{position:absolute;clip-path:inset(50%)}
  #trainTabs{order:0;flex:0 1 auto}
  #trainDialog[open]:not(:has(#trainNew:not([hidden]))){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 14px;gap:8px 26px;grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(190px,27%)}
- #trainNeeds ul{max-height:none}
+ #trainNeeds ul{max-height:40dvh}
  #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-head{grid-column:1/-1}
  #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-foot{align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
 }

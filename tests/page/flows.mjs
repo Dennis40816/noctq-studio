@@ -2498,7 +2498,7 @@ const flows = {
     await p.run(`workflowInspector.show(data.jobs[0])`); await p.until(shown('#graphFields'), 'the workflow with a trained style can be read');
     assert.match(await p.run(text('#graphFields')), /畫風 LoRA厚塗人物-v1-350\.safetensors · 強度 1加速 LoRA沒有使用/); await tidy('a workflow with a trained style'); await look('workflow');
     await p.key('Escape', 27);
-    await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
+    await p.size(390, 844); await p.click('#newPicture'); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
     // A copy of all of it, then the pictures are deleted, and the copy brings them back.
     await p.click('#trainKeep summary'); await tidy('keep and delete on a phone'); await look('keep-phone');
     await p.size(1400, 900); await tidy('keep and delete'); await look('keep');
@@ -2787,7 +2787,7 @@ const flows = {
     await p.touch(true); const finger = async (type, ...at) => p.send('Input.dispatchTouchEvent', {type, touchPoints: at.length ? [await over(...at)] : []}), scrolled = `document.querySelector('#trainLive').scrollTop`;
     await finger('touchStart', 60); await p.until(`${told}===${JSON.stringify(errorAt(6))}`, 'at once'); for (const at of [[90], [130, .6], [170, .8], [200, .9]]) await finger('touchMove', ...at); await p.until(`${told}===${JSON.stringify(errorAt(20))}`, 'it follows the finger');
     await tidy('a finger on the curve'); await look('curve-phone'); await finger('touchEnd'); await p.until(`${told}==='0.150 → 0.090'&&${spot}.hidden`); assert.equal(await p.run(scrolled), 0, 'the page stayed');
-    await p.size(390, 530); // On a tall phone all of it fits.
+    await p.size(390, 480); // On a tall phone all of it fits.
     const {x, y} = await over(200); await finger('touchStart', 200); for (let up = 15; up < 180; up += 15) await p.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - up}]});
     await p.until(`${scrolled}>100&&${told}==='0.150 → 0.090'`, 'the page moves'); await finger('touchEnd'); await sleep(400); await p.run(`${scrolled}=0`); await p.touch(false); await p.size(1366, 768);
     // Each result is drawn as soon as it is kept, and the training goes on after that. The page tells which one it draws.
