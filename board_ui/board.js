@@ -2333,7 +2333,7 @@ async function poll(hold=0){
  const seq=++requestNumber,begun=Date.now();let quick=false;
  void refreshHardware();void loadOptions();
  try{
-  const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks(restoredDraft?[]:[load().previous,studio?.awaits()])},signal:AbortSignal.timeout(5000+hold)});
+  const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,'X-NoctQ-Steps':'1',...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks(restoredDraft?[]:[load().previous,studio?.awaits()])},signal:AbortSignal.timeout(5000+hold)});
   if(seq!==requestNumber||seq<=applied)return;
   quick=r.ok||r.status===304&&hold>0&&Date.now()-begun>hold*.8;
   if(r.status!==304&&!r.ok)throw Error('讀取歷史失敗，請重新整理。');
@@ -2352,6 +2352,13 @@ async function poll(hold=0){
    return;
   }
   const next=JSON.parse(body);applied=seq;
+  if(next.steps){ // Nothing but the running picture went on.
+   const going=Object.entries(next.steps).map(([id,now])=>[data.jobs.find(j=>j.id===id),now]);
+   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now);
+   // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
+   const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
+   studio?.sync(data);draw();return;
+  }
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
   // Between two jobs of the line nothing is active for a moment. That is not the end.
   const finished=data.active&&!next.active&&!next.line?.length?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;

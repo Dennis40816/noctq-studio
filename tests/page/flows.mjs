@@ -3447,6 +3447,7 @@ const flows = {
       await p.go(HOME); await p.until('data.jobs.length===2'); await p.run('studio.show(data.jobs[0])');
       const need = Math.min(w, h * size[0] / size[1]) * dots; await p.until(`(i=>i.getAttribute('src').startsWith('${small}')&&i.complete&&i.naturalWidth>=${Math.min(need, size[0])})(document.querySelector('#canvasPhoto'))`, 'enough for the screen: ' + at);
       assert.equal(await p.run(text('#canvasSize')), size.join(' × '), 'it says how large the picture is, not what is shown');
+      assert.deepEqual(await p.run(`performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname).filter(u=>/^\\/(image|reference)\\//.test(u))`), [], 'and nothing on the page has loaded an original: ' + at);
       await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`imagePreview.open&&document.querySelector('${big}').getAttribute('src').startsWith('${small}')&&!document.querySelector('${big}').hidden`, 'the large view too: ' + at); assert.ok(await wide(big) >= Math.min(need, size[0]));
       assert.equal(await p.run(`new URL(document.querySelector('#imagePreviewOriginal').href).pathname`), last, 'the original is the original');
       await p.pick('#previewZoom', '200'); await p.until(`document.querySelector('${big}').getAttribute('src')==='${last}'&&document.querySelector('${big}').naturalWidth===${size[0]}`, 'enlarged it is the picture itself: ' + at);
@@ -3465,6 +3466,18 @@ const flows = {
     // The base picture beside the words is small. What is sent and what is painted on is not.
     assert.equal(await p.run('slots[0].url'), last); assert.ok((await src('#thumb1')).startsWith(small)); assert.deepEqual(await p.run('baseSize()'), size);
     await p.size(1366, 768); await p.until(`document.querySelector('#canvasPhoto').getAttribute('src')==='${last}'`, 'on a desk again'); assert.ok(first);
+  },
+  async brief() {
+    // While a picture is drawn, the server says only which step it is at. The page shows that, and all of the list comes when something else has changed.
+    await make('a red fox'); await control({steps_delay: .5});
+    await p.run(`{const real=window.fetch;window.heard=[];window.fetch=async(a,o)=>{const r=await real(a,o);if(a==='/api/jobs'&&!o?.method&&r.status===200){const t=await r.clone().text();heard.push([Object.keys(JSON.parse(t)).join(),t.length]);}return r;};}`);
+    const alone = `heard.filter(([keys])=>keys==='steps')`, counted = text('#canvasSteps'), now = `data.jobs.find(j=>j.id===data.active)`;
+    await send('a green teapot'); await p.until(`${alone}.length>1&&/\\d+ ?\\/ ?\\d+/.test(${counted})`, 'the steps come alone'); assert.equal(await p.run(`${alone}.every(([,n])=>n<1000)`), true);
+    const step = await p.run(counted), had = await p.run('heard.length'); await p.until(`${counted}!==${JSON.stringify(step)}&&heard.slice(${had}).some(([keys])=>keys==='steps')`, 'and are shown'); assert.equal(await p.run(`${now}.prompt`), 'a green teapot', 'the rest of it stays');
+    // A page that does not have this picture asks for all of the list, and so does one that wants it anew.
+    await p.run(`data.jobs=data.jobs.filter(j=>j.id!==data.active)`); await p.until(`!!${now}`, 'the picture is there again');
+    const before = await p.run('heard.length'); await p.run('listingTag=null;listingBody=null;void poll()'); await p.until(`heard.slice(${before}).some(([keys])=>keys!=='steps')`, 'all of it on request');
+    await control({steps_delay: .01}); await p.until(finished(2), 'the picture is done'); await p.until(`${shown('#canvasPhoto')}&&!${shown('#canvasWaiting')}&&studio.current()===data.jobs[0].id&&!data.active`, 'and is on the canvas'); assert.equal(await p.run('data.jobs.length'), 2);
   },
   async zoom() {
     // Two fingers on any picture take it to the whole screen, whatever a press on it does. It stays below them from the first moment on.
