@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+import programs
+
 ROOT = Path(__file__).resolve().parents[1]
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 os.environ.update({'NOCTQ_DRIVES': '', 'OneDrive': '', 'OneDriveConsumer': '', 'OneDriveCommercial': ''})  # No test looks at the disks and the cloud drives of this computer, and neither does what it starts.
@@ -44,29 +46,8 @@ def free_port():
         return port
 
 
-def end_together():
-    """Services end with the test process, also when it is killed. Without this they stay and hold their ports."""
-    if sys.platform != 'win32':
-        return
-    import ctypes
-    from ctypes import wintypes
-
-    class Limits(ctypes.Structure):
-        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Only the flags matter here.
-        _fields_ = [('times', ctypes.c_int64 * 2), ('flags', wintypes.DWORD), ('sizes', ctypes.c_size_t * 2),
-                    ('active', wintypes.DWORD), ('affinity', ctypes.c_size_t), ('classes', wintypes.DWORD * 2),
-                    ('io', ctypes.c_uint64 * 6), ('memory', ctypes.c_size_t * 4)]
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel.CreateJobObjectW.restype = kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel.SetInformationJobObject.argtypes = wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD
-    kernel.AssignProcessToJobObject.argtypes = wintypes.HANDLE, wintypes.HANDLE
-    job, limits = kernel.CreateJobObjectW(None, None), Limits(flags=0x2000)  # KILL_ON_JOB_CLOSE
-    if not (job and kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-            and kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
-        raise ctypes.WinError(ctypes.get_last_error())
-
-
-end_together()
+OURS = programs.Together()
+OURS.add()  # Services end with the test process, also when it is killed. Without this they stay and hold their ports.
 
 
 def picture(size=(640, 480), color=(90, 120, 150)):

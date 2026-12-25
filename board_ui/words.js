@@ -9,7 +9,10 @@
  const nameOf=(n,all)=>!n?'原圖':'第 '+n+' 次改';
  // mark: what the box remembers with these words. Words that were written already are not written once more.
  function partsOf(job){
-  const o=job.options??{},own=asked(job).trim(),long=o.expanded&&job.prompt!==asked(job)?job.prompt.trim():'';
+  const o=job.options??{};
+  // Without any words the job only has a name for itself. What was sent is the description of the style.
+  if(o.style_only){const text=o.style_details?.trim();return text?[{name:'補寫後的',text,mark:{text,look:true}}]:[];}
+  const own=asked(job).trim(),long=o.expanded&&job.prompt!==asked(job)?job.prompt.trim():'';
   // The page itself put these words there, so they are nobody's request.
   const said=o.refine||o.extend_only||o.cutout_only?'':own;
   return [
