@@ -39,6 +39,7 @@ import noctq_comfy
 import noctq_effort
 import noctq_extend as extension
 import noctq_family as family
+import noctq_folders as folders
 import noctq_followed as followed
 import noctq_looks
 import noctq_names
@@ -99,6 +100,7 @@ serving = None
 live = {}
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
+placings = 0
 started = secrets.token_hex(4)
 tasks = set()
 thumbs = OrderedDict()
@@ -110,6 +112,13 @@ def bump():
     """Every visible change moves this number, so an unchanged poll costs no query."""
     global changes
     changes += 1
+
+
+def placed():
+    """A picture went into a folder, out of it, into the trash or for good. A page then asks where its older ones are."""
+    global placings
+    placings += 1
+    bump()
 
 
 @contextmanager
@@ -133,13 +142,14 @@ def boot():
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
         have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
-        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT')):
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS):
             if name not in have:
                 c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
         family.name_families(c)
+        folders.prepare(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
@@ -211,6 +221,8 @@ SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'see
 def state(row):
     r = {k: row[k] for k in ('id', 'created', 'prompt', 'status', 'stage', 'step', 'total', 'error', 'archived_at')}
     r['starred'], r['family'] = bool(row['starred']), row['family'] or row['id']
+    if row['folder']:
+        r['folder'] = row['folder']
     if row['status'] in ('queued', 'running'):
         r.update(live.get(row['id'], {}))
     try:
@@ -1115,7 +1127,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
+ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1244,16 +1256,22 @@ def file_name(result):
         return None
 
 
-def read_jobs(before, query, trash=False, starred=False):
-    """One page of the history or of the trash. Search runs over every row, not only the newest page."""
+def read_jobs(before, query, trash=False, starred=False, folder='', held=(), also=()):
+    """One page of the history or of the trash. Search runs over every row, not only the newest page.
+
+    The history is what no folder has. folder: only this one, or 'any' of them. The first page also brings the newest pictures of the
+    folders in held, and the jobs in also wherever they are."""
     key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
     where, values = [side, *(['starred = 1'] if starred else [])], []
+    if not trash:
+        where.append('folder IS NULL' if not folder else 'folder IS NOT NULL' if folder == 'any' else 'folder = ?')
+        values += [folder] if folder not in ('', 'any') else []
     with db() as c:
         c.create_function('file_name', 1, file_name, deterministic=True)
         c.execute('BEGIN')
         if before:
-            row = c.execute(f'SELECT {key} FROM jobs WHERE id=? AND {side}', (before,)).fetchone()
-            if row:
+            row = c.execute(f'SELECT {key} FROM jobs WHERE id=?', (before,)).fetchone()  # It may have gone somewhere else meanwhile.
+            if row and row[key]:
                 where.append(f'({key}, id) < (?, ?)')
                 values += [row[key], before]
         for word in query.split()[:8]:
@@ -1271,12 +1289,21 @@ def read_jobs(before, query, trash=False, starred=False):
         if trash:
             return {'trash': page, 'trash_more': more}
         found = {'jobs': page, 'has_more': more}
-        if before or query or starred:
-            return found
+        if before or query or starred or folder:
+            return {**found, 'groups': folders.groups_of(c, rows)} if folder else found
         history = read_trash_snapshot(c)
         gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
-        count, together = c.execute('SELECT COUNT(*) FROM jobs WHERE archived_at IS NULL').fetchone()[0], family.sizes(c)
-    return {**found, 'count': count, 'families': together, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
+        count, pictures = c.execute("SELECT COUNT(*), COUNT(CASE WHEN status='done' THEN 1 END) FROM jobs INDEXED BY jobs_places WHERE archived_at IS NULL AND folder IS NULL").fetchone()
+        around = {'families': family.sizes(c), 'folders': (own := folders.listed(c, lambda r: result_file(dict(r)))), 'spread': folders.spread(c) if own else {}}
+        for fid in held:
+            rows = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NULL AND folder=? ORDER BY created DESC, id DESC LIMIT ?', (fid, PAGE + 1))]
+            around.setdefault('held', {})[fid] = {'jobs': [state(r) for r in rows[:PAGE]], 'has_more': len(rows) > PAGE, 'groups': folders.groups(c, fid)}
+        have = {r['id'] for r in page}
+        for jid in also:
+            row = c.execute('SELECT * FROM jobs WHERE id=? AND archived_at IS NULL', (jid,)).fetchone()
+            if row and jid not in have:
+                around.setdefault('also', []).append(state(dict(row)))
+    return {**found, **around, 'count': count, 'pictures': pictures, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
 def held(req):
@@ -1290,16 +1317,20 @@ def held(req):
 
 async def listing(req):
     before, query, trash = req.query.get('before', ''), req.query.get('q', '').strip()[:200], req.query.get('trash') == '1'
-    starred = req.query.get('starred') == '1'
+    starred, folder = req.query.get('starred') == '1', req.query.get('folder', '')
+    # What a page shows besides the newest finished pictures: the folders that are open on it, and pictures that it came back to.
+    opened, also = (list(dict.fromkeys(ID.findall(req.headers.get(f'X-NoctQ-{name}', '')))) for name in ('Folders', 'Also'))
     if before and not ID.fullmatch(before):
         return error(400, '找不到這一頁。')
+    if folder and folder != 'any' and not ID.fullmatch(folder):
+        return error(400, '找不到這個資料夾。')
 
     def around():
         return {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
                 'last_batch': last_batch, 'line': line, 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
 
     def mark(now):
-        seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred], sort_keys=True)
+        seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
         return '"' + hashlib.sha256(seen.encode()).hexdigest()[:24] + '"'
 
     # A page that already has this answer may wait here for the next change, so it shows at once.
@@ -1308,8 +1339,9 @@ async def listing(req):
         if time.monotonic() >= until:
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
-    found = await asyncio.to_thread(read_jobs, before, query, trash, starred)
-    return reply({**now, **found, 'owned_png_purge': True}, headers={'ETag': tag})
+    turn = f'{started}-{placings}'
+    found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
+    return reply({**now, **found, 'placed': turn, 'owned_png_purge': True}, headers={'ETag': tag})
 
 
 async def relatives(req):
@@ -1336,7 +1368,7 @@ async def archive(req):
             return [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
                                                                    (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
     moved = await asyncio.to_thread(write)
-    bump()
+    placed()
     return reply({'changed': len(moved), 'ids': moved})
 
 
@@ -1398,7 +1430,7 @@ async def purge(req):
                 noctq_comfy.clear_staged(name)
             return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
         done = await asyncio.to_thread(commit_then_remove)
-        bump()
+        placed()
         return reply(done)
     except TrashChanged:
         return error(409, '垃圾桶有變動，請確認更新後的清單再刪除。')
@@ -2169,6 +2201,7 @@ def create_app():
     mount_phone(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
+    folders.mount_folders(app, sys.modules[__name__])
     return app
 
 
