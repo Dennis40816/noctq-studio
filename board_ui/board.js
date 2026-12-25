@@ -34,7 +34,7 @@ const batchPlace=b=>b.total-b.left;
 function candidateNotice(){
  const b=candidates,planned=quantity.validity.valid&&quantity.valueAsNumber>1;
  quantity.disabled=sending;
- el('countLabel').textContent=(quantity.value||'?')+' 張';
+ el('countLabel').textContent=(quantity.value||'?')+' 張';el('moreLabel').textContent=matchMedia(PHONE).matches&&quantity.value!=='1'?el('countLabel').textContent:'更多';
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),each=b?job&&typicalSeconds(job):planned?typicalSeconds(plannedJob()):null;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
@@ -554,7 +554,7 @@ function controls(keepSize=false){
  el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;renderOwn();
  if(!keepSize&&!edit)size.value='';
  preset.title=['畫質',presets[preset.value]?.note,paceText()].filter(Boolean).join('。');
- el('regionPanel').querySelector('summary').textContent=regionFile?'局部 · 已選':'局部';
+ el('regionPanel').querySelector('summary').textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';
  window.noctqSizeChanged?.();
  el('negativeBox').hidden=!negativePrompt||edit;renderNegative();renderBackdrop();renderArt();prompt.required=!wordless();
  renderIntent();count();studio?.maskState();studio?.renderNext();setButton();visionControls();
@@ -648,6 +648,12 @@ for(const box of [writeFew,writeMost])box.onchange=()=>{
  // The other number follows when they would cross.
  lengths[writeKind()]=box===writeFew?n+'-'+Math.max(n,most):Math.min(few,n)+'-'+n;box.blur();lengthChanged();
 };
+// On a phone all of this waits behind one tile. The tile says what is chosen.
+function showWriting(short,own,writing){
+ const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
+ if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
+ el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
+}
 function showLength(){
  const now=lengthNow(),span=spanOf(now),listed=[...writeLength.options].some(o=>o.value===now),own=!!span&&(typedSpan||!listed);
  writeLength.value=own?'own':now;el('writeSpan').hidden=!own;
@@ -683,7 +689,7 @@ function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;showLength();
+ const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
@@ -2827,9 +2833,20 @@ el('applyStyle').onclick=()=>{
  replacePrompt(joined,'已加到提示詞，尚未送出。');el('styleAnswer').hidden=true;prompt.focus();
 };
 
+// The words before the last big change. They stay one press away until somebody types on, and so does the way forward again.
+let wordsBack=null;
+const canGoBack=()=>!!wordsBack?.text&&wordsBack.text!==wordsBack.now&&prompt.value===wordsBack.now;
+function putWords(text,mark){wordsBack={text:prompt.value,mark:written,now:text,undone:false};written=mark;prompt.value=text;prompt.dispatchEvent(new Event('input',{bubbles:true}));}
+function goBack(){const {text,mark,undone}=wordsBack;putWords(text,mark);wordsBack.undone=!undone;fitWriting();}
 function replacePrompt(text,message,mark=written){
- const old=prompt.value,before=written,put=(v,m)=>{written=m;prompt.value=v;prompt.dispatchEvent(new Event('input',{bubbles:true}));};
- put(text,mark);toast(message,()=>{if(prompt.value===text)put(old,before);else toast('提示詞已再次修改，沒有復原。');});
+ const old=prompt.value,before=written;
+ putWords(text,mark);toast(message,()=>{if(prompt.value!==text)return toast('提示詞已再次修改，沒有復原。');putWords(old,before);wordsBack.undone=true;fitWriting();});
+}
+{
+ // A phone has no key for undo. What is wiped out by hand, or pasted over, comes back the same way.
+ let old='',wiped=0;
+ prompt.addEventListener('beforeinput',()=>{old=prompt.value;wiped=prompt.selectionEnd-prompt.selectionStart;});
+ prompt.addEventListener('input',e=>{if(e.isTrusted)wordsBack=Math.max(wiped,old.length-prompt.value.length)>=20?{text:old,mark:written,now:prompt.value,undone:false}:null;wiped=0;},true);
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
@@ -2878,6 +2895,7 @@ el('poseFile').onchange=async()=>{
 };
 el('writePreview').onclick=async()=>{
  if(el('writePreview').disabled)return;
+ el('writeMenu').open=false;
  if(!testSeed.validity.valid){testSeed.closest('details').open=true;testSeed.reportValidity();return;}
  const source=prompt.value,revision=composerRevision,text=effectiveEdit();
  assisting=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
@@ -2912,8 +2930,8 @@ function renderPromptHelp(busy=false){
 const narrow=matchMedia(PHONE);
 // A long text gets the whole screen of a phone. The button stands beside the text as soon as some of it is out of sight.
 {
- const button=el('writeWide'),bar=el('wideBar'),desktop=el('desktop'),size=document.createElement('small'),isWide=()=>!bar.hidden;
- setIcon(button,'放大來寫','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7').append(size);
+ const button=el('writeWide'),bar=el('wideBar'),desktop=el('desktop'),isWide=()=>!bar.hidden;
+ setIcon(button,'放大來寫','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
  const wide=on=>{
   if(isWide()===on)return;
   const at=prompt.scrollTop/Math.max(1,prompt.scrollHeight-prompt.clientHeight);
@@ -2925,20 +2943,27 @@ const narrow=matchMedia(PHONE);
   const n=prompt.value.length,words=n.toLocaleString();
   if(!narrow.matches&&isWide())wide(false);
   button.hidden=!narrow.matches||isWide()||n<60||prompt.scrollHeight<=prompt.clientHeight+4;
-  if(size.textContent!==words)size.textContent=words;
+  const back=canGoBack(),name=wordsBack?.undone?'重做':'復原',plain=n?words+' 字':'';
+  for(const b of [el('promptBack'),el('wideBack')])b.hidden=!back;
+  if(el('wideBack').textContent!==name){el('wideBack').textContent=el('promptBack').lastChild.textContent=el('promptBack').title=name;}
+  el('promptClear').hidden=!n;el('promptBar').hidden=!n&&!back;if(el('promptSize').textContent!==plain)el('promptSize').textContent=plain;
   const told=words+' 字'+(n>limits.prompt?'，超過 '+(n-limits.prompt).toLocaleString()+' 字':'');if(el('wideCount').textContent!==told)el('wideCount').textContent=told;
   el('wideCount').classList.toggle('over',n>limits.prompt);el('wideClear').disabled=el('wideCopy').disabled=!n;
  };
  button.onclick=()=>wide(true);el('wideDone').onclick=()=>wide(false);
  el('wideCopy').onclick=()=>void copy(prompt.value,'已複製提示詞。');
- el('wideClear').onclick=()=>{replacePrompt('','已清空。',null);prompt.focus({preventScroll:true});};
+ el('wideClear').onclick=el('promptClear').onclick=()=>{putWords('',null);prompt.focus({preventScroll:true});};
+ el('wideBack').onclick=el('promptBack').onclick=goBack;
  narrow.addEventListener('change',fitWriting);new ResizeObserver(()=>fitWriting()).observe(prompt);
 }
 // A phone keeps four controls beside the words. The quality and the number of pictures wait in 更多, and the button says the number when it is not one.
 {
  const quality=preset.closest('.opt'),place=document.createComment(''),counts=countMenu.querySelector('.counts');quality.before(place);
+ const spot=document.createComment('');el('shortText').before(spot);
  const arrange=()=>{
   const phone=narrow.matches,open=examples.open||countMenu.open;if(open)examples.open=countMenu.open=false;
+  if(phone){prompt.after(el('promptBar'));spot.after(el('maskAdvice'));el('writeBox').append(el('shortText'));}
+  else{el('counter').before(el('promptBar'));spot.after(el('shortText'));el('shortText').append(el('maskAdvice'));el('writeMenu').open=false;}
   countMenu.hidden=phone;el('farBox').hidden=!phone;
   if(phone){el('farQuality').append(quality);el('farCount').append(...counts.childNodes);}
   else{place.after(quality);counts.append(...el('farCount').childNodes);}
