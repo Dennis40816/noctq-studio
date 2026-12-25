@@ -72,12 +72,15 @@ def question(b):
 
 async def whole(work):
     """Let it end, also when the page is gone in its middle. The card stays ours as long as somebody works on it."""
-    task = asyncio.ensure_future(work)
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        await asyncio.wait({task})
-        raise
+    task, gone = asyncio.ensure_future(work), None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as exc:  # Somebody can press the button twice.
+            gone = exc
+    if gone:
+        raise gone
+    return task.result()
 
 
 async def answer(session, model, messages, tell, send, think=None):

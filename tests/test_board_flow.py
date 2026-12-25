@@ -2724,7 +2724,7 @@ class Talking(unittest.TestCase):
                     return [json.loads(line) for line in after.read().splitlines()]
         # During the answer: it ends where it is, and the model stays for the new question. An id that nobody knows does no harm.
         self.ollama(answer=text, pace=.03)
-        parts = cut_in('b', 'a', lambda p: 'text' in p, ['nobody', 'a', 7])
+        parts = cut_in('b', 'a', lambda p: 'text' in p, ['unheard of', 'a', 7])
         self.assertEqual((''.join(p.get('text', '') for p in parts), parts[-1]['done'], end('a')), (text, 'stop', {'done': 'stopped'}))
         self.assertEqual(self.counted(), (2, 1, 0))
         # While the model is loaded: that goes on, and the new question says so.
