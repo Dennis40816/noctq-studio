@@ -1532,10 +1532,11 @@ const flows = {
     // A photo as the camera of a phone stores it: lying on its side, with a note that says so.
     await p.file('#file1', [path.join(folder, 'camera.jpg')]); await p.until(shown('#thumb1'), 'the photo of the phone'); await p.type('#prompt', 'make it an evening'); await make('', 1); await p.hover('#home'); await tidy('an edited photo'); await look('photo');
     assert.equal(await p.run(`document.querySelector('#canvasPhoto').naturalHeight>document.querySelector('#canvasPhoto').naturalWidth`), true, 'it stands as it was taken');
-    // A conversation: what has come stays and says that it is not all. One press asks again.
+    // A conversation: what has come stays and says that it is not all.
     const turn = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`; await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02, delay: 0}); await p.click('#talkOpen'); await p.until(shown('.talk-hello'));
-    await p.type('#talkText', '說長一點'); await p.click('#talkSend'); await p.until(`${turn('.answer')}.length>40`, 'it comes word by word'); way.cut(); await p.until(`/連線中斷，只收到一部分。/.test(${turn('')})`, 'it is cut off, and says so'); assert.equal(await p.run(`${turn('.answer')}.length>40`), true); await tidy('a part of an answer'); await look('talk');
-    await model({answer: '這次說完了。', pace: 0}); way.join(); await p.until(`!pollingError`); await p.click('text=再問一次'); await p.until(`${turn('.answer')}.includes('這次說完了')&&!/連線中斷/.test(${turn('')})`, 'the whole answer'); await p.key('Escape', 27); await p.run(`document.querySelector('#talkClose')?.click()`);
+    await p.type('#talkText', '說長一點'); await p.click('#talkSend'); await p.until(`${turn('.answer')}.length>40`, 'it comes word by word'); way.cut(); await p.until(`/連線斷了，正在接回去。電腦上會繼續寫。/.test(${turn('')})`, 'it is cut off, and says so'); assert.equal(await p.run(`${turn('.answer')}.length>40`), true); await tidy('a part of an answer'); await look('talk');
+    // The computer went on with it, so nobody asks again.
+    way.join(); await p.until(`!pollingError&&${turn('.answer')}.length===${4 + 8 * 60}&&!/連線/.test(${turn('')})&&document.querySelector('#talkSend').textContent==='送出'`, 'the whole answer comes by itself'); await model({answer: '這次說完了。', pace: 0}); await p.key('Escape', 27); await p.run(`document.querySelector('#talkClose')?.click()`);
     // A backup is followed to its end, however long the phone was away.
     await p.run(`(()=>{const real=window.fetch,wait=window.setTimeout;window.ended=false;window.followed=0;window.setTimeout=(f,ms,...r)=>wait(f,ms===1000||ms===5000?30:ms,...r);window.fetch=async(u,...r)=>{const a=await real(u,...r);if(!String(u).startsWith('/api/backup')||window.ended)return a;window.followed++;return Response.json({...await a.json(),folder:'D:/there',running:{do:'backup',done:3,total:9,text:'圖片'}});};})()`);
     await p.click('#settingsOpen'); await group('backupBox'); await p.until(`/^正在備份/.test(${text('#backupNote')})`); await p.run(`document.querySelector('#backupNow').onclick()`); await p.until('window.followed>4'); way.cut(); await sleep(1500); const before = await p.run('window.followed'); way.join(); await p.until(`window.followed>${before}`, 'it is looked after again', 8000); await p.run('window.ended=true'); await p.until(`!/^正在備份/.test(${text('#backupNote')})`, 'the end is told', 8000);
@@ -3364,10 +3365,10 @@ const flows = {
     await p.click('#talkOpen'); await answered('寫好了。'); assert.equal(await p.run(`document.querySelector('#talkOpen').classList.contains('news')`), false);
     // Asked again, the same question gets another answer in its place.
     await model({answer: '換一個說法。', delay: 0}); const before = await p.run(turns); const repeat = async () => { await p.hover('.turn:last-child'); await p.click('.turn:last-child .talk-deeds button:last-child'); }; await repeat(); await answered('換一個說法。'); assert.equal(await p.run(focus), 'talkText'); assert.equal(await p.run(turns), before);
-    await model({refuse: 'x'}); await repeat(); await p.until(`${ready}&&${text('#toastText')}==='Ollama 沒有完成這次回答。'`, 'it did not work'); assert.equal(await p.run(last('.answer')), '換一個說法。', 'the earlier answer is still there'); await model({refuse: ''}); await p.click('#toastClose');
-    // A reload brings everything back, also what was written until then.
+    await model({refuse: 'x'}); await repeat(); await p.until(`${ready}&&${text('#toastText')}==='Ollama 沒有完成這次回答。\\n模型的程式說：x'`, 'it did not work'); assert.equal(await p.run(last('.answer')), '換一個說法。', 'the earlier answer is still there'); await model({refuse: ''}); await p.click('#toastClose');
+    // A reload brings everything back, and the answer goes on where it was.
     await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02}); await ask('長一點'); await p.until(`${last('.answer')}.length>70`, 'a part is there'); await p.go(HOME);
-    await p.until(`${visible}&&${turns}===${before + 1}&&${last('.talk-note')}==='連線中斷，只收到一部分。'`, 'the conversation is back'); assert.equal(await p.run(`${last('.answer')}.startsWith('第一句。')&&${last('.answer')}.length>50`), true); assert.equal(await p.run(`document.querySelectorAll('.asked-pictures img').length`), 3); await look('after-reload');
+    await p.until(`${visible}&&${turns}===${before + 1}&&${ready}&&${last('.answer')}.length===${4 + 8 * 60}&&${last('.talk-note')}===''`, 'the conversation is back, with all of the answer'); assert.equal(await p.run(`${last('.answer')}.startsWith('第一句。然後')`), true); assert.equal(await p.run(`document.querySelectorAll('.asked-pictures img').length`), 3); await look('after-reload');
     // Another conversation, the list of the earlier ones, and one that is deleted by mistake.
     await model({answer: '藍色。', pace: 0}); await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===1`); await ask('一種顏色'); await answered('藍色。'); assert.equal((await model({})).asked.messages.length, 2, 'the rules and the question, nothing of before');
     await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-row').length===2`); for (const [w, h] of sizes) { await p.size(w, h); await tidy('earlier conversations at ' + w); await look('earlier-' + w); } await p.size(1366, 768); await weights('earlier conversations');
@@ -3403,8 +3404,8 @@ const flows = {
     await p.run(`${waits}.querySelector('button').click()`); await p.until(`!${waits}`, 'it leaves the list'); await p.click('#queueDialog .image-preview-close'); await p.until(`!document.querySelector('#queueDialog').open`);
     await p.until(`${ready}&&${box}==='訓練時問的'`, 'it is taken back'); await p.run(`window.fetch=realFetch`); await p.type('#talkText', ''); await p.until(`!/訓練/.test(${card})`, 'the training is over');
     // The words of an error stand in the place of the answer, and the question can be sent again.
-    await model({refuse: 'x'}); await ask('會壞掉的'); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。'`, 'the error'); await tidy('an error'); await look('error');
-    await p.run(`hideToast()`); await repeat(); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。'`, 'it fails again');
+    await model({refuse: 'x'}); await ask('會壞掉的'); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。\\n模型的程式說：x'`, 'the error'); await tidy('an error'); await look('error');
+    await p.run(`hideToast()`); await repeat(); await p.until(`${ready}&&${last('.talk-note.error')}==='Ollama 沒有完成這次回答。\\n模型的程式說：x'`, 'it fails again');
     assert.equal(await p.run(shown('#toast')), false, 'it is said once, in its place'); await model({refuse: '', answer: '這次成功了。'}); await repeat(); await answered('這次成功了。'); assert.equal(await p.run(shown('.talk-note.error')), false);
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/api\/talk/.test(x))); // The reload and the stops cut their connections.
   },
@@ -3435,7 +3436,7 @@ const flows = {
     // The list says so as well. When the tab that answers goes away, the part stands there as what it is.
     await click(q, '#talkNew'); await q.until(`${rows}===1`); await model({answer: '長'.repeat(300), pace: .03}); await ask(p, '七'); await q.until(`${text('.talk-row small')}==='回答中…'&&!document.querySelector('.talk-row .icon')`, 'the list says that it is being answered');
     await click(q, '.talk-past'); await q.until(`${last('.talk-note')}==='另一個分頁正在回答這一題。'`); await p.until(`${last('.answer')}.length>70`); await go(p);
-    for (const page of [p, q]) await page.until(`${last('.talk-note')}==='連線中斷，只收到一部分。'&&${last('.answer')}.length>60`, 'it was cut off'); assert.equal(await p.run(last('.answer')), await q.run(last('.answer')));
+    for (const page of [p, q]) await page.until(`${last('.talk-note')}===''&&${last('.answer')}.length===300`, 'it is written to its end', 40000); assert.equal(await p.run(last('.answer')), await q.run(last('.answer')));
     // Deleted here, gone there. Taken back, it is there again, and the box has the focus.
     await model({pace: 0, answer: '好'}); for (const page of [p, q]) { await click(page, '#talkNew'); await page.until(`${rows}===1&&!!document.querySelector('.talk-row .icon')`); }
     await p.send('Page.bringToFront'); await p.hover('.talk-row'); await click(p, '.talk-row .icon'); await p.until(`${rows}===0`); await q.until(`${rows}===0`, 'the other list'); await click(p, '#undoArchive'); await q.until(`${rows}===1`); await p.until(`${rows}===1`); assert.equal(await p.run(focus), 'talkText');

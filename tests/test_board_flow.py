@@ -1975,10 +1975,10 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
-def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, **headers):
+def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, key=None, **headers):
     """A question of the page in the conversation. The reply is still open, and has one JSON object per line."""
     address = f'http://127.0.0.1:{env.board_port}'
-    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), **({'think': think} if think else {}), 'messages': messages}).encode() if method == 'POST' else None,
+    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), **({'think': think} if think else {}), **({'id': key} if key else {}), 'messages': messages}).encode() if method == 'POST' else None,
                                      headers={'Origin': address, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json', **headers})
     return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
 
@@ -2237,16 +2237,19 @@ class Basalt(unittest.TestCase):
     def test_a_conversation_says_what_went_wrong_with_it(self):
         for status, words in ((503, 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'), (500, 'Basalt 沒有完成這次回覆，請再試一次。')):
             self.fast(fail=status)
-            self.assertEqual((self.talk()[1:], self.lease()['state']), (('', {'error': words}), 'free'))
+            _, text, end = self.talk()
+            self.assertEqual((text, end['error'], self.lease()['state']), ('', words, 'free'))
+            self.assertIn('does not fit', end['detail'], 'the page that asked hears the words of the engine')
         self.fast(fail=0, pace=.05, answer='字' * 400)
         with put_question(self.main, [{'role': 'user', 'content': 'x'}], self.HELPER) as reply:
             while 'state' in json.loads(reply.readline()):
                 pass
             self.main.end_basalt()
-            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': '和 Basalt 的連線中斷，請再試一次。'})
+            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': 'Basalt 的程式中途結束了，所以沒有答完。請再問一次。'})
         self.assertEqual(self.talk()[1], '人物：一位少年，站著', 'it starts again for the next question')
         self.main.board.log.seek(0)
-        self.assertNotIn('字字', self.main.board.log.read().decode(errors='replace'))
+        kept = self.main.board.log.read().decode(errors='replace')
+        self.assertFalse('字字' in kept or 'private/path' in kept, 'and no file does')
 
     def test_another_program_finds_it_in_the_same_list(self):
         self.assertEqual([m['id'] for m in json.loads(self.ask('v1/models')[1])['data']], ['helper:test', 'second:35b', self.NAME])
@@ -2397,7 +2400,7 @@ class Talking(unittest.TestCase):
         self.ollama(answer='')
         self.until(lambda: self.lease()['state'] != 'busy')
         self.main.call('/api/gpu-release', {})
-        self.ollama(answer='你好嗎', delay=0, pace=.01, error_line='', refuse='', num_ctx=16384, vision=True, vram=0, loaded=False, unloads=0, loads=0, chats=0, levels={}, thought='')
+        self.ollama(answer='你好嗎', delay=0, pace=.01, error_line='', refuse='', num_ctx=16384, vision=True, vram=0, loaded=False, unloads=0, loads=0, chats=0, levels={}, thought='', falls=0)
 
     def ollama(self, **values):
         return self.main.control('ollama_url', **values)
@@ -2645,25 +2648,77 @@ class Talking(unittest.TestCase):
         self.assertEqual(self.ask(messages=[{'role': 'user', 'content': '', 'images': ['aGk=']}])[2], {'error': '這個模型不能看圖。'})
         self.assertEqual((self.counted(), self.lease()['state']), ((0, 0, 0), 'free'))
         self.ollama(answer='', error_line='model requires more system memory (30 GiB) than is available (9 GiB)')
-        self.assertEqual(self.ask()[1:], ('', {'error': '電腦的記憶體不夠載入這個模型，請關掉不用的大程式再試一次。'}))
+        self.assertEqual(self.ask()[1:], ('', {'error': '電腦的記憶體不夠載入這個模型，要 30 GiB，只剩 9 GiB。請關掉不用的大程式再試一次。', 'detail': 'model requires more system memory (30 GiB) than is available (9 GiB)'}))
         self.assertEqual((self.counted(), self.lease()['state']), ((1, 1, 1), 'free'))
         self.ollama(answer='', error_line='', refuse='bad request')
-        self.assertEqual(self.ask()[1:], ('', {'error': self.ERROR}))
+        self.assertEqual(self.ask()[1:], ('', {'error': self.ERROR, 'detail': 'bad request'}))
         self.assertEqual(self.lease()['state'], 'free')
         self.ollama(answer='一半', refuse='', error_line='something broke')
-        self.assertEqual(self.ask()[1:], ('一半', {'error': self.ERROR}))
+        self.assertEqual(self.ask()[1:], ('一半', {'error': self.ERROR, 'detail': 'something broke'}))
         self.assertEqual(self.lease()['state'], 'warm')
         self.ollama(answer='字' * 400, error_line='', pace=.05)
         with self.open() as reply:
             while 'state' in json.loads(reply.readline()):
                 pass
             self.main.ollama.kill()
-            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': '和 Ollama 的連線中斷了。'})
+            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'error': 'Ollama 的程式中途結束了，所以沒有答完。請再問一次。'})
         self.assertEqual(self.ask()[2], {'error': 'Ollama 沒有啟動。'})
         self.assertNotEqual(self.lease()['state'], 'busy')
         self.main.ollama.start()
         self.ollama(answer='又好了')
         self.assertEqual(self.ask()[1], '又好了')
+
+    def listen(self, key, stop=False):
+        request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/api/talk/{key}' + '/stop' * stop, data=b'{}' if stop else None, headers={
+            'Origin': f'http://127.0.0.1:{self.main.board_port}', 'X-NoctQ-Board': '1', 'Content-Type': 'application/json'})
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
+
+    def test_a_question_goes_on_without_its_page(self):
+        text = '一二三四五六七八九十' * 4
+        self.ollama(answer=text, pace=.03)
+        words = [{'role': 'user', 'content': 'x'}]
+        with put_question(self.main, words, 'ollama:helper:test', key='first') as reply:
+            while 'text' not in json.loads(reply.readline()):
+                pass
+        with self.listen('first') as reply:  # The screen was dark for a moment.
+            parts = [json.loads(line) for line in reply.read().splitlines()]
+        spoken = [p for p in parts if 'text' in p]
+        self.assertEqual((spoken[0].get('anew'), ''.join(p['text'] for p in spoken), parts[-1]['done']), (True, text, 'stop'))
+        self.assertFalse(any(p.get('anew') for p in spoken[1:]))
+        # It is there for a page that comes much later, and for one that did not hear that its question had arrived.
+        for again in (lambda: self.listen('first'), lambda: put_question(self.main, words, 'ollama:helper:test', key='first')):
+            with again() as reply:
+                parts = [json.loads(line) for line in reply.read().splitlines()]
+            self.assertEqual(([p for p in parts if 'text' in p], parts[-1]['done']), ([{'text': text, 'anew': True}], 'stop'))
+        self.assertEqual(self.counted()[0], 1, 'it was asked once')
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.listen('nobody')
+        self.assertEqual(caught.exception.code, 404)
+        # Stopped, also by a page that is not connected, and before the question has arrived.
+        with put_question(self.main, words, 'ollama:helper:test', key='second') as reply:
+            while 'text' not in json.loads(reply.readline()):
+                pass
+        for key in ('second', 'third'):
+            with self.listen(key, stop=True) as reply:
+                self.assertEqual(json.loads(reply.read()), {'stopped': True})
+        self.assertEqual(self.lease()['state'], 'warm')
+        with self.listen('second') as reply:
+            parts = [json.loads(line) for line in reply.read().splitlines()]
+        self.assertLess(len(''.join(p.get('text', '') for p in parts)), len(text))
+        self.assertEqual(parts[-1], {'done': 'stopped'})
+        with put_question(self.main, words, 'ollama:helper:test', key='third') as reply:
+            self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'done': 'stopped'})
+        self.assertEqual(self.counted()[0], 2)
+
+    def test_a_model_that_ends_while_it_is_loaded_is_tried_once_more(self):
+        self.ollama(falls=1)
+        states, answer, end = self.ask()
+        self.assertEqual((answer, end['done']), ('你好嗎', 'stop'))
+        self.assertIn({'state': 'load', 'text': '第一次沒有載入成功，正在再試一次'}, states)
+        self.ollama(falls=2)
+        _, answer, end = self.ask()
+        self.assertEqual((answer, end.get('detail'), self.ollama()['falls']), ('', 'llama runner process has terminated: exit status 2', 0))
+        self.assertEqual((self.lease()['state'], self.ask()[1]), ('free', '你好嗎'))
 
     def test_a_check_of_a_picture_does_not_push_the_model_out(self):
         self.main.control(seen=[json.dumps({'points': [{'want': '狐狸', 'seen': '狐狸', 'verdict': 'yes'}]}, ensure_ascii=False)])
@@ -2757,7 +2812,7 @@ asyncio.run(main())"""
         self.assertEqual(self.ask(word, messages=[{'role': 'user', 'content': word, 'images': [word]}])[1], word)
         for wrong in ({'error_line': f'cannot read {word}'}, {'answer': ''}, {'refuse': f'cannot read {word}'}):
             self.ollama(**wrong)
-            self.assertEqual(self.ask(word)[2], {'error': self.ERROR})
+            self.assertEqual(self.ask(word)[2]['error'], self.ERROR)  # The page that asked also hears the words of the engine. No file does.
         for stream in (True, False):  # OpenCode sends the same kind of text.
             request = urllib.request.Request(self.address + '/ollama/v1/chat/completions', data=json.dumps({'model': 'helper:test', 'stream': stream, 'messages': [{'role': 'user', 'content': word}]}).encode(), headers={'Content-Type': 'application/json'})
             self.main.control(steps_delay=.35 if stream else .01)
