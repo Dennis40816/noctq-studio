@@ -1478,7 +1478,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(max-width:340px){#drawDialog #drawApply{padding-inline:4px}#talkForm>.row{flex-wrap:wrap}#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
 /* A phone on its side with the keyboard open has five lines of height. They belong to the words and to the button that sends them. */
 @media(max-width:960px) and (max-height:300px){
- #desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:is(button,label,span,details,div):not(#submit,#counter){display:none!important}
+ #desktop:not([data-view=home]):has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:not([data-view=home]):has(#prompt:focus) .tools>:is(button,label,span,details,div):not(#submit,#counter){display:none!important}
 }
 /* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */
 @media(max-width:559px) and (max-height:520px){
@@ -1582,6 +1582,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
  :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
  .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]),#shortText>label{min-height:40px}
+ #wordsAfterRow{min-height:44px}
  input[type=range]{height:40px}
  #imagePreviewMenu summary{min-width:40px;min-height:40px}
 }

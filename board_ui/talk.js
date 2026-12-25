@@ -318,7 +318,7 @@ function createTalk(){
  };
  function toPrompt(words){
   if(matchMedia('(max-width:1180px)').matches)close(false); // The panel lies over the box there.
-  replacePrompt(words.trim(),'已放進提示詞，還沒開始畫。',null);caret();prompt.scrollTop=0;
+  studio.toBox();replacePrompt(words.trim(),'已放進提示詞，還沒開始畫。',null);caret();prompt.scrollTop=0;
  }
  // Puts the conversation of the moment on the panel.
  function render(){
