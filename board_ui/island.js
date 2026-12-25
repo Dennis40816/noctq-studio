@@ -87,7 +87,7 @@ const isleView=(()=>{
   const left=going&&!w.lost?w.left:null,gone=(now-Date.parse(j.created))/1000,stop=going?data.stop:null,asks=!!stop?.requested||going&&w.pressed;
   const shape=shapeOf(j,w,w.base(j)),alike=!!j.reference_url&&!o.extend;
   Object.assign(v,{kind:'draw',id:j.id,tone:bad?'need':'run'});
-  v.shape=framed(shape,{src:j.result?.url??(n?n.last??'':j.preview?w.preview(j):''),sharp:!!j.result,under:!j.result&&alike?j.reference_url:'',base:j.reference_url??'',dim:bad||halt||!!w.lost,dash:!!why||!!w.lost,
+  v.shape=framed(shape,{src:(j.result&&(w.seen?.(j.result)??j.result.url))??(n?n.last??'':j.preview?w.preview(j):''),sharp:!!j.result,under:!j.result&&alike?j.reference_url:'',base:j.reference_url??'',dim:bad||halt||!!w.lost,dash:!!why||!!w.lost,
    seen:going&&w.onCanvas, // The page behind shows the growing picture itself. Then the small frame only keeps its edge.
    share:done||key==='end'?1:j.stage==='取樣中'&&j.total?j.step/j.total:0});
   const log=w.log(j.id);
@@ -304,11 +304,11 @@ function createIsland(){
   for(const [k,x] of Object.entries({'--w':w,'--h':h,'--pw':size[0],'--ph':size[1],'--lw':lw}))if(isle.style.getPropertyValue(k)!==x+'px')isle.style.setProperty(k,x+'px');
   isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',two&&!s&&!v.curve&&!v.what);
   const short=next==='side'&&vh<700,now=next+(low?'-low':short?'-short':'');if(now===kind)return;kind=now;isle.dataset.kind=next;
-  const [left,pic,what,card]=['isleLeft','islePic','isleWhat','isleCard'].map(el);
-  if(two){sheet.prepend(left);left.append(pic);(low?el('isleSeries'):pic).after(what);}
-  else{scroller.prepend(pic);el('isleSeries').after(what);}
+  const [left,pic,said,what,card]=['isleLeft','islePic','isleAsked','isleWhat','isleCard'].map(el);
+  if(two){sheet.prepend(left);left.append(pic);(low?el('isleSeries'):pic).after(said,what);}
+  else{scroller.prepend(pic);(next==='stack'?pic:el('isleWay')).after(said);el('isleSeries').after(what);} // On a phone the sentence is right below the picture, or below what stands beside it.
   // The card can be seen without scrolling: below the picture, or first where the rest is too high for that.
-  if(low||short)scroller.prepend(card);else (next==='stack'?pic:el('isleWay')).after(card);
+  if(low||short)scroller.prepend(card);else (two?el('isleWay'):said).after(card);
  }
  function drawPage(v){
   layout(v);const s=v.shape;
@@ -346,11 +346,14 @@ function createIsland(){
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }
  function drawWhat(v){
-  const w=v.what,node=el('isleWhat');if(!w)return part(node,'',()=>'');
-  const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
-  part(node,JSON.stringify([w.id,w.asked,w.sent,w.soon,w.facts,w.pictures]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" data-act="all" aria-expanded="false" hidden><span>全文</span>'+icon('down')+'</button>'+(w.sent?'<button type="button" class="i-more" data-act="sent" aria-expanded="false"><span>補寫後的句子</span>'+icon('down')+'</button><p class="i-sent" hidden>'+safe(w.sent)+'</p>':w.soon?'<button type="button" class="i-more" disabled><span>補寫後的句子</span></button>':'') // It has its place before it is written, so nothing below moves.
-   +(w.pictures.length?'<div class="i-given">'+w.pictures.map(([src,name])=>'<figure><img src="'+safe(src)+'" alt=""><figcaption>'+name+'</figcaption></figure>').join('')+'</div>':'')+'<p class="i-facts">'+joined(w.facts)+'</p>'+(w.id?'<button type="button" class="i-more" data-act="info" data-id="'+w.id+'"><span>全部設定</span>'+icon('right')+'</button>':''),
+  const w=v.what,node=el('isleWhat'),said=el('isleAsked');if(!w){part(said,'',()=>'');return part(node,'',()=>'');}
+  const full=said.dataset.of===String(w.id)&&!!said.querySelector('.i-asked.all');
+  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" data-act="all" aria-expanded="false" hidden><span>全文</span>'+icon('down')+'</button>',
    q=>{const p=q('.i-asked');if(!p.classList.contains('all')&&!sheet.hidden)q('[data-act=all]').hidden=p.scrollHeight<=p.clientHeight+2;});
+  said.dataset.of=w.id;if(full&&!said.querySelector('.i-asked.all'))deeds.all(said.querySelector('[data-act=all]'));
+  const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
+  part(node,JSON.stringify([w.id,w.sent,w.soon,w.facts,w.pictures]),()=>(w.sent?'<button type="button" class="i-more" data-act="sent" aria-expanded="false"><span>補寫後的句子</span>'+icon('down')+'</button><p class="i-sent" hidden>'+safe(w.sent)+'</p>':w.soon?'<button type="button" class="i-more" disabled><span>補寫後的句子</span></button>':'') // It has its place before it is written, so nothing below moves.
+   +(w.pictures.length?'<div class="i-given">'+w.pictures.map(([src,name])=>'<figure><img src="'+safe(src)+'" alt=""><figcaption>'+name+'</figcaption></figure>').join('')+'</div>':'')+'<p class="i-facts">'+joined(w.facts)+'</p>'+(w.id?'<button type="button" class="i-more" data-act="info" data-id="'+w.id+'"><span>全部設定</span>'+icon('right')+'</button>':''));
   node.dataset.of=w.id;for(const name of unfolded){const b=node.querySelector('[data-act='+name+'][aria-expanded=false]');if(b)deeds[name](b);}
  }
  function drawRows(node,list){
@@ -375,7 +378,7 @@ function createIsland(){
    const move=fly.animate(way([{transform:`translate(${a.x}px,${a.y}px) scale(${a.s})`,borderRadius:4/a.s+'px'},{transform:'none',borderRadius:'12px'}]),t);move.after=()=>{fly.remove();for(const x of stay)x.style.visibility='';};list.push(move);
   }
   const say=el('isleSay'),big=el('isleBig');if(say.checkVisibility()){const b=from(say,big);list.push(big.animate(way([{transform:`translate(${b.x}px,${b.y}px) scale(${b.s})`},{transform:'none'}]),t));}
-  for(const x of [...['isleSub','isleShut','isleCard','isleWay','isleSeries','isleWhat','isleAfter','isleNeeds','isleFoot'].map(el),sheet.querySelector('.i-cap')])if(x)list.push(x.animate(way([{opacity:0,transform:'translateY(-8px)'},{opacity:1,transform:'none'}]),{duration:back?90:170,delay:back?0:70,easing:back?'linear':EASE,fill:'both'}));
+  for(const x of [...['isleSub','isleShut','isleCard','isleWay','isleSeries','isleAsked','isleWhat','isleAfter','isleNeeds','isleFoot'].map(el),sheet.querySelector('.i-cap')])if(x)list.push(x.animate(way([{opacity:0,transform:'translateY(-8px)'},{opacity:1,transform:'none'}]),{duration:back?90:170,delay:back?0:70,easing:back?'linear':EASE,fill:'both'}));
   return list;
  }
  const settle=()=>{for(const m of moves){m.after?.();m.cancel();}moves=[];};
@@ -427,7 +430,7 @@ function createIsland(){
  // ---- what can be done here. Each one is something that the page could do already ----
  const jobOf=id=>data.jobs.find(j=>j.id===id)??news.find(n=>n.id===id)?.job,read=id=>{for(const n of news)if(n.id===id)n.seen=true;};
  const deeds={
-  all(b){const on=el('isleWhat').querySelector('.i-asked').classList.toggle('all');mark(b,'aria-expanded',String(on));b.firstChild.textContent=on?'收起':'全文';edges();},
+  all(b){const on=el('isleAsked').querySelector('.i-asked').classList.toggle('all');mark(b,'aria-expanded',String(on));b.firstChild.textContent=on?'收起':'全文';edges();},
   sent(b){const p=el('isleWhat').querySelector('.i-sent');p.hidden=!p.hidden;mark(b,'aria-expanded',String(!p.hidden));edges();},
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
@@ -547,7 +550,7 @@ function createIsland(){
   const now=Date.now(),lost=pollingError&&now-heardAt>10000?pollingError===true?'gone':pollingError:'',phone=innerWidth<=820||innerHeight<500,bringing=el('importDialog').hasAttribute('data-busy')&&!el('importDialog').open;
   sift(now);
   const running=data.jobs.find(j=>j.id===data.active),until=c=>c?Math.max(0,(c.end-now)/1000):null,backup=backups?.going?.();
-  return {now,data,lost,presets,limits,own:ownLimits,unet:PAGE.unet,kind:kindName,asked,sent:sentText,redo:redoLabel,slow:j=>isLarge(j.options?.helper??'builtin'),base,preview:j=>'/api/preview/'+j.id+'?n='+j.preview,log:id=>stages[id]??{},
+  return {now,data,lost,seen:r=>pictureFor(r),presets,limits,own:ownLimits,unet:PAGE.unet,kind:kindName,asked,sent:sentText,redo:redoLabel,slow:j=>isLarge(j.options?.helper??'builtin'),base,preview:j=>'/api/preview/'+j.id+'?n='+j.preview,log:id=>stages[id]??{},
    left:countdown?.id===data.active?until(countdown):null,batchLeft:data.batch?until(batchCountdown):null,pressed:stopPending,onCanvas:!!running&&!el('canvasWaiting').hidden&&!!studio?.waitsFor(running.id),
    between:!running&&!!data.line?.length&&!data.line_note&&now-gap<1500,news,training:run?{run,far:far&&{...far,age:(now-far.at)/1000}}:null,trained:trained&&{...trained,age:(now-trained.at)/1000},
    reading:readingNow(),talk:talk?.going?.()??null,backup:backup||null,bring:bringing?{text:el('importDoing').textContent,part:el('importPart').textContent,share:el('importBar').hidden?0:el('importBar').value}:null,

@@ -16,8 +16,9 @@ class TrashChanged(RuntimeError):
     pass
 
 def read_trash_snapshot(connection):
+    # +id sorts the few rows of the trash. With id alone SQLite would walk through the whole history, because its index has that order already.
     rows=[(job_id, archived_at) for job_id, archived_at in connection.execute(
-        "SELECT id, archived_at FROM jobs WHERE archived_at IS NOT NULL AND status IN ('done','failed') ORDER BY id"
+        "SELECT id, archived_at FROM jobs WHERE archived_at IS NOT NULL AND status IN ('done','failed') ORDER BY +id"
     )]
     revision=hashlib.sha256(json.dumps(rows,separators=(',',':')).encode()).hexdigest()
     return TrashSnapshot(frozenset(job_id for job_id,_ in rows),revision)

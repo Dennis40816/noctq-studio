@@ -21,7 +21,7 @@
  const layers=new Map(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;
- const moved=new WeakMap(),REST=600,SLOW=280,EDGE=56; // when a list scrolled last; how long it has to rest, how long a pull in it has to take, and how high the edge is
+ const moved=new WeakMap(),REST=600,SLOW=180,EDGE=56; // when a list scrolled last; how long it has to rest, how long a pull in it has to take, and how high the edge is
  document.addEventListener('scroll',e=>moved.set(e.target,performance.now()),{capture:true,passive:true});
  const scrolls=n=>n.scrollHeight>n.clientHeight+1&&/auto|scroll/.test(getComputedStyle(n).overflowY);
  const stays=(d,node)=>{for(let n=node;n&&n!==d;n=n.parentElement)if(getComputedStyle(n).position==='sticky')return true;return false;}; // a title that stays while the rest scrolls
@@ -30,7 +30,8 @@
  const listsAt=(d,node)=>{const all=[];for(let n=node;n;n=n.parentElement){if(n.scrollTop>0)return null;if(scrolls(n))all.push(n);if(n===d)break;}return all.length&&(writes(d)||all.some(n=>performance.now()-(moved.get(n)??-1e9)<REST))?null:all;};
  function rest(d){d.classList.remove('pulled','lets-go');d.style.removeProperty('translate');d.style.removeProperty('--pull');}
  function leave(d,far,close){
-  const end=()=>{rest(d);const it=layers.get(d);if(close&&it.open())it.close();};if(still())return end();
+  // The settings take their room from the picture. They go the moment the finger lets go, so the picture has its new size at once.
+  const end=()=>{const it=layers.get(d);if(close&&it.open())it.close();rest(d);};if(still()||close&&d.id==='setBox')return end();
   const to=close?innerHeight-d.getBoundingClientRect().top+far:0;
   d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:close?170:200,easing:close?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
  }
@@ -60,11 +61,12 @@
    d.classList.toggle('lets-go',enough(pull,e.timeStamp));
    d.style.translate='0 '+pull.far+'px';d.style.setProperty('--pull',String(Math.min(1,pull.far/(innerHeight*.6))));
   },{passive:false});
-  const enough=(it,at)=>it.list?it.far>Math.min(200,innerHeight*.28)&&at-it.from>SLOW:it.far>Math.min(120,innerHeight*.2);
+  // A low panel needs less than a high window.
+  const enough=(it,at)=>{const high=d.offsetHeight;return it.list?it.far>Math.min(130,innerHeight*.2,high*.35)&&at-it.from>SLOW:it.far>Math.min(72,innerHeight*.14,high*.25);};
   const lift=e=>{
    const mine=pull;pull=null;if(mine?.d!==d||!mine.on)return;
    const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
-   leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)||!mine.list&&mine.far>24&&speed>.5));
+   leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)||!mine.list&&mine.far>16&&speed>.35));
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
  };

@@ -194,9 +194,14 @@
 @media(pointer:fine){#isle[data-kind=two] .i-strip{flex-wrap:wrap;overflow:visible;margin:0;padding:3px 0}}
 
 /* What is drawn */
-#isleWhat p{overflow-wrap:anywhere}
+:is(#isleAsked,#isleWhat) p{overflow-wrap:anywhere}
 .i-asked{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .i-asked.all{display:block}
+/* On a phone two lines right below the picture, and the way to all of it beside them. */
+#isle:not([data-kind=two]) #isleAsked{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px;margin-top:-6px}
+#isle:not([data-kind=two]) #isleAsked:empty{display:none}
+#isle:not([data-kind=two]) #isleAsked>.i-more{margin:-10px 0}
+#isle:not([data-kind=two]) .i-asked:not(.all){-webkit-line-clamp:2}
 #isle .i-more{color:var(--dim);font-size:14px;min-height:44px;margin:-6px 18px -6px 0;display:inline-flex;align-items:center;gap:4px}
 #isle .i-more:hover:not(:disabled){color:var(--text)}
 #isle .i-more:disabled{color:var(--faint)}

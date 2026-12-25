@@ -341,10 +341,13 @@ button.cell{cursor:pointer}
 #ratioMark{flex:none;width:16px;height:9px;border:1.6px solid currentColor;border-radius:3px}
 .tools>.chip{min-height:36px;margin:0}
 /* How it is drawn. The words make room for it. */
-#form:has(#setBox:not([hidden])) #prompt{max-height:calc(5lh + 12px)}
+#form:has(#setBox:not([hidden],.only-art)) #prompt{max-height:calc(5lh + 12px)}
 #setBox{flex:0 1 auto;min-height:0;gap:0;margin:2px 0;padding:4px 8px;border-radius:18px;background:#ffffff0a}
 #setBox>*{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:0 12px;padding:7px 4px}
 #setBox>[hidden]{display:none}
+/* The list of styles was opened on its own: the settings it stands in take no room and are not seen, neither beside it nor while it is pulled away. */
+#form>#setBox.only-art{flex:none;height:0;margin:0 0 -6px;padding:0;overflow:visible;visibility:hidden}
+#setBox.only-art>.pop>.sheet{visibility:visible}
 #setBox>section>.with-tip>strong,#setBox>details>summary>strong{font-weight:450;color:var(--dim);font-size:14px}
 #shapes{display:flex;flex-wrap:wrap;gap:2px}
 .shape{display:grid;justify-items:center;align-content:end;gap:6px;min-width:48px;height:54px;padding:6px 6px 5px;border:0;border-radius:12px;background:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -519,7 +522,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #form{padding:6px 8px 8px;border-radius:24px;max-height:calc(100dvh - 56px)}
  .packed #canvasSurface{visibility:hidden} /* a strip of a picture shows nothing */
  .making:has(#prompt:focus) #notice:not(.failed){display:none} /* it waits until the sentence is written */
- #form:has(#setBox:not([hidden])) #prompt{max-height:calc(2.5lh + 8px)}
+ #form:has(#setBox:not([hidden],.only-art)) #prompt{max-height:calc(2.5lh + 8px)}
  #prompt{max-height:none;padding:4px 8px}
  #modeSwitch>button{padding:0 11px}
  #panelHead{gap:0}
