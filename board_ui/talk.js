@@ -873,8 +873,8 @@ function createTalk(){
   press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
  }
  model.replaceChildren(...LARGE.map(([id])=>nameOption(HELPERS[id],id,20)));model.hidden=LARGE.length<2;
- {const kept=helperNamed(read(localStorage,'noctq.talkModel')),quick=LARGE.find(([id])=>engineOf(id)==='basalt')?.[0]; // The same model answers more than twice as fast in Basalt.
-  if(LARGE.some(([id])=>id===kept))model.value=kept;else if(quick)model.value=quick;}
+ {const kept=helperNamed(read(localStorage,'noctq.talkModel'));
+  if(LARGE.some(([id])=>id===kept))model.value=kept;else if(quickest)model.value=quickest;}
  model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();count();drawEfforts();};
  addEventListener('storage',e=>{const v=e.key==='noctq.talkModel'&&read(localStorage,e.key);if(LARGE.some(([id])=>id===v)){model.value=v;model.dispatchEvent(new Event('change'));}});
  effortChoice(el('talkThink'),{model:()=>model.value,chosen:id=>talkLevels.of(id),choose:(id,level)=>{talkLevels.choose(id,level);count();},say:text=>text&&toastError(text)});
