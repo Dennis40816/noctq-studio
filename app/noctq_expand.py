@@ -10,6 +10,7 @@ import re
 from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
 from noctq_script import traditional
+from noctq_vary import direction
 from noctq_sizes import SHORT
 
 MAX_TOKENS = 640
@@ -485,18 +486,22 @@ def frame(aspect):
     return 'square' if width == height else 'wide' if width > height else 'tall'
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
-    """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0):
+    """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is.
+
+    number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time."""
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
-    def further(done, place=None):
-        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=place)
+    way = direction(number, text, backdrop, style['text'] if style else None)
+
+    def further(done, place=None):  # The first answer took the direction. Later rounds only begin at another part of the picture.
+        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number)
     if more or not is_short(text):
         _long_enough(text, detail, more)
-        added = _more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style)
+        added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
-    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6)
+    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{way}{reminder}', seed, helper, temperature=.6)
     answer = _unstyled(traditional(answer, text), text, style)
     return _full(_behind(text, answer), detail, further, text)
 

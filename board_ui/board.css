@@ -117,7 +117,7 @@ option{background:var(--raised2);color:var(--text)}
 .sheet section{display:grid;gap:8px}
 .extras{width:min(440px,calc(100vw - 32px));gap:20px}
 .extras section:first-child{display:flex;align-items:center;gap:16px}
-.extras input{width:150px}
+.extras input:not([type=checkbox]){width:150px}
 .extras .switch{justify-self:start}
 .extras .switch input{width:auto}
 
@@ -328,8 +328,11 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #countMenu>summary:hover,#countMenu[open]>summary{background:var(--hover)}
 .counts{width:min(250px,calc(100vw - 32px))}
 .counts .switch button{flex:1}
-.counts label{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.counts input{width:90px!important}
+.counts>label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.counts input[type=number]{width:90px!important}
+#varyRow{justify-content:space-between}
+#varyRow .opt{gap:8px}
+#varyRow input{width:17px;min-width:17px;flex:none}
 #artMenu>summary{display:inline-flex;align-items:center;gap:6px;padding:0 9px 0 11px;cursor:pointer;list-style:none;max-width:9.5em}
 #artMenu>summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
 #artMenu>summary:hover,#artMenu[open]>summary{background:var(--hover)}
@@ -1523,6 +1526,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
  #farBox:not([hidden]){display:grid;gap:18px}
  #farBox>section{display:grid;gap:8px;align-items:start}
+ #varyRow{justify-content:start}
  #farBox #farQuality{grid-template-columns:auto 1fr;align-items:center;gap:14px}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
