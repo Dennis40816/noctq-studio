@@ -686,7 +686,7 @@ dialog::backdrop{background:#050609d9}
 #queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
 #queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}
 #queueList li>:first-child{width:48px;height:48px;border-radius:8px;object-fit:cover;display:grid;place-items:center;color:var(--dim);font-variant-numeric:tabular-nums}
-#queueList b,#queueList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#queueList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #queueList b{font-weight:450}
 #queueList small{color:var(--dim)}
 #settingsDialog{width:min(880px,calc(100vw - 28px));height:min(680px,calc(100dvh - 28px));overflow:hidden} /* It keeps its size, whatever a group holds and whatever arrives a moment later. */
@@ -766,7 +766,7 @@ dialog label:has(>select) select{width:auto}
 #phoneCard{display:flex;flex-wrap:wrap;align-items:center;gap:var(--far)}
 #phoneCard>div{flex:1 1 240px;display:grid;justify-items:start;gap:var(--near);min-width:0}
 #phoneCode{width:196px;height:196px;border-radius:12px;background:#fff;fill:#000;stroke:none;shape-rendering:crispEdges}
-#phoneCode.missing{display:none}
+#phoneCode:is(.missing,[hidden]){display:none}
 #phoneUrl{font-weight:600;user-select:all}
 #phoneBox ol{display:grid;gap:var(--close);margin:0;padding-left:1.5em;font-size:14px}
 #backupBox .pack-row.under{padding-left:26px}
@@ -1236,7 +1236,6 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-card h3{color:var(--text);white-space:nowrap}
 .batch-name{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px}
 .batch-name .quiet{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.batch-words{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .batch-thumb{position:relative;aspect-ratio:var(--thumb,4/3);display:grid;place-items:center;overflow:hidden;background:var(--raised2);border-radius:14px;color:var(--dim);font-size:13px}
 .batch-open{position:absolute;inset:0;display:grid;place-items:center;padding:0;border:0;border-radius:14px;overflow:hidden;background:none;color:inherit}
 .batch-open[data-error]::after{content:attr(data-error);padding:10px}
@@ -1257,7 +1256,13 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-deeds>*{width:32px;font-size:13px}
 .batch-deeds>.archive-row:hover{background:#4a2024}
 .batch-card:is(:hover,:has(:focus-visible)) :is(.batch-star,.batch-deeds),.batch-star[aria-pressed=true]{opacity:1}
-@media(hover:none){.batch-star,.batch-deeds{opacity:1}}
+/* For a finger both are large enough and stand side by side, also on a low picture. */
+@media(hover:none){
+ .batch-star,.batch-deeds{opacity:1}
+ .batch-star,.batch-deeds>*{width:40px;height:40px}
+ .batch-star{inset:auto 56px 8px auto}
+ .batch-thumb .job-flag{inset:8px 8px auto auto}
+}
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .batch-actions .button{min-height:32px;font-size:13px}
@@ -1461,7 +1466,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .job.ready>.actions>.less:not([aria-pressed=true]){display:none}
  .job.ready>.actions>.button{flex:none;width:36px;min-height:40px;height:40px}
  .job.ready>.prompt-preview{grid-area:2/1/3/3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.45}
- .job.ready>.job-meta{grid-area:3/1;align-self:center}
+ .job.ready>.job-meta{grid-area:3/1;align-self:center;flex-wrap:wrap;gap:0 8px;min-width:0;overflow:hidden} /* it never lies on the star beside it */
  /* A long text: a button beside it, and then the whole screen. */
  #form{position:relative}
  #writeWide:not([hidden]){position:absolute;right:6px;margin-top:4px;display:grid;justify-items:center;align-content:center;gap:1px;width:46px;height:48px;padding:0;border:0;border-radius:12px;background:var(--hover);color:var(--text)}
@@ -1591,6 +1596,13 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
  .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
  .batch-line{flex-direction:row;align-items:center;gap:14px}
+ .batch-dialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);max-height:none;padding:8px 14px 0;gap:4px}
+ /* The search, the choice of several and the way out share one row. */
+ #history:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start}
+ .history>*{grid-column:1/-1}
+ .history>:is(.side-head,.filters){grid-area:1/1;position:sticky;top:0;z-index:3;min-height:52px;padding-block:4px;background:var(--raised)}
+ .history>.side-head{grid-area:1/2}
+ .history>.bulk{top:52px;margin:0 14px 8px;padding-block:3px}
  #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
  #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}
  #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:8px 24px}

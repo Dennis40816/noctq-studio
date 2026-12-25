@@ -486,11 +486,11 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:shorten(asked(job),60)||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
-  for(const x of lineNow())found.push({id:'c'+x.id,title:shorten(x.text,60)||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
+  for(const x of lineNow())found.push({id:'c'+x.id,title:x.text.trim()||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
   for(const w of hardware?.lease?.waiting??[])if(!w.mine||w.task==='chat')found.push({id:'w'+w.environment+w.task+w.seconds,title:w.task==='chat'?TASK_NAMES.chat:'「'+(w.environment||'其他')+'」環境的'+(TASK_NAMES[w.task]||'工作'),sub:'在別的地方排隊，請到那裡取消'});
   for(const extra of more)found.push(...extra());
   return found.sort((a,b)=>!!b.doing-!!a.doing);
@@ -502,13 +502,13 @@ const queue=(()=>{
   note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'現在沒有工作。');note.className=failed?'error':'quiet';
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
-  const at=document.activeElement?.dataset?.row;let n=0;
+  const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
   list.replaceChildren(...found.map(x=>{
    const row=document.createElement('li'),words=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('small');
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
-   title.textContent=title.title=x.title;sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
-   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+x.title);b.onclick=()=>void take(b,x.act);row.append(b);}
+   title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
+   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
    return row;
   }));
   if(at!==undefined&&!list.contains(document.activeElement))([...list.querySelectorAll('button')].find(b=>b.dataset.row===at)??list.querySelector('button')??dialog.querySelector('.image-preview-close')).focus();
@@ -2406,7 +2406,7 @@ function bulkUI(){
  el('purgeAll').disabled=!canPurge||n===0;
  el('purgeSelected').hidden=!showTrash;
  el('purgeSelected').disabled=!canPurge||!selected.size;
- el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'退出多選':'多選';
+ el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'完成':'多選';
  el('bulkbar').hidden=!managing;el('selectedCount').textContent='已選 '+selected.size+' 筆';
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
@@ -5516,13 +5516,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const link=button('看整組',()=>openVersions(j.id,link));node.append(link);
  }
  function currentIds(){
-  if(mode!=='batch')return familyIds(jobs(),versionRoot);
+  if(mode!=='batch')return familyIds(jobs(),versionRoot).reverse();
   const gone=new Set((data.trash??[]).map(j=>j.id)),left=order.filter(id=>!gone.has(id));
   return [...left.filter(starred),...left.filter(id=>!starred(id))];
  }
  // A few pictures need no wide sheet. The width stays while it is open, so that nothing moves away from the pointer.
  function openSheet(){const n=currentIds().length;dialog.style.maxWidth=n<=4?Math.max(620,n*360+60)+'px':'';lastKey='';dialog.showModal();render()}
- const nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(ids.indexOf(id)+1);
+ // Every picture keeps its number, however many of the older ones are loaded.
+ const sizeOfGroup=ids=>Math.max(data.families?.[versionRoot]??0,ids.length),nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(sizeOfGroup(ids)-ids.indexOf(id));
  function openVersions(id,trigger){
   if(!idOk(id)||dialog.open)return;
   const j=find(id);if(!j)return;
@@ -5541,7 +5542,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function stateKey(){
   const ids=currentIds();
-  return JSON.stringify([mode,ids,ids.map(id=>{const j=find(id);return [id,j?.status,j?.stage,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.result?.followed,j?.result?.seed,j?.reference_url,j?.options?.previous,j?.starred]}),[...selected]]);
+  return JSON.stringify([mode,sizeOfGroup(ids),ids,ids.map(id=>{const j=find(id);return [id,j?.status,j?.stage,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.result?.followed,j?.result?.seed,j?.reference_url,j?.options?.previous,j?.starred]}),[...selected]]);
  }
  function imageFor(j){
   const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='';img.onload=()=>img.classList.add('is-loaded');
@@ -5585,7 +5586,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const line=document.createElement('div'),name=document.createElement('h3'),seed=document.createElement('span');line.className='batch-name';
   const actualSeed=j?.result?.seed??j?.options?.seed;seed.className='quiet';seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'';line.append(name,seed);
   card.append(thumb,line);
-  if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(words)}
+  if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
   if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
   if(mode==='batch'&&j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
   return card;
@@ -5599,7 +5600,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
  // Nothing is chosen: what can be done with all of the group.
  function wholeTools(pictures,ids){
-  const [a,b]=[pictures[0],pictures.at(-1)];
+  const [a,b]=[pictures.at(-1),pictures[0]];
   if(pictures.length>1){
    const on=!pictures.every(j=>j.starred);
    tools.append(beside('對照頭尾',a,b,ids),button(on?'整組收藏':'取消整組收藏',async()=>{if(await setStars(pictures.map(j=>j.id),on))toast(on?'已收藏整組 '+pictures.length+' 張':'已取消整組收藏')},'star'),
@@ -5611,7 +5612,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function renderTools(){
   const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
-  const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);
+  const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);if(mode!=='batch')pictures.reverse(); // the older one stands on the left
   // A check that comes in later is no reason to replace a button that is just being pressed.
   const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();if(picks.length)tools.classList.remove('all');
   const group=mode!=='batch',kept=able.length-plain.length;
@@ -5630,7 +5631,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   tools.append(button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function say(){
-  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，舊的在前'+(loading&&here<all?'。正在載入更早的…':'');
+  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(loading&&here<all?'。正在載入更早的…':'');
   if(note.textContent!==words)note.textContent=words;
  }
  function render(){

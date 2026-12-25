@@ -760,7 +760,7 @@ async def clear_way(seconds=20, key=None):
 
 # ---------- the line of waiting jobs ----------
 def in_line(jid, prompt, opts):
-    return {'id': jid, 'text': (opts.get('typed') or prompt)[:80], 'count': (opts.get('line') or {}).get('count', 1)}
+    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1)}
 
 
 async def free_now(key=None):

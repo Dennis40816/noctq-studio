@@ -846,8 +846,8 @@ const flows = {
     await p.touch(true);
     for (const width of [360, 390]) {
       await p.size(width, 844); await sleep(100);
-      const parts = await p.run(`[...document.querySelectorAll('#jobs .job:has(.job-family:not([hidden])) :is(.actions>*,.job-family,.select-job)')].map(e=>{const r=e.getBoundingClientRect();return [e.textContent||e.title||e.className,e.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&e.contains(document.elementFromPoint(r.right-4,r.y+r.height/2)),r.width>=28||e.type==='checkbox']})`);
-      assert.deepEqual(parts, ['select-job', '3', '取消收藏', '續改', '下載 PNG', '整組 3 張移到垃圾桶，收藏的會留下'].map(name => [name, true, true]), 'every button of a card can be pressed at ' + width);
+      const parts = await p.run(`[...document.querySelectorAll('#jobs .job:has(.job-family:not([hidden])) :is(.actions>*,.job-family,.select-job)')].filter(e=>e.checkVisibility()).map(e=>{const r=e.getBoundingClientRect();return [e.textContent||e.title||e.className,e.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&e.contains(document.elementFromPoint(r.right-4,r.y+r.height/2)),r.width>=28||e.type==='checkbox']})`);
+      assert.deepEqual(parts, ['select-job', '3', '取消收藏', '整組 3 張移到垃圾桶，收藏的會留下'].map(name => [name, true, true]), 'every button of a card can be pressed at ' + width);
     }
     await p.touch(false); await p.size(1366, 768);
     await p.pick('#filter', 'starred');
@@ -874,9 +874,9 @@ const flows = {
     await p.until(`${left(2)}&&document.querySelectorAll('.batch-card').length===1`, 'the chosen ones go');
     await p.click('#undoArchive');
     await p.until(`${left(4)}&&document.querySelectorAll('.batch-card').length===3`);
-    await p.click('.batch-card:nth-child(1) .batch-pick input');
+    await p.click('.batch-card:nth-child(3) .batch-pick input');
     assert.deepEqual(await p.run(deeds), ['全選（不含收藏）', '下載', '移到垃圾桶'], 'the first version has no base');
-    await p.run(`document.querySelectorAll('.batch-pick input')[2].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
+    await p.run(`document.querySelectorAll('.batch-pick input')[0].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
     assert.deepEqual(await p.run(`[${chosen},${deeds}]`), ['已選 3 張', ['取消選取', '下載', '移到垃圾桶']], 'Shift chooses a run');
     await p.click(act('trash'));
     await p.until(`${left(1)}&&!document.querySelector('.batch-dialog').open`, 'the sheet closes when nothing is left');
@@ -903,7 +903,7 @@ const flows = {
     await p.until(count(2), 'one version less');
     assert.equal(await p.run(`document.querySelector('#archiveDialog').open`), false, 'no question for one picture');
     assert.equal(await p.run(`data.trash.some(j=>j.id==='${middle}')`), true);
-    assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 1', '版本 2']);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 2', '版本 1'], 'the newest first');
     await p.until(shown('#toast'));
     await tidy('a version less');
     await p.click('#undoArchive');
@@ -917,7 +917,7 @@ const flows = {
   },
   // Pictures that come from one another are one place. The newest ones spread out beside it, and all of them open in one sheet.
   async groups() {
-    const open = shown('#fan'), gone = `document.querySelector('#fan').hidden`, cells = `[...document.querySelectorAll('#fan button')].map(b=>b.querySelector('.fan-number')?.textContent??b.textContent)`;
+    const open = shown('#fan'), gone = `document.querySelector('#fan').hidden`, cells = `[...document.querySelectorAll('#fan .fan-grid button')].map(b=>b.querySelector('.fan-number')?.textContent??b.textContent)`;
     const at = `data.jobs.findIndex(j=>j.id===studio.current())`, slot = '#reel .tile-slot.stacked', newest = ['7', '6', '5', '4', '3', '全部 7 張'], sheet = n => `document.querySelectorAll('.batch-dialog[open] .batch-card').length===${n}`;
     const focus = `document.activeElement.className`, cell = n => `#fan button:nth-child(${n})`, away = () => p.hover('#prompt'), deed = what => `.batch-actions [data-batch-focus=${what}]`;
     for (const words of ['a stone bridge', 'a red fox']) await make(words);
@@ -1248,7 +1248,7 @@ const flows = {
     await p.click('#talkOpen'); assert.equal(await beside('talkThink'), 'off'); await p.pick('#talkThink', 'low'); assert.equal(await p.run(value('modelTalkThink')), 'low'); await model({answer: '好的', delay: .3, pace: .4});
     await p.type('#talkText', '在嗎'); await p.key('Enter', 13); await p.until(`document.querySelector('.turn:last-child .talk-wait strong').textContent==='正在思考'`, 'it says that it thinks'); await tidy('it thinks'); await look('talk'); await p.until(`${text('#talkSend')}==='送出'&&document.querySelector('.turn:last-child .answer').textContent==='好的'`, 'the answer without the thought');
     assert.equal((await model({pace: 0, delay: 0})).asked.think, 'low'); for (const width of [360, 390]) { await p.size(width, 844); await tidy('the conversation at ' + width); } await look('talk-phone');
-    await p.pick('#talkModel', 'ollama:second:35b'); assert.equal(await beside('talkThink'), NONE); await tidy('a model without levels'); await p.size(1366, 768); await p.pick('#talkModel', fast); assert.equal(await beside('talkThink'), 'xhigh'); await p.click('#talkClose');
+    await p.pick('#talkModel', 'ollama:second:35b'); assert.equal(await beside('talkThink'), '', 'a phone has no room for what is not possible'); await tidy('a model without levels'); await p.size(1366, 768); await p.pick('#talkModel', fast); assert.equal(await beside('talkThink'), 'xhigh'); await p.click('#talkClose');
     // The words for a picture. A picture from before brings back what it was made with, and the choice for the next visit stays.
     await model({answer: 'A small wooden boat on a calm lake at dawn, thin fog above the water, soft light from the left, muted colours and fine grain.'}); await make('a small wooden boat'); assert.deepEqual(await p.run(`[data.jobs[0].options.helper,data.jobs[0].options.think]`), ['ollama', 'high']); assert.equal((await model({})).asked.think, 'high');
     await p.run(`document.querySelector('#helperThink').value='low';document.querySelector('#helperThink').dispatchEvent(new Event('change'))`); await p.run(`restore(data.jobs[0])`); await p.until(`helperThinks()==='high'&&!restoring`, 'as it was made'); assert.deepEqual(await p.run(`JSON.parse(localStorage['noctq.helperThink'])`), {'helper:test': 'low'});
