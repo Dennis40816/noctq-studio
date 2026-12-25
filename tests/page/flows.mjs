@@ -1112,7 +1112,14 @@ const flows = {
     await make('kept'); assert.deepEqual(await p.run('[previous,slots[0].label]'), [null, 'small.png']); await p.click('#basePin');
     // A borrowed seed is used once. One that was typed stays.
     await strip(0); await p.click('#canvasInfo'); await p.click('text=套用同樣設定'); await p.until(`testSeed.value!==''&&!restoring`); await make('borrowed'); assert.equal(await p.run('testSeed.value'), '');
-    await p.run(`testSeed.value='42';testSeed.oninput()`); await make('typed'); assert.equal(await p.run('testSeed.value'), '42');
+    await p.run(`testSeed.value='42';testSeed.oninput()`); await make('typed'); assert.equal(await p.run('testSeed.value'), '42'); await p.run(`testSeed.value='';testSeed.oninput()`);
+    // Sentences that are sent one after another add up as well, although the pictures are still being drawn.
+    const row = `[${shown('#afterRow')},${text('#afterSays')},${text('#afterFlip')}]`, before = await p.run('data.jobs.length'); await control({steps_delay: .3}); assert.equal(await p.run(shown('#afterRow')), false);
+    await send('blue'); await p.until(`data.active&&prompt.value===''`); await p.click('#canvasEdit'); await p.type('#prompt', 'a hat'); assert.deepEqual(await p.run(row), [true, '接在上一句後面', '分開改']);
+    for (const [w, h] of [[390, 844], [360, 640], [1366, 768]]) { await p.size(w, h); await sleep(100); await tidy('a sentence that waits for the one before, ' + w); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `after-${w}.png`)); }
+    await p.click('#submit'); await p.until(`lineNow().length===1&&prompt.value===''`); await p.click('#canvasEdit'); await p.type('#prompt', 'a scarf'); await p.click('#afterFlip'); assert.deepEqual(await p.run(row), [true, '和上一句分開改', '接在後面']);
+    await p.click('#submit'); await p.until('lineNow().length===2'); await control({steps_delay: .01}); await p.until(finished(before + 3));
+    assert.deepEqual(await p.run(`(()=>{const at=n=>data.jobs.findIndex(j=>j.id===data.jobs[n].options.previous);return [at(2),at(1),at(0)]})()`), [3, 2, 3], 'the hat is on the blue one, the scarf is not'); assert.equal(await p.run(shown('#afterRow')), false);
   },
   // Every picture keeps its own sentence, and so does a new one.
   async apart() {
@@ -1430,7 +1437,7 @@ const flows = {
     await write(); await p.until(shown('#basePin'));
     await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'the picture that is tapped is shown, and is the one that is changed'); assert.equal(await p.run(`${shown('#about')}&&!${shown('#basePin')}`), true, 'looked at, with what it was asked for'); await write(); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖']); await clear('follows', true);
     await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'a second tap throws nothing away');
-    await tap('#moreOpen'); await tap('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===2`); await tap('#jobs .job:nth-child(1) .preview'); await p.until(`document.querySelector('#imagePreview').open`); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'only looked at in the library'); await tap('#previewEdit'); assert.deepEqual(await p.run(now), [2, -1, 0, '', '固定底圖'], 'taken from there'); await tile(1);
+    await tap('#moreOpen'); await tap('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===2`); await tap('#jobs .job:nth-child(1) .preview'); await p.until(`document.querySelector('#imagePreview').open`); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'only looked at in the library'); await tap('#previewEdit'); assert.deepEqual(await p.run(now), [2, 0, 0, '', '固定底圖'], 'taken from there, and it is the one on the screen'); await tile(1);
     await write(); await tap('#basePin'); await sleep(350); await tile(0); assert.deepEqual(await p.run(now), [2, 0, 1, '和畫面的圖不同', '已固定'], 'kept'); await p.run('studio.make(true)'); await clear('kept', true);
     await tap('#baseUse'); assert.deepEqual(await p.run(now), [2, 0, 0, '', '已固定'], 'taken once');
     await tap('#basePin'); await tile(1); assert.deepEqual(await p.run(now), [2, 1, 1, '', '固定底圖'], 'let go');

@@ -581,6 +581,7 @@ for(const select of [el('aspect'),size])select.addEventListener('change',()=>nam
 function setButton(){
  renderSeed();
  candidateNotice();
+ noctqChain.drawAfter();
  const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
  const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
  submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
@@ -2593,7 +2594,7 @@ async function poll(hold=0){
    const stopped=wasStopped(ended);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
    // Only on the page that sent it. Another one that is open has no words to get back.
-   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
+   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentAs!==candidates?.id&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
    const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
    if(goesOn&&stopped&&studio?.current()===ended.id)studio.source();
@@ -2605,7 +2606,7 @@ async function poll(hold=0){
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
   if(before&&candidates?.id!==before.id&&next.last_batch?.id===before.id){
-   const {done:n,total,reason}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張後停止。':n+' 張候選都畫好了。');
+   const {done:n,total,reason,failed}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張'+(failed+n>=total?'。':'後停止。'):n+' 張候選都畫好了。');
    island?.series(next.last_batch);
   }
   if(finished && el('filter').value==='active'){
@@ -2662,7 +2663,7 @@ el('form').onsubmit=async e=>{
  const revision=composerRevision,restoreAtSubmit=restoreRequest,kind=studio.kind();
  if(finger.matches)prompt.blur(); // The keyboard goes, and the picture is seen.
  sending=true;dropAhead();setButton();err();hideNotice();if(!el('toast').classList.contains('failed'))hideToast(); // What it says was about the words that go now.
- const raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;
+ const after=noctqChain.after(),raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;
  try{
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop};
   const details=writesDetails();
@@ -2670,6 +2671,7 @@ el('form').onsubmit=async e=>{
   if(details)body=withLength(withHelper({...body,expand:true}));
   else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
+  if(after)body.after=after;
   if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
@@ -4476,6 +4478,11 @@ controls(true);count();studio.rest();poll();
  let source=null, mode='paint', drawing=false, ready=false, encoding=false, last=null, keypoint={x:0,y:0}, serial=0;
  const say=text=>{el('drawMessage').textContent=text};
  const back=[],forward=[];
+ // The part that the model gets: the circle and what is around it. A part that is small or long takes more of the picture along, as widened() in noctq_large_region.py.
+ function cutOut(l,t,r,b,w,h){
+  const grow=(low,high,goal,limit)=>{goal=Math.min(limit,Math.max(high-low,goal));low=Math.min(Math.max(0,low-Math.floor((goal-(high-low))/2)),limit-goal);return [low,low+goal];};
+  [l,r]=grow(l,r,Math.max(128,Math.ceil(Math.max(b-t,128)*2/5)),w);[t,b]=grow(t,b,Math.max(128,Math.ceil((r-l)*2/5)),h);return [l,t,r,b];
+ }
  let referenceRGB=null,dirty=false,badShape=false,kept=null; // referenceRGB: the pixels of the picture itself. Until they are there nothing can be applied.
  const draws=on=>{ready=on;dialog.toggleAttribute('data-draws',on);};
  function historyButtons(){
@@ -4507,12 +4514,12 @@ controls(true);count();studio.rest();poll();
   if(!count){el('maskStats').textContent='尚未選取';return}
   let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';const brief=summary;
   if(!box.hidden){
-   l=Math.max(0,l-90);t=Math.max(0,t-90);r=Math.min(w,r+90);b=Math.min(h,b+90);
+   [l,t,r,b]=cutOut(Math.max(0,l-90),Math.max(0,t-90),Math.min(w,r+90),Math.min(h,b+90),w,h);
    Object.assign(box.style,{left:l*100/w+'%',top:t*100/h+'%',width:(r-l)*100/w+'%',height:(b-t)*100/h+'%'});
    const ratio=(r-l)/(b-t);
    summary+=' · 虛線裁切 '+(r-l)+' × '+(b-t)+'';
    badShape=Math.min(r-l,b-t)<128||ratio<.4||ratio>2.5;
-   if(badShape)summary+=' · 選區太'+(ratio>1?'扁，請加高':'窄，請加寬')+'後再套用';
+   if(badShape)summary+=' · 這張圖太'+(ratio>1?'扁':'窄')+'，不能圈一塊改'; // Only a picture that is so itself.
    el('drawApply').disabled=badShape||encoding||!referenceRGB;
   }else summary+=' · 整張推論，僅回貼選區';
   if(narrow.matches){el('maskStats').textContent=badShape?summary.split(' · ').at(-1):brief;return;}

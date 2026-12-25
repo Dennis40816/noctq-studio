@@ -21,7 +21,7 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from noctq_crop_composite import audit_decoded_png, compose_crop, plan_roi
-from noctq_large_region import CONTEXT, aligned_crop, check_roi
+from noctq_large_region import CONTEXT, aligned_crop, check_roi, widened
 from noctq_quality import ring_offset, shift_colour
 from noctq_region_grow import connected
 from noctq_sizes import side_of
@@ -81,7 +81,7 @@ def verify(parts):
         for name in MEMBERS[1:]: ims.append(image(parts[name]))
         (src,_),(mask,_),(roi,_),(staged,_),(raw,rawmeta),(final,finalmeta)=ims
         if src.mode!='RGB' or mask.mode not in ('1','L') or roi.mode!='RGB' or staged.mode!='RGB' or final.mode!='RGB' or src.size!=mask.size or max(src.size)<=1024: raise ValueError('Unsupported ROI images')
-        box,solid=plan_roi(mask,CONTEXT); check_roi(box)
+        box,solid=plan_roi(mask,CONTEXT); box=widened(box,src.size); check_roi(box)
         if list(box)!=m['box'] or not pixels_equal(src.crop(box),roi): raise ValueError('ROI does not match source and mask')
         normalized=roi.copy(); normalized.thumbnail((m['recipe']['reference_max_edge'],)*2,Image.Resampling.LANCZOS)
         if not pixels_equal(normalized,staged): raise ValueError('Staged image does not match ROI normalization')

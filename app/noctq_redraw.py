@@ -10,7 +10,7 @@ import json
 
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
-FIRST = ('sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line')
+FIRST = ('sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
 
 
 def missed(followed):

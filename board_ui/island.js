@@ -105,7 +105,7 @@ const isleView=(()=>{
    const at=b.total-(b.left??0),sum=w.batchLeft,rest=b.total-b.done;v.of=n?'':at+'/'+b.total;
    v.series={title:!n?'第 '+at+' 張，共 '+b.total+' 張':rest?'畫好 '+b.done+' 張，共 '+b.total+' 張':b.total+' 張都畫好了',time:!n&&sum&&!w.lost&&!why?'全部剩 '+longLeft(sum)+(sum>120?'，約 '+clockAt(now+sum*1000):''):'',
     frames:Array.from({length:b.total},(_,i)=>{const x=data.jobs.find(y=>y.id===b.ids[i]),runs=!n&&x?.id===j.id;return {n:i+1,id:x?.id??'',src:x?.result?.thumb_url??(runs&&x.preview?w.preview(x):''),state:!x?n?'none':'next':x.result?'done':x.status==='failed'?halted(x)?'halt':'bad':'now',share:runs&&x.total?x.step/x.total:0};})};
-   if(n&&rest){v.big=halt?'停了':'沒有畫完';v.say=v.big;v.sub=['畫好 '+b.done+' 張，共 '+b.total+' 張',!halt&&(j.error||b.reason)];}
+   if(n&&rest){v.big=halt?'停了':'沒有畫完';v.say=v.big;v.sub=['畫好 '+b.done+' 張，共 '+b.total+' 張',!halt&&(j.error||b.reason)];if(b.failed&&!halt){v.big='畫好 '+b.done+' 張';v.say=v.big;v.sub=[b.failed+' 張沒畫成',j.error||b.reason];}}
    if(n&&!rest&&b.warned){v.sub.push('其中 '+b.warned+' 張請確認');v.ask=true;}
    if(n)v.rest=rest;
   }
@@ -195,7 +195,7 @@ const isleView=(()=>{
   if(trained&&v.kind!=='trained'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'trained',tone:'need',icon:'need',title:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':''],open:'train'});}
   if(data.line_note&&v.kind!=='line'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'note',tone:'need',icon:'need',title:'排隊停住了',sub:[data.line_note],open:'line'});}
   const waits=w.between&&next?line.slice(1):line,few=waits.length>4?3:waits.length;
-  for(const [i,x] of waits.slice(0,few).entries()){const j=data.jobs.find(y=>y.id===x.id),s=j&&shapeOf(j,w,w.base(j));v.after.push({key:'l'+x.id,shape:s&&{w:s.w,h:s.h,src:j.reference_thumb_url},icon:'list',title:x.text.trim()||'沒有文字的圖',sub:[!i&&'下一件',x.count>1&&x.count+' 張',s&&upright(s)],act:{do:'cancel',id:x.id,icon:'cross',word:'取消'}});}
+  for(const [i,x] of waits.slice(0,few).entries()){const j=data.jobs.find(y=>y.id===x.id),s=j&&shapeOf(j,w,w.base(j));v.after.push({key:'l'+x.id,shape:s&&{w:s.w,h:s.h,src:j.reference_thumb_url},icon:'list',title:x.text.trim()||'沒有文字的圖',sub:[!i&&'下一件',j?.options?.after&&'接著上一句改',x.count>1&&x.count+' 張',s&&upright(s)],act:{do:'cancel',id:x.id,icon:'cross',word:'取消'}});}
   if(waits.length>few)v.after.push({key:'line',icon:'list',title:'還有 '+(waits.length-few)+' 件在排隊',sub:[],open:'line'});
   if(run&&v.kind!=='train'){
    const n=numbers(w.training);v.signs.push({icon:'train',share:n.share});
@@ -473,7 +473,7 @@ function createIsland(){
  function again(job,missed){add({id:job.id,job,kind:'done',again:true,first:!!otherOf(job),missed});look();}
  function series(b){
   seenBatch(b);const id=b.ids.at(-1),job=data.jobs.find(j=>j.id===id)??data.jobs.find(j=>j.id===b.id);if(!job)return;
-  add({id:job.id,job,kind:b.reason?kindOfEnd(job)==='bad'?'bad':'halt':'done',batch:b,back:givenBack===job.id,on:!b.reason&&!b.warned&&studio.current()===job.id});look();
+  add({id:job.id,job,kind:b.reason?b.failed||kindOfEnd(job)==='bad'?'bad':'halt':'done',batch:b,back:givenBack===job.id,on:!b.reason&&!b.warned&&studio.current()===job.id});look();
  }
  function sift(now){
   const now2=studio?.current();

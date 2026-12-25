@@ -3,7 +3,7 @@
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
 code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
 import contextlib
@@ -164,7 +164,8 @@ async def work():
         await tell(client, 'executing', {'node': encode, 'prompt_id': pid})
         await asyncio.sleep(.02)
         await tell(client, 'executing', {'node': '6', 'prompt_id': pid})
-        if state['mode'] == 'oom':
+        if state['mode'] in ('oom', 'oom once'):
+            state['mode'] = 'ok' if state['mode'] == 'oom once' else 'oom'
             status = {'status_str': 'error', 'completed': False, 'messages': [['execution_error', {
                 'node_type': 'KSampler', 'exception_type': 'torch.OutOfMemoryError',
                 'exception_message': 'CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0'}]]}

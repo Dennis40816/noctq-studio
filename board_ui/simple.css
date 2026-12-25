@@ -1,8 +1,8 @@
 /* The short way: one sentence, one button, one line that says what was decided. Read after home.css. */
 
 /* ---- a sentence that waits for another picture, offered in the panel while the box is empty */
-#apartRow:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-width:0;padding:0 10px;font-size:14px;color:var(--dim)}
+#apartRow:not([hidden]),#afterRow:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-width:0;padding:0 10px;font-size:14px;color:var(--dim)}
 #apartSays{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#apartRow>.text-action{flex:none;min-height:44px;padding:0}
-[data-view=home] #apartRow{display:none}
+#apartRow>.text-action,#afterRow>.text-action{flex:none;min-height:44px;padding:0}
+[data-view=home] :is(#apartRow,#afterRow){display:none}
 #modeNew.waits::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--hue);vertical-align:2px}

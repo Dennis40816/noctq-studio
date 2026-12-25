@@ -14,6 +14,19 @@ const noctqChain=(()=>{
   return !!ids&&[j.id,o.redraw_of,...(seriesOf(j)?.ids??[])].some(id=>ids.has(id));
  }
 
+ // ---- a sentence that is sent while the change before it is still being drawn. It goes on with what that one brings, see noctq_onward.py.
+ let split=null; // The change that the person does not want to go on with.
+ function awaited(){ // The newest change of this base that has no picture yet.
+  if(intent!=='edit'||!slots[0]||pin===true)return null;
+  const mine=sentWith.get(slots[0]),ids=[data.active,...lineNow().map(x=>x.id)].filter(Boolean).reverse();
+  return ids.find(id=>{const o=data.jobs.find(j=>j.id===id)?.options;return mine?.has(id)||!!previous&&!!o&&[o.previous,o.after].includes(previous.id);})??null;
+ }
+ const after=()=>{const id=awaited();return id===split?null:id;};
+ function drawAfter(){
+  const id=awaited(),row=by('afterRow'),on=id!==split;row.hidden=!id;if(!id)return;
+  by('afterSays').textContent=on?'接在上一句後面':'和上一句分開改';by('afterFlip').textContent=on?'分開改':'接在後面';
+ }
+
  // ---- the part that was circled. It is used once, and can be put on the next picture of the same size.
  let last=null;
  const plain=file=>file.pose?new File([file],file.name,{type:file.type}):file; // A posture belongs to the one change it was made for.
@@ -54,9 +67,10 @@ const noctqChain=(()=>{
  const borrow=on=>{lent=on;},lentNow=()=>lent;
  function spent(){if(!lent)return;lent=false;testSeed.value='';renderSeed();}
  function wire(){
+  by('afterFlip').onclick=()=>{const id=awaited();split=split===id?null:id;touchComposer();drawAfter();};
   by('fromRoot').onclick=()=>{by('deeds').open=false;const j=data.jobs.find(x=>x.id===studio.current());if(j)void fromRoot(j);};
   by('regionAgain').onclick=()=>{by('regionPanel').open=false;sameSpot();};
   by('regionPanel').addEventListener('toggle',offer);
  }
- return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,show,borrow,lentNow,spent,wire});
+ return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,show,borrow,lentNow,spent,after,drawAfter,wire});
 })();

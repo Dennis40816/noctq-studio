@@ -2,7 +2,7 @@
 import logging
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 
 import noctq_basalt
@@ -11,7 +11,7 @@ import noctq_nvml
 import noctq_ollama
 import noctq_stop
 from noctq_config import CONFIG
-from noctq_lease import Lease
+from noctq_lease import Lease, notify
 
 LIMIT_MIB = CONFIG.gpu_admission_mib
 IMAGE_WAIT = 1800
@@ -27,6 +27,14 @@ log = logging.getLogger('noctq-board')
 
 class GpuAdmissionError(RuntimeError):
     """A resource guard that is safe to show in the workbench."""
+
+
+class NoRoom(GpuAdmissionError):
+    """Another program holds more memory than a picture can spare."""
+
+    def __init__(self, text, used, limit):
+        super().__init__(text)
+        self.used, self.limit = used, limit
 
 
 def used_vram_mib(quiet=False):
@@ -116,9 +124,9 @@ def admit_gpu(api, *, needed=True, measured=None, threshold=LIMIT_MIB, wait_seco
         used = read_gpu()
         if used <= threshold:
             return used
-    raise GpuAdmissionError(
+    raise NoRoom(
         f'已請 Noct‑Q 卸載閒置模型，但顯存仍占 {used / 1024:.1f} GiB，'
-        f'高於工作台的 {threshold / 1024:.1f} GiB 送出上限；未送出，也未關閉其他程式。'
+        f'高於工作台的 {threshold / 1024:.1f} GiB 送出上限；未送出，也未關閉其他程式。', used, threshold
     )
 
 
@@ -144,8 +152,35 @@ def roomy(api):
         return False
 
 
+def wait_for_room(full, *, seconds=15, now=time.monotonic, sleep=time.sleep):
+    """Another program fills the card. A picture of the workbench waits for it, and can be stopped meanwhile. Nothing else is touched."""
+    notify.get()(f'別的程式佔用 {full.used / 1024:.1f} GB 顯存，空出來就開始')
+    until = now() + seconds
+    while now() < until:
+        noctq_stop.check()
+        if (used_vram_mib(quiet=True) or 0) <= full.limit:
+            return
+        sleep(.5)
+
+
 @contextmanager
 def image_slot(api, task='image', uses=None):
+    """The card for one piece of work, see one_slot. A picture that stands in the line waits until there is room. Everything else ends with the reason."""
+    with ExitStack() as held:
+        while True:
+            try:
+                slot = held.enter_context(one_slot(api, task, uses))
+                break
+            except NoRoom as exc:
+                if task != 'image' or noctq_stop.current.get() is None:
+                    raise
+                full = exc
+            wait_for_room(full)
+        yield slot
+
+
+@contextmanager
+def one_slot(api, task='image', uses=None):
     """Queue for the card, check memory, and decide what happens to the models afterwards.
 
     Loading the models costs several seconds, so after a finished image they stay for keep_warm_seconds.
