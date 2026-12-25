@@ -535,7 +535,7 @@ const flows = {
     await clear();
     // Painted, but not taken over yet.
     await paint('#drawClose'); assert.equal(await p.run('regionFile'), null); await tile(0); await differs(1, '有選區，先不換');
-    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there'); await p.click('#drawClose'); await p.run(`document.querySelector('#regionPanel').open=false`);
+    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there'); await p.click('#drawClose'); await p.until(`!document.querySelector('#drawDialog').open`, 'the window of the area closes'); await p.run(`document.querySelector('#regionPanel').open=false`);
     await p.click('#baseUse'); await same(0);
     // So does a wider format, until it is sent. Then the new picture is the base, and is not made wider again.
     await p.pick('#size', '1:1'); await tile(1); await differs(0, '要延伸，先不換'); assert.equal(await p.run('size.value'), '1:1');
@@ -986,6 +986,13 @@ const flows = {
     const expected = await p.run(`(()=>{const pace=paceOf(plannedJob()),known=data.jobs.filter(j=>/^(five|six) boats/.test(j.options.typed||'')).map(j=>j.result.timing.words||'new').sort().join();return [known,pace.first>0,batchSeconds(pace,2,true,false,6)===2*pace.total,batchSeconds(pace,2,false,false,6)===pace.total+pace.draw.same];})()`); assert.deepEqual(expected, ['new,new,new,same', true, true, true], 'the time of a batch');
     await p.go(HOME); await p.run(two); await p.type('#prompt', 'seven boats'); await p.click('#countMenu summary'); assert.equal(await p.run(`document.querySelector('#varyWords').checked`), false, 'the choice stays');
     await p.run(`document.querySelector('#writeDetails').click()`); assert.equal(await p.run(`document.querySelector('#varyRow').hidden`), true, 'nothing is written, so there is nothing to choose');
+    // The second of four fails. Its reason is told at once, the others are drawn, and the words come back only at the end.
+    await p.run(`quantity.value='4';quantity.oninput()`); await control({steps_delay: .1, trip: 2}); await send('eight little boats');
+    await p.until(`data.batch?.failed===1`, 'one of them failed', 20000);
+    assert.deepEqual(await p.run(`[prompt.value,${shown('#notice')}]`), ['', true]); assert.match(await p.run(text('#noticeText')), /^這批有一張沒有畫成：顯存不足.*。其餘的接著畫。$/); await tidy('one of a batch failed');
+    await p.until(`!data.active&&!data.batch&&data.last_batch?.failed===1`, 'the others are drawn', 20000);
+    assert.deepEqual(await p.run(`[prompt.value,quantity.value,${text('#noticeAction')}]`), ['eight little boats', '4', '帶回設定，準備剩下 1 張']); assert.match(await p.run(text('#noticeText')), /^批次完成 3 \/ 4 張，1 張沒有畫成：顯存不足/);
+    assert.deepEqual(await p.run(`data.jobs.filter(j=>/^eight/.test(j.prompt)).map(j=>j.status)`), ['done', 'done', 'failed', 'done']);
   },
   // Edits of one picture take one place in the library, two of them can be compared, and a favourite stays one.
   async versions() {
@@ -2030,8 +2037,16 @@ const flows = {
     await p.until(`/原圖 1280 × 960 → 輸出約 1280 × 960 · 約/.test(${text('#sizenote')})`, 'alone');
     await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2')); await sleep(100);
     assert.match(await note(), /原圖 1280 × 960 → 輸出約 1280 × 960/);
-    await make('wear the hat of pic2');
-    assert.deepEqual(await p.run(`(j=>[j.result.size,j.options.helper_size,j.helpers.length])(data.jobs[0])`), [[1280, 960], 'original', 1]);
+    // The clock while it is drawn starts at the time that stood there, or tells none where none is known.
+    const clocks = [];
+    for (const value of ['quality', 'draft']) {
+      await p.run(`(x=>{x.value='${value}';x.onchange();})(document.querySelector('#preset'))`); await p.type('#prompt', 'wear the hat of pic2'); const before = await p.run('measuredSeconds()');
+      await make('wear the hat of pic2'); clocks.push([before, await p.run('measuredFor(data.jobs[0])')]);
+      if (clocks.length === 1) assert.deepEqual(await p.run(`(j=>[j.result.size,j.options.helper_size,j.helpers.length])(data.jobs[0])`), [[1280, 960], 'original', 1]);
+    }
+    assert.deepEqual(clocks, [[30, 30], [null, null]]);
+    // Sent from another page: the size of the picture that it changes is known when that one is in the list.
+    assert.deepEqual(await p.run(`(([,k])=>[measuredFor({...k,id:'elsewhere'}),measuredFor({...k,id:'elsewhere',options:{...k.options,previous:k.id}})])(data.jobs)`), [null, 30]);
     await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone');
   },
   async steps() {

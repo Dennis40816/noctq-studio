@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'batchNews', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -139,12 +139,20 @@ test('the shown edit size matches the encoder', () => {
   assert.deepEqual([[1920, 1080], [1024, 1024], [2752, 1536]].map(([w, h]) => ['original', 'small'].map(helped => ui.editSide(ultra, w, h, helped))), [[1440, 1440], [1440, 1440], [2056, 1440]]);
   assert.equal(ui.editSide(undefined, 10, 10, 'original'), 0);
   const pair = [[896, 14], [1152, 24], [1440, 38]];
-  assert.deepEqual([768, 896, 1024, 1152, 1296, 1440, 2056].map(s => ui.measuredPair(pair, s)), [null, 14, 19, 24, 31, 38, null], 'nothing is told about a size that was not measured');
-  assert.deepEqual([896, 1024].map(s => ui.measuredPair([[896, 19]], s)), [19, null]);
+  assert.deepEqual([768, 896, 1024, 1152, 1296, 1440, 2056].map(s => ui.measuredPair(pair, s)), [14, 14, 19, 24, 31, 38, null], 'nothing is told about a size that is larger than what was measured');
+  assert.deepEqual([768, 896, 1024].map(s => ui.measuredPair([[896, 19]], s)), [19, 19, null]);
   assert.deepEqual([1024, 1232, 1440, 2000].map(s => ui.measuredEdit([[1024, 33], [1440, 85]], s)), [33, 59, 85, 85]);
   assert.match(ui.seedNote({asked_seed: 42, seed: 43}), /42.*43/);
   assert.equal(ui.seedNote({seed: 43}), '');
   assert.deepEqual(['一碗拉麵', 'a red fox', '紅色 fox 35mm', ' ，。', ''].map(t => ui.promptWeight(t)), [4, 6, 8, 0, 0]);
+});
+
+test('the end of a batch tells whether all were tried', () => {
+  const reason = '顯存不足', of = b => ui.batchNews({total: 4, warned: 0, reason, ...b});
+  assert.equal(of({done: 3, failed: 1}), '批次完成 3 / 4 張，1 張沒有畫成：顯存不足。');
+  assert.equal(of({done: 1, failed: 0, reason: '已停止。'}), '批次完成 1 / 4 張後停止：已停止。');
+  assert.equal(of({done: 0, failed: 1}), '批次完成 0 / 4 張後停止：顯存不足。', 'no other one could have been drawn either');
+  assert.equal(of({done: 2, warned: 1}), '批次完成 2 / 4 張後停止：顯存不足。已完成的有 1 張請確認。', 'a workbench of an older release does not count the failed ones');
 });
 
 test('a waiting stage is split into a short title and its reason', () => {

@@ -92,10 +92,15 @@ function measuredEdit(points,side){
  const [[a,x],[b,y]]=[points[0],points[points.length-1]];
  return a===b||!(side>a)?x:x+(y-x)*Math.min(1,(side-a)/(b-a));
 }
-// With a picture that helps, a size that nobody has measured says nothing.
+// With a picture that helps. Above the largest measured size nothing is known. Below the smallest one it takes no longer than there.
 function measuredPair(points,side){
  const at=points.findIndex(p=>p[0]>=side);
- return at<0||side<points[0][0]?null:Math.round(measuredEdit(points.slice(Math.max(0,at-1),at+1),side));
+ return at<0?null:Math.round(measuredEdit(points.slice(Math.max(0,at-1),at+1),side));
+}
+// How a batch ended that has not all of its pictures. One that fails does not end it: the others are drawn all the same.
+function batchNews(b){
+ const lost=b.failed??0,tried=b.done+lost>=b.total;
+ return '批次完成 '+b.done+' / '+b.total+(tried?' 張，'+lost+' 張沒有畫成：':' 張後停止：')+String(b.reason).replace(/[。.！!？?]?$/,'。')+(b.warned>0?'已完成的有 '+b.warned+' 張請確認。':'');
 }
 // The side follows the base picture between the two limits of the quality, as on the server.
 // helped: 'original' or 'small' when a picture helps, see edit_side() in noctq_sizes.py.
@@ -2058,13 +2063,17 @@ function recordVision(seconds){
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
 const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,j.helpers?.length||0,j.options?.helper_size||'',!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+function pairSeconds(times,preset,base,helped){
+ const points=times.pair[preset];
+ return points&&base?.[0]>0?measuredPair(points,editSide(presets[preset],...base,helped)):null;
+}
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?writingTime(lengthNow()):0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText())return times[sentPictures().length?'like':'text'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  if(slots[1]){
-  const known=times.pair[preset.value]&&img.naturalWidth>0?measuredPair(times.pair[preset.value],editSide(presets[preset.value],img.naturalWidth,img.naturalHeight,'original')):null;
+  const known=pairSeconds(times,preset.value,[img.naturalWidth,img.naturalHeight],'original');
   return known&&Math.round((regionFile?.pose?POSED:1)*known)+writing;
  }
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
@@ -2089,8 +2098,10 @@ const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number.
 function measuredFor(job){
- const o=job.options??{},p=presets[o.preset],helps=job.helpers?.length||0,times=o.turbo?MEASURED.turbo:MEASURED,pair=job.reference_url&&helps&&times.pair[o.preset];
- const row=pair?measuredPair(pair,Math.min(o.helper_size==='original'?p?.edit_side:p?.edit_pair_side,pair.at(-1)[0])):times[job.reference_url?'edit':helps?'like':'text']?.[o.preset];
+ const o=job.options??{},helps=job.helpers?.length||0,times=o.turbo?MEASURED.turbo:MEASURED,pair=job.reference_url&&helps;
+ // The size follows the base picture. Where that one is not known, there is no number, as before sending.
+ const base=pair&&(sentWords.get(job.id)?.base??data.jobs.find(j=>j.id===o.previous)?.result?.size);
+ const row=pair?pairSeconds(times,o.preset,base,o.helper_size||'small'):times[job.reference_url?'edit':helps?'like':'text']?.[o.preset];
  if(!row||helps>1||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
  return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
@@ -2376,11 +2387,13 @@ async function poll(hold=0){
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
   data=withOlder(next);lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(ended){
-   const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
+   // rest: the others of its batch are drawn all the same. The canvas goes on to the next one, so the reason is told here.
+   const stopped=wasStopped(ended),told=failureOnCanvas(ended.id),rest=!!before&&candidates?.id===before.id;
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
-   if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
+   if(ended.status==='failed'&&!stopped&&rest)showNotice('這批有一張沒有畫成：'+String(ended.error||'沒有回報原因').replace(/[。.！!？?]?$/,'。')+'其餘的接著畫。','',null,true);
+   else if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
    // Only on the page that sent it. Another one that is open has no words to get back.
-   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
+   const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&!rest&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
    const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
    if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
@@ -2393,7 +2406,9 @@ async function poll(hold=0){
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
   if(before&&!candidates&&next.last_batch?.id===before.id){
-   const {done:n,total,reason}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張後停止。':n+' 張候選都畫好了。');
+   const {done:n,total,reason,failed}=next.last_batch,tried=n+failed>=total;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+(tried?' 張，'+failed+' 張沒有畫成。':' 張後停止。'):n+' 張候選都畫好了。');
+   // The words wait for the end of the batch, also when the last picture succeeded.
+   const lost=data.jobs.find(j=>next.last_batch.ids?.includes(j.id)&&j.status==='failed'&&!wasStopped(j));if(lost&&lost.id!==ended?.id&&sentWords.has(before.id))giveBack(lost.id,before.id);
    if(next.last_batch.reason)batchEnded(next.last_batch);
    else{
     const b=next.last_batch,done='已完成 '+b.done+' 張候選';seenBatch(b);
@@ -2417,7 +2432,7 @@ el('more').onclick=()=>{if(el('more').textContent==='顯示更多'){maxRows+=24;
 function seenBatch(b){try{localStorage.setItem('noctq.seenBatch',b.ended);}catch{}}
 function batchEnded(b){
  const left=b.total-b.done,first=data.jobs.find(j=>j.id===b.id);seenBatch(b);
- showNotice('批次完成 '+b.done+' / '+b.total+' 張後停止：'+String(b.reason).replace(/[。.！!？?]?$/,'。')+(b.warned>0?'已完成的有 '+b.warned+' 張請確認。':''),'帶回設定，準備剩下 '+left+' 張',first?()=>void restore(first,left):null,true);
+ showNotice(batchNews(b),'帶回設定，準備剩下 '+left+' 張',first?()=>void restore(first,left):null,true);
 }
 // Things a reload would otherwise hide: a stopped batch, images that were not kept.
 function welcome(){
@@ -2460,7 +2475,7 @@ el('form').onsubmit=async e=>{
  sending=true;dropAhead();setButton();err();hideNotice();
  const raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;
  try{
-  const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop};
+  const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?[el('thumb1').naturalWidth,el('thumb1').naturalHeight]:null;
   const details=writesDetails();
   let body=await draftBody(text);
   if(details)body=withLength(withHelper({...body,expand:true}));
@@ -2471,7 +2486,7 @@ el('form').onsubmit=async e=>{
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
-  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision});
+  sentWords.set(j.id,{text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision,base});
   const waits=j.status==='waiting';
   if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
   if(total>1)quantity.value='1';
