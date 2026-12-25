@@ -2667,9 +2667,10 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'the same style once more needs words');
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoFacts')), /類型改畫風/);
-    // The settings of that job come back without its title in the prompt.
+    // The settings of that job come back without its title in the prompt. The style and the base are the same as before, so only the message and the open panel tell that they are back.
     await p.click('text=套用同樣設定');
-    await p.until(`${label}==='油畫'&&!!slots[0]`, 'the style comes back');
+    await p.until(`/已帶回設定/.test(${text('#toast')})&&${shown('#form')}`, 'the settings are back');
+    assert.deepEqual(await p.run(`[${label},!!slots[0]]`), ['油畫', true], 'the style comes back');
     assert.equal(await p.run(`prompt.value`), '');
     await p.run(`document.querySelector('#info').hidden||document.querySelector('#infoClose').click()`);
     // A selection takes the chosen style too.
