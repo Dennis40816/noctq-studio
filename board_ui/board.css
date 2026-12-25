@@ -185,14 +185,17 @@ option{background:var(--raised2);color:var(--text)}
 #desktop[data-view=home] #stage>*{visibility:hidden}
 #canvasSurface{position:relative;min-height:0;container-type:size;display:grid;place-items:center}
 #canvasFrame{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;border-radius:6px}
-#canvasFrame:has(>#canvasPhoto[hidden]){visibility:hidden}
+#canvasFrame:has(>#canvasPhoto[hidden]):not(:has(>.slide)){visibility:hidden}
+/* The picture that a wipe brings in. It covers the place until the place shows the same one. */
+.slide{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#canvasSurface:has(.slide){background-image:none!important}
 #canvasPhoto,#canvasVeil{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #canvasPhoto{cursor:grab}
 #canvasPhoto:active{cursor:grabbing}
 #canvasVeil{pointer-events:none}
 /* A see-through picture on a checkerboard. The board has the shape of the picture, not of the frame around it. */
 .clear{background:repeating-conic-gradient(#c9c9cf 0 25%,#fff 0 50%) 50%/22px 22px}
-:is(#canvasPhoto,#imagePreviewPhoto,#picPhoto,.compare-track img).clear{margin:auto;width:min(100cqw,100cqh*var(--shape));height:auto;aspect-ratio:var(--shape)}
+:is(#canvasPhoto,#imagePreviewPhoto,#picPhoto,.slide,.compare-track img).clear{margin:auto;width:min(100cqw,100cqh*var(--shape));height:auto;aspect-ratio:var(--shape)}
 .image-preview-frame,.compare-track{container-type:size}
 #canvasTiles{position:absolute;inset:0;background-position:center;background-size:auto 45%}
 #canvasPhoto.behind{visibility:hidden}
@@ -413,7 +416,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 /* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
 @media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
 .tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
-@media(hover:none){.tile-slot:has([aria-current]) .tile-drop{opacity:1;pointer-events:auto;right:-6px;bottom:-6px}} /* on the corner, so that a second tap on the picture does not throw it away */
+.by-finger .tile-drop{display:none} /* Some phones say that they have a mouse. The bin stands with the tools of the picture. */
 .tile[aria-current=true]{box-shadow:0 0 0 2px var(--night),0 0 0 4px var(--moon)}
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
@@ -436,9 +439,11 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .tile-count,.job-family{position:absolute;display:grid;place-items:center;border:0;background:#16181eee;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:pointer;box-shadow:0 0 0 1px #ffffff2e}
 .tile-count{right:3px;top:3px;min-width:20px;height:20px;padding:0 5px;border-radius:7px;font-size:12px}
 .tile-count:hover,.job-family:is(:hover,[aria-expanded]){background:var(--moon);color:var(--on-moon)}
-/* Both are too small for a finger, which taps the picture and swipes upwards from it. The bin for the whole group is on its card and in its sheet. */
-@media(hover:none){.tile-count{pointer-events:none}.tile-slot.stacked .tile-drop{display:none}}
-.job.stacked .preview,.tile-slot.stacked .tile{-webkit-touch-callout:none;user-select:none}
+/* Too small for a finger, which taps the picture and swipes upwards from it. */
+.by-finger .tile-count{pointer-events:none}
+/* A finger that rests on a picture gets no menu. */
+img,button,summary,.preview,.tile{-webkit-touch-callout:none}
+@media(pointer:coarse){img,button,summary,.preview,.tile{user-select:none;-webkit-user-select:none}}
 /* The newest pictures of a group, for a quick look. */
 #fan{position:fixed;inset:auto;margin:0;border:0;padding:10px;border-radius:18px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);touch-action:none;user-select:none;-webkit-touch-callout:none}
 .fan-grid{display:grid;gap:8px}
@@ -448,9 +453,32 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .fan-grid>button[aria-current]{box-shadow:0 0 0 2px var(--moon)}
 .fan-grid>button:is(:hover,:focus-visible,.aim){outline:3px solid var(--hue);outline-offset:0}
 .fan-all{padding:4px!important;background:var(--hover)!important}
-.fan-words{contain:inline-size;margin-top:8px;font-size:13px;line-height:1.4;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fan-foot{display:flex;align-items:center;gap:10px;margin-top:8px;contain:inline-size}
+.fan-words{flex:1;min-width:0;padding-left:4px;font-size:13px;line-height:1.4;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fan-bin{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:34px;padding:0 12px 0 9px;font-size:13px;background:var(--hover)}
+.fan-bin[hidden]{display:none}
+.fan-bin svg{width:16px;height:16px}
 
-#reelAll,#previewDeeds{display:none} /* for a finger, see the narrower windows */
+#reelAll,#previewDeeds,#about,#previewAbout,#backToLook,.when-narrow{display:none} /* for a finger, see the narrower windows */
+.unfit{display:none!important}
+/* What a picture was asked for, in letters that can be read at a glance. */
+.told{display:grid;gap:6px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+.told p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,4);overflow:hidden;white-space:pre-line}
+.told.steps p{--lines:2}
+.told b{margin-right:8px;font-size:13px;color:var(--dim)}
+.told.open{overflow:auto;scrollbar-width:thin}
+.told.open p{display:block}
+.told.open b{display:block;margin:0}
+.told-row{display:flex;align-items:center;gap:6px;min-height:36px;font-size:13px;color:var(--dim)}
+.told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+/* A pull from the top, see board.js. */
+#pullSign{position:fixed;z-index:90;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;padding:9px;border-radius:999px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);font-size:14px;white-space:nowrap;pointer-events:none}
+#pullSign[hidden]{display:none}
+#pullSign svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pullSign span:empty{display:none}
+#pullSign:is(.due,.busy){padding-right:16px;color:var(--moon)}
+#pullSign.busy svg{animation:pull-turn 1s linear infinite}
+@keyframes pull-turn{to{rotate:360deg}}
 /* Side panels take the place of the strip. */
 #desktop:has(>:is(#history,#info,#styleAnswer,#talk):not([hidden]))>#reel{visibility:hidden}
 .side,.history{position:fixed;z-index:45;inset:var(--bar) 12px 12px auto;border-radius:22px;overflow:hidden;background:var(--raised);box-shadow:var(--lift);display:flex;flex-direction:column}
@@ -603,6 +631,7 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue)}
 .job-meta time{margin-left:auto;white-space:nowrap}
 .job .failure{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
+.by-finger .job:not(.is-managing *) .select-hit{display:none}
 .job .select-hit{position:absolute;left:0;top:0;padding:10px;z-index:2;opacity:0;cursor:pointer}
 .job:hover .select-hit,.select-hit:focus-within,.is-managing .select-hit{opacity:1}
 .job:has(.job-family:not([hidden])) .job-flag{right:46px;top:11px}
@@ -616,7 +645,6 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 .is-managing .job .actions{display:none}
 /* A finger cannot put them aside to see the picture, so they stand below it. */
 @media(hover:none){
- .job .select-hit{opacity:1}
  .job .actions{position:static;aspect-ratio:auto;justify-content:stretch;padding:6px 0 0;border-radius:0;opacity:1;background:none}
  .job .actions>.button{flex:1 1 0;min-width:0;min-height:40px;height:40px;padding:0;background:var(--raised2)}
  .job .actions>.button:not(.inline-icon){flex:1.3 1 0}
@@ -1227,17 +1255,23 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #reelAll{display:grid;position:sticky;right:0;flex:none;width:48px;height:48px;margin-left:auto;border-radius:12px;background:var(--raised2);box-shadow:-10px 0 10px var(--night)}
  /* A picture alone on the whole screen, and what can be done with it at the thumb. */
  #imagePreview{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:var(--night)}
- #imagePreview[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr)}
+ #imagePreview[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto auto/minmax(0,1fr)}
+ #previewAbout:not([hidden]){display:block;padding:8px 16px 0}
+ #previewWords:not(.open){--lines:2}
+ #previewWords.steps:not(.open){--lines:1}
  #imagePreview>.image-preview-head{padding:6px 6px 6px 16px}
  #imagePreviewTitle{position:absolute;clip-path:inset(50%)}
  #previewZoom{display:none} /* two fingers, or two taps, do the same */
  #imagePreview>.image-preview-frame{height:auto;margin:0;border-radius:0;overflow:visible} /* An enlarged picture goes on below what lies over it. */
  #imagePreview{overflow:clip}
- #imagePreview>:is(.image-preview-head,#previewChecks,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
+ #imagePreview>:is(.image-preview-head,#previewChecks,#previewAbout,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
  #previewChecks{padding:8px 16px 0}
  #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:space-around;gap:8px;padding:8px 16px 12px}
  #previewDeeds>*{min-width:52px;height:48px}
- #imagePreview#imagePreview>#toast{top:auto;bottom:84px;left:50%;translate:-50%} /* above what can be pressed */
+ /* A message takes no touch, only its button does. */
+ #toast{max-width:calc(100vw - 24px);padding:7px 16px;gap:10px;pointer-events:none}
+ #toast>button{pointer-events:auto}
+ #imagePreview#imagePreview>#toast{top:62px;bottom:auto}
  #previewDeeds>.button{padding:0 24px}
  #imagePreviewMenu summary{width:40px;height:40px}
  /* The selection: the picture has what the tools leave. */
@@ -1264,6 +1298,26 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #environmentLabel{display:none}
  #desktop{grid-template:minmax(0,1fr) auto / minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"stage" "reel" "composer"}
  #desktop[data-view=home]{grid-template-rows:minmax(0,1fr) auto minmax(max-content,.4fr);grid-template-areas:"stage" "composer" "reel"}
+ .when-narrow{display:revert}
+ .when-wide{display:none}
+ /* Looking: the picture, what it was asked for, and the way on. Nothing to write in. */
+ #desktop.looking:not([data-view=home]){grid-template-rows:minmax(min-content,1fr) auto auto auto;grid-template-areas:"stage" "about" "reel" "composer"}
+ #about:not([hidden]){grid-area:about;display:block;min-width:0;padding:6px 16px 0}
+ .told.open{max-height:38dvh}
+ .looking :is(.box,.foot,#saidWords,#nextTip),.making :is(#said,.canvas-tools){display:none!important}
+ .looking #wayOn{flex-wrap:wrap;gap:8px;overflow:visible;padding:2px 2px 0;background:none}
+ .looking #nextRow:not([hidden]){display:flex;flex:1 0 100%;gap:8px;margin:0}
+ .looking #nextRow>button{flex:1 1 0;min-height:46px;margin:0;padding:0 8px;border-radius:999px;background:var(--raised2);color:var(--text);font-weight:600;text-decoration:none;white-space:nowrap}
+ .looking #nextRow>#canvasEdit{flex-grow:1.35;background:var(--moon);color:var(--on-moon)}
+ .looking #nextRow>[hidden]{display:none}
+ #backToLook:not([hidden]){display:inline-flex;align-items:center;gap:2px;padding:0 12px 0 6px}
+ #backToLook svg{width:18px;height:18px}
+ #canvasLarge,#canvasInfo,#canvasActions,#canvasCompare{display:none} /* a touch enlarges, and the others wait in 更多 */
+ #deedRow:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;padding:2px 4px 6px}
+ #deedRow>.button{flex:1 1 auto;min-height:44px}
+ .looking .view-choice{grid-area:3/1;justify-self:start;margin:4px 0 0}
+ .looking .canvas-tools{grid-column:1/3;justify-self:end}
+ .looking #said{grid-column:1/3}
  #reel{flex-direction:row;align-items:center;gap:8px;padding:8px 14px 10px;overflow:auto hidden}
  .tile-slot.stacked .tile{touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
  .batch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 10px}
@@ -1297,7 +1351,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools :is(#countMenu,#artMenu)>summary{padding-inline:8px 6px}
  :is(.tools,.attach-tools) .pop>summary::after{display:none} /* seven controls share one row, and four the one above it */
  .tools .plain-select::picker-icon{display:none}
- .tools #artMenu>summary{max-width:5.6em}
+ .tools #artMenu>summary{max-width:9em}
  .tools :is(#aspectRow,#sizeRow)>select{overflow:hidden;min-width:0;max-width:100%}
  #aspect option[data-name]::after{content:attr(data-name);color:var(--dim)}
  .tools :is(#aspectRow,#sizeRow){flex:1 1 4em;min-width:0;max-width:max-content} /* it gives way, so that the row stays one row */
@@ -1345,6 +1399,18 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
  .job .actions{gap:4px}
+ /* A picture of the library, what it was asked for, and the bin. All else comes with the picture itself, one touch away. */
+ .job.ready{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;column-gap:6px}
+ .job.ready>:is(.preview,.failure){grid-column:1/3}
+ .job.ready>.actions{grid-area:2/2/4/3;align-items:start;padding:7px 0 0}
+ .job.ready>.actions>.less:not([aria-pressed=true]){display:none}
+ .job.ready>.actions>.button{flex:none;width:36px;min-height:40px;height:40px}
+ .job.ready>.prompt-preview{grid-area:2/1;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45}
+ .job.ready>.job-meta{grid-area:3/1}
+ .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
+ #farBox:not([hidden]){display:grid;gap:18px}
+ #farBox>section{display:grid;gap:8px;align-items:start}
+ #farBox #farQuality{grid-template-columns:auto 1fr;align-items:center;gap:14px}
  .filters{padding:4px 14px 12px}
  .side-head{padding:10px 10px 6px 16px}
  .history .side-head{flex-wrap:nowrap}
@@ -1396,6 +1462,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tile{width:44px;height:44px;border-radius:10px}
  #reel{padding-block:6px}
  #reel:has(.tile){min-height:56px} /* or it is the first to give way */
+ .looking .told:not(.steps){--lines:3}
+ #about:not([hidden]){padding-top:2px}
  .ref>button:first-child{width:56px;height:56px}
  #prompt{min-height:56px;padding-top:4px;line-height:1.45}
  .foot{margin-top:2px}
@@ -1425,6 +1493,10 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(min-width:560px) and (max-width:960px) and (max-height:500px){
  :root{--bar:44px}
  #desktop:not([data-view=home]){grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(310px,47%);grid-template-areas:"stage composer" "reel composer";overflow:hidden}
+ #desktop.looking:not([data-view=home]){grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(310px,44%);grid-template-areas:"stage about" "reel composer"}
+ .looking #about:not([hidden]){overflow:hidden auto;scrollbar-width:thin;padding:8px 14px 0 6px}
+ .looking .told{--lines:6}
+ .told.open{max-height:none;overflow:visible}
  #desktop:not([data-view=home])>#stage{overflow:hidden auto;scrollbar-width:none}
  #desktop:not([data-view=home])>.composer{align-self:stretch;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-left:0}
  .box{gap:4px;padding:6px 8px}
