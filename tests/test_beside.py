@@ -251,7 +251,7 @@ class ForANewPicture(Helping):
         self.lab.wait(jid, ('running',), where=lambda j: j['step'] >= 2)
         self.lab.board.kill()
         self.lab.board.start()
-        job = self.lab.wait(jid)
+        job = self.lab.wait(jid, ('done',))  # It counts as failed until the workbench has asked ComfyUI.
         self.assertEqual((job['status'], job['result'].get('recovered'), job['result']['size'], job['result']['alpha']), ('done', True, [1920, 1080], True), job['error'])
         with Image.open(io.BytesIO(self.lab.call(job['result']['url'], raw=True)[1])) as image:
             self.assertEqual((image.mode, image.size), ('RGBA', (1920, 1080)))
