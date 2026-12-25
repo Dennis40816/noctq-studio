@@ -144,7 +144,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 自己的資料夾 | `noctq_folders.py`、`board_ui/folders.js`、`folders.css` | `folders` 表是資料夾，每筆工作的 `folder` 欄是它在哪一個，空的就是成品。檔案不搬動。`GET /api/jobs` 的第一頁只有成品，另外回傳 `folders`、`spread`（分在幾個地方的組）和 `placed`（移動過幾次）。網頁用 `X-NoctQ-Folders` 要打開的資料夾，用 `X-NoctQ-Also` 要可能在資料夾裡的底圖。`placed` 變了，網頁就問 `/api/folders/where`：手上的圖現在在哪裡，已載入的清單又缺了哪些圖。一次最多補 500 張，其餘按「載入更早的記錄」會接著載。問題沒有送到時，3 秒後再問一次。刪除的資料夾先標記，下次啟動才清掉，所以可以復原 |
-| 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
+| 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。先捲動、再關閉：標題那一條隨時能拉，會捲動的內容要停在最上面一下，再慢慢長拉才算。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |

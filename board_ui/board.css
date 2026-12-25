@@ -584,7 +584,11 @@ dialog::backdrop{background:#050609d9}
 dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 /* What goes away with a pull downwards shows it. */
 @media(max-width:820px) and (pointer:coarse),(max-width:960px) and (max-height:500px) and (pointer:coarse){
- :is(dialog:not(#imagePreview,#drawDialog),[data-pulls]:not(#setBox,#about:not(.open)))::before{content:"";position:absolute;z-index:5;top:5px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#ffffff3d;pointer-events:none}
+ :is(dialog:not(#imagePreview,#drawDialog),[data-pulls]:not(#setBox,#about:not(.open)))::before,:is(.arts>.art-head,#styleAnswer>.answer-head,#queueDialog>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head)::before{content:"";position:absolute;z-index:5;top:5px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#ffffff3d;pointer-events:none;transition:background .12s,scale .12s}
+ /* The title stays while the rest scrolls, so there is always something to close it by. */
+ :is(.arts>.art-head,#styleAnswer>.answer-head,#queueDialog>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head){--in:18px;position:sticky;top:calc(-1*var(--in));z-index:6;margin:calc(-1*var(--in)) calc(-1*var(--in)) -8px;padding:var(--in) var(--in) 8px;background:inherit}
+ #styleAnswer>.answer-head{--in:16px}
+ .lets-go::before,.lets-go>:first-child::before{background:var(--moon)!important;scale:1.5 1.25} /* let go now, and it closes */
 }
 .queue-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
