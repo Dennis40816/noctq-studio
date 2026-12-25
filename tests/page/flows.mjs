@@ -1408,6 +1408,45 @@ const flows = {
     await tidy('keys');
     await p.key('Escape', 27);
   },
+  // Every window closes with a press beside it, and on a phone with a pull downwards. What was typed there is kept.
+  async windows() {
+    const opened = id => `document.querySelector('${id}').open`, edge = id => p.run(`(r=>[Math.max(3,r.left/2),r.top+r.height/2,r.top])(document.querySelector('${id}').getBoundingClientRect())`);
+    const beside = async (id, what) => { const [x, y] = await edge(id); await p.press(x, y); await p.until(`!${opened(id)}`, what); };
+    await p.click('#settingsOpen'); await p.until(opened('#settingsDialog')); const room = await p.run(`(r=>[r.left+8,r.top+8])(document.querySelector('#settingsDialog').getBoundingClientRect())`);
+    await p.press(...room); await sleep(100); assert.equal(await p.run(opened('#settingsDialog')), true, 'its own edge is no place beside it'); await beside('#settingsDialog', 'the settings');
+    await p.click('#lineOpen').catch(() => {}); if (await p.run(opened('#queueDialog'))) await beside('#queueDialog', 'the line');
+    await p.run(`document.querySelector('#trainOpen').click()`); await p.until(opened('#trainDialog')); await beside('#trainDialog', 'the training');
+    // A text that is marked, and the button let go beside the window.
+    await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.until(opened('#styleDialog')); await p.pick('#styleChoice', 'new');
+    await p.type('#recipeSource', 'a look with thick lines'); await p.type('#recipeName', 'Thick'); const field = await p.run(`(r=>[r.left+30,r.top+20])(document.querySelector('#recipeSource').getBoundingClientRect())`), out = await edge('#styleDialog');
+    await p.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: field[0], y: field[1], button: 'left', clickCount: 1}); await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: out[0], y: field[1], button: 'left', buttons: 1}); await p.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: out[0], y: field[1], button: 'left', clickCount: 1});
+    await sleep(100); assert.equal(await p.run(opened('#styleDialog')), true, 'the press began in the window');
+    // What was not saved comes back.
+    await beside('#styleDialog', 'the styles'); await p.until(`/先幫你留著/.test(${text('#toastText')})`, 'a line says that it was kept'); const again = async () => { if (!await p.run(`document.querySelector('#artMenu').open`)) await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.until(opened('#styleDialog')); };
+    await again(); if (await p.run(`document.querySelector('#styleChoice').value`) !== 'new') await p.pick('#styleChoice', 'new'); const kept = `[document.querySelector('#recipeSource').value,document.querySelector('#recipeName').value]`; assert.deepEqual(await p.run(kept), ['a look with thick lines', 'Thick']); assert.match(await p.run(text('#recipeNote')), /帶回來了/); await tidy('a look that comes back');
+    await p.click('#recipeSave'); await p.until(`/已儲存/.test(${text('#recipeNote')})`); await p.run('hideToast()'); await p.click('#styleClose'); await sleep(100); assert.equal(await p.run(shown('#toast')), false, 'saved, there is nothing to keep');
+    await again(); await p.pick('#styleChoice', 'new'); assert.deepEqual(await p.run(kept), ['', ''], 'and nothing comes back twice'); await p.key('Escape', 27);
+    // One group: a picture that was stopped, one that failed and one that stands in the line are shown with the others.
+    await make('a stone bridge'); await p.click('#canvasEdit'); await make('at night'); await control({steps_delay: .8}); await send('in the snow'); await p.until(shown('#emergencyStop')); await p.until(`data.jobs[0].step>0`); await p.click('#emergencyStop'); await p.until(`!data.active&&data.jobs[0].status==='failed'`);
+    await control({steps_delay: .01, mode: 'oom'}); await p.run('hideToast()'); await p.run(`asPrevious(data.jobs.find(j=>j.result))`); await send('in a forest'); await p.until(`!data.active&&data.jobs.length===4&&data.jobs[0].status==='failed'`, 'the job fails'); await control({mode: 'ok'});
+    const cells = `[...document.querySelectorAll('#fan .fan-pic')].map(b=>b.querySelector('.lack small')?.textContent??'')`; await p.click('#reel .stacked .tile-count'); await p.until(shown('#fan')); assert.deepEqual(await p.run(cells), ['沒畫成', '已停止', '', '']);
+    assert.equal(await p.run(`document.querySelector('#fan .fan-pic').getAttribute('aria-label').startsWith('版本 4，沒畫成：')`), true); await tidy('two of a group were not drawn'); await p.click('#fan .fan-pic:nth-child(2)'); await p.until(shown('#info'), 'why there is no picture'); await p.click('#infoClose');
+    await p.click('#reel .stacked .tile-count'); await p.click('.fan-all'); await p.until(opened('.batch-dialog')); assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card')].map(c=>c.querySelector('.lack small')?.textContent??'')`), ['沒畫成', '已停止', '', '']);
+    assert.match(await p.run(text('.batch-dialog-head [role=status]')), /^4 張，新的在前，2 張沒畫出來/); await tidy('a group with two that were not drawn'); await phones('a group with two that were not drawn'); await p.phone(1366, 860, false).catch(() => {}); await beside('.batch-dialog', 'the group');
+    // A group without any picture has its place in the strip too.
+    await p.click('#rm1'); await control({mode: 'oom'}); await send('a red fox'); await p.until(`!data.active&&data.jobs.length===5&&data.jobs[0].status==='failed'`); await control({mode: 'ok'}); await p.until(`document.querySelectorAll('#reel .tile.lacks').length===1`, 'the one that failed'); assert.match(await p.run(`document.querySelector('#reel .tile.lacks').getAttribute('aria-label')`), /^沒畫成：/); await tidy('one that failed in the strip');
+    // ---- the finger
+    await p.phone(390, 844); await p.go(HOME); await p.run('hideToast();closeNotice?.()').catch(() => {});
+    const touch = (type, ...points) => p.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))}), drag = async (a, dy, steps = 8, wait = 16) => { await touch('touchStart', a); for (let i = 1; i <= steps; i++) { await touch('touchMove', [a[0], a[1] + dy * i / steps]); await sleep(wait); } };
+    const at = id => p.run(`(r=>[r.left+r.width/2,r.top+22])(document.querySelector('${id}').getBoundingClientRect())`), group = () => p.run(`window.noctqBatchView.openVersions(data.jobs.at(-1).id,document.body)`);
+    await group(); await p.until(opened('.batch-dialog')); await sleep(200); let head = await at('.batch-dialog'); await drag(head, 60, 8, 40); assert.match(await p.run(`document.querySelector('.batch-dialog').style.translate`), /^0(px)? \d+px$/, 'it goes along with the finger');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'pulled.png')); await sleep(150); await touch('touchEnd'); await sleep(350); assert.deepEqual(await p.run(`[${opened('.batch-dialog')},document.querySelector('.batch-dialog').style.translate]`), [true, ''], 'a short pull changes nothing');
+    await drag(head, 260); await touch('touchEnd'); await p.until(`!${opened('.batch-dialog')}`, 'a long one closes it'); assert.equal(await p.run(`document.querySelector('.batch-dialog').style.translate`), '');
+    // From the pictures too, but a list that is scrolled goes back to its top first.
+    await group(); await p.until(opened('.batch-dialog')); await sleep(200); await p.run(`document.querySelector('.batch-grid').scrollTop=60`); const inner = await p.run(`(r=>[r.left+r.width/2,r.top+r.height/2])(document.querySelector('.batch-grid').getBoundingClientRect())`), scrolled = await p.run(`document.querySelector('.batch-grid').scrollTop`);
+    if (scrolled > 0) { await drag(inner, 200); await touch('touchEnd'); await sleep(300); assert.equal(await p.run(opened('.batch-dialog')), true, 'the list scrolls'); } await p.run(`document.querySelector('.batch-grid').scrollTop=0`); await sleep(100); await drag(inner, 220); await touch('touchEnd'); await p.until(`!${opened('.batch-dialog')}`, 'from the pictures');
+    await p.click('#settingsOpen'); await p.until(opened('#settingsDialog')); await sleep(200); head = await at('#settingsDialog'); await drag(head, 240); await touch('touchEnd'); await p.until(`!${opened('#settingsDialog')}`, 'the settings as well');
+  },
   // The settings in layers: the list of the groups, one group, and what folds away in it. All of it with the keyboard too.
   async settings() {
     const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'phoneBox', 'settingsMore'];
@@ -1969,7 +2008,7 @@ const flows = {
     for (const wish of ['wave a paw', 'close its eyes']) { // It does not go after one picture.
       await make(wish);
       assert.deepEqual(await p.run(`[${said}.kept,${said}.style.name,${said}.style_only??false,${label}]`), [true, '水墨畫', false, '水墨畫'], wish);
-      assert.match(await words(), /wave a paw|close its eyes/);
+      assert.match(await words(), /wave a paw|close its eyes/); assert.equal(await p.run(`kindName(${last})`), '改圖', 'it is called what it is');
     }
     // After a reload too.
     await p.run('save()'); await p.go(HOME); await p.until(`${label}==='水墨畫'`, 'the style after a reload');
@@ -1991,6 +2030,18 @@ const flows = {
     assert.match(await p.run(text('#toastText')), /會改成「水墨畫」畫風/);
     await p.type('#prompt', 'open its wings'); assert.equal(await p.run(text('#submit')), '改圖並換畫風');
     assert.equal(await p.run(text('#undoLabel')), '不換畫風'); await p.click('#undoArchive'); assert.deepEqual(await p.run(`[${label},${text('#submit')}]`), ['畫風', '開始改圖']);
+    // A style that new pictures were drawn in is none for a picture without one. It waits, and comes back when that picture leaves.
+    if (await p.run(shown('#rm1'))) await p.click('#rm1'); await open(); await p.click(look('s:ink')); await make('a grey heron'); await p.run(`document.querySelector('#newPicture').checkVisibility()&&document.querySelector('#newPicture').click()`);
+    assert.equal(await p.run(label), '水墨畫'); await p.run(`studio.show(data.jobs.find(j=>j.id==='${owl}'))`); await p.click('#canvasEdit');
+    assert.deepEqual(await p.run(`[${label},${text('#submit')},${text('#undoLabel')}]`), ['畫風', '開始改圖', '套用畫風']); assert.match(await p.run(text('#toastText')), /維持這張圖原本的樣子，.*「水墨畫」先收起來/); await tidy('a style that waits');
+    assert.equal(await p.run(`/留白就只改畫風/.test(prompt.placeholder)`), false); await p.click('#undoArchive'); assert.deepEqual(await p.run(`[${label},${text('#submit')}]`), ['水墨畫', '開始改畫風'], 'one press puts it on');
+    await open(); await p.click(look('')); assert.match(await p.run(text('#artNote')), /維持這張圖原本的樣子/); await make('spread both wings'); assert.deepEqual(await p.run(`[${said}.style??null,kindName(${last})]`), [null, '改圖']);
+    // The same for a file of one's own, and looking at pictures with and without a style goes along with each of them.
+    if (await p.run(shown('#rm1'))) await p.click('#rm1'); await open(); await p.click(look('s:ink')); await make('a grey crane'); await p.run(`document.querySelector('#newPicture').checkVisibility()&&document.querySelector('#newPicture').click()`);
+    await p.run(`fetch('/image/${owl}').then(r=>r.blob()).then(b=>addFile(0,new File([b],'mine.png',{type:'image/png'})))`); await p.until(`${label}==='畫風'&&/先收起來/.test(${text('#toastText')})`, 'the style waits for a file too'); assert.equal(await p.run(text('#submit')), '開始改圖');
+    await p.click('#rm1'); await p.until(`${label}==='水墨畫'`, 'and comes back for new pictures');
+    // Chosen for this very picture, it stays.
+    await open(); await p.click(look('s:oil')); await p.run(`fetch('/image/${owl}').then(r=>r.blob()).then(b=>addFile(0,new File([b],'mine.png',{type:'image/png'})))`); await p.until(`${text('#submit')}==='開始改畫風'`); await p.type('#prompt', 'open its wings'); await make('open its wings'); assert.deepEqual(await p.run(`[${said}.style.name,${said}.kept??null,kindName(${last})]`), ['油畫', null, '改圖並換畫風']);
     // The message on a phone: no keys, and no taller than two rows.
     for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
       await p.phone(width, height); await p.run(`toast('已移到垃圾桶。這張圖和它的設定都會留著。',true)`); await sleep(80);
@@ -2047,7 +2098,7 @@ const flows = {
     // The pictures are still there after a reload, and an edit leaves them out.
     await p.run('save()'); await p.go(HOME);
     await p.until(`${label}==='我的畫風'&&artPictures().length===2`, 'the pictures outlive the page');
-    await p.file('#file1', [files[1]]); await p.until(shown('#thumb1'));
+    await p.file('#file1', [files[1]]); await p.until(shown('#thumb1')); await p.click('#undoArchive'); // it waits until it is asked for
     await open(); assert.match(await p.run(text('#artNote')), /不附參考圖/); await p.key('Escape', 27);
     await p.click('#rm1');
     // One picture less, for this time only: the saved look keeps both.
