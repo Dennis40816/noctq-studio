@@ -36,11 +36,11 @@ export const OVERLAPS = `(()=>{
 // What a finger can hardly hit. It counts how far a control answers around its middle, so a small sign with room around it is fine.
 export const SMALL = `(()=>{
   const MEANT='.tile,.tile-drop,#pick1,#pick2,.select-hit,.select-job,.batch-star,#infoCopy,#liveRing,#saidWords,p a,li a,.hint a,#baseNote a,#modelList a', // in a corner of a picture, or in the middle of a sentence
-    open=[...document.querySelectorAll('dialog[open]')],w=innerWidth,h=innerHeight,root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,out=[];
+    open=[...document.querySelectorAll('dialog[open]')],w=innerWidth,h=innerHeight,root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,over=document.querySelector('#history:not([hidden])')?.getBoundingClientRect(),out=[];
   for(const e of root.querySelectorAll('button,a[href],summary,select,input:not([type=file],[type=hidden])')){
     if(e.disabled||e.closest(MEANT)||!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const own=e.closest('label')??e,r=own.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,mine=(a,b)=>{const hit=a>=0&&b>=0&&a<w&&b<h&&document.elementFromPoint(a,b);return !!hit&&own.contains(hit);};
-    if(r.width<2||getComputedStyle(own).clipPath==='inset(50%)'||!mine(x,y))continue;
+    if(r.width<2||getComputedStyle(own).clipPath==='inset(50%)'||!mine(x,y)||over&&!e.closest('#history')&&r.bottom>over.top&&r.top<over.bottom&&r.right>over.left&&r.left<over.right)continue; // Half under the open library it is no target: a press beside the library only closes it.
     const far=(dx,dy)=>{let n=0;while(n<24&&mine(x+dx*(n+1),y+dy*(n+1)))n++;return n;};
     const wide=far(-1,0)+far(1,0)+1,high=far(0,-1)+far(0,1)+1;
     let cut=false;for(let q=own.parentElement;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q),c=q.getBoundingClientRect();if(s.overflowY!=='visible'&&(r.top-4<c.top||r.bottom+4>c.bottom)||s.overflowX!=='visible'&&(r.left<c.left||r.right>c.right))cut=true;}

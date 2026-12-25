@@ -144,6 +144,8 @@ const fingersOf = p => {
     }
   };
 };
+// On a phone the large picture comes alone. A touch brings what can be done with it.
+const touched = async () => { assert.equal(await p.run(`imagePreview.classList.contains('bare')`), true, 'the picture alone'); await fingersOf(p).press([195, 420]); await p.until(`!imagePreview.classList.contains('bare')`, 'a touch brings the deeds'); await sleep(200); };
 // A new training with these pictures. From then on it runs as window.run says, and nothing is really trained. Returns the folder of its trial pictures.
 async function training(...files) {
   await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainName'));
@@ -1368,7 +1370,7 @@ const flows = {
     const middle = e => p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector(${JSON.stringify(e)}).getBoundingClientRect())`), tap = async to => { const spot = Array.isArray(to) ? to : await middle(to); await Promise.all([touch('touchStart', spot), touch('touchEnd')]); await sleep(150); };
     const move = async (from, to) => { for (let i = 1; i <= 6; i++) await touch('touchMove', from.map((v, k) => v + (to[k] - v) * i / 6)); }, lift = async () => { await touch('touchEnd'); await sleep(120); };
     const tile = '#reel .tile-slot.stacked .tile', cell = n => `#fan button:nth-child(${n})`, large = n => p.until(`document.querySelector('#imagePreview').open&&${text('#imagePreviewSize')}.endsWith('${n}')`, 'the large picture ' + n);
-    const up = async (far = 60) => { await p.run(`document.querySelector('${tile}').scrollIntoView({block:'nearest'})`); await sleep(100); const a = await middle(tile); await touch('touchStart', a); await move(a, [a[0], a[1] - far]); await p.until(open, 'a finger that goes up'); return [a[0], a[1] - far]; };
+    const up = async (far = 60) => { await p.run(`document.querySelector('${tile}').scrollIntoView({block:'nearest'})`); await sleep(100); const a = await middle(tile); await touch('touchStart', a); await move(a, [a[0], a[1] - far]); await p.until(open, 'a finger that goes up').catch(async e => { throw new Error(e.message + JSON.stringify(await p.run(`[innerWidth,innerHeight,desktop.className,reelStands(),(e=>e&&e.id+'.'+e.className)(document.elementFromPoint(${a})),${JSON.stringify(a)}]`))); }); return [a[0], a[1] - far]; };
     for (const words of ['a stone bridge', 'a red fox']) await make(words);
     await tap('#canvasEdit'); for (const words of ['a blue scarf', 'at night', 'in the snow', 'in a forest', 'a darker sky']) await make(words);
     const library = async () => { await tap('#moreOpen'); await tap('#historyToggle'); };
@@ -1759,7 +1761,7 @@ const flows = {
       await p.click('#jobs .job:nth-child(3) .select-hit'); await p.click('#bulkTalk'); await there(2);
       for (let n = 0; n < 2; n++) await p.run(`document.querySelector('#talkPictures .ref-remove').click()`); await p.run(`document.querySelector('#talkClose').click()`);
     }
-    await p.phone(390, 844); await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await p.click('#imagePreviewMenu summary'); await sleep(150); await tidy('more in the large view'); await p.click('#previewTalk'); await p.until(open); await there(1);
+    await p.phone(390, 844); await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await touched(); await p.click('#imagePreviewMenu summary'); await sleep(150); await tidy('more in the large view'); await p.click('#previewTalk'); await p.until(open); await there(1);
   },
   async words() {
     // The words of a picture: what was typed, what was written from it, and both. Each can be copied, or put into the box.
@@ -1798,7 +1800,7 @@ const flows = {
       // One text alone is copied at once. There is nothing to choose.
       await p.run(`studio.show(data.jobs[0])`); if (!await p.run(shown('#aboutCopy'))) await p.click('#aboutWords'); await p.until(shown('#aboutCopy')); await p.run(`window.copied=''`); await p.click('#aboutCopy'); await p.until(`window.copied==='a blue bowl'`); assert.equal(await p.run(opened), false);
     }
-    await p.phone(390, 844); await p.click('#canvasLarge').catch(() => p.run(`document.querySelector('#canvasLarge').click()`)); await p.until(`document.querySelector('#imagePreview').open`); await p.until(shown('#previewCopy')); await p.click('#previewCopy'); await p.until(opened);
+    await p.phone(390, 844); await p.click('#canvasLarge').catch(() => p.run(`document.querySelector('#canvasLarge').click()`)); await p.until(`document.querySelector('#imagePreview').open`); await touched(); await p.until(shown('#previewCopy')); await p.click('#previewCopy'); await p.until(opened);
     await sleep(250); await p.click(row(1, '.words-put')); await p.until(`!document.querySelector('dialog[open]')&&${shown('#backToLook')}`, 'both windows are gone');
   },
   async windows() {
@@ -3695,7 +3697,7 @@ const flows = {
         const now = [[from[0][0] - i * 9, from[0][1] - i * 5], [from[1][0] + i * 11, from[1][1] + i * 4]]; await touch('touchMove', ...now); await frame(); if (i === 1) assert.equal(await open(), true, at('the first move is enough'));
         const l = await lie(big), u = [(held[0][0] + held[1][0]) / 2, (held[0][1] + held[1][1]) / 2]; near([l[0] + u[0] * l[2], l[1] + u[1] * l[3]], [(now[0][0] + now[1][0]) / 2, (now[0][1] + now[1][1]) / 2], 1, at('the same place of the picture is between the fingers')); near([l[2] / was[2]], [Math.hypot(now[1][0] - now[0][0], now[1][1] - now[0][1]) / Math.hypot(from[1][0] - from[0][0], from[1][1] - from[0][1])], .02, at('as large as the fingers are apart'));
       }
-      await touch('touchEnd'); await sleep(200); assert.deepEqual(await p.run(`[visualViewport.scale,studio.current(),${scale}]`), [1, shows, 'wheel'], at('the page itself did not grow, and nothing was turned')); assert.match(await p.run(`${sign}.textContent`), /^[3-5]\.\d 倍$/); await tidy(at('a picture that is enlarged')); await look(name);
+      await touch('touchEnd'); await sleep(200); assert.deepEqual(await p.run(`[visualViewport.scale,studio.current(),${scale}]`), [1, shows, 'wheel'], at('the page itself did not grow, and nothing was turned')); assert.match(await p.run(`${sign}.textContent`), /^[2-5]\.\d 倍$/); near([parseFloat(await p.run(`${sign}.textContent`))], [(await lie(big))[2] / await p.run(`(i=>{const f=i.closest('.image-preview-frame').getBoundingClientRect();return Math.min(f.width,f.height*i.naturalWidth/i.naturalHeight);})(document.querySelector('${big}'))`)], .06, at('the sign says how many times larger than all of it')); await tidy(at('a picture that is enlarged')); await look(name);
       // One finger moves it now, and turns nothing and closes nothing.
       let a = await lie(big); await push([w / 2 + 40, h / 2 - 30], [w / 2 + 10, h / 2 + 10]); let b = await lie(big); near([b[0] - a[0]], [-30], 1.5, at('it follows the finger')); assert.deepEqual(await p.run(`[imagePreview.open,studio.current()]`), [true, shows]);
       await push([w / 2 - 80, h / 2], [w / 2 + 90, h / 2]); await push([w / 2 - 80, h / 2], [w / 2 + 90, h / 2]); assert.deepEqual(await p.run(`[imagePreview.open,studio.current()]`), [true, shows], at('at the edge it still turns nothing'));

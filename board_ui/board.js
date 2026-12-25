@@ -3643,7 +3643,7 @@ function createStudio(){
  function shaped(value){const v=String(value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
  // The pictures of one press on 開始生圖 stand side by side, all of the same size, from the first moment on and until one of them is chosen.
  // abreast: the key of the series that is seen as a whole.
- let abreast='';
+ let abreast='',batchOf=null;
  const cells=el('canvasSet'),asWhole=()=>{const s=abreast&&job&&!making&&!onWall()?seriesOf(job):null;return s?.key===abreast&&s.total>1?s:null;};
  function setOut(){
   const s=asWhole(),was=desktop.classList.contains('abreast');desktop.classList.toggle('abreast',!!s);cells.hidden=!s;if(!s){if(was)renderNext();return;}
@@ -3964,6 +3964,7 @@ function createStudio(){
   bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   el('newPicture').hidden=!!words;foldRefs();sheet();
+  if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
  }
  // Nothing is there yet for a new picture, so an empty sheet of its shape stands in its place.
  function sheet(){

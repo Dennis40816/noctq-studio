@@ -413,7 +413,7 @@ function createIsland(){
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},
   box(){hide();prompt.focus({preventScroll:true});},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
-  card(){hide();el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});},
+  card(){hide();if(el('moreBox').hidden)el('moreOpen').click();el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});},
  };
  sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 
