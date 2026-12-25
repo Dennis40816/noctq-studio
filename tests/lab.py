@@ -46,7 +46,8 @@ def free_port():
         return port
 
 
-programs.Together().add()  # Services end with the test process, also when it is killed. Without this they stay and hold their ports.
+OURS = programs.Together()
+OURS.add()  # Services end with the test process, also when it is killed. Without this they stay and hold their ports.
 
 
 def picture(size=(640, 480), color=(90, 120, 150)):
