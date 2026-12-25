@@ -27,7 +27,7 @@ UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer aga
 log = logging.getLogger('noctq-board')
 sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
 LOADERS = 'UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'
-_drawn = {}  # The loaders of the last picture, see beside().
+_drawn = {}, []  # The loaders of the last picture and what dated() said of them, see beside().
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
@@ -249,11 +249,25 @@ def loaders(graph):
     return {name: node(graph[key]['class_type'], **{k: [names[v[0]], v[1]] if isinstance(v, list) else v for k, v in graph[key]['inputs'].items()}) for key, name in names.items()}
 
 
+def dated(nodes):
+    """When the files of the trained styles in these loaders were written."""
+    found = []
+    for n in nodes.values():
+        if name := n['inputs'].get('lora_name'):
+            try:
+                found.append((CONFIG.comfy_output / 'loras' / name).stat().st_mtime_ns)
+            except OSError:  # The one for fewer steps lies somewhere else, and nobody writes it anew.
+                found.append(None)
+    return found
+
+
 def beside(graph):
     """A graph that only writes or looks, together with the loaders of the last picture.
 
-    Nothing asks for them, so ComfyUI does not run them. But it forgets every result that the running graph does not name, and the next picture would load its models again."""
-    return {**{key: n for key, n in _drawn.items() if n not in graph.values()}, **graph}
+    Nothing asks for them, so ComfyUI does not run them. But it forgets every result that the running graph does not name, and the next picture would load its models again.
+    That is right when a trained style has another file under the same name now, because ComfyUI goes by the name alone."""
+    nodes, dates = _drawn
+    return {**{key: n for key, n in nodes.items() if n not in graph.values()}, **graph} if dated(nodes) == dates else graph
 
 
 def finished(graph, complete=bool):
@@ -289,6 +303,7 @@ def execute(graph, save_node):
         return outputs.get(save_node, {}).get('images', [])
     if tell := sending.get():
         tell(next(n['inputs']['prompt'] for n in graph.values() if n['class_type'] in ('TextEncodeQwenImage21', 'TextEncodeMingImageEdit')))
+    drawn = (nodes := loaders(graph)), dated(nodes)
     record, *numbers = finished(graph, pictures)
-    _drawn = loaders(graph)
+    _drawn = drawn
     return pictures(record['outputs'])[0], *numbers

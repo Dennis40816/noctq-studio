@@ -1,5 +1,6 @@
 """Every size and region shape, checked without a server or a model."""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -288,7 +289,7 @@ class BesideAText(WithTurbo):
         for kind, graph in kinds.items():
             named = {n['class_type']: n['inputs'] for n in graph.values()}
             for uploads in ((), ('b' * 32 + '.png',)):
-                with self.subTest(kind=kind, pictures=len(uploads)), mock.patch.object(noctq_comfy, '_drawn', noctq_comfy.loaders(graph)):
+                with self.subTest(kind=kind, pictures=len(uploads)), mock.patch.object(noctq_comfy, '_drawn', (nodes := noctq_comfy.loaders(graph), noctq_comfy.dated(nodes))):
                     question = noctq_helper.text_graph('s', 't', 1, pictures=uploads, temperature=.2, tokens=10, look=.8)
                     both = noctq_comfy.beside(question)
                     self.assertEqual({k: both[k] for k in question}, question, 'the question stays as it is')
@@ -300,8 +301,25 @@ class BesideAText(WithTurbo):
                         if not links:
                             self.assertEqual(n['inputs'], named[n['class_type']])
         question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
-        with mock.patch.object(noctq_comfy, '_drawn', {}):
+        with mock.patch.object(noctq_comfy, '_drawn', ({}, [])):
             self.assertEqual(noctq_comfy.beside(question), question, 'nothing was drawn yet')
+
+    def test_a_style_with_another_file_under_its_name_is_loaded_again(self):
+        """ComfyUI only knows the name, so it has to forget what it loaded."""
+        graph = noctq_graph.trained(text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling('quality', False)), {'lora': 'a.safetensors', 'strength': .8})
+        question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
+        record = {'status': {'completed': True}, 'outputs': {'9': {'images': [{'filename': 'x.png'}]}}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(noctq_comfy.CONFIG, 'comfy_output', Path(folder)), mock.patch.object(noctq_comfy, '_drawn', ({}, [])), \
+                mock.patch.object(noctq_comfy, 'finished', return_value=(record, 1, 0, False)):
+            file = Path(folder) / 'loras/a.safetensors'
+            file.parent.mkdir()
+            file.write_bytes(b'first')
+            noctq_comfy.execute(graph, '9')
+            self.assertIn('LoraLoaderModelOnly', [n['class_type'] for n in noctq_comfy.beside(question).values()])
+            os.utime(file, (1, 1))
+            self.assertEqual(noctq_comfy.beside(question), question)
+            noctq_comfy.execute(graph, '9')
+            self.assertNotEqual(noctq_comfy.beside(question), question, 'the new one stays like any other')
 
 
 class NewKinds(unittest.TestCase):
