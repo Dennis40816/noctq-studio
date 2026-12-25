@@ -689,6 +689,15 @@ class Pictures(unittest.TestCase):
                     self.assertEqual(pack.called, not as_it_is)
                     self.assertEqual(Image.open(io.BytesIO(reference.packed(kept.crop((0, 0, 9, 9))))).size, (9, 9), 'what was made from it is not the file')
 
+    def test_a_picture_that_waits_for_the_card_stays_the_one_that_was_chosen(self):
+        """Another one can get its name meanwhile, for example when somebody uses the folder by hand."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(reference, 'INBOX', Path(folder)):
+            picture((320, 200)).save(Path(folder) / 'a.png')
+            kept = reference.stored('a.png')
+            picture((200, 320), (10, 20, 30)).save(Path(folder) / 'a.png')
+            sent = Image.open(io.BytesIO(reference.packed(kept)))
+            self.assertEqual((sent.size, sent.tobytes() == kept.tobytes()), ((320, 200), True))
+
     def test_the_quick_way_to_shrink_a_mask_gives_the_same_mask(self):
         mask = Image.new('L', (211, 160), 0)
         pen = ImageDraw.Draw(mask)

@@ -65,18 +65,19 @@ def as_it_is(image, edge=sizes.STAGE_EDGE):
 
 def packed(picture):
     """What ComfyUI gets of a picture from stored(), or of one that was made from it."""
-    return picture.file.read_bytes() if getattr(picture, 'file', None) else extension.png(picture)
+    return getattr(picture, 'packed', None) or extension.png(picture)
 
 
 def stored(name):
-    """The picture as RGB. file: where the same pixels are packed already, or None."""
-    with Image.open(_file(name), formats=['PNG', 'JPEG', 'WEBP']) as source:
+    """The picture as RGB. packed: its file, when that shows the same pixels, or None. A job can wait for the card for a long time, and another picture may have that name by then."""
+    data = _file(name).read_bytes()
+    with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as source:
         if source.width * source.height > sizes.MAX_PIXELS or getattr(source, 'is_animated', False):
             raise ValueError('參考圖必須是 1 億像素以下的靜態圖。')
         image = flatten(ImageOps.exif_transpose(source))
-        file = _file(name) if as_it_is(source) else None
+        same = as_it_is(source)
     image.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
-    image.file = file
+    image.packed = data if same else None
     return image
 
 
