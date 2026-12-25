@@ -442,7 +442,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .exhibit-drop:hover{background:var(--hover);color:var(--text)}
 .exhibit[data-out] .exhibit-drop,.exhibit[data-bare] .exhibit-drop{color:var(--text)}
 .exhibit-words{display:grid;gap:1px;min-height:44px;align-content:start;padding:4px 0;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font-size:13px;line-height:1.45}
-.exhibit-words>b{white-space:nowrap;font-weight:600}
+.exhibit-words>b{font-weight:600}
 .exhibit-words>span{color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .exhibit[data-out]>.exhibit-picture{filter:grayscale(1);opacity:.35}
 .exhibit[data-out] .exhibit-words{opacity:.6}
@@ -562,7 +562,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkCard{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:34px;padding:4px 24px 6px;font-size:14px;line-height:1.6;color:var(--dim)}
 #talkCard.warn{color:var(--warn)}
 #talkCardText{text-wrap:pretty}
-#talkFree{flex:none;padding:0 2px}
+#talkFree{flex:none;align-self:center;padding:0 2px}
 #talkForm{margin:0 12px 12px;padding:8px;border-radius:18px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair)}
 #talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:6px 8px 2px;font-size:16px;line-height:1.6;min-height:36px;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
@@ -1492,8 +1492,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #previewWords:not(.open){--lines:6}
  #previewWords.steps:not(.open) p{--lines:3}
  #previewChecks{grid-area:checks}
- #previewDeeds:not([hidden]){grid-area:deeds;gap:2px;padding:8px}
- #previewDeeds>*{min-width:44px}
+ #previewDeeds:not([hidden]){grid-area:deeds;flex-wrap:wrap;gap:2px;padding:8px}
+ #previewDeeds>*{min-width:44px;flex:none}
  #previewDeeds>.button{padding:0 10px}
  #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}

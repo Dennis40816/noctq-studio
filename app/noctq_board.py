@@ -1169,13 +1169,20 @@ def asset_tag():
     return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ASSETS if (WEB / n).is_file())).hexdigest()[:12]
 
 
+@functools.cache
+def page_tag():
+    """What an open page is made of: its files, the models it offers and the settings it was given. It stays the same while this program runs."""
+    given = {k: v for k, v in CONFIG.public().items() if k != 'build'}
+    return hashlib.sha256(b'\0'.join((asset_tag().encode(), (WEB / 'index.html').read_bytes(), json.dumps(given, sort_keys=True).encode()))).hexdigest()[:12]
+
+
 def render_page():
     source, own = (WEB / 'index.html').read_text(encoding='utf-8'), ''
     try:
         own = json.dumps(noctq_looks.listed())
     except OSError as exc:  # The page opens all the same, and its menu asks for them again.
         log.warning('The styles of the person cannot be seen: %s', exc)
-    values = dict(CONFIG.public(), assets=asset_tag(), looks=own, contexts=json.dumps(noctq_talk.contexts()))
+    values = dict(CONFIG.public(), assets=asset_tag(), page=page_tag(), looks=own, contexts=json.dumps(noctq_talk.contexts()))
     values['large-models'] = json.dumps([[*row, noctq_effort.levels(row[1])] for row in json.loads(values['large-models'])], ensure_ascii=False)
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
@@ -1398,7 +1405,7 @@ async def listing(req):
         return reply({'steps': live}, headers={'ETag': tag})
     turn = f'{started}-{placings}'
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
-    return reply({**now, **found, 'placed': turn, 'owned_png_purge': True}, headers={'ETag': tag})
+    return reply({**now, **found, 'placed': turn, 'page': page_tag(), 'owned_png_purge': True}, headers={'ETag': tag})
 
 
 async def relatives(req):

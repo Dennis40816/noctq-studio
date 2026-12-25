@@ -1950,6 +1950,27 @@ class Crash(unittest.TestCase):
 
 
 class Restart(unittest.TestCase):
+    def test_an_open_page_hears_of_a_new_model(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder, ollama=True)
+            self.addCleanup(env.stop)
+            env.start()
+
+            def tags():
+                return re.search(r'data-page="(\w{12})"', env.call('/', raw=True)[1].decode()).group(1), env.call('/api/jobs')[1]['page']
+            page, told = tags()
+            self.assertEqual(page, told)
+            env.board.kill()
+            env.board.start()
+            self.assertEqual(tags(), (page, page), 'the same program and the same models')
+            env.board.kill()
+            env.settings['vision_models']['third:1b'] = 'Third'
+            Path(env.board.env['NOCTQ_CONFIG']).write_text(json.dumps(env.settings), encoding='utf-8')
+            env.board.start()
+            now, told = tags()
+            self.assertEqual(now, told)
+            self.assertNotEqual(now, page)
+
     def test_a_restarted_workbench_collects_the_running_image(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             env = Environment(folder)
