@@ -1,5 +1,6 @@
 """The whole path from the HTTP request to the finished PNG, with a synthetic ComfyUI."""
 import base64
+import hashlib
 import html
 import io
 import json
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,7 @@ import alone  # noqa: E402, F401
 import noctq_styles
 from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import process_key
+from noctq_owned_png import without_text
 from noctq_supervise import keep
 
 
@@ -91,6 +94,23 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(job['status'], 'done', job)
         code, body = self.main.call('/image/' + job['id'], raw=True)
         self.assertEqual((code, body[:4]), (200, b'\x89PNG'))
+
+    def test_an_edit_of_a_drawn_picture_does_not_pack_it_again(self):
+        first = self.main.wait(self.main.submit())
+        drawn = (self.main.folder / 'comfy/output' / Path(first['result']['image_path']).name).read_bytes()
+        job = self.main.wait(self.main.submit(prompt='make it blue', previous=first['id']))
+        self.assertEqual(job['status'], 'done', job)
+        kept = (self.main.folder / 'data/references' / f"board-{job['id']}.png").read_bytes()
+        self.assertEqual(kept, without_text(drawn))
+        graph = json.loads(Image.open(io.BytesIO(self.main.call('/image/' + job['id'], raw=True)[1])).text['prompt'])
+        self.assertEqual([n['is_changed'] for n in graph.values() if n['class_type'] == 'LoadImage'], [[hashlib.sha256(kept).hexdigest()]], 'ComfyUI got the same file')
+        with Image.open(io.BytesIO(kept)) as a, Image.open(io.BytesIO(drawn)) as b:
+            self.assertEqual((a.text, a.tobytes()), ({}, b.tobytes()))
+        # A file from outside is packed anew.
+        job = self.main.wait(self.main.submit(prompt='make it blue', upload=base64.b64encode(drawn).decode()))
+        kept = (self.main.folder / 'data/references' / f"board-{job['id']}.png").read_bytes()
+        self.assertNotEqual(kept, without_text(drawn))
+        self.assertEqual(Image.open(io.BytesIO(kept)).tobytes(), Image.open(io.BytesIO(drawn)).tobytes())
 
     def finished(self, job):
         self.assertEqual(job['status'], 'done', job.get('error'))
@@ -651,6 +671,21 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
         self.assertEqual(self.main.wait(jid)['stage'], '已停止')
 
+    def test_a_stop_at_the_end_of_a_graph_is_not_lost(self):
+        """ComfyUI has just finished the words or a picture. The picture stays, but nothing new begins."""
+        for how, status in (({'expand': True}, 'failed'), ({'count': 3}, 'done')):
+            with self.subTest(how=how):
+                before = self.main.control(history_errors=99)['prompt']
+                jid = self.main.submit(**how)
+                self.main.wait(jid, ('running',), where=lambda _: self.main.control()['history_errors'] < 95)
+                self.assertEqual(self.main.call('/api/stop', {'key': jid})[0], 202)
+                self.main.wait(jid, ('running',), where=lambda _: self.main.call('/api/jobs')[1]['stop']['problem'])
+                self.main.control(history_errors=0)
+                self.assertEqual(self.main.wait(jid)['status'], status)
+                while self.main.call('/api/jobs')[1]['active']:
+                    time.sleep(.05)
+                self.assertEqual(self.main.control()['prompt'], before + 1)
+
     def test_an_edit_never_reuses_the_seed_of_its_base(self):
         first = self.main.wait(self.main.submit(seed=42))
         second = self.main.wait(self.main.submit(previous=first['id'], seed=42))
@@ -723,9 +758,9 @@ class BoardFlow(unittest.TestCase):
         with Image.open(io.BytesIO(full[1])) as a, Image.open(io.BytesIO(clean[1])) as b:
             self.assertEqual((b.text, a.tobytes()), ({}, b.tobytes()))
 
-    def queued(self, jid):
+    def queued(self, jid, env=None):
         """The entry of a job in the queue of ComfyUI, as its page reads it: number, id, graph and extra data."""
-        with urllib.request.urlopen(self.main.settings['comfy_url'] + '/queue', timeout=5) as answer:
+        with urllib.request.urlopen((env or self.main).settings['comfy_url'] + '/queue', timeout=5) as answer:
             rows = json.load(answer)
         return next(row for row in rows['queue_running'] + rows['queue_pending'] if row[3]['client_id'] == jid)
 
@@ -751,13 +786,35 @@ class BoardFlow(unittest.TestCase):
                     self.assertEqual((json.loads(a.text['workflow']), set(json.loads(a.text['prompt'])), b.text), (workflow, set(graph), {}))
 
     def test_a_picture_is_drawn_when_comfyui_does_not_describe_its_nodes(self):
-        self.main.control(no_info=True, steps_delay=.15)
-        self.addCleanup(self.main.control, no_info=False)
-        jid = self.main.submit()
-        self.main.wait(jid, states=('running',), where=lambda j: j.get('step'))
-        self.assertNotIn('extra_pnginfo', self.queued(jid)[3])
-        self.main.control(steps_delay=.01)
-        self.assertEqual(self.main.wait(jid)['status'], 'done')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # A workbench of its own, because this one may know them from another picture.
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(no_info=True, steps_delay=.15)
+            jid = env.submit()
+            env.wait(jid, states=('running',), where=lambda j: j.get('step'))
+            self.assertNotIn('extra_pnginfo', self.queued(jid, env)[3])
+            env.control(steps_delay=.01)
+            self.assertEqual(env.wait(jid)['status'], 'done')
+            # What it did not tell is asked again for the next picture, and what it told is not.
+            env.control(no_info=False)
+            asked = [env.wait(env.submit()) and env.control()['info'] for _ in range(2)]
+            self.assertEqual((asked[0] > 5, asked[1] - asked[0]), (True, 0), asked)
+
+    def test_the_end_of_a_graph_is_heard_at_once(self):
+        code = """
+import asyncio, json
+from aiohttp import WSMessage, WSMsgType
+import noctq_board as board
+heard = []
+board.noctq_comfy.over = heard.append
+async def told():
+    for node in ('30', '31', '6', '9', None):
+        yield WSMessage(WSMsgType.TEXT, json.dumps({'type': 'executing', 'data': {'node': node, 'prompt_id': 'p'}}), None)
+clock = board.StageClock(board.noctq_steps.Way())
+asyncio.run(board.run_events('job', told(), clock))
+print(heard, clock.name)"""
+        self.assertEqual(self.main.run(code), "['p'] save")
 
     def test_the_icon_is_served_when_it_exists(self):
         icon = Path(__file__).resolve().parents[1] / 'board_ui/icon.svg'
@@ -1047,12 +1104,14 @@ class BoardFlow(unittest.TestCase):
         self.assertIsNone(listing['active'])
         self.assertEqual((listing['last_batch']['done'], listing['last_batch']['total']), (1, 1))
 
-    def test_a_failure_ends_the_batch_and_says_why(self):
+    def test_every_picture_of_a_batch_is_tried_and_it_says_why_they_failed(self):
         self.main.control(mode='oom')
-        self.main.wait(self.main.submit(count=9))
-        last = self.main.call('/api/jobs')[1]['last_batch']
-        self.assertEqual((last['done'], last['total']), (0, 9))
-        self.assertIn('顯存不足', last['reason'])
+        before = self.main.control()['prompt']
+        self.main.submit(count=4)
+        listing = self.batch_end()
+        self.assertEqual([listing['last_batch'][k] for k in ('done', 'failed', 'total')], [0, 4, 4])
+        self.assertEqual((self.main.control()['prompt'], [j['status'] for j in listing['jobs'][:4]]), (before + 4, ['failed'] * 4))
+        self.assertIn('顯存不足', listing['last_batch']['reason'])
 
     def test_references_can_be_used_again_without_a_new_upload(self):
         size = (1200, 800)
@@ -1146,6 +1205,7 @@ class Helpers(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
+        self.main.call('/api/gpu-release', {})  # A large model stays for a moment after a question of the test before.
         self.main.control(mode='ok', steps_delay=.01, writer='')
         self.main.control('ollama_url', answer='', delay=0, vision=True, asked=None, unloads=0)
 
@@ -1188,6 +1248,48 @@ class Helpers(unittest.TestCase):
         self.assertEqual(code, 503)
         self.assertIn('不完整', out['error'])
 
+    def test_a_large_model_stays_for_the_next_question_and_leaves_for_a_picture(self):
+        before = self.main.control('ollama_url')
+        words = '一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。'
+        for route, body, answer in (('/api/prompt-preview', {'text': '草地上的狐狸'}, {'zh': '草地上的狐狸', 'en': 'A fox on the grass'}), ('/api/describe', {'upload': png(picture())}, words), ('/api/write-preview', {'prompt': '一碗拉麵'}, words)):
+            self.answers(answer)
+            self.assertEqual(self.main.call(route, {**body, 'helper': 'ollama'})[0], 200, route)
+            self.assertEqual((self.main.control('ollama_url')['loaded'], self.main.call('/api/gpu-status')[1]['lease']['state']), (True, 'warm'), route)
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'] > 2), (1, True))
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertFalse(self.main.control('ollama_url')['loaded'])
+
+    def test_a_text_names_the_models_of_the_last_picture(self):
+        """With KEEPS_LAST in noctq_comfy.py. Or ComfyUI forgets them, and the next picture loads them again. As it comes, a text names only its own model."""
+        loads = lambda graph: sorted(json.dumps(n['inputs'], sort_keys=True) for n in graph.values() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader'))
+        for keeps in ('', '1'):
+            with self.subTest(keeps=keeps), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                with unittest.mock.patch.dict(os.environ, NOCTQ_KEEPS_LAST=keeps):
+                    env = Environment(folder)
+                try:
+                    env.start()
+                    env.control(writer='一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。')
+                    job = env.wait(env.submit(prompt='一碗拉麵'))
+                    drawn = loads(json.loads(Image.open(io.BytesIO(env.call('/image/' + job['id'], raw=True)[1])).text['prompt']))
+                    self.assertEqual(env.call('/api/write-preview', {'prompt': '一碗拉麵'})[0], 200)
+                    self.assertEqual((len(drawn), loads(env.control()['last_writer'])), (3, drawn if keeps else [n for n in drawn if 'clip_name' in n]))
+                finally:
+                    env.stop()
+
+    def test_a_question_leaves_the_models_of_the_last_picture(self):
+        self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
+
+        def ask():
+            self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸'})[0], 200)
+            return self.main.control()['free'], self.main.call('/api/gpu-status')[1]['lease']['state']
+        self.main.wait(self.main.submit(keep_warm=30))
+        free = self.main.control()['free']
+        self.assertEqual(ask(), (free, 'warm'))
+        self.assertTrue(self.main.wait(self.main.submit(keep_warm=0))['result']['warm_start'])
+        free = self.main.control()['free']
+        self.assertEqual(ask(), (free + 1, 'free'), 'nothing was there before the question, so nothing stays')
+
     def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
         long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
         self.answers(long)
@@ -1197,6 +1299,21 @@ class Helpers(unittest.TestCase):
         seen = self.main.control('ollama_url')
         self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
         self.assertGreaterEqual(seen['unloads'], 2)
+
+    def test_a_model_that_thinks_for_too_long_still_leaves_the_card(self):
+        large = lambda **values: self.main.control('ollama_url', **values)
+        self.addCleanup(large, levels={}, thought='')
+        large(answer='', thought='先想一想', levels={'helper:test': {'values': [False, 'low', 'high']}})
+        self.main.call('/api/models')  # The engine tells how much it can think.
+        code, out = self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': 'ollama', 'think': 'high'})
+        self.assertEqual((code, '想得太久' in out['error'], self.main.call('/api/gpu-status')[1]['lease']['state']), (503, True, 'warm'), out)
+        self.main.call('/api/gpu-release', {})
+        self.assertFalse(large()['loaded'])
+        self.main.control(steps_delay=.1)
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', think='high')
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertFalse(large()['loaded'], 'the picture needs the room')
+        self.assertIn('想得太久', self.main.wait(jid)['options']['write_note'])
 
     def test_one_text_loads_the_large_model_once(self):
         rounds = [f'第{n}句說明畫面裡的光線、材質和遠近，讓整張圖看起來更完整' for n in range(1, 9)]
@@ -1214,6 +1331,18 @@ class Helpers(unittest.TestCase):
             self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
         self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (3, False))
+
+    def test_a_picture_that_is_drawn_again_loads_the_large_model_once(self):
+        """Its words are written, and then where the missed things are."""
+        self.answers('碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        self.main.control(seen=[json.dumps({'points': [{'want': '方塊是紅色', 'seen': seen, 'verdict': verdict}]}, ensure_ascii=False) for seen, verdict in (('方塊是藍色', 'no'), ('方塊是紅色', 'yes'))])
+        before = self.main.control('ollama_url')
+        first = self.main.submit(prompt='方塊改成紅色', upload=png(picture()), helper='ollama', follow='builtin', redraw=True)
+        again = self.main.wait(first, where=lambda j: j.get('result', {}).get('redrawn'))['result']['redrawn']
+        self.assertEqual(self.main.wait(again)['status'], 'done')
+        now = self.main.control('ollama_url')
+        self.assertGreater(now['chats'] - before['chats'], 1)
+        self.assertEqual((now['loads'] - before['loads'], now['loaded']), (1, False), 'and it is gone before the picture')
 
     ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
 
@@ -1267,6 +1396,98 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.control('ollama_url')['loaded'], False)
         self.assertIsNone(self.main.call('/api/jobs')[1]['active'])
 
+    LARGE = {'expand': True, 'helper': 'ollama'}
+    MORE = '碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+
+    def lined_up(self, *bodies):
+        """These jobs wait together behind a picture that is still drawn. Returns their ids and what the large model had done before them."""
+        self.answers(self.MORE)
+        self.main.control(steps_delay=.3)
+        self.main.wait(self.main.submit(prompt='a lighthouse'), ('running',), where=lambda j: j['step'] >= 1)
+        before = self.main.control('ollama_url')
+        ids = [self.main.submit(**body) for body in bodies]
+        self.assertEqual([job['id'] for job in self.main.call('/api/jobs')[1]['line']], ids)
+        self.main.control(steps_delay=.01)
+        return ids, before
+
+    def test_the_words_of_the_jobs_in_line_are_written_while_the_large_model_is_there(self):
+        self.main.control('ollama_url', delay=.3)
+        (first, edit, second, plain), before = self.lined_up({'prompt': '一碗拉麵', **self.LARGE}, {'prompt': '中間換成紅色方塊', 'upload': png(picture()), **self.LARGE},
+                                                             {'prompt': '一鍋火鍋', 'count': 2, 'vary': False, **self.LARGE}, {'prompt': '一杯茶', 'expand': True})
+        stages = set()
+        one = self.main.wait(first, ('waiting', 'queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
+        self.assertIn('補寫第 2 件（排隊中）', stages)
+        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 2))
+        self.assertTrue(.2 < one['result']['timing']['more'] < one['result']['timing']['write'], one['result']['timing'])
+        waiting = self.main.job(second)
+        self.assertEqual((waiting['prompt'], waiting['options']['typed'], 'expand' in waiting['options']), ('一鍋火鍋\n' + self.MORE, '一鍋火鍋', False))
+        self.main.control(steps_delay=.1)
+        self.assertEqual(self.main.wait(second, ('running',))['words'], 'ready', 'the page counts no time for them')
+        self.main.control(steps_delay=.01)
+        done = [self.main.wait(jid) for jid in (edit, second, plain)]
+        self.assertEqual([(j['status'], j['prompt'].split('\n')[0], 'line' in j['options']) for j in done], [('done', text, False) for text in ('中間換成紅色方塊', '一鍋火鍋', '一杯茶')])
+        timing = done[1]['result']['timing']
+        self.assertEqual((timing['words'], 'write' in timing, 'texts' in timing), ('ready', False, False))
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'], now['loaded']), (2, 3, False), 'once for both, and once for the edit, which has a picture to look at first')
+        batch = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('typed') == '一鍋火鍋']
+        self.assertEqual([(j['status'], j['prompt']) for j in batch], [('done', '一鍋火鍋\n' + self.MORE)] * 2)
+
+    def test_a_change_that_waits_for_its_picture_gets_its_words_when_that_is_there(self):
+        """Before that the large model would write about a picture that it has never seen."""
+        self.answers(self.MORE)
+        self.main.control(steps_delay=.3)
+        self.main.wait(self.main.submit(prompt='a lighthouse'), ('running',), where=lambda j: j['step'] >= 1)
+        before = self.main.control('ollama_url')
+        first = self.main.submit(prompt='一碗拉麵', **self.LARGE)
+        change = self.main.submit(prompt='中間換成紅色方塊', previous=first, **self.LARGE)
+        self.assertEqual(self.main.job(change)['options']['needs'], first)
+        self.main.control(steps_delay=.01)
+        one, two = self.main.wait(first), self.main.wait(change)
+        self.assertEqual((one['status'], two['status'], 'texts' in one['result']['timing'], 'words' in two['result']['timing']), ('done', 'done', False, False))
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], len(now['asked']['messages'][1]['images']), now['loaded']), (2, 1, False), 'it saw the picture')
+
+    def test_a_job_that_is_taken_out_of_the_line_keeps_its_own_words(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, gone, last), before = self.lined_up(*({'prompt': text, **self.LARGE} for text in ('一碗拉麵', '一盤水餃', '一杯茶')))
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.assertEqual(self.main.call('/api/unqueue', {'ids': [gone]})[0], 200)
+        self.main.control('ollama_url', delay=0)
+        self.assertEqual([self.main.wait(jid)['status'] for jid in (first, last)], ['done', 'done'])
+        trash = next(j for j in self.main.call('/api/jobs?trash=1')[1]['trash'] if j['id'] == gone)
+        self.assertEqual((trash['prompt'], trash['stage'], 'expanded' in trash['options']), ('一盤水餃', '已取消', False))
+        self.assertEqual((self.main.job(last)['prompt'], self.main.control('ollama_url')['loaded']), ('一杯茶\n' + self.MORE, False))
+
+    def test_a_stop_during_the_words_of_the_next_job_ends_only_the_first_one(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, second), before = self.lined_up({'prompt': '一碗拉麵', **self.LARGE}, {'prompt': '一盤水餃', **self.LARGE})
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.main.call('/api/stop', {'key': first})
+        self.main.control('ollama_url', delay=0)
+        self.assertEqual(self.main.wait(first)['stage'], '已停止')
+        done = self.main.wait(second)
+        self.assertEqual((done['status'], done['prompt'], self.main.control('ollama_url')['loaded']), ('done', '一盤水餃\n' + self.MORE, False))
+
+    def test_a_batch_that_is_cut_short_does_not_load_the_model_again_for_the_line(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, second), before = self.lined_up({'prompt': '一碗拉麵', 'count': 4, 'vary': True, **self.LARGE}, {'prompt': '一盤水餃', **self.LARGE})
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.assertEqual(self.main.call('/api/stop', {'key': first, 'scope': 'rest'})[0], 202)
+        self.main.control('ollama_url', delay=0)
+        one, two = self.main.wait(first), self.main.wait(second)
+        self.assertEqual((one['status'], 'texts' in one['result']['timing']), ('done', False), 'the model left with the text that nobody wants any more')
+        self.assertEqual((two['status'], two['prompt'], 'words' in two['result']['timing']), ('done', '一盤水餃\n' + self.MORE, False), 'and comes back for the one that needs it')
+
+    def test_a_waiting_job_that_cannot_be_read_costs_no_other_picture(self):
+        self.main.control('ollama_url', delay=1)
+        (first, odd, last), before = self.lined_up(*({'prompt': text, **self.LARGE} for text in ('一碗拉麵', '一盤水餃', '一杯茶')))
+        with closing(sqlite3.connect(self.main.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute("UPDATE jobs SET options=json_remove(options, '$.seed') WHERE id=?", (odd,))
+        done = [self.main.wait(jid) for jid in (first, odd, last)]
+        self.assertEqual([j['status'] for j in done], ['done', 'failed', 'done'], done[0]['error'])
+        self.assertEqual((done[2]['prompt'], self.main.control('ollama_url')['loaded']), ('一杯茶\n' + self.MORE, False))
+
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
         listed = json.loads(re.search(r'data-large-models="(\[.*?\])" data-', page)[1])
@@ -1275,7 +1496,10 @@ class Helpers(unittest.TestCase):
         for helper, model in (('ollama:second:35b', 'second:35b'), ('ollama', 'helper:test')):
             self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': helper})[0], 200)
             seen = self.main.control('ollama_url')
-            self.assertEqual((seen['asked']['model'], seen['loaded']), (model, False), 'the one that answered gives the card back')
+            self.assertEqual((seen['asked']['model'], seen['loaded']), (model, True), 'the one that answered stays for the next question')
+        self.assertEqual(self.main.control('ollama_url')['unloads'], 1, 'and it gives the card to the other one')
+        self.main.call('/api/gpu-release', {})
+        self.assertFalse(self.main.control('ollama_url')['loaded'])
         self.answers('一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。')
         job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b'))
         self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'ollama:second:35b', True), job)
@@ -1436,6 +1660,7 @@ class Followed(unittest.TestCase):
 
     def setUp(self):
         self.main.control(mode='ok', steps_delay=.01, writer='', pointer='')
+        self.looking(lambda now: not now or not (now['now'] or now['waiting']))  # The last picture of the test before would take the answer that is meant for this one.
         self.sees(('一隻狐狸', '一隻狐狸', 'yes'))
 
     def sees(self, *points):
@@ -1562,14 +1787,16 @@ class Followed(unittest.TestCase):
         self.assertEqual((data['jobs'][0]['id'], data['active'], data['redrawing']), (again['id'], None, None))
 
     def test_the_second_picture_keeps_the_text_of_the_first(self):
+        written = lambda: len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')])
         self.sees(self.MISSED, self.THERE)
+        before = written()  # Other tests of this class send the same words.
         first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
         again = self.repeated(first)
         old = self.main.job(first)
         self.assertEqual((again['prompt'], again['options']['typed']), (old['prompt'], '小孩放風箏'))
         self.assertEqual(again['options']['sent'], old['prompt'] + '\n畫面中必須清楚看到：風箏。')
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
-        self.assertEqual(len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')]), 1, 'nothing is written twice')
+        self.assertEqual(written(), before + 1, 'nothing is written twice')
 
     WHERE = '風箏飛在小孩頭頂右上方的空曠天空，約有小孩身體一半大，紅色菱形布面，白線一路連到他手中的線軸。'
 
@@ -1637,6 +1864,7 @@ class Followed(unittest.TestCase):
         code, made = self.main.call('/api/redraw', {'id': jid})
         self.assertEqual((code, made['options']['missed']), (202, ['風箏']), made)
         self.assertEqual(self.repeated(jid)['id'], made['id'])
+        self.compared(made['id'])  # Else its check takes the first answer of the next test.
 
     def test_new_work_ends_a_picture_that_nobody_asked_for(self):
         self.sees(self.MISSED)
@@ -2048,6 +2276,7 @@ class Basalt(unittest.TestCase):
     def setUp(self):
         self.main.call('/api/gpu-release', {})
         self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
+        self.main.call('/api/gpu-release', {})  # Or the workbench unloads its model in the middle of the test.
         self.fast(answer=self.LONG, delay=0, pace=0, fail=0, why='D:/a/private/path does not fit', stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
 
     def fast(self, **values):
@@ -2072,6 +2301,16 @@ class Basalt(unittest.TestCase):
         code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'basalt:gone'})
         self.assertEqual(code, 400)
         self.assertIn('沒有這個 Basalt 模型', out['error'])
+
+    def test_who_asks_how_much_it_thinks_leaves_no_model_without_a_holder(self):
+        """A reading leaves its model for a minute. That one still leaves the card then, or when somebody wants it back."""
+        self.main.control('ollama_url', answer=json.dumps({'zh': '草地上的狐狸', 'en': 'A fox on the grass'}, ensure_ascii=False))
+        self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': 'ollama'})[0], 200)
+        look = lambda: (self.main.control('ollama_url')['loaded'], self.main.call('/api/gpu-status')[1]['lease']['state'])
+        self.assertEqual(self.main.call('/api/models', {'ask': self.NAME})[0], 200)
+        self.assertEqual(look(), (True, 'warm'))
+        self.main.call('/api/gpu-release', {})
+        self.assertEqual(look(), (False, 'free'))
 
     def test_what_it_only_thought_is_no_answer(self):
         code = ("import asyncio, noctq_basalt as b\n"
@@ -2627,7 +2866,7 @@ class Talking(unittest.TestCase):
         self.assertEqual(self.ollama()['asked']['think'], 'low')
         self.ollama(answer='Soft light from the left, muted palette, fine film grain.')
         self.assertEqual(self.main.call('/api/describe', {'upload': png(picture()), 'helper': 'ollama', 'think': 'max'})[0], 200)
-        self.assertEqual((self.ollama()['asked']['think'], self.lease()['state']), ('max', 'free'))
+        self.assertEqual((self.ollama()['asked']['think'], self.lease()['state']), ('max', 'warm'), 'it stays for the next question')
         self.ollama(answer='')
         code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'ollama', 'think': 'low'})
         self.assertEqual(code, 503)

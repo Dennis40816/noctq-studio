@@ -9,6 +9,7 @@ import noctq_basalt
 import noctq_names
 import noctq_nvml
 import noctq_ollama
+import noctq_steps
 import noctq_stop
 from noctq_config import CONFIG
 from noctq_lease import Lease
@@ -62,6 +63,7 @@ def require_idle(api, needed=True):
 def free_when_idle(api):
     require_idle(api)
     api('/free', {'unload_models': True, 'free_memory': True})
+    noctq_steps.LOADED.emptied()
 
 
 def release_memory(api, *, wait_seconds=RELEASE_WAIT, read_gpu=used_vram_mib, now=time.monotonic, sleep=time.sleep):
@@ -158,8 +160,11 @@ def image_slot(api, task='image', uses=None):
         if held.warm:
             require_idle(api)
             baseline = used_vram_mib(quiet=True) or 0
+            noctq_steps.LOADED.still(api)
         else:
             baseline = _idle_mib = admit_gpu(api, needed=task != 'train')
+        noctq_steps.LOADED.warm = held.warm
+        noctq_steps.told.get()('card', warm=held.warm)
         usable = detached = False
         try:
             yield held, baseline
@@ -169,7 +174,8 @@ def image_slot(api, task='image', uses=None):
             raise
         finally:
             asked = keep_warm.get()
-            seconds = asked() if asked else None
+            # Nobody is asked for a question in between. It leaves what the last picture left, for the time that it still had.
+            seconds = asked() if asked else max(CONFIG.keep_warm_seconds, held.left) if held.warm else None
             seconds = CONFIG.keep_warm_seconds if seconds is None else seconds
             if not held.owned:
                 pass  # It was lent and never came back. What is on the card belongs to somebody else.

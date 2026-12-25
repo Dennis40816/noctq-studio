@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 import noctq_body
 import noctq_names
 import noctq_stop
-from noctq_comfy import api, clear_staged, finished, upload
+from noctq_comfy import api, beside, clear_staged, finished, upload
 from noctq_config import CONFIG
 from noctq_gpu import image_slot
 from noctq_graph import node
@@ -61,7 +61,7 @@ def _joints(names, boxes):
             graph[f'3{n}'] = node('PrimitiveBoundingBox', x=box[0], y=box[1], width=box[2] - box[0], height=box[3] - box[1])
             graph[f'2{n}']['inputs']['bboxes'] = [f'3{n}', 0]
         graph[f'4{n}'] = node('PreviewAny', source=[f'2{n}', 0])
-    record, *_ = finished(graph)
+    record, *_ = finished(beside(graph))
     people = []
     for n in range(1, len(names) + 1):
         found = json.loads(record['outputs'][f'4{n}']['text'][0])[0]['people']

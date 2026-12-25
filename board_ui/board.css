@@ -375,6 +375,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #infoTyped{font-size:16px;line-height:1.65;overflow-wrap:anywhere}
 #infoTyped:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
 #infoSent{position:relative}
+#infoSent>summary{padding-right:34px}
 #infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
 /* The words of a picture, to copy or to put into the box. */

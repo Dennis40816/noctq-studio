@@ -1073,6 +1073,36 @@ class Restore(Bench):
         with contextlib.closing(sqlite3.connect(self.db)) as c:
             self.assertEqual(c.execute('SELECT DISTINCT family FROM jobs').fetchall(), [(f'{1:032x}',)])
 
+    def test_nor_which_were_drawn_from_one_sentence(self):
+        self.filled()
+        for n in (2, 3):
+            self.job(n, '換成晚上')
+        marks = [f'ALTER TABLE jobs ADD COLUMN {name}' for name in ('archived_at TEXT', 'family TEXT', 'folder TEXT', 'batch TEXT', 'nth INTEGER', 'picked TEXT')]
+
+        def ask(*lines):
+            with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+                return [c.execute(line).fetchall() for line in lines][-1]
+        ask(f"UPDATE jobs SET options='{json.dumps({'staged': f'{2:032x}'})}' WHERE prompt='換成晚上'")
+        self.back_up()
+        self.move_to('two')
+        ask(*marks)
+        self.assertFalse(self.restore()['failed'])
+        one, two, three = (f'{n:032x}' for n in (1, 2, 3))  # Each is a group of its own for now, see TOGETHER in noctq_family.py.
+        self.assertEqual(ask('SELECT family, batch, nth FROM jobs ORDER BY id'), [(one, None, None), (two, two, 0), (three, two, 1)])
+        # A backup of this release has the marks, and brings them along.
+        ask("UPDATE jobs SET picked='2026-12-25T00:00:00+00:00' WHERE nth=1")
+        self.back_up()
+        self.move_to('three')
+        ask(*marks)
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(ask('SELECT batch, nth, picked FROM jobs WHERE batch IS NOT NULL ORDER BY id'), [(two, 0, None), (two, 1, '2026-12-25T00:00:00+00:00')])
+        # The chosen one was deleted for good, and another one was drawn and chosen. The backup brings the old one back, behind the new one.
+        ask(f"DELETE FROM jobs WHERE id='{3:032x}'")
+        self.job(4, '換成晚上')
+        ask(f"UPDATE jobs SET family='{two}', batch='{two}', nth=1, picked='2026-12-26T00:00:00+00:00' WHERE id='{4:032x}'")
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(ask('SELECT nth, picked FROM jobs WHERE batch IS NOT NULL ORDER BY id'), [(0, None), (2, None), (1, '2026-12-26T00:00:00+00:00')])
+
     def test_a_picture_comes_back_into_its_folder(self):
         def ask(*lines):
             with contextlib.closing(sqlite3.connect(self.db)) as c, c:

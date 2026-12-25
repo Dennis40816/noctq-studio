@@ -131,6 +131,12 @@ span.sq{background:#ffffff08}
  [data-view=home] #setBox>section{grid-template-columns:60px minmax(0,1fr);gap:0 4px;padding-inline:0} /* Each number is still as wide as a finger. */
  [data-view=home] #setBox>.pop>summary{grid-template-columns:60px minmax(0,1fr) 12px;gap:4px;padding:0 4px 0 0}
 }
+@media(max-width:599px) and (max-height:600px){ /* The line of the steps stands above the button that starts, on the smallest phone too. */
+ [data-view=home] #setBox>#setTitle{height:24px;padding:0;font-size:0}
+ [data-view=home] #setBox>.pop>summary{min-height:44px}
+ [data-view=home] #setBox>.foot{padding-top:4px}
+ [data-view=home] #setBox>#setEnd{padding-top:4px}
+}
 @media(min-width:600px){
  #desktop[data-view=home]{--gap:8px;--tile:min(83px,(var(--width) - 64px - 7*var(--gap))/8)}
  [data-view=home] #homeTitle{font-size:34px}
@@ -228,6 +234,7 @@ span.sq{background:#ffffff08}
 @media(pointer:coarse){
  [data-view=home] #setBox :is(.tip,#preset){min-width:44px;min-height:44px}
  [data-view=home] #setBox .tip{margin-left:-6px}
+ [data-view=home] #varyRow{margin-top:6px} /* The numbers above it answer a little below themselves. */
  [data-view=home] .art-head .text-action{min-width:44px}
 }
 @media(prefers-reduced-motion:no-preference){

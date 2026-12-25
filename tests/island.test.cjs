@@ -33,7 +33,8 @@ test('the frame has the shape of the picture before anything is drawn', () => {
   // Edits, by the rules of the server.
   assert.deepEqual(shape(from, {size: [1000, 1000]}, base), [1000, 1000, true]);
   assert.deepEqual(shape(from, {}, base), [...encodedSize(1920, 1080, 1440), true]);
-  assert.deepEqual(shape({...from, reference2_url: '/image/c'}, {}, base), [...encodedSize(1920, 1080, 896), true], 'two pictures are drawn smaller');
+  assert.deepEqual(shape({...from, reference2_url: '/image/c'}, {}, base), [...encodedSize(1920, 1080, 896), true], 'an older job with two pictures is drawn smaller');
+  assert.deepEqual(['original', 'small'].map(helper_size => shape({...from, helpers: [{url: '/helper/a/1'}]}, {helper_size}, base)), [1440, 896].map(side => [...encodedSize(1920, 1080, side), true]), 'a picture that helps, by the size that was chosen');
   assert.deepEqual(shape(from, {region_mask: 'm.png'}, base), [1920, 1080, true], 'one part of it keeps the size');
   assert.deepEqual(shape(from, {extend: '9:16'}, base), [...extendSize(presets.quality, 1920, 1080, '9:16'), true]);
   assert.deepEqual(shape(from, {refine: true}, {w: 1376, h: 768, exact: true}), [...refineSize(limits.refine, 1376, 768), true]);
@@ -56,6 +57,8 @@ test('the way has the stages of this picture, and no time that nobody saw', () =
   assert.deepEqual(way({stage: '等待顯卡：另一個環境正在訓練', step: 0, total: 0}, {})[0], {key: 'wait', name: '等待顯卡', state: 'now', time: '', note: '另一個環境正在訓練'});
   assert.deepEqual([['補寫第 2 份，共 4 份', 'write'], ['載入生圖模型', 'draw'], ['生成中（暫時收不到進度）', 'draw'], ['處理與儲存', 'end']].map(([stage, key]) => way({stage}, {expand: true}).find(r => r.key === key).note), ['第 2 份，共 4 份', '載入生圖模型', '收不到進度，圖照樣在畫', '存檔']);
   assert.deepEqual(way({stage: '補寫畫面細節'}, {expand: true}, {slow: true}).map(r => r.key + ':' + r.state), ['wait:done', 'write:now', 'load:next', 'draw:next', 'end:next'], 'a large model writes first');
+  assert.deepEqual([['載入 Qwen4', 'write', '載入 Qwen4'], ['補寫第 3 件（排隊中）', 'write', '也寫排隊中的，第 3 件']].map(([stage, key, note]) => { const at = way({stage}, {expand: true}, {slow: true}).find(r => r.state === 'now'); return at.key === key && at.note === note; }), [true, true], 'the words of a large model have its load, and the words for the line');
+  const away = 'ComfyUI 沒有回應，連上後會自動接著畫。', gone = view(drawn({}, {}, job({stage: away, step: 0, total: 0}))); assert.deepEqual([gone.big, gone.way[0].state, gone.way[0].note, gone.shape.dash], ['等待 ComfyUI', 'now', away, true], 'no time is promised while nobody draws');
   // The server says at the end how long each one took.
   const done = {status: 'done', stage: '完成', result: {size: [1, 1], timing: {wait: .2, prepare: 3, write: 6, sample: 71, decode: 1, save: 1.4, total: 82}}};
   assert.deepEqual(short(way(done, {})), ['wait done', 'load done 3 秒', 'write done 6 秒', 'draw done 1:11', 'end done 2 秒']);
@@ -116,6 +119,11 @@ test('a series: which one of how many, all of them small, and the time of all', 
   // It ended early: what is there, and the way to the rest of it.
   const cut = {...batch, left: undefined, reason: '已停止'}, stopped = {id: 'a', kind: 'halt', age: 1, at: 0, batch: cut, job: job({status: 'failed', stage: '已停止', error: 'x'})}, over = view(world({news: [stopped]}, {jobs: [stopped.job, first]}));
   assert.deepEqual([over.big, over.sub, over.foot.map(b => b.word), over.series.frames.map(f => f.state)], ['停了', ['畫好 1 張，共 4 張'], ['帶回設定，準備剩下 3 張', '看這一組'], ['done', 'halt', 'none', 'none']]);
+  // One of them failed and the others are there. While they are drawn it is a row beside them, afterwards it is the end of the series.
+  const lost = {id: 'c', kind: 'bad', age: 1, at: 0, goesOn: true, job: job({id: 'c', status: 'failed', stage: '未完成', error: '顯存不足'})}, meanwhile = view(drawn({news: [lost]}, {jobs: [job(), lost.job, first], batch}));
+  assert.deepEqual([meanwhile.say, meanwhile.needs.map(r => [r.title, r.sub.filter(Boolean)])], ['剩 40 秒', [['沒畫成：一隻貓', ['顯存不足', '其餘的接著畫']]]]);
+  const last = job({id: 'd', status: 'done', stage: '完成', result: {size: [1248, 1664], thumb_url: '/thumb/d'}}), tried = view(world({news: [{...lost, goesOn: false, batch: {id: 'b', ids: ['b', 'c', 'd'], total: 3, done: 2, failed: 1, reason: '顯存不足'}}]}, {jobs: [last, lost.job, first]}));
+  assert.deepEqual([tried.big, tried.tone, tried.sub, tried.foot[0].word, tried.series.frames.map(f => f.state)], ['沒有畫完', 'need', ['畫好 2 張，共 3 張', '顯存不足'], '帶回設定，準備剩下 1 張', ['done', 'bad', 'done']]);
   const whole = {id: 'a', kind: 'done', age: 1, batch: {...batch, ids: ['b', 'a'], total: 2, done: 2, warned: 1}, job: job({status: 'done', stage: '完成', result: {size: [1248, 1664], thumb_url: '/thumb/a'}})}, all = view(world({news: [whole]}, {jobs: [whole.job, first]}));
   assert.deepEqual([all.big, all.series.title, all.sub.at(-1), deeds(all), all.dot], ['畫好了', '2 張都畫好了', '其中 1 張請確認', ['group'], 'ask']);
   assert.deepEqual([all.sub.length, view(world({news: [{...whole, batch: {...whole.batch, ended: new Date(NOW + 78000).toISOString()}}]}, {jobs: [whole.job, first]})).sub[0]], [1, '整組用了 1 分 40 秒'], 'the time of all of them, or none');

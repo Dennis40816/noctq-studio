@@ -9,9 +9,11 @@
 <link rel="manifest" href="/static/app.webmanifest">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
 <link rel="stylesheet" href="/static/folders.css?v={{assets}}">
+<link rel="stylesheet" href="/static/steps.css?v={{assets}}">
 <link rel="stylesheet" href="/static/wall.css?v={{assets}}">
 <link rel="stylesheet" href="/static/home.css?v={{assets}}">
 <script defer src="/static/folders.js?v={{assets}}"></script>
+<script defer src="/static/steps.js?v={{assets}}"></script>
 <script defer src="/static/wall.js?v={{assets}}"></script>
 <script defer src="/static/home.js?v={{assets}}"></script>
 <script defer src="/static/four.js?v={{assets}}"></script>
@@ -269,6 +271,7 @@
     </div>
    </details>
    <p class="foot"><span id="sizenote"></span><span id="draftNote"></span></p>
+   <div id="wayBox"></div>
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始生圖</button></div>
   </div>
 
@@ -302,6 +305,7 @@
  <div class="side-body">
   <p id="infoFailure" class="error" hidden></p>
   <div id="infoChecks" class="checks" hidden></div>
+  <details id="infoWay" class="more" hidden><summary><b>步驟</b> <span id="infoWaySum"></span></summary><div id="infoWayList"></div></details>
   <section id="infoFollowed" hidden><div class="row between"><div class="with-tip"><h3>有沒有照指令做</h3><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。&#10;這是模型看圖判斷的，可能看錯。"></button></div><button type="button" id="infoLook" class="text-action">看圖核對</button></div><ul id="infoPoints" hidden></ul><p id="infoLookNote" class="quiet" role="status"></p><button type="button" id="infoRedraw" class="text-action" hidden></button></section>
   <section id="infoSaid" hidden><h3>你寫的</h3><p id="infoTyped"></p><div class="row"><button type="button" id="infoTypedMore" class="text-action" aria-expanded="false" hidden>全文</button></div></section>
   <details id="infoSent" class="more"><summary id="infoPromptLabel">提示詞</summary><p id="infoPrompt" tabindex="0" role="region" aria-label="完整提示詞"></p><div class="row"><button type="button" id="infoCopy" class="icon"></button></div></details>
@@ -478,7 +482,6 @@
      <div id="trainModels" role="group" aria-label="寫描述和檢查用的模型" hidden>
      <div class="field" id="trainWriterRow"><div class="with-tip"><label for="trainWriter">寫描述的模型</label><button type="button" class="tip" aria-label="說明：看圖寫描述。訓練和生圖用的模型不會變。&#10;標示「較慢」的模型比顯示卡大，第一張要先等它載入。&#10;一張圖要問十幾題。選了思考強度，每一題都會先想，會慢很多。"></button></div><select id="trainWriter" data-key="描述模型"></select><span class="effort"><select id="trainWriterThink" aria-label="寫描述的思考強度" hidden></select></span></div>
      <div class="field" id="trainCheckerRow"><div class="with-tip"><label for="trainChecker">檢查描述的模型</label><button type="button" class="tip" aria-label="說明：把描述和圖片對照，標出可能寫錯的句子。&#10;和寫描述的不同時，會先寫完全部的圖，再換它檢查，所以各載入一次。"></button></div><select id="trainChecker" data-key="檢查模型"></select><span class="effort"><select id="trainCheckerThink" aria-label="檢查描述的思考強度" hidden></select></span></div>
-     <small id="trainPairNote" class="quiet" hidden>兩個大模型要輪流載入，兩邊選同一個比較快</small>
     </div>
      <div class="row" id="trainFixRow"><label><input type="checkbox" id="trainFix"> 自動修正描述</label><button type="button" class="tip" aria-label="說明：模型寫完會自己對照圖片，改掉寫錯的句子，再補上漏寫的項目。改過的會再檢查一次。&#10;每張圖下面會列出改了哪些，按一下就能改回來。你自己寫的描述不會動。&#10;長度選「詳細」才會補漏寫。"></button><small id="trainFixNote" class="train-small" hidden>這個檢查模型沒測過，可能改錯</small></div>
      <div class="row"><label><input type="checkbox" id="trainStraight"> 寫完就自動開始訓練</label><button type="button" class="tip" aria-label="說明：描述寫完、檢查完就直接訓練，不會停下來等你看。&#10;寫的途中也可以打開或關掉。&#10;有圖沒寫成功時不會開始，會告訴你是哪一張。"></button></div>
@@ -534,6 +537,7 @@
  </div>
  <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button><button type="button" id="trainUse" class="primary"></button></div>
 </dialog>
+<dialog id="wayDialog" aria-label="這張圖的步驟"><form method="dialog"><button class="image-preview-close" aria-label="關閉步驟" title="關閉（Esc）" autofocus>×</button></form><div id="wayPlan"></div></dialog>
 <dialog id="queueDialog" aria-labelledby="queueTitle">
  <div class="queue-head"><h2 id="queueTitle">排隊清單</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉排隊清單" title="關閉（Esc）" autofocus>×</button></form></div>
  <p id="queueNote" class="quiet" role="status"></p>
@@ -593,6 +597,7 @@
    </div>
    <p id="modelNote" class="error" role="status" hidden></p>
   </div>
+  <div class="layer-part" role="group" aria-labelledby="usesTitle"><h4 id="usesTitle" class="layer-title">每件事用哪個模型</h4><div id="wayUses"></div></div>
   <div class="layer-part" role="group" aria-labelledby="cardTitle"><h4 id="cardTitle" class="layer-title">顯示卡</h4>
    <div class="row between"><p id="modelCard" class="quiet"></p><button type="button" class="button" id="modelRelease" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
    <div class="with-tip"><label class="prompt-option" for="keepWarm">完成後保留模型<select id="keepWarm"><option value="0">不保留</option><option value="60">1 分鐘</option><option value="300" selected>5 分鐘</option></select></label><button type="button" class="tip" aria-label="說明：下一張開始得比較快。&#10;這段時間會占用顯示卡的記憶體。"></button></div>

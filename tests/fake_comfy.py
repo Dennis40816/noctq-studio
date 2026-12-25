@@ -2,8 +2,11 @@
 
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
-code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. shaped sends step pictures in the shape of the picture. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+code. leaves ends it too, with the first question after that many pictures were collected. trip lets the picture with this number
+from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
+finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
+refuses to describe its nodes. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+It answers with "loaded_at", a list of [when, the files of the models that a graph had to load]. loading is how many seconds that takes.
 """
 import asyncio
 import contextlib
@@ -15,6 +18,7 @@ import random
 import re
 import struct
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -30,13 +34,33 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
-counts = {'free': 0, 'prompt': 0}
+counts = {'free': 0, 'prompt': 0, 'info': 0}
 cancelled = set()
+there = set()  # The models in the memory. Like ComfyUI by default, it only keeps those that the running graph names. It loads those that another node asks for.
 NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+
+
+async def load(graph):
+    loaders = {name: n for name, n in graph.items() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly', 'ModelPatchLoader', 'CheckpointLoaderSimple')}
+
+    def files(nodes):
+        return {value for n in nodes for key, value in n['inputs'].items() if key.endswith('name')}
+
+    def asked(nodes):
+        return {v[0] for n in nodes for v in n['inputs'].values() if isinstance(v, list) and v and v[0] in loaders}
+    needed = asked(n for name, n in graph.items() if name not in loaders)
+    while more := asked(loaders[name] for name in needed) - needed:  # A trained style asks for the image model.
+        needed |= more
+    named, wanted = files(loaders.values()), files(loaders[name] for name in needed)
+    if missing := wanted - there:
+        state['loaded_at'].append([time.time(), sorted(missing)])
+        await asyncio.sleep(state['loading'])
+    there.intersection_update(named)
+    there.update(wanted)
 
 
 async def tell(client, kind, data):
@@ -123,6 +147,13 @@ def people(name):
 WRITTEN = '，置於畫面中央，表面紋理清楚可見。前景是木桌，背景是灰色牆面。柔和的日光從左側照來，主要顏色是灰與木褐。'
 
 
+async def end(client, pid, **record):
+    """Like ComfyUI: first the record, and then the message that no node runs any more."""
+    running.pop(pid, None)
+    history[pid] = record
+    await tell(client, 'executing', {'node': None, 'prompt_id': pid})
+
+
 async def work():
     while True:
         if not pending:
@@ -133,13 +164,13 @@ async def work():
         client = extra.get('client_id')
         status = {'status_str': 'success', 'completed': True, 'messages': []}
         outputs = {}
+        await load(graph)
         await tell(client, 'execution_start', {'prompt_id': pid})
         if any(n['class_type'] == 'SDPoseKeypointExtractor' for n in graph.values()):
             state['last_pose'] = graph
             outputs = {k: {'text': [people(graph[graph[n['inputs']['source'][0]]['inputs']['image'][0]]['inputs']['image'])]}
                        for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
-            running.pop(pid, None)
-            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue
         writer = next((k for k, n in graph.items() if n['class_type'] == 'TextGenerateV2'), None)
         if writer:
@@ -163,14 +194,14 @@ async def work():
                     usual = usual.replace('<number>', (re.search(r'This is number ([0-9]+)', graph[writer]['inputs']['prompt']) or [0, '1'])[1])
                 outputs = {k: {'text': [usual]}
                            for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
-            running.pop(pid, None)
-            history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+            await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue
-        encode = '5' if graph['4']['class_type'] == 'LoadImage' else '4'
+        encode, trips = '5' if graph['4']['class_type'] == 'LoadImage' else '4', state['trip'] > 0
         await tell(client, 'executing', {'node': encode, 'prompt_id': pid})
         await asyncio.sleep(.02)
         await tell(client, 'executing', {'node': '6', 'prompt_id': pid})
-        if state['mode'] == 'oom':
+        state['trip'] -= state['trip'] > 0
+        if state['mode'] == 'oom' or trips and not state['trip']:
             status = {'status_str': 'error', 'completed': False, 'messages': [['execution_error', {
                 'node_type': 'KSampler', 'exception_type': 'torch.OutOfMemoryError',
                 'exception_message': 'CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0'}]]}
@@ -207,8 +238,7 @@ async def work():
                     data = target.read_bytes()
                     target.write_bytes(data[:len(data) // 2] + data[-12:])
                 outputs = {save: {'images': [{'filename': name, 'subfolder': '', 'type': 'output'}]}}
-        running.pop(pid, None)
-        history[pid] = {'prompt': [number, pid, graph, extra, []], 'outputs': outputs, 'status': status}
+        await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
 
 
 async def prompt(request):
@@ -233,9 +263,13 @@ async def queue(request):
 
 async def object_info(request):
     kind = request.match_info['kind']
+    counts['info'] += 1
     if state['no_info']:
         return web.Response(status=500)
-    return web.json_response({kind: NODES[kind]} if kind in NODES else {})
+    about = json.loads(json.dumps({kind: NODES[kind]} if kind in NODES else {}))
+    if kind == 'TextEncodeMingImageEdit' and state.get('room'):
+        about[kind]['input']['required' if 'images' in about[kind]['input'].get('required', {}) else 'optional']['images'][1]['template']['names'] = [f'image_{n}' for n in range(1, state['room'] + 1)]
+    return web.json_response(about)
 
 
 async def loras(request):
@@ -251,7 +285,15 @@ async def record(request):
         state['history_errors'] -= 1
         return web.Response(status=500)
     pid = request.match_info['pid']
+    if state['leaves'] and any(o.get('images') for o in history.get(pid, {}).get('outputs', {}).values()):
+        state['leaves'] -= 1
+        state['left'] = not state['leaves']
     return web.json_response({pid: history[pid]} if pid in history else {})
+
+
+async def newest(request):
+    """The last pieces of work, as many as asked for."""
+    return web.json_response(dict(list(history.items())[-int(request.query.get('max_items', 200)):]))
 
 
 async def upload(request):
@@ -270,6 +312,7 @@ async def cancel(request):
 
 async def free(request):
     counts['free'] += 1
+    there.clear()
     return web.Response()
 
 
@@ -289,13 +332,20 @@ async def socket(request):
     return ws
 
 
+@web.middleware
+async def leave(request, handler):
+    if state.get('left'):
+        os._exit(0)
+    return await handler(request)
+
+
 async def start(app):
     app['worker'] = asyncio.create_task(work())
 
 
-app = web.Application(client_max_size=64 * 1024 ** 2)
+app = web.Application(client_max_size=64 * 1024 ** 2, middlewares=[leave])
 app.on_startup.append(start)
-app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
+app.add_routes([web.post('/prompt', prompt), web.get('/queue', queue), web.get('/history', newest), web.get('/history/{pid}', record), web.get('/object_info/{kind}', object_info), web.get('/models/loras', loras), web.get('/models/checkpoints', checkpoints),
                 web.post('/upload/image', upload), web.post('/api/jobs/{pid}/cancel', cancel),
                 web.post('/free', free), web.post('/control', control), web.get('/ws', socket)])
 if __name__ == '__main__':

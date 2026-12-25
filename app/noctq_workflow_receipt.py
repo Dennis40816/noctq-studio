@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 from noctq_config import CONFIG
-from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT, second_seed
+from noctq_graph import POSE_STRENGTH, SHAPING, TURBO_SAMPLER, TURBO_SHIFT, picture_nodes, second_seed
 from noctq_sizes import OWN, REFINE, TEXT, own_render, text_size
 
 _SCHEMA = "noctq-comfy-replay/1"
@@ -143,6 +143,7 @@ def validate_graph(graph, size, *, allow_region_4k=False):
         if masked and (twin or not all(k in graph for k in ("13","14"))):
             raise ValueError("Masked outpaint needs a single image and its alpha mask.")
         reference_ids=["4"]+(["10"] if twin else [])+(["11"] if triple else [])
+        while twin and not triple and (more := picture_nodes(len(reference_ids)+1)[0]) in graph: reference_ids.append(more)
         image_assets=reference_ids+(["13"] if masked else [])
         expected = set("12345678") | set(image_assets) | ({"14"} if masked else set())
         enc_id, latent, out_id = "5", ["14",0] if masked else ["5",2], "8"
@@ -159,7 +160,7 @@ def validate_graph(graph, size, *, allow_region_4k=False):
                 raise ValueError("Unsupported references for a single encoder.")
             encoder, last, latent = dict(clip=["2",0]), ["5",0], ["37",0]
             for n, source in enumerate(reference_ids):
-                scaled, coded, joined = str(31+n), str(33+n), str(35+n)
+                scaled, coded, joined = picture_nodes(n+1)[1:]
                 fields = _node(graph, scaled, "ImageScale", ("image","upscale_method","width","height","crop"))
                 area = [_int(fields[k], 32, 4096, k) for k in ("width","height")]
                 _fixed(graph, scaled, "ImageScale", dict(image=[source,0], upscale_method="lanczos", width=area[0], height=area[1], crop="disabled"))

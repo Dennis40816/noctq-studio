@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -483,9 +484,29 @@ class Talk(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def test_a_kind_of_node_is_asked_for_once(self):
+        with mock.patch.dict(comfy._about, clear=True), mock.patch.object(comfy, 'api', side_effect=lambda route, timeout: {route.rsplit('/', 1)[1]: route}) as asked, mock.patch.object(comfy.time, 'monotonic', self.clock):
+            for later, kinds, count in ((0, 'AB', 2), (60, 'ABC', 3), (comfy.ABOUT_LASTS + 1, 'AB', 5)):  # Another ComfyUI may be there by then.
+                self.clock.now += later
+                self.assertEqual((comfy.about(set(kinds)), asked.call_count), ({k: '/object_info/' + k for k in kinds}, count))
+            with mock.patch.multiple(comfy, submit=mock.Mock(return_value='p'), wait_for=mock.Mock(side_effect=[comfy.JobLost('gone'), ({'status': {'completed': True}, 'outputs': {'9': 1}}, 0)])):
+                self.assertTrue(comfy.finished({})[-1])
+            comfy.about('A')
+            self.assertEqual(asked.call_count, 6, 'it was started again, maybe as another version')
+
     def test_a_server_error_while_waiting_is_temporary(self):
         self.answers(server_error(), server_error(), {'p': {'outputs': {}}})
         self.assertEqual(comfy.wait_for('p', clock=self.clock, sleep=self.clock.sleep)[0], {'outputs': {}})
+
+    def test_the_message_of_the_end_saves_the_rest_of_the_nap(self):
+        self.answers({}, {'p': {'outputs': {}}})
+        with mock.patch.object(comfy, 'POLL', 20):
+            for pid in ('another', 'p'):
+                threading.Timer(.3, comfy.over, (pid,)).start()
+            started = time.monotonic()
+            self.assertEqual(comfy.wait_for('p')[0], {'outputs': {}})
+            self.assertLess(time.monotonic() - started, 15)
+        comfy.over('p')  # Nobody waits for it any more.
 
     def test_a_lasting_server_error_ends_the_job(self):
         self.answers(server_error())
@@ -587,6 +608,21 @@ class Memory(unittest.TestCase):
                 gpu.keep_warm.reset(token)
         return len(released), held.keep.called
 
+    def test_a_question_takes_no_time_away_and_adds_none(self):
+        """What a picture left stays for the time that it still had, or for the usual one when that is longer."""
+        for usual, given, left in ((0, 30, 30), (0, 0, 0), (60, 30, 60)):
+            with self.subTest(usual=usual, given=given), tempfile.TemporaryDirectory() as folder, mock.patch.object(gpu, 'CONFIG', mock.Mock(keep_warm_seconds=usual)), \
+                    mock.patch.multiple(gpu, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock(return_value=1000), release_memory=mock.Mock(), used_vram_mib=lambda quiet=False: 1000):
+                try:
+                    with gpu.LEASE.hold('image') as held:
+                        held.keep(given, lambda: None)
+                    with gpu.image_slot(self.api) as (held, _):
+                        self.assertEqual((held.warm, round(held.left)), (given > 0, given))
+                    self.assertAlmostEqual(held._keep, left, delta=2)
+                    self.assertEqual(gpu.release_memory.called, not left)
+                finally:
+                    gpu.LEASE.cool()  # Or its folder cannot be deleted.
+
     def test_only_a_finished_picture_keeps_the_models(self):
         self.assertEqual(self.slot(None), (0, True))
         self.assertEqual(self.slot(noctq_stop.Stopped()), (1, False))
@@ -646,6 +682,39 @@ class Memory(unittest.TestCase):
 
 
 class Pictures(unittest.TestCase):
+    def test_a_stored_picture_goes_to_comfyui_as_it_is_and_shows_the_same(self):
+        """Every other kind of file is packed anew, as RGB, upright, on white and not larger than ComfyUI needs it."""
+        small, turned = picture((320, 200)), Image.Exif()
+        turned[0x0112] = 6
+        clear, solid, buffer = small.convert('RGBA'), small.convert('RGBA'), io.BytesIO()
+        clear.putalpha(100)
+        solid.putalpha(251)
+        kinds = {'rgb': (small, {}, True), 'solid': (solid, {}, False), 'clear': (clear, {}, False), 'turned': (small, {'exif': turned}, False), 'palette': (small.convert('P'), {}, False), 'grey': (small.convert('L'), {}, False),
+                 'one colour is clear': (small, {'transparency': small.getpixel((0, 0))}, False), 'large': (picture((reference.sizes.STAGE_EDGE + 40, 90)), {}, False)}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(reference, 'INBOX', Path(folder)):
+            for kind, (image, how, as_it_is) in kinds.items():
+                with self.subTest(kind):
+                    file = Path(folder) / 'a.png'
+                    image.save(file, 'PNG', **how)
+                    kept = reference.stored('a.png')
+                    with Image.open(file) as source:
+                        made = reference.flatten(reference.ImageOps.exif_transpose(source))
+                    made.thumbnail((reference.sizes.STAGE_EDGE,) * 2, Image.Resampling.LANCZOS)
+                    with mock.patch.object(reference.extension, 'png', side_effect=reference.extension.png) as pack:
+                        sent = Image.open(io.BytesIO(reference.packed(kept)))
+                    self.assertEqual((sent.mode, sent.size, sent.tobytes() == made.tobytes() == kept.tobytes()), ('RGB', made.size, True))
+                    self.assertEqual(pack.called, not as_it_is)
+                    self.assertEqual(Image.open(io.BytesIO(reference.packed(kept.crop((0, 0, 9, 9))))).size, (9, 9), 'what was made from it is not the file')
+
+    def test_a_picture_that_waits_for_the_card_stays_the_one_that_was_chosen(self):
+        """Another one can get its name meanwhile, for example when somebody uses the folder by hand."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(reference, 'INBOX', Path(folder)):
+            picture((320, 200)).save(Path(folder) / 'a.png')
+            kept = reference.stored('a.png')
+            picture((200, 320), (10, 20, 30)).save(Path(folder) / 'a.png')
+            sent = Image.open(io.BytesIO(reference.packed(kept)))
+            self.assertEqual((sent.size, sent.tobytes() == kept.tobytes()), ((320, 200), True))
+
     def test_the_quick_way_to_shrink_a_mask_gives_the_same_mask(self):
         mask = Image.new('L', (211, 160), 0)
         pen = ImageDraw.Draw(mask)
@@ -863,10 +932,13 @@ class LeftForTheNext(unittest.TestCase):
     def test_a_model_that_is_there_is_not_cleared_away(self):
         for there in (True, False):
             with self.subTest(there=there), tempfile.TemporaryDirectory() as folder, \
-                    mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock()), mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=there), chat=mock.AsyncMock(return_value=('words', True))):
+                    mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock()), mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=there), chat=mock.AsyncMock(return_value=('words', True)), unload=mock.Mock()):
                 self.assertEqual(asyncio.run(helper.ask('', '', helper='ollama')), ('words', True))
                 ollama.there.assert_called_once_with('big:35b')
                 self.assertEqual(helper.admit_gpu.called, not there)
+                self.assertEqual((helper.LEASE.kept('model'), ollama.unload.called), ('big:35b', False), 'it stays for the next question')
+                helper.LEASE.cool()
+                ollama.unload.assert_called_once_with('big:35b')
 
     def test_a_stop_before_the_first_word_does_not_leave_the_model_behind(self):
         """It was there before the question, and nobody else looks after it any more."""
@@ -894,6 +966,40 @@ class LeftForTheNext(unittest.TestCase):
                 with self.subTest(engine=engine.__name__, said=said), mock.patch.multiple(engine, ensure=away, **{look: mock.AsyncMock(return_value=said), name: mock.AsyncMock()}):
                     asyncio.run(stopped(engine.chat('', '', model='big', keep=True)))
                     self.assertEqual(getattr(engine, name).await_count, said == says[0])
+
+    def test_a_model_that_has_answered_is_always_looked_after(self):
+        """A stop in the moment of the answer, or an answer without a word: the model is there, and nobody would unload it."""
+        stopped = noctq_stop.Generation('a')
+        self.addCleanup(noctq_stop.current.reset, noctq_stop.current.set(stopped))
+
+        async def chat(system, *_, **_how):
+            if system == 'thinks':
+                raise effort.TooLong()
+            stopped.request()
+            return 'words', True
+        how = {'helper': 'ollama', 'seed': 1, 'temperature': 0, 'tokens': 9, 'look': 1}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock(), release_memory=mock.Mock()), \
+                mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=False), chat=chat, unload=mock.Mock()):
+            with self.assertRaises(noctq_stop.Stopped), helper.one_text():
+                self.assertEqual(helper.ask_during_job('', '', **how), 'words')
+                noctq_stop.check()
+            ollama.unload.assert_called_once_with('big:35b')
+            stopped.requested.clear()
+            with self.assertRaisesRegex(RuntimeError, '想得太久'), helper.one_text():
+                helper.ask_during_job('thinks', '', **how)
+            self.assertEqual(ollama.unload.call_count, 2)
+            with self.assertRaisesRegex(RuntimeError, '想得太久'):
+                asyncio.run(helper.ask('thinks', '', helper='ollama'))
+            self.assertEqual((helper.LEASE.kept('model'), ollama.unload.call_count), ('big:35b', 2), 'it stays for the next question')
+            helper.LEASE.cool()
+            self.assertEqual(ollama.unload.call_count, 3)
+
+    def test_a_free_port_does_not_cost_two_seconds(self):
+        """Nobody answers there before the engine is started for the first time."""
+        with mock.patch.multiple(noctq_basalt, settings=dict, ours=lambda: None, health=mock.AsyncMock(return_value=None), CONFIG=mock.Mock(basalt_exe=None)):
+            with self.assertRaises(noctq_basalt.Away):
+                asyncio.run(noctq_basalt.ensure(None))
+            noctq_basalt.health.assert_awaited_once_with(None, .5)
 
     def test_words_for_a_picture_wait_a_moment_for_the_descriptions(self):
         for state, kept, seconds, ours in (('free', None, 0, True), ('warm', 'image', 0, True), ('warm', 'vision', 5, False), ('warm', 'vision', 25, True), ('warm', 'chat', 99, False), ('warm', None, 99, False), ('busy', None, 99, False)):
