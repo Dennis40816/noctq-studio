@@ -1,11 +1,14 @@
 """Nothing of a test stays when it ends, also when somebody kills it."""
 import ctypes
+import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from ctypes import wintypes
 from pathlib import Path
+from unittest import mock
 
 import alone  # noqa: F401
 import programs
@@ -16,7 +19,7 @@ HERE, PYTHON = Path(__file__).resolve().parent, Path(sys.executable).stem.lower(
 TEST = '''import sys, tempfile
 sys.path.insert(0, sys.argv[1])
 import lab, programs
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+with programs.place(), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
     lab.Environment(folder).start()
     page = "import {launch} from './driver.mjs'; const b = await launch(process.argv[1]); await b.page(800, 600); console.log('open'); setInterval(() => { }, 1000);"
     print('begins', flush=True)
@@ -72,6 +75,23 @@ class EndTest(unittest.TestCase):
         names = running(family)
         self.assertEqual((names.count('node'), browsers(names)), (0, []), 'the browser is gone before the next one may start')
         self.assertGreaterEqual(names.count(PYTHON), 3, 'and the test goes on')
+
+
+class PlaceTest(unittest.TestCase):
+    def test_a_place_is_free_again_when_its_test_was_killed(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='2'):
+            code = 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import programs\nwith programs.place(2, pathlib.Path(sys.argv[2])): print("held", flush=True); sys.stdin.read()'
+            other = subprocess.Popen([sys.executable, '-B', '-c', code, str(HERE), folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.addCleanup(other.communicate)
+            self.addCleanup(other.kill)
+            self.assertEqual(other.stdout.readline(), 'held\n')
+            self.assertEqual([programs._lock(Path(folder) / str(n)) for n in range(2)], [None, None])
+            other.kill()
+            other.wait()
+            with programs.place(3, Path(folder)):  # Never more than there are.
+                self.assertIsNone(programs._lock(Path(folder) / '1'))
+            for n in range(2):
+                programs._lock(Path(folder) / str(n)).close()
 
 
 if __name__ == '__main__':

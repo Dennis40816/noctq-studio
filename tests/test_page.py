@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from lab import Environment, Service, free_port, picture
-from programs import Together
+from programs import Together, place
 from test_folders import fill
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
@@ -56,7 +56,9 @@ class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
 
     def flow(self, name):
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        with place(2 if name == 'looks' else 1) as waited, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # That one opens a second browser.
+            if waited > 1:
+                print(f'\nwaited {waited:.0f} s for a browser', file=sys.stderr)  # run_all.py takes it off again.
             more, guest = {}, None
             if name == 'talk':  # The second one stands for the Ollama of another program.
                 port = free_port()

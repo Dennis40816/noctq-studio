@@ -22,13 +22,15 @@ const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6
 const over = browser => browser.exitCode !== null || browser.signalCode !== null;
 // It ends hard, because nobody reads its profile again. Asked to close, it took two seconds. It also gets a high priority, see end() in programs.py, which ends what is left of it.
 const stop = browser => { if (over(browser)) return; try { os.setPriority(browser.pid, os.constants.priority.PRIORITY_HIGH); } catch { } browser.kill('SIGKILL'); };
+// One browser had eight processes. Without a spare renderer and an empty window, and with the network and the drawing inside, it has four.
+const FEW = ['--disable-features=SpareRendererForSitePerProcess', '--enable-features=NetworkServiceInProcess2', '--in-process-gpu', '--no-startup-window'];
 
 // more: further flags for the browser.
 export async function launch(folder, turn = 1, more = []) {
   const profile = path.join(folder, 'browser' + (turn > 1 ? turn : ''));
   const browser = spawn(browserPath(), ['--headless=new', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
-    '--disable-gpu', '--disable-breakpad', '--force-prefers-reduced-motion', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', ...more, 'about:blank'], {stdio: 'ignore'});
+    '--disable-gpu', '--disable-breakpad', '--force-prefers-reduced-motion', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', ...FEW, ...more], {stdio: 'ignore'});
   process.on('exit', () => stop(browser)); // Also after an error that nobody caught.
   const ready = path.join(profile, 'DevToolsActivePort');
   let lines = [];

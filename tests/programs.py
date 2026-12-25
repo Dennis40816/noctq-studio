@@ -1,14 +1,18 @@
-"""What a test starts ends with it."""
+"""What a test starts ends with it, and only a few browsers of tests run on this computer at once."""
 import contextlib
 import os
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 WINDOWS = sys.platform == 'win32'
+PLACES = Path(tempfile.gettempdir()) / 'noctq-test-browsers'  # The same for every worktree and every run of the tests.
 
 if WINDOWS:
     import ctypes
+    import msvcrt
     from ctypes import wintypes
 
     class Limits(ctypes.Structure):
@@ -47,6 +51,7 @@ if WINDOWS:
             more = kernel.Thread32Next(snapshot, ctypes.byref(thread))
         kernel.CloseHandle(snapshot)
 else:
+    import fcntl
     import signal
 
 
@@ -107,3 +112,42 @@ class Together:
                 process.kill()
                 self.end()
             return subprocess.CompletedProcess(command, process.returncode, out, error)
+
+
+def room():
+    """How many browsers may run at once. A flow keeps nearly one core busy, and the computer has other work too."""
+    return max(1, int(os.environ.get('NOCTQ_TEST_BROWSERS') or max(4, (os.cpu_count() or 4) // 4)))
+
+
+def _lock(path):
+    """The open file when nobody else holds it. The system lets go of it when the process ends."""
+    file = open(path, 'a+b')
+    try:
+        file.seek(0)
+        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1) if WINDOWS else fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return file
+    except OSError:
+        file.close()
+        return None
+
+
+@contextlib.contextmanager
+def place(browsers=1, folder=PLACES):
+    """Waits until so many more browsers may run, and keeps their places. Gives the seconds that it waited."""
+    started, held, turn, count = time.monotonic(), {}, None, room()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        while len(held) < min(browsers, count):
+            # One at a time collects places. So two that need more than one never wait for each other.
+            turn = turn or _lock(folder / 'turn')
+            for n in range(count) if turn else ():
+                if n not in held and len(held) < browsers and (file := _lock(folder / str(n))):
+                    held[n] = file
+            if len(held) < min(browsers, count):
+                time.sleep(.1)
+        turn.close()
+        yield time.monotonic() - started
+    finally:
+        for file in (turn, *held.values()):
+            if file:
+                file.close()
