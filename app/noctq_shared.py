@@ -188,7 +188,7 @@ def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, dev
         if (aside or asked or not ours) and c.execute('SELECT 1 FROM shared WHERE id=? AND kind=?', (own, kind)).fetchone():
             what = 'beside'  # These words went there before, so what follows them does too.
         elif again:
-            if body is None or there == body:
+            if body is None or there == body or n <= heard.get(writer, 0):  # What became of these very words is known: somebody went on from them.
                 return id
             if older:
                 what = 'write'
@@ -204,7 +204,7 @@ def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, dev
             # The other device may have laid the same words beside it, for example when both send again what an older copy of the history does not have.
             beside = () if asked or not body else c.execute('SELECT id, body FROM shared WHERE kind=? AND substr(id,1,?)=? AND body IS NOT NULL ORDER BY rev', (kind, len(id) + 1, id + '.')).fetchall()
             own = own if any(r['id'] == own for r in beside) else next((r['id'] for r in beside if json.loads(r['body']) == body), own)
-            return take(c, kind, own, writer, n, 0, body, key or row['key'], how, ask, device, when)
+            return take(c, kind, own, writer, n, 0, body, key or row['key'], how, ask, device, when, again, '', seen if again else None)
         asks = asks and body.get('ask') not in (None, (there or {}).get('ask'))
         if what == 'leave':
             c.execute('UPDATE shared SET heard=? WHERE id=?', (written({**heard, writer: n}), id))

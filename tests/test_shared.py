@@ -218,8 +218,9 @@ class Rule(unittest.TestCase):
 class Record:
     """What a tab keeps in the browser. It is there after a reload and after the tab was closed."""
 
-    def __init__(self, id, was, body, n, dirty):
+    def __init__(self, id, was, body, n, dirty, heard=None):
         self.id, self.was, self.body, self.n, self.dirty, self.again = id, was, body, n, dirty, False
+        self.aside, self.heard = None, heard
 
 
 class Bench:
@@ -241,6 +242,7 @@ class Page:
         Page.names += 1
         self.bench, self.device, self.name = bench, device, f'W{Page.names}'
         self.held, self.since, self.store, self.n, self.flying, self.sending = None, 0, None, 0, [], None
+        self.others, self.left = {}, []  # The other open sentences, and what still has to go there without a box.
         if seen:
             self.pull(fresh=True)
 
@@ -257,13 +259,46 @@ class Page:
             world.ids += 1
             self.held = Record(f'd{world.ids}', 0, None, 0, False)
         self.held.body, self.held.n, self.held.dirty, self.held.again = body, self.n, True, False
+        self.held.aside = self.held.aside or self.beside()
+        if body is None:
+            self.others.pop(self.held.id, None)
         if body:
             world.live.add(body)
+
+    def beside(self):
+        return f'{self.held.id}.{self.name}.{self.held.n}'
+
+    def row(self):
+        h = self.held
+        h.aside = h.aside or self.beside()
+        return 'again' if h.again else 'row', h.id, h.n, h.was, h.body, self.store, h.aside, h.heard
 
     def push(self):
         h = self.held
         if h and (h.dirty or h.again):
-            self.flying.append(('again' if h.again else 'row', h.id, h.n, h.was, h.body, self.store))
+            self.flying.append(self.row())
+        self.flying += self.left
+
+    def swap(self):
+        """He takes another sentence out of the list. The one in the box stays open."""
+        h, waiting = self.held, [r for r in self.others.values() if not self.held or r['id'] != self.held.id]
+        if self.sending or not waiting:
+            return
+        if h and h.body:
+            if h.dirty or h.again:
+                self.left.append(self.row())
+            self.others[h.id] = {'id': h.id, 'rev': h.was, 'body': {'prompt': h.body}, 'heard': h.heard, 'aside': h.aside}
+        elif h:
+            self.left.append(self.row())
+        r = random.choice(waiting)
+        self.held = Record(r['id'], r['rev'], r['body']['prompt'], 0, False, heard=r.get('heard'))
+        for x in self.left:
+            if x[1] == self.held.id and x[4]:  # It is his own, and still on its way.
+                self.left.remove(x)
+                self.others.pop(x[1], None)
+                kind, _, self.held.n, self.held.was, self.held.body, _, self.held.aside, self.held.heard = x
+                self.held.dirty, self.held.again = kind == 'row', kind == 'again'
+                break
 
     def send(self):
         """He presses the button. The end has a number of its own, higher than the words."""
@@ -271,32 +306,40 @@ class Page:
         if h and h.body and not self.sending:
             self.n += 1
             self.sending = (h.n, self.n)
-            self.flying.append(('job', h.id, self.n, h.was, h.body, self.store))
+            self.flying.append(('job', h.id, self.n, h.was, h.body, self.store, h.aside, h.heard))
 
     def deliver(self, lost, world):
         if not self.flying:
             return
-        kind, id, n, was, body, store = self.flying.pop(random.randrange(len(self.flying)))
+        x = self.flying.pop(random.randrange(len(self.flying)))
+        kind, id, n, was, body, store, aside, seen = x
+        more = {**({'aside': aside} if aside else {}), **({'seen': seen} if seen else {})}
         if kind == 'job':
             self.bench.jobs.append(body)
-            shared.end(self.bench.t.c, shared.end_of({'draft': {'id': id, 'writer': self.name, 'n': n, 'was': was, 'store': store}}))
+            shared.end(self.bench.t.c, shared.end_of({'draft': {'id': id, 'writer': self.name, 'n': n, 'was': was, 'store': store, **more}}))
             world.live.discard(body)
             return self.answered(lost, n, id)
         c, h = self.bench.t.c, self.held
-        sent = shared.checked({'id': id, 'kind': 'draft', 'key': 'new', 'writer': self.name, 'n': n, 'was': was, 'body': body and {'prompt': body}, 'again': kind == 'again'})
+        sent = shared.checked({'id': id, 'kind': 'draft', 'key': 'new', 'writer': self.name, 'n': n, 'was': was, 'body': body and {'prompt': body}, 'again': kind == 'again', **more})
         told = shared.stands(c, *shared.save(c, [sent], store)[0], lambda jid: None)
+        if x in self.left:
+            if not lost:
+                self.left.remove(x)
+            return
         if lost or not h or h.id != id:
             return
         now = told.get('now')
         if not now or now['last'] == self.name:
             h.id = told['at']
+            if h.id != id:
+                h.aside = None if h.n == n else self.beside()
         if not now:
-            h.was = told['rev']
+            h.was, h.heard = told['rev'], {**(h.heard or {} if told['at'] == id else {}), self.name: n}
         if h.n != n:
             return  # He has typed on, and that goes next.
         h.dirty = h.again = False
         if now:
-            h.was, h.body = now['rev'], now['body']['prompt'] if 'body' in now else None
+            h.was, h.heard, h.body = now['rev'], now['heard'], now['body']['prompt'] if 'body' in now else None
         if h.body is None:
             self.held = None
 
@@ -306,6 +349,7 @@ class Page:
         words, self.sending = self.sending[0], None
         if not lost and self.held and self.held.id == id and self.held.n == words:  # Nothing new was typed, so the box gets empty.
             self.held = None
+            self.others.pop(id, None)
 
     def lose(self):
         if self.flying:
@@ -320,24 +364,40 @@ class Page:
         self.since, self.store = news['rev'], news['store']
         if h and again:
             h.was = 0  # The numbers of another table mean nothing.
+        self.left = [(*x[:3], 0, *x[4:]) for x in self.left] if again else self.left
+        if again:  # It may be an older copy. What this page knows goes there again.
+            for r in self.others.values():
+                if (not h or r['id'] != h.id) and r['id'] not in [x[1] for x in self.left]:
+                    self.n += 1
+                    self.left.append(('again', r['id'], self.n, 0, r['body']['prompt'], news['store'], f"{r['id']}.{self.name}.{self.n}", r.get('heard')))
+        if news['since'] == 0:
+            self.others = {}
+        for r in news['drafts']:
+            self.others.pop(r['id'], None)
+            if 'body' in r:
+                self.others[r['id']] = r
         if self.sending:  # Its end is told once more when the answer does not come, see look().
             self.since = known if not again else 0
             return
         rows = {row['id']: row for row in news['drafts']}
+        if h and again and not h.dirty and h.body:  # What an older copy says is no news.
+            self.n += 1
+            h.again, h.n = True, self.n
+            return
         if h and not h.dirty and news['since'] == 0 and h.id not in rows:  # It is over, or the workbench has lost it. It says which.
             h.again = True
             if not h.n:
                 self.n += 1
                 h.n = self.n
         if h and not h.dirty and h.id in rows and rows[h.id]['rev'] > h.was:
-            h.was, body = rows[h.id]['rev'], rows[h.id].get('body')
+            h.was, h.heard, body = rows[h.id]['rev'], rows[h.id]['heard'], rows[h.id].get('body')
             h.body = body and body['prompt']
             if body is None:
                 self.held = None
         if not self.held:
-            new = [row for row in news['drafts'] if 'body' in row]
+            new = [row for row in news['drafts'] if 'body' in row and row['id'] not in [x[1] for x in self.left]]
             if new and (fresh or known):
-                self.held = Record(new[-1]['id'], new[-1]['rev'], new[-1]['body']['prompt'], self.n, False)
+                self.held = Record(new[-1]['id'], new[-1]['rev'], new[-1]['body']['prompt'], 0, False, heard=new[-1]['heard'])
 
     def reload(self):
         self.sending = None  # What was on its way may still arrive, and nobody hears the answer.
@@ -382,7 +442,9 @@ def play(seed, older=False):
             page.lose()
         elif what < .87:
             page.reload()
-        elif what < .90:  # The tab is closed. Its record stays in the browser of its device.
+        elif what < .93:
+            page.swap()
+        elif what < .95:  # The tab is closed. Its record stays in the browser of its device.
             left.append(page)
             page.reload()
             pages[pages.index(page)] = Page(bench, page.device, seen=not off)
@@ -402,7 +464,7 @@ def play(seed, older=False):
     boxes = {page.text for page in pages} - {None}
     bench.t.c.close()
     problems = []
-    if any(page.held and (page.held.dirty or page.held.again) for page in pages + left):
+    if any(page.left or page.held and (page.held.dirty or page.held.again) for page in pages + left):
         problems.append('somebody still waits')
     if not boxes <= {*open_rows}:
         problems.append(f'a box shows what is not kept: {boxes - {*open_rows}}')

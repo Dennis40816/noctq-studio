@@ -52,8 +52,8 @@ function boxRow(b){
 function boxTold(b,answer){
  const h=b.held,now=answer.now;if(!h||h.id!==answer.id)return null;
  const beside=answer.at!==answer.id,both=beside&&!!h.body;
- if(!now||now.last===b.writer)h.id=answer.at;
- if(!now){h.was=answer.rev;h.heard={...(beside?{}:h.heard),[b.writer]:answer.n};if(h.n===answer.n)delete h.aside;else h.aside=asideOf(b);}
+ if(!now||now.last===b.writer){h.id=answer.at;if(beside)if(h.n===answer.n)delete h.aside;else h.aside=asideOf(b);} // The name stays as long as the row does, so a request that comes late finds the same place.
+ if(!now){h.was=answer.rev;h.heard={...(beside?{}:h.heard),[b.writer]:answer.n};}
  if(h.n!==answer.n)return {both}; // Somebody has typed on, and that goes next.
  h.dirty=h.again=false;if(!now&&!h.body)b.held=null;
  return {both,now};
@@ -154,7 +154,7 @@ const noctqShared=(()=>{
 
  // ---------- one box ----------
  // what: {name, mine(key), read(), put(row, before, asked), clear(row), calm(), line}. read() gives {key, body}, null when nothing in the box is a sentence, or undefined while a picture has no name yet.
- // before: what stood in the box, {key, body}, or null. asked: he took this sentence himself.
+ // before: what stood in the box, {key, body}, or null when it was empty. asked: he took this sentence himself. add(body, now): the first words that go out may take more along. over(): he emptied the box.
  function addBox(what){
   const b=newBox(''),others=new Map(); // Every open sentence of this kind, by its id.
   let seen=null,looking=true,quiet=false,ready=false,changed=0,since=0,emptied=0,offer=null,waited=0,mirror=false,told=new Set();
@@ -167,7 +167,7 @@ const noctqShared=(()=>{
    if(looking||mirror){seen=now;return;}
    if(sameValue(now,seen))return;
    const h=b.held,was=seen;seen=now;if(!now&&!h?.body)return;
-   const body=now&&mergedBody(h?.body,h?.body?was?.body:null,now.body),key=(now??h).key;if(body)what.add?.(body,now.body);
+   const body=now&&mergedBody(h?.body,h?.body?was?.body:null,now.body),key=(now??h).key;if(body)what.add?.(body,now.body);else what.over?.();
    write_(key,body);
   }
   function write_(key,body){
@@ -201,13 +201,13 @@ const noctqShared=(()=>{
   own.news=(out,about)=>{
    const mine=out.drafts.filter(r=>what.mine(r.key));
    // It may be an older copy of the history. What this page knows of the other sentences goes there too, and nothing happens when it is there already.
-   if(about.moved)for(const r of others.values())if(r.id!==b.held?.id&&!mine.some(x=>x.id===r.id&&sameValue(x.body,r.body)))left.push({...boxRow({writer,held:{...r,was:0,n:next(),again:true}}),writer,device:device(),store:''});
+   if(about.moved)for(const r of others.values())if(r.id!==b.held?.id&&!left.some(x=>x.id===r.id)&&!mine.some(x=>x.id===r.id&&sameValue(x.body,r.body)))left.push({...boxRow({writer,held:{...r,was:0,n:next(),again:true}}),writer,device:device(),store:''});
    if(out.since===0)others.clear();
    for(const r of mine){
     if(r.body)others.set(r.id,r);else others.delete(r.id);
     if(r.body&&b.held&&r.id.startsWith(b.held.id+'.'))apart(b.held.id);
    }
-   const free=!b.held&&isEmpty(),row=boxNews(b,{...out,drafts:b.held?mine:mine.filter(what.fits??(()=>true))},{...about,n:next});
+   const free=!b.held&&isEmpty(),row=boxNews(b,{...out,drafts:b.held?mine:mine.filter(r=>(what.fits?.(r)??true)&&!left.some(x=>x.id===r.id))},{...about,n:next});
    if(row&&(b.held||free))offer=row;
    if(mirror&&!b.held){if(about.fresh&&!row){mirror=false;put(null);}else if(row)offer=row;}
    settle();
@@ -221,8 +221,10 @@ const noctqShared=(()=>{
    const row=offer;offer=null;waited=0;put(row);
   }
   own.settle=settle;
-  function put(row,asked=false){
-   const before=b.held?{key:b.held.key,body:b.held.body}:null;if(row)boxTake(b,row);
+  // The box looks at something else now. A sentence that waits for just this comes into it, when it is empty.
+  own.fit=()=>{if(!ready||b.held||offer||!isEmpty())return;offer=own.list().find(what.fits)??null;settle(true);};
+  function put(row,asked=false,before=b.held?{key:b.held.key,body:b.held.body}:mirror?{}:null){
+   if(row)boxTake(b,row);
    mirror=false;looking=true;quiet=true;
    try{if(row?.body)what.put(row,before,asked);else what.clear(row);}finally{quiet=false;}
    seen=what.read()??null;for(const is of namesIn(row?.body))pictures.bring(is).then(()=>pictures.keep(is));
@@ -242,20 +244,20 @@ const noctqShared=(()=>{
    });
   }
   // Puts a sentence into the box as if he had written it. It is a new one.
-  own.bring=({key,body})=>named(()=>{own.aside();put({id:crypto.randomUUID(),key,rev:0,body},true);b.held=null;looking=false;write_(key,body);void sync(true);});
+  own.bring=({key,body})=>named(()=>{const before=own.aside();put({id:crypto.randomUUID(),key,rev:0,body},true,before);b.held=null;looking=false;write_(key,body);void sync(true);});
   // A picture that was just added has no name for a moment. What stands in the box cannot be put away before.
   const named=job=>{if(what.read()===undefined)setTimeout(named,50,job);else job();};
   // The box makes room. What stands in it stays open, on the workbench and in the list.
   own.aside=()=>{
    b.sending=null; // A job that is on its way ends the words that it took. What was written since then has a higher number, so it stays open.
-   note();const h=b.held;b.held=null;if(!h?.body)return;
+   note();const h=b.held;b.held=null;if(!h?.body)return null;
    if(h.dirty||h.again)left.push({...boxRow({writer,held:h}),writer,device:device(),store});
-   others.set(h.id,{id:h.id,key:h.key,rev:h.was,body:h.body,device:device(),changed:new Date().toISOString(),last:writer,heard:h.heard,aside:h.aside});
+   others.set(h.id,{id:h.id,key:h.key,rev:h.was,body:h.body,device:device(),changed:new Date().toISOString(),last:writer,heard:h.heard,aside:h.aside});return h;
   };
   own.swap=row=>named(()=>{
-   const id=b.held?.body?b.held.id:'';own.aside();const now=others.get(row.id)??row;put(now,true);const back=id&&others.get(id);
+   const before=own.aside(),id=before?.id,x=left.find(x=>x.id===row.id&&x.writer===writer&&x.body),now={...(others.get(row.id)??row),...(x?{body:x.body}:{})};put(now,true,before);const back=id&&others.get(id);
    // It is his own, and still on its way: it goes on where it was.
-   const x=left.find(x=>x.id===now.id&&x.writer===writer&&x.body&&sameValue(x.body,now.body));if(x){left=left.filter(y=>y!==x);Object.assign(b.held,{was:x.was,n:x.n,dirty:!x.again,again:!!x.again,aside:x.aside,heard:x.seen});persist();}
+   if(x){left=left.filter(y=>y!==x);others.delete(x.id);Object.assign(b.held,{was:x.was,n:x.n,dirty:!x.again,again:!!x.again,aside:x.aside,heard:x.seen});persist();}
    toast(back?'已換成另一句。':'已放進輸入框。',back&&(()=>own.swap(back)));void sync();
   });
   // Returns what brings it back.
@@ -279,9 +281,10 @@ const noctqShared=(()=>{
   // same: the box shows what this record had. alive: it shows what another tab has.
   own.boot=(held,{same,alive})=>{
    b.writer=writer;b.held=held??null;mirror=alive;ready=true;quiet=true;
-   try{if(!same&&!alive){if(held?.body)what.put(held,null);else what.clear(null);}else if(held?.body)what.restore(held);}finally{quiet=false;}
-   seen=what.read()??null;
-   if(same&&!sameValue(what.words(held?.body),what.words(seen?.body))){looking=false;seen=held?.body?{key:held.key,body:{...seen?.body,...what.words(held.body)}}:null;note();looking=true;} // The older version wrote last, or the page went before it could tell.
+   try{if(!same&&!alive){if(held?.body)what.put(held,{});else what.clear(null);}else if(held?.body)what.restore(held);}finally{quiet=false;}
+   // A picture may have no name yet. What he does until then is compared with the draft as it was.
+   seen=held?.body?{key:held.key,body:held.body}:null;if(what.read()===undefined)named(compare);else compare();
+   function compare(){seen=what.read()??null;if(!same||sameValue(what.words(b.held?.body),what.words(seen?.body)))return;looking=false;const {held}=b;seen=held?.body?{key:held.key,body:{...seen?.body,...what.words(held.body)}}:null;note();looking=true;} // The older version wrote last, or the page went before it could tell.
   };
   own.mirrors=()=>mirror;
   own.unsent=()=>!!b.held&&(b.held.dirty||b.held.again);

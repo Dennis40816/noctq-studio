@@ -56,13 +56,13 @@ function workbench() {
       if (again && !seen) return id;
       if ((aside || !ours) && rows.has(own)) what = 'beside';
       else if (again) {
-        if (!body || JSON.stringify(row.body) === JSON.stringify(body)) return id;
+        if (!body || JSON.stringify(row.body) === JSON.stringify(body) || n <= (heard[from] ?? 0)) return id;
         if (older) what = 'write';
         else if (!row.body || same(row.body, body)) return id;
         else what = 'beside';
       } else if (n <= (heard[from] ?? 0)) return id;
       else what = goes(row, ours, body);
-      if (what === 'beside') return take(rows.get(own)?.body ? own : [...rows.values()].find(r => r.id.startsWith(id + '.') && JSON.stringify(r.body) === JSON.stringify(body) && body)?.id ?? own, from, n, 0, body, how);
+      if (what === 'beside') return take(rows.get(own)?.body ? own : [...rows.values()].find(r => r.id.startsWith(id + '.') && JSON.stringify(r.body) === JSON.stringify(body) && body)?.id ?? own, from, n, 0, body, how, again, undefined, again ? seen : undefined);
       if (what === 'leave') { heard[from] = n; return id; }
       if (older) heard = {...heard, ...seen};
     } else if (again) heard = seen;
@@ -83,7 +83,7 @@ function page(name, server, clock) {
   const b = ui.newBox(name), others = new Map(); let rev = 0, store = 0, first = true, serial = 0, left = []; const notes = {both: 0};
   const read = out => {
     const moved = !!store && out.store !== store, row = ui.boxNews(b, out, {fresh: first, known: !first && !moved, moved, n: clock});
-    if (moved) { for (const x of left) x.was = 0; for (const r of others.values()) if (r.id !== b.held?.id) left.push(ui.boxRow({writer: name, held: {...r, was: 0, n: clock(), again: true}})); }
+    if (moved) { for (const x of left) x.was = 0; for (const r of others.values()) if (r.id !== b.held?.id && !left.some(x => x.id === r.id)) left.push(ui.boxRow({writer: name, held: {...r, was: 0, n: clock(), again: true}})); }
     if (!out.since) others.clear(); for (const r of out.drafts) if (r.body) others.set(r.id, r); else others.delete(r.id);
     first = false; rev = moved ? out.rev : Math.max(rev, out.rev); store = out.store; if (row && !b.held?.dirty) ui.boxTake(b, row);
   };
@@ -94,9 +94,9 @@ function page(name, server, clock) {
       if (b.sending) return null; const list = [...others.values()].filter(r => r.id !== b.held?.id); if (!list.length) return null;
       const h = b.held; b.held = null; if (h?.body) { if (h.dirty || h.again) left.push(ui.boxRow({writer: name, held: h})); others.set(h.id, {id: h.id, key: h.key, rev: h.was, body: h.body, heard: h.heard, aside: h.aside}); }
       else if (h) left.push(ui.boxRow({writer: name, held: {...h, dirty: true}}));
-      const row = list[pick(list.length)], x = left.find(x => x.id === row.id && x.body && x.body.prompt === row.body.prompt); ui.boxTake(b, row);
-      if (x) { left = left.filter(y => y !== x); Object.assign(b.held, {was: x.was, n: x.n, dirty: !x.again, again: !!x.again, aside: x.aside, heard: x.seen}); }
-      return row.body.prompt;
+      const row = list[pick(list.length)], x = left.find(x => x.id === row.id && x.body); ui.boxTake(b, x ? {...row, body: x.body} : row);
+      if (x) { left = left.filter(y => y !== x); others.delete(x.id); Object.assign(b.held, {was: x.was, n: x.n, dirty: !x.again, again: !!x.again, aside: x.aside, heard: x.seen}); }
+      return b.held.body.prompt;
     },
     // reach: the request arrives. back: its answer does.
     look(reach = true, back = true) {
