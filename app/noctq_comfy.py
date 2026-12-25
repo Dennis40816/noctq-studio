@@ -7,6 +7,7 @@ In the last case the job is cancelled, so no orphan keeps using the graphics car
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 import urllib.error
@@ -27,6 +28,9 @@ UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer aga
 # Windows may define a system proxy. Local traffic must never leave through it.
 log = logging.getLogger('noctq-board')
 sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
+# Whether a text and a check name the loaders of the last picture too, so that ComfyUI keeps its models. See beside(). It was never measured on a
+# real card. This line alone decides: False, or NOCTQ_KEEPS_LAST=0 for one start, and every graph is as it was before. The plan of the steps goes by it too.
+KEEPS_LAST = os.environ.get('NOCTQ_KEEPS_LAST') != '0'
 LOADERS = 'UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'
 _drawn = {}, []  # The loaders of the last picture and what dated() said of them, see beside().
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
@@ -287,6 +291,8 @@ def beside(graph):
 
     Nothing asks for them, so ComfyUI does not run them. But it forgets every result that the running graph does not name, and the next picture would load its models again.
     That is right when a trained style has another file under the same name now, because ComfyUI goes by the name alone."""
+    if not KEEPS_LAST:
+        return graph
     nodes, dates = _drawn
     return {**{key: n for key, n in nodes.items() if n not in graph.values()}, **graph} if dated(nodes) == dates else graph
 
@@ -298,7 +304,7 @@ def finished(graph, complete=bool):
     noctq_stop.check()
     started, again = time.monotonic(), False
     while True:
-        pid = noctq_steps.LOADED.through(graph, submit)
+        pid = noctq_steps.LOADED.through(graph, submit, api)
         try:
             record, peak = wait_for(pid)
             break

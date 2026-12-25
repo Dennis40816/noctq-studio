@@ -4,15 +4,19 @@ The plan before the start, the steps of a running job and those of a finished pi
 stand in board_ui/steps.js. foretell() only reckons, and touches neither the card nor an engine. It goes by three things:
 the files that every graph names (LOADED notes the real ones), the models that this process keeps (Lease.kept), and the steps of the
 task, in the order in which noctq_board.process() takes them. tests/test_steps.py compares it with what a stand-in really loads.
+
+A text and a check also name the loaders of the last picture, see KEEPS_LAST in noctq_comfy.py. Those load nothing, but what is there stays.
 """
 import copy
 import math
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from contextvars import ContextVar
 from statistics import median
 
+import noctq_beside
 import noctq_effort
 import noctq_memory
 import noctq_names
@@ -53,8 +57,24 @@ def files_of(graph):
                      if isinstance(value, str) and (key == 'name' or '_name' in key))
 
 
+def used_in(graph):
+    """The nodes of a graph that ComfyUI runs. A loader that no other node asks for only stands there, so that its model is kept."""
+    used, ask = {}, [key for key, node in graph.items() if 'Loader' not in node['class_type']]
+    while ask:
+        if (key := ask.pop()) in graph and key not in used:
+            used[key] = graph[key]
+            ask += [value[0] for value in graph[key]['inputs'].values() if isinstance(value, list) and value and isinstance(value[0], str)]
+    return used
+
+
+def names_last():
+    """Whether a text names the loaders of the last picture beside its own."""
+    import noctq_comfy  # Not above: it stands behind this module.
+    return noctq_comfy.KEEPS_LAST
+
+
 def keeps():
-    """Whether ComfyUI also keeps the models that the running graph does not name. By default it forgets them, see --cache-ram in its documentation."""
+    """Whether ComfyUI also keeps the models that the running graph does not name at all. By default it forgets them, see --cache-ram in its documentation."""
     at = CONFIG.comfy_args.index('--cache-ram') if '--cache-ram' in CONFIG.comfy_args else None
     try:
         return at is not None and ((noctq_memory.sample() or {}).get('free_mib') or 0) >= float(CONFIG.comfy_args[at + 2]) * 1024
@@ -63,26 +83,32 @@ def keeps():
 
 
 class Loaded:
-    """The files that ComfyUI has in its memory: what its last graph named. Every graph of this process goes through here."""
+    """The files that ComfyUI has in its memory: what its last graph loaded, and what was there and is named in it. Every graph of this process goes through here."""
 
     def __init__(self):
-        self.files = self.named = frozenset()  # named: only those of the newest graph.
+        self.files = self.named = frozenset()  # named: only those that the newest graph works with.
         self.last = None  # The id of that graph.
+        self.doubt = False  # Whether what that graph only named may be gone, because somebody else used ComfyUI before it.
+        self.warm = False  # Whether the work of this moment found our models on the card. Then it leaves them there, see image_slot().
         self.writes, self._loaders, self._asked = False, {}, 0
         self.busy = self._same = self._ours = False  # What ComfyUI said last, see _ask(). busy: it works for somebody else.
 
-    def through(self, graph, send):
+    def through(self, graph, send, api=None):
         """Send a graph, and note what it loads. Whoever listens hears at once which files are not there yet."""
-        before, now = self.files, files_of(graph)
-        self.named = now
+        before, doubt, used = self.files, self.doubt, used_in(graph)
+        self.named = now = files_of(used)
+        kept = (before if keeps() else before & files_of(graph)) - now
+        if kept and api:
+            self._ask(api)
+        self.doubt = bool(kept) and (doubt or bool(api) and not self._same)
         self.writes = any(n['class_type'] in ('TextGenerateV2', 'SDPoseKeypointExtractor') for n in graph.values())
-        self._loaders = {key: files_of({key: n}) for key, n in graph.items() if files_of({key: n})}
-        self.files, self._asked = now | before if keeps() else now, 0
+        self._loaders = {key: files_of({key: n}) for key, n in used.items() if files_of({key: n})}
+        self.files, self._asked = now | kept, 0
         told.get()('graph', missing=now - before)
         try:
             self.last = send(graph)
         except BaseException:  # It was refused, so nothing changed.
-            self.files = before
+            self.files, self.doubt = before, doubt
             raise
         return self.last
 
@@ -91,7 +117,13 @@ class Loaded:
         return frozenset(file for key, files in self._loaders.items() if key not in cached for file in files)
 
     def emptied(self):
-        self.files = frozenset()
+        self.files, self.doubt = frozenset(), False
+
+    def card(self, kept='image', sure=True):
+        """What the next work finds when all of that stays."""
+        import noctq_comfy
+        there = () if not kept or not sure else self.named if self.doubt else self.files
+        return Card(kept, there, sure=sure and not self.doubt, drawn=files_of(noctq_comfy.beside({})))
 
     def _ask(self, api):
         """Its last work and its work of this moment, and whether we sent them."""
@@ -121,7 +153,7 @@ LOADED = Loaded()
 # ---------- how long it takes ----------
 def kind_of(opts, edit):
     """Pictures of one kind take about the same time."""
-    return (edit, *(bool(opts.get(k)) for k in ('reference2', 'region_mask', 'pose', 'refine', 'extend', 'turbo', 'style_ref', 'style_ref2')),
+    return (edit, len(noctq_beside.of(opts)), opts.get('helper_size') or '', *(bool(opts.get(k)) for k in ('region_mask', 'pose', 'refine', 'extend', 'turbo', 'style_ref', 'style_ref2')),
             opts.get('backdrop') or '', opts.get('preset'), opts.get('aspect') or '')
 
 
@@ -218,21 +250,21 @@ class Card:
     """What is on the card. A plan goes from step to step with it.
 
     kept: the kind of work whose models stay, see Lease.kept(). files: what ComfyUI has. large: (model, context) in an engine.
-    left: who was there last. sure: False when nobody can tell what ComfyUI has."""
+    left: who was there last. sure: False when ComfyUI may have more than that, and nobody can tell. drawn: the files of the last picture, which a text names beside its own."""
 
-    def __init__(self, kept=None, files=(), large=None, left='', sure=True):
-        self.kept, self.files, self.large, self.left, self.sure = kept, frozenset(files) if sure else frozenset(), large, left, sure
+    def __init__(self, kept=None, files=(), large=None, left='', sure=True, drawn=()):
+        self.kept, self.files, self.large, self.left, self.sure, self.drawn = kept, frozenset(files), large, left, sure, frozenset(drawn)
         self.first = self.files
 
     def who(self):
         return helper_of(self.large[0]) if self.large else CLIP if self.files and letters(self.files) == 'C' else IMAGE if self.files else self.left
 
     def empty(self):
-        self.left, self.files, self.large = self.who(), frozenset(), None
+        self.left, self.files, self.large, self.sure = self.who(), frozenset(), None, True  # Whatever was there, now nothing is.
 
     def before(self, step):
         """The row of the load that comes before this step, or None. Afterwards its model is there."""
-        name, before, back = step['id'], self.who(), False
+        name, before, back, sure = step['id'], self.who(), False, True
         if step.get('large'):
             if self.large == step['large']:
                 return None
@@ -241,29 +273,35 @@ class Card:
         else:
             if self.large:
                 self.empty()
-            missing = step['files'] - self.files
-            self.files = step['files'] | (self.files if keeps() else frozenset())
+            had, sure, missing = self.files, self.sure, step['files'] - self.files
+            beside = self.drawn if name != IMAGE and names_last() else frozenset()
+            self.files = step['files'] | (had if keeps() else had & beside)
+            self.sure = sure or beside <= step['files']  # What a graph works with is there, whatever was there before. What it only names may be there.
+            if name == IMAGE:
+                self.drawn = step['files'] - {CONFIG.pose_control}  # As LOADERS in noctq_comfy.py.
             if not missing:
                 return None
             what, back = letters(missing), missing <= self.first
-        leaves, self.left, sure = before if seat(before) != seat(name) else '', '', self.sure
-        self.sure = self.sure or not step.get('large')  # What the first graph names is there, whatever was there before.
+            if had and had <= self.files:  # Nobody has to go for it.
+                before = ''
+        leaves, self.left = before if seat(before) != seat(name) else '', ''
         return {'key': 'load', 'id': name, 'what': what, 'how': 'back' if back else 'load', 'usual': TIMES.load(what, leaves, name),
-                **({'leaves': leaves} if leaves else {}), **({} if sure or step.get('large') else {'sure': False}), **({'later': True} if step.get('later') else {})}
+                **({'leaves': leaves} if leaves else {}), **({} if sure else {'sure': False}), **({'later': True} if step.get('later') else {})}
 
     def do(self, job):
-        """The rows of one job: every step, and the loads between them."""
+        """The rows of one job: every step, and the loads between them. stays: whether its models stay afterwards. None: only when it found them there."""
         if self.kept and self.kept != job['kind'] and not any(self.kept in group and job['kind'] in group for group in (SAME_MODELS, LANGUAGE)):
             self.empty()
-        rows = []
+            self.kept = None
+        rows, stays = [], bool(self.kept) if job['stays'] is None else job['stays']
         for step in job['steps']:
             if step.get('state') != 'skip' and (load := self.before(step)):
                 rows.append(load)
             rows.append({k: v for k, v in step.items() if k not in ('files', 'large', 'stays')})
             if step.get('large') and not step.get('stays'):
                 self.empty()
-        self.kept = job['kind'] if job['stays'] else None
-        if not job['stays']:
+        self.kept = job['kind'] if stays else None
+        if not stays:
             self.empty()
         return rows
 
@@ -277,17 +315,51 @@ def _text(helper, think=None, context=8192):
     return {'files': files_of(text_graph('', '', 0, helper=helper, temperature=0, tokens=1, look=1))}
 
 
+def early(opts, edit):
+    """Whether a large model may write the words of this job before its turn, together with those of another one. An edit has a picture to look at first, and so has a new picture
+    that is drawn from others. A batch with words of its own writes all of them when it is its turn. See write_waiting() on the board."""
+    return bool(opts.get('expand')) and not edit and not noctq_beside.of(opts) and not any(opts.get(k) for k in ('needs', 'style_ref', 'vary', 'missed', 'style_only'))
+
+
 def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):
-    """What a plan has to know of a picture. opts: as they are kept with a job. edit: it has a base picture. draw: seconds to go by as long as no such picture was drawn here.
+    """What a plan has to know of a picture. opts: as they are kept with a job. edit: it has a base picture, or gets the one that it needs. draw: seconds to go by as long as no such picture was drawn here.
     texts: how many of them a large model writes in this one job of a batch."""
+    edit = edit or bool(opts.get('needs'))
     look = opts.get('style') or (opts.get('wears') if opts.get('refine') or opts.get('extend_only') else None) or {}
     writer = opts.get('helper') or BUILT_IN
     kind = kind_of(opts, edit)
     draw = draw or TIMES.given.get(kind)
-    return {'what': 'edit' if edit else 'draw', 'count': count, 'vary': bool(opts.get('vary')) and count > 1, 'ready': ready, 'texts': texts, 'think': opts.get('think'), 'words': written_as(opts, edit),
+    return {'what': 'edit' if edit else 'draw', 'count': count, 'vary': bool(opts.get('vary')) and count > 1, 'ready': ready, 'texts': texts, 'others': 0, 'early': early(opts, edit), 'think': opts.get('think'), 'words': written_as(opts, edit),
             'writer': writer, 'write': bool(opts.get('expand')), 'missed': bool(opts.get('missed') and (opts.get('expand') or opts.get('expanded')) and not opts.get('style_only')),
             'files': frozenset(filter(None, (CONFIG.unet, CONFIG.clip, CONFIG.vae, opts.get('turbo') and CONFIG.turbo_lora, look.get('lora'), opts.get('pose') and CONFIG.pose_control))),
             'look': opts.get('follow') or '', 'end': TIMES.of(('end', kind)) or END, 'draw': TIMES.of(('draw', kind)) or (max(1, draw - END) if draw else None)}
+
+
+def _at_once(task, left):
+    """How many texts a writer has ready before the next picture of this job begins."""
+    return min(AT_ONCE, left, 1 + math.ceil(WITHIN / max(1, _writing(task)))) if task['vary'] and task['writer'] in CONFIG.large else task['texts']
+
+
+def in_line(tasks):
+    """The same tasks, one after the other. A large model also writes the words of those behind it, as long as there is room for them: see write_waiting() on the board."""
+    tasks = [dict(task) for task in tasks]
+    for n, task in enumerate(tasks):
+        if not task.get('write') or task['ready'] or task['writer'] not in CONFIG.large:
+            continue
+        texts = _at_once(task, task['count'])
+        spent = (texts - 1) * _writing(task)
+        for other in tasks[n + 1:]:
+            if texts >= AT_ONCE or spent >= WITHIN:
+                break
+            if other.get('early') and not other['ready'] and (other['writer'], other['think']) == (task['writer'], task['think']):
+                other.update(ready=True, note='和前面的一起寫')
+                texts, spent, task['others'] = texts + 1, spent + _writing(other), task['others'] + 1
+    return tasks
+
+
+def with_others(many):
+    """What the step says that also writes for the jobs in line."""
+    return {'note': f'連排隊中的 {many} 件一起寫'} if many else {}
 
 
 def picture(task):
@@ -295,15 +367,16 @@ def picture(task):
     steps, count, large = [], task['count'], task['writer'] in CONFIG.large
     text = {'key': 'write', 'id': task['writer'], 'usual': _writing(task), **_text(task['writer'], task['think'])}
     if task['write'] and task['ready']:
-        steps.append({'key': 'write', 'id': task['writer'], 'usual': 0, 'state': 'skip'})
+        steps.append({'key': 'write', 'id': task['writer'], 'usual': 0, 'state': 'skip', **({'note': task['note']} if 'note' in task else {})})
     done = 0
     while done < count:
         now = 1 if task['vary'] else count
         if task['write'] and (task['vary'] or not done) and not (task['ready'] and not done):
-            texts = task['texts']
+            texts = _at_once(task, count - done)
             if large and task['vary']:
-                now = texts = min(AT_ONCE, count - done, 1 + math.ceil(WITHIN / max(1, text['usual'])))
-            steps += [{**text, **({'stays': True} if n < texts - 1 else {})} for n in range(texts)]
+                now = texts
+            others = 0 if done else task['others']
+            steps += [{**text, **with_others(others), **({'stays': True} if n < texts + others - 1 or task['missed'] else {})} for n in range(texts + others)]
         if task['missed']:
             steps.append(text)
         for _ in range(now):
@@ -313,24 +386,24 @@ def picture(task):
     return [{'kind': 'image', 'stays': True, 'steps': steps}, *looks]
 
 
-def words(helper, think=None, key='read', stays=None):
-    """A picture that is read, or a text that is only shown. stays: whether a large model waits for the next one."""
+def words(helper, think=None, key='read'):
+    """A picture that is read, or a text that is only shown. A large model waits a minute for the next question."""
     large = helper in CONFIG.large
-    return [{'kind': 'vision' if large else 'image', 'stays': bool(stays) if large else CONFIG.keep_warm_seconds > 0, 'steps': [{'key': key, 'id': helper, 'usual': TIMES.of(('write', helper)) or 6, **_text(helper, think)}]}]
+    return [{'kind': 'vision' if large else 'image', 'stays': large or CONFIG.keep_warm_seconds > 0 or None, 'steps': [{'key': key, 'id': helper, 'usual': TIMES.of(('write', helper)) or 6, 'stays': True, **_text(helper, think)}]}]
 
 
 def pose():
-    return [{'kind': 'image', 'stays': CONFIG.keep_warm_seconds > 0, 'steps': [{'key': 'pose', 'id': POSE, 'usual': 6, 'files': frozenset({CONFIG.pose_model or 'sdpose'})}, {'key': 'read', 'id': BUILT_IN, 'usual': 6, **_text(BUILT_IN)}]}]
+    return [{'kind': 'image', 'stays': CONFIG.keep_warm_seconds > 0 or None, 'steps': [{'key': 'pose', 'id': POSE, 'usual': 6, 'files': frozenset({CONFIG.pose_model or 'sdpose'})}, {'key': 'read', 'id': BUILT_IN, 'usual': 6, **_text(BUILT_IN)}]}]
 
 
 SOMEBODY = {'kind': 'other', 'stays': False, 'steps': []}  # Whoever has the card between two pictures leaves it empty for the second one.
 
 
 def talk(helper):
-    return [{'kind': 'talk', 'stays': True, 'steps': [{'key': 'talk', 'id': helper, 'usual': None, **_text(helper, context=32768)}]}]
+    return [{'kind': 'talk', 'stays': True, 'steps': [{'key': 'talk', 'id': helper, 'usual': None, 'stays': True, **_text(helper, context=32768)}]}]
 
 
-OTHERS = {'read': words, 'words': lambda helper, think: words(helper, think, 'write', True), 'pose': lambda *_: pose(), 'talk': lambda helper, think: talk(helper)}
+OTHERS = {'read': words, 'words': lambda helper, think: words(helper, think, 'write'), 'pose': lambda *_: pose(), 'talk': lambda helper, think: talk(helper)}
 
 
 def foretell(card, jobs, whole=False):
@@ -358,29 +431,34 @@ def total(rows):
 
 def answer(ask, card, first=(), why=None, until=None):
     """What POST /api/steps says. ask: {reference, options, count, ready, draw} for a picture, options as those of a job. {what, helper} for anything else, see OTHERS.
-    first: what this workbench does before. why: what it waits for. until: seconds after which this may not be true any more, so the page asks again."""
+    own: in the answer, when the drawing has a time from this computer. first: the tasks that this workbench does before. why: what it waits for. until: seconds after which this may not be true any more, so the page asks again."""
     count, given = ask.get('count', 1), ask.get('options') or {}
     if type(count) is not int or count < 1 or not isinstance(given, dict):
         raise ValueError('資料格式不正確。')
     opts = {k: v for k, v in given.items() if k != 'helper' or v in CONFIG.large or v == CLIP and CONFIG.helper_clip}
     draw = ask.get('draw') if type(ask.get('draw')) in (int, float) else None
+    edit = bool(ask.get('reference') or opts.get('needs'))
     if draw:
-        TIMES.given[kind_of(opts, bool(ask.get('reference')))] = draw
-    foretell(card, first)
-
+        TIMES.given[kind_of(opts, edit)] = draw
     whole, helper = ask.get('whole') is True, opts.get('helper') or BUILT_IN
 
     def plan(**other):
+        there, before = copy.copy(card), first
         if ask.get('what') in OTHERS:
-            return foretell(card, OTHERS[ask['what']](helper, opts.get('think')), whole)
-        return foretell(copy.copy(card), picture(task_of({**opts, **other}, bool(ask.get('reference')), count, ask.get('ready') is True, draw)), whole)
+            jobs = OTHERS[ask['what']](helper, opts.get('think'))
+        else:
+            *before, own = in_line([*first, task_of({**opts, **other}, edit, count, ask.get('ready') is True, draw)])
+            jobs = picture(own)
+        foretell(there, [task if 'steps' in task else picture(task)[0] for task in before])
+        return foretell(there, jobs, whole)
     rows = plan()
     saves = round(total(rows) - total(plan(helper=None, think=None, follow=opts.get('follow') and BUILT_IN))) if opts.get('helper') in CONFIG.large and opts.get('expand') else 0
-    return {'steps': tidy([*([{'key': 'wait', 'id': '', 'note': why}] if why else []), *rows]), **({'instead': {'helper': BUILT_IN, 'saves': saves}} if saves > 0 else {}), **({'until': until} if until else {})}
+    own = TIMES.of(('draw', kind_of(opts, edit))) is not None
+    return {'steps': tidy([*([{'key': 'wait', 'id': '', 'note': why}] if why else []), *rows]), **({'own': True} if own else {}), **({'instead': {'helper': BUILT_IN, 'saves': saves}} if saves > 0 else {}), **({'until': until} if until else {})}
 
 
 def uses(chosen):
-    """Which task takes which model, by what is chosen now, and what that costs: the seconds of the loads that it causes, those of the next picture too.
+    """Which task takes which model, by what is chosen now, and what that costs: the seconds of the loads that it causes, those of the next picture too. back: the models of the picture leave for it and come back.
 
     chosen: {writer, look, talk, tell, test, keep}. The models of a training work in a program of their own, so ours leave the card for them. Without tell and test their rows are left out.
     keep: seconds that the models of a picture stay. With 0 every picture loads them, and the other tasks only cost what comes on top of that."""
@@ -389,37 +467,51 @@ def uses(chosen):
     one = task_of({'preset': 'quality'}, False)
 
     def start(warm=keep):
-        return Card('image', one['files']) if warm else Card()
+        return Card('image', one['files'], drawn=one['files']) if warm else Card()
 
     def loads(jobs, again=True, warm=keep):
-        jobs = [*jobs[:-1], *({**job, 'stays': job['stays'] and keep} for job in jobs[-1:])]
-        return sum(row['usual'] for row in foretell(start(warm), [*jobs, *(picture(one) if again else ())], True) if row['key'] == 'load')
-    usual = loads([])
+        return [row for row in foretell(start(warm), [*jobs, *(picture(one) if again else ())], True) if row['key'] == 'load']
+
+    def seconds(rows):
+        return sum(row['usual'] for row in rows)
+    usual = seconds(loads([]))
 
     def row(key, ids, jobs, again=True, warm=keep, **more):
-        return {'key': key, 'ids': ids, 'cost': round(max(0, loads(jobs, again, warm) - usual), 1), **more}
+        rows = loads(jobs, again, warm)
+        return {'key': key, 'ids': ids, 'cost': round(max(0, seconds(rows) - usual), 1), 'back': any(load['id'] == IMAGE for load in rows), **more}
 
     def alone(jobs):
         return [{**job, 'kind': 'train', 'stays': False} for job in jobs]
     write = task_of({'preset': 'quality', 'expand': True, 'helper': who['writer']}, False)
     missed = {**write, 'what': 'edit', 'missed': True}
     talker = chosen.get('talk') if chosen.get('talk') in CONFIG.large else ''
-    tell, test = words(who['tell'], key='tell', stays=True), words(who['test'], key='test', stays=True)
+    tell, test = words(who['tell'], key='tell'), words(who['test'], key='test')
     both = [{**tell[0], 'kind': 'train', 'steps': [{**tell[0]['steps'][0], 'stays': who['tell'] == who['test']}, *test[0]['steps']], 'stays': False}]
     return [
         *({'key': key, 'ids': [IMAGE], 'cost': round(usual, 1)} for key in ('draw', 'edit')),
         row('write', [who['writer']], picture(write), False, way=tidy(foretell(start(), picture(write)))),
-        row('look', [who['look']], picture({**one, 'look': who['look']})[1:], warm=True),  # It comes right after a picture.
+        row('look', [who['look']], [{**job, 'stays': keep} for job in picture({**one, 'look': who['look']})[1:]], warm=True),  # It comes right after a picture.
         row('again', [who['writer'], IMAGE], picture(missed), False),
         *([row('pose', [POSE, BUILT_IN], pose())] if CONFIG.pose_control else []),
-        row('read', [who['writer']], words(who['writer']), gone=not words(who['writer'])[0]['stays']),
+        row('read', [who['writer']], words(who['writer']), gone=not keep and not words(who['writer'])[0]['stays']),
         *([row('talk', [talker], talk(talker))] if talker else []),
         *([row('tell', [who['tell']], alone(tell))] if chosen.get('tell') else []),
-        *([{**row('test', [who['test']], both), 'cost': round(loads(both) - loads(alone(tell)), 1), 'same': who['tell'] == who['test']}] if chosen.get('tell') and chosen.get('test') else []),
+        *([{**row('test', [who['test']], both), 'cost': round(seconds(loads(both)) - seconds(loads(alone(tell))), 1), 'same': who['tell'] == who['test']}] if chosen.get('tell') and chosen.get('test') else []),
         {'key': 'cut', 'ids': [IMAGE]}, {'key': 'train', 'ids': [IMAGE]}, {'key': 'try', 'ids': [IMAGE]}]
 
 
 # ---------- what really happened ----------
+@contextmanager
+def for_others():
+    """While a job writes the words of other pictures. When one of those comes to nothing, the step of the job itself has not."""
+    tell = told.get()
+    token = told.set(lambda what, name='', **more: None if what == 'failed' else tell(what, name, **more))
+    try:
+        yield
+    finally:
+        told.reset(token)
+
+
 class Way:
     """What one job really does, in ms from its start. A load is a step of its own.
 
@@ -469,7 +561,7 @@ class Way:
         """What a running job says, from any thread: 'card' when the card is ours, 'graph' for every graph that goes to ComfyUI, 'failed' when the step of the moment came to nothing,
         'made' for every text of several that is ready, or the key of a step."""
         if what == 'card':
-            self.ready(Card('image', LOADED.files) if more['warm'] else Card(left=self._left))
+            self.ready(LOADED.card() if more['warm'] else Card(left=self._left))
             with self._lock:
                 if self.seen and self.seen[-1]['key'] == 'wait' and self.seen[-1]['to'] is None:
                     self.seen[-1]['to'] = self.now()

@@ -40,17 +40,27 @@ state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': Fa
 running, pending, history, sockets = {}, [], {}, {}
 counts = {'free': 0, 'prompt': 0, 'info': 0}
 cancelled = set()
-there = set()  # The models in the memory. Like ComfyUI by default, it only keeps those that the running graph names.
+there = set()  # The models in the memory. Like ComfyUI by default, it only keeps those that the running graph names. It loads those that another node asks for.
 NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
 
 
 async def load(graph):
-    named = {value for n in graph.values() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly', 'ModelPatchLoader', 'CheckpointLoaderSimple') for key, value in n['inputs'].items() if key.endswith('name')}
-    if missing := named - there:
+    loaders = {name: n for name, n in graph.items() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly', 'ModelPatchLoader', 'CheckpointLoaderSimple')}
+
+    def files(nodes):
+        return {value for n in nodes for key, value in n['inputs'].items() if key.endswith('name')}
+
+    def asked(nodes):
+        return {v[0] for n in nodes for v in n['inputs'].values() if isinstance(v, list) and v and v[0] in loaders}
+    needed = asked(n for name, n in graph.items() if name not in loaders)
+    while more := asked(loaders[name] for name in needed) - needed:  # A trained style asks for the image model.
+        needed |= more
+    named, wanted = files(loaders.values()), files(loaders[name] for name in needed)
+    if missing := wanted - there:
         state['loaded_at'].append([time.time(), sorted(missing)])
         await asyncio.sleep(state['loading'])
     there.intersection_update(named)
-    there.update(named)
+    there.update(wanted)
 
 
 async def tell(client, kind, data):

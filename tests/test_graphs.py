@@ -391,6 +391,8 @@ class BesideAText(WithTurbo):
         question = noctq_helper.text_graph('s', 't', 1, temperature=.2, tokens=10, look=.8)
         with mock.patch.object(noctq_comfy, '_drawn', ({}, [])):
             self.assertEqual(noctq_comfy.beside(question), question, 'nothing was drawn yet')
+        with mock.patch.object(noctq_comfy, '_drawn', ({'101': noctq_comfy.node('VAELoader', vae_name='x')}, [])), mock.patch.object(noctq_comfy, 'KEEPS_LAST', False):
+            self.assertIs(noctq_comfy.beside(question), question, 'one line takes all of this back')
 
     def test_a_style_with_another_file_under_its_name_is_loaded_again(self):
         """ComfyUI only knows the name, so it has to forget what it loaded."""

@@ -595,7 +595,8 @@ def write_further(jid, run, number):
             opts = json.loads(run['options'])
             opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
             progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
-            _, name = put_details(opts, run['prompt'], (), number + len(ready))
+            with noctq_steps.for_others():
+                _, name = put_details(opts, run['prompt'], (), number + len(ready))
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
@@ -620,14 +621,14 @@ def write_waiting(jid, opts, clock=None):
         try:
             row = get(other)
             theirs = json.loads(row['options']) if row else {}
-            # An edit has a picture to look at first, also one whose picture is still drawn. A batch with words of its own writes all of them when it is its turn.
-            if (not theirs.get('expand') or row['reference'] or theirs.get('needs') or from_pictures(theirs, None) or any(theirs.get(k) for k in ('vary', 'missed', 'style_only'))
-                    or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think'))):
+            if not noctq_steps.early(theirs, bool(row and row['reference'])) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
                 continue
             token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
             try:
+                noctq_steps.told.get()('made', made=wrote + written)
                 progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
-                _, name = put_details(theirs, row['prompt'])
+                with noctq_steps.for_others():
+                    _, name = put_details(theirs, row['prompt'])
             finally:
                 noctq_stop.current.reset(token)
             if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
@@ -645,6 +646,8 @@ def write_waiting(jid, opts, clock=None):
             break
     if clock and written:
         clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
+    if clock:  # The plan may have counted on more or fewer of them.
+        clock.way.enter('write', opts['helper'], times=clock.texts, **noctq_steps.with_others(written))
 
 
 def write_missed(opts, text, pictures=()):
@@ -697,14 +700,24 @@ def card_now(sure=True):
     kept = LEASE.kept() or ours and 'look' or None
     if kept in ('talk', 'chat', 'vision'):
         return noctq_steps.Card(kept, large=noctq_steps.large_of(noctq_steps.helper_of(LEASE.kept('model')), context=noctq_talk.CONTEXT if kept == 'talk' else 8192))
-    return noctq_steps.Card(kept, noctq_steps.LOADED.files if kept else (), sure=sure or bool(ours) or noctq_steps.LOADED.known(noctq_comfy.api, kept))
+    return noctq_steps.LOADED.card(kept, sure or bool(ours) or noctq_steps.LOADED.known(noctq_comfy.api, kept))
+
+
+def tasks_in_line():
+    """What the jobs in line will do, for a plan. Those that cannot start are not among them."""
+    return [noctq_steps.task_of(json.loads(row['options']), bool(row['reference']), job['count']) for job in moving() if (row := get(job['id']))]
 
 
 def follow_steps(jid, opts, reference):
     """The steps of this job, with a plan that is reckoned again as soon as the card is ours."""
-    run = batch if batch and batch['current'] == jid and opts.get('vary') and opts.get('expand') and is_large(opts.get('helper')) else None
+    writes = opts.get('expand') and is_large(opts.get('helper'))
+    run = batch if writes and batch and batch['current'] == jid and opts.get('vary') else None
     texts = min(WRITTEN_AT_ONCE, 1 + run['left']) if run else 1
-    ways[jid] = way = noctq_steps.Way(lambda card: noctq_steps.foretell(card, noctq_steps.picture(noctq_steps.task_of(opts, bool(reference), texts=texts))), card_now(), bump)
+
+    def plan(card):
+        task = noctq_steps.task_of(opts, bool(reference), texts=texts)
+        return noctq_steps.foretell(card, noctq_steps.picture(noctq_steps.in_line([task, *tasks_in_line()])[0] if writes else task))
+    ways[jid] = way = noctq_steps.Way(plan, card_now(), bump)
     while len(ways) > 50:
         ways.popitem(last=False)
     before = ''
@@ -1194,7 +1207,9 @@ AWAY = 'ComfyUI 沒有回應，連上後會自動接著畫。'
 async def comfy_there():
     try:
         await asyncio.to_thread(noctq_comfy.api, '/queue')
-    except (noctq_comfy.ComfyError, OSError, ValueError):
+    except (noctq_comfy.ComfyError, OSError, ValueError) as exc:
+        if isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+            noctq_steps.LOADED.emptied()  # It ended. The next one begins with nothing.
         return False
     return True
 
@@ -1206,6 +1221,8 @@ async def comfy_back(jid):
         noctq_stop.check()
         if not waited:
             waited = True
+            if jid in ways:
+                ways[jid].enter('wait', note=AWAY)
             progress(jid, stage=AWAY)
         await asyncio.sleep(.5)
     if waited:
@@ -2226,18 +2243,22 @@ def comes_between(now):
 
 
 def next_card():
-    """What a new picture finds: (the card, the jobs that come before it, why it waits). Whatever this workbench does by itself makes way."""
+    """What a new picture finds: (the card, the tasks that come before it, why it waits). Whatever this workbench does by itself makes way."""
     drawn = taken() and active
-    first = [row for row in map(get, [*([drawn] if drawn else []), *(job['id'] for job in line)]) if row]
-    jobs = [noctq_steps.picture(noctq_steps.task_of(json.loads(row['options']), bool(row['reference'])))[0] for row in first]
+    rest = batch['left'] if drawn and batch and batch['current'] == drawn else 0
+    own = get(drawn) if drawn else None
+    first = [*([noctq_steps.task_of(json.loads(own['options']), bool(own['reference']), 1 + rest)] if own else []), *tasks_in_line()]
     now = LEASE.describe()
     if first or vision_active:
-        between = comes_between(now)
+        many, between = sum(task['count'] for task in first), comes_between(now)
         if between:  # A question stood in line before the next picture did. Those that are left of a batch come after it too.
-            jobs[1:1] = [noctq_steps.SOMEBODY, *(jobs[:1] if batch and batch['current'] == drawn and batch['left'] else [])]
-        many = sum(job['count'] for job in line) + (1 + (batch['left'] if batch and batch['current'] == drawn else 0) if drawn else 0)
-        stays = active or CONFIG.keep_warm_seconds and now['state'] == 'busy' and now['mine'] and now['task'] == 'image'  # A model in ComfyUI reads, and the settings keep it.
-        return noctq_steps.Card('image', noctq_steps.LOADED.files) if stays else noctq_steps.Card(), jobs, (f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完') + (between and '，' + between)
+            first[1:1] = [noctq_steps.SOMEBODY, *(first[:1] if rest else [])]
+        ours, card = now['state'] == 'busy' and now['mine'], noctq_steps.Card()
+        if active or ours and now['task'] == 'image' and (CONFIG.keep_warm_seconds or noctq_steps.LOADED.warm):  # A model in ComfyUI reads. It leaves what it found, or the settings keep it.
+            card = noctq_steps.LOADED.card()
+        elif ours and now['task'] == 'vision':
+            card = noctq_steps.Card(left=next((helper for helper, name in noctq_names.HELPERS.items() if helper in CONFIG.large and name == now['model']), ''))
+        return card, first, (f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完') + (between and '，' + between)
     if active:
         return noctq_steps.Card(), [], None  # A repeat that started by itself. It is stopped, and a stop empties the card.
     if noctq_talk.waiting:

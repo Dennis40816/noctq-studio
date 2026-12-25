@@ -162,6 +162,7 @@ def image_slot(api, task='image', uses=None):
             baseline = used_vram_mib(quiet=True) or 0
         else:
             baseline = _idle_mib = admit_gpu(api, needed=task != 'train')
+        noctq_steps.LOADED.warm = held.warm
         noctq_steps.told.get()('card', warm=held.warm)
         usable = detached = False
         try:

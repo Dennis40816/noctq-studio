@@ -1,6 +1,7 @@
 """What the page says about the steps of a task: which model is there, which one has to be loaded, and what it costs."""
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -51,10 +52,14 @@ class ForetellingTest(unittest.TestCase):
 
     def setUp(self):
         for patch in (mock.patch.object(CONFIG, 'large', {'ollama': BIG, 'basalt:fast': FAST}), mock.patch.object(CONFIG, 'helper_clip', 'clip.safetensors'), mock.patch.object(CONFIG, 'comfy_args', []),
-                      mock.patch.object(steps, 'TIMES', steps.Times()), mock.patch.object(steps, '_engine', lambda: True), mock.patch.object(steps.noctq_effort, 'usable', lambda *_: None)):
+                      mock.patch.object(noctq_comfy, 'KEEPS_LAST', True), mock.patch.object(steps, 'TIMES', steps.Times()), mock.patch.object(steps, '_engine', lambda: True), mock.patch.object(steps.noctq_effort, 'usable', lambda *_: None)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.there = lambda: steps.Card('image', PICTURE)
+        self.there = lambda: steps.Card('image', PICTURE, drawn=PICTURE)
+
+    def alone(self):
+        """A text names only its own model, as it was before KEEPS_LAST."""
+        return mock.patch.object(noctq_comfy, 'KEEPS_LAST', False)
 
     def plan(self, card=None, edit=False, count=1, ready=False, **opts):
         return steps.foretell(card or self.there(), steps.picture(steps.task_of(opts, edit, count, ready)), True)
@@ -62,11 +67,63 @@ class ForetellingTest(unittest.TestCase):
     def test_who_writes_decides_what_is_loaded(self):
         self.assertEqual(loads(self.plan()), '', 'the words as they are typed')
         self.assertEqual(loads(self.plan(steps.Card())), 'BUV', 'nothing is there')
-        self.assertEqual(loads(self.plan(expand=True)), 'UV', 'ComfyUI forgets what the text does not name')
+        self.assertEqual(loads(self.plan(steps.Card(), expand=True)), 'BUV', 'the text needs the first one of them')
+        self.assertEqual(loads(self.plan(expand=True)), '', 'the text names the models of the last picture too')
         self.assertEqual(loads(self.plan(expand=True, helper='ollama')), 'O BUV')
         self.assertEqual(loads(self.plan(expand=True, helper='basalt:fast')), 'Q BUV')
-        self.assertEqual(loads(self.plan(expand=True, helper='clip')), 'C BUV')
+        self.assertEqual(loads(self.plan(expand=True, helper='clip')), 'C')
+        self.assertNotIn('leaves', self.plan(expand=True, helper='clip')[0], 'nobody has to go for it')
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True)), '', 'the words are ready')
+
+    def test_a_text_that_names_only_its_own_model(self):
+        with self.alone():
+            self.assertEqual(loads(self.plan(expand=True)), 'UV', 'ComfyUI forgets what the text does not name')
+            rows = self.plan(expand=True, helper='clip')
+            self.assertEqual((loads(rows), [r['leaves'] for r in rows if r['key'] == 'load']), ('C BUV', ['image', 'clip']))
+            self.assertEqual(loads(self.plan(count=3, expand=True, vary=True)), 'UV UV UV')
+            self.assertEqual(loads(steps.foretell(self.there(), [*steps.words('builtin'), *steps.picture(steps.task_of({}, False))], True)), 'UV')
+
+    def test_a_text_keeps_only_what_the_last_picture_had(self):
+        fast = PICTURE | {'turbo.safetensors'}
+        with mock.patch.object(CONFIG, 'turbo_lora', 'turbo.safetensors'):
+            self.assertEqual(loads(self.plan(steps.Card('image', fast, drawn=fast), expand=True, turbo=True)), '')
+            self.assertEqual(loads(self.plan(expand=True, turbo=True)), 'L')
+        # The model that draws after a figure is no loader that a text names. See LOADERS in noctq_comfy.py.
+        with mock.patch.object(CONFIG, 'pose_control', 'pose-control.safetensors'):
+            posed = steps.task_of({'expand': True, 'pose': 'x'}, True)
+            self.assertEqual(loads(steps.foretell(self.there(), [*steps.picture(posed), *steps.picture(posed)], True)), 'K K')
+        self.assertEqual(loads(self.plan(steps.Card('image', PICTURE), expand=True)), 'UV', 'its trained style has another file now, so the text names nothing of it')
+
+    def test_an_automatic_repeat_loads_its_writer_once(self):
+        rows = self.plan(edit=True, expand=True, missed=['紅色的帽子'], helper='ollama')
+        self.assertEqual((loads(rows), [r['key'] for r in rows if r['key'] != 'load']), ('O BUV', ['write', 'write', 'edit', 'end']))
+
+    def test_a_change_that_waits_for_its_picture_is_a_change(self):
+        self.assertEqual([r['key'] for r in self.plan(needs='1', expand=True)], ['write', 'edit', 'end'])
+
+    def test_a_large_model_writes_for_the_jobs_in_line(self):
+        large = {'expand': True, 'helper': 'ollama'}
+
+        def line(*wanted):
+            tasks = steps.in_line([steps.task_of(*(one if isinstance(one, tuple) else (one, False))) for one in wanted])
+            return [task['others'] or ('ready' if task['ready'] else '-') for task in tasks]
+        self.assertEqual(line(large, large, large), [2, 'ready', 'ready'])
+        # Those have something to look at first, or another writer, or nothing to write.
+        self.assertEqual(line(large, (large, True), {**large, 'needs': '1'}, {**large, 'helpers': [{'file': 'a.png'}]}, {**large, 'style_ref': 'a.png'}, {**large, 'think': 'high'}, {'expand': True}, {}, large), [1, *['-'] * 7, 'ready'])
+        self.assertEqual(line(({**large, 'vary': True}, False, 7), large, large, large), [1, 'ready', 1, 'ready'], 'eight texts at once')
+        self.assertEqual(line({'expand': True}, {'expand': True}), ['-', '-'], 'the built-in model stays anyway')
+        busy = steps.task_of(large, False)
+        rows = steps.answer({'options': large, 'whole': True}, steps.Card(), [busy])['steps']
+        self.assertEqual((loads(rows), rows[0]['state'], rows[0]['note']), ('', 'skip', '和前面的一起寫'))
+        self.assertEqual(loads(steps.answer({'options': large, 'whole': True}, steps.Card(), [busy, steps.SOMEBODY])['steps']), 'BUV', 'its words are ready all the same')
+        rows = steps.tidy(steps.foretell(steps.Card(), steps.picture(steps.in_line([busy, busy, busy])[0])))
+        self.assertEqual([(r['times'], r['note']) for r in rows if r['key'] == 'write'], [(3, '連排隊中的 2 件一起寫')])
+
+    def test_pictures_that_help_have_times_of_their_own(self):
+        one, two = {'helpers': [{'file': 'a.png'}], 'helper_size': 'small'}, {'helpers': [{'file': 'a.png'}, {'file': 'b.png'}], 'helper_size': 'small'}
+        steps.TIMES.learn(one, True, {'timing': {'total': 30}, 'way': [{'key': 'edit', 'id': 'image', 's': 27}]})
+        for opts, seconds in ((one, 27), (two, None), ({**one, 'helper_size': 'original'}, None), ({}, None)):
+            self.assertEqual(self.plan(edit=True, **opts)[0]['usual'], seconds, opts)
 
     def test_a_memory_with_room_keeps_what_the_text_does_not_name(self):
         with mock.patch.object(CONFIG, 'comfy_args', ['--cache-ram', '6.4', '1']), mock.patch.object(steps.noctq_memory, 'sample', lambda: {'free_mib': 9000}):
@@ -74,8 +131,9 @@ class ForetellingTest(unittest.TestCase):
             self.assertEqual(loads(self.plan(expand=True, helper='ollama')), 'O BUV', 'a large model needs the card for itself')
 
     def test_several_pictures(self):
-        self.assertEqual(loads(self.plan(count=4, expand=True)), 'UV', 'the same words are written once')
-        self.assertEqual(loads(self.plan(count=3, expand=True, vary=True)), 'UV UV UV')
+        self.assertEqual(loads(self.plan(count=4, expand=True)), '', 'the same words are written once')
+        self.assertEqual(loads(self.plan(count=3, expand=True, vary=True)), '')
+        self.assertEqual(loads(self.plan(count=3, expand=True, vary=True, helper='clip')), 'C C C', 'a picture does not name the other text model')
         rows = self.plan(count=10, expand=True, vary=True, helper='ollama')
         self.assertEqual(loads(rows), 'O BUV O BUV', 'eight texts while it is there')
         short = steps.foretell(self.there(), steps.picture(steps.task_of({'expand': True, 'vary': True, 'helper': 'ollama'}, False, 10)))
@@ -98,8 +156,12 @@ class ForetellingTest(unittest.TestCase):
                 steps.answer(wrong, self.there())
 
     def test_nobody_knows_what_comfyui_has(self):
-        rows = self.plan(steps.Card('image', PICTURE, sure=False), expand=True)
-        self.assertEqual([(r['what'], r.get('sure')) for r in rows if r['key'] == 'load'], [('B', False), ('UV', None)], 'after the first graph it is certain again')
+        def rows(**opts):
+            return [(r['what'], r.get('sure')) for r in self.plan(steps.Card('image', sure=False, drawn=PICTURE), **opts) if r['key'] == 'load']
+        self.assertEqual(rows(expand=True), [('B', False), ('UV', False)], 'the text only names them, and they stay when they are there')
+        self.assertEqual(rows(expand=True, helper='ollama'), [('O', None), ('BUV', None)], 'whatever was there has left')
+        with self.alone():
+            self.assertEqual(rows(expand=True), [('B', False), ('UV', None)], 'after the first graph it is certain again')
 
     def test_the_table_of_all_tasks(self):
         rows = {row['key']: row for row in steps.uses({'writer': 'ollama', 'look': 'builtin', 'talk': 'ollama', 'tell': 'ollama', 'test': 'basalt:fast'})}
@@ -117,12 +179,16 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual(steps.uses({'writer': 'builtin', 'keep': 0})[2]['cost'], 0, 'the text model would be loaded for the picture too')
         for seconds in (0, 300):  # What the settings say about the models after a text.
             with self.subTest(seconds), mock.patch.object(CONFIG, 'keep_warm_seconds', seconds):
-                read = next(row for row in steps.uses({'writer': 'builtin', 'keep': 300}) if row['key'] == 'read')
-                self.assertEqual((read['gone'], read['cost']), (not seconds, 3.4 if seconds else 7.9))
+                def read(keep, writer='builtin'):
+                    return next((row['gone'], row['cost'], row['back']) for row in steps.uses({'writer': writer, 'keep': keep}) if row['key'] == 'read')
+                self.assertEqual(read(300), (False, 0, False), 'it leaves what it found')
+                self.assertEqual(read(300, 'clip'), (False, 7, False))
+                self.assertEqual(read(0), (not seconds, 0 if seconds else 4.5, True))
+                with self.alone():
+                    self.assertEqual((read(300), read(300, 'clip')), ((False, 3.4, True), (False, 14.9, True)))
 
     def test_somebody_comes_between_two_pictures(self):
-        plain = steps.task_of({}, False)
-        first = steps.picture(plain)[0]
+        first = steps.task_of({}, False)
         self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first])['steps']), '')
         self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first, steps.SOMEBODY])['steps']), 'BUV')
         self.assertEqual(loads(steps.answer({'options': {}, 'whole': True}, self.there(), [first, steps.SOMEBODY, first])['steps']), '', 'the one after it has brought them back')
@@ -201,7 +267,7 @@ class WayTest(unittest.TestCase):
         self.assertEqual((self.way.kept()[2]['what'], self.way.kept()[2]['leaves']), ('BUV', 'ollama'))
 
     def test_comfyui_knows_better_what_it_still_has(self):
-        steps.LOADED.through({'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': CONFIG.unet}}}, lambda graph: 'id')
+        steps.LOADED.through({'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': CONFIG.unet}}, '6': {'class_type': 'KSampler', 'inputs': {'model': ['1', 0]}}}, lambda graph: 'id')
         self.at(0, 'graph', frozenset({CONFIG.unet}))
         self.at(1, 'cached', ['1'])
         self.assertEqual(self.seen(), [('draw', 0, None)])
@@ -265,6 +331,52 @@ class WayTest(unittest.TestCase):
         self.assertEqual(known(True, None), (False, False), 'it was started again')
         self.assertEqual(known(True, ours, [other]), (False, True), 'somebody draws in its page at this moment')
         self.assertEqual(known(True, ours, [ours]), (True, False), 'our own work is no surprise')
+
+    def test_a_loader_that_nobody_asks_for_keeps_and_loads_nothing(self):
+        def graph(*files, beside=()):
+            return {**{str(n): {'class_type': 'UNETLoader', 'inputs': {'unet_name': file}} for n, file in enumerate([*files, *beside])}, '20': {'class_type': 'KSampler', 'inputs': {str(n): [str(n), 0] for n in range(len(files))}}}
+        loaded, missing = steps.LOADED, []
+        token = steps.told.set(lambda what, name='', **more: missing.append(sorted(more['missing'])))
+        self.addCleanup(steps.told.reset, token)
+        for sent, there in ((graph('a', 'b'), 'ab'), (graph('c', beside='ab'), 'abc'), (graph('c', beside='ax'), 'ac'), (graph('a'), 'a')):
+            loaded.through(sent, lambda graph: 'id')
+            self.assertEqual(''.join(sorted(loaded.files)), there)
+        self.assertEqual((missing, loaded.missing([])), ([['a', 'b'], ['c'], [], []], {'a'}))
+
+    def test_what_a_text_only_names_after_somebody_else_drew(self):
+        text = {'2': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': 'b'}}, '30': {'class_type': 'TextGenerateV2', 'inputs': {'clip': ['2', 0]}}, '101': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'u'}}}
+        drawing = {'1': text['101'], '2': text['2'], '6': {'class_type': 'KSampler', 'inputs': {'model': ['1', 0], 'positive': ['2', 0]}}}
+        loaded, newest = steps.LOADED, ['mine']
+
+        def api(route, timeout):
+            return {newest[0]: {'prompt': [1, newest[0], {}, {}]}} if 'history' in route else {}
+
+        def card():
+            now = loaded.card()
+            return ''.join(sorted(now.files)), now.sure
+        loaded.through(drawing, lambda graph: 'mine', api)
+        self.assertEqual(card(), ('bu', True))
+        loaded.through(text, lambda graph: 'mine', api)
+        self.assertEqual(card(), ('bu', True), 'our own drawing was the last')
+        newest[0] = 'theirs'
+        loaded.through(text, lambda graph: 'mine', api)
+        self.assertEqual(card(), ('b', False), 'whatever they drew, the image model may be gone')
+        newest[0] = 'mine'
+        loaded.through(text, lambda graph: 'mine', api)
+        self.assertEqual(card(), ('b', False), 'and another text does not bring it back')
+        loaded.through(drawing, lambda graph: 'mine', api)
+        self.assertEqual(card(), ('bu', True))
+
+    def test_a_text_for_another_picture_that_comes_to_nothing(self):
+        token = steps.told.set(self.way.told)
+        self.addCleanup(steps.told.reset, token)
+        self.at(0, 'told', 'write', 'ollama')
+        with steps.for_others():
+            steps.told.get()('made', made=1)
+            steps.told.get()('failed')
+        self.assertEqual([(s.get('bad'), s['made']) for s in self.way.view()['seen']], [(None, 1)], 'its own words are there')
+        steps.told.get()('failed')
+        self.assertTrue(self.way.view()['seen'][0]['bad'])
 
     def test_a_graph_that_is_refused_loads_nothing(self):
         loaded = steps.LOADED
@@ -346,23 +458,24 @@ class TruthTest(unittest.TestCase):
         first = self.press('BUV')
         self.press('')
         self.press('L', turbo=True)
-        self.press('UV', expand=True)
+        self.press('', expand=True)
         self.press('', previous=first, prompt='把背景改成晚上')
         self.press('O BUV', expand=True, helper='ollama')
-        self.press('C BUV', expand=True, helper='clip')
+        self.press('C', expand=True, helper='clip')
         type(self).fast = True
         self.press('Q BUV', expand=True, helper='basalt:Fast-35B-Uncensored')
         self.press('O BUV', expand=True, helper='ollama', count=3, vary=True)
-        self.press('UV UV', expand=True, count=2, vary=True)
-        # The check only needs the text model. Then the picture has to bring the others back.
+        self.press('', expand=True, count=2, vary=True)
+        self.press('C C', expand=True, helper='clip', count=2, vary=True)
+        # The check only needs the text model, and the others stay.
         self.press('', checks='', follow='builtin')
-        self.press('UV', checks='C', follow='clip')
-        self.press('BUV')
+        self.press('', checks='C', follow='clip')
+        self.press('')
         # Reading, talking, and words that are only shown.
         self.main.control('ollama_url', answer=PAIR)
         photo = png(picture())
         self.shown('O', '/api/describe', 'read', 'ollama', upload=photo, bilingual=True)
-        self.shown('O', '/api/describe', 'read', 'ollama', upload=photo, bilingual=True)
+        self.shown('', '/api/describe', 'read', 'ollama', upload=photo, bilingual=True)  # It waits a minute for the next one.
         question = {'messages': [{'role': 'user', 'content': '夕陽要怎麼畫？'}]}
         self.shown('O', '/api/talk', 'talk', 'ollama', **question)
         self.shown('', '/api/talk', 'talk', 'ollama', **question)
@@ -383,6 +496,8 @@ class TruthTest(unittest.TestCase):
         time.sleep(steps.LOOK + 1)
         self.assertEqual([(r['key'], r.get('sure')) for r in self.ask(options={})[:2]], [('load', False), ('draw', None)])
         self.assertLessEqual(self.main.call('/api/steps', {'options': {}})[1]['until'], steps.CHECK, 'nobody tells the page about that, so it asks again')
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'helper': 'builtin'})[0], 200)
+        self.assertEqual([(r['key'], r.get('what'), r.get('sure')) for r in self.ask(options={})[:2]], [('load', 'UV', False), ('draw', None, None)], 'a text of our own only tells about its own model')
         # As long as that work runs, a press would fail. So the plan says what it has to wait for.
         self.main.control(steps_delay=.2)
         urllib.request.urlopen(urllib.request.Request(self.main.settings['comfy_url'] + '/prompt', data=json.dumps({'prompt': graph}).encode()), timeout=5).close()
@@ -396,6 +511,8 @@ class TruthTest(unittest.TestCase):
         self.assertEqual(self.ask(options={})[0]['key'], 'load')
 
     def test_a_large_model_that_is_gone(self):
+        self.main.call('/api/gpu-release', {})  # What another test left.
+        time.sleep(.3)
         self.press('BUV')
         self.press('O BUV', expand=True, helper='ollama:second:35b')
         usual = self.ask(options={'expand': True, 'helper': 'ollama:second:35b'})[0]['usual']
@@ -462,6 +579,13 @@ class TruthTest(unittest.TestCase):
 
     def test_the_built_in_model_reads_and_stays(self):
         """A workbench whose settings keep the models after a text too."""
+        self.reads_and_stays('')
+
+    def test_the_same_when_a_text_names_only_its_own_model(self):
+        with mock.patch.dict(os.environ, NOCTQ_KEEPS_LAST='0'):
+            self.reads_and_stays('UV')
+
+    def reads_and_stays(self, loads_after):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             env = Environment(folder, 'keeps', keep_warm_seconds=300)
             env.start()
@@ -475,13 +599,41 @@ class TruthTest(unittest.TestCase):
                     time.sleep(.05)
                 time.sleep(.5)  # Until its graph has begun.
                 rows = env.call('/api/steps', {'whole': True, 'options': {'preset': 'quality'}})[1]['steps']
-                self.assertEqual((rows[0]['key'], loads(rows)), ('wait', 'UV'), 'the text model is there already')
+                self.assertEqual((rows[0]['key'], loads(rows)), ('wait', loads_after), 'the text model is there already')
                 work.join()
                 since = time.time()
                 env.wait(env.submit(prompt='一碗熱湯', preset='quality'))
-                self.assertEqual(sorted(file for at, files in env.control()['loaded_at'] if at >= since for file in files), sorted([CONFIG.unet, CONFIG.vae]))
+                self.assertEqual(sorted(file for at, files in env.control()['loaded_at'] if at >= since for file in files), sorted([CONFIG.unet, CONFIG.vae] if loads_after else []))
             finally:
                 env.stop()
+
+    def test_the_words_of_the_jobs_in_line(self):
+        """The large model writes for them too, so the plan of the second one says that nothing is loaded for it."""
+        self.main.control('ollama_url', answer=LONG, delay=.8)
+        self.addCleanup(self.main.control, 'ollama_url', delay=.15)
+        self.main.call('/api/gpu-release', {})
+        body, since = {'preset': 'quality', 'expand': True, 'helper': 'ollama'}, time.time()
+        first = self.main.submit(prompt='一碗拉麵', keep_warm=300, **body)
+        told = self.ask(options=body)
+        self.assertEqual((told[0]['note'], told[1]['key'], told[1]['state'], told[1]['note'], loads(told)), ('前面還有 1 張', 'write', 'skip', '和前面的一起寫', ''))
+        jobs = [first, self.main.submit(prompt='一碗熱湯', keep_warm=300, **body), self.main.submit(prompt='一杯熱茶', keep_warm=300, **body)]
+        done = [self.main.wait(jid, seconds=60) for jid in jobs]
+        self.assertEqual(self.loaded(since), 'O BUV')
+        ways = [[(s['key'], s.get('times'), s.get('note')) for s in job['result']['way'] if s['key'] not in ('wait', 'end')] for job in done]
+        self.assertEqual(ways, [[('load', None, None), ('write', 3, '連排隊中的 2 件一起寫'), ('load', None, None), ('draw', None, None)], *[[('draw', None, None)]] * 2])
+
+    def test_a_large_model_that_fails_for_a_job_in_line(self):
+        """The words of the first one are there, so its list says nothing of a failure."""
+        self.main.control('ollama_url', answer=LONG, delay=.8)
+        self.addCleanup(self.main.control, 'ollama_url', answer=LONG, delay=.15, error_line='')
+        self.main.call('/api/gpu-release', {})
+        body = {'preset': 'quality', 'keep_warm': 300, 'expand': True, 'helper': 'ollama'}
+        first, second = self.main.submit(prompt='一碗拉麵', **body), self.main.submit(prompt='一碗熱湯', **body)
+        self.main.wait(first, ('running',), where=lambda j: j['stage'].startswith('補寫第 2 件'))
+        self.main.control('ollama_url', error_line='out of memory')
+        way = self.main.wait(first, seconds=60)['result']['way']
+        self.assertEqual([(s['key'], s.get('bad'), s.get('note')) for s in way if s['key'] in ('load', 'write')], [('load', None, None), ('write', None, None), ('load', None, None)], way)
+        self.main.wait(second, seconds=60)
 
     def test_the_line_and_what_waits(self):
         self.main.control(steps_delay=.1)
