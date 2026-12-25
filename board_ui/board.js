@@ -3894,7 +3894,8 @@ controls(true);count();poll();
  let source=null, mode='paint', drawing=false, ready=false, encoding=false, last=null, keypoint={x:0,y:0}, serial=0;
  const say=text=>{el('drawMessage').textContent=text};
  const back=[],forward=[];
- let referenceRGB=null,dirty=false,badShape=false,kept=null;
+ let referenceRGB=null,dirty=false,badShape=false,kept=null; // referenceRGB: the pixels of the picture itself. Until they are there nothing can be applied.
+ const draws=on=>{ready=on;dialog.toggleAttribute('data-draws',on);};
  function historyButtons(){
   el('maskUndo').disabled=!back.length||encoding;
   el('maskRedo').disabled=!forward.length||encoding;
@@ -3920,7 +3921,7 @@ controls(true);count();poll();
   let l=w,t=h,r=0,b=0,count=0;
   for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++)if(mask[i]>=128){if(x<l)l=x;if(x>=r)r=x+1;if(y<t)t=y;b=y+1;count++;}
   box.hidden=!count||Math.max(w,h)<=1024;chosen=count?{l,t,r,b}:null;nearer();
-  badShape=false;el('drawApply').disabled=encoding;
+  badShape=false;el('drawApply').disabled=encoding||!referenceRGB;
   if(!count){el('maskStats').textContent='尚未選取';return}
   let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';const brief=summary;
   if(!box.hidden){
@@ -3930,14 +3931,14 @@ controls(true);count();poll();
    summary+=' · 虛線裁切 '+(r-l)+' × '+(b-t)+'';
    badShape=Math.min(r-l,b-t)<128||ratio<.4||ratio>2.5;
    if(badShape)summary+=' · 選區太'+(ratio>1?'扁，請加高':'窄，請加寬')+'後再套用';
-   el('drawApply').disabled=badShape||encoding;
+   el('drawApply').disabled=badShape||encoding||!referenceRGB;
   }else summary+=' · 整張推論，僅回貼選區';
   if(narrow.matches){el('maskStats').textContent=badShape?summary.split(' · ').at(-1):brief;return;}
   el('maskStats').textContent=summary+' · 邊緣依選區大小自動羽化 0–6 px'; // the server picks the width
  }
  function pickColor(p){
   const w=paint.width,h=paint.height,px=referenceRGB;
-  if(!px)return;
+  if(!px){say('底圖還在載入，載完就能點選同色區。');return;}
   const seed=Math.floor(p.y)*w+Math.floor(p.x),limit=Number(el('pickTolerance').value);
   const used=new Uint8Array(w*h),queue=new Uint32Array(w*h);
   let read=0,n=0;
@@ -4011,7 +4012,7 @@ controls(true);count();poll();
  dialog.addEventListener('close',()=>{
   if(dialog.open)return;
   referenceRGB=null;back.length=forward.length=0;historyButtons();dialog.classList.remove('plain');
-  el('maskStats').textContent='';el('maskBox').hidden=true;base.style.width='';
+  el('maskStats').textContent='';el('maskBox').hidden=true;base.style.width=base.style.maxWidth=base.style.maxHeight='';
  });
 
  const TOOLS={loop:['drawLoop','把要改的地方圈起來，裡面會自動填滿。兩指可以放大。'],box:['drawFrame','從一角拉到另一角。兩指可以放大。'],paint:['drawPaint','塗在要改的地方。放大之後，筆刷會跟著變細。'],erase:['drawErase','擦掉不想改的部分。放大之後，會擦得更細。'],
@@ -4045,7 +4046,7 @@ controls(true);count();poll();
  const loupe=el('maskLoupe'),glass=loupe.getContext('2d');let side='left';
  function magnify(e){
   const p=position(e),w=wrap.getBoundingClientRect(),k=perDot(),size=116,span=size*k/2,x=p.x-span/2,y=p.y-span/2,n=loupe.width;
-  glass.fillStyle='#0b0d13';glass.fillRect(0,0,n,n);glass.drawImage(base,x,y,span,span,0,0,n,n);glass.globalAlpha=Number(view.style.opacity)||1;glass.drawImage(view,x,y,span,span,0,0,n,n);glass.globalAlpha=1;
+  const f=base.naturalWidth/view.width;glass.fillStyle='#0b0d13';glass.fillRect(0,0,n,n);glass.drawImage(base,x*f,y*f,span*f,span*f,0,0,n,n);glass.globalAlpha=Number(view.style.opacity)||1;glass.drawImage(view,x,y,span,span,0,0,n,n);glass.globalAlpha=1;
   const round=isShape()?7:Math.max(4,brush()/2/span*n);glass.beginPath();glass.arc(n/2,n/2,round,0,Math.PI*2);glass.lineWidth=5;glass.strokeStyle='#111';glass.stroke();glass.lineWidth=2.5;glass.strokeStyle='#fff';glass.stroke();
   if(e.clientY<w.top+size+50){if(e.clientX<w.left+size+50)side='right';else if(e.clientX>w.right-size-50)side='left';}
   loupe.style.top=w.top+8+'px';loupe.style.left=(side==='left'?w.left+8:w.right-size-8)+'px';loupe.hidden=false;
@@ -4168,11 +4169,31 @@ controls(true);count();poll();
  let address=''; // the one of the base picture while the window is open
  el('drawOpen').onclick=async()=>{
   if(!slots[0]||intent!=='edit'||dialog.open)return;
-  touchComposer();const token=++serial;source=slots[0];ready=false;encoding=false;dirty=false;badShape=false;chosen=null;showMore(false);setMode(liked??(narrow.matches?'loop':'paint'));cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
-  if(source.result?.thumb_url)base.src=viewOf(source.result); // It is seen while all of it is on its way.
+  touchComposer();const token=++serial;source=slots[0];draws(false);encoding=false;dirty=false;badShape=false;chosen=null;showMore(false);setMode(liked??(narrow.matches?'loop':'paint'));cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
+  const {thumb_url,size,alpha}=source.result??{},here=()=>token===serial&&dialog.open&&source===slots[0];let again=false,came=false;
+  const lay=(w,h)=>{view.width=paint.width=w;view.height=paint.height=h;el('maskZoom').value='1';enlarge(1);};
+  const begin=async()=>{ // From here on somebody can draw.
+   const w=paint.width,h=paint.height;
+   if(regionFile){
+    const maskFile=regionFile,v=await decodePlainGrayPng(maskFile,w,h);
+    if(!here())return;
+    if(maskFile!==regionFile)throw Error('遮罩已變更，請重新開啟畫布。');pc.putImageData(v,0,0);
+   }
+   keypoint={x:w/2,y:h/2};
+   again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
+   redraw();draws(true);el('maskOpacity').oninput();enlarge(1);
+   if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
+   showBounds();view.focus();
+  };
   try{
-   const file=source.file||await fetch(source.url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.blob();}).catch(()=>{throw Error('無法讀取底圖。');});if(token!==serial||!dialog.open||source!==slots[0])return;
-   if(address)URL.revokeObjectURL(address);address=URL.createObjectURL(file);const image=new Image();image.src=address;await image.decode();if(token!==serial||!dialog.open||source!==slots[0])return;
+   const all=source.file?Promise.resolve(source.file):fetch(source.url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.blob();}).catch(()=>{throw Error('無法讀取底圖。');});all.catch(()=>{});
+   if(thumb_url)base.src=viewOf(source.result); // It is seen while all of it is on its way, and its size is known, so somebody can draw on it.
+   if(thumb_url&&size&&!alpha&&Math.max(...size)<=limits.region_side){
+    lay(...size);await Promise.race([base.decode().catch(()=>all),all]);if(!here())return;
+    if(base.naturalWidth){await begin();if(!here())return;say('可以先畫。底圖載完就能套用。');}
+   }
+   const file=await all;if(!here())return;
+   if(address)URL.revokeObjectURL(address);address=URL.createObjectURL(file);const image=new Image();image.src=address;await image.decode();if(!here())return;came=true;
    const w=image.naturalWidth,h=image.naturalHeight;if(!w||!h||Math.max(w,h)>limits.region_side)throw Error('畫選支援長邊 '+limits.region_side+' 像素以下的底圖。');
    let header;
    try{
@@ -4186,26 +4207,20 @@ controls(true);count();poll();
     const cx=check.getContext('2d',{willReadFrequently:true});if(!cx)throw Error();
     cx.drawImage(image,0,0);const alpha=cx.getImageData(0,0,w,h).data;
     for(let i=3;i<alpha.length;i+=4)if(alpha[i]!==255)throw Error('透明像素');
-    if(token===serial&&dialog.open)referenceRGB=alpha;
+    if(!here())return;referenceRGB=alpha;
    }catch(_){throw Error('底圖含透明像素，或無法安全檢查；原遮罩未變更。');}
-   if(token!==serial||!dialog.open||source!==slots[0])return;
-   base.src=address;view.width=paint.width=w;view.height=paint.height=h;pc.clearRect(0,0,w,h);
-   if(regionFile){
-    const maskFile=regionFile,v=await decodePlainGrayPng(maskFile,w,h);
-    if(token!==serial||!dialog.open||source!==slots[0])return;
-    if(maskFile!==regionFile)throw Error('遮罩已變更，請重新開啟畫布。');pc.putImageData(v,0,0);
-   }
-   if(token!==serial||!dialog.open||source!==slots[0])return;keypoint={x:w/2,y:h/2};
-   const again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
-   redraw();ready=true;el('maskOpacity').oninput();el('maskZoom').value='1';el('maskZoom').onchange();
-   if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
-   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');view.focus();
-  }catch(e){if(token===serial&&dialog.open)say(e.message||'無法讀取底圖。');}
+   base.src=address;
+   if(!ready||paint.width!==w||paint.height!==h){draws(false);lay(w,h);await begin();if(!here())return;}
+   showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');
+  }catch(e){if(token===serial&&dialog.open){
+   const keeps=ready&&dirty&&!came;if(keeps)kept={source,data:pc.getImageData(0,0,paint.width,paint.height)}; // The line was gone. What was drawn is there again the next time.
+   draws(false);drawing=false;path=null;el('drawApply').disabled=true;say((e.message||'無法讀取底圖。')+(keeps?'畫好的選區留著，再開一次畫布就會帶回。':''));
+  }}
  };
  window.noctqUnapplied=()=>dialog.open||!!kept&&kept.source===slots[0];
- dialog.addEventListener('close',()=>{if(dialog.open)return;if(ready&&dirty){kept={source,data:pc.getImageData(0,0,paint.width,paint.height)};toast('選區沒有套用。再開一次畫布就會帶回。');}el('restoreCancelNotice')?.remove();serial++;ready=false;encoding=false;drawing=false;source=null;base.removeAttribute('src');if(address)URL.revokeObjectURL(address);address='';cursor.hidden=true;});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;if(ready&&dirty){kept={source,data:pc.getImageData(0,0,paint.width,paint.height)};toast('選區沒有套用。再開一次畫布就會帶回。');}el('restoreCancelNotice')?.remove();serial++;draws(false);encoding=false;drawing=false;source=null;base.removeAttribute('src');if(address)URL.revokeObjectURL(address);address='';cursor.hidden=true;});
  el('drawApply').onclick=async()=>{
-  if(!ready||encoding||badShape||source!==slots[0])return;const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
+  if(!ready||!referenceRGB||encoding||badShape||source!==slots[0])return;const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
   try{const blob=await maskPng();if(token!==serial||!dialog.open||source!==slots[0])return;if(blob.size>4*1024*1024)throw Error('遮罩超過 4 MiB，請縮小畫選範圍或改用灰階 PNG。');
    const figure=regionFile?.pose;touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});if(figure)regionFile.pose=figure;el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用選區。';err();dirty=false;dialog.close();controls(true);
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法建立遮罩，請重試。');}
@@ -5628,7 +5643,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ring=document.createElement('span');ring.className='v154-brush';ring.hidden=true;ring.setAttribute('aria-hidden','true');work.append(ring);
   let last=null,raf=0;
   const hide=()=>{last=null;ring.hidden=true;if(raf)cancelAnimationFrame(raf);raf=0;};
-  const render=()=>{raf=0;if(!last||!dialog.open||!['paint','erase'].includes(dialog.dataset.mode)||byId('drawApply')?.disabled||!view.width){ring.hidden=true;return;}
+  const render=()=>{raf=0;if(!last||!dialog.open||!['paint','erase'].includes(dialog.dataset.mode)||!dialog.hasAttribute('data-draws')||!view.width){ring.hidden=true;return;}
    const r=view.getBoundingClientRect(),p=work.getBoundingClientRect();
    if(!r.width||!r.height||last.x<r.left||last.x>r.right||last.y<r.top||last.y>r.bottom){ring.hidden=true;return;}
    const diameter=Math.max(1,Number(size.value)*r.width/view.width);
