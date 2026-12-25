@@ -43,7 +43,8 @@ WRONG = '草稿或對話的資料格式不正確。'
 FULL = '電腦的磁碟滿了，沒有存下來。請先清出一些空間。'
 MADE = ('CREATE TABLE IF NOT EXISTS shared(id TEXT PRIMARY KEY, kind TEXT, key TEXT, place INTEGER, rev INTEGER, changed TEXT, device TEXT, '
         'last TEXT, heard TEXT, how TEXT, ended TEXT, pictures TEXT, body TEXT)')
-INDEXES = ('CREATE INDEX IF NOT EXISTS shared_rev ON shared(rev)', 'CREATE INDEX IF NOT EXISTS shared_kind ON shared(kind, key)')
+INDEXES = ('CREATE INDEX IF NOT EXISTS shared_rev ON shared(rev)', 'CREATE INDEX IF NOT EXISTS shared_news ON shared(kind, rev)', 'CREATE INDEX IF NOT EXISTS shared_turns ON shared(kind, key, place)',
+           'CREATE INDEX IF NOT EXISTS shared_pictures ON shared(pictures) WHERE pictures IS NOT NULL')
 log = logging.getLogger('noctq-board.shared')
 _one = threading.Lock()
 _now = {'store': '', 'rev': 0}
@@ -235,7 +236,7 @@ def draft_of(row, picture):
 def stands(c, sent, at, picture):
     """What became of one write. now: something else stands there, such as an end that has overtaken these words. The page may have passed that number already."""
     row = c.execute('SELECT * FROM shared WHERE id=?', (at,)).fetchone()
-    mine = row['last'] == sent['writer'] and json.loads(row['heard'])[sent['writer']] == sent['n'] and not sent['again']
+    mine = row['last'] == sent['writer'] and json.loads(row['heard'])[sent['writer']] == sent['n']
     return {'id': sent['id'], 'at': at, 'rev': row['rev'], 'n': sent['n'], **({} if mine else {'now': (draft_of if row['kind'] == DRAFT else turn_of)(row, picture)})}
 
 
@@ -278,7 +279,7 @@ def changes(c, since, store, picture, asking):
 
 
 def turns(c, talk, since):
-    rows = c.execute('SELECT * FROM shared WHERE kind=? AND key=? AND rev>? ORDER BY place', (TURN, talk, since)).fetchall()
+    rows = c.execute('SELECT * FROM shared WHERE kind=? AND key=? AND +rev>? ORDER BY place', (TURN, talk, since)).fetchall()
     return [turn_of(row) for row in rows if row['body'] or since]
 
 

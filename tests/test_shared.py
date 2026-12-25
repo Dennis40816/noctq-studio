@@ -470,6 +470,17 @@ class Drafts(Served):
         self.assertEqual([(r['id'], r['how'], 'body' in r) for r in gone], [('go', 'cleared', False)])
         self.assertNotIn('go', [r['id'] for r in self.look()['drafts']], 'a page that asks for all of it only gets what is open')
 
+    def test_words_that_were_overtaken_hear_what_stands_there(self):
+        self.write(self.draft('over', n=1, body={'prompt': 'a'}))
+        self.write(self.draft('over', n=3, how='sent'))
+        row = self.write(self.draft('over', n=2, body={'prompt': 'ab'}), since=self.look()['rev'])['rows'][0]
+        self.assertEqual((row['now']['how'], 'body' in row['now']), ('sent', False), 'although the page has passed that number')
+
+    def test_a_question_and_the_end_of_its_words_are_one_write(self):
+        self.write(self.draft('box', body={'question': '?'}, key='talk:new'))
+        told = self.write(self.turn('fresh', 'q', end='cut'), self.draft('box', n=2, how='sent', key='talk:new'), since=1)
+        self.assertEqual(([r['how'] for r in told['drafts'] if r['id'] == 'box'], [t['id'] for t in told['talks'] if t['id'] == 'fresh']), (['sent'], ['fresh']))
+
     def test_what_is_no_draft_is_refused_and_nothing_of_it_is_stored(self):
         good = self.draft('good', body={'prompt': 'x'})
         for wrong in ({**good, 'n': 'x'}, {**good, 'n': 0}, {**good, 'kind': 'store'}, {**good, 'body': 'x'}, {**good, 'id': ''}, {**self.turn('', 'x')}, 'x'):
@@ -605,10 +616,10 @@ class Talks(Served):
         self.assertEqual(self.talk('nobody')['turns'], [])
 
     def test_an_older_conversation_keeps_its_time(self):
-        self.write(*({**self.turn('moved', f'm{n}'), 'when': 1.7e12} for n in range(3)))
+        self.assertEqual([[*row] for row in self.write(*({**self.turn('moved', f'm{n}'), 'when': 1.7e12, 'again': True} for n in range(3)))['rows']], [['id', 'at', 'rev', 'n']] * 3, 'what was sent does not come back')
         head = self.head('moved')
         self.assertEqual((head['changed'], head['count']), ('2023-11-14T22:13:20+00:00', 3))
-        self.write(*({**self.turn('moved', f'm{n}'), 'when': 1.7e12} for n in range(3)), writer='desk')
+        self.write(*({**self.turn('moved', f'm{n}'), 'when': 1.7e12, 'again': True} for n in range(3)), writer='desk')
         self.assertEqual((self.head('moved')['rev'], self.head('moved')['count']), (head['rev'], 3), 'moved twice, and there once')
 
     def test_delete_and_take_back(self):
