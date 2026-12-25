@@ -1361,15 +1361,18 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools{flex-wrap:wrap;gap:6px}
  .tools>:is(#addImage,.pop,.opt:has(select)){flex:1 1 15%;min-width:0;border-radius:13px;background:var(--hover)}
  .tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){position:relative;display:block;height:54px}
+ .tools>:is(#aspectRow,#sizeRow):not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 3px;font-size:13px;font-weight:500;line-height:1.2}
+ .tools>.opt>.tile-word{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .tools>#addImage:not([hidden]),.tools>.pop>summary{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;padding:0 3px;font-size:13px;font-weight:500;line-height:1.2}
  .tools>.pop>summary{width:100%;height:100%;border-radius:inherit}
  :is(.tools,.attach-tools) .pop>summary::after,.tools .plain-select::picker-icon{display:none} /* there is no room for the arrows */
  #writeLabel{font-size:12.5px;letter-spacing:-.2px}
  .tools>.pop>summary>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .tools>.opt>select{position:absolute;inset:0;width:100%;min-width:0;height:100%;padding:28px 3px 4px;justify-content:center;font-size:13px;font-weight:500;text-align:center;text-align-last:center;text-overflow:ellipsis;overflow:hidden;border-radius:inherit}
+ .tools>.opt>select{position:absolute;inset:0;width:100%;min-width:0;height:100%;opacity:0;cursor:pointer}
+ .tools>.opt:has(select:focus-visible){outline:2px solid var(--hue);outline-offset:2px}
+ .tools>.opt:has(select:disabled)>:not(select){opacity:.45}
  .tile-icon,.tools>#addImage>svg{display:block;flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
- .tools>.opt>:is(#ratioMark,.tile-icon){position:absolute;z-index:1;top:20px;left:50%;margin:0;translate:-50% -50%;pointer-events:none}
- .tools #ratioMark{scale:1.25;border-color:currentColor}
+ .tools #ratioMark{display:block;box-sizing:border-box;margin:4px 0;scale:1.35;border-color:currentColor}
  .tile-word{display:inline}
  #writeMenu{display:block}
  #writeMenu.on>summary{color:var(--hue)}
@@ -1447,7 +1450,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .job.ready>.actions>.less:not([aria-pressed=true]){display:none}
  .job.ready>.actions>.button{flex:none;width:36px;min-height:40px;height:40px}
  .job.ready>.prompt-preview{grid-area:2/1/3/3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.45}
- .job.ready>.job-meta{grid-area:3/1;align-self:center}
+ .job.ready>.job-meta{grid-area:3/1;align-self:center;flex-wrap:wrap;gap:0 8px;font-size:12px}
+ .job.ready>.job-meta>*{margin:0;white-space:nowrap}
  /* A long text: a button beside it, and then the whole screen. */
  #form{position:relative}
  #counter:not(.near){display:none} /* the button says it */
@@ -1541,7 +1545,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop:has(#prompt:focus) .hello,#desktop:has(#prompt:focus)>#reel{display:none}
  .tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){height:40px}
  .tools>.pop>summary>.tile-icon,.tools>#addImage>svg,.tools>.opt>:is(#ratioMark,.tile-icon){display:none}
- .tools>.opt>select{padding-block:4px}
  .tools>#submit{min-height:46px}
  body:not(:has(dialog[open]))>#toast{top:5px;left:8px;translate:none;max-width:calc(100vw - 16px)} /* not on what is typed */
  #desktop:not([data-view=home]):has(#prompt:focus){grid-template-rows:minmax(0,1fr) auto auto}
@@ -1575,7 +1578,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){height:38px}
  #promptBar>.ghost{height:30px}
  .tools>.pop>summary>.tile-icon,.tools>#addImage>svg,.tools>.opt>:is(#ratioMark,.tile-icon){display:none}
- .tools>.opt>select{padding-block:4px}
  .tools>#submit{min-height:42px}
  body:not(:has(dialog[open]))>#toast{left:26.5vw;max-width:50vw} /* on the picture, not on what is typed */
  #drawDialog{padding:8px 10px}
@@ -1617,6 +1619,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button){position:relative}
  :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button)::after{content:"";position:absolute;inset:-7px 0}
  .job-family::after{content:"";position:absolute;inset:-8px -8px -8px -6px}
+ .tile-count{pointer-events:none} /* too small for a finger: a swipe spreads the group, a touch shows the picture */
+ .fan-bin{min-height:44px}
  .tip::after{inset:-6px}
  .text-action::after{inset:-7px -4px}
  .layer a::after,.sheet>a::after{inset:-10px 0}
@@ -1638,7 +1642,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  :is(#trainDraftsRow,.train-desk,.pic-head) .tip::after{content:none}
  #emergencyStop::after{content:"";position:absolute;inset:-5px 0}
 }
-@media(pointer:coarse){:is(input,select,textarea):not(#prompt,#aspect,#size,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
+@media(pointer:coarse){:is(input,select,textarea):not(#prompt,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
 @media(max-height:640px){.hello{margin-bottom:14px}.hello p{display:none}}
 
 @media(prefers-reduced-motion:no-preference){

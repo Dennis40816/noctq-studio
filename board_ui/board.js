@@ -527,8 +527,13 @@ const queue=(()=>{
  el('lineOpen').onclick=open;el('trainLine').onclick=open;
  return {draw,join:rowsOf=>{more.push(rowsOf);}};
 })();
+// On a phone the two selects are tiles. The select lies over its tile without being seen, for its letters have to be larger than the ones of a tile.
+function nameTiles(){
+ for(const [select,word] of [[el('aspect'),el('aspectWord')],[size,el('sizeWord')]]){const full=select.selectedOptions[0]?.textContent.trim()??'',now=select===size?full:full.split(' ')[0];if(word.textContent!==now)word.textContent=now;}
+}
+for(const select of [el('aspect'),size])select.addEventListener('change',nameTiles);
 function setButton(){
- renderSeed();
+ renderSeed();nameTiles();
  candidateNotice();
  const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
  const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
