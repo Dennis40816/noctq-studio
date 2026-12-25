@@ -95,8 +95,8 @@ const isleView=(()=>{
   const time=left==null?'':left<1.5?'快好了':'剩 '+longLeft(left),short=left==null?'':left<1.5?'快好了':'剩 '+shortLeft(left),first=why?'等待顯卡':stage;
   v.big=done?'畫好了':halt?'停了':bad?'沒畫成':asks?'停止中':time||first;v.say=done||halt||bad||asks?v.big:short||first;
   const b=n?n.batch:data.batch,again=data.redrawing===j.id,whole=!!n&&b?.total>1,took=whole?(Date.parse(b.ended)-Date.parse(data.jobs.find(x=>x.id===b.ids[0])?.created))/1000:j.result?.timing?.total??j.result?.seconds;
-  v.sub=done?[took>0&&(whole?'整組用了 ':'用了 ')+span(took),n?.again&&'上一張沒有照做「'+n.missed.join('、')+'」，所以補畫了這張'].filter(Boolean):halt?[n?.back?'句子已放回輸入框':'']:bad?[j.error||'沒有回報原因']:
-   [time&&!asks?again?'自動重畫':key==='draw'?'繪製中':first:again?'自動重畫':'',gone>=1&&(why?'已等 ':'已用 ')+span(gone),left>120&&'約 '+clockAt(now+left*1000)+' 畫好'];
+  v.sub=done?[took>0&&(whole?'整組用了 ':'用了 ')+span(took),n?.again&&(n.missed.length?'上一張沒有照做「'+n.missed.join('、')+'」，所以補畫了這張':'上一張是壞的，所以重畫了這張')].filter(Boolean):halt?[n?.back?'句子已放回輸入框':'']:bad?[j.error||'沒有回報原因']:
+   [time&&!asks?again?'自動重畫'+(o.round>1?'，第 '+o.round+' 次':''):key==='draw'?'繪製中':first:again?'自動重畫':'',gone>=1&&(why?'已等 ':'已用 ')+span(gone),left>120&&'約 '+clockAt(now+left*1000)+' 畫好'];
   v.step=j.stage==='取樣中'&&j.total&&going?j.step+' / '+j.total:'';
   const steps=j.result?.steps,seed=j.result?.seed??o.seed; // While it is drawn the way shows the steps. Here they would make the line longer in the middle of the work.
   v.what={id:j.id,asked:w.asked(j),sent:w.sent(j)!==w.asked(j)?w.sent(j):'',soon:going&&!!o.expand,pictures:[[j.reference2_url,'參考圖'],...(j.style_urls??[]).map(u=>[u,'畫風參考'])].filter(p=>p[0]),

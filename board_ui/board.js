@@ -366,7 +366,7 @@ const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。
  basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
-const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
+const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:noctqRepair.wish()}:{})}:body;
 const writer=el('writer'); // the same choice, where the length is chosen
 const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
@@ -592,7 +592,7 @@ function setButton(){
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':submit.textContent;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').textContent=submit.textContent;el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
- for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫':'';}
+ for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫。少了東西時，會特別交代':'';}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(isBusy()||sending||restoring);
 }
@@ -1742,7 +1742,7 @@ function fillParts(j,same){
  const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
   deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['排除詞',typeof r?.negative==='string'?r.negative||'不使用':'']];
  for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
- const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
+ const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
  if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
@@ -2076,7 +2076,7 @@ const familyOf=j=>j.family??j.id,placeOf=j=>j.folder??'',everyJob=()=>[...data.j
 function families(jobs,counts=null){
  const found=new Map(),going=j=>['waiting','queued','running'].includes(j.status);
  for(const j of jobs){const id=familyOf(j);found.has(id)?found.get(id).push(j):found.set(id,[j]);}
- return [...found].map(([id,all])=>({id,all,shown:all.find(j=>j.result&&!j.missing)??all.find(going)??all[0],busy:all.find(going)??null,size:counts?counts[id]??1:all.length}));
+ return [...found].map(([id,all])=>({id,all,shown:all.find(j=>j.result&&!j.missing&&!j.result.behind)??all.find(j=>j.result&&!j.missing)??all.find(going)??all[0],busy:all.find(going)??null,size:counts?counts[id]??1:all.length}));
 }
 // Every picture of one group, oldest first.
 const familyIds=(jobs,id)=>jobs.filter(j=>familyOf(j)===id).map(j=>j.id).reverse();
@@ -2586,7 +2586,7 @@ async function poll(hold=0){
   const running=new Set([...data.jobs.filter(j=>['waiting','queued','running'].includes(j.status)),...lineNow()].map(j=>j.id)),ended=next.jobs.find(j=>running.has(j.id)&&['done','failed'].includes(j.status));
   if(data.active&&!next.active)settledAt=Date.now();
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
-  const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
+  const before=candidates;candidates=next.batch??null;
   for(const j of next.jobs)if(running.has(j.id)&&j.result&&studio.current()!==j.id)noctqWall.land(j);
   data=withOlder(next);dropViews();lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(next.page&&!outdated&&next.page!==PAGE.page){outdated=true;tellOutdated();}
@@ -2600,10 +2600,7 @@ async function poll(hold=0){
    if(goesOn&&stopped&&studio?.current()===ended.id)studio.source();
    island?.ended(ended,!!before);
   }
-  if(repeated&&repeated!==next.redrawing){
-   const j=data.jobs.find(x=>x.id===repeated&&x.result);
-   if(j){studio?.advance(j.options.redraw_of,j);island?.again(j,j.options.missed??[]);}
-  }
+  noctqRepair.sync();
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
   if(before&&candidates?.id!==before.id&&next.last_batch?.id===before.id){
    const {done:n,total,reason,failed}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張'+(failed+n>=total?'。':'後停止。'):n+' 張候選都畫好了。');
@@ -2673,7 +2670,7 @@ el('form').onsubmit=async e=>{
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if(after)body.after=after;
   if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
-  body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
+  body=noctqRepair.ask(withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow()));
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url){reuse={id:j.id,...used};noctqChain.sent(used.slots[0],j.id);if(used.region)noctqChain.circled(used.region,el('regionReach').checked,spot);}
   sentWords.set(j.id,{kind,text:raw,written,art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision,seed:noctqChain.lentNow()?testSeed.value:''});noctqChain.spent();
@@ -4183,7 +4180,7 @@ function createStudio(){
   el('canvasActions').hidden=!resultView;renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
   const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;const turn=own?turnOf(job):null,count=turn?turn.join(' / '):String(everywhere);if(el('bigCount').textContent!==count){el('bigCount').textContent=count;el('bigCount').setAttribute('aria-label',(turn?'這組第 '+turn[0]+' 張，共 '+turn[1]+' 張':'這組 '+everywhere+' 張')+'，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
-  el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
+  noctqRepair.draw(resultView?job:null);el('sameAgain').hidden=!resultView||!!job.archived_at||!noctqRepair.weighs(job);
   // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
   const lost=job?.status==='failed'&&!resultView,why=lost&&!wasStopped(job)?job.error||'':'',below=lost&&!!src;
   if(lost&&!onWall())failures.read(job);
@@ -4336,7 +4333,7 @@ function createStudio(){
   sign('canvasCompare','和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');sign('canvasLarge','放大預覽',expand,'放大');sign('deedSave','下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4','下載');sign('canvasInfo','提示詞與設定','M12 11v6M12 7.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0','詳細');
   sign('canvasMask','修改選區','M8.500 19c-3.500-1-5-3.600-5-6.500C3.500 7.700 7.300 4.500 12 4.500s8.500 3.200 8.500 7.500-3.800 7-8 7c-1.200 0-1.500 1.500-.500 2.200','修改選區');sign('viewReport','中英分析','M5 5h14M5 10h14M5 15h9M5 20h6','中英分析');}
  el('deedRow').addEventListener('click',e=>{if(e.target.closest('.way'))el('deeds').open=false;});
- el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
+ el('canvasAgain').onclick=()=>void drawAgain(job,noctqRepair.weighs(job)?'/api/redraw':'/api/again');
  // Without a base picture there is nothing of its own to show, so the person is back among the pictures.
  function source(){openInfo(false);zoom.reset();if(slots[0]){home=false;job=null;wall=false;paint(false);}else if(home)paint(false);else{wall=true;watched='';job=newest();if(!job&&!making)return toHome();paint(true);}}
  let writing=false;for(const kind of ['focus','pointerdown','input'])prompt.addEventListener(kind,()=>{writing=true;}); // The cursor may still stand there from the words that were sent.
@@ -4384,8 +4381,8 @@ function createStudio(){
   leaveHome();if(previous?.id!==from.id){epoch++;pin=null;intent='edit';setBase(from,true);controls(true);}job=from;wall=false;abreast='';paint(true);make(true);
  }
  function reuse_(j){if(!j)return;toBox(j);sayAgain(j);caret();}
- noctqChain.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
- el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
+ noctqChain.wire();noctqRepair.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
+ el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
  // A picture can be dropped anywhere. The two tiles take their own drops first.

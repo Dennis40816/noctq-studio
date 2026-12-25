@@ -3002,9 +3002,22 @@ const flows = {
     await sleep(500);
     assert.equal(await p.run(`data.active`), null, 'nothing starts by itself');
     await tidy('by hand');
+    assert.equal(await p.run(text('#canvasRedraw')), '現在補'); for (const [w, h] of [[390, 844], [360, 640], [1366, 768]]) { await p.size(w, h); await sleep(150); await tidy('one line for the result, ' + w); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `result-${w}.png`)); }
     await p.click('#canvasRedraw');
     await p.until(`data.jobs.length===6&&${finished(6)}&&studio.current()===data.jobs[0].id`, 'the second one is on the canvas');
     assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
+    // Up to three times by itself. Only a better one comes to the front, and the line offers the others.
+    await p.until('!data.looking'); await p.run(`redrawCheck.checked=true;redrawCheck.dispatchEvent(new Event('change'))`); await p.pick('#redrawTimes', '2'); await control({seen: [without], steps_delay: .1}); await make('小孩放風箏');
+    const said = `[${shown('#repairSays')}&&${text('#repairSays')},${shown('#canvasRedraw')}&&${text('#canvasRedraw')}]`;
+    await p.until(`!!data.redrawing&&JSON.stringify(${said})==='["正在再畫一張","不用了"]'`, 'the line says what goes on'); await tidy('drawn once more'); const first = await p.run('studio.current()');
+    await p.until(`JSON.stringify(${said})==='["正在再畫一張，第 2 次","不用了"]'`, 'the second time', 40000); await p.click('#canvasRedraw'); await control({steps_delay: .01}); await p.until('!data.active&&!data.looking&&data.jobs.length===8', 'it ends, and leaves nothing');
+    assert.deepEqual(await p.run(`[studio.current(),${said},families(data.jobs).find(f=>f.id===familyOf(data.jobs[0])).shown.id,data.jobs[0].result.behind]`), [first, [false, '看第二張'], first, true], 'the first one stays in front');
+    await p.click('#canvasRedraw'); await p.until(`studio.current()!=='${first}'`, 'the second one is a press away');
+    // A broken one is drawn once more at once.
+    await control({mode: 'black once', seen: [complete]}); await send('小孩放風箏'); await p.until(`data.jobs.length===10&&${finished(10)}&&studio.current()===data.jobs[0].id&&!data.looking`, 'the good one is on the canvas'); assert.deepEqual(await p.run(`[data.jobs[0].options.round,${shown('#said')}]`), [0, false]);
+    // What is missing in a picture that was changed since is added to the newest one.
+    await control({seen: [without]}); await p.run(`redrawCheck.checked=false;redrawCheck.dispatchEvent(new Event('change'))`); await make('小孩放風箏'); await p.until(shown('#canvasRedraw')); const old = await p.run('data.jobs[0].id');
+    await control({seen: [complete]}); await make('大衣改成紅色'); await p.until('!data.looking'); await p.run(`studio.show(data.jobs.find(j=>j.id==='${old}'))`); await p.click('#canvasRedraw'); assert.deepEqual(await p.run('[prompt.value,previous.id===data.jobs[0].id]'), ['補上風箏', true]);
   },
   async size() {
     await guess();

@@ -17,6 +17,7 @@
 <script defer src="/static/home.js?v={{assets}}"></script>
 <script defer src="/static/chain.js?v={{assets}}"></script>
 <script defer src="/static/apart.js?v={{assets}}"></script>
+<script defer src="/static/repair.js?v={{assets}}"></script>
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
@@ -85,14 +86,14 @@
   <button type="button" id="bigCount" title="看整組圖" hidden></button>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul></div><button type="button" id="canvasRedraw" class="button" hidden>補畫一次</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>現在補</button></div></section>
  <section id="lost" aria-label="為什麼沒有畫成" hidden><p id="lostWhy" role="status"></p></section>
  <div id="canvasToolbar" hidden>
   <button type="button" id="toWall" class="ghost named" aria-label="全部圖片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span><b>全部</b><i>圖片</i></span></button>
   <select id="canvasZoom" class="plain-select" aria-label="畫布縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select>
   <div class="canvas-tools">
    <button type="button" id="viewResult" class="ghost named" aria-pressed="true" hidden></button>
-   <button type="button" id="canvasAgain" class="ghost named direct" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400"/></svg><span>再來一張</span></button>
+   <button type="button" id="canvasAgain" class="ghost named direct" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400"/></svg><span>再畫一張</span></button>
    <button id="canvasStar" class="ghost star" type="button" hidden></button>
    <details id="intoMenu" class="pop" hidden><summary id="canvasInto" class="ghost"></summary><div class="sheet deeds"></div></details>
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
@@ -111,6 +112,7 @@
      </div>
      <button type="button" id="fromRoot" class="deed" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
      <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
+     <button type="button" id="sameAgain" class="deed direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
      <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
      <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
      <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
@@ -574,7 +576,8 @@
   <h3 id="drawBoxTitle" class="layer-name">畫圖時</h3>
   <div class="layer-part" role="group" aria-labelledby="afterTitle"><h4 id="afterTitle" class="layer-title">畫完之後</h4>
    <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div>
-   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒照指令做時，自動補畫一次</label><button type="button" class="tip" aria-label="說明：兩張圖都會留著。&#10;一次畫多張時不補畫。"></button></div>
+   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒畫到就再畫一張</label><select id="redrawTimes" class="plain-select" aria-label="最多再畫幾次"><option value="1">1 次</option><option value="2">2 次</option><option value="all">直到都畫到</option></select><button type="button" class="tip" aria-label="說明：比較好的那張放在前面，每張都會留著。&#10;一次畫多張時不再畫。&#10;有些要求模型畫不出來。選「直到都畫到」時，要自己按「不用了」。"></button></div>
+   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="mendCheck" checked> 壞掉的圖馬上重畫</label><button type="button" class="tip" aria-label="說明：全黑、只有一片單色、像雜訊，或改了卻完全沒變的圖，會換種子再畫一次。&#10;第一張會留著。"></button></div>
   </div>
   <div class="layer-part" role="group" aria-labelledby="typingTitle"><h4 id="typingTitle" class="layer-title">打字的時候</h4>
    <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div>

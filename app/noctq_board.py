@@ -93,6 +93,7 @@ redraw_wish = None  # The last finished picture, when it may be drawn once more 
 redraw_next = None  # The same picture after its check found that it misses something.
 redrawing = None  # That job while it runs. It makes way for whatever the user asks for.
 yielding = None  # The same job from the moment it has to go.
+mend_next = None  # A finished picture that came out broken and is drawn once more.
 assistant_task = None
 vision_active = False
 vision_state = None
@@ -223,7 +224,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind')
 
 
 def state(row):
@@ -694,6 +695,7 @@ async def process(jid, opts, reference, prompt, after_failure=False):
         if redrawing == jid:
             redrawing = yielding = None
         next_in_batch(jid, reason, bool(res) and res.get('checks', {}).get('level') == 'warn', over)
+        mend(jid, opts)
         bump()
         looker.start()
 
@@ -710,7 +712,7 @@ def look_at(res, opts, reference):
 
 
 async def finish(jid, res, clock=None, opts=None, reference=None):
-    global redraw_wish
+    global redraw_wish, mend_next
     if not result_file({'status': 'done', 'result': json.dumps(res)}):
         raise RuntimeError('找不到驗證過的輸出圖。')
     res['checks'] = await asyncio.to_thread(look_at, res, opts or {}, reference)
@@ -720,10 +722,17 @@ async def finish(jid, res, clock=None, opts=None, reference=None):
         res['owned_more'] = await asyncio.to_thread(owned_png.other_proofs, jid, res, OUT, DB)
     if clock:
         res['timing'] = clock.result()
+    by_itself = bool(opts) and 'round' in opts
+    if by_itself:
+        res['behind'] = True  # Until it is known to be better than the one before, see weigh().
     await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
     if opts and opts.get('redraw_of'):
         await asyncio.to_thread(add_result, opts['redraw_of'], redrawn=jid)
-    if opts and opts.get('follow'):
+    if by_itself and not opts.get('follow'):
+        await asyncio.to_thread(weigh, jid)
+    if opts and opts.get('mend') and redraw.broken(res):
+        mend_next = jid  # Nothing to compare in it. process() draws it again at once.
+    elif opts and opts.get('follow'):
         keep = opts.get('keep_warm')
         if opts.get('redraw'):  # The next picture may start right after the check.
             redraw_wish = jid
@@ -761,9 +770,34 @@ def idle():
     return active is None and not line and not vision_active and not ahead.running and not noctq_talk.going() and not maintenance.draining and not noctq_stop.closing.is_set()
 
 
+def tries_of(jid):
+    """The first picture of a request and what was drawn again of it without being asked, the oldest first."""
+    root = (stored_options(jid) or {}).get('redraw_of') or jid
+    with db() as c:
+        rows = c.execute("SELECT * FROM jobs WHERE id=? OR created>=(SELECT created FROM jobs WHERE id=?) AND json_extract(options,'$.redraw_of')=? AND json_extract(options,'$.round') IS NOT NULL ORDER BY created, id",
+                         (root, root, root)).fetchall()
+    return [row for row in map(dict, rows) if result_file(row) and not row['archived_at']]
+
+
+def weigh(jid):
+    """The better one of the tries stands in front. The others stay in their group behind it. Returns the row in front and all of them."""
+    tries = tries_of(jid)
+    if not tries:
+        return None, []
+    best = redraw.front([(row['id'], json.loads(row['result'])) for row in tries])
+    for row in tries:
+        behind, known = row['id'] != best, json.loads(row['result'])
+        if 'behind' in known and known['behind'] != behind:
+            add_result(row['id'], behind=behind)
+    if len(tries) > 1 and best != tries[0]['id'] and json.loads(tries[0]['result']).get('redrawn') != best:
+        add_result(tries[0]['id'], redrawn=best)
+    return next(row for row in tries if row['id'] == best), tries
+
+
 def told(jid, found):
     global redraw_next
-    if found['level'] == 'warn' and jid == redraw_wish:
+    weigh(jid)
+    if jid == redraw_wish:
         redraw_next = jid
 
 
@@ -775,9 +809,25 @@ def redraw_missed():
         return
     with db() as c:
         newest = c.execute('SELECT id FROM jobs ORDER BY created DESC, id DESC LIMIT 1').fetchone()
+    row, tries = weigh(jid)
+    if row and newest['id'] == jid and missed_in(row):
+        first, done = json.loads(tries[0]['options']), sum(bool(json.loads(t['options']).get('missed')) for t in tries)
+        if done < redraw.times(first.get('redraw')):
+            more = {'redraw': first['redraw']} if done + 1 < redraw.times(first['redraw']) else {}
+            launch(repeat(row, reserve(automatic=True), missed_in(row), by_itself={'redraw_of': tries[0]['id'], 'round': done + 1, **more}))
+
+
+def mend(jid, opts):
+    """A black, flat or noisy picture, or a change that changed nothing, is drawn once more at once. The first one stays."""
+    global mend_next
+    if mend_next != jid:
+        return
+    mend_next = None
     row = get(jid)
-    if newest['id'] == jid and result_file(row) and not row['archived_at']:
-        launch(repeat(row, reserve(automatic=True), missed_in(row)))
+    if idle() and result_file(row) and not row['archived_at']:
+        launch(repeat(row, reserve(automatic=True), [], by_itself={'redraw_of': jid, 'round': 0, **({'redraw': opts['redraw']} if opts.get('redraw') else {})}))
+    elif opts.get('follow'):
+        looker.add(jid, opts['follow'], opts.get('keep_warm'))
 
 
 looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
@@ -804,12 +854,13 @@ def missed_in(row):
     return redraw.missed(json.loads(row['result']).get('followed'))
 
 
-async def repeat(row, token, points=None, waits=False):
-    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight."""
+async def repeat(row, token, points=None, waits=False, by_itself=None):
+    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. by_itself: options of one that nobody asked for."""
     global active, redrawing
     made = []
     try:
         prompt, opts = redraw.again(row, points)
+        opts.update(by_itself or {})
         opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
         reference = row['reference'] and reference_names(token)['reference']
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
@@ -1215,7 +1266,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'simple.css', 'island.css', 'folders.js', 'wall.js', 'home.js', 'chain.js', 'apart.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'simple.css', 'island.css', 'folders.js', 'wall.js', 'home.js', 'chain.js', 'apart.js', 'repair.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1305,6 +1356,7 @@ def stop_state():
 
 async def stop_work(req):
     """scope 'rest' lets the current image finish and drops only the images after it."""
+    global yielding
     try:
         payload = await body(req)
     except (ValueError, TypeError):
@@ -1319,6 +1371,8 @@ async def stop_work(req):
         bump()
         return reply({'requested': True}, 202)
     if not current['requested']:
+        if active and active == redrawing:
+            yielding = active  # Nobody asked for this one, so it leaves no trace, and no other one follows.
         if generation is not None:
             generation.request()
         else:
@@ -1968,6 +2022,7 @@ def check_request(b):
     if not is_length(detail):
         raise ValueError(f'補寫字數要是 {SHORTEST} 到 {LONGEST:,} 之間的範圍，例如 800-1000。')
     follow = checker(b['follow']) if b.get('follow') else None
+    wish, mends = b.get('redraw') if b.get('redraw') in (True, 2, 'all') else None, b.get('mend') is True and b.get('count', 1) == 1
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')
     sources = [bool(b.get(k)) for k in ('upload', 'previous', 'reference_from')]
@@ -2005,13 +2060,13 @@ def check_request(b):
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
-           if has_first and writes and b.get('expand') not in (True, 'now') and follow and b.get('redraw') is True and count == 1 else {}),
+           if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
-        **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
+        **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 

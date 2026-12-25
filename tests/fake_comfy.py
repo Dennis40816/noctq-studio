@@ -3,7 +3,7 @@
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
 code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, noise, cut.
+one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut.
 """
 import asyncio
 import contextlib
@@ -61,7 +61,8 @@ def draw(graph):
     image = scene(graph)
     if image.mode == 'RGB' and '25' not in graph:
         image.putalpha(252)
-    if state['mode'] == 'black':
+    if state['mode'] in ('black', 'black once'):
+        state['mode'] = 'ok' if state['mode'] == 'black once' else 'black'
         return Image.new('RGB', image.size, (3, 2, 4))
     if state['mode'] == 'noise':
         return Image.frombytes('RGB', image.size, random.Random(5).randbytes(image.width * image.height * 3))

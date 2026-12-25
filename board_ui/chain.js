@@ -9,7 +9,7 @@ const noctqChain=(()=>{
  const keep=slot=>sentWith.get(slot),back=(slot,ids)=>{if(slot&&ids)sentWith.set(slot,ids);};
  // Was this picture made from the base in the box? A second try and every one of a series count too.
  function grew(j){
-  const o=j?.options??{},ids=slots[0]&&sentWith.get(slots[0]);if(!j||!slots[0])return false;
+  const o=j?.options??{},ids=slots[0]&&sentWith.get(slots[0]);if(!j||!slots[0]||j.result?.behind)return false;
   if(previous)return [o.previous,o.redraw_of].includes(previous.id);
   return !!ids&&[j.id,o.redraw_of,...(seriesOf(j)?.ids??[])].some(id=>ids.has(id));
  }

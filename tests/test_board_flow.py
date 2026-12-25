@@ -1047,11 +1047,11 @@ class BoardFlow(unittest.TestCase):
         self.assertIsNone(listing['active'])
         self.assertEqual((listing['last_batch']['done'], listing['last_batch']['total']), (1, 1))
 
-    def test_a_failure_ends_the_batch_and_says_why(self):
+    def test_the_same_failure_twice_ends_the_batch_and_says_why(self):
         self.main.control(mode='oom')
         self.main.wait(self.main.submit(count=9))
-        last = self.main.call('/api/jobs')[1]['last_batch']
-        self.assertEqual((last['done'], last['total']), (0, 9))
+        last = self.batch_end()['last_batch']
+        self.assertEqual((last['done'], last['failed'], last['total']), (0, 2, 9))
         self.assertIn('顯存不足', last['reason'])
 
     def test_references_can_be_used_again_without_a_new_upload(self):
@@ -1637,6 +1637,60 @@ class Followed(unittest.TestCase):
         code, made = self.main.call('/api/redraw', {'id': jid})
         self.assertEqual((code, made['options']['missed']), (202, ['風箏']), made)
         self.assertEqual(self.repeated(jid)['id'], made['id'])
+
+    def tries(self, first, count):
+        """All pictures of one request as soon as nothing more comes, the newest first."""
+        until, calm = time.monotonic() + 40, 0
+        while time.monotonic() < until and calm < 8:
+            now = self.main.call('/api/jobs')[1]
+            found = [j for j in now['jobs'] if first in (j['id'], j['options'].get('redraw_of'))]
+            calm = calm + 1 if not now['active'] and not now['looking'] and len(found) >= count else 0
+            time.sleep(.1)
+        self.assertEqual(len(found), count)
+        return found
+
+    def test_the_best_of_several_tries_stands_in_front(self):
+        both = [('小孩', '沒有人', 'no'), ('風箏', '只有一條線', 'no')]
+        self.sees(both, self.MISSED, both, self.THERE)
+        first = self.main.submit(prompt='小孩在放風箏', follow='builtin', redraw='all')
+        fourth, third, second, root = self.tries(first, 4)
+        self.assertEqual(root['id'], first)
+        self.assertEqual([j['options'].get('round') for j in (root, second, third, fourth)], [None, 1, 2, 3])
+        self.assertEqual({j['options']['redraw_of'] for j in (second, third, fourth)}, {first})
+        self.assertEqual((third['options']['missed'], fourth['options']['missed']), (['風箏'], ['風箏']), 'always what the best one still misses')
+        self.assertEqual([j['result']['behind'] for j in (second, third, fourth)], [True, True, False])
+        self.assertEqual(root['result']['redrawn'], fourth['id'])
+
+    def test_two_tries_are_two_and_a_worse_one_stays_behind(self):
+        self.sees(self.MISSED)
+        first = self.main.submit(prompt='小孩在放風箏', follow='builtin', redraw=2)
+        third, second, root = self.tries(first, 3)
+        self.assertEqual((root['id'], second['result']['behind'], third['result']['behind']), (first, True, True))
+
+    def test_a_broken_picture_is_drawn_again_at_once(self):
+        self.main.control(mode='black once')
+        first = self.main.submit(prompt='a red fox', follow='builtin', redraw=True, mend=True)
+        again, root = self.tries(first, 2)
+        self.assertEqual((root['id'], again['options']['redraw_of'], again['options']['round'], again['options']['missed']), (first, first, 0, []))
+        self.assertEqual((again['result']['behind'], root['result'].get('followed')), (False, None))
+        self.assertEqual((again['prompt'], again['options'].get('sent')), (root['prompt'], None))
+        self.main.control(mode='black')  # It happens once, and also without a comparison.
+        again, root = self.tries(self.main.submit(prompt='a green fox', mend=True), 2)
+        self.assertEqual((again['result']['behind'], again['options'].get('mend')), (True, None))
+
+    def test_a_try_that_nobody_wants_leaves_no_trace(self):
+        self.sees(self.MISSED)
+        first = self.main.submit(prompt='小孩在放風箏', follow='builtin', redraw='all')
+        self.compared(first)
+        self.main.control(steps_delay=.5)
+        until = time.monotonic() + 15
+        while time.monotonic() < until and not (going := self.main.call('/api/jobs')[1]['redrawing']):
+            time.sleep(.05)
+        self.main.wait(going, states=('running',))
+        self.assertEqual(self.main.call('/api/stop', {'key': going})[0], 202)
+        self.main.control(steps_delay=.01)
+        only = self.tries(first, 1)[0]
+        self.assertEqual((only['id'], 'redrawn' in only['result']), (first, False))
 
     def test_new_work_ends_a_picture_that_nobody_asked_for(self):
         self.sees(self.MISSED)

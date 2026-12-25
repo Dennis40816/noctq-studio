@@ -10,7 +10,8 @@ import json
 
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
-FIRST = ('sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
+BROKEN = ('black', 'flat', 'noise', 'unchanged')  # What the pixel check calls a picture that came out broken.
+FIRST = ('mend', 'round','sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
 
 
 def missed(followed):
@@ -19,11 +20,34 @@ def missed(followed):
     return list(dict.fromkeys(p['want'] for p in points or [] if p.get('verdict') == 'no' and p.get('want')))
 
 
+def broken(result):
+    return any(item.get('code') in BROKEN for item in ((result or {}).get('checks') or {}).get('items') or [])
+
+
+def rank(result):
+    """The smaller one stands in front: not broken, the fewest points that are missing, no warning about the pixels, the fewest that are hard to see."""
+    points = ((result or {}).get('followed') or {}).get('points') or []
+    count = lambda verdict: sum(p.get('verdict') == verdict for p in points)
+    return broken(result), count('no'), ((result or {}).get('checks') or {}).get('level') == 'warn', count('unsure')
+
+
+def front(tries):
+    """Which of (id, result) stands in front, the oldest first. A later one has to be better, not only different."""
+    return min(tries, key=lambda t: rank(t[1]))[0]
+
+
+def times(wish):
+    """How often a picture may be drawn again by itself. wish: True as older pages send it, a number, or 'all' until nothing is missing."""
+    return float('inf') if wish == 'all' else int(wish or 0)
+
+
 def again(row, points=None):
-    """(words, options) for one more picture. Without points it is a request of its own, so it may be drawn again by itself too."""
+    """(words, options) for one more picture. Without points it is a request of its own, so it may be drawn again by itself too.
+
+    An empty list of points: the picture came out broken, and only the seed is new."""
     old = json.loads(row['options'])
-    opts = {k: v for k, v in old.items() if k not in FIRST or (k == 'redraw' and points is None)}
-    typed_edit = points and row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS)
+    opts = {k: v for k, v in old.items() if k not in FIRST or (k in ('redraw', 'mend') and points is None)}
+    typed_edit = points is not None and row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS)
     if old.get('write_note') or typed_edit:  # The helper wrote nothing the first time.
         opts['expand'] = True
     return row['prompt'], {**opts, 'again_of': row['id']} if points is None else {**opts, 'redraw_of': row['id'], 'missed': points}

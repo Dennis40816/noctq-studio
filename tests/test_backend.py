@@ -168,6 +168,17 @@ class FollowedRequests(unittest.TestCase):
         self.assertEqual((redraw.missed(None), redraw.missed({'level': 'warn'}), redraw.stressed('a', [], False)), ([], [], 'a'))
         self.assertEqual(redraw.stressed('', ['畫風是水墨畫'], True), '必須做到：畫風是水墨畫。')
 
+    def test_the_better_try_stands_in_front(self):
+        def tried(*verdicts, code=None):
+            return {'checks': {'level': 'warn' if code else 'ok', 'items': [{'code': code}] if code else []}, 'followed': {'points': [{'want': 'x', 'verdict': v} for v in verdicts]}}
+        for first, second, wanted in ((tried('no'), tried('yes'), 1), (tried('no'), tried('no'), 0), (tried('yes'), tried('no'), 0), (tried('no', 'yes'), tried('unsure', 'unsure'), 1),
+                                      (tried('unsure'), tried('yes', code='seam'), 0), (tried('unsure'), tried('yes'), 1), (tried(code='black'), tried('no'), 1), (tried(code='black'), tried(code='flat'), 0),
+                                      (tried('no'), tried('yes', code='unchanged'), 0), ({}, {}, 0)):
+            self.assertEqual(redraw.front([(0, first), (1, second)]), wanted, (first, second))
+        self.assertEqual(redraw.front([(0, tried('no', 'no')), (1, tried('no')), (2, tried('no', 'no'))]), 1)
+        self.assertEqual([redraw.times(w) for w in (None, True, 2)], [0, 1, 2])
+        self.assertGreater(redraw.times('all'), 10 ** 6)
+
     def test_a_small_selection_is_shown_from_nearby(self):
         with tempfile.TemporaryDirectory() as folder:
             paths = {name: Path(folder) / (name + '.png') for name in ('base', 'done', 'mask', 'wide')}
