@@ -18,6 +18,12 @@ _writing = threading.Lock()  # The list of models asks for all of them at once. 
 TOO_LONG = '模型想得太久，還沒寫出答案。請再試一次，或選低一點的思考強度。'
 
 
+class TooLong(RuntimeError):
+    """The thought took all of the room. Nothing is wrong with the engine: its model stays or leaves as after any answer."""
+    def __init__(self):
+        super().__init__(TOO_LONG)
+
+
 def _all():
     try:
         known = json.loads(FILE.read_text('utf-8'))

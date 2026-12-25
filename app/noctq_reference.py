@@ -75,12 +75,26 @@ def _file(name):
     return path
 
 
+def as_it_is(image, edge=sizes.STAGE_EDGE):
+    """Whether an open file is a PNG that already shows what flatten() and thumbnail() would make of it. Packing it again takes longer than reading it."""
+    return image.format == 'PNG' and image.mode == 'RGB' and max(image.size) <= edge and not transparent(image) and image.getexif().get(0x0112, 1) == 1
+
+
+def packed(picture):
+    """What ComfyUI gets of a picture from stored(), or of one that was made from it."""
+    return getattr(picture, 'packed', None) or extension.png(picture)
+
+
 def stored(name):
-    with Image.open(_file(name), formats=['PNG', 'JPEG', 'WEBP']) as source:
+    """The picture as RGB. packed: its file, when that shows the same pixels, or None. A job can wait for the card for a long time, and another picture may have that name by then."""
+    data = _file(name).read_bytes()
+    with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG', 'WEBP']) as source:
         if source.width * source.height > sizes.MAX_PIXELS or getattr(source, 'is_animated', False):
             raise ValueError('參考圖必須是 1 億像素以下的靜態圖。')
         image = flatten(ImageOps.exif_transpose(source))
+        same = as_it_is(source)
     image.thumbnail((sizes.STAGE_EDGE, sizes.STAGE_EDGE), Image.Resampling.LANCZOS)
+    image.packed = data if same else None
     return image
 
 
@@ -153,7 +167,7 @@ def edit(a, rewrite=None, staged=None):
     staged = staged or uid
     try:
         with image_slot(api, uses=noctq_names.drawing(a.get('style'))) as (held, baseline):
-            uploads = [upload(extension.png(picture), staged, slot(n)) for n, picture in enumerate(sent, 1)]
+            uploads = [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(sent, 1)]
             pose = {k: upload(_part_of(a['pose'][k], a['pose'].get('box')), staged, n) for n, k in ((3, 'figure'), (4, 'mask'))} if a.get('pose') else None
             details = a.get('details') or ''
             if rewrite and prompt.strip():
@@ -211,7 +225,7 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
     staged = staged or uid
     try:
         with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
-            uploads = [upload(extension.png(picture), staged, slot(n)) for n, picture in enumerate(pictures, 1)]
+            uploads = [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(pictures, 1)]
             prompt = rewrite(prompt) if rewrite and prompt.strip() else prompt
             text = compose_like(prompt, style, like) if like else compose(prompt, style, editing=False)
             text = with_numbers(TRANSPARENT.format(text) if alpha else text, len(pictures))
@@ -243,7 +257,7 @@ def refine(name, prompt, seed, turbo=False, rewrite=None, style=None):
     render, uid, needed = sizes.refine_size(picture.size), output_uid(), False
     try:
         with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
-            uploads = [upload(extension.png(picture), uid, 1)]
+            uploads = [upload(packed(picture), uid, 1)]
             prompt = rewrite(prompt, uploads) if rewrite else prompt
             graph = refine_graph(prompt, upload=uploads[0], render=render, seed=seed, prefix='NoctQ_Ref_' + uid, **sampling)
             image, seconds, peak, retried = execute(trained(graph, style), '9')

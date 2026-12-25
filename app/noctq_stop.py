@@ -30,17 +30,21 @@ class Generation:
         self.jid = jid
         self.requested = Event()
         self.dispatched = False
+        self.too_late = False  # The stop came when a graph was over. What it made stays, but nothing else begins.
         self.problem = None
 
     def request(self):
         self.problem = None
         self.requested.set()
 
+    def stopping(self):
+        return self.too_late or self.requested.is_set()
+
     def check(self, api=None, pid=None):
+        if api is None and self.stopping():
+            raise Stopped()
         if not self.requested.is_set():
             return
-        if api is None:
-            raise Stopped()
         try:
             # pid is the id returned by our own POST /prompt, never a browser parameter.
             if not isinstance(pid, str) or str(uuid.UUID(pid)) != pid:
@@ -54,6 +58,7 @@ class Generation:
                     raise Stopped()
                 # A completed job may have just left the queue. Let /history decide.
                 self.problem = '任務已離開佇列，正在確認結果。'
+                self.too_late = True
                 self.requested.clear()
                 return
             if len(rows) != 1 or rows[0][3].get('client_id') != self.jid:

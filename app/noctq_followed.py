@@ -369,7 +369,7 @@ class Looker:
             asked = await asyncio.to_thread(self._case, jid)
             if asked:
                 points = await asyncio.to_thread(look, *asked, helper)
-                if points is None and self._handle.requested.is_set():
+                if points is None and self._handle.stopping():
                     return  # It stays in line.
                 if not points:
                     raise ValueError('模型的回覆無法使用。')

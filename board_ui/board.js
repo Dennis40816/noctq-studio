@@ -2128,7 +2128,7 @@ function samplingEstimate(job,now){
  if(splitStage(job.stage).detail){countdown=null;startedAt={id:job.id,at:now};return [used,'輪到後會自動開始'].filter(Boolean).join(' · ');}
  // A large model writes for the next pictures too. How many it manages is not known, so this picture counts down after that.
  if(furtherWords(job)){countdown=null;startedAt={id:job.id,at:now,written:'new'};return used;}
- if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand?candidates.vary?'ready':'same':null};
+ if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand?candidates.vary?'ready':'same':job.words??null};
  countdown=steadyLeft(countdown,job.id,secondsLeft(job,now),now);
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }

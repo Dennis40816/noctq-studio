@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -57,13 +57,13 @@ from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_leng
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, thinking
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, still_there, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
+from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
@@ -312,6 +312,11 @@ def encode_reference(data, dest, edge=sizes.STAGE_EDGE, own=False):
                 raise ValueError('請選 1 億像素以下的圖片。')
             if getattr(im, 'is_animated', False):
                 raise ValueError('請選靜態圖片，不支援動畫。')
+            if own and as_it_is(im, edge):
+                im.load()  # A damaged file fails here.
+                with dest.open('xb') as dst:
+                    dst.write(owned_png.without_text(data))
+                return []
             notes = []
             before = im.size
             im.draft('RGB', (edge, edge))
@@ -381,7 +386,7 @@ class StageClock:
         self.started = self.since = time.monotonic()
         self.name, self.spent = 'wait', {}
         self.texts, self.more = 1, 0  # How many were written in this job, and the seconds after the first one. A large model also writes for the next pictures.
-        self.words = None  # Where the words of a later picture in a batch come from: the same as before, or ready for this one.
+        self.words = None  # Where the words of a later picture come from: the same as the one before in its batch, or ready for this one.
 
     def enter(self, name):
         if name == self.name:
@@ -421,7 +426,9 @@ async def run_events(jid, ws, clock, steps=0):
                 progress(jid, stage='載入模型與準備', step=0, total=0)
             elif kind == 'executing':
                 node = data.get('node')
-                if node == WRITER:
+                if node is None:
+                    noctq_comfy.over(data.get('prompt_id'))
+                elif node == WRITER:
                     clock.enter('write')
                     progress(jid, stage='補寫畫面細節', step=0, total=0)
                 elif node in SAMPLERS:
@@ -520,7 +527,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
-    with one_text() if vary else nullcontext():
+    with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
         text, name = put_details(opts, prompt, pictures, number)
@@ -537,10 +544,12 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
             if opts.get('helpers'):
                 files['helpers'] = beside.named(opts['helpers'], run['id'])
             run.update({**changed, 'options': json.dumps({**opts, **files}, ensure_ascii=False)})
+        if is_large(opts.get('helper')) and 'write_note' not in opts:
+            write_waiting(jid, opts, clock)
     return text
 
 
-WRITTEN_AT_ONCE = 8  # Texts of a batch while a large model is there. Loading it again takes longer than one more text.
+WRITTEN_AT_ONCE = 8  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
 WRITTEN_WITHIN = 45  # Seconds. After that the first picture does not wait for one more.
 
 
@@ -549,7 +558,7 @@ class Dropped(Exception):
 
 
 class Further:
-    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch."""
+    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch or taking the other job out of the line."""
     def __init__(self, job, wanted):
         self._job, self._wanted, self.jid = job, wanted, job.jid if job else ''
 
@@ -581,6 +590,47 @@ def write_further(jid, run, number):
         pass
     finally:
         noctq_stop.current.reset(token)
+
+
+def write_waiting(jid, opts, clock=None):
+    """The words of the jobs in line that the same large model writes, as long as it is there. Each of them would load it again."""
+    began, wrote, written = time.monotonic(), clock.texts if clock else 1, 0
+    until = began + WRITTEN_WITHIN - (clock.more if clock else 0)
+
+    def waits(other):
+        return any(job['id'] == other for job in line)
+    for other in [job['id'] for job in line]:
+        # To load the model again would only make the picture of the moment late.
+        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there():
+            break
+        try:
+            row = get(other)
+            theirs = json.loads(row['options']) if row else {}
+            # An edit has a picture to look at first, also one whose picture is still drawn. A batch with words of its own writes all of them when it is its turn.
+            if (not theirs.get('expand') or row['reference'] or theirs.get('needs') or from_pictures(theirs, None) or any(theirs.get(k) for k in ('vary', 'missed', 'style_only'))
+                    or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think'))):
+                continue
+            token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
+            try:
+                progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
+                _, name = put_details(theirs, row['prompt'])
+            finally:
+                noctq_stop.current.reset(token)
+            if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
+                break
+            if waits(other):
+                theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
+                update(other, prompt=name, options=theirs)
+                written += 1
+        except Dropped:  # It was taken out of the line.
+            break
+        except (noctq_stop.Stopped, noctq_stop.Detached):
+            raise
+        except Exception:  # Whatever is wrong with that job, it must not cost the picture of the moment.
+            log.exception('No words were written for the waiting job %s', other)
+            break
+    if clock and written:
+        clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
 
 
 def write_missed(opts, text, pictures=()):
@@ -644,6 +694,7 @@ async def process(jid, opts, reference, prompt):
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
     clock, res, reason, drawn, refused = StageClock(), None, None, False, False
+    clock.words = live.get(jid, {}).get('words')
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
@@ -657,7 +708,11 @@ async def process(jid, opts, reference, prompt):
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
             write = (lambda text, *a: write_details(jid, opts, text, *a, clock=clock)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
-            rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
+
+            def better(text, *a):
+                with one_text():  # A large model is loaded once for the words and for the missed points.
+                    return write_missed(opts, write(text, *a), *a)
+            rewrite = better if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
             elif reference:
@@ -713,8 +768,8 @@ async def process(jid, opts, reference, prompt):
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
     finally:
-        stopped = generation.requested.is_set() or generation.dispatched or noctq_stop.closing.is_set()
-        if generation.requested.is_set() and not reason:
+        stopped = generation.stopping() or generation.dispatched or noctq_stop.closing.is_set()
+        if generation.stopping() and not reason:
             reason = '已依要求停止'
         noctq_stop.current.reset(token)
         notify.reset(told)
@@ -1143,6 +1198,8 @@ async def serve_line():
             first = {'batch': jid, 'nth': 0} if count > 1 and not row['batch'] else {}  # An older release put it into the line.
             # The list is in the order of drawing, and the time that is left counts from here.
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=opts, **first)
+            if plan.get('written'):  # See write_waiting(). The page then expects less time.
+                progress(jid, words='ready')
             begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'])
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
@@ -1457,7 +1514,7 @@ async def trained_styles(req):
 
 def stop_state():
     if generation is not None and active == generation.jid:
-        return {'key': generation.jid, 'requested': generation.requested.is_set(), 'problem': generation.problem}
+        return {'key': generation.jid, 'requested': generation.stopping(), 'problem': generation.problem}
     if vision_active and vision_state and assistant_task is not None and not assistant_task.done():
         return {'key': vision_state['started'], 'requested': bool(vision_state.get('stopping'))}
     return None

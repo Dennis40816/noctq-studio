@@ -102,7 +102,7 @@ async def ensure(session):
 async def _ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if not ours():
-        if await health(session):
+        if await health(session, .5):  # A closed port says nothing for two seconds.
             raise Away(TAKEN)  # Neither the question nor the key is for that one.
     elif file.read_text('utf-8') == wanted and await ready(session):
         return await learn(session)
@@ -388,7 +388,7 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                 await unload(session, model)
     before, mark, after = ''.join(said).rpartition(THOUGHT)
     if think and ended == 'length' and not (before + after).strip():
-        raise RuntimeError(noctq_effort.TOO_LONG)
+        raise noctq_effort.TooLong()
     weights, skip = [*whole(weights)], len(before + mark) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
     while weights and skip > 0:
         skip -= len(weights.pop(0)['token'])
