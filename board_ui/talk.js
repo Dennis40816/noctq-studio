@@ -274,7 +274,9 @@ function createTalk(){
  const move=top=>log.scrollTo({top,behavior:calm()?'instant':'smooth'});
  function toTop(turn,at=move){const v=views.get(turn);if(v)at(v.node.offsetTop-parseFloat(getComputedStyle(log).paddingTop));}
  down.onclick=()=>{move(log.scrollTop+Math.min(log.clientHeight-72,lowest()+16));log.focus({preventScroll:true});};
- log.onscroll=seeEnd;new ResizeObserver(seeEnd).observe(log);
+ log.onscroll=seeEnd;
+ // The field below grows with a picture or more words, and a keyboard takes room too. Whoever was at the end stays there.
+ let tall=0;new ResizeObserver(([{contentRect:{height}}])=>{if(height&&height<tall&&down.hidden)log.scrollTop+=Math.max(0,lowest());tall=height;seeEnd();}).observe(log);
  log.onclick=e=>{
   const b=e.target.closest('[data-do]');if(!b)return;
   const words=b.closest('.code').querySelector('pre').textContent;
@@ -421,22 +423,43 @@ function createTalk(){
   const ctx=cv.getContext('2d');ctx.imageSmoothingQuality='high';ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(picture,0,0,cv.width,cv.height);picture.close?.();
   const blob=await new Promise(ok=>cv.toBlob(ok,'image/jpeg',.9));if(!blob)throw Error();return blob;
  }
- function attach(sources){
-  pending++;renderForm();
+ // A source is a picture, a file, or a function that brings one. The place of a picture that is still on its way is seen at once.
+ function attach(sources,what='個檔案'){
+  const ghosts=sources.map(()=>make('div','ref is-coming'));el('talkPictures').append(...ghosts);
+  pending++;renderForm();showTiles();
   adding=adding.then(async()=>{
-   let bad=0;for(const s of sources)try{hold(await smaller(s));}catch{bad++;}
-   pending--;if(bad)toastError(bad===1?'有一個檔案不是可以讀取的圖片，沒有加入。':bad+' 個檔案不是可以讀取的圖片，沒有加入。');renderForm();box.focus({preventScroll:true});
+   let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob);}catch{bad++;ghosts[n].remove();}}
+   pending--;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
   });
  }
  function hold(blob){
   const tile=make('div','ref has-file'),view=thumb(blob),x={blob,tile},drop=btn('×',()=>{pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(view.firstChild.src);tile.remove();showTiles();keepPictures();box.focus({preventScroll:true});},'ref-remove');
   drop.setAttribute('aria-label','移除這張圖');tile.append(view,drop);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
  }
- const showTiles=()=>{el('talkPictures').hidden=!pictures.length;renderForm();};
+ const showTiles=()=>{el('talkPictures').hidden=!el('talkPictures').childElementCount;renderForm();};
  function letGo(){for(const x of pictures)URL.revokeObjectURL(x.tile.querySelector('img').src);pictures=[];el('talkPictures').replaceChildren();showTiles();keepPictures();}
  const shownPicture=()=>{const photo=el('canvasPhoto');return !photo.hidden&&photo.complete&&photo.naturalWidth?photo:null;},add=el('talkAdd');
  add.addEventListener('toggle',()=>{if(add.open)el('talkCanvas').disabled=!shownPicture();});
  el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo]);};
+ // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
+ function take(ids){
+  const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();
+  if(some.length)attach(some.map(id=>async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();}),'張圖');
+  if(some.length<ids.length)toast('沒畫成的沒有圖，所以沒有加入。');
+ }
+ // The library is where they are chosen, with its search, its folders and all that is older.
+ let choosing=false;
+ function choose(){add.open=false;choosing=true;if(managing)el('manage').click();studio.library(true);if(showTrash)el('gallery').click();el('manage').click();}
+ function bulk(){
+  if(!managing)choosing=false;const b=el('bulkTalk');el('history').classList.toggle('for-talk',choosing);
+  b.hidden=showTrash;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';
+ }
+ el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();take(ids);};
+ new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
+ el('deedTalk').hidden=el('previewTalk').hidden=false;
+ el('deedTalk').onclick=()=>{el('deeds').open=false;take([studio.current()]);};
+ el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();take([id]);};
+ el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewTalk').hidden=!previewJob?.id;});
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
  // What the workbench adds to a question by itself. It can be read here, and left out.
@@ -519,6 +542,6 @@ function createTalk(){
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();
  })();
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {tick,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {tick,take,bulk,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
 }
 if(LARGE.length)talk=createTalk();

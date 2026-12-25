@@ -2491,7 +2491,7 @@ function bulkUI(){
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
  el('selectVisible').textContent=list.length&&list.every(j=>selected.has(j.id))?'取消本頁選取':'選取本頁';
- el('selectVisible').disabled=archiving||!list.length;
+ el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
 }
 function switchHistory(trash){
  if(showTrash===trash)return;
