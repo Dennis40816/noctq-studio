@@ -19,7 +19,8 @@
 <script defer src="/static/apart.js?v={{assets}}"></script>
 <script defer src="/static/repair.js?v={{assets}}"></script>
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
-<script defer src="/static/howto.js?v={{assets}}"></script>
+<script defer src="/static/plan.js?v={{assets}}"></script>
+<script defer src="/static/take.js?v={{assets}}"></script><script defer src="/static/howto.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/room.js?v={{assets}}"></script>
@@ -197,7 +198,6 @@
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div id="baseBox" hidden><span id="baseNote" role="status"></span><div><button type="button" id="basePin" class="ghost named" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-.8 6.2 3.3 3.3v1.5h-11v-1.5l3.3-3.3zM12 15v5.5"/></svg><span id="basePinText">固定底圖</span></button><button type="button" id="baseUse" class="text-action" hidden>改用這張</button><button type="button" id="backToDraft" class="text-action" hidden>返回草稿</button></div></div>
    <div class="attach-tools">
-    <fieldset id="intentChooser" class="switch" hidden><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改原圖</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>只借風格</span></label></fieldset><button type="button" class="tip" aria-label="說明：改原圖：保留原圖，只改你寫的地方。&#10;只借風格：用這張圖的畫法，畫全新的內容。&#10;底圖會跟著你正在看的成品換。&#10;固定底圖：看別張圖時，底圖不換。自己加入的圖會先固定。"></button>
     <details id="regionPanel" class="pop" hidden><summary class="ghost named">局部</summary>
      <div class="sheet">
       <div class="with-tip"><strong>只改一部分</strong><button type="button" class="tip" aria-label="說明：塗出要改的地方，其他地方不動。&#10;適合換髮色、換衣服、修手或修臉。選了畫風也會照用。"></button></div>
@@ -222,6 +222,7 @@
     <span id="mode" class="visually-hidden">文字生圖</span>
    </div>
   </div>
+  <div id="takeRow" hidden><span id="takeAsks">拿來</span><div id="takeFirst"><fieldset id="intentChooser" class="switch"><legend class="visually-hidden">改圖方式</legend><label><input type="radio" name="art-intent" id="intentEdit" checked><span>改這張</span></label><label><input type="radio" name="art-intent" id="intentStyle"><span>學畫風</span></label></fieldset><button type="button" id="takeWords" class="ghost named">寫成文字</button><button type="button" class="tip" aria-label="說明：改這張：保留這張圖，只改你寫的地方。&#10;學畫風：讀出這張的畫法，用它畫全新的內容。圖片不會送去生圖。&#10;寫成文字：把看到的寫成中英文，要用哪幾段由你選。&#10;底圖會跟著你正在看的成品換。&#10;固定底圖：看別張圖時，底圖不換。自己加入的圖會先固定。"></button></div><div id="takeSecond" class="switch" role="group" aria-labelledby="takeAsks" hidden></div></div>
   <p id="intentHint" class="quiet" hidden></p>
   <div class="style-adopted" id="adoptedStyle" hidden>
    <div class="row between"><span>已採用風格，圖片不會送去生圖。</span><button type="button" id="keepStyle" class="text-action">存成畫風</button><button type="button" id="removeStyle" class="text-action">移除</button></div>
@@ -283,6 +284,7 @@
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
+  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-expanded="false" aria-controls="addsMore"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><div id="addsMore" hidden><p id="addsText" tabindex="0"></p><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div></div></div>
   <div id="setRow">
    <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>

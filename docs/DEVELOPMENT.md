@@ -39,6 +39,8 @@ node --check board_ui/board.js
 node --check board_ui/chain.js
 node --check board_ui/apart.js
 node --check board_ui/repair.js
+node --check board_ui/plan.js
+node --check board_ui/take.js
 node --check board_ui/howto.js
 node --check board_ui/room.js
 node --check board_ui/diagnose.js
@@ -185,6 +187,9 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。頁面流程是 `apart` |
 | 怎麼畫：一行字與五列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
+| 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `other: true` 就重寫。頁面流程是 `says` |
+| 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
+| 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |

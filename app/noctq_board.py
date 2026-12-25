@@ -38,6 +38,7 @@ maintenance = Maintenance()
 import noctq_ahead
 import noctq_comfy
 import noctq_effort
+import noctq_gaps
 import noctq_extend as extension
 import noctq_family as family
 import noctq_folders as folders
@@ -619,6 +620,10 @@ async def process(jid, opts, reference, prompt, after_failure=False):
             progress(jid, stage='等 ComfyUI 回來')
             await asyncio.sleep(.5)
             noctq_stop.check()
+        if opts.pop('gaps', None):
+            progress(jid, stage='補上畫風的空格')
+            opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
+            await settle(jid, options=json.dumps(opts, ensure_ascii=False))
         steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if opts.get('style_ref') else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
@@ -1266,7 +1271,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'simple.css', 'island.css', 'folders.js', 'wall.js', 'home.js', 'chain.js', 'apart.js', 'repair.js', 'howto.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'simple.css', 'island.css', 'folders.js', 'wall.js', 'home.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1947,10 +1952,13 @@ def take_seed(key, opts, fixed):
 async def write_ahead(req):
     """Write the details of a draft that was not sent yet. It takes the body of a job, and only the time of an idle workbench."""
     try:
-        prompt, _, fixed, opts = check_request(await body(req))
+        b = await body(req)
+        prompt, _, fixed, opts = check_request(b)
     except (ValueError, AttributeError, TypeError) as exc:
         return error(400, str(exc) or '資料格式不正確。')
     key = key_for(prompt, opts)
+    if b.get('other') is True and not fixed:  # The person wants to see other words for the same sentence.
+        ahead.forget(key)
     if not fixed and (seed := ahead.seed(key)) is not None:
         opts['seed'] = seed
     # A larger model would push the image model out, and an edit has a picture to look at first.
@@ -1958,7 +1966,7 @@ async def write_ahead(req):
     if ready:
         ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), lambda: idle() and noctq_ahead.card_is_ours(), CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
         looker.start()
-    return reply({'ready': ready})
+    return reply({'ready': ready, **({'text': ahead.words(key)} if ready else {})})
 
 
 def insert(token, prompt, reference, opts, waits=False):
@@ -2066,7 +2074,7 @@ def check_request(b):
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
-        **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
+        **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'gaps': True} if style and b.get('style_gaps') is True and noctq_gaps.names(style['text']) else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 

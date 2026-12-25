@@ -21,14 +21,15 @@ const noctqHow=(()=>{
  let drawn='';
  function draw(){
   const news=usesText(),own=news&&ownNow(),style=artNow(),quality=wantedPreset==='quality'?'':preset.selectedOptions[0]?.textContent??'',negative=ownWords();
-  const now={news,shape:aspect.value,size:own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value,extend:size.value,style:style?.name??'',count:quantity.value||'?',quality,seed:testSeed.value,negative},key=JSON.stringify(now);
+  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,seed:testSeed.value,negative},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
-   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words);e.dataset.part=what;return i?[' · ',e]:[e];}));
+   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}return i?[' · ',e]:[e];}));
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常：'+words;return b;}));
   }
   picks();
  }
+ const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
  const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' ').slice(0,24):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
@@ -45,15 +46,15 @@ const noctqHow=(()=>{
  }
  let more=false;
  function picks(){
-  const news=usesText(),shape=aspect.value,offered=[...aspect.options].map(o=>o.value),named=Object.keys(SHAPE_NAMES).filter(x=>offered.includes(x)),other=news&&!named.includes(shape);
+  const news=usesText(),shape=shapeNow(),offered=[...aspect.options].map(o=>o.value),named=Object.keys(SHAPE_NAMES).filter(x=>offered.includes(x)),other=news&&!named.includes(shape);
   by('shapeQuick').hidden=!news;choices(by('shapeQuick'),[...named.map(x=>[x,SHAPE_NAMES[x]]),...(offered.length>named.length?[['more','其他']]:[])],other?'more':shape,value=>{
    if(value==='more'){more=!more||other;picks();return;}
    more=false;aspect.value=value;aspect.dispatchEvent(new Event('change'));
   });
   by('shapes').hidden=news&&!more&&!other;
   // The style that is chosen, and the two before it.
-  const recent=[art.key,...artUsed()].filter((k,i,all)=>k&&k!=='once'&&all.indexOf(k)===i).map(k=>[k,nameOf(k)]).filter(x=>x[1]).slice(0,2),once=art.key==='once'?[['once',art.once?.name??'']]:[];
-  choices(by('artQuick'),[['','不套用'],...once,...recent].slice(0,3),artNow()||art.key?art.key:'',value=>{if(value===art.key)return;setArt(value?{key:value,values:art.values}:{...NO_ART});});
+  const wears=artUse(),recent=[wears.key,...artUsed()].filter((k,i,all)=>k&&k!=='once'&&all.indexOf(k)===i).map(k=>[k,nameOf(k)]).filter(x=>x[1]).slice(0,2),once=wears.key==='once'?[['once',art.once?.name??'']]:[];
+  choices(by('artQuick'),[['','不套用'],...once,...recent].slice(0,3),artNow()||wears.key?wears.key:'',value=>{if(value===wears.key)return;setArt(value?{key:value,values:art.values}:{...NO_ART});});
   const length=lengthNow(),write=!writesNow()?'off':QUICK().includes(length)?length:'';
   choices(by('writeQuick'),[['off','不補寫'],[QUICK()[0],'一般'],[QUICK()[1],'多寫']],write,value=>{
    const box=by('writeDetails');if(value!=='off'){writeLength.value=value;writeLength.onchange();}
@@ -77,7 +78,7 @@ const noctqHow=(()=>{
  // The same for a draft that lies aside.
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
-  const before=snapshotDraft();touchComposer();
+  const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
   wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;testSeed.value='';quantity.value='1';art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
@@ -96,7 +97,7 @@ const noctqHow=(()=>{
   ['看圖核對','畫完就檢查 有沒有照做 核對',away(()=>openSettings('drawBox')),'設定，自動做的事'],['沒畫到就再畫一張','自動補畫 幾次 重畫',away(()=>openSettings('drawBox')),'設定，自動做的事'],['壞掉的圖馬上重畫','全黑 雜訊 單色',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['先補寫','打字停下來 預先',away(()=>openSettings('drawBox')),'設定，自動做的事'],['中英對照','翻譯 英文',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['模型','語言模型 補寫模型 讀圖 保留多久 顯存 思考強度 下載',away(()=>openSettings('modelBox')),'設定'],['備份','還原 自動備份',away(()=>openSettings('backupBox')),'設定'],['從手機連線','Tailscale 手機 網址',away(()=>openSettings('phoneBox')),'設定'],['動畫','開發用 其他設定',away(()=>openSettings('settingsMore')),'設定'],
-  ['圈一塊','局部 選區 遮罩 姿勢 照片的姿勢 只改一部分',away(()=>part('regionPanel')),'改圖時'],['參考圖','第二張圖 參考圖用途 只借風格 底圖 固定底圖',away(()=>part('drop1')),'改圖時'],['分析圖片','風格分析 描述 中英分析 分析重點',away(()=>part('insight')),'改圖時'],
+  ['圈一塊','局部 選區 遮罩 姿勢 照片的姿勢 只改一部分',away(()=>part('regionPanel')),'改圖時'],['參考圖','第二張圖 參考圖用途 只借風格 改原圖 學畫風 學姿勢 加進去 底圖 固定底圖',away(()=>part('drop1')),'改圖時'],['分析圖片','風格分析 描述 中英分析 分析重點 寫成文字',away(()=>part('insight')),'改圖時'],
   ['放大精修','放大 變大 高解析',away(()=>deed('refineNow')),'圖片的「⋯」'],['去背','透明 只留主體',away(()=>deed('cutoutNow')),'圖片的「⋯」'],['延伸畫面','擴圖 外圍 變寬',away(()=>deed('extendDeed')),'圖片的「⋯」'],['從原圖改','重新改',away(()=>deed('fromRoot')),'圖片的「⋯」'],['診斷','改不好 找原因',away(()=>deed('canvasDiagnose')),'圖片的「⋯」'],
  ].map(([name,also,go,where])=>({name,also,go,where}));
  // These need a picture. Without one it says so.

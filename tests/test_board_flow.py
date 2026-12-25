@@ -563,8 +563,8 @@ class BoardFlow(unittest.TestCase):
         def asked():
             return len(self.main.control()['asked'])
         words, count = {'prompt': '一隻狐狸坐在石頭上', 'expand': True}, asked()
-        self.assertEqual(self.main.call('/api/write-ahead', words), (200, {'ready': True}))
-        self.assertEqual(self.main.call('/api/write-ahead', words), (200, {'ready': True}))
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
         self.assertEqual(asked(), count + 1, 'the same words are written once')
         first = self.main.wait(self.main.submit(**words))
         self.assertEqual((first['status'], first['options']['expanded'], asked()), ('done', True, count + 1), first)
@@ -576,6 +576,16 @@ class BoardFlow(unittest.TestCase):
         self.assertTrue(self.main.call('/api/write-ahead', {**words, 'prompt': '一座燈塔'})[1]['ready'])
         self.assertTrue(self.main.call('/api/write-preview', {'prompt': '一座燈塔'})[1]['text'].startswith('一座燈塔'))
         self.assertEqual(asked(), count + 3)
+
+    def test_what_will_be_added_can_be_read_and_written_in_another_way(self):
+        words = {'prompt': '一隻狐狸坐在石頭上', 'expand': True}
+        first = self.main.call('/api/write-ahead', words)[1]
+        self.assertTrue(first['ready'] and first['text'].startswith('一隻狐狸坐在石頭上'), first)
+        count, seed = len(self.main.control()['asked']), self.main.control()['last_writer']['30']['inputs']['sampling_mode.seed']
+        self.assertTrue(self.main.call('/api/write-ahead', {**words, 'other': True})[1]['ready'])
+        other = self.main.control()['last_writer']['30']['inputs']['sampling_mode.seed']
+        self.assertEqual((len(self.main.control()['asked']), other != seed), (count + 1, True))
+        self.assertEqual(self.main.wait(self.main.submit(**words))['options']['seed'], other, 'the picture gets the words that were read')
 
     def test_words_to_avoid_reach_the_writer_and_the_image_model(self):
         def told():
@@ -1181,6 +1191,18 @@ class Helpers(unittest.TestCase):
         for helper in ('builtin', 'clip', 'ollama'):
             code, out = self.main.call('/api/style-preview', {'brief': '旅人彈琴', 'template': '水彩，在 [場景]', 'values': {'場景': ''}, 'helper': helper})
             self.assertEqual((code, out), (200, {'values': {'場景': '海邊'}}))
+
+    def test_a_gap_of_a_style_is_filled_when_it_is_drawn(self):
+        style = {'name': '卡片', 'text': '一張[季節]主題的卡片，用[顏料]畫成。', 'soft': True}
+        self.answers({'slot_0': '冬天', 'slot_1': '水彩'})
+        job = self.main.wait(self.main.submit(prompt='一隻貓', style=style, style_gaps=True))
+        self.assertEqual((job['status'], job['options']['style']['text'], job['options'].get('gaps')), ('done', '一張冬天主題的卡片，用水彩畫成。', None), job)
+        self.answers({'slot_0': '', 'slot_1': ''})  # No word for it: nothing is drawn, as before.
+        job = self.main.wait(self.main.submit(prompt='一隻貓', style=style, style_gaps=True))
+        self.assertEqual((job['status'], '「卡片」還有空格要你自己填：季節、顏料' in job['error']), ('failed', True), job)
+        self.main.control(writer=None)
+        job = self.main.wait(self.main.submit(prompt='一隻貓', style=style))
+        self.assertEqual(job['options']['style']['text'], style['text'], 'only when the page asks for it')
 
     def test_an_answer_that_was_cut_off_is_refused(self):
         self.main.control(writer='{"en": "A long report that never')

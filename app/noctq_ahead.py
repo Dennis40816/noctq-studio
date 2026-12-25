@@ -48,6 +48,15 @@ class Ahead:
         """The seed of the words that are written or being written for this key, as long as no picture has it."""
         return self._seed if key and key == self._key and not self._given and (self._text or self._task) else None
 
+    def words(self, key):
+        """What is written for this key and not used yet."""
+        return self._text if self.seed(key) is not None else None
+
+    def forget(self, key):
+        """Whoever asks next gets other words, with another seed. What is being written goes on."""
+        if key and key == self._key and not self._task:
+            self._key = self._seed = self._text = None
+
     def give(self, key):
         """The same, for the one picture that is drawn with it."""
         seed = self.seed(key)

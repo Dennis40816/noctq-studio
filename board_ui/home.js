@@ -101,7 +101,7 @@ const noctqHome=(()=>{
  const picture=src=>{const img=document.createElement('img');img.alt='';img.draggable=false;if(src)img.src=src;return img;};
  // The style of the next picture, one press away. The button of the settings does not name it here.
  function dress(){
-  const b=by('homeArt'),name=artNow()?.name??'',src=!name?'':art.key.startsWith('s:')?'/static/style-'+art.key.slice(2)+'.jpg':lookCover(art.key)??'',key=name+'\n'+src;b.hidden=by('artMenu').hidden;if(key===style)return;style=key;
+  const b=by('homeArt'),name=artNow()?.name??'',at=artUse().key,src=!name?'':at.startsWith('s:')?'/static/style-'+at.slice(2)+'.jpg':lookCover(at)??'',key=name+'\n'+src;b.hidden=by('artMenu').hidden;if(key===style)return;style=key;
   b.replaceChildren();b.title=name?'畫風：'+name:'畫風';b.setAttribute('aria-label',b.title);b.classList.toggle('changed',!!name);
   if(src)b.append(picture(src));else{setIcon(b,b.title,'M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01');}
   b.append(nameEnds(document.createElement('span'),name||'畫風'));

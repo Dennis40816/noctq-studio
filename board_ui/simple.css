@@ -66,6 +66,7 @@
 .lasts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;font-size:14px;color:var(--dim)}
 #setBox .lasts .switch>button{min-height:40px}
 #setUsual{flex:none;min-height:44px;margin-right:auto;padding:0;white-space:nowrap}
+#setUsual::after,#addsMore .text-action::after{inset:0} /* It is large enough itself. */
 #setBox>.foot{align-items:center}
 
 /* ---- on home */
@@ -95,3 +96,39 @@
 }
 /* Two rows below the words where the page is low: one line of the words has to do. */
 @media(max-height:500px){#desktop:not([data-view=home]) #prompt{min-height:max(40px,1lh + 8px)}}
+
+/* ---- what the sentence says itself, and what will be added to it */
+#setWords .said-so{text-decoration:underline;text-decoration-color:var(--hue);text-decoration-thickness:2px;text-underline-offset:4px}
+#addsRow:not([hidden]){display:grid;min-width:0;margin-bottom:-4px}
+#addsOpen{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;padding:0 12px 0 var(--in);border:0;border-radius:12px;background:none;color:var(--dim);font-size:14px;text-align:left;cursor:pointer}
+#addsOpen:not(:disabled):hover{color:var(--text)}
+#addsOpen:disabled{cursor:default;opacity:1}
+#addsOpen:disabled>svg{display:none}
+#addsSays{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#addsOpen>svg{flex:none;width:16px;height:16px;transition:transform .15s}
+#addsOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
+#addsMore{padding:0 var(--in) 8px}
+#addsText{scrollbar-width:thin;max-height:min(7lh,24dvh);margin:0 0 4px;overflow:auto;white-space:pre-wrap;font-size:15px;line-height:1.6;color:var(--text)}
+/* On home the words give way for it, and the button stays where it is, or nearly. */
+[data-view=home] #form:has(#addsMore:not([hidden]))>#prompt:not(#x){min-height:calc(1lh + 16px)}
+[data-view=home] #addsText{max-height:clamp(3lh,100dvh - 700px,7lh)}
+@media(min-width:821px){[data-view=home] #addsText{max-height:3lh}}
+@media(max-width:820px){#desktop[data-view=home]:not(.typing,.wide):has(#addsMore:not([hidden])){--room:clamp(8px,100dvh - 790px,180px)}}
+#addsMore>.row{gap:4px 18px;flex-wrap:wrap}
+#addsMore .text-action{min-height:44px;padding:0}
+/* Where the page is low, the words and the button come first. So does a message. */
+@media(max-height:620px){#addsRow:not([hidden]){display:none}}
+@media(max-height:760px){:is(body:has(>#toast:not([hidden])),body:has(#notice:not([hidden]))) #addsRow:not([hidden]){display:none}}
+
+/* ---- what a picture that came along is for */
+#takeRow{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;padding:0 var(--in);font-size:14px;color:var(--dim)}
+#takeRow[hidden],#refGrid.folded~#takeRow,.v154-roles.aside{display:none}
+#takeFirst:not([hidden]){display:flex;align-items:center;gap:4px;min-width:0}
+#takeRow :is(button,label){min-height:44px}
+#takeSecond:not([hidden]){display:flex;flex-wrap:wrap;min-width:0}
+@media(max-width:820px){#takeRow .switch>button,#takeRow .switch>label>span,#takeWords{padding-inline:9px}#takeFirst>.tip{display:none}}
+#takeRow .switch>label{display:flex}
+#takeRow .switch>label>span{display:flex;align-items:center}
+.style-adopted summary{display:flex;align-items:center;min-height:44px}
+.style-adopted .text-action{min-height:44px}
+#takeSecond>button{padding-inline:9px}

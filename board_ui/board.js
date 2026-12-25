@@ -39,22 +39,24 @@ const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...c
 const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails();
 varyWords.onchange=()=>{touchComposer();save();setButton();};
 let candidates=null;
+// How many are drawn: what the sentence says, or what was chosen. NaN while the field holds no number.
+const countNow=()=>noctqPlan.now('count')??(quantity.validity.valid?quantity.valueAsNumber:NaN);
 // The server runs the batch. candidates is its view: id, total, done, left, current. The island tells how far it is.
 function candidateNotice(){
- const b=candidates,planned=quantity.validity.valid&&quantity.valueAsNumber>1;
+ const b=candidates,planned=countNow()>1;
  quantity.disabled=sending;
  nameSettings();
- for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
+ for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(+x.dataset.count===countNow()));}
  const job=b&&data.jobs.find(j=>j.id===b.current),pace=b?job&&paceOf(job):planned?paceOf(plannedJob()):null,each=pace?.total;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!planned;queue.draw();
- const value=planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ const value=planned?(each?'整批約 '+formatDuration(batchSeconds(pace,countNow(),ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
-quantity.oninput=()=>{touchComposer();setButton();};
+quantity.oninput=()=>{noctqPlan.tap('count');touchComposer();setButton();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();};
 quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity())el('setOpen').focus();}};
 let studio=null,talk=null,island=null;
@@ -243,12 +245,12 @@ const ownNegative=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&!!
 // The fast model cannot avoid anything, so own words to avoid ask for every step. The server follows the same rule.
 const turboNow=()=>!!PAGE.turboLora&&!allSteps&&!(usesText()&&ownNegative());
 const withSteps=(body,fast)=>fast?{...body,turbo:true}:body;
-const backdropNow=()=>usesText()?backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
+const backdropNow=()=>usesText()?noctqPlan.now('backdrop')??backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
 const wordless=()=>!!extendTo()||!usesText()&&backdropNow()==='none'||artAlone();
-const aspectNow=()=>isOwn(wantedAspect)&&ownLimits?wantedAspect:aspect.value,ownNow=()=>ownSize(aspectNow(),ownLimits);
+const aspectNow=()=>noctqPlan.now('shape')??(isOwn(wantedAspect)&&ownLimits?wantedAspect:aspect.value),ownNow=()=>ownSize(aspectNow(),ownLimits);
 // One press for a phone that is held upright. For the server it is a typed size like any other.
 const PHONE_SIZE='820x1200';
-const textSize=()=>ownNow()??presets[preset.value]?.text[aspect.value]??[1920,1080];
+const textSize=()=>ownNow()??presets[preset.value]?.text[aspectNow()]??[1920,1080];
 const ownRange=()=>'自訂尺寸的寬和高要在 '+ownLimits.least+' 到 '+ownLimits.most+' 之間，長邊不超過短邊的 '+ownLimits.shape+' 倍。';
 // With the fast model a new picture is as quick in the larger size, so the small one is offered where it saves time, or while it is chosen.
 const offered=()=>Object.entries(presets).filter(([k])=>k!=='draft'||wantedPreset===k||!turboNow()||!usesText());
@@ -559,7 +561,7 @@ const queue=(()=>{
 const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16','phone'];
 let shapesDrawn='';
 function nameSettings(){
- const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖',usual=wantedPreset==='quality';
+ const news=usesText(),own=news&&ownNow(),many=String(countNow()||'?'),style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖',usual=wantedPreset==='quality';
  const button=el('setOpen');button.title='怎麼畫：'+[wide,many+' 張',style?.name,!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · ');button.setAttribute('aria-label',button.title);
  button.classList.toggle('changed',!!style||!usual||many!=='1'||!!testSeed?.value||(news?aspect.value!=='16:9':!!size.value));
  const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'找設定、畫質、種子、背景';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
@@ -588,7 +590,7 @@ function setButton(){
  submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
  submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改'):'開始畫';
- if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
+ if(!submit.disabled&&countNow()>1)submit.textContent+=' · '+countNow()+' 張';
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':submit.textContent;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').textContent=submit.textContent;el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
@@ -598,7 +600,7 @@ function setButton(){
 }
 function controls(keepSize=false){
  const hasReference=!!slots[0],edit=hasReference&&intent==='edit',pair=edit&&!!slots[1];
- el('mode').textContent=intent==='style'?'只借風格':regionFile&&edit?'局部改圖':pair?'雙圖改圖':edit?'參考圖改圖':'文字生圖';
+ el('mode').textContent=intent==='style'?'學畫風':regionFile&&edit?'局部改圖':pair?'雙圖改圖':edit?'參考圖改圖':'文字生圖';
  el('pick2').disabled=!hasReference;el('drop2').hidden=!hasReference||intent==='style'&&!slots[1];
  el('refGrid').hidden=!hasReference&&intent!=='style';foldRefs();
  el('regionPanel').hidden=!edit;el('drawOpen').disabled=!edit;
@@ -617,10 +619,9 @@ function setIntent(value){
 }
 function renderIntent(){
  const style=intent==='style',refs=!!slots[0];
- el('intentChooser').hidden=!refs&&!style;
  el('intentEdit').checked=!style;el('intentStyle').checked=style;
  el('intentHint').hidden=!style;
- el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':slots[0]?'先按上面的「分析圖片」，選「底圖風格」。讀完再按「採用英文風格」。':'先加入一張圖，用它的畫風。';
+ el('intentHint').textContent=adoptedStyle?'寫你想畫的新主體或場景。':slots[0]?'按上面的「分析圖片」，選「底圖風格」。讀完再按「採用英文風格」。':'先加入一張圖，用它的畫風。';
  el('adoptedStyle').hidden=!(style&&adoptedStyle);
  if(document.activeElement!==el('adoptedText'))el('adoptedText').value=adoptedStyle;
  el('adoptedCount').textContent=adoptedStyle.length.toLocaleString()+' 字';
@@ -690,7 +691,7 @@ window.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
 var desktopRoleText;
 function effectiveEdit(){
- const text=prompt.value.trim();return desktopRoleText?desktopRoleText(text):text;
+ const text=noctqPlan.words(prompt.value.trim());return desktopRoleText?desktopRoleText(text):text;
 }
 // Seconds to write the details of a short prompt.
 const WRITING={brief:5,usual:6,rich:12},writeLength=el('writeLength'),writeFew=el('writeFew'),writeMost=el('writeMost');
@@ -721,7 +722,7 @@ writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)ret
 function showWriting(short,own,writing){
  const now=lengthNow(),span=spanOf(now),told=!short?'先寫幾個字':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'自動補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
  if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
- noctqHow.picks();el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
+ noctqHow.picks();noctqPlan.adds();el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
 }
 function showLength(){
  const now=lengthNow(),span=spanOf(now),listed=[...writeLength.options].some(o=>o.value===now),own=!!span&&(typedSpan||!listed);
@@ -766,7 +767,7 @@ function refreshEdit(){
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
 // The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
-const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1};
+const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,text:'',going:false,other:false};
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
 const aheadReady=()=>ahead.ready===composerRevision;
@@ -774,16 +775,18 @@ const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
 // It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
  const plan=dropAhead();
- if(!aheadCheck.checked||!usesText()||otherHelper()||!writesDetails())return;
+ if(!aheadCheck.checked||!usesText()||otherHelper()||!writesDetails()||artNow()?.gaps){ahead.going=false;return;}
+ const other=!!ahead.other;ahead.other=false;
  ahead.timer=setTimeout(async()=>{
   const revision=composerRevision;let ready=false;
-  if(document.hidden||sending||assisting||isBusy()){planAhead(4000,tries);return;}
+  if(document.hidden||sending||assisting||isBusy()){ahead.other=other;planAhead(4000,tries);return;}
   try{
-   const sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(effectiveEdit(),false),expand:true})),Number(keepWarm.value)));
-   if(sent===ahead.sent&&aheadReady())return;
-   const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:sent});
-   ready=r.ok&&(await r.json()).ready;if(ready)ahead.sent=sent;
-  }catch{return;} // It only saves time. The picture writes its own words then.
+   const words=effectiveEdit(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true})),Number(keepWarm.value)));
+   if(sent===ahead.sent&&aheadReady()&&!other)return;
+   ahead.going=true;noctqPlan.adds();
+   const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:other?JSON.stringify({...JSON.parse(sent),other:true}):sent});
+   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.text=!told.text?'':told.text.startsWith(words)?told.text.slice(words.length):'\n'+told.text;}
+  }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;noctqPlan.adds();}} // It only saves time. The picture writes its own words then.
   if(revision!==composerRevision||plan!==ahead.plan)return;
   if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
  },wait);
@@ -797,7 +800,7 @@ function count(){
  el('counter').classList.toggle('over',n>limits.prompt);el('counter').classList.toggle('near',near);el('counter').hidden=n<60;fitWriting();
  const hint=el('editHint');
  const generic=!!slots[0]&&intent==='edit'&&/生成.+(?:類似|相似|同風格)|(?:similar|same style) (?:image|photo|picture)/i.test(prompt.value);
- hint.hidden=!generic;hint.textContent=generic?'想讓圖明顯改變？加一句「只把【目標】改成【結果】」；要換場景則選「只借風格」。':'';
+ hint.hidden=!generic;hint.textContent=generic?'想讓圖明顯改變？加一句「只把【目標】改成【結果】」；要換場景則選「學畫風」。':'';
 }
 prompt.onkeydown=e=>{
  if(e.key==='ArrowUp'&&!prompt.value&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&lastWords()){e.preventDefault();sayAgain(lastWords());return;}
@@ -807,8 +810,8 @@ prompt.onkeydown=e=>{
 };
 prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();noctqApart.draw(!!studio?.making()&&!prompt.value.trim());};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();planAhead();};
-aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(ownNow()??presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value==='phone'?PHONE_SIZE:aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
-for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();planAhead();};
+aspect.onchange=()=>{noctqPlan.tap('shape');touchComposer();const own=aspect.value==='own';wantedAspect=own?(ownNow()??presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value==='phone'?PHONE_SIZE:aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
+for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{noctqPlan.tap('shape');touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();planAhead();};
 // Enter goes on to the next field. It must not send a picture whose height is still the old one.
 for(const [id,next] of [['ownWidth',el('ownHeight')],['ownHeight',prompt]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.focus();if(next!==prompt)next.select();}};
 size.onchange=()=>{touchComposer();if(size.value)backdrop='';controls(true);save();};
@@ -834,7 +837,7 @@ function renderSteps(){
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
 el('stepsChip').onclick=()=>{setSteps(true);caret();};
-function setBackdrop(value){touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
+function setBackdrop(value){noctqPlan.tap('backdrop');touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
 for(const x of document.getElementsByName('backdrop'))x.onchange=()=>setBackdrop(x.value);
 el('backdropChip').onclick=()=>{setBackdrop('');caret();};
 // BEGIN NOCTQ STYLE TEMPLATES
@@ -949,7 +952,7 @@ function keepOnce(){
   await lookPictures.put('once',files);renderArt();
  }).catch(()=>{});
 }
-const artPictures=()=>(art.key==='once'?art.once:artEntry())?.pictures??[];
+const artPictures=()=>(artUse().key==='once'?art.once:artEntry())?.pictures??[];
 // One list: the looks that come with the workbench, and those that the person made.
 const GAME_LOOK={name:'日系 3D 遊戲動畫',text:"A still frame from a stylized 3D animated game cinematic, clearly a fully modeled and path-traced 3D character, not a drawing. An original character: [角色身分]. Face: Japanese anime proportions built as a smooth 3D model: very large [眼睛顏色] eyes set wide with big irises and bright catchlights, very tiny pointed nose with almost no nostrils, small mouth with barely any lip definition, small pointed chin, youthful soft doll-like face, clean poreless skin, no freckles. Hair: [髮型與髮色], built from large solid tapered clumps like a sculpted game model, matte, very few fine strands. Skin: warm, smooth, subsurface scattering, visible light and shadow modeling. [表情]. [服裝與動作]. Soft overcast daylight, rim light, shallow depth of field, blurred [背景]. 16:9, medium close-up. Japanese game CG style, not Western cartoon style. No ink outlines, no drawn eyeliner strokes, no cel shading, no 2D illustration look, no photorealism, no text, no logos."};
 const artMenu=el('artMenu'),artFields=el('artFields'),NO_ART=Object.freeze({key:'',values:{}});
@@ -1083,18 +1086,22 @@ async function addTrained(title,words,file){
 }
 // A borrowed style is a style already.
 const artAllowed=()=>intent!=='style';
-function artEntry(key=art.key){
+// The style that a word of the sentence names, or the chosen one.
+const artUse=()=>{const key=noctqPlan.now('style');return key&&key!==art.key?{key,values:{}}:art;};
+function artEntry(key=artUse().key){
  if(key==='once')return art.once??null;
  return looks.find(x=>'s:'+x.id===key)??[GAME_LOOK,...ownLooks].find(x=>'m:'+x.name===key)??null;
 }
-const artAs=(entry=artEntry())=>entry&&styleTemplates.drawn(entry,art.lora);
-const artKeys=()=>art.key==='once'?[]:styleTemplates.fields(artAs()?.text??'');
+const artAs=(entry=artEntry())=>entry&&styleTemplates.drawn(entry,artUse().lora);
+const artKeys=()=>artUse().key==='once'?[]:styleTemplates.fields(artAs()?.text??'');
 // {name,text} and its ways, or {name,problem} while it cannot be sent.
 function artNow(){
  const entry=artAllowed()?artEntry():null;if(!entry)return null;
  const as=artAs(entry);
- if(art.key==='once')return {name:entry.name,...as};
- try{return {name:entry.name,...as,text:styleTemplates.render(as.text,art.values)};}
+ if(artUse().key==='once')return {name:entry.name,...as};
+ // A gap that nobody filled is filled when the picture is drawn, so it holds nothing up.
+ const values=artUse().values,gaps=styleTemplates.fields(as.text).filter(k=>!values[k]?.trim());
+ try{return {name:entry.name,...as,text:styleTemplates.render(as.text,{...values,...Object.fromEntries(gaps.map(k=>[k,'['+k+']']))}),...(gaps.length?{gaps}:{})};}
  catch(e){return {name:entry.name,problem:e.message};}
 }
 // The style that a picture was drawn in. Edits without one of their own keep the style of the picture they began with.
@@ -1108,7 +1115,7 @@ const sameFile=()=>(artNow()?.lora??'')===(slots[0]?.look?.lora??'');
 // What a style without words was sent for last. A second click must not repeat it.
 let restyled=null;
 // An edit needs only the style, when that is a new one for the picture. A new picture needs words, unless the person's own template holds them.
-const artAlone=()=>!!artNow()?.text&&(usesText()?!art.key.startsWith('s:'):!(wearsArt()&&sameFile())&&!(restyled?.slot===slots[0]&&restyled.art===art));
+const artAlone=()=>!!artNow()?.text&&(usesText()?!artUse().key.startsWith('s:'):!(wearsArt()&&sameFile())&&!(restyled?.slot===slots[0]&&restyled.art===art));
 const artLength=()=>artNow()?.text?.length??0;
 // artPicked: the person chose it and it was not used yet, so no picture changes it. artBefore: what new pictures go on with when the base picture leaves.
 let artPicked=false,artBefore=null;
@@ -1118,7 +1125,7 @@ let artOrder=artUsed();
 const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)));return list.map((x,i)=>[x,at(x),i]).sort((a,b)=>a[1]===b[1]?a[2]-b[2]:a[1]-b[1]).map(x=>x[0]);};
 function setArt(next){
  if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
- touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
+ noctqPlan.tap('style');touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
 // A base picture that has no style keeps the look it has. What was chosen for new pictures waits until it leaves. Gives the name of what waits.
 function layAside(){
  if(artPicked||!art.key)return '';
@@ -1168,7 +1175,7 @@ function lookItem(key,name,picture){
  if(picture){const img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=picture;shown.append(img);}
  radio.onchange=()=>setArt(key==='once'?art:key?{key,values:art.values}:{...NO_ART});
  // A mouse click is a decision, unless the look still has fields to fill or files to choose from. The arrow keys only walk through the list.
- label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio&&key!==art.key)radio.onchange(); // The browser tells of the change only after this, and what follows asks for the new one.
+ label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio&&key!==artUse().key)radio.onchange(); // The browser tells of the change only after this, and what follows asks for the new one.
   if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry(),atHome=studio.home();if(!artKeys().length&&!(ownLooks.includes(entry)&&(atHome||loraOffers(entry).length>1))){artMenu.open=false;if(!atHome)caret();}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
  label.append(radio,shown,said);return label;
@@ -1186,7 +1193,7 @@ function renderArt(){
  }
  el('artBroken').hidden=!brokenLooks.length;
  el('artBroken').textContent=brokenLooks.length?'讀不出來的畫風：「'+brokenLooks.join('」、「')+'」。資料夾還在資料目錄的 styles 裡，沒有動過。請修好裡面的 畫風.json，或把資料夾移走，再打開一次選單。':'';
- for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?art.key:'');
+ for(const x of document.getElementsByName('art-look'))x.checked=x.value===(entry?artUse().key:'');
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
  el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
@@ -1195,14 +1202,14 @@ function renderArt(){
   const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
  if(files.length){const file=artAs(entry).lora??'';list.value=file;if(file)samples.set(list,samples.get(list.selectedOptions[0]));else samples.delete(list);}
- const keys=entry?artKeys():[],shape=JSON.stringify([art.key,keys]);
+ const keys=entry?artKeys():[],shape=JSON.stringify([artUse().key,keys]);
  if(artShownFields!==shape){
   artShownFields=shape;
-  artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
- }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
+  artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,artUse().values[key]);label.textContent=key;input.oninput=()=>setArt({...artUse(),values:{...artUse().values,[key]:input.value}});label.append(input);return label;}));
+ }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=artUse().values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
  noctqHome.dress();
- el('artNote').textContent=now?.problem??(!now?usesText()?'選一種畫風，提示詞照平常寫就好。':'改圖時維持這張圖原本的樣子。選一種畫風，整張圖就會重新畫成它。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
+ el('artNote').textContent=now?.problem??(!now?usesText()?'選一種畫風，提示詞照平常寫就好。':'改圖時維持這張圖原本的樣子。選一種畫風，整張圖就會重新畫成它。':(artUse().key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(now.gaps?'空格會照你的句子自己補：'+now.gaps.join('、')+'。也可以先填。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -2654,8 +2661,8 @@ el('form').onsubmit=async e=>{
  e.preventDefault();if(submit.disabled)return;
  const text=effectiveEdit();if(!text&&!wordless()){err('請先填提示詞。');return}
  if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
- if(!quantity.validity.valid){reveal(quantity);quantity.reportValidity();return;}
- const total=quantity.valueAsNumber,spot=regionFile?baseSize():null;
+ if(!countNow()){reveal(quantity);quantity.reportValidity();return;}
+ const total=countNow(),spot=regionFile?baseSize():null;
  const revision=composerRevision,restoreAtSubmit=restoreRequest,kind=studio.kind();
  if(finger.matches)prompt.blur(); // The keyboard goes, and the picture is seen.
  sending=true;dropAhead();setButton();err();hideNotice();if(!el('toast').classList.contains('failed'))hideToast(); // What it says was about the words that go now.
@@ -3091,7 +3098,7 @@ function visionControls(){
  el('describeFull').disabled=!slots[0]||inUse;el('visionFocus').disabled=inUse;el('describe2').hidden=!slots[1];el('describe2').disabled=!slots[1]||inUse;
  const note=['style','original'].map(k=>[k,medianDuration(recentVision(k))]),name={style:'風格分析',original:'詳細描述'},limit=slowHelper()?{style:'最久約 7 分鐘',original:'最久約 13 分鐘'}:{style:'最久約 3 分鐘',original:'最久約 9 分鐘'};
  el('visionTime').textContent=note.map(([k,t])=>name[k]+(t?'約 '+formatDuration(t):limit[k])).join('，')+'。分析時不能生圖。';
- updateVisionProgress();
+ updateVisionProgress();noctqTake.draw();
 }
 const visionStages={prepare:'整理參考圖',gpu:'檢查顯卡',loading:'啟動讀圖服務',analyze:'Qwen 正在分析畫面',release:'分析完成，正在釋放顯存'};
 function updateVisionProgress(){
@@ -3158,6 +3165,7 @@ async function describe(i,original=false){
   if(slots[i]!==s&&!aside){toast('圖片已更換，未套用舊圖的分析。');return;}
   styleText=english;reportSlot=i;
   recordVision((Date.now()-visionStart)/1000);
+  if(!original&&noctqTake.took(s,english))return;
   el('styleZh').textContent=chinese||'未取得中文對照，已保留英文分析。';
   el('styleHeading').textContent=original?'底圖詳細描述 · 原圖 '+j.source_size.join(' × '):['底圖','參考圖'][i]+(focus?' · 指定重點分析':' · 風格分析');
   el('copyStyleZh').disabled=!chinese;
@@ -3167,7 +3175,7 @@ async function describe(i,original=false){
   if(!later&&!matchMedia('(min-width: 1000px)').matches)el('styleAnswer').scrollIntoView({block:'nearest'});
   if(later)toast(chinese?'中英分析已完成。':'英文分析完成，中文未取得。',()=>{if(studio.home())studio.goOn(true);el('viewReport').click();},'查看');
   else toast((chinese?'中英分析已完成，':'英文分析完成，中文未取得，')+'尚未加入提示詞。');
- }catch(e){err(reason(e,'讀圖沒有完成，提示詞未變更。'));}
+ }catch(e){noctqTake.failed();err(reason(e,'讀圖沒有完成，提示詞未變更。'));}
  finally{finishVisionRequest();}
 }
 el('describeFull').onclick=()=>describe(0,true);
@@ -3240,6 +3248,7 @@ async function draftBody(text,drawn=true){
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit'){body.region_mask=await bytes(mask);if(mask.pose)body.pose=await bytes(mask.pose);}
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
+ if(look?.gaps)body.style_gaps=true;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
  // The picture is in this style already. With another file of the style and no words, the file is the change.
  if(look?.text&&wearsArt()&&(text||sameFile()))body.kept=true;
@@ -3290,7 +3299,7 @@ el('writePreview').onclick=async()=>{
   // The page adds its own sentences again when the job is sent, so only the new part goes behind the user's words.
   const full=source.trim()&&sent.prompt&&result.text.startsWith(sent.prompt)?source.trim()+result.text.slice(sent.prompt.length):result.text;
   if(full.length>limits.prompt)throw Error('補寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
-  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look});caret();
+  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look,own:source.trim().length});caret();
  }catch(e){err(e.name==='TimeoutError'?'補寫逾時，你的提示詞沒有變更。':reason(e,'補寫沒有完成，你的提示詞沒有變更。'));}
  finally{
   assisting=false;
@@ -4380,7 +4389,7 @@ function createStudio(){
   leaveHome();if(previous?.id!==from.id){epoch++;pin=null;intent='edit';setBase(from,true);controls(true);}job=from;wall=false;abreast='';paint(true);make(true);
  }
  function reuse_(j){if(!j)return;toBox(j);sayAgain(j);caret();}
- noctqChain.wire();noctqRepair.wire();noctqHow.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
+ noctqChain.wire();noctqRepair.wire();noctqHow.wire();noctqPlan.wire();noctqTake.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
@@ -6066,7 +6075,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  function updateSize(){
   const [w,h]=baseSize(),has=!usesText()&&w>0&&h>0,locked=!!regionFile&&intent==='edit';
   const own=usesText()&&ownNow(),drawn=own&&ownRender(presets[preset.value],own),typed=!!drawn&&backdropNow()!=='tile'&&String(own)!==String(drawn);
-  const dims=!usesText()?null:backdropNow()==='tile'?drawn??presets[preset.value]?.render?.[aspect.value]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
+  const dims=!usesText()?null:backdropNow()==='tile'?drawn??presets[preset.value]?.render?.[aspectNow()]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
   const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';

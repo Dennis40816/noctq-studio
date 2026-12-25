@@ -670,7 +670,7 @@ test('the model is told what was asked, how, and what came of it', () => {
 
 test('the text for the model has every part, and only settings that the page has', () => {
   const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8'), settings = ui.settingsText({quality: ['草稿', '高品質'], turbo: true, styles: ['水彩', '我的'], ratios: ['16:9', '1:1'], pose: true});
-  for (const name of ['步數', '種子', '不要出現', '改原圖', '只借風格', '照一張照片的姿勢', '放大精修', '透明', '無縫圖樣']) { assert.ok(settings.includes(name), name); assert.ok(html.includes(name.replace('無縫圖樣', '無縫')), name + ' is on the page'); }
+  for (const name of ['步數', '種子', '不要出現', '改這張', '學畫風', '寫成文字', '照一張照片的姿勢', '放大精修', '透明', '無縫圖樣']) { assert.ok(settings.includes(name), name); assert.ok(html.includes(name.replace('無縫圖樣', '無縫')), name + ' is on the page'); }
   assert.doesNotMatch(ui.settingsText({quality: ['草稿'], ratios: ['1:1']}), /步數|姿勢|false|undefined/);
   const jobs = [edited(1, 0, {options: {previous: undefined, style: {name: '我的', text: 'x'.repeat(300)}}}), edited(2, 1, {options: {expanded: true, typed: '短'}, prompt: '長'.repeat(300)}), edited(3, 2), edited(4, 3)];
   const cast = ui.castOf(jobs, hex(4)), ask = more => ui.askText({cast, shown: ['0', '1', '2', '3', '4'], now: '4', total: 4, settings, ...more}), text = ask({note: ' 風箏一直太小 ', liked: ['3']});
