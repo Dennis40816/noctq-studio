@@ -177,7 +177,7 @@ const isleView=(()=>{
   else if(w.backup){const b=w.backup;Object.assign(v,{kind:'backup',icon:'disk',share:b.total?b.done/b.total:0,small:true,say:b.do==='restore'?'還原中':'備份中',big:b.do==='restore'?'還原中':'備份中',sub:[b.total&&b.done+' / '+b.total+' 個檔案'],foot:[{do:'backup',icon:'go',word:'打開備份設定',main:true}]});}
   else if(w.lost)v.kind='lost';
   else Object.assign(v,{kind:'card',rest:true,icon:'card',tone:w.card.warned?'need':'run',share:w.card.share??0,say:cardWord(w.card),big:cardWord(w.card),foot:w.card.busy&&w.trains?[{do:'train',icon:'go',word:'打開訓練視窗',main:true}]:[]});
-  v.card=v.rest||w.lost?null:{share:w.card.share??0,tone:w.card.warned?'need':''}; // Beside the work. At rest it is the sign itself.
+  v.card=v.rest||w.lost?null:{share:w.card.share??0,tone:w.card.warned?'need':''};v.breathes=w.card.busy&&!w.card.warned&&!w.lost; // Beside the work. At rest it is the sign itself.
   if(w.lost){ // What was seen last stays, but no number goes on.
    const upgrade=/升級/.test(w.lost);v.say=upgrade?'更新中':'連不上';v.big=upgrade?'工作台更新中':'連不上工作台';v.sub=[upgrade?'更新完會自己接上，草稿都還在':v.kind==='lost'?'正在重連，草稿都還在':'電腦上的工作會繼續，下面是最後看到的樣子'];
    Object.assign(v,{tone:'lost',icon:v.icon??'off',stop:false,stopping:false,small:false,step:'',told:'',way:v.way.map(r=>r.state==='now'?{...r,time:''}:r),foot:[{do:'retry',icon:'again',word:'現在再試',main:true}]});
@@ -249,8 +249,8 @@ function createIsland(){
  function drawPill(v){
   mark(isle,'data-tone',v.tone);const s=v.shape,own=v.kind==='draw',node=el('isleMark'),wide=v.rest?24:32;
   if(own)part(node,'c'+fit(s,38,28),()=>chip(s,38,28),q=>{picture(q('img'),s.seen?'':s.src||(s.dim?q('img').getAttribute('src'):''));q('.i-chip').classList.toggle('dash',s.dash);turned(q('.to'),s.sharp?0:s.share);});
-  else part(node,'r'+wide+v.icon,()=>ring(v.icon,0,wide),q=>turned(q('.i-arc circle+circle'),v.share??0));
-  part(el('isleGpu'),v.card?'card'+v.card.tone:'',()=>v.card?ring('card',0,24,v.card.tone):'',q=>{if(v.card)turned(q('circle+circle'),v.card.share);}); // A full disc instead of a ring says that something else crowds it.
+  else part(node,'r'+wide+v.icon,()=>ring(v.icon,0,wide),q=>{turned(q('.i-arc circle+circle'),v.share??0);q('.i-ring').classList.toggle('live',!!v.rest&&v.breathes);});
+  part(el('isleGpu'),v.card?'card'+v.card.tone:'',()=>v.card?ring('card',0,24,v.card.tone):'',q=>{if(!v.card)return;turned(q('circle+circle'),v.card.share);q('.i-ring').classList.toggle('live',v.breathes);}); // A full disc instead of a ring says that something else crowds it.
   put(el('isleSay'),v.say);put(el('isleGhost'),ghostOf(v.say));put(el('isleStep'),v.step??'');put(el('isleOf'),v.of??'');put(el('isleMore'),v.more?'+'+v.more:'');
   const signs=v.signs.slice(0,2);part(el('isleSigns'),JSON.stringify(signs.map(x=>[x.icon,x.tone,x.src])),()=>signs.map(x=>ring(x.icon,0,24,x.tone??'',x.src)).join(''),()=>signs.forEach((x,i)=>turned(el('isleSigns').children[i].querySelector('circle+circle'),x.share??0)));
   const hold=v.stopping||performance.now()<holds;halt.hidden=!v.stop&&!hold;halt.disabled=!v.stop||hold; // For a moment after the stop the button stays where it was, so a second press hits nothing else.
