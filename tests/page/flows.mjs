@@ -427,7 +427,7 @@ const flows = {
   // While a picture is edited, the base picture is the finished one on the canvas. Nothing else in the box changes.
   async base() {
     // Which picture is changed, which one is shown, and whether the small one beside the box is the same.
-    const now = `[data.jobs.findIndex(j=>j.id===previous?.id),data.jobs.findIndex(j=>j.id===studio.current()),!!previous&&document.querySelector('#thumb1').getAttribute('src')===previous.url]`;
+    const now = `[data.jobs.findIndex(j=>j.id===previous?.id),data.jobs.findIndex(j=>j.id===studio.current()),!!previous&&slots[0].url===previous.url&&document.querySelector('#thumb1').getAttribute('src').startsWith('/api/thumb/'+previous.id)]`;
     const is = async (n, why) => assert.deepEqual(await p.run(now), [n, n, true], why), tile = strip;
     for (const words of ['a red fox', 'a green teapot', 'a stone bridge']) await make(words);
     // A new picture has no base, whatever is looked at.
@@ -3435,6 +3435,36 @@ const flows = {
     await p.size(844, 390); await sleep(100); [mine, theirs] = await boxes(); assert.ok(mine[2] <= theirs[0] && mine[1] === theirs[1] && mine[3] - mine[1] > 200, 'side by side: ' + [mine, theirs]); await tidy('both on a phone that is turned'); await look('pair-turned'); await p.size(390, 844);
     await p.click('text=拉動比較'); await sleep(100); [mine] = await boxes(); const line = `Number(document.querySelector('#trialCut').ariaValueNow)`; await tidy('one over the other on a phone'); await wipe([195, 400], [100, 420]); assert.ok(Math.abs(await p.run(line) - (100 - mine[0]) / (mine[2] - mine[0]) * 100) < 2, 'the line follows the finger'); assert.equal(await p.run(title), '第 1 題 · 500 步', 'without turning'); await look('cut-phone');
     await wipe([100, 420], [195, 400]); await tap(await middle('#trialDialog .image-preview-close')); await p.until(`!${isOpen}&&document.querySelector('#trainDialog').open`);
+  },
+  async sharp() {
+    // A phone sees a picture with as many pixels as its screen has. Enlarged it is the picture itself, and so it is for the download, 對照 and the area.
+    const src = id => p.run(`document.querySelector('${id}').getAttribute('src')`), big = '#imagePreviewPhoto', wide = id => p.run(`document.querySelector('${id}').naturalWidth`);
+    await make('a red fox'); await p.run('prompt.blur()'); await sleep(300); await p.click('#canvasEdit'); await make('make it green'); await p.run('prompt.blur()'); await sleep(300);
+    const [last, first] = await p.run('data.jobs.map(j=>j.result.url)'), size = await p.run('data.jobs[0].result.size'), small = last.replace('/image/', '/api/thumb/') + '?w=';
+    assert.equal(await src('#canvasPhoto'), last, 'a desk shows all of it');
+    for (const [w, h, dots] of [[390, 844, 1], [390, 844, 2], [844, 390, 2]]) {
+      const at = `${w}x${h} at ${dots}`; await p.phone(w, h); await p.send('Emulation.setDeviceMetricsOverride', {width: w, height: h, screenWidth: w, screenHeight: h, deviceScaleFactor: dots, mobile: true});
+      await p.go(HOME); await p.until('data.jobs.length===2'); await p.run('studio.show(data.jobs[0])');
+      const need = Math.min(w, h * size[0] / size[1]) * dots; await p.until(`(i=>i.getAttribute('src').startsWith('${small}')&&i.complete&&i.naturalWidth>=${Math.min(need, size[0])})(document.querySelector('#canvasPhoto'))`, 'enough for the screen: ' + at);
+      assert.equal(await p.run(text('#canvasSize')), size.join(' × '), 'it says how large the picture is, not what is shown');
+      await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`imagePreview.open&&document.querySelector('${big}').getAttribute('src').startsWith('${small}')&&!document.querySelector('${big}').hidden`, 'the large view too: ' + at); assert.ok(await wide(big) >= Math.min(need, size[0]));
+      assert.equal(await p.run(`new URL(document.querySelector('#imagePreviewOriginal').href).pathname`), last, 'the original is the original');
+      await p.pick('#previewZoom', '200'); await p.until(`document.querySelector('${big}').getAttribute('src')==='${last}'&&document.querySelector('${big}').naturalWidth===${size[0]}`, 'enlarged it is the picture itself: ' + at);
+      await p.key('Escape', 27); await p.until('!imagePreview.open'); assert.ok((await src('#canvasPhoto')).startsWith(small));
+    }
+    // The original does not come: the smaller one stays, it is said, and the next time is another try.
+    const stands = `!document.querySelector('${big}').hidden&&document.querySelector('${big}').naturalWidth>0`; await p.send('Network.enable'); await p.send('Network.setBlockedURLs', {urls: ['*' + last]});
+    await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(`imagePreview.open&&${stands}`); await p.pick('#previewZoom', '200'); await p.until(`/^無法載入原圖/.test(${text('#toastText')})`); assert.equal(await p.run(stands), true, 'the smaller one stays');
+    await p.send('Network.setBlockedURLs', {urls: []}); await p.pick('#previewZoom', '100'); await p.until(`document.querySelector('${big}').getAttribute('src')==='${last}'&&${stands}`, 'the next try brings it'); await p.key('Escape', 27); await p.until('!imagePreview.open');
+    // A window that is as narrow as a phone has a wheel. On the canvas the picture itself comes as well, and nothing jumps when it does.
+    const [cx, cy] = await p.run(`(()=>{const r=document.querySelector('#canvasFrame').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];})()`), drawn = () => p.run(`document.querySelector('#canvasPhoto').getBoundingClientRect().width`);
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -150}); await p.until(`document.querySelector('#canvasZoom').value==='wheel'`); const large = await drawn();
+    await p.until(`document.querySelector('#canvasPhoto').getAttribute('src')==='${last}'`, 'the canvas has the picture itself'); await sleep(200); assert.ok(Math.abs(await drawn() - large) < 1, 'and it is as large as before'); assert.equal(await p.run(text('#canvasSize')), size.join(' × '));
+    await p.run(`document.querySelector('#canvasCompare').click()`); await p.until(`document.querySelector('#compareDialog').open&&!document.querySelector('#compareAfter').hidden`);
+    assert.deepEqual(await p.run(`['compareBefore','compareAfter'].map(id=>new URL(document.getElementById(id).src).pathname.split('/')[1])`), ['reference', 'image'], 'compared are the files themselves'); await p.key('Escape', 27);
+    // The base picture beside the words is small. What is sent and what is painted on is not.
+    assert.equal(await p.run('slots[0].url'), last); assert.ok((await src('#thumb1')).startsWith(small)); assert.deepEqual(await p.run('baseSize()'), size);
+    await p.size(1366, 768); await p.until(`document.querySelector('#canvasPhoto').getAttribute('src')==='${last}'`, 'on a desk again'); assert.ok(first);
   },
   async zoom() {
     // Two fingers on any picture take it to the whole screen, whatever a press on it does. It stays below them from the first moment on.

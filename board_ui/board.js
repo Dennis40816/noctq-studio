@@ -429,17 +429,18 @@ function showNotice(text,label='',action=null,failed=false){
 el('noticeClose').onclick=hideNotice;
 function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
+const baseSize=()=>{const img=el('thumb1');return slots[0]?.result?.size??[img.naturalWidth,img.naturalHeight];};
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
-function setSlot(i,f,label,url,keepView=false){
+function setSlot(i,f,label,url,keepView=false,result=null){
  touchComposer();
  if(i===reportSlot||i===0&&reportSlot<0){el('styleAnswer').hidden=true;styleText='';}
  if(i===0){if(regionFile)clearRegion();backdrop='';}
  const old=slots[i];
  if(old?.blob)URL.revokeObjectURL(old.url);
- slots[i]=f||url?{file:f,url:url??URL.createObjectURL(f),label:label??f.name,blob:!url}:null;
+ slots[i]=f||url?{file:f,url:url??URL.createObjectURL(f),label:label??f.name,blob:!url,result:result?.size?result:null}:null; // result: a finished picture that was taken, with its true size.
  const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
  box.classList.toggle('has-file',!!s);img.hidden=!s;
- if(s)img.src=s.url;else img.removeAttribute('src');
+ if(s)img.src=s.result?.thumb_url?s.result.thumb_url+'?w=640':s.url;else img.removeAttribute('src');
  el('name'+n).textContent=s?.label??'';el('name'+n).title=s?.label??'';
  el('rm'+n).hidden=!s;if(i===0&&(!s||f))takeOffLook();
  studio?.refreshReport();if(i===0&&!keepView)studio?.source();
@@ -1170,7 +1171,7 @@ artMenu.addEventListener('toggle',async()=>{
 });
 // A picture that has this shape already cannot grow to it.
 el('thumb1').addEventListener('load',()=>{
- const img=el('thumb1');for(const o of size.options)o.disabled=!!o.value&&!!presets[preset.value]?.edit_side&&!extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,o.value);
+ for(const o of size.options)o.disabled=!!o.value&&!!presets[preset.value]?.edit_side&&!extendSize(presets[preset.value],...baseSize(),o.value);
  if(size.selectedOptions[0]?.disabled){size.value='';controls(true);}
 });
 const examples=el('exampleMenu');
@@ -1246,7 +1247,7 @@ function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true
 // pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays, a finished picture does not.
 let pin=null;
 const pinned=()=>pin??!!slots[0]?.file;
-function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);return wearLook(j);}
+function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView,j.result);slots[0].look=lookOf(j);return wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
  const hadDraft=!!prompt.value.trim(),before=regionFile||slots[0]?.file?snapshotDraft():null,area=!!regionFile;
@@ -1290,13 +1291,13 @@ async function priorFile(url,label,signal){
 let reuse=null;
 const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&reuse.slots[1]===slots[1]&&reuse.region===regionFile?reuse.id:null;
 function snapshotDraft(){
- return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label,look:s.look}),
+ return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label,look:s.look,result:s.result}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
   writes:{...writes},wroteAs,lengths:{...lengths},helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
- d.slots.forEach((s,i)=>{if(s){setSlot(i,s.file,s.label,s.url);slots[i].look=s.look;}});previous=d.previous;pin=d.pin;
+ d.slots.forEach((s,i)=>{if(s){setSlot(i,s.file,s.label,s.url,false,s.result);slots[i].look=s.look;}});previous=d.previous;pin=d.pin;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
@@ -2052,9 +2053,9 @@ function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
  const writing=willWrite()?writingTime(lengthNow()):0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
- const points=times.edit[preset.value],img=el('thumb1');
- const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
- return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
+ const points=times.edit[preset.value],own=baseSize();
+ const grown=extendTo()&&extendSize(presets[preset.value],...own,extendTo());
+ return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],...own)))+writing;
 }
 function paceText(){
  const own=typicalSeconds(plannedJob()),known=measuredSeconds();
@@ -5393,7 +5394,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   return side?' → 輸出約 '+encodedSize(w,h,side).join(' × '):'';
  }
  function updateSize(){
-  const img=el('thumb1'),w=img.naturalWidth,h=img.naturalHeight,has=!usesText()&&w>0&&h>0,locked=!!regionFile&&intent==='edit';
+  const [w,h]=baseSize(),has=!usesText()&&w>0&&h>0,locked=!!regionFile&&intent==='edit';
   const own=usesText()&&ownNow(),drawn=own&&ownRender(presets[preset.value],own),typed=!!drawn&&backdropNow()!=='tile'&&String(own)!==String(drawn);
   const dims=!usesText()?null:backdropNow()==='tile'?drawn??presets[preset.value]?.render?.[aspect.value]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
