@@ -2355,9 +2355,11 @@ const flows = {
     const now = said => { say(said); return p.run('phone.look()'); }, both = async (name, what) => { for (const [w, h, size] of [[390, 844, '-phone'], [360, 740, '-small'], [1366, 768, '']]) { await p.size(w, h); if (w < 800 && !await p.run(shown('#phoneBox'))) await group('phoneBox'); await tidy(what + ' at ' + w); await look(name + size); } };
     // Neither the page nor the settings run Tailscale. Only a look at this group does.
     await p.click('#settingsOpen'); await p.until(`${how}==='還沒打開'`); await sleep(300); assert.deepEqual(asked(), []);
-    await group('phoneBox'); await p.until(`/^要先登入 Tailscale。/.test(${state})`, 'not logged in'); assert.deepEqual(await p.run(`[${power},${link},${warned}]`), [false, false, false]); await both('login', 'not logged in');
+    // Tailscale answers too late once, as on a busy computer. The next answer comes without a press.
+    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{const a=await real(u,...r);if(u!=='/api/phone'||!r[0]?.method)return a;window.fetch=real;return Response.json({...await a.json(),state:'silent',link:''});};})()`);
+    await group('phoneBox'); await p.until(`/^Tailscale 沒有回應。/.test(${state})&&${shown('#phoneAgain')}`, 'no answer in time'); await p.until(`/^要先登入 Tailscale。/.test(${state})`, 'not logged in'); assert.deepEqual(await p.run(`[${power},${link},${warned}]`), [false, false, false]); await both('login', 'not logged in');
     // What the person does in the other program is seen without a click.
-    say({state: 'NeedsLogin', auth: 'https://login.tailscale.com/a/123'}); await p.until(`${link}==='https://login.tailscale.com/a/123'`, 'the way to log in');
+    say({state: 'NeedsLogin', auth: 'https://login.tailscale.com/a/123', linger: 2}); await p.until(`${link}==='https://login.tailscale.com/a/123'`, 'the way to log in');
     for (const [name, words] of [['NeedsMachineAuth', '這台電腦要等你核准'], ['Stopped', 'Tailscale 現在沒有連線'], ['Starting', 'Tailscale 正在連線'], ['InUseOtherUser', '別的 Windows 帳號正在用']]) { await now({state: name}); await p.until(`${state}.startsWith('${words}')`, name); assert.equal(await p.run(power), false); await tidy(name); }
     await look('starting'); await now({down: true}); await p.until(`/^連不上 Tailscale。/.test(${state})&&/Failed to connect/.test(${text('#phoneSaid')})`, 'it does not run'); await both('not-running', 'it does not run');
     await now({https: false}); await p.until(power, 'ready'); assert.match(await p.run(state), /^還沒有打開。/); assert.equal(await p.run(`document.querySelector('#phoneOn').checked`), false); await both('off', 'switched off');
@@ -2754,9 +2756,10 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'the same style once more needs words');
     await p.click('#canvasInfo');
     assert.match(await p.run(text('#infoFacts')), /類型改畫風/);
-    // The settings of that job come back without its title in the prompt.
+    // The settings of that job come back without its title in the prompt. The style and the base are the same as before, so only the message and the open panel tell that they are back.
     await p.click('text=套用同樣設定');
-    await p.until(`${label}==='油畫'&&!!slots[0]`, 'the style comes back');
+    await p.until(`/已帶回設定/.test(${text('#toast')})&&${shown('#form')}`, 'the settings are back');
+    assert.deepEqual(await p.run(`[${label},!!slots[0]]`), ['油畫', true], 'the style comes back');
     assert.equal(await p.run(`prompt.value`), '');
     await p.run(`document.querySelector('#info').hidden||document.querySelector('#infoClose').click()`);
     // A selection takes the chosen style too.
@@ -4578,6 +4581,56 @@ const flows = {
     assert.equal(await q.run(note), '這個瀏覽器沒有存下對話，關掉分頁就會消失。'); await click(q, '#toastClose'); await click(q, '#talkNew'); await q.until(`${rows}===1`, 'it is in the list'); await click(q, '.talk-past'); await says(q, ['還在嗎>有|'], 'and opens');
     assert.deepEqual(q.problems, [], 'the console of the second tab');
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/api\/talk/.test(x))); // The reload cut its connection.
+  },
+  // The computer goes on with an answer when its tab is loaded again. Nobody loses it, whoever needs it next.
+  async reload() {
+    const model = values => control(values, ollama).then(r => r.json()), sent = async () => (await model({})).asked.messages.filter(m => m.role !== 'system').map(m => m.content);
+    const all = `[...document.querySelectorAll('.turn')].map(t=>t.querySelector('.asked').textContent+'>'+t.querySelector('.answer').textContent+'|'+t.querySelector('.talk-note').textContent)`;
+    const last = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`, box = `document.querySelector('#talkText').value`, theirs = `${last('.talk-note')}==='另一個分頁正在回答這一題。'`;
+    const front = page => page.send('Page.bringToFront'), go = async page => { await front(page); await page.go(HOME); await page.until(`performance.getEntriesByType('paint').length>0`, 'the page is drawn'); await page.run(`new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)))`); };
+    const ask = async (page, words) => { await front(page); await page.type('#talkText', words); await page.key('Enter', 13); await page.until(`${box}===''`, 'the question leaves the box'); };
+    const says = (page, wanted, what) => page.until(`${text('#talkSend')}==='送出'&&JSON.stringify(${all})===${JSON.stringify(JSON.stringify(wanted))}`, what).catch(async e => { throw Error(e.message + '\nIt says ' + JSON.stringify(await page.run(all)) + '\nThe model was sent ' + JSON.stringify(await sent())); });
+    const q = person(await browser.page(1366, 768)); await go(q); // The second tab.
+    // The next question waits in the second tab, and the first one is loaded again in the middle of its answer. The question goes out with all of it.
+    const long = '慢慢寫。'.repeat(40); await model({answer: long, pace: .03, delay: 0}); await front(p); await p.click('#talkOpen'); await ask(p, '一'); await p.until(`${last('.answer')}.length>3`);
+    await front(q); await q.click('#talkOpen'); await q.until(shown('.talk-past')); await q.click('.talk-past'); await q.until(theirs, 'the first tab answers'); await ask(q, '二'); await q.until(`${last('.talk-wait')}.includes('另一個分頁還在回答上一題')`, 'it waits');
+    await model({answer: '乙'}); await go(p); await q.until(`${last('.talk-wait')}==='排隊中上一題還沒答完'`, 'it says what it waits for'); assert.equal(await q.run(`document.querySelector('.turn .talk-note').textContent`), '', 'nothing was cut off');
+    const two = ['一>' + long + '|', '二>乙|']; await says(q, two, 'both answers'); assert.deepEqual(await sent(), ['一', long, '二'], 'the whole answer goes along'); await says(p, two, 'the first tab shows them');
+    // The same before its first word, and the first connection for it breaks.
+    await model({answer: '丙', pace: 0, delay: 3}); await ask(p, '三'); await p.until(`${last('.talk-wait strong')}==='正在讀你的問題'`); await q.until(theirs); await ask(q, '四'); await q.until(`${last('.talk-wait')}.includes('另一個分頁還在回答上一題')`);
+    await q.run(`(()=>{const real=window.fetch;window.sought=0;window.fetch=(u,...r)=>/^.api.talk.[^/]+$/.test(u)&&!window.sought++?Promise.reject(new TypeError('cut')):real(u,...r);})()`);
+    await model({delay: 0}); await go(p); const four = [...two, '三>丙|', '四>丙|']; await says(q, four, 'both answers again'); assert.deepEqual((await sent()).slice(-3), ['三', '丙', '四']); assert.ok(await q.run(`sought`) > 1, 'it asked a second time'); await says(p, four, 'in the first tab too');
+    // Taken back while it waits, the question is in the box again, and the answer before it is not lost.
+    await model({answer: '戊', delay: 4}); await ask(p, '五'); await p.until(`${last('.talk-wait strong')}==='正在讀你的問題'`); await q.until(theirs); await ask(q, '六'); await model({delay: 0}); await go(p); await q.until(`${last('.talk-wait')}==='排隊中上一題還沒答完'`);
+    await front(q); await q.click('#talkSend'); await q.until(`${box}==='六'&&${text('#talkSend')}==='送出'&&${all}.length===5`, 'it is taken back'); await q.click('#talkSend'); const six = [...four, '五>戊|', '六>戊|'];
+    await says(q, six, 'sent again'); assert.deepEqual((await sent()).slice(-3), ['五', '戊', '六']); await says(p, six, 'and in the first tab');
+    // Asked again, and the page is loaded again after the first words: the new answer comes to its end, and the earlier one does not come back.
+    const again = async () => { await front(p); await p.hover('.turn:last-child'); await p.click('.turn:last-child .talk-deeds button:last-child'); }, reads = () => p.until(`['正在載入模型','正在讀你的問題'].includes(${last('.talk-wait strong')})`, 'the model has the question');
+    await model({answer: '舊的', delay: 0}); await front(p); await p.click('#talkNew'); await ask(p, '題目'); await says(p, ['題目>舊的|'], 'the earlier answer');
+    const fresh = '新的回答。'.repeat(40), renewed = ['題目>' + fresh + '|']; await model({answer: fresh, pace: .03}); await again(); await p.until(`${last('.answer')}.startsWith('新的')`, 'the new answer begins'); await go(p); await says(p, renewed, 'the new answer is whole');
+    // Before its first word too. The other tab says who answers.
+    const opens = async wanted => { await front(q); await q.click('#talkNew'); await q.until(shown('.talk-past')); await q.click('.talk-past'); await says(q, wanted, 'the other tab has it'); }; await opens(renewed);
+    await model({answer: '更新的', pace: 0, delay: 3}); await again(); await reads(); await q.until(theirs, 'the first tab answers'); await go(p); const newer = ['題目>更新的|']; await says(p, newer, 'the newer answer'); await says(q, newer, 'there too');
+    // When nothing comes of it, the earlier answer is still good: after an error, and when the workbench was started anew and knows nothing of the question. The other tab looks at something else, or it would bring the answer.
+    await front(q); await q.click('#talkNew'); await model({answer: '', error_line: 'x', delay: 3}); await again(); await reads(); await go(p); await p.until(`${text('#toastText')}.endsWith('模型的程式說：x')`, 'it says why'); await says(p, newer, 'the earlier answer after an error');
+    const {identifier} = await p.send('Page.addScriptToEvaluateOnNewDocument', {source: `(()=>{const real=window.fetch;window.fetch=(u,...r)=>/^.api.talk.[^/]+$/.test(u)?Promise.resolve(Response.json({},{status:404})):real(u,...r);})()`});
+    await model({answer: '沒人聽到', error_line: ''}); await again(); await reads(); await go(p); await says(p, newer, 'the earlier answer after a new start'); await p.send('Page.removeScriptToEvaluateOnNewDocument', {identifier}); await go(p); await says(p, newer, 'and it is kept');
+    // The next question waits in the other tab for an answer that is asked for again. Nothing comes of that, so it takes the earlier one along.
+    await opens(newer); await model({answer: '', error_line: 'x', delay: 3}); await again(); await reads(); await q.until(theirs); await ask(q, '然後呢'); await q.until(`${last('.talk-wait')}.includes('另一個分頁還在回答上一題')`); await go(p);
+    await q.until(`${text('#talkSend')}==='送出'&&${last('.talk-note.error')}!==''`, 'the next question went out'); assert.deepEqual(await sent(), ['題目', '更新的', '然後呢']); assert.equal((await q.run(all))[0], newer[0]);
+    // Somebody asks something else before the first word of 再問一次: the earlier answer is back, and the workbench does not go on with what nobody waits for.
+    await front(q); await q.click('#talkNew'); await front(p); await p.click('#talkNew'); await model({answer: '舊的', error_line: '', delay: 0}); await ask(p, '另一題'); await says(p, ['另一題>舊的|'], 'one more conversation');
+    await model({delay: 25}); await again(); await reads(); await sleep(300); await model({answer: '馬上', delay: 0}); await ask(p, '先問這個'); await p.until(`${last('.answer')}==='馬上'`, 'it is answered at once', 10000); await says(p, ['另一題>舊的|', '先問這個>馬上|'], 'the earlier answer stays'); assert.deepEqual(await sent(), ['另一題', '舊的', '先問這個']);
+    // The tab of 再問一次 is closed. The other one asked something and took it back, and then asks the same again. Nothing comes of that either, and the earlier answer is still there.
+    await p.click('#talkNew'); await ask(p, '第三題'); await says(p, ['第三題>馬上|'], 'a third conversation'); await opens(['第三題>馬上|']); await model({answer: '', error_line: 'x', delay: 6}); await again(); await reads(); await q.until(theirs); await ask(q, '等一下'); await p.send('Page.navigate', {url: 'about:blank'});
+    await q.until(`${last('.talk-wait')}==='排隊中上一題還沒答完'`); await q.click('#talkSend'); await q.until(`${box}==='等一下'&&${text('#talkSend')}==='送出'`, 'it is taken back'); await q.click('.turn:last-child .talk-deeds button:last-child'); await model({delay: 0}); await q.until(`${text('#toastText')}.endsWith('模型的程式說：x')`, 'it says why'); await says(q, ['第三題>馬上|'], 'the earlier answer after two tries');
+    // A question that was too long goes out once more with less beside it, and the page is loaded again right then. The model does not write that answer twice.
+    await go(p); await p.click('#talkNew'); await model({refuse: 'request (9000 tokens) exceeds the available context size (7500 tokens)', error_line: ''});
+    await p.run(`(()=>{const real=window.fetch,open=new Promise(ok=>{window.letGo=ok;});let n=0;window.fetch=(u,...r)=>u==='/api/talk'&&r[0]?.method==='POST'&&++n===2?(window.second=true,open.then(()=>real(u,...r))):real(u,...r);})()`);
+    const {chats} = await model({}); await ask(p, '很長的題目'); await p.until('window.second', 'it goes out again'); await model({refuse: '', answer: '短的', delay: 3}); await p.run('letGo()'); await reads(); for (let n = 0; n < 200 && (await model({})).chats === chats; n++) await sleep(20);
+    await sleep(300); await go(p); await says(p, ['很長的題目>短的|'], 'the answer'); assert.equal((await model({})).chats, chats + 1, 'it was asked once');
+    for (const page of [p, q]) page.problems.splice(0, page.problems.length, ...page.problems.filter(x => !/api\/talk/.test(x))); // The reloads cut their connections.
+    assert.deepEqual(q.problems, [], 'the console of the second tab');
   },
   // Thin letters and weak grey were hard to read.
   async letters() {

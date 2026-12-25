@@ -60,6 +60,7 @@ export async function launch(folder, turn = 1, more = []) {
       if (m.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', {accept: true});
     });
     for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(domain + '.enable');
+    if (process.env.NOCTQ_PAGE_SLOW) await send('Emulation.setCPUThrottlingRate', {rate: +process.env.NOCTQ_PAGE_SLOW}); // As on a slow computer, for this page alone.
     const p = {send, problems};
     p.size = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false});
     p.run = async expression => {

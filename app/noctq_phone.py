@@ -113,8 +113,10 @@ class Phone:
         return {**self.seen, 'on': kept['on'], 'url': f"https://{kept['host']}/" if kept['on'] and kept['host'] else '', 'left': kept['added'] and not kept['on']}
 
     # ---------- asking Tailscale ----------
-    def ask(self, *words, seconds=15):
-        """(how it ended, what it printed, what it complained about). None: it was ended here, because it took too long or waits until somebody follows a link."""
+    def ask(self, *words, seconds=15, asks=False):
+        """(how it ended, what it printed, what it complained about). None: it was ended here, because it took too long or waits until somebody follows a link.
+
+        asks: this command may print a link and then wait for the person. For all others a link is a part of the answer, and a busy computer needs a while to end a program."""
         if not (exe := program()):
             raise Trouble('missing')
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # Files instead of pipes, so that nothing can hold this up.
@@ -127,7 +129,7 @@ class Phone:
                     raise Trouble('failed', str(exc)) from None
             end, linked = time.monotonic() + seconds, False
             while process.poll() is None and time.monotonic() < end and not self.closing.is_set():
-                if not linked and LINK.search(read(out) + read(err)):
+                if asks and not linked and LINK.search(read(out) + read(err)):
                     linked, end = True, min(end, time.monotonic() + 1)  # The rest of the line may still come, or the end of a program that is done.
                 time.sleep(.05)
             if (code := process.poll()) is None:
@@ -194,7 +196,7 @@ class Phone:
         used = taken(config)
         port = next(port for port in (self.kept['port'], *PORTS) if port and port not in used)
         self.remember(port=port, added=True)
-        code, out, err = self.ask('serve', '--bg', '--yes', f'--https={port}', '--set-path=/', TARGET, seconds=30)
+        code, out, err = self.ask('serve', '--bg', '--yes', f'--https={port}', '--set-path=/', TARGET, seconds=30, asks=True)
         if leads_here(self.told('serve', 'status'), f'{name}:{port}'):
             return port
         said = '\n'.join(filter(str.strip, (out, err)))

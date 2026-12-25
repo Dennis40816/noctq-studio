@@ -110,6 +110,12 @@ class Switch(unittest.TestCase):
             self.assertEqual(self.look()['state'], 'missing')
         self.assertEqual([words for words in self.tailscale.asked if words != STATUS], [])
 
+    def test_an_answer_with_a_link_may_take_its_time(self):
+        """On a busy computer a program needs a moment to end. Its answer counts, also when there is an address in it."""
+        self.tailscale.say(state='NeedsLogin', auth='https://login.tailscale.com/a/123', linger=2)
+        view = self.look()
+        self.assertEqual((view['state'], view['link']), ('login', 'https://login.tailscale.com/a/123'))
+
     def test_the_switch_waits_for_tailscale(self):
         """Turned on too early, it stays on, and works as soon as Tailscale does."""
         self.tailscale.say(state='Stopped')
