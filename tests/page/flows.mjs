@@ -4460,7 +4460,7 @@ const flows = {
     await tidy('three pictures'); await look('pictures');
     // Stopped before the first word, the question and its pictures are in the box again.
     await model({delay: 3}); const count = await p.run(turns); await p.type('#talkText', '這三張有什麼不同？'); await p.key('Enter', 13); await p.until(`${last('.talk-wait strong')}==='正在讀你的問題'`); await look('reading');
-    await p.click('#talkSend'); await p.until(`${ready}&&${box}==='這三張有什麼不同？'&&${tiles}===3&&${turns}===${count}`, 'nothing is lost'); await sleep(500); assert.equal((await model({})).unloads, 0, 'what was loaded before the question stays'); assert.match(await p.run(card), /^模型已載入/);
+    await p.click('#talkSend'); await p.until(`${ready}&&${box}==='這三張有什麼不同？'&&${tiles}===3&&${turns}===${count}`, 'nothing is lost'); await sleep(500); assert.equal((await model({})).unloads, 0, 'what was loaded before the question stays'); await p.until(`/^模型已載入/.test(${card})`, 'and the line says so');
     const prompt = 'A small wooden boat on a calm lake at dawn, thin fog above the water, soft light from the left';
     await model({delay: 0, pace: 0, answer: `差在光線：\n\n### 哪裡不同\n\n1. 第一張最亮\n   - 天空佔一半\n2. 其他兩張偏暗\n\n| 圖 | 尺寸 | 光 |\n| --- | --- | --- |\n| 1 | 1920x1080 | 光線柔和，天空佔了畫面的一半，水面有一層薄霧，遠處看得到山的輪廓。 |\n\n可以這樣寫：\n\n\`\`\`text\n${prompt}\n\`\`\`\n\n<img src=x onerror="window.bad=1">`});
     await p.key('Enter', 13); await answered('差在光線'); const sent = (await model({})).asked;
