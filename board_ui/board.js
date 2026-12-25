@@ -4,7 +4,8 @@ const TIP='說明：',setTip=(id,...lines)=>el(id).setAttribute('aria-label',TIP
 const el=id=>document.getElementById(id), prompt=el('prompt'), preset=el('preset'), size=el('size'), submit=el('submit');
 const PAGE=document.documentElement.dataset;
 if(PAGE.label){el('environmentLabel').textContent=[PAGE.label,location.port].filter(Boolean).join(' · ');el('environmentLabel').hidden=false;}
-const storage='noctq-draft-v2';
+let fitWriting=()=>{};
+const storage='noctq-draft-v2',placeKey=storage+'-place';
 const slots=[null,null], rows=new Map();
 const finger=matchMedia('(pointer:coarse)'); // A field that gets the focus opens the keyboard there.
 let regionFile=null,composerRevision=0,restoreRequest=0,restoreController=null;
@@ -27,27 +28,31 @@ const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送
 const PAGE_ROWS=24;
 let data={active:null,jobs:[]}, previous=null, sending=false, restoring=false, maxRows=PAGE_ROWS, timer, toastTimer, epoch=0, busyAfter=0;
 const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...countMenu.querySelectorAll('[data-count]')];
+// Words of its own for every picture. An edit has none: all of its pictures show the same change.
+const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails();
+varyWords.onchange=()=>{touchComposer();save();setButton();};
 let candidates=null;
 // The server runs the batch. candidates is its view: id, total, done, left, current.
 const batchPlace=b=>b.total-b.left;
 function candidateNotice(){
  const b=candidates,planned=quantity.validity.valid&&quantity.valueAsNumber>1;
  quantity.disabled=sending;
- el('countLabel').textContent=(quantity.value||'?')+' 張';
+ el('countLabel').textContent=(quantity.value||'?')+' 張';el('moreLabel').textContent=matchMedia(PHONE).matches&&quantity.value!=='1'?el('countLabel').textContent:'更多';
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),each=b?job&&typicalSeconds(job):planned?typicalSeconds(plannedJob()):null;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',each*b.left+(countdown?.id===b.current?countdown.left:each),Date.now()):batchCountdown;
  else batchCountdown=null;
+ const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
-  planned?(each?'整批約 '+formatDuration(each*quantity.valueAsNumber)+'。':'')+'依序生成，每張種子不同。送出後可以關閉分頁。':'';
+  planned?(each?'整批約 '+formatDuration(each*quantity.valueAsNumber)+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{touchComposer();setButton();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();countMenu.open=false;countMenu.querySelector('summary').focus();};
-quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity()){countMenu.open=false;countMenu.querySelector('summary').focus();}}};
+quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity()){const menu=narrow.matches?examples:countMenu;menu.open=false;menu.querySelector('summary').focus();}}};
 let studio=null,talk=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
@@ -344,12 +349,13 @@ const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name
 // The main large model has a short name. What was kept while it was one of the others still finds it.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
- ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。',
+ ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，每次約多 40 秒。第一次載入可能要 2 分鐘。',
  basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
+const writer=el('writer'); // the same choice, where the length is chosen
+const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
 const patience=ms=>{
  const late=new AbortController();let left=ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),at=Date.now();
@@ -360,7 +366,8 @@ const patience=ms=>{
  return late.signal;
 };
 if(Object.keys(HELPERS).length>1){
- helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
+ for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
+ writer.onchange=()=>{helper.value=writer.value;helper.dispatchEvent(new Event('change'));};
  el('helperRow').hidden=false;
  try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
  explainHelper();
@@ -372,6 +379,7 @@ if(Object.keys(HELPERS).length>1){
 function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';if(tagOf(helper.value))helperLevels.only(helper.value,level);else drawEfforts();explainHelper();}
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
+let toastSince=0;
 function hideToast(){
  const host=document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
@@ -380,12 +388,15 @@ function toast(t,undo=false,label='復原'){
  hideToast();undoAction=typeof undo==='function'?undo:null;
  el('toast').classList.remove('failed');el('toastText').setAttribute('role','status');el('toastClose').hidden=true;
  el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
- toastTimer=setTimeout(hideToast,undo?12000:2600);
+ // It lies on the picture of a phone, so it is short there: as long as it takes to read, or to change one's mind.
+ toastSince=performance.now();toastTimer=setTimeout(hideToast,undo?finger.matches?5000:8000:finger.matches?Math.min(3600,1300+t.length*45):2600);
 }
+// Whoever goes on with something else has read it.
+document.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&!el('toast').hidden&&!el('toast').contains(e.target)&&performance.now()-toastSince>700)hideToast();},true);
 // Failures stay until somebody closes them.
 function toastError(t){
  hideToast();el('toast').classList.add('failed');el('toastText').setAttribute('role','alert');
- el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;
+ el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;toastSince=performance.now()+800;
 }
 el('toastClose').onclick=hideToast;
 // A description without one of its phrases. The others keep their commas, and the end its full stop.
@@ -405,15 +416,18 @@ function reason(e,offline){
  if(e instanceof TypeError)return '連不上工作台。'+offline;
  return e?.message||offline;
 }
-function hideNotice(){el('notice').hidden=true;el('noticeText').textContent='';el('noticeAction').onclick=null;}
+let noticeEnds=0;
+function hideNotice(){clearTimeout(noticeEnds);el('notice').hidden=true;el('noticeText').textContent='';el('noticeAction').onclick=null;}
 function showNotice(text,label='',action=null,failed=false){
  el('notice').classList.toggle('failed',failed);el('noticeText').textContent=text;
  el('noticeAction').hidden=!action;el('noticeAction').textContent=label;
  el('noticeAction').onclick=action?()=>{hideNotice();action();}:null;
  el('notice').hidden=false;
+ // On a phone it lies on the picture. What only tells something goes by itself.
+ clearTimeout(noticeEnds);if(!failed&&matchMedia(PHONE).matches)noticeEnds=setTimeout(hideNotice,8000);
 }
 el('noticeClose').onclick=hideNotice;
-function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,writeLength:writeLength.value,writeDetails:el('writeDetails').checked}));}catch{}}
+function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes,vary:varyWords.checked}));}catch{}}
 function load(){try{return JSON.parse(localStorage.getItem(storage))??{}}catch{return {}}}
 function valid(f){return f&&f.size>0&&f.size<=limits.upload_mib*1024*1024&&['image/png','image/jpeg','image/webp'].includes(f.type);}
 function setSlot(i,f,label,url,keepView=false){
@@ -443,6 +457,12 @@ const isBusy=()=>!!candidates||occupied()||!!data.analyzing||reading||assisting|
 // Jobs that wait for their turn. The server starts them in this order.
 const lineNow=()=>data.line??[];
 const joinsLine=()=>!!candidates||occupied()||!!data.analyzing||lineNow().length>0;
+// Words that are cut short: a tap or Enter shows all of them, and the next one puts them back. What somebody has marked stays marked.
+function unfolds(words){
+ const turn=()=>{if(!words.classList.toggle('open'))words.scrollTop=0;};
+ words.classList.add('unfolds');words.tabIndex=0;words.onclick=()=>{if(getSelection().isCollapsed)turn();};
+ words.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();turn();}};return words;
+}
 const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();return t.length>size?t.slice(0,size)+'…':t;};
 function renderLine(){
  const all=lineNow(),n=all.length;el('lineNote').hidden=!n;if(!n)return;
@@ -475,11 +495,11 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:shorten(asked(job),60)||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
-  for(const x of lineNow())found.push({id:'c'+x.id,title:shorten(x.text,60)||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
+  for(const x of lineNow())found.push({id:'c'+x.id,title:x.text.trim()||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
   for(const w of hardware?.lease?.waiting??[])if(!w.mine||w.task==='chat')found.push({id:'w'+w.environment+w.task+w.seconds,title:w.task==='chat'?TASK_NAMES.chat:'「'+(w.environment||'其他')+'」環境的'+(TASK_NAMES[w.task]||'工作'),sub:'在別的地方排隊，請到那裡取消'});
   for(const extra of more)found.push(...extra());
   return found.sort((a,b)=>!!b.doing-!!a.doing);
@@ -491,13 +511,13 @@ const queue=(()=>{
   note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'現在沒有工作。');note.className=failed?'error':'quiet';
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
-  const at=document.activeElement?.dataset?.row;let n=0;
+  const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
   list.replaceChildren(...found.map(x=>{
    const row=document.createElement('li'),words=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('small');
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
-   title.textContent=title.title=x.title;sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
-   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+x.title);b.onclick=()=>void take(b,x.act);row.append(b);}
+   title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
+   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
    return row;
   }));
   if(at!==undefined&&!list.contains(document.activeElement))([...list.querySelectorAll('button')].find(b=>b.dataset.row===at)??list.querySelector('button')??dialog.querySelector('.image-preview-close')).focus();
@@ -522,8 +542,13 @@ const queue=(()=>{
  el('lineOpen').onclick=open;el('trainLine').onclick=open;
  return {draw,join:rowsOf=>{more.push(rowsOf);}};
 })();
+// On a phone the two selects are tiles. The select lies over its tile without being seen, for its letters have to be larger than the ones of a tile.
+function nameTiles(){
+ for(const [select,word] of [[el('aspect'),el('aspectWord')],[size,el('sizeWord')]]){const full=select.selectedOptions[0]?.textContent.trim()??'',now=select===size?full:full.split(' ')[0];if(word.textContent!==now)word.textContent=now;}
+}
+for(const select of [el('aspect'),size])select.addEventListener('change',nameTiles);
 function setButton(){
- renderSeed();
+ renderSeed();nameTiles();
  candidateNotice();
  const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
  const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
@@ -533,7 +558,7 @@ function setButton(){
  submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改圖'):'開始生圖';
  if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫':'';}
- writeLength.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
+ writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(isBusy()||sending||restoring);
 }
 function controls(keepSize=false){
@@ -549,7 +574,7 @@ function controls(keepSize=false){
  el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;renderOwn();
  if(!keepSize&&!edit)size.value='';
  preset.title=['畫質',presets[preset.value]?.note,paceText()].filter(Boolean).join('。');
- el('regionPanel').querySelector('summary').textContent=regionFile?'局部 · 已選':'局部';
+ el('regionPanel').querySelector('summary').textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';
  window.noctqSizeChanged?.();
  el('negativeBox').hidden=!negativePrompt||edit;renderNegative();renderBackdrop();renderArt();prompt.required=!wordless();
  renderIntent();count();studio?.maskState();studio?.renderNext();setButton();visionControls();
@@ -624,9 +649,39 @@ function effectiveEdit(){
  const text=prompt.value.trim();return desktopRoleText?desktopRoleText(text):text;
 }
 // Seconds to write the details of a short prompt.
-const WRITING={brief:5,usual:6,rich:12},writeLength=el('writeLength');
-const withLength=body=>writeLength.value==='usual'?body:{...body,detail:writeLength.value};
-writeLength.onchange=()=>{touchComposer();count();save();setButton();planAhead();};
+const WRITING={brief:5,usual:6,rich:12},writeLength=el('writeLength'),writeFew=el('writeFew'),writeMost=el('writeMost');
+// A length in numbers, such as 800-1000: the characters of the whole text, with the person's own words in it.
+const SPAN={least:50,most:4000,first:'800-1000'};
+const spanOf=detail=>{const m=/^([1-9]\d{1,3})-([1-9]\d{1,3})$/.exec(detail??'');return m&&+m[1]>=SPAN.least&&+m[1]<=+m[2]&&+m[2]<=SPAN.most?[+m[1],+m[2]]:null;};
+const knownLength=detail=>typeof detail==='string'&&(Object.hasOwn(WRITING,detail)||!!spanOf(detail));
+// Every round adds about a hundred characters.
+// Seconds that a text takes. A large model and the one that draws take turns on the card, and that is most of its time.
+const writingTime=(detail,who=helper.value)=>{const span=spanOf(detail);return (isLarge(who)?SWAP:0)+(span?WRITING.usual+Math.max(0,Math.ceil((span[0]-180)/SPAN_ROUND.text))*SPAN_ROUND.seconds:WRITING[detail]??WRITING.usual);};
+const SPAN_ROUND={text:100,seconds:3},SWAP=35;
+// A new picture, a new look and an edit each keep their own length, as they keep their own switch. typedSpan: the two boxes stay open, also when they say what the list has.
+let lengths={new:'usual',look:'usual',edit:'usual'},typedSpan=false;
+const lengthNow=()=>lengths[writeKind()];
+const withLength=body=>lengthNow()==='usual'?body:{...body,detail:lengthNow()};
+const lengthChanged=()=>{touchComposer();count();save();setButton();planAhead();};
+writeLength.onchange=()=>{typedSpan=writeLength.value==='own';lengths[writeKind()]=!typedSpan?writeLength.value:spanOf(lengthNow())?lengthNow():SPAN.first;lengthChanged();};
+for(const box of [writeFew,writeMost])box.onchange=()=>{
+ const [few,most]=spanOf(lengthNow())??spanOf(SPAN.first),n=Math.min(SPAN.most,Math.max(SPAN.least,Math.round(box.valueAsNumber)||(box===writeFew?few:most)));
+ // The other number follows when they would cross.
+ lengths[writeKind()]=box===writeFew?n+'-'+Math.max(n,most):Math.min(few,n)+'-'+n;box.blur();lengthChanged();
+};
+// The key at the end of a number confirms it. It must not start the picture.
+writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;e.preventDefault();if(e.target===writeFew){writeMost.focus();writeMost.select();}else writeMost.blur();};
+// On a phone all of this waits behind one tile. The tile says what is chosen.
+function showWriting(short,own,writing){
+ const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
+ if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
+ el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
+}
+function showLength(){
+ const now=lengthNow(),span=spanOf(now),listed=[...writeLength.options].some(o=>o.value===now),own=!!span&&(typedSpan||!listed);
+ writeLength.value=own?'own':now;el('writeSpan').hidden=!own;
+ if(own)for(const [box,n] of [[writeFew,span[0]],[writeMost,span[1]]])if(document.activeElement!==box)box.value=n;
+}
 // Words that the writer or a finished picture put into the box. They are drawn as they are, also after small changes.
 let written=null;
 function reviewed(){
@@ -643,17 +698,23 @@ function canWrite(){
  return ownWeight()>0;
 }
 const wantsDetails=()=>canWrite()&&!reviewed();
-const writesDetails=()=>el('writeDetails').checked&&wantsDetails();
+// A new picture and a new look get more words. An edit is sent as it was typed: the model knows the picture, and every sentence more can say something wrong about it.
+// Each of the three keeps its own choice. An earlier job that is brought back has its own choice too, as long as its picture stays.
+let writes={new:true,look:true,edit:false},wroteAs=null;
+const writeKind=()=>usesText()?'new':prompt.value.trim()&&!isLook()?'edit':'look';
+const writesNow=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()];
+const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(),file:slots[0].file,on};};
+const writesDetails=()=>writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
-const willWrite=()=>writesDetails()||el('writeDetails').checked&&usesText()&&!ownWeight();
-el('writeDetails').onchange=()=>{touchComposer();count();save();window.noctqSizeChanged?.();planAhead();};
+const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
+el('writeDetails').onchange=()=>{writes[writeKind()]=el('writeDetails').checked;wroteAs=null;touchComposer();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
 function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- const writes=el('writeDetails').checked;
+ const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writes?'照原句畫':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':aheadReady()?'已經先寫好了':'約多 '+WRITING[writeLength.value]+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，約多 '+writingTime(lengthNow())+' 秒':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
@@ -685,8 +746,9 @@ function count(){
  window.noctqRefreshRoles?.();
  refreshEdit();
  const n=finalText().length;
- el('counter').textContent=n.toLocaleString()+' / '+limits.prompt.toLocaleString()+(n>limits.prompt?' · 超過 '+(n-limits.prompt).toLocaleString()+' 字':'');
- el('counter').classList.toggle('over',n>limits.prompt);el('counter').hidden=n<limits.prompt*.8;
+ const near=n>=limits.prompt*.8;
+ el('counter').textContent=(near?n.toLocaleString()+' / '+limits.prompt.toLocaleString():n.toLocaleString()+' 字')+(n>limits.prompt?' · 超過 '+(n-limits.prompt).toLocaleString()+' 字':'');
+ el('counter').classList.toggle('over',n>limits.prompt);el('counter').classList.toggle('near',near);el('counter').hidden=n<200;fitWriting();
  const hint=el('editHint');
  const generic=!!slots[0]&&intent==='edit'&&/生成.+(?:類似|相似|同風格)|(?:similar|same style) (?:image|photo|picture)/i.test(prompt.value);
  hint.hidden=!generic;hint.textContent=generic?'想讓圖明顯改變？加一句「只把【目標】改成【結果】」；要換場景則選「只借風格」。':'';
@@ -1000,7 +1062,13 @@ const artAlone=()=>!!artNow()?.text&&(usesText()?!art.key.startsWith('s:'):!(wea
 const artLength=()=>artNow()?.text?.length??0;
 // artPicked: the person chose it and it was not used yet, so no picture changes it. artBefore: what new pictures go on with when the base picture leaves.
 let artPicked=false,artBefore=null;
-function setArt(next){touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
+// The looks that were chosen last, in this browser. The menu puts them first, and it changes the order only while it is closed.
+const ART_USED='noctq.artUsed',artUsed=()=>{try{const kept=JSON.parse(localStorage.getItem(ART_USED));return Array.isArray(kept)?kept:[];}catch{return [];}};
+let artOrder=artUsed();
+const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)));return list.map((x,i)=>[x,at(x),i]).sort((a,b)=>a[1]===b[1]?a[2]-b[2]:a[1]-b[1]).map(x=>x[0]);};
+function setArt(next){
+ if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
+ touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
 // The style of this base picture. One that has none leaves the choice as it was.
 function wearLook(j){
  if(artPicked)return;
@@ -1050,13 +1118,13 @@ function lookItem(key,name,picture){
 }
 let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
- const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
+ const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
  el('artLabel').textContent=now?.name??'畫風';artMenu.querySelector('summary').title=now?'畫風：'+now.name+(now.lora?' · '+loraName(now.lora,now.name):''):'畫風';
  if(artListed!==listed){
   artListed=listed;
-  el('artLooks').replaceChildren(lookItem('','不指定'),...looks.map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...own.map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
+  el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
+  el('artOwn').replaceChildren(lookItem('','不指定'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  el('artBroken').hidden=!brokenLooks.length;
@@ -1088,7 +1156,7 @@ function styleField(key,value=''){
 let menuTurn=0;
 artMenu.addEventListener('toggle',async()=>{
  const turn=++menuTurn;if(!artMenu.open)return;
- renderArt();void readOwnLooks().catch(()=>{});
+ artOrder=artUsed();renderArt();void readOwnLooks().catch(()=>{});
  while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
 });
 // A picture that has this shape already cannot grow to it.
@@ -1141,11 +1209,11 @@ for(const p of pops){
  document.addEventListener('scroll',e=>{if(shown&&e.target!==bubble)hide();},true);
  addEventListener('resize',hide);
 }
+// What was there comes back with one touch.
+function takeExample(text){if(prompt.value.trim())replacePrompt(text,'已帶入範例。',null);else{prompt.value=text;prompt.dispatchEvent(new Event('input'));}prompt.focus();}
 el('realExample').onclick=()=>{
  examples.open=false;
- if(prompt.value.trim()){toast('先清空提示詞才會帶入範例。');prompt.focus();return;}
- prompt.value='A photorealistic full-body photograph of a woman in her twenties with long wavy blonde hair, blonde eyelashes and large blue eyes. She has very large fennec fox ears and a big fluffy fox tail. She wears a pink sweater, an oversized black winter coat with gold trim, a long blue maxi skirt and a red scarf. She sits beside a campfire in the wilderness at night, playing an acoustic guitar. Warm firelight falls on her face, and the Milky Way fills the sky above her.';
- prompt.dispatchEvent(new Event('input'));prompt.focus();
+ takeExample('A photorealistic full-body photograph of a woman in her twenties with long wavy blonde hair, blonde eyelashes and large blue eyes. She has very large fennec fox ears and a big fluffy fox tail. She wears a pink sweater, an oversized black winter coat with gold trim, a long blue maxi skirt and a red scarf. She sits beside a campfire in the wilderness at night, playing an acoustic guitar. Warm firelight falls on her face, and the Milky Way fills the sky above her.');
 };
 const testSeed=el('testSeed');
 // A dot on 更多 when something in there differs from the defaults.
@@ -1162,9 +1230,7 @@ el('seed42').onclick=()=>{touchComposer();testSeed.value='42';renderSeed();};
 el('seedClear').onclick=()=>{touchComposer();testSeed.value='';renderSeed();};
 el('example').onclick=()=>{
  examples.open=false;
- if(prompt.value.trim()){toast('提示詞已有內容，先清空才會帶入範例。');prompt.focus();return;}
- prompt.value=intent==='style'?'一艘黃色獨木舟停在平靜湖面，遠處是山脈，畫面不出現人物。':slots[1]?'以 pic1 為底，保留構圖和背景。只套用 pic2 的毛色，保留光線與紋理。':slots[0]?'只把狐狸改成趴著休息，保留倒木、秋林構圖和原本光線。':'寫實野生動物攝影。紅狐站在畫面右側、左側留霧林；清晨側逆光，毛髮清晰，遠景柔焦。';
- prompt.dispatchEvent(new Event('input'));prompt.focus();
+ takeExample(intent==='style'?'一艘黃色獨木舟停在平靜湖面，遠處是山脈，畫面不出現人物。':slots[1]?'以 pic1 為底，保留構圖和背景。只套用 pic2 的毛色，保留光線與紋理。':slots[0]?'只把狐狸改成趴著休息，保留倒木、秋林構圖和原本光線。':'寫實野生動物攝影。紅狐站在畫面右側、左側留霧林；清晨側逆光，毛髮清晰，遠景柔焦。');
 };
 function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true});prompt.scrollIntoView({block:'nearest',behavior:'instant'});}
 // While a picture is edited, the base picture is the finished one on the canvas, unless the person keeps it.
@@ -1180,7 +1246,8 @@ function asPrevious(j,keepView=false){
  setBase(j,keepView);controls();
  const now=artNow(),worn=now?.text?wearsArt()?'，會維持它的畫風「'+now.name+'」':'，會改成「'+now.name+'」畫風':'',off=!before&&worn&&!wearsArt();
  err();count();save();scrollCompose();
- toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
+ // On a phone the base stands above the box, so there is only something to say when more has changed.
+ if(!narrow.matches||worn||area||hadDraft||before)toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
 }
 // The wider format and the cut-out of this base picture that were already sent. A job that failed did not use them up.
 const shapeSent=()=>!!reuse&&reuse.slots[0]===slots[0]&&reuse.size===size.value&&reuse.backdrop===backdrop&&data.jobs.find(j=>j.id===reuse.id)?.status!=='failed';
@@ -1215,7 +1282,7 @@ const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&
 function snapshotDraft(){
  return {text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.url,label:s.label,look:s.look}),
   negative:wantedNegative,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,seed:testSeed.value,quantity:quantity.value,written,
-  writes:el('writeDetails').checked,length:writeLength.value,helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
+  writes:{...writes},wroteAs,lengths:{...lengths},helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
 }
 function putDraft(d){
  epoch++;clearRefs();intent=d.intent;adoptedStyle=d.adoptedStyle;
@@ -1223,7 +1290,7 @@ function putDraft(d){
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
  prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;testSeed.value=d.seed;quantity.value=d.quantity;
- el('writeDetails').checked=d.writes;writeLength.value=d.length;setHelper(d.helper,d.think);art=d.art;artPicked=d.artPicked;artBefore=d.artBefore;
+ writes={...d.writes};wroteAs=d.wroteAs;lengths={...d.lengths};setHelper(d.helper,d.think);art=d.art;artPicked=d.artPicked;artBefore=d.artBefore;
  controls(true);count();save();setButton();
 }
 async function restore(j,images=0){
@@ -1255,10 +1322,10 @@ async function restore(j,images=0){
   allSteps=!j.options?.turbo&&!(!a&&ownNegative());
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
-  if(j.options?.expanded||j.options?.write_note||j.options?.expand){el('writeDetails').checked=true;writeLength.value=Object.hasOwn(WRITING,j.options.detail??'')?j.options.detail:'usual';}
+  if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
   else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look};
-  else if(wantsDetails())el('writeDetails').checked=false;
-  setHelper(j.options?.helper??'',j.options?.think);
+  else if(wantsDetails())bringWrites(false);
+  if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
   controls(true);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
@@ -1394,7 +1461,9 @@ function updateRow(t,j,group={}){
   t.dynKey=dk;q('.state').textContent=stateName(going??j);q('.state').dataset.state=going?.status??(wasStopped(j)?'stopped':j.status);
   const wrong=wasStopped(j)&&!j.unmerged?'':troubles(j);q('.failure').hidden=!wrong;q('.failure').textContent=q('.failure').title=wrong;
  }
- t.node.dataset.family=familyOf(j);t.node.classList.toggle('stacked',many);if(size>1)window.noctqGroup?.wire(q('.preview'));
+ t.node.dataset.family=familyOf(j);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
+ // A group is known by its first picture. The last change alone says little about it.
+ const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):asked(j),shown=foundIn(words,j.prompt);if(q('.prompt-preview').textContent!==shown){q('.prompt-preview').textContent=shown;q('.prompt-preview').title=words;}
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
@@ -1408,7 +1477,7 @@ function updateRow(t,j,group={}){
  trigger.setAttribute('aria-label',(many?'看這組 '+size+' 張':showTrash||narrow.matches&&j.result?'預覽成品':j.result?'在畫布上看':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
-  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star');showStar(star,j);a.append(star,btn('續改',()=>asPrevious(j)),downloadPng(j.result));}
+  if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('續改',()=>asPrevious(j),'button less'),save);}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
   else if(j.status==='waiting')a.append(btn('取消排隊',()=>void leaveLine([j.id])));
   if(eligible(j))a.append(many?familyIcon(j,size):archiveIcon(j));
@@ -1416,6 +1485,33 @@ function updateRow(t,j,group={}){
  for(const x of [family,...a.children])x.setAttribute('aria-label',(x===family?x.title:x.getAttribute('aria-label')||x.textContent)+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
 }
 // One place for everything known about one picture.
+// What was asked for, from the first picture of a group to this one.
+function stepsTo(j){const all=[];for(let at=j;at&&!all.includes(at);at=everyJob().find(x=>x.id===at.options?.previous))all.unshift(at);return all;}
+const saysOf=j=>{const o=j.options??{};return o.refine||o.extend_only||o.cutout_only?kindName(j):asked(j).trim()||kindName(j)+(o.style?.name?'：'+o.style.name:'');};
+// The words of one picture where nobody has to look for them. closed: the first and the last step in a few lines. The rest is one press away.
+function wireTold(box,facts,more){
+ let key='',id='',open=false,job=null;
+ const line=(name,words)=>{const p=document.createElement('p');if(name){const b=document.createElement('b');b.textContent=name;p.append(b);}p.append(words);return p;};
+ function draw(){
+  const steps=stepsTo(job),members=data.jobs.filter(x=>familyOf(x)===familyOf(job)),size=Math.max(data.families?.[familyOf(job)]??1,members.length),at=members.indexOf(job);
+  const written=job.options?.expanded&&job.prompt!==asked(job)?job.prompt:'';
+  const told=[kindName(job),size>1&&at>=0?'版本 '+(size-at)+' / '+size:'',job.options?.style?.name,new Date(job.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
+  if(facts.textContent!==told)facts.textContent=told;
+  const now=JSON.stringify([job.id,open,written,steps.map(saysOf)]);if(now===key)return;key=now;
+  const name=(n)=>steps.length<2?'':!n?'原圖':n===steps.length-1?'這次改':'第 '+n+' 次改';
+  const shown=steps.map((s,n)=>line(name(n),saysOf(s)));
+  box.replaceChildren(...(open||shown.length<3?shown:[shown[0],shown.at(-1)]));if(open&&written)box.append(line('補寫後送出的全文，共 '+written.length.toLocaleString()+' 字',written));
+  box.classList.toggle('open',open);box.classList.toggle('steps',steps.length>1);box.scrollTop=0;fit();
+ }
+ function fit(){
+  if(!job)return;const cut=stepsTo(job).length>2||!!job.options?.expanded&&job.prompt!==asked(job)||[...box.children].some(p=>p.scrollHeight>p.clientHeight+2);
+  more.hidden=!open&&!cut;more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));
+ }
+ const turn=()=>{open=!open;draw();};
+ more.onclick=turn;box.onclick=()=>{if(!more.hidden&&!String(getSelection()))turn();};
+ new ResizeObserver(fit).observe(box); // also when it comes into view
+ return {show(j){if(j?.id!==id){id=j?.id;open=false;}job=j;if(j)draw();else key='';},fit};
+}
 el('saidWords').onclick=()=>sayAgain(data.jobs.find(j=>j.id===studio?.current()));
 for(const id of ['canvasWritten','sentNote'])el(id).onclick=()=>{studio.info(true);el('infoClose').focus({preventScroll:true});};
 const infoRow={node:el('infoMore'),q:()=>el('infoMore')};
@@ -1465,11 +1561,14 @@ function fillInfo(j){
  holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
 }
 function fillParts(j,same){
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
+ const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;el('infoTypedCopy').onclick=()=>copy(said,'已複製你寫的文字。');
+ {const words=el('infoTyped'),more=el('infoTypedMore'),clip=open=>{words.classList.toggle('open',open);more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));};
+ clip(false);requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});more.onclick=()=>clip(!words.classList.contains('open'));}
+
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
- el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});
+ el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>{replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});if(narrow.matches){studio.info(false);studio.make(true);}}; // The panel lies over the box there.
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
@@ -1737,11 +1836,27 @@ function draw(){
  renderMore(jobs.length,source.length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
-renderReel();window.noctqBatchView?.sync();window.noctqGroup?.sync();
+markFound();renderReel();window.noctqBatchView?.sync();window.noctqGroup?.sync();
  if(imagePreview.open)previewPlace(); // one more or one less
 }
 // BEGIN PURE
 // The same rule as the search on the server: every word, in any order. A plain word is not looked up in the file name.
+// A search shows the place that it found. The first lines of long texts are often the same.
+function foundIn(words,sent){
+ const wanted=el('search').value.toLowerCase().split(/\s+/).filter(Boolean);if(!wanted.length)return words;
+ for(const text of [words,sent??'']){const at=text.toLowerCase().indexOf(wanted[0]);if(at>=0)return at>16?'…'+text.slice(at-8):text;}
+ return words;
+}
+// The words of the search, in colour. The text itself stays as it is.
+function markFound(){
+ if(!globalThis.CSS?.highlights)return;
+ const wanted=el('search').value.toLowerCase().split(/\s+/).filter(Boolean).slice(0,8),found=[];
+ if(wanted.length)for(const e of document.querySelectorAll('#jobs .prompt-preview')){
+  const text=e.firstChild,low=e.textContent.toLowerCase();if(!text||low.length!==text.data.length)continue;
+  for(const w of wanted)for(let at=low.indexOf(w);at>=0;at=low.indexOf(w,at+w.length)){const r=new Range();r.setStart(text,at);r.setEnd(text,at+w.length);found.push(r);}
+ }
+ if(found.length)CSS.highlights.set('found',new Highlight(...found));else CSS.highlights.delete('found');
+}
 function matches(texts,path,query){
  const file=String(path??'').split(/[\\/]/).at(-1).toLowerCase();
  return query.toLowerCase().split(/\s+/).filter(Boolean).slice(0,8).every(w=>texts.some(t=>t.toLowerCase().includes(w))||/[\d_.]/.test(w)&&file.includes(w));
@@ -1889,7 +2004,7 @@ const wrote=j=>!!(j.options?.expanded||j.options?.expand);
 const kindOf=j=>JSON.stringify([!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,!!j.reference2_url,!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function measuredSeconds(){
  if(willWrite()&&slowHelper())return null;
- const writing=willWrite()?WRITING[writeLength.value]:0,times=turboNow()?MEASURED.turbo:MEASURED;
+ const writing=willWrite()?writingTime(lengthNow()):0,times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText()||slots[1])return times[usesText()?sentPictures().length?'pair':'text':'pair'][preset.value]+writing;
  const points=times.edit[preset.value],img=el('thumb1');
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
@@ -1901,7 +2016,7 @@ function paceText(){
 }
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:writeLength.value==='usual'?undefined:writeLength.value,turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,reference2_url:edit&&!!slots[1],options:{region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -1913,7 +2028,7 @@ let countdown=null,startedAt=null,batchCountdown=null;
 function measuredFor(job){
  const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
  if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
- return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?WRITING[o.detail]??WRITING.usual:0);
+ return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){
@@ -2225,7 +2340,7 @@ async function poll(hold=0){
    maxRows=PAGE_ROWS;
    if(finished.status==='done')toast('已完成，已切到成品。');
   }
-  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j);art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
+  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
@@ -2272,7 +2387,7 @@ el('form').onsubmit=async e=>{
  e.preventDefault();if(submit.disabled)return;
  const text=effectiveEdit();if(!text&&!wordless()){err('請先填提示詞。');return}
  if(!testSeed.validity.valid){testSeed.closest('details').open=true;testSeed.reportValidity();return;}
- if(!quantity.validity.valid){countMenu.open=true;quantity.reportValidity();return;}
+ if(!quantity.validity.valid){(narrow.matches?examples:countMenu).open=true;quantity.reportValidity();return;}
  const total=quantity.valueAsNumber;
  const revision=composerRevision,restoreAtSubmit=restoreRequest;
  if(finger.matches)prompt.blur(); // The keyboard goes, and the picture is seen.
@@ -2283,9 +2398,10 @@ el('form').onsubmit=async e=>{
   const details=writesDetails();
   let body=await draftBody(text);
   if(details)body=withLength(withHelper({...body,expand:true}));
+  else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if((mode==='style'||!used.slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim();
-  if(total>1)body.count=total;
+  if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url)reuse={id:j.id,...used};
@@ -2300,7 +2416,7 @@ el('form').onsubmit=async e=>{
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    // The style stays: the next edit keeps it, and so does the next new picture.
    artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
-   prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold);
+   el('wideDone').click();prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold); // The whole screen for the words has nothing more to show.
   }
   el('search').value='';el('filter').value='all';draw();
   if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits)linedUp();
@@ -2322,7 +2438,7 @@ function bulkUI(){
  el('purgeAll').disabled=!canPurge||n===0;
  el('purgeSelected').hidden=!showTrash;
  el('purgeSelected').disabled=!canPurge||!selected.size;
- el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'退出多選':'多選';
+ el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'完成':'多選';
  el('bulkbar').hidden=!managing;el('selectedCount').textContent='已選 '+selected.size+' 筆';
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
@@ -2526,8 +2642,9 @@ function previewPlace(){
  const all=previewList(),at=previewAt(all),{size}=previewJob.result;
  el('imagePreviewSize').textContent=[size?.join(' × '),at>=0&&all.length>1?(at+1)+' / '+all.length:''].filter(Boolean).join(' · ');
 }
+const previewTold=wireTold(el('previewWords'),el('previewFacts'),el('previewMore'));
 function fillPreview(job,open=()=>{},here=''){
- const result=job.result,compare=el('imageCompare');previewJob=job;previewPlace();
+ const result=job.result,compare=el('imageCompare');previewJob=job;previewPlace();el('previewAbout').hidden=!job.id;
  compare.hidden=!job.reference_url||!!job.archived_at;
  compare.onclick=compare.hidden?null:()=>{const trigger=previewTrigger;imagePreview.close();openCompare(job,trigger);};
  el('previewDeeds').hidden=!job.id||!!job.archived_at;
@@ -2537,13 +2654,13 @@ function fillPreview(job,open=()=>{},here=''){
  previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
  if(result.size)showClear(previewPhoto,result);else previewPhoto.classList.remove('clear');
- previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open(); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
+ previewWiped(result.url);previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
 }
 function turnPreview(by){
  const all=previewList(),at=previewAt(all),next=at<0?null:all[at+by];if(!next)return;
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
-wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true});
+const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;}});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -2608,7 +2725,10 @@ document.addEventListener('click',e=>{
  const img=e.pointerType==='touch'?pictureUnder(e.clientX,e.clientY):null;if(!img)return;
  const r=lies(img);lastPress={t:e.timeStamp,x:e.clientX,y:e.clientY,u:(e.clientX-r.x)/r.w,v:(e.clientY-r.y)/r.h};
 },true);
-document.addEventListener('contextmenu',e=>{if(pair)e.preventDefault();},true);
+// A finger that rests on a picture or a button means nothing by it. The menu of the browser would only be in the way. Words can still be marked.
+let lastPointer='';const byFinger=on=>document.documentElement.classList.toggle('by-finger',on);
+document.addEventListener('pointerdown',e=>{lastPointer=e.pointerType;byFinger(lastPointer!=='mouse');},true);byFinger(finger.matches);
+document.addEventListener('contextmenu',e=>{if(pair||(e.pointerType||lastPointer)==='touch'&&e.target.closest?.('img,svg,canvas,button,a,summary,label,.job,.tile-slot,#canvasSurface,.image-preview-frame,.batch-card,#fan'))e.preventDefault();},true);
 document.addEventListener('touchstart',e=>{
  if(pair||e.touches.length!==2||imagePreview.open||pageLarge())return;
  const [a,b]=[...e.touches].map(t=>({id:'t'+t.identifier,x:t.clientX,y:t.clientY})),m=between(a,b),img=pictureUnder(m.x,m.y)??pictureUnder(a.x,a.y)??pictureUnder(b.x,b.y);
@@ -2751,9 +2871,20 @@ el('applyStyle').onclick=()=>{
  replacePrompt(joined,'已加到提示詞，尚未送出。');el('styleAnswer').hidden=true;prompt.focus();
 };
 
+// The words before the last big change. They stay one press away until somebody types on, and so does the way forward again.
+let wordsBack=null;
+const canGoBack=()=>!!wordsBack?.text&&wordsBack.text!==wordsBack.now&&prompt.value===wordsBack.now;
+function putWords(text,mark){wordsBack={text:prompt.value,mark:written,now:text,undone:false};written=mark;prompt.value=text;prompt.dispatchEvent(new Event('input',{bubbles:true}));}
+function goBack(){const {text,mark,undone}=wordsBack;putWords(text,mark);wordsBack.undone=!undone;fitWriting();}
 function replacePrompt(text,message,mark=written){
- const old=prompt.value,before=written,put=(v,m)=>{written=m;prompt.value=v;prompt.dispatchEvent(new Event('input',{bubbles:true}));};
- put(text,mark);toast(message,()=>{if(prompt.value===text)put(old,before);else toast('提示詞已再次修改，沒有復原。');});
+ const old=prompt.value,before=written;
+ putWords(text,mark);toast(message,()=>{if(prompt.value!==text)return toast('提示詞已再次修改，沒有復原。');putWords(old,before);wordsBack.undone=true;fitWriting();});
+}
+{
+ // A phone has no key for undo. What is wiped out by hand, or pasted over, comes back the same way.
+ let old='',wiped=0;
+ prompt.addEventListener('beforeinput',()=>{old=prompt.value;wiped=prompt.selectionEnd-prompt.selectionStart;});
+ prompt.addEventListener('input',e=>{if(e.isTrusted)wordsBack=Math.max(wiped,old.length-prompt.value.length)>=20?{text:old,mark:written,now:prompt.value,undone:false}:null;wiped=0;},true);
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
@@ -2802,6 +2933,7 @@ el('poseFile').onchange=async()=>{
 };
 el('writePreview').onclick=async()=>{
  if(el('writePreview').disabled)return;
+ el('writeMenu').open=false;
  if(!testSeed.validity.valid){testSeed.closest('details').open=true;testSeed.reportValidity();return;}
  const source=prompt.value,revision=composerRevision,text=effectiveEdit();
  assisting=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
@@ -2813,7 +2945,7 @@ el('writePreview').onclick=async()=>{
   // The page adds its own sentences again when the job is sent, so only the new part goes behind the user's words.
   const full=source.trim()&&sent.prompt&&result.text.startsWith(sent.prompt)?source.trim()+result.text.slice(sent.prompt.length):result.text;
   if(full.length>limits.prompt)throw Error('補寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
-  replacePrompt(full,'補寫好了，還沒生圖。可以修改、再補一輪，或直接送出。',{text:full,look:!text||!!sent.look});prompt.focus({preventScroll:true});
+  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look});prompt.focus({preventScroll:true});
  }catch(e){err(e.name==='TimeoutError'?'補寫逾時，你的提示詞沒有變更。':reason(e,'補寫沒有完成，你的提示詞沒有變更。'));}
  finally{
   assisting=false;
@@ -2828,12 +2960,57 @@ function renderPromptHelp(busy=false){
  const n=prompt.value.trim().length;
  el('promptTranslate').disabled=busy||!n||n>500;
  el('promptTranslate').title=n>500?'中英對照上限 500 字；可原文直送':'使用本機助手產生預覽，不會送出生圖';
+ el('promptTranslate').textContent=n>500?'中英對照最多 500 字':'產生中英對照'; // a finger sees no title
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
 // A window in layers: the list of its groups, one group, and in it what folds away. A wide window shows the list beside the group.
 // A narrow one shows either of them, with a way back. tell() puts what a group has to say beside its name, so nobody has to go there to find out.
 const narrow=matchMedia(PHONE);
+// A long text gets the whole screen of a phone. The button stands beside the text as soon as some of it is out of sight.
+{
+ const button=el('writeWide'),bar=el('wideBar'),desktop=el('desktop'),isWide=()=>!bar.hidden;
+ setIcon(button,'放大來寫','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
+ const wide=on=>{
+  if(isWide()===on)return;
+  const at=prompt.scrollTop/Math.max(1,prompt.scrollHeight-prompt.clientHeight);
+  bar.hidden=!on;desktop.classList.toggle('wide',on);fitWriting();
+  prompt.scrollTop=at*(prompt.scrollHeight-prompt.clientHeight);
+  if(on)prompt.focus({preventScroll:true});else prompt.blur();
+ };
+ fitWriting=()=>{
+  const n=prompt.value.length,words=n.toLocaleString();
+  if(!narrow.matches&&isWide())wide(false);
+  button.hidden=!narrow.matches||isWide()||n<60||prompt.scrollHeight<=prompt.clientHeight+4;
+  const back=canGoBack(),name=wordsBack?.undone?'重做':'復原',plain=n?words+' 字':'';
+  for(const b of [el('promptBack'),el('wideBack')])b.hidden=!back;
+  if(el('wideBack').textContent!==name){el('wideBack').textContent=el('promptBack').lastChild.textContent=el('promptBack').title=name;}
+  el('promptClear').hidden=!n;el('promptBar').hidden=!n&&!back;if(el('promptSize').textContent!==plain)el('promptSize').textContent=plain;
+  const told=words+' 字'+(n>limits.prompt?'，超過 '+(n-limits.prompt).toLocaleString()+' 字':'');if(el('wideCount').textContent!==told)el('wideCount').textContent=told;
+  el('wideCount').classList.toggle('over',n>limits.prompt);el('wideClear').disabled=el('wideCopy').disabled=!n;
+ };
+ button.onclick=()=>wide(true);el('wideDone').onclick=()=>wide(false);
+ // While somebody writes, the rest of a phone folds away. A press takes the focus, all of it comes back, and the button is somewhere else when it is let go.
+ for(const e of [button,el('promptClear'),el('promptBack'),el('submit')])e.addEventListener('mousedown',x=>{if(document.activeElement===prompt)x.preventDefault();});
+ el('wideCopy').onclick=()=>void copy(prompt.value,'已複製提示詞。');
+ el('wideClear').onclick=el('promptClear').onclick=()=>{putWords('',null);prompt.focus({preventScroll:true});};
+ el('wideBack').onclick=el('promptBack').onclick=goBack;
+ narrow.addEventListener('change',fitWriting);new ResizeObserver(()=>fitWriting()).observe(prompt);
+}
+// A phone keeps four controls beside the words. The quality and the number of pictures wait in 更多, and the button says the number when it is not one.
+{
+ const quality=preset.closest('.opt'),place=document.createComment(''),counts=countMenu.querySelector('.counts');quality.before(place);
+ const spot=document.createComment('');el('shortText').before(spot);
+ const arrange=()=>{
+  const phone=narrow.matches,open=examples.open||countMenu.open;if(open)examples.open=countMenu.open=false;
+  if(phone){prompt.after(el('promptBar'));spot.after(el('maskAdvice'));el('writeBox').append(el('shortText'));}
+  else{el('counter').before(el('promptBar'));spot.after(el('shortText'));el('shortText').append(el('maskAdvice'));el('writeMenu').open=false;}
+  countMenu.hidden=phone;el('farBox').hidden=!phone;
+  if(phone){el('farQuality').append(quality);el('farCount').append(...counts.childNodes);}
+  else{place.after(quality);counts.append(...el('farCount').childNodes);}
+ };
+ arrange();narrow.addEventListener('change',arrange);
+}
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
  let at=goes[0];
@@ -3169,14 +3346,52 @@ function lies(img){
  return {x:r.left+(r.width-w)*px+w/2,y:r.top+(r.height-h)*py+h/2,w,h};
 }
 // What one finger does on a picture that is not enlarged: a wipe turns to the next one, and a touch opens it. A second finger enlarges, so it ends both.
-function wireWipe(box,free,turn,{image=null,down=false,touch=null}={}){
- let from=null;
- const moved=e=>[e.clientX-from.x,e.clientY-from.y],back=()=>{if(image)image.style.translate='';};
- box.addEventListener('pointerdown',e=>{from=e.isPrimary&&e.pointerType!=='mouse'&&free(e)?{x:e.clientX,y:e.clientY}:null;back();});
- box.addEventListener('pointermove',e=>{if(!from||!image||!e.isPrimary)return;const [x,y]=moved(e);image.style.translate=Math.abs(x)>=Math.abs(y)?x+'px':down?'0 '+Math.max(0,y)+'px':'';});
- box.addEventListener('pointerup',e=>{const at=from&&e.isPrimary&&free(e)?moved(e):null;from=null;back();if(at&&Math.max(...at.map(Math.abs))>=48)turn(...at);});
+// near: the picture on that side, or null. It comes in beside the one that goes. Where there is none, the picture gives way a little and comes back.
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),smallOf=j=>!j.result.alpha&&j.result.thumb_url&&j.id?j.result.thumb_url+'?w=640':j.result.url;
+function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null}={}){
+ const GAP=20,warm=[];
+ let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
+ const here=()=>cover??image,moved=e=>[e.clientX-from.x,e.clientY-from.y];
+ const layer=j=>{const x=document.createElement('img');x.dataset.of=j.result.url;x.className='slide';x.alt='';x.draggable=false;if(j.result.size)showClear(x,j.result);x.src=smallOf(j);box.append(x);return x;};
+ const ready=()=>{if(near)for(const by of [1,-1]){const j=near(by);if(j){const x=new Image();x.src=smallOf(j);warm.push(x);}}warm.splice(0,warm.length-4);};
+ function uncover(){if(cover&&!image.hidden&&!from&&!land){cover.remove();cover=null;}}
+ if(image){new MutationObserver(()=>{if(!image.hidden)void image.decode().catch(()=>{}).then(uncover);}).observe(image,{attributes:true,attributeFilter:['hidden']});image.addEventListener('error',()=>{cover?.remove();cover=null;});}
+ const glide=(node,to,ms)=>node.animate([{translate:getComputedStyle(node).translate},{translate:to}],{duration:calm.matches?0:ms,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
+ function back(){
+  const away=next,at=here();next=null;side=0;if(!at)return;
+  if(at.style.translate){const w=box.clientWidth+GAP,x=parseFloat(at.style.translate)||0,ways=[glide(at,'0px',160)];if(away)ways.push(glide(away,(x<0?w:-w)+'px',160));at.style.translate='';Promise.all(ways.map(a=>a.finished)).catch(()=>{}).then(()=>{ways[0].cancel();away?.remove();uncover();});}
+  else{away?.remove();uncover();}
+ }
+ function slide(at){
+  const by=side,goes=here(),comes=next,w=box.clientWidth+GAP,ways=[glide(goes,-by*w+'px',200),glide(comes,'0px',200)];next=null;side=0;
+  let done=false;
+  land=()=>{
+   if(done)return;done=true;land=null;for(const a of ways)a.cancel();
+   goes.style.translate='';comes.style.translate='';if(goes!==image)goes.remove();cover=comes;turn(...at);ready();uncover();
+  };
+  Promise.all(ways.map(a=>a.finished)).then(()=>land?.(),()=>{});
+ }
+ box.addEventListener('pointerdown',e=>{
+  land?.();if(from){from=null;back();}
+  if(!e.isPrimary||e.pointerType==='mouse'||!free(e))return;
+  from={x:e.clientX,y:e.clientY,t:e.timeStamp};ready();
+ });
+ box.addEventListener('pointermove',e=>{
+  if(!from||!image||!e.isPrimary)return;
+  const [x,y]=moved(e);
+  if(Math.abs(x)<Math.abs(y)){next?.remove();next=null;side=0;here().style.translate=down?'0 '+Math.max(0,y)+'px':'';return;}
+  const by=x<0?1:-1;if(by!==side){next?.remove();side=by;const j=near?.(by);next=j?layer(j):null;}
+  const to=next||!near?x:x*.25;here().style.translate=to+'px';if(next)next.style.translate=by*(box.clientWidth+GAP)+to+'px';
+ });
+ box.addEventListener('pointerup',e=>{
+  const at=from&&e.isPrimary&&free(e)?moved(e):null,quick=from&&e.timeStamp-from.t<260;from=null;if(!at)return back();
+  const [x,y]=at.map(Math.abs),far=Math.max(x,y)>=48||quick&&x>=24&&x>y*1.5;
+  if(far&&next&&x>=y)return slide(at);
+  back();if(far)turn(...at);
+ });
  box.addEventListener('pointercancel',()=>{from=null;back();});
  if(touch)box.addEventListener('click',e=>{if(e.pointerType==='touch'&&free(e))touch();});
+ return src=>{if(cover&&cover.dataset.of!==src){cover.remove();cover=null;}}; // for whoever puts another picture there
 }
 // The canvas is a view. Only a deliberate "續改" can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
@@ -3213,10 +3428,11 @@ function createStudio(){
  let job=null,resultView=false,checkedPair=null,landed=null;
  const pictures=()=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at)).flatMap(f=>f.all); // in the order of the strip, group by group
  function turnTo(by){
-  const all=pictures(),at=all.findIndex(j=>j.id===job?.id),next=at<0?null:all[at+by];if(!next)return;
+  const next=beside(by);if(!next)return;
   follow(next);tiles.get(familyOf(next))?.scrollIntoView({block:'nearest',inline:'center'});
  }
- wireWipe(frame,()=>!photo.hidden&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnTo(x<0?1:-1);},{image:photo,touch:()=>el('canvasLarge').click()});
+ const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
+ const wiped=wireWipe(frame,()=>(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnTo(x<0?1:-1);},{image:photo,near:beside,touch:()=>el('canvasLarge').click()});
  // The canvas shows the base picture: the draft, or the finished picture that was taken for it.
  const atBase=()=>!job||resultView&&!!slots[0]&&intent==='edit'&&previous?.id===job.id;
  const expand='M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5';
@@ -3236,7 +3452,7 @@ function createStudio(){
  setIcon(el('reelAll'),'圖庫','M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z');el('reelAll').onclick=()=>{openHistory(true);el('historyClose').focus({preventScroll:true});};
  el('historyClose').onclick=()=>{openHistory(false);el('historyToggle').focus()};
  reveal.onclick=()=>{openInfo(info.hidden);if(!info.hidden)el('infoClose').focus({preventScroll:true})};
- el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:finger.matches?el('home'):prompt).focus()};
+ el('infoClose').onclick=()=>{openInfo(false);(reveal.offsetParent?reveal:finger.matches||narrow.matches?el('home'):prompt).focus()};
  el('home').onclick=e=>{e.preventDefault();openHistory(false);openInfo(false);if(!occupied())source();if(!finger.matches)prompt.focus({preventScroll:true})};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
@@ -3316,7 +3532,7 @@ function createStudio(){
    el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'請用「對照」確認改動。';
    if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair).catch(()=>{});
   }
-  maskState();
+  maskState();told.show(resultView?job:null);
   el('viewBase').disabled=!base;el('viewResult').disabled=!output;
   el('viewBase').setAttribute('aria-pressed',String(!resultView&&!!base));
   el('viewResult').setAttribute('aria-pressed',String(resultView));
@@ -3329,12 +3545,17 @@ function createStudio(){
   showClear(photo,resultView?job.result:null);
   const pattern=resultView&&job.options?.backdrop==='tile';
   el('viewTiles').hidden=!pattern;if(!pattern)tiled=false;showTiles();
-  el('deeds').hidden=!src||pattern||(resultView?!!job.result.alpha:!!job||!slots[0]);
+  // On a phone this menu also holds what stands beside it elsewhere, so it is there for every picture.
+  const plain=!pattern&&(resultView?!job.result.alpha:!job&&!!slots[0]);el('deeds').hidden=!src||!plain&&!(narrow.matches&&resultView);for(const id of ['refineNow','cutoutNow','extendDeed'])el(id).classList.toggle('unfit',!plain);
+  el('deedRow').hidden=!resultView;el('deedCompare').hidden=el('canvasCompare').hidden;
+  const gone=!resultView||!!job.archived_at||!eligible(job);el('canvasDrop').hidden=gone||related>1;el('dropMenu').hidden=gone||related<2;
+  if(!gone&&related>1){const kept=data.jobs.filter(j=>familyOf(j)===familyOf(job)&&j.starred).length;el('dropAllText').textContent='移走整組 '+related+' 張';el('dropAllNote').textContent=kept?'收藏的 '+kept+' 張會留下。':'可以復原。';el('dropOneNote').textContent='同組的其他張留著。';}
   el('canvasSave').removeAttribute('href');
   if(resultView){
    el('canvasSave').href=output;
    el('canvasSave').download=job.result.image_path?.split(/[\\/]/).pop()||'noct-q.png';
   }
+  wiped(src);
   if(src&&photo.getAttribute('src')===src&&!photo.hidden)return;
   el('canvasSize').textContent='';photo.hidden=true;
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
@@ -3371,9 +3592,17 @@ function createStudio(){
  // The words of a new picture describe it. An instruction for an edit does not.
  el('refineNow').onclick=()=>act({refine:true,prompt:resultView&&!job.reference_url?job.prompt:''});
  el('cutoutNow').onclick=()=>act({backdrop:'none'});
+ // A phone shows either the picture with what it was asked for, or the box to write in. The person goes from one to the other. A picture that lands shows itself, unless somebody writes.
+ let making=false;
+ const told=wireTold(el('aboutWords'),el('aboutFacts'),el('aboutMore'));
+ function make(on){if(making===on)return;making=on;renderNext();}
+ setIcon(el('aboutCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');el('aboutCopy').onclick=()=>void copy(asked(job),'已複製提示詞。');
+ setIcon(el('backToLook'),'看圖和提示詞','M15 5l-7 7 7 7').append('看圖');el('backToLook').onclick=()=>{prompt.blur();make(false);};
+ narrow.addEventListener('change',()=>paint(resultView));
  // The way on from a finished picture. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
-  const on=resultView&&!job.archived_at;
+  const on=resultView&&!job.archived_at,phone=narrow.matches&&on,look=phone&&!making,write=phone&&making;
+  desktop.classList.toggle('looking',look);desktop.classList.toggle('making',write);el('about').hidden=!look;el('backToLook').hidden=!write;
   const editing=!!slots[0]&&intent==='edit',other=editing&&on&&previous?.id!==job.id,why=other&&!pinned()?tied():'';
   el('baseBox').hidden=!editing;el('drop1').classList.toggle('other',other);
   el('basePin').setAttribute('aria-pressed',String(pinned()));el('basePinText').textContent=pinned()?'已固定':'固定底圖';
@@ -3381,28 +3610,44 @@ function createStudio(){
   const note=!other?'':why==='area'?'有選區，先不換':why==='size'?'要延伸，先不換':'和畫面的圖不同';if(el('baseNote').textContent!==note)el('baseNote').textContent=note;
   el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
-  el('canvasEdit').hidden=!on||!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。');el('newPicture').hidden=!on||!slots[0]&&intent!=='style';
+  el('canvasEdit').textContent=look?'改這張':'接著改這張';el('canvasAgain').hidden=write;el('canvasEdit').hidden=!on||!look&&!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。');el('newPicture').hidden=!on||!look&&!slots[0]&&intent!=='style';
   el('nextRow').hidden=!on;
  }
- el('newPicture').onclick=()=>{clearRefs(true);if(intent==='style')setIntent('edit');save();prompt.focus();toast('已移除底圖，下一句會畫新圖。');};
+ el('newPicture').onclick=()=>{const had=!!slots[0];clearRefs(true);if(intent==='style')setIntent('edit');save();if(narrow.matches)source();prompt.focus();if(had&&!narrow.matches)toast('已移除底圖，下一句會畫新圖。');};
+ // The picture that is looked at goes away, alone or with its group, and the one beside it comes.
+ function drop(whole){
+  const all=pictures(),id=job.id,group=familyOf(job),at=all.findIndex(j=>j.id===id),goes=j=>whole?familyOf(j)===group&&!j.starred:j.id===id;
+  el('dropMenu').open=false;if(archiving)return;
+  if(goes(job)){const next=all.slice(at+1).find(j=>!goes(j))??all.slice(0,at).reverse().find(j=>!goes(j));if(next)follow(next);}
+  if(whole)void trashFamily(group,el('canvasDrop'));else void archiveNow([id],true);
+ }
+ const BIN='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
+ setIcon(el('canvasDrop'),'移到垃圾桶',BIN);setIcon(el('dropMenu').querySelector('summary'),'移到垃圾桶：這張或整組',BIN);
+ el('canvasDrop').onclick=e=>{if(!(e.detail>1))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
+ el('deedCompare').onclick=()=>{el('deeds').open=false;el('canvasCompare').click();};el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};el('deedInfo').onclick=()=>{el('deeds').open=false;reveal.click();};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
- function show(j,output=true,hold=false){openHistory(false);follow(j,output,hold);}
+ function show(j,output=true,hold=false){openHistory(false);making=false;follow(j,output,hold);}
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
   job=j;report.hidden=true;paint(output);if(resultView)followBase(j);if(!info.hidden)fillInfo(j);
  }
+ // After a pull the same picture is there again.
+ let place=null;try{place=JSON.parse(sessionStorage.getItem(placeKey));sessionStorage.removeItem(placeKey);}catch{}
+ if(place?.seed)testSeed.value=place.seed;if(place?.count)quantity.value=place.count;
  function sync(next){
+  if(place){const {id,library}=place,j=next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);place=null;if(j&&!job)show(j);if(library)openHistory(true);}
   if(!job){
    // Nothing on the canvas: follow the running job, so the finished picture lands here.
-   const now=!slots[0]&&next.active!==next.redrawing&&next.jobs.find(j=>j.id===next.active);
+   const now=!slots[0]&&(restoredDraft||!load().previous)&&next.active!==next.redrawing&&next.jobs.find(j=>j.id===next.active);
    if(now)follow(now);else if(desktop.dataset.view!==(slots[0]||occupied()?'stage':'home'))paint(false);
    return;
   }
   const updated=next.jobs.find(j=>j.id===job.id);
   if(!updated||updated.archived_at||updated.missing){leaveBase();source();return}
   const finished=!job.result&&!!updated.result;
+  if(finished&&(document.activeElement===prompt||prompt.value.trim()))making=true; // Somebody writes the next words. The box stays.
   job=updated;paint(finished||resultView);if(!info.hidden)fillInfo(job);
   if(finished)landed=job.id;
   if(landed&&!candidates){if(landed===job.id)followBase(job);landed=null;} // A series goes on from its last picture, not from each one that passes.
@@ -3415,7 +3660,7 @@ function createStudio(){
  // What the large view needs to show the same as the canvas.
  const large=()=>[resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'),pictures,true,photo];
  el('canvasLarge').onclick=()=>openImagePreview(...large());
- el('canvasEdit').onclick=()=>asPrevious(job);el('baseUse').onclick=()=>asPrevious(job,true);
+ el('canvasEdit').onclick=()=>{if(slots[0]&&intent==='edit'&&previous?.id===job.id)scrollCompose();else asPrevious(job,narrow.matches);};el('baseUse').onclick=()=>asPrevious(job,true);
  el('basePin').onclick=()=>{pin=!pinned();if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
  el('canvasWhy').onclick=el('canvasDetails').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
@@ -3428,9 +3673,11 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ return {show,make,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
+// Whatever takes somebody to the box shows the box first.
+{const focus=prompt.focus.bind(prompt);prompt.focus=options=>{studio.make(true);focus(options);};}
 // On a phone the box is small while nobody writes, and the picture has the room. It waits a moment, or what a finger touches next would move away from it.
 {
  const box=el('form');let later=0;
@@ -3448,8 +3695,36 @@ function backCloses(node,isOpen,close){
 }
 for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose']])backCloses(el(panel),()=>!el(panel).hidden,()=>el(button).click());
 for(const p of pops)backCloses(p,()=>p.open,()=>{p.open=false;});
+backCloses(el('backToLook'),()=>!el('backToLook').hidden,()=>el('backToLook').click());
+backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
+// A pull from the top loads the page again, as in other apps. A list that is not at its top, a window, and an enlarged picture keep it for themselves.
+{
+ const sign=el('pullSign'),icon=sign.firstElementChild,words=sign.lastElementChild,FULL=64;let from=null,far=0,busy=false;
+ const atTop=node=>{for(let n=node;n&&n!==document.body;n=n.parentElement)if(n.scrollTop>0)return false;return true;};
+ const rest=()=>{from=null;far=0;sign.hidden=true;sign.classList.remove('due');};
+ document.addEventListener('touchstart',e=>{
+  if(busy)return;rest();
+  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,#styleAnswer,#fan')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
+  from={x:e.touches[0].clientX,y:e.touches[0].clientY,on:false};
+ },{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(!from||busy)return;if(e.touches.length!==1)return rest();
+  const x=e.touches[0].clientX-from.x,y=e.touches[0].clientY-from.y;
+  if(!from.on){if(Math.max(Math.abs(x),y)<14&&y>-8)return;if(y<14||y<Math.abs(x)*1.4)return rest();from.on=true;from.y+=14;return;}
+  far=Math.max(0,Math.min(88,y*.5));sign.hidden=!far;sign.style.translate='-50% '+far+'px';icon.style.rotate=far*4+'deg';
+  const due=far>=FULL,lost=reading||assisting?'，進行中的分析會中斷':styleText?'，分析結果不會留著':slots.some(s=>s?.file)||regionFile?'，加入的圖要再選一次':window.noctqUnapplied?.()?'，沒套用的選區不會留著':'',said=due?'放開就重新載入'+lost:'';if(words.textContent!==said)words.textContent=said;
+  if(due!==sign.classList.contains('due')){sign.classList.toggle('due',due);if(due)navigator.vibrate?.(8);}
+ },{passive:true});
+ document.addEventListener('touchend',()=>{
+  if(!from||far<FULL)return rest();
+  busy=true;from=null;words.textContent='重新載入中…';sign.classList.add('busy');save();
+  try{sessionStorage.setItem(placeKey,JSON.stringify({id:studio.current(),library:!el('history').hidden,seed:testSeed.value,count:quantity.value}));}catch{}
+  location.reload();
+ });
+ document.addEventListener('touchcancel',rest);
+}
 const saved=load();art=savedArt(saved.art);artPicked=saved.artPicked===true;artBefore=saved.artBefore?{art:savedArt(saved.artBefore.art)}:null;pin=saved.pin??null;
-const startDraft={images:Number(saved.images)||0};el('writeDetails').checked=saved.writeDetails!==false;if(Object.hasOwn(WRITING,saved.writeLength??''))writeLength.value=saved.writeLength;if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
+const startDraft={images:Number(saved.images)||0};varyWords.checked=saved.vary!==false;{const kept=saved.writes??{new:saved.writeDetails,look:saved.writeDetails};for(const kind in writes)if(typeof kept[kind]==='boolean')writes[kind]=kept[kind];}for(const kind in lengths){const kept=saved.lengths?.[kind]??saved.writeLength;if(knownLength(kept))lengths[kind]=kept;}if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.allSteps===true;
 controls(true);count();poll();
 
 
@@ -3459,6 +3734,7 @@ controls(true);count();poll();
 (function initRegionDraw(){
  const dialog=el('drawDialog'), view=el('drawCanvas'), base=el('drawBase'), cursor=el('drawCursor');
  const paint=document.createElement('canvas'), pc=paint.getContext('2d',{willReadFrequently:true}), vc=view.getContext('2d');
+ let chosen=null, path=null; // chosen: the sides of what is selected
  let source=null, mode='paint', drawing=false, ready=false, encoding=false, last=null, keypoint={x:0,y:0}, serial=0;
  const say=text=>{el('drawMessage').textContent=text};
  const back=[],forward=[];
@@ -3489,10 +3765,10 @@ controls(true);count();poll();
   for(let i=0;i<mask.length;i++)if(mask[i]>=128){
    const x=i%w,y=Math.floor(i/w);l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);count++;
   }
-  box.hidden=!count||Math.max(w,h)<=1024;
+  box.hidden=!count||Math.max(w,h)<=1024;chosen=count?{l,t,r,b}:null;nearer();
   badShape=false;el('drawApply').disabled=encoding;
   if(!count){el('maskStats').textContent='尚未選取';return}
-  let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';
+  let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';const brief=summary;
   if(!box.hidden){
    l=Math.max(0,l-90);t=Math.max(0,t-90);r=Math.min(w,r+90);b=Math.min(h,b+90);
    Object.assign(box.style,{left:l*100/w+'%',top:t*100/h+'%',width:(r-l)*100/w+'%',height:(b-t)*100/h+'%'});
@@ -3502,6 +3778,7 @@ controls(true);count();poll();
    if(badShape)summary+=' · 選區太'+(ratio>1?'扁，請加高':'窄，請加寬')+'後再套用';
    el('drawApply').disabled=badShape||encoding;
   }else summary+=' · 整張推論，僅回貼選區';
+  if(narrow.matches){el('maskStats').textContent=badShape?summary.split(' · ').at(-1):brief;return;}
   el('maskStats').textContent=summary+' · 邊緣依選區大小自動羽化 0–6 px'; // the server picks the width
  }
  function pickColor(p){
@@ -3536,10 +3813,20 @@ controls(true);count();poll();
  function enlarge(factor){
   wide=factor;base.style.maxWidth='none';base.style.maxHeight='none';
   base.style.width=Math.round(Math.min(wrap.clientWidth/view.width,(narrow.matches?wrap.clientHeight:innerHeight*.5)/view.height,1)*view.width*factor)+'px';
-  whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
+  nearer();whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
  }
  el('maskZoom').onchange=()=>enlarge(Number(el('maskZoom').value));
+ new ResizeObserver(()=>{if(ready&&narrow.matches&&wide<1.005&&!touches.size)enlarge(1);}).observe(wrap);
  whole.onclick=()=>{el('maskZoom').value='1';enlarge(1);};
+ // One press leads to what is chosen, and the next one back to the whole picture.
+ const near=el('maskNear');
+ const nearest=()=>{const fit=Math.min(wrap.clientWidth/view.width,wrap.clientHeight/view.height,1);return chosen?Math.max(1,Math.min(8,.7*Math.min(wrap.clientWidth/((chosen.r-chosen.l)*fit),wrap.clientHeight/((chosen.b-chosen.t)*fit)))):1;};
+ function nearer(){near.hidden=!chosen||wide>=1.005||nearest()<1.3;}
+ near.onclick=()=>{const {l,t,r,b}=chosen;enlarge(nearest());wrap.scrollLeft=(l+r)/2/view.width*work.offsetWidth-wrap.clientWidth/2;wrap.scrollTop=(t+b)/2/view.height*work.offsetHeight-wrap.clientHeight/2;};
+ function zoomAt(factor,x,y){
+  const r=work.getBoundingClientRect(),w=wrap.getBoundingClientRect(),at=[(x-r.left)/r.width,(y-r.top)/r.height];
+  enlarge(factor);wrap.scrollLeft=at[0]*work.offsetWidth-(x-w.left);wrap.scrollTop=at[1]*work.offsetHeight-(y-w.top);
+ }
  // Two fingers move and enlarge it, as on every other picture. What the first one drew until the second came is taken back.
  // While they hold it, it only looks larger. The page is laid out once, when one of them leaves.
  const touches=new Map();let pinched=null,due=0;
@@ -3573,7 +3860,41 @@ controls(true);count();poll();
   el('maskStats').textContent='';el('maskBox').hidden=true;base.style.width='';
  });
 
- function setMode(next){mode=next;el('pickColor').setAttribute('aria-pressed',String(next==='color'));el('toleranceWrap').hidden=next!=='color';el('drawPaint').setAttribute('aria-pressed',String(next==='paint'));el('drawErase').setAttribute('aria-pressed',String(next==='erase'));}
+ const TOOLS={loop:['drawLoop','把要改的地方圈起來，裡面會自動填滿。兩指可以放大。'],box:['drawFrame','從一角拉到另一角。兩指可以放大。'],paint:['drawPaint','塗在要改的地方。放大之後，筆刷會跟著變細。'],erase:['drawErase','擦掉不想改的部分。放大之後，會擦得更細。'],
+  move:['drawMove','一指拖動畫面。點兩下放大，再點兩下看整張。'],color:['pickColor','點一下圖，選起顏色相近的一整塊。']};
+ function setMode(next){
+  mode=next;path=null;dialog.dataset.mode=next;for(const name in TOOLS)el(TOOLS[name][0]).setAttribute('aria-pressed',String(name===next));el('toleranceWrap').hidden=next!=='color';
+  if(ready){redraw();if(narrow.matches)say(TOOLS[next][1]);}
+ }
+ // On a phone the brush keeps its size on the screen, so it gets finer when the picture is enlarged.
+ const brush=()=>Number(el('drawSize').value)/(narrow.matches?wide:1),perDot=()=>view.width/view.getBoundingClientRect().width;
+ // An outline: what is inside gets chosen when the finger leaves. path: its points so far, in pixels of the picture.
+ const isShape=()=>mode==='loop'||mode==='box';
+ const corners=()=>mode!=='box'?path:path.length<2?[]:[path[0],{x:path[1].x,y:path[0].y},path[1],{x:path[0].x,y:path[1].y}];
+ const trace=(c,points)=>{c.beginPath();points.forEach((q,i)=>i?c.lineTo(q.x,q.y):c.moveTo(q.x,q.y));};
+ function outline(){
+  redraw();const points=corners(),k=perDot();if(points.length<2)return;
+  vc.save();vc.lineJoin=vc.lineCap='round';trace(vc,points);vc.closePath();vc.fillStyle='rgba(255,90,65,.45)';vc.fill();
+  if(mode==='loop')trace(vc,points);vc.strokeStyle='#111';vc.lineWidth=5*k;vc.stroke();vc.strokeStyle='#fff';vc.lineWidth=2.5*k;vc.stroke();vc.restore();
+ }
+ function enclose(){
+  const points=corners();path=null;let area=0,long=0;
+  points.forEach((a,i)=>{const b=points[(i+1)%points.length];area+=a.x*b.y-b.x*a.y;long+=Math.hypot(b.x-a.x,b.y-a.y);});
+  if(long<20*perDot()){redraw();return;} // a tap
+  const line=mode==='loop'&&Math.abs(area)/2<.012*long*long;remember();pc.globalCompositeOperation='source-over';pc.strokeStyle=pc.fillStyle='white';trace(pc,points);
+  // Somebody who draws across a thing and not around it means the thing as well.
+  if(line){pc.lineCap=pc.lineJoin='round';pc.lineWidth=brush();pc.stroke();}else{pc.closePath();pc.fill();}
+  redraw();if(!narrow.matches)say('已修改選區；套用前不會變更原遮罩。');
+ }
+ // The finger hides what it draws on. This shows it beside the finger.
+ const loupe=el('maskLoupe'),glass=loupe.getContext('2d');let side='left';
+ function magnify(e){
+  const p=position(e),w=wrap.getBoundingClientRect(),k=perDot(),size=116,span=size*k/2,x=p.x-span/2,y=p.y-span/2,n=loupe.width;
+  glass.fillStyle='#0b0d13';glass.fillRect(0,0,n,n);glass.drawImage(base,x,y,span,span,0,0,n,n);glass.globalAlpha=Number(view.style.opacity)||1;glass.drawImage(view,x,y,span,span,0,0,n,n);glass.globalAlpha=1;
+  const round=isShape()?7:Math.max(4,brush()/2/span*n);glass.beginPath();glass.arc(n/2,n/2,round,0,Math.PI*2);glass.lineWidth=5;glass.strokeStyle='#111';glass.stroke();glass.lineWidth=2.5;glass.strokeStyle='#fff';glass.stroke();
+  if(e.clientY<w.top+size+50){if(e.clientX<w.left+size+50)side='right';else if(e.clientX>w.right-size-50)side='left';}
+  loupe.style.top=w.top+8+'px';loupe.style.left=(side==='left'?w.left+8:w.right-size-8)+'px';loupe.hidden=false;
+ }
  function redraw(){
   vc.clearRect(0,0,view.width,view.height);vc.globalCompositeOperation='source-over';vc.drawImage(paint,0,0);
   vc.globalCompositeOperation='source-in';vc.fillStyle='rgb(255,90,65)';vc.fillRect(0,0,view.width,view.height);vc.globalCompositeOperation='source-over';
@@ -3581,8 +3902,8 @@ controls(true);count();poll();
  function position(e){const r=view.getBoundingClientRect();return {x:Math.max(0,Math.min(view.width-1,(e.clientX-r.left)*view.width/r.width)),y:Math.max(0,Math.min(view.height-1,(e.clientY-r.top)*view.height/r.height))};}
  function mark(a,b){
   if(!ready||encoding)return;
-  pc.globalCompositeOperation=mode==='paint'?'source-over':'destination-out';pc.strokeStyle='white';pc.fillStyle='white';pc.lineCap=pc.lineJoin='round';pc.lineWidth=Number(el('drawSize').value);
-  pc.beginPath();pc.moveTo(a.x,a.y);pc.lineTo(b.x,b.y);pc.stroke();pc.beginPath();pc.arc(b.x,b.y,pc.lineWidth/2,0,Math.PI*2);pc.fill();pc.globalCompositeOperation='source-over';redraw();say('已修改選區；套用前不會變更原遮罩。');
+  pc.globalCompositeOperation=mode==='paint'?'source-over':'destination-out';pc.strokeStyle='white';pc.fillStyle='white';pc.lineCap=pc.lineJoin='round';pc.lineWidth=brush();
+  pc.beginPath();pc.moveTo(a.x,a.y);pc.lineTo(b.x,b.y);pc.stroke();pc.beginPath();pc.arc(b.x,b.y,pc.lineWidth/2,0,Math.PI*2);pc.fill();pc.globalCompositeOperation='source-over';redraw();if(!narrow.matches)say('已修改選區；套用前不會變更原遮罩。');
  }
  function keyCursor(){cursor.hidden=false;cursor.style.left=(100*keypoint.x/view.width)+'%';cursor.style.top=(100*keypoint.y/view.height)+'%';}
  function u32(n){const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n>>>0);return b;}
@@ -3650,34 +3971,46 @@ controls(true);count();poll();
   const zipped=new Uint8Array(await new Response(stream).arrayBuffer()),header=new Uint8Array(13),dv=new DataView(header.buffer);dv.setUint32(0,w);dv.setUint32(4,h);header[8]=8;header[9]=0;
   return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zipped),chunk('IEND',new Uint8Array())],{type:'image/png'});
  }
- el('drawPaint').onclick=()=>setMode('paint');el('drawErase').onclick=()=>setMode('erase');
+ let liked=null;for(const name of ['loop','box','paint','erase','move'])el(TOOLS[name][0]).onclick=()=>{if(name!=='erase'&&name!=='move')liked=name;setMode(name);};
+ const more=el('maskMore'),showMore=on=>{dialog.classList.toggle('more',on);more.setAttribute('aria-expanded',String(on));more.textContent=on?'收起':'更多';};
+ more.onclick=()=>{showMore(!dialog.classList.contains('more'));if(wide<1.005)enlarge(1);};
  let sized=false;el('drawSize').oninput=e=>{sized||=!!e;el('drawSizeValue').textContent=el('drawSize').value};
  el('drawClear').onclick=()=>{if(!ready||encoding)return;remember();pc.clearRect(0,0,paint.width,paint.height);redraw();showBounds();say('已清除畫布選區，尚未套用。');};
  el('drawClose').onclick=()=>dialog.close();
  // A finger draws as soon as it moves or has lain there for a moment. Until then it may be the first of two.
  let coming=null;
  const forget=()=>{clearTimeout(coming?.timer);coming=null;};
- function takeBack(){if(!drawing)return;stop();travel(back,forward);forward.pop();historyButtons();}
- function begin(){const from=coming?.at;forget();if(!from||!ready||encoding)return;remember();drawing=true;last=from;mark(from,from);}
+ function takeBack(){if(!drawing)return;if(path){path=null;drawing=false;last=null;redraw();return;}stop();travel(back,forward);forward.pop();historyButtons();}
+ function start(at){drawing=true;last=at;if(isShape()){path=[at];return;}remember();mark(at,at);}
+ function begin(){const from=coming?.at;forget();if(!from||!ready||encoding)return;start(from);}
+ // held: one finger or the mouse moves the enlarged picture. tapped: the last short touch, for two of them make it large or small.
+ let held=null,tapped=null,pressed=null;
+ const hold=e=>{held={x:e.clientX,y:e.clientY,left:wrap.scrollLeft,top:wrap.scrollTop};};
+ function tap(e){
+  const now=performance.now(),spot={x:e.clientX,y:e.clientY,at:now};
+  if(!pressed||pinched||now-pressed.at>280||Math.hypot(spot.x-pressed.x,spot.y-pressed.y)>12||!isShape()&&mode!=='move'){tapped=null;return;}
+  if(tapped&&now-tapped.at<360&&Math.hypot(spot.x-tapped.x,spot.y-tapped.y)<36){tapped=null;if(wide<1.005)zoomAt(2.5,spot.x,spot.y);else enlarge(1);}else tapped=spot;
+ }
  view.onpointerdown=e=>{if(!ready||encoding||e.button!==0)return;e.preventDefault();cursor.hidden=true;
   if(e.pointerType==='touch'){
    if(e.isPrimary)touches.clear();if(touches.size<2)touches.set(e.pointerId,{x:e.clientX,y:e.clientY});view.setPointerCapture(e.pointerId);
-   if(touches.size===2){forget();takeBack();if(pageLarge())touches.clear();else pinch();return;}
+   if(touches.size===2){forget();takeBack();held=null;loupe.hidden=true;if(pageLarge())touches.clear();else pinch();return;}
+   pressed={x:e.clientX,y:e.clientY,at:performance.now()};if(mode==='move'){hold(e);return;}
    if(mode==='color')return; // It picks when the finger leaves, for a second one may still come.
    coming={at:position(e),x:e.clientX,y:e.clientY,timer:setTimeout(begin,90)};return;
   }
-  if(mode==='color'){pickColor(position(e));return}remember();drawing=true;view.setPointerCapture(e.pointerId);last=position(e);mark(last,last);};
- view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){if(!due)due=requestAnimationFrame(spread);return;}}if(coming&&Math.hypot(e.clientX-coming.x,e.clientY-coming.y)>8)begin();if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
- const stop=()=>{if(drawing)showBounds();drawing=false;last=null};
- const lift=e=>{if(coming&&e.type==='pointerup')begin();forget();if(e.type==='pointercancel'&&pageLarge())takeBack();stop();if(touches.size===2&&touches.has(e.pointerId))lay();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
+  if(mode==='color'){pickColor(position(e));return}view.setPointerCapture(e.pointerId);if(mode==='move'){hold(e);return;}start(position(e));};
+ view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){if(!due)due=requestAnimationFrame(spread);return;}}if(held){wrap.scrollLeft=held.left-(e.clientX-held.x);wrap.scrollTop=held.top-(e.clientY-held.y);return;}if(coming&&Math.hypot(e.clientX-coming.x,e.clientY-coming.y)>8)begin();if(!drawing)return;e.preventDefault();const p=position(e);if(path){if(mode==='box')path[1]=p;else path.push(p);outline();}else mark(last,p);last=p;if(e.pointerType==='touch')magnify(e);};
+ const stop=()=>{if(drawing){if(path)enclose();showBounds();}drawing=false;last=null};
+ const lift=e=>{held=null;loupe.hidden=true;if(e.type==='pointercancel'&&path)takeBack();if(e.type==='pointerup'&&e.pointerType==='touch'&&touches.size===1)tap(e);if(coming&&e.type==='pointerup')begin();forget();if(e.type==='pointercancel'&&pageLarge())takeBack();stop();if(touches.size===2&&touches.has(e.pointerId))lay();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
  view.onpointerup=lift;view.onpointercancel=lift;view.onlostpointercapture=lift;
  view.onkeydown=e=>{if(!ready||encoding)return;const step=e.ctrlKey?1:10,delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
   if(delta){e.preventDefault();keypoint.x=Math.max(0,Math.min(view.width-1,keypoint.x+delta[0]));keypoint.y=Math.max(0,Math.min(view.height-1,keypoint.y+delta[1]));keyCursor();}
-  else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{remember();mark(keypoint,keypoint);showBounds()}}
+  else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{if(mode!=='erase')setMode('paint');remember();mark(keypoint,keypoint);showBounds()}}
  };
  el('drawOpen').onclick=async()=>{
   if(!slots[0]||intent!=='edit'||dialog.open)return;
-  touchComposer();const token=++serial;source=slots[0];ready=false;encoding=false;dirty=false;badShape=false;setMode('paint');cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
+  touchComposer();const token=++serial;source=slots[0];ready=false;encoding=false;dirty=false;badShape=false;chosen=null;showMore(false);setMode(liked??(narrow.matches?'loop':'paint'));cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
   try{
    const image=new Image();image.src=source.url;await image.decode();if(token!==serial||!dialog.open||source!==slots[0])return;
    const w=image.naturalWidth,h=image.naturalHeight;if(!w||!h||Math.max(w,h)>limits.region_side)throw Error('畫選支援長邊 '+limits.region_side+' 像素以下的底圖。');
@@ -3707,7 +4040,7 @@ controls(true);count();poll();
    const again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
    redraw();ready=true;el('maskOpacity').oninput();el('maskZoom').value='1';el('maskZoom').onchange();
    if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
-   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':'畫選要修改的範圍；可用橡皮擦修正。');view.focus();
+   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');view.focus();
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法讀取底圖。');}
  };
  window.noctqUnapplied=()=>dialog.open||!!kept&&kept.source===slots[0];
@@ -3771,12 +4104,13 @@ const importStyle=(()=>{
  }
  // at: a path, '' for the downloads, or null for the computer itself. again: the folder of the last time, which may be gone. said: what the window has to say when the list is there.
  async function look(at,again=false,said=null){
+  const typed=place.value; // What somebody writes while the folder is read stays.
   const mine=++turn;say('正在讀資料夾…');
   let out;try{out=await onComputer('folder',at);}
   catch(e){if(mine!==turn)return;if(again&&at)return look('',false,said??['上次的資料夾現在讀不到，先打開「下載」。']);return say(reason(e,'請再試一次。'),true);}
   if(mine!==turn)return;
   if(out.file)return read(out.file);
-  above=out.up;place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
+  above=out.up;if(place.value===typed)place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
   if(out.path!==null)try{localStorage.setItem(KEPT,out.path)}catch{}
   list.replaceChildren(...out.files.map(f=>row(f.name,FILE,weight(f.bytes)+' · '+when(f.time)+(f.away?' · 還在雲端':''),()=>{place.value='';void read(f.path);})),...out.folders.map(f=>row(f.name,FOLDER,'',()=>look(f.path))));
   list.scrollTop=0;say(...said??[out.files.length||out.path===null?'':'這個資料夾裡沒有 .zip 或 .safetensors。']);
@@ -3933,7 +4267,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
-  const about=node('small',{className:'quiet'}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'});
+  const about=node('small',{className:'quiet'}),long=node('small',{className:'quiet',hidden:true}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'});
   // An answer to an earlier change still holds the words from before the last one.
   const send=(keep=false)=>{sending++;void act('words',{file,words:saved,keep},name).then(out=>{sending--;unsent=out?null:{keep};});};
   const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send(true);};
@@ -3943,7 +4277,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
   const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span'));
   const full=node('button',{type:'button',className:'icon train-full',title:'看大圖和全部的描述',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
-  const row=node('div',{className:'row'},line,about,why,weak,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
+  const row=node('div',{className:'row'},line,long,about,why,weak,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -3982,13 +4316,15 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   };
   away.onclick=async()=>{if(await act('remove',{file},name))wayBack('已移除這張圖。',()=>act('remove',{file,back:true},name));el('trainAdd').focus({preventScroll:true});};
   pair.onclick=()=>openPic(file);
+  desk.onclick=e=>{if(narrow.matches&&e.target===desk&&item.contains(desk))openPic(file);}; // A phone shows three lines on the card, and they are written in large.
   // The same words serve the card and the large view, so that both always say the same.
   const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
   const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
   const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背'),picExam:()=>flip('考題'),picDrop:()=>away.onclick()};
   return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
    if(seen.older.length&&!p.older.length&&!p.words)wordings=[saved],at=0,which(); // Emptied, and what stood there before too.
-   seen=p;const run=now.run,going=!!run?.going,mine=isInWork(file);if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
+   seen=p;const size=narrow.matches?words.value.length:0,told=size?size.toLocaleString()+' 字':'';if(long.textContent!==told){long.textContent=told;long.hidden=!told;}
+   const run=now.run,going=!!run?.going,mine=isInWork(file);if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step);
    // Writing the same into a hundred cards every two seconds makes the page stutter. Words that are not kept yet are looked after below.
    const said=(hints.get(file)??p.told).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
@@ -4158,7 +4494,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  function fillTrial(){
   const {results,scenes,run}=now;if(!scenes.length)return trial.close();
   const row=viewed.row=results.find(r=>r.file===viewed.row.file)??viewed.row,n=viewed.scene=Math.min(viewed.scene,scenes.length-1),scene=scenes[n],file=row.pictures[n],name=stepsOf(row);
-  const way=!scene.file?'one':viewed.way==='cut'&&!file?'pair':viewed.way,note=r=>r.pictures[n]?'':trialNote(run,now.next,r),state=el('trialState'),put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text;};
+  const way=!scene.file?'one':viewed.way==='cut'&&!file?'pair':viewed.way,note=r=>r.pictures[n]?'':trialNote(run,now.next,r),state=el('trialState'),put=(id,text)=>{if(el(id).textContent!==text){el(id).textContent=text;el(id).classList.remove('open');}};
   put('trialTitle','第 '+(n+1)+' 題 · '+name);put('trialWords',(scene.file?'考題：':'')+scene.words);el('trialWords').title=scene.words;put('trialName',name);put('trialAt',(n+1)+' / '+scenes.length);
   el('trialStage').dataset.way=way;el('trialWays').hidden=!scene.file;for(const b of el('trialWays').children)b.setAttribute('aria-pressed',b.value===viewed.way);
   el('trialBack').disabled=!n;el('trialNext').disabled=n===scenes.length-1;
@@ -4173,7 +4509,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   showLarge(trialPhoto,file?pictureAt(file,true):'',text=>{state.textContent=text;});if(!file)put('trialState',note(row));
   const focus=document.activeElement;if(!trial.contains(focus)||focus.disabled||!focus.checkVisibility())trialPhoto.parentElement.focus({preventScroll:true}); // Or the keys would go nowhere.
  }
- el('trialBack').onclick=()=>stepScene(-1);el('trialNext').onclick=()=>stepScene(1);
+ unfolds(el('trialWords'));el('trialBack').onclick=()=>stepScene(-1);el('trialNext').onclick=()=>stepScene(1);
  for(const b of el('trialWays').children)b.onclick=()=>turnTrial({way:b.value});
  // With Shift the arrows move a picture that is enlarged.
  trial.addEventListener('keydown',e=>{
@@ -4231,7 +4567,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
     if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
     const drawn=document.createElement('img'),note=document.createElement('span');drawn.className='drawn';drawn.alt='畫出來的';note.className='not-drawn';view.append(drawn,note);
     view.onclick=()=>openTrial(view,n,now.results.find(r=>r.file===version),'pair');
-    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,said);return item;
+    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,unfolds(said));return item;
    }));
   }
   const row=rows.find(r=>r.file===version),missing=trialNote(now.run,now.next,row);
@@ -4786,7 +5122,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   remove.hidden=!user;
   saveButton.textContent=user&&name.value.trim()===user.name?'更新範本':'另存範本';
   saveButton.disabled=!source.value.trim()||!name.value.trim()||[GAME_LOOK,...looks].some(x=>x.name===name.value.trim());
-  const field=mode.value==='field',once=field&&!!source.value.trim()&&!asSaved()?(user?'改過的內容':'這個畫風')+'還沒儲存，按「用這個畫風」只會用這一次。要留下來，先'+(name.value.trim()?'':'填名稱，再')+'按「名稱與內容」裡的「'+saveButton.textContent+'」。':'';apply.textContent=field?'用這個畫風':'放進提示詞';
+  const field=mode.value==='field',once=field&&!!source.value.trim()&&!asSaved()?(user?'改過的內容':'這個畫風')+'還沒儲存，按「用這個畫風」只會用這一次。要留下來，先'+(name.value.trim()?'':'在「名稱與內容」填名稱，再')+'按「'+saveButton.textContent+'」。':'';apply.textContent=field?'用這個畫風':'放進提示詞';
   if(el('recipeUnsaved').textContent!==once)el('recipeUnsaved').textContent=once;el('recipeUnsaved').hidden=!once;if(once&&note.textContent===SAVED)notify('');
   el('shotHelp').textContent=shots.length&&!field?'參考圖只在「當成畫風」時附上。':'';
   let result='';
@@ -4797,12 +5133,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const final=intent==='style'&&adoptedStyle?composePrompt(result,intent,adoptedStyle):result;
    if(final.length+(field?before.length:0)>limits.prompt)throw Error('套用後超過 '+limits.prompt.toLocaleString()+' 字，請縮短文字。');
    el('recipeCount').textContent=final.length.toLocaleString()+' 字';
-   preview.textContent=final;el('recipeMissing').textContent='';apply.disabled=el('recipeReview').hidden=false;
+   preview.textContent=final;lacks('');apply.disabled=el('recipeReview').hidden=false;
    return result;
   }catch(e){
-   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).length:0;el('recipeMissing').textContent=empty?'還有 '+empty+' 個空欄'+(el('recipeAssist').hidden?'要填。':'。寫一句話再按「補空欄」，模型會填好。'):e.message;apply.disabled=el('recipeReview').hidden=true;return null;
+   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).map(x=>x.dataset.key):[];lacks(empty.length?'還有 '+empty.length+' 個空欄：'+empty.slice(0,3).join('、')+(empty.length>3?'…':''):e.message);apply.disabled=el('recipeReview').hidden=true;return null;
   }
  }
+ // What is still needed stands beside the button that waits for it. A press leads there.
+ function lacks(text){el('recipeNext').textContent=text;el('recipeMissing').hidden=!text;}
+ el('recipeNext').onclick=()=>{
+  const empty=source.value.trim()?inputs().find(x=>!x.value.trim()):null;if(!empty)el('recipeEdit').open=true;
+  const at=empty??source;at.scrollIntoView({block:'center'});at.focus({preventScroll:true});
+ };
  function rebuild(keep){
   revision++;report("");
   const savedValues=keep?values():Object.create(null);
@@ -5115,7 +5457,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ring=document.createElement('span');ring.className='v154-brush';ring.hidden=true;ring.setAttribute('aria-hidden','true');work.append(ring);
   let last=null,raf=0;
   const hide=()=>{last=null;ring.hidden=true;if(raf)cancelAnimationFrame(raf);raf=0;};
-  const render=()=>{raf=0;if(!last||!dialog.open||byId('drawApply')?.disabled||!view.width){ring.hidden=true;return;}
+  const render=()=>{raf=0;if(!last||!dialog.open||!['paint','erase'].includes(dialog.dataset.mode)||byId('drawApply')?.disabled||!view.width){ring.hidden=true;return;}
    const r=view.getBoundingClientRect(),p=work.getBoundingClientRect();
    if(!r.width||!r.height||last.x<r.left||last.x>r.right||last.y<r.top||last.y>r.bottom){ring.hidden=true;return;}
    const diameter=Math.max(1,Number(size.value)*r.width/view.width);
@@ -5234,13 +5576,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const link=button('看整組',()=>openVersions(j.id,link));node.append(link);
  }
  function currentIds(){
-  if(mode!=='batch')return familyIds(jobs(),versionRoot);
+  if(mode!=='batch')return familyIds(jobs(),versionRoot).reverse();
   const gone=new Set((data.trash??[]).map(j=>j.id)),left=order.filter(id=>!gone.has(id));
   return [...left.filter(starred),...left.filter(id=>!starred(id))];
  }
  // A few pictures need no wide sheet. The width stays while it is open, so that nothing moves away from the pointer.
  function openSheet(){const n=currentIds().length;dialog.style.maxWidth=n<=4?Math.max(620,n*360+60)+'px':'';lastKey='';dialog.showModal();render()}
- const nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(ids.indexOf(id)+1);
+ // Every picture keeps its number, however many of the older ones are loaded.
+ const sizeOfGroup=ids=>Math.max(data.families?.[versionRoot]??0,ids.length),nameOf=(id,ids=currentIds())=>mode==='batch'?'候選 '+(batch.ids.indexOf(id)+1):'版本 '+(sizeOfGroup(ids)-ids.indexOf(id));
  function openVersions(id,trigger){
   if(!idOk(id)||dialog.open)return;
   const j=find(id);if(!j)return;
@@ -5259,7 +5602,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function stateKey(){
   const ids=currentIds();
-  return JSON.stringify([mode,ids,ids.map(id=>{const j=find(id);return [id,j?.status,j?.stage,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.result?.followed,j?.result?.seed,j?.reference_url,j?.options?.previous,j?.starred]}),[...selected]]);
+  return JSON.stringify([mode,sizeOfGroup(ids),ids,ids.map(id=>{const j=find(id);return [id,j?.status,j?.stage,j?.archived_at,j?.missing,j?.result?.url,j?.result?.checks,j?.result?.followed,j?.result?.seed,j?.reference_url,j?.options?.previous,j?.starred]}),[...selected]]);
  }
  function imageFor(j){
   const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='';img.onload=()=>img.classList.add('is-loaded');
@@ -5303,7 +5646,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const line=document.createElement('div'),name=document.createElement('h3'),seed=document.createElement('span');line.className='batch-name';
   const actualSeed=j?.result?.seed??j?.options?.seed;seed.className='quiet';seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'';line.append(name,seed);
   card.append(thumb,line);
-  if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(words)}
+  if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
   if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
   if(mode==='batch'&&j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
   return card;
@@ -5317,7 +5660,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
  // Nothing is chosen: what can be done with all of the group.
  function wholeTools(pictures,ids){
-  const [a,b]=[pictures[0],pictures.at(-1)];
+  const [a,b]=[pictures.at(-1),pictures[0]];
   if(pictures.length>1){
    const on=!pictures.every(j=>j.starred);
    tools.append(beside('對照頭尾',a,b,ids),button(on?'整組收藏':'取消整組收藏',async()=>{if(await setStars(pictures.map(j=>j.id),on))toast(on?'已收藏整組 '+pictures.length+' 張':'已取消整組收藏')},'star'),
@@ -5325,12 +5668,13 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    tools.lastChild.title='一張一張下載，共 '+pictures.length+' 張。瀏覽器可能會先問你要不要允許。';tools.querySelector('[data-batch-focus=compare]').title='最早的一張和最新的一張並排';
   }
   const root=versionRoot,bin=button('整組移到垃圾桶',()=>void trashFamily(root,bin),'trash');tools.append(bin);
+  if(narrow.matches&&tools.children.length>2){const more=button('更多',()=>{tools.classList.add('all');tools.querySelector('.button').focus({preventScroll:true});},'more');tools.append(more);}
  }
  function renderTools(){
   const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
-  const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);
+  const picks=ids.filter(id=>selected.has(id)),pictures=picks.map(find).filter(available);if(mode!=='batch')pictures.reverse(); // the older one stands on the left
   // A check that comes in later is no reason to replace a button that is just being pressed.
-  const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();
+  const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();if(picks.length)tools.classList.remove('all');
   const group=mode!=='batch',kept=able.length-plain.length;
   compareNote.textContent=picks.length?'已選 '+picks.length+' 張':able.length<2?'':!group?'勾選後可以對照、下載或移到垃圾桶。':kept?plain.length?'整組移到垃圾桶時，收藏的 '+kept+' 張會留下。':'這組都是收藏，移到垃圾桶之前會先問你。':'勾選圖片，就只處理那幾張。';
   if(able.length>1){
@@ -5347,7 +5691,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   tools.append(button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function say(){
-  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，舊的在前'+(loading&&here<all?'。正在載入更早的…':'');
+  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(loading&&here<all?'。正在載入更早的…':'');
   if(note.textContent!==words)note.textContent=words;
  }
  function render(){

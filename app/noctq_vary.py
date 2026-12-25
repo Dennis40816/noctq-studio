@@ -1,0 +1,68 @@
+"""Several pictures of one request that do not look alike.
+
+Another seed alone gives nearly the same text again: the helper takes what first comes to its mind. So every picture after the first one is told
+where to go with what the request leaves open. The lists have lengths without a common divisor, so 420 pictures pass before a combination comes
+back, and two pictures in a row differ in every line. Earlier texts are not shown to the helper, because a small model copies them."""
+import re
+
+CAMERA = ('far away: the main subject takes about a third of the height, and much of the place around it is seen',
+          'close: the main subject fills most of the frame, and only a little of the place is seen',
+          'low, looking slightly up, with the main subject in the left third',
+          'high, looking down at an angle, with the main subject in the right third',
+          'at eye level from the side, with something large and out of focus very near to the camera')
+LIGHT = ('warm low sun shortly before sunset, with long shadows',
+         'the soft even light of an overcast day',
+         'evening: the sky is dark blue and lamps are on',
+         'bright sun around noon, with short clear shadows',
+         'cool light shortly after sunrise, with thin mist far away',
+         'sun that comes in patches through leaves, blinds or a window',
+         'shortly after rain: everything is wet and reflects')
+SURROUNDINGS = ('several things that belong to the place stand close to the main subject',
+                'an open and nearly empty place, with one large thing far behind',
+                'three layers: something very near, something in the middle and something far away')
+COLOURS = ('warm ones, such as ochre, brick red and cream', 'cool ones, such as slate blue, grey green and white',
+           'quiet greys and browns, with one strong colour at a single spot', 'clear light ones, such as sky blue, mint and lemon')
+# A subject that is cut out has no place around it, and a pattern has no camera.
+VIEW = ('from the side', 'in a three-quarter view', 'from slightly above', 'from the front, turned a little', 'from slightly below')
+MOTIFS = ('a few large motifs with space between them', 'many small motifs, close together', 'large and small motifs mixed',
+          'motifs in loose diagonal rows', 'motifs that overlap a little')
+OTHERS = ('what comes to mind second', 'something rare that still fits', 'the plainest kind')
+
+# What the request says about a line. Then the line is left out, whatever the helper would make of it.
+SAYS = {
+    'camera': re.compile(r'特寫|近景|近拍|近照|中景|遠景|遠處看|全景|全身|半身|胸像|大頭|俯|仰拍|仰視|仰角|鳥瞰|空拍|低角度|高角度|平視|廣角|長焦|微距|側面|側臉|正面|背面|背影|鏡頭|視角|構圖|置中|'
+                         r'close.?up|(?:wide|long|medium|full|low|high|aerial|top|side|eye).{0,2}(?:shot|angle|view|body|level)|macro|bird.?s.eye|from (?:above|below|behind|the side)|camera|portrait|centred|centered', re.I),
+    'light': re.compile(r'夜|晚|黃昏|日落|夕陽|暮|晨|早上|清早|日出|黎明|正午|中午|午後|下午|白天|陽光|日光|月|星空|燭|燈|霓虹|陰天|晴|雨|雪|霧|雷|逆光|背光|側光|光線|打光|'
+                        r'night|evening|dusk|dawn|sunset|sunrise|morning|noon|midday|sunny|sunlight|moon|candle|lamp|lantern|neon|rain|snow|fog|mist|storm|overcast|backlit|lighting|golden hour', re.I),
+    'surroundings': re.compile(r'背景|前景|白底|黑底|純色|空白|棚拍|攝影棚|background|foreground|backdrop|studio', re.I),
+    'colours': re.compile(r'色調|色系|配色|主色|黑白|單色|水墨|素描|鉛筆|炭筆|剪影|膠片|底片|palette|monochrom|black.and.white|sepia|sketch|pencil|charcoal|silhouette|ink wash', re.I),
+}
+BEGIN = ('\nSeveral pictures are drawn from this request, and each one has to look clearly different. This is number {}. What the request says is fixed: '
+         'its subjects, counts, actions, place, time, light, weather, framing, colours and medium. Only what it leaves open goes this way:')
+END = '\nWrite about this one picture only. Do not mention the others or its number.'
+
+
+def _pick(choices, number):
+    return choices[(number - 1) % len(choices)]
+
+
+def direction(number, request, backdrop=None, style=None):
+    """What the helper is told for picture number of a batch, counted from 0. The first one is free, so it gets nothing.
+
+    style: its own words can say how the light and the colours are. They count like the request."""
+    if not number:
+        return ''
+    fixed = {name: bool(found.search(request) or style is not None and name in ('camera', 'light') and found.search(style)) for name, found in SAYS.items()}
+    lines = []
+    if backdrop == 'tile':
+        lines.append('The motifs: ' + _pick(MOTIFS, number))
+    elif backdrop:
+        lines += [] if fixed['camera'] else ['The main subject is seen ' + _pick(VIEW, number)]
+    else:
+        lines += [] if fixed['camera'] else ['The camera is ' + _pick(CAMERA, number)]
+        lines += [] if fixed['light'] else ['The light: ' + _pick(LIGHT, number) + '. Indoors it comes through a window or from lamps']
+        lines += [] if fixed['surroundings'] else ['The surroundings: ' + _pick(SURROUNDINGS, number)]
+    if style is None and not fixed['colours']:
+        lines.append('The large colours: ' + _pick(COLOURS, number))
+    lines.append('Everything else that is open, such as pose, clothes, material and the things nearby: ' + _pick(OTHERS, number))
+    return BEGIN.format(number + 1) + ''.join(f'\n- {line}.' for line in lines) + END

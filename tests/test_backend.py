@@ -33,6 +33,7 @@ import noctq_basalt
 import noctq_comfy as comfy
 import noctq_effort as effort
 import noctq_expand as expand
+import noctq_script as script
 import noctq_followed as followed
 import noctq_gpu as gpu
 import noctq_helper as helper
@@ -43,6 +44,7 @@ import noctq_reference as reference
 import noctq_region_lock as region_lock
 import noctq_stop
 from noctq_lease import Lease
+import noctq_vary as vary
 import noctq_vision as vision
 import run_all
 from noctq_config import Config
@@ -148,12 +150,17 @@ class FollowedRequests(unittest.TestCase):
 
     def test_one_more_picture_has_the_same_text_and_one_more_sentence(self):
         def again(prompt, **options):
-            words, opts = redraw.again({'id': 'first', 'prompt': prompt, 'options': json.dumps({'seed': 1, 'redraw': True, 'sent': 'x', **options})}, ['風箏'])
+            words, opts = redraw.again({'id': 'first', 'reference': options.pop('base', None), 'prompt': prompt, 'options': json.dumps({'seed': 1, 'redraw': True, 'sent': 'x', **options})}, ['風箏'])
             self.assertEqual((opts.pop('redraw_of'), opts.pop('missed'), opts.pop('seed')), ('first', ['風箏'], 1))
             return words, opts
         self.assertEqual(again('一隻貓', typed=None), ('一隻貓', {'typed': None}))
         self.assertEqual(again('長長的描述', typed='放風箏', expanded=True), ('長長的描述', {'typed': '放風箏', 'expanded': True}))
         self.assertEqual(again('一隻貓', typed=None, write_note='沒有補寫'), ('一隻貓', {'typed': None, 'expand': True}))
+        # An edit that was sent as typed and did not happen is written out for the second picture.
+        self.assertEqual(again('拿掉杯子', base='a.png'), ('拿掉杯子', {'expand': True}))
+        for other in ({'expanded': True}, {'refine': True}, {'backdrop': 'none'}, {'extend': '16:9'}, {'style_only': True}):
+            self.assertEqual(again('拿掉杯子', base='a.png', **other), ('拿掉杯子', other))
+        self.assertNotIn('expand', redraw.again({'id': 'first', 'reference': 'a.png', 'prompt': '拿掉杯子', 'options': '{}'})[1], 'once more is the same once more')
         point = lambda want, verdict: {'want': want, 'seen': 'x', 'verdict': verdict}
         self.assertEqual(redraw.missed({'points': [point('風箏', 'no'), point('風箏', 'no'), point('小孩', 'yes'), point('左手', 'unsure')]}), ['風箏'])
         self.assertEqual((redraw.missed(None), redraw.missed({'level': 'warn'}), redraw.stressed('a', [], False)), ([], [], 'a'))
@@ -276,6 +283,107 @@ class ShortPrompts(unittest.TestCase):
                 self.assertTrue(50 <= low < high)
                 self.assertEqual([low > usual[0], high > usual[1]], [longer, longer], (detail, low, high))
                 self.assertIn(f'{low} to {high} characters', reminder)
+
+    def test_every_picture_of_a_batch_goes_another_way(self):
+        lines = [[line for line in vary.direction(n, '一碗拉麵').splitlines() if line.startswith('- ')] for n in range(1, 101)]
+        self.assertEqual({len(found) for found in lines}, {5})
+        self.assertEqual(len({tuple(found) for found in lines}), 100)
+        self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
+        self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
+
+    def test_what_the_request_says_is_never_changed(self):
+        said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
+                                      'colours': 'The large colours:'}[name] in vary.direction(2, request, *how)]
+        everything = ['camera', 'light', 'surroundings', 'colours']
+        for request, missing in (('一碗拉麵', []), ('夜晚的老街', ['light']), ('雨中的車站', ['light']), ('貓的特寫', ['camera']), ('一隻狗，白底', ['surroundings']), ('水墨畫，山谷', ['colours']),
+                                 ('a fox at sunset, wide shot', ['camera', 'light']), ('穿紅色大衣的女子', [])):
+            self.assertEqual(said(request), [name for name in everything if name not in missing], request)
+        self.assertEqual(said('一位旅人', None, '厚塗，夕陽的暖光'), ['camera', 'surroundings'], 'the style says how the light and the colours are')
+        self.assertEqual(said('一位旅人', None, ''), ['camera', 'light', 'surroundings'])
+        self.assertIn('The motifs:', vary.direction(1, '海浪紋', 'tile'))
+        self.assertEqual(said('海浪紋', 'tile') + said('一隻狗', 'none'), ['colours'] * 2, 'no place and no camera')
+
+    def test_only_the_first_answer_gets_the_direction(self):
+        for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
+            asked, told = [], iter(range(1000))
+
+            def answer(system, request, **_):
+                asked.append(request)
+                return f'畫面第{next(told)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+            with mock.patch.object(expand, 'ask_during_job', answer):
+                expand.expand(text, '16:9', 7, detail=detail, number=3)
+            self.assertGreater(len(asked), 1)
+            self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
+
+    def test_a_length_in_numbers(self):
+        for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
+            self.assertEqual(expand.span(detail), wanted, detail)
+        self.assertEqual([expand.is_length(d) for d in ('brief', 'rich', '300-500', 'long', None, '9-9')], [True, True, True, False, False, False])
+        own, places = '雨夜的老街。', []
+
+        def further(text, place=None):
+            places.append(place)
+            if place in (1, 2, 5):  # nothing new there
+                raise expand.Unchanged('nothing')
+            return text + f'第{place}個地方另有一句新的描述，說明它的材質和顏色。'
+        said = expand._full(own + '路面映著燈光。', '300-360', further, own)
+        self.assertTrue(300 <= len(said) <= 360, len(said))
+        self.assertTrue(said.startswith(own))
+        self.assertEqual(places, list(range(len(places))), 'every round looks at another place, also after one with nothing new')
+        # Too long: whole sentences go from the end, and never the words of the person.
+        self.assertEqual(expand._full(own + '第一句在這裡。第二句也在這裡。', '50-50', further, own)[:len(own)], own)
+        self.assertEqual(expand._within(own + '第一句在這裡。第二句也在這裡。', 14, own), own + '第一句在這裡。')
+        self.assertEqual(expand._within(own * 9, 20, own * 9), own * 9)
+
+        def silent(text, place=None):
+            places.append(place)
+            raise expand.Unchanged('nothing')
+        places.clear()
+        self.assertEqual(expand._full(own + '路面映著燈光。', '300-360', silent, own), own + '路面映著燈光。', 'a model with nothing more to say')
+        self.assertEqual(len(places), len(expand.PLACES), 'is asked once for every place')
+        # What is on the sign, and where the hand goes, is said to the end. The mark behind the own words stays.
+        self.assertEqual(expand._within(own + '一盞燈亮著。招牌上清楚寫著「晨光」。', 20, own), own + '招牌上清楚寫著「晨光」。')
+        self.assertEqual(expand._within('甲' * 70 + '。新的句子在這裡。', 1000, '甲' * 70), '甲' * 70 + '。新的句子在這裡。')
+
+        def broken(text, place=None):
+            places.append(place)
+            raise expand.Unchanged('補寫失敗') from RuntimeError('out of memory')
+        places.clear()
+        self.assertEqual(expand._full(own + '路面映著燈光。', '300-360', broken, own), own + '路面映著燈光。')
+        self.assertEqual(len(places), 1, 'a model that fails is not loaded again for every place')
+        # A style without words has the length as well.
+        letters = [c for c in map(chr, range(0x4e00, 0x9f00)) if c.encode('big5', 'ignore')]
+        said = iter(''.join(letters[n * 30:n * 30 + 30]) + '。' for n in range(99))
+        with mock.patch.object(expand, '_write', side_effect=lambda *a, **k: next(said)):
+            self.assertTrue(300 <= len(expand.restyle({'name': '水彩', 'text': '水彩'}, ['a.png'], 1, detail='300-360')) <= 360)
+        with self.assertRaisesRegex(expand.Unchanged, '已經有 54 字'):
+            expand._long_enough(own * 9, '50-80', False)
+        expand._long_enough(own * 9, '50-80', True)
+        expand._long_enough(own * 9, 'rich', False)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'the characters come from Windows')
+    def test_simplified_characters_of_a_model_become_traditional(self):
+        for said, wanted in (
+                ('头发湿润，几缕碎发贴着额角，发出微光。', '頭髮濕潤，幾縷碎髮貼著額角，發出微光。'),
+                ('皇后站在宫殿后面，手里拿着怀表。', '皇后站在宮殿後面，手裡拿著懷錶。'),
+                ('木制的桌面上有一只白色杯子，旁边放着面粉。', '木製的桌面上有一隻白色杯子，旁邊放著麵粉。'),
+                ('树干粗壮，地面干燥，茶几上几本书。', '樹幹粗壯，地面乾燥，茶几上幾本書。'),
+                ('招牌写着「发财面馆」，后方是云层。', '招牌寫著「发财面馆」，後方是雲層。'),
+                ('皇后與茶几，窗台上一只杯子。', '皇后與茶几，窗台上一只杯子。'),
+                ('灯笼散发着温暖的黄光。', '燈籠散發著溫暖的黃光。'),
+                ('披头散发的女子，长发散落在肩上，头发光滑。', '披頭散髮的女子，長髮散落在肩上，頭髮光滑。'),
+                ('街头发生的事，灯头发光。', '街頭發生的事，燈頭發光。'),
+                ('墙面粉刷成米白色，桌面条纹，画面包含一碗汤面条。', '牆面粉刷成米白色，桌面條紋，畫面包含一碗湯麵條。'),
+                ('木桨划船，神采飞扬，干练的女子双手干净。', '木槳划船，神采飛揚，幹練的女子雙手乾淨。'),
+                ('天后宫的栏杆，积雪覆盖的屋顶。', '天后宮的欄杆，積雪覆蓋的屋頂。'),
+                ('房间里的书柜旁边挂着窗帘，墙上点着蜡烛。', '房間裡的書櫃旁邊掛著窗簾，牆上點著蠟燭。'),
+                ('雨の夜の写真。学校と国道の街灯が点いている。', '雨の夜の写真。学校と国道の街灯が点いている。'),
+                ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
+            self.assertEqual(script.traditional(said), wanted)
+        self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')
+        self.assertEqual(script.traditional('头发很长。', '招牌寫著「发财面馆」'), '頭髮很長。', 'letters on a sign say nothing about the writer')
+        with mock.patch.object(expand, '_write', return_value='女子的头发垂在肩后，手里拿着一把黑色雨伞，伞面反射霓虹灯的光。'):
+            self.assertIn('女子的頭髮垂在肩後，手裡拿著一把黑色雨傘，傘面反射霓虹燈的光。', expand.expand('雨夜的老街', '16:9', 1))
 
     def test_a_further_round_drops_what_is_already_there(self):
         text = '一位陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙。'

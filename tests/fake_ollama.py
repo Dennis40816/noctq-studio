@@ -1,6 +1,7 @@
 """A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL [MODEL ...]
 
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
+<number> in an answer becomes the picture of a batch that the words are for.
 For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
 of an error behind the answer), "refuse" (the text of an error with status 400) and "num_ctx" (of the model file). "vram" is the
 memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
@@ -49,7 +50,7 @@ async def chat(request):
     if body.get('stream'):
         return await letters(request, body, new)
     asked = str(body['messages'])
-    answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
+    answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer'].replace('<number>', (re.search(r'This is number ([0-9]+)', asked) or [0, '1'])[1])
     return web.json_response({'message': {'content': answer, **({'thinking': state['thought']} if body.get('think') else {})}, 'done_reason': 'stop' if answer else 'length'})
 
 

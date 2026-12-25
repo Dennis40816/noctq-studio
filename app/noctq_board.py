@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -49,7 +49,7 @@ import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
+from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
@@ -424,43 +424,103 @@ def composite(jid, reference, opts, res):
     return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0), exact=bool(opts.get('region_exact')))
 
 
-def details_for(opts, prompt, pictures):
-    """The longer text for these options. For a style without words it says how the things in the picture look then."""
+def details_for(opts, prompt, pictures, number=0):
+    """The longer text for these options. For a style without words it says how the things in the picture look then.
+
+    number: which picture of a batch it is for, when each one gets a text of its own."""
     with one_text(), thinking(opts.get('think')):
-        return _details_for(opts, prompt, pictures)
+        return _details_for(opts, prompt, pictures, number)
 
 
-def _details_for(opts, prompt, pictures):
+def _details_for(opts, prompt, pictures, number):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail = opts.get('detail')
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
         return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')))
-    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail)
+    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number)
+
+
+def put_details(opts, prompt, pictures=(), number=0):
+    """Returns the text for the image model and what the job is called from now on, or None when its name stays. opts then say how it was written."""
+    del opts['expand']
+    opts.pop('vary', None)
+    alone = opts.get('style_only')
+    try:
+        text = details_for(opts, prompt, pictures, number)
+    except Unchanged as exc:
+        opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
+        return prompt, None
+    if alone:  # The prompt of such a job is only its title, so it stays.
+        opts.update(style_details=text, expanded=True)
+        return text, None
+    if opts.get('typed'):
+        opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
+    opts.update(expanded=True, typed=opts.get('typed') or prompt)
+    return text, text
 
 
 def write_details(jid, opts, prompt, pictures=()):
-    """Store the longer text with the job before the picture starts. A batch writes it once and keeps it."""
-    del opts['expand']
-    alone, changed = opts.get('style_only'), {}
-    try:
-        if alone:  # The prompt of such a job is only its title, so it stays.
-            text = opts['style_details'] = details_for(opts, prompt, pictures)
-            opts['expanded'] = True
-        else:
-            text = changed['prompt'] = details_for(opts, prompt, pictures)
-            if opts.get('typed'):
-                opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
-            opts.update(expanded=True, typed=opts.get('typed') or prompt)
-    except Unchanged as exc:
-        text = prompt
-        opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
-    changed['options'] = json.dumps(opts, ensure_ascii=False)
-    update(jid, **changed)
-    if batch and batch['current'] == jid:
-        batch.update(changed)
+    """Store the longer text with the job before the picture starts. A batch writes it once and keeps it, or writes another one for every picture."""
+    run = batch if batch and batch['current'] == jid else None
+    vary = run and opts.get('vary')
+    number = len(run['ids']) - 1 if vary else 0
+    with one_text() if vary else nullcontext():
+        if vary:
+            progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
+        text, name = put_details(opts, prompt, pictures, number)
+        changed = {'options': json.dumps(opts, ensure_ascii=False), **({'prompt': name} if name else {})}
+        update(jid, **changed)
+        if vary:
+            if is_large(opts.get('helper')) and 'write_note' not in opts:
+                write_further(jid, run, number + 1)
+        elif run:
+            run.update(changed)
     return text
+
+
+WRITTEN_AT_ONCE = 8  # Texts of a batch while a large model is there. Loading it again takes longer than one more text.
+WRITTEN_WITHIN = 45  # Seconds. After that the first picture does not wait for one more.
+
+
+class Dropped(Exception):
+    """Nobody wants the picture any more that this text is for."""
+
+
+class Further:
+    """The stop handle while words for later pictures are written. Stopping the job ends it, and so does dropping the rest of the batch."""
+    def __init__(self, job, wanted):
+        self._job, self._wanted, self.jid = job, wanted, job.jid if job else ''
+
+    def check(self, api=None, pid=None):
+        if self._job:
+            self._job.check(api, pid)
+        if not self._wanted():
+            raise Dropped()
+
+
+def write_further(jid, run, number):
+    """The words for the next pictures of this batch, as long as the large model is there."""
+    ready = run.setdefault('words', [])
+    until = time.monotonic() + WRITTEN_WITHIN
+
+    def wanted():
+        return batch is run and run['left'] > len(ready)
+    token = noctq_stop.current.set(Further(noctq_stop.current.get(), wanted))
+    try:
+        while wanted() and len(ready) < WRITTEN_AT_ONCE - 1 and time.monotonic() < until:
+            opts = json.loads(run['options'])
+            opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
+            progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
+            _, name = put_details(opts, run['prompt'], (), number + len(ready))
+            if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
+                break
+            ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
+    except Dropped:
+        pass
+    finally:
+        noctq_stop.current.reset(token)
 
 
 def write_missed(opts, text, pictures=()):
@@ -760,7 +820,7 @@ async def clear_way(seconds=20, key=None):
 
 # ---------- the line of waiting jobs ----------
 def in_line(jid, prompt, opts):
-    return {'id': jid, 'text': (opts.get('typed') or prompt)[:80], 'count': (opts.get('line') or {}).get('count', 1)}
+    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1)}
 
 
 async def free_now(key=None):
@@ -869,17 +929,23 @@ def next_in_batch(jid, reason, warned=False):
         batch['done'] += 1
         batch['warned'] += warned
     if not reason and batch['left']:
-        token, opts = uuid.uuid4().hex, json.loads(batch['options'])
+        token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
+        if batch.get('words'):  # Written while the large model was there.
+            ready = batch['words'].pop(0)
+            prompt = ready.pop('prompt')
+            for key in ('expand', 'vary'):
+                opts.pop(key, None)
+            opts.update(ready)
         opts.pop('asked_seed', None)
         opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
         made = []
         try:
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
-            insert(token, batch['prompt'], reference, opts)
+            insert(token, prompt, reference, opts)
             batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
             active = token
-            launch(process(token, opts, reference, batch['prompt']))
+            launch(process(token, opts, reference, prompt))
             return
         except (ValueError, sqlite3.Error) as exc:
             discard(made)
@@ -1708,8 +1774,8 @@ def check_request(b):
     if keep is not None and (type(keep) is not int or not 0 <= keep <= 600):
         raise ValueError('保留模型的秒數必須是 0–600。')
     detail = b.get('detail') or 'usual'
-    if not isinstance(detail, str) or detail not in LENGTHS:
-        raise ValueError('不支援的補寫長度。')
+    if not is_length(detail):
+        raise ValueError(f'補寫字數要是 {SHORTEST} 到 {LONGEST:,} 之間的範圍，例如 800-1000。')
     follow = checker(b['follow']) if b.get('follow') else None
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')
@@ -1745,7 +1811,12 @@ def check_request(b):
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
         'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
-        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}), **({'style_details': look} if look else {}),
+        **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
+        # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
+        **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
+           if has_first and writes and b.get('expand') not in (True, 'now') and follow and b.get('redraw') is True and count == 1 else {}),
+        # Edits are left out: every picture of such a batch shows the same change.
+        **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'follow': follow} if follow else {}), **({'redraw': True} if follow and b.get('redraw') is True and count == 1 else {}), **({'style': style} if style else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),

@@ -9,6 +9,8 @@ import re
 
 from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
+from noctq_script import traditional
+from noctq_vary import direction
 from noctq_sizes import SHORT
 
 MAX_TOKENS = 640
@@ -174,7 +176,31 @@ PARTS = ('the foreground: what is closest to the camera, and what lies on the gr
          'the light: reflections, the shape and direction of the shadows, bright and dark areas, the sky or the window',
          'small things beside the main subject that belong to this place, each with its colour and material',
          'surfaces: how the floor, the walls, the ground and the large areas look and what they are made of')
+# A long text needs more places than that. After all of these the model has nothing left to say about one picture.
+PLACES = PARTS + ('the outer surface of the main subject: layers, folds, seams, fastenings, how the material falls and where it shines',
+                  'what the main subject touches, stands on or holds, and exactly how',
+                  'the middle distance: what stands between the main subject and the background, with size and distance',
+                  'the left third of the picture, from top to bottom',
+                  'the right third of the picture, from top to bottom',
+                  'the upper edge: sky, ceiling, eaves, branches, lamps or cables',
+                  'glass, metal, water and other things that shine, and what exactly can be seen in them',
+                  'the edges of the shadows, and where the light becomes weaker',
+                  'the colours: the exact shade of each large thing, and where the same shade comes back',
+                  'how wet, dry, smooth, rough, thick or thin the things in the picture are')
 RANGE = re.compile(r'(\d+) to (\d+) (words in English|characters)')
+SPAN = re.compile(r'([1-9]\d{1,3})-([1-9]\d{1,3})')
+SHORTEST = 50  # An answer of fewer characters counts as broken.
+
+
+def span(detail):
+    """(the fewest, the most) characters of the whole text when the person gave the length in numbers, such as 800-1000. None for a length with a name."""
+    found = SPAN.fullmatch(detail) if isinstance(detail, str) else None
+    low, high = (int(n) for n in found.groups()) if found else (0, 0)
+    return (low, high) if SHORTEST <= low <= high <= LONGEST else None
+
+
+def is_length(detail):
+    return isinstance(detail, str) and (detail in LENGTHS or span(detail) is not None)
 
 
 class Unchanged(ValueError):
@@ -234,16 +260,22 @@ def tidy(answer, request):
 
 def _sized(system, detail):
     """(the instructions with the wanted length, a reminder for the end of the request)"""
-    factor, amount = LENGTHS[detail or 'usual']
+    wanted = span(detail)
+    if wanted:
+        # One answer gets no longer than a rich one, whatever the model is told. Further rounds bring the rest.
+        usual = int(RANGE.findall(system)[-1][1])
+        factor, amount = min(max(wanted[1] / usual, .3), LENGTHS['rich'][0]), ''
+    else:
+        factor, amount = LENGTHS[detail or 'usual']
     if factor == 1:
         return system, ''
 
     def scaled(match):
         # An answer under 40 characters counts as broken.
-        low, high = (max(round(int(match[n]) * factor / 10) * 10, 50 + 30 * (n - 1) if match[3] == 'characters' else 0) for n in (1, 2))
+        low, high = (max(round(int(match[n]) * factor / 10) * 10, SHORTEST + 30 * (n - 1) if match[3] == 'characters' else 0) for n in (1, 2))
         return f'{low} to {high} {match[3]}'
     system = RANGE.sub(scaled, system)
-    return system + amount + '\n', f'\nYour answer: {amount} {RANGE.findall(system)[-1][0]} to {RANGE.findall(system)[-1][1]} characters in Chinese.'
+    return system + (amount + '\n' if amount else ''), f'\nYour answer:{" " + amount if amount else ""} {RANGE.findall(system)[-1][0]} to {RANGE.findall(system)[-1][1]} characters in Chinese.'
 
 
 def _pairs(text):
@@ -274,14 +306,17 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None):
-    """The text of the user, word for word, with new details behind it. Every further round adds to the last one."""
+def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None, place=None):
+    """The text of the user, word for word, with new details behind it. Every further round adds to the last one.
+
+    place: which part of the picture this round is about, when several rounds go through all of them."""
     system, reminder = _sized(MORE_SYSTEM, detail)
     first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
-    for turn in range(3):
-        part = f'\nThis time write only about {PARTS[(first + turn) % len(PARTS)]}.' if again or turn else ''
-        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
-        added = _fresh(_unstyled(added, text, style, least=12), text)
+    for turn in range(3 if place is None else 1):
+        about = PARTS[(first + turn) % len(PARTS)] if place is None else PLACES[place % len(PLACES)]
+        part = f'\nThis time write only about {about}.' if again or turn else ''
+        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn + (place or 0)) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
+        added = _fresh(_unstyled(traditional(added, text), text, style, least=12), text)
         if added:
             break
     else:
@@ -405,8 +440,40 @@ def _behind(text, answer):
     return answer if answer.startswith(text.rstrip()) else text.rstrip() + '\n' + answer
 
 
-def _full(text, detail, further):
-    """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds."""
+# What the program itself puts behind an answer: the letters on a sign, and where the hand goes that held the thing.
+OURS = re.compile(r'清楚寫著「|(?:reads|visible text reads) "|原本握著它的手已經鬆開|原本扶著或握著它|^ ?The hand that held it is open|^ ?If a hand held it')
+
+
+def _within(text, high, own):
+    """Not longer than this. Whole sentences go from the end. The words of the person stay, and one sentence behind them.
+    The sentences of the program say what the picture must not lose, so they go last."""
+    rest = text[len(own):]
+    lead = re.match(r'[。！？.!?]*\s*', rest)[0]
+    pieces = re.findall(r'(?:[^。！？.!?]|\.(?=\d))+[。！？.!?]*["」』”]*\s*', rest[len(lead):])
+    while len(pieces) > 1 and len(own) + len(lead) + sum(map(len, pieces)) > high:
+        spare = [n for n, piece in enumerate(pieces) if not OURS.search(piece)]
+        pieces.pop(spare[-1] if spare else -1)
+    return (own + lead + ''.join(pieces)).rstrip()
+
+
+def _full(text, detail, further, own=''):
+    """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds.
+    A length in numbers takes as many rounds as it needs. own: the words of the person at the beginning, which are never cut."""
+    wanted = span(detail)
+    if wanted:
+        own = own.rstrip() if text.startswith(own.rstrip()) else ''
+        text, missed = _within(text, wanted[1], own), 0
+        for place in range(2 * len(PLACES)):  # the second time only as long as it helps
+            if len(text) >= wanted[0] or missed >= (len(PLACES) if place < len(PLACES) else 3):
+                break
+            try:
+                longer = _within(further(text, place), wanted[1], own)
+            except Unchanged as exc:
+                if exc.__cause__ is not None:  # The model itself failed. Every further round would load it again.
+                    break
+                longer = ''
+            text, missed = (longer, 0) if len(longer) > len(text) else (text, missed + 1)  # nothing new there, or the next sentence is too long
+        return text
     for _ in range(3 if detail == 'rich' else 0):
         try:
             text = further(text)
@@ -415,23 +482,37 @@ def _full(text, detail, further):
     return text
 
 
+def _long_enough(text, detail, more):
+    """The person's own text already has the length that they asked for. Another round is for a click on its own button."""
+    wanted = span(detail)
+    if wanted and not more and len(text.rstrip()) >= wanted[0]:
+        raise Unchanged(f'原文已經有 {len(text.rstrip()):,} 字，達到你要的字數')
+
+
 def frame(aspect):
     """How the picture stands, which is all that the writer has to know about its size."""
     width, height = (int(v) for v in re.split('[:x]', aspect))
     return 'square' if width == height else 'wide' if width > height else 'tall'
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None):
-    """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0):
+    """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is.
+
+    number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time."""
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    way = direction(number, text, backdrop, style['text'] if style else None)
+
+    def further(done, place=None):  # The first answer took the direction. Later rounds only begin at another part of the picture.
+        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number)
     if more or not is_short(text):
-        return _full(_more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style), detail,
-                     lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
+        _long_enough(text, detail, more)
+        added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
+        return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
-    answer = _unstyled(_write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6), text, style)
-    return _full(_behind(text, answer), detail,
-                 lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
+    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{way}{reminder}', seed, helper, temperature=.6)
+    answer = _unstyled(traditional(answer, text), text, style)
+    return _full(_behind(text, answer), detail, further, text)
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
@@ -439,14 +520,17 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
 
     style: another one than the picture has. In its own style the writer sees everything that there is to know."""
     note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
+
+    def further(done, place=None):
+        return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
     if more or not is_short(text, len(pictures) > 1):
-        return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
-                     lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
+        _long_enough(text, detail, more)
+        added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
+        return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
     answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
-    answer = _no_trace(text, _one_pose(text, answer))
-    return _full(_behind(text, answer), detail,
-                 lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
+    answer = _no_trace(text, _one_pose(text, traditional(answer, text)))
+    return _full(_behind(text, answer), detail, further, text)
 
 
 POINT_SYSTEM = """\
@@ -478,7 +562,8 @@ def point_out(text, points, seed, helper=BUILT_IN, pictures=(), typed=''):
     typed: the user's own words. A description may have lost what somebody does with the thing."""
     asked = f'Request: {typed}\n' if typed and typed != text else ''
     request = f'{asked}Missing: {"、".join(points)}\nDescription:\n{text}' + (POINT_EDIT if pictures else '')
-    added = _fresh(_write(text, POINT_SYSTEM, request, seed, helper, pictures=pictures, temperature=.4, quoted=False), text)
+    added = _write(text, POINT_SYSTEM, request, seed, helper, pictures=pictures, temperature=.4, quoted=False)
+    added = _fresh(traditional(added, text), text)
     known = text + ''.join(points)
     if not added or any(word not in known for word in written(added)):  # Other letters would end up on a sign.
         raise Unchanged('沒有補寫漏掉的地方')
@@ -491,4 +576,12 @@ def point_out(text, points, seed, helper=BUILT_IN, pictures=(), typed=''):
 def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
     """Say how the things in this picture look in the style. For an edit that names a style and nothing else."""
     system, reminder = _sized(RESTYLE_SYSTEM, detail)
-    return _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
+    answer = _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
+    answer = traditional(answer, style['text'])
+    if not span(detail):
+        return answer
+    note = MORE_EDIT.strip() + RESTYLED
+
+    def further(done, place=None):
+        return _more(done, note, seed, helper, pictures[:1], again=True, style=style, place=place)
+    return _full(answer, detail, further)

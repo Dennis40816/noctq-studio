@@ -1,11 +1,12 @@
 /* The newest pictures of a group, spread out beside the place that stands for it.
-   A finger swipes from the strip toward the picture, or rests on a card of the library, slides to a picture and lets go.
+   A finger swipes from the strip toward the picture, or taps the number on a card of the library. A finger that only rests does nothing.
    The mouse waits a moment on the strip or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
 (() => {
  'use strict';
- const MOST=5,HOLD=380,REST=350,GAP=10,EDGE=8;
- const fan=document.createElement('div'),grid=document.createElement('div'),words=document.createElement('p');
- fan.id='fan';fan.popover='manual';fan.hidden=true;fan.setAttribute('role','group');grid.className='fan-grid';words.className='fan-words';fan.append(grid,words);document.body.append(fan);
+ const MOST=5,REST=350,GAP=10,EDGE=8;
+ const fan=document.createElement('div'),grid=document.createElement('div'),words=document.createElement('p'),foot=document.createElement('div');
+ const bin=btn('',()=>{const {id,trigger}=from;close();void trashFamily(id,trigger);},'button fan-bin');foot.className='fan-foot';
+ fan.id='fan';fan.popover='manual';fan.hidden=true;fan.setAttribute('role','group');grid.className='fan-grid';words.className='fan-words';foot.append(words,setIcon(bin,'整組移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));bin.append('刪整組');bin.tabIndex=-1;fan.append(grid,foot);document.body.append(fan);
  // from: what is spread out now. slide: the finger that opened it is still down. hover: it goes when the mouse leaves.
  let from=null,filled='',leaving=0,resting=null,rest=0,swallow=0;
  const holder=trigger=>trigger.closest('[data-family]'),inLibrary=trigger=>!!trigger.closest('#history');
@@ -37,6 +38,7 @@
    const cell=old.get('all')??document.createElement('button');cell.type='button';cell.className='fan-all';cell.dataset.id='all';cell.tabIndex=-1;cell.onclick=()=>pick('all');
    cell.textContent=size>shown.length?'全部 '+size+' 張':'看整組';cell.dataset.words='對照、收藏、下載，或整組移到垃圾桶';return cell;
   })());
+  bin.title=allToTrash(size);bin.setAttribute('aria-label',bin.title);bin.hidden=all.some(going);
   fan.setAttribute('aria-label','這組最近的 '+shown.length+' 張，共 '+size+' 張');
   if(had)(buttons().find(b=>b.dataset.id===had)??grid.firstChild).focus({preventScroll:true});
   say();
@@ -104,20 +106,19 @@
  let alone=null; // Forgets the one finger that is down.
  function wire(trigger){
   if(wired.has(trigger))return;wired.add(trigger);
-  let start=null,hold=0;
-  const drop=()=>{clearTimeout(hold);start=null;};
-  const spread=(x,y)=>{clearTimeout(hold);if(!open(trigger,{at:{x,y}}))return;from.slide=true;from.begin={x,y};say();navigator.vibrate?.(8);};
+  let start=null;
+  const drop=()=>{start=null;};
+  const spread=(x,y)=>{if(!open(trigger,{at:{x,y}}))return;from.slide=true;from.begin={x,y};say();navigator.vibrate?.(8);};
   trigger.addEventListener('pointerdown',e=>{
-   drop();if(e.pointerType==='mouse'||!e.isPrimary||managing||!holder(trigger)?.classList.contains('stacked')&&!inLibrary(trigger))return;
-   alone=drop;start={x:e.clientX,y:e.clientY};hold=setTimeout(()=>{if(start)spread(start.x,start.y);},HOLD);
+   drop();if(e.pointerType==='mouse'||!e.isPrimary||!holder(trigger)?.classList.contains('stacked'))return;
+   alone=drop;start={x:e.clientX,y:e.clientY};
   });
   trigger.addEventListener('pointermove',e=>{
    if(!start||!e.isPrimary)return;
    const [dx,dy]=[e.clientX-start.x,e.clientY-start.y];
    if(from?.slide)return aim(e.clientX,e.clientY);
-   if(Math.hypot(dx,dy)>10)clearTimeout(hold);
    const [out,along]=reelStands()?[-dx,Math.abs(dy)]:[-dy,Math.abs(dx)];
-   if(!inLibrary(trigger)&&out>=20&&out>along*1.2)spread(e.clientX,e.clientY);
+   if(out>=20&&out>along*1.2)spread(e.clientX,e.clientY);
   });
   const lift=e=>{
    if(!e.isPrimary)return drop();
@@ -129,14 +130,14 @@
   trigger.addEventListener('pointerup',lift);trigger.addEventListener('pointercancel',lift);
   // While it is spread out, the finger chooses and scrolls nothing. Before that, the page and the lists scroll as ever.
   trigger.addEventListener('touchmove',e=>{if(from?.slide&&e.cancelable)e.preventDefault();},{passive:false});
-  trigger.addEventListener('contextmenu',e=>{if(start||from?.slide)e.preventDefault();});trigger.addEventListener('dragstart',e=>e.preventDefault());
+  trigger.addEventListener('dragstart',e=>e.preventDefault());
  }
  function aim(x,y){
   if(Math.hypot(x-from.begin.x,y-from.begin.y)<8&&!grid.querySelector('.aim'))return;
-  const at=document.elementFromPoint(x,y)?.closest('#fan button')??null,old=grid.querySelector('.aim');if(at===old)return;
+  const at=document.elementFromPoint(x,y)?.closest('.fan-grid button')??null,old=grid.querySelector('.aim');if(at===old)return;
   old?.classList.remove('aim');at?.classList.add('aim');say();if(at)navigator.vibrate?.(4);
  }
- // The tap that puts it away does nothing else, and the lift that ends a hold is no tap.
+ // The tap that puts it away does nothing else, and the lift that ends a slide is no tap.
  addEventListener('click',e=>{if(performance.now()<swallow&&!fan.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}swallow=0;},true);
  document.addEventListener('pointerdown',e=>{
   // A second finger means the picture itself, which the two enlarge.
