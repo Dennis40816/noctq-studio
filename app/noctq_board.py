@@ -331,6 +331,7 @@ class StageClock:
     def __init__(self):
         self.started = self.since = time.monotonic()
         self.name, self.spent = 'wait', {}
+        self.texts = 1  # How many were written in this job. A large model also writes for the next pictures of the batch.
 
     def enter(self, name):
         if name == self.name:
@@ -341,7 +342,7 @@ class StageClock:
 
     def result(self):
         self.enter('end')
-        return {**{k: round(v, 1) for k, v in self.spent.items() if v >= .05}, 'total': round(time.monotonic() - self.started, 1)}
+        return {**{k: round(v, 1) for k, v in self.spent.items() if v >= .05}, **({'texts': self.texts} if self.texts > 1 else {}), 'total': round(time.monotonic() - self.started, 1)}
 
 
 PREVIEW = struct.pack('>II', 1, 1)  # ComfyUI's header for a preview picture in JPEG format
@@ -461,11 +462,13 @@ def put_details(opts, prompt, pictures=(), number=0):
     return text, text
 
 
-def write_details(jid, opts, prompt, pictures=()):
+def write_details(jid, opts, prompt, pictures=(), clock=None):
     """Store the longer text with the job before the picture starts. A batch writes it once and keeps it, or writes another one for every picture."""
     run = batch if batch and batch['current'] == jid else None
     vary = run and opts.get('vary')
     number = len(run['ids']) - 1 if vary else 0
+    if clock and is_large(opts.get('helper')):
+        clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
     with one_text() if vary else nullcontext():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
@@ -475,6 +478,8 @@ def write_details(jid, opts, prompt, pictures=()):
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
                 write_further(jid, run, number + 1)
+                if clock:
+                    clock.texts += len(run['words'])
         elif run:
             run.update(changed)
     return text
@@ -588,7 +593,7 @@ async def process(jid, opts, reference, prompt):
         try:
             seed = opts['seed']
             words = '' if opts.get('style_only') else prompt  # Then the prompt of the job is only its title.
-            write = (lambda text, *a: write_details(jid, opts, text, *a)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
+            write = (lambda text, *a: write_details(jid, opts, text, *a, clock=clock)) if opts.get('expand') else (lambda text, *a: text or opts.get('style_details', ''))
             rewrite = (lambda text, *a: write_missed(opts, write(text, *a), *a)) if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
@@ -961,7 +966,11 @@ def staged_in_use():
 
 
 def batch_view():
-    return {k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')} if batch else None
+    if not batch:
+        return None
+    # texts: how many the pictures after this one still need. The page counts their time.
+    texts = batch['left'] - len(batch.get('words', ())) if json.loads(batch['options']).get('vary') else 0
+    return {**{k: batch[k] for k in ('id', 'ids', 'total', 'done', 'warned', 'left', 'current')}, 'texts': texts}
 
 
 def launch(work):
