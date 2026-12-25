@@ -11,9 +11,10 @@ from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
-import alone  # noqa: F401
-import programs
-from test_page import FLOWS, browser
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import alone  # noqa: E402, F401
+import programs  # noqa: E402
+from test_page import FLOWS, browser  # noqa: E402
 
 HERE, PYTHON = Path(__file__).resolve().parent, Path(sys.executable).stem.lower()
 # What a flow of the page starts: a workbench, its ComfyUI, node and a browser. Then nothing more happens.
