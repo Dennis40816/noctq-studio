@@ -63,7 +63,10 @@ export async function launch(folder, turn = 1, more = []) {
     for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(domain + '.enable');
     if (beside) await send('Emulation.setFocusEmulationEnabled', {enabled: true});
     if (process.env.NOCTQ_PAGE_SLOW) await send('Emulation.setCPUThrottlingRate', {rate: +process.env.NOCTQ_PAGE_SLOW}); // As on a slow computer, for this page alone.
+    // The flows were written with the built-in model for the writing. p.unchosen() leaves that to the page, as for somebody who never chose.
+    const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument', {source: `try{localStorage.getItem('noctq.helper')??localStorage.setItem('noctq.helper','builtin')}catch{}`});
     const p = {send, problems};
+    p.unchosen = async () => { await send('Page.removeScriptToEvaluateOnNewDocument', {identifier}); await p.run(`localStorage.removeItem('noctq.helper')`); };
     p.size = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false});
     p.run = async expression => {
       const r = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, userGesture: true});
