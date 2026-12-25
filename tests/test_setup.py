@@ -224,8 +224,32 @@ class Settings(Case):
         self.assertEqual(now, {'vision_model': '', 'basalt_models': {'models/Fast-35B.basalt': '快'}})
         self.assertIn('改用：Fast-35B', said)
         self.assertIn('改用內建模型', drop('qwen3.6', vision_model=old)[0])
+        # One of Basalt goes by its file or by the name that is shown, and training forgets it.
+        packs = {'models/Fast-35B.basalt': {'name': '快', 'options': {'spec': 0}}, 'models/Slow-30B.basalt': '慢'}
+        for word, left in (('fast', 'models/Slow-30B.basalt'), ('慢', 'models/Fast-35B.basalt')):
+            said, now = drop(word, vision_model=new, basalt_models=packs, training_model='Fast-35B')
+            self.assertEqual(now, {'vision_model': new, 'basalt_models': {left: packs[left]}, 'training_model': '' if word == 'fast' else 'Fast-35B'})
         for word in ('none', ' '):
             self.assertIn('--drop-model' if word == ' ' else '沒有改動', drop(word, code=1, vision_model=old)[0])
+
+    def test_a_model_of_ollama_joins_the_menus(self):
+        path = self.dir / 'noctq.local.json'
+        path.write_text(json.dumps({'label': 'secret', 'vision_model': 'main:32k'}), encoding='utf-8')
+
+        def add(*said, code=0):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--ollama-model', *said]), code)
+            self.assertNotIn('secret', out.getvalue())
+            return out.getvalue(), json.loads(path.read_text(encoding='utf-8'))
+        said, now = add('eyes:32k', '--name', '看圖')
+        self.assertEqual(now, {'label': 'secret', 'vision_model': 'main:32k', 'vision_models': {'eyes:32k': '看圖'}})
+        self.assertIn('已加入模型：看圖', said)
+        self.assertIn('已經有這個模型', add('eyes:32k')[0])
+        self.assertIn('已更新模型', add('eyes:32k', '--name', '眼睛')[0])
+        kept = path.read_bytes()
+        self.assertIn('沒有改動', add('not a tag', code=1)[0])
+        self.assertEqual(path.read_bytes(), kept)
 
     def test_a_broken_file_is_not_touched(self):
         path = self.put('noctq.local.json', '{"board_port": 1}')
