@@ -169,7 +169,8 @@ def image_slot(api, task='image', uses=None):
             raise
         finally:
             asked = keep_warm.get()
-            seconds = asked() if asked else None
+            # Nobody is asked for a question in between. It leaves what the last picture left, for the time that it still had.
+            seconds = asked() if asked else max(CONFIG.keep_warm_seconds, held.left) if held.warm else None
             seconds = CONFIG.keep_warm_seconds if seconds is None else seconds
             if not held.owned:
                 pass  # It was lent and never came back. What is on the card belongs to somebody else.

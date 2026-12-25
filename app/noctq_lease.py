@@ -112,9 +112,10 @@ def _remove(path):
 
 
 class Held:
-    def __init__(self, lease, handle, task, warm, model=None):
+    def __init__(self, lease, handle, task, warm, model=None, left=0):
         self._lease, self._handle = lease, handle
         self.task, self.warm, self.model = task, warm, model  # model: what the job before named to keep().
+        self.left = left  # Seconds for which that job still wanted its models to stay.
         self._keep = 0
         self._free = self._model = self._use = None
 
@@ -205,7 +206,7 @@ class Lease:
             return None
         if task == state['task'] or any(task in kind and state['task'] in kind for kind in (SAME_MODELS, LANGUAGE)):
             self._announce(task, **uses)
-            return Held(self, state['handle'], task, True, state['model'])
+            return Held(self, state['handle'], task, True, state['model'], max(0, state['until'] - time.monotonic()))
         self._cool(state)
         return None
 

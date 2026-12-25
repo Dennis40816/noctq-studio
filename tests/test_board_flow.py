@@ -1175,6 +1175,19 @@ class Helpers(unittest.TestCase):
         self.assertEqual(code, 503)
         self.assertIn('不完整', out['error'])
 
+    def test_a_question_leaves_the_models_of_the_last_picture(self):
+        self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
+
+        def ask():
+            self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸'})[0], 200)
+            return self.main.control()['free'], self.main.call('/api/gpu-status')[1]['lease']['state']
+        self.main.wait(self.main.submit(keep_warm=30))
+        free = self.main.control()['free']
+        self.assertEqual(ask(), (free, 'warm'))
+        self.assertTrue(self.main.wait(self.main.submit(keep_warm=0))['result']['warm_start'])
+        free = self.main.control()['free']
+        self.assertEqual(ask(), (free + 1, 'free'), 'nothing was there before the question, so nothing stays')
+
     def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
         long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
         self.answers(long)

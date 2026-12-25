@@ -553,6 +553,21 @@ class Memory(unittest.TestCase):
                 gpu.keep_warm.reset(token)
         return len(released), held.keep.called
 
+    def test_a_question_takes_no_time_away_and_adds_none(self):
+        """What a picture left stays for the time that it still had, or for the usual one when that is longer."""
+        for usual, given, left in ((0, 30, 30), (0, 0, 0), (60, 30, 60)):
+            with self.subTest(usual=usual, given=given), tempfile.TemporaryDirectory() as folder, mock.patch.object(gpu, 'CONFIG', mock.Mock(keep_warm_seconds=usual)), \
+                    mock.patch.multiple(gpu, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock(return_value=1000), release_memory=mock.Mock(), used_vram_mib=lambda quiet=False: 1000):
+                try:
+                    with gpu.LEASE.hold('image') as held:
+                        held.keep(given, lambda: None)
+                    with gpu.image_slot(self.api) as (held, _):
+                        self.assertEqual((held.warm, round(held.left)), (given > 0, given))
+                    self.assertAlmostEqual(held._keep, left, delta=2)
+                    self.assertEqual(gpu.release_memory.called, not left)
+                finally:
+                    gpu.LEASE.cool()  # Or its folder cannot be deleted.
+
     def test_only_a_finished_picture_keeps_the_models(self):
         self.assertEqual(self.slot(None), (0, True))
         self.assertEqual(self.slot(noctq_stop.Stopped()), (1, False))
