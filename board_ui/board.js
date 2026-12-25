@@ -3646,7 +3646,7 @@ function createStudio(){
   const pair=resultView&&base?job.id:null;
   desktop.dataset.view=src||job||occupied()?'stage':'home';
   el('canvasToolbar').hidden=!src;reveal.hidden=!job;
-  const light=src&&(resultView?job.result.thumb_url||src:job?.reference_thumb_url||src);
+  const light=src&&(resultView?job.result.thumb_url||src:(job?job.reference_thumb_url:slots[0].result?.thumb_url)||src);
   if(light&&glow.getAttribute('src')!==light)glow.src=light;
   glow.hidden=!light;renderReel();
   if(pair!==checkedPair){
