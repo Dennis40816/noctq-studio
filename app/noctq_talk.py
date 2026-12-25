@@ -24,6 +24,7 @@ import noctq_basalt
 import noctq_effort
 import noctq_names
 import noctq_ollama
+import noctq_script
 import noctq_shared as shared
 from noctq_comfy import api
 from noctq_gpu import LEASE, roomy
@@ -242,8 +243,8 @@ def said(exc, model):
 class Question:
     """One question and what has come of it. Its work goes on whoever listens, and everybody who listens gets all of it."""
 
-    def __init__(self, model=None):
-        self.model = model
+    def __init__(self, model=None, simplified=False):
+        self.model, self.simplified = model, simplified  # Simplified characters stay when somebody asked for them.
         self.parts, self.anew, self.end, self.ended, self.work, self.lost = [], 0, None, 0, None, []
         self.news = asyncio.Event()  # Another one after every piece.
         self.tell('wait', '正在準備')
@@ -254,6 +255,9 @@ class Question:
 
     async def send(self, part):
         if 'text' not in part:
+            words = ''.join(self.parts)
+            if not self.simplified and (right := noctq_script.traditional(words)) != words:  # A few slip in, even with the rule. The page takes this text in the place of its own.
+                self.parts, self.anew = [right], self.anew + 1
             self.end = {**part, **({'lost': self.lost} if self.lost else {})}
         else:
             if part.get('anew'):  # What came before was only a thought.
@@ -375,7 +379,7 @@ def mount_talk(app, board):
         now = asyncio.get_running_loop().time()
         for old in [k for k, q in asked.items() if q.ended and now - q.ended > HELD]:
             del asked[old]
-        q = Question(model)
+        q = Question(model, any(m['role'] == 'user' and re.search('[簡简][體体]', m['content']) for m in messages))
         if key:
             asked[key] = q
         q.work = asyncio.ensure_future(go(q, model, messages, think, [k for k in b.get('instead') or () if isinstance(k, str) and k != key]))

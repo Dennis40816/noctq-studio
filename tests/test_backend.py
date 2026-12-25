@@ -1055,6 +1055,25 @@ class Streamed(unittest.TestCase):
         with mock.patch.multiple(noctq_talk, SIGN=.1, LOOK=.02):
             asyncio.run(scenario())
 
+    @unittest.skipUnless(os.name == 'nt', 'the table of characters comes from Windows')
+    def test_simplified_characters_of_an_answer_are_put_right_at_its_end(self):
+        import noctq_talk
+
+        async def told(*pieces, **how):
+            sent = []
+
+            async def write(part):
+                sent.append(part)
+            q = noctq_talk.Question(**how)
+            for piece in pieces:
+                await q.send({'text': piece})
+            await q.send({'done': 'stop'})
+            await q.listen(write, lambda: False)
+            return [p for p in sent if 'state' not in p]
+        self.assertEqual(asyncio.run(told('兩个人', '站在門口。')), [{'text': '兩個人站在門口。', 'anew': True}, {'done': 'stop'}])
+        self.assertEqual(asyncio.run(told('兩個人', '。')), [{'text': '兩個人'}, {'text': '。'}, {'done': 'stop'}], 'nothing is sent again without a reason')
+        self.assertEqual(asyncio.run(told('兩个人。', simplified=True)), [{'text': '兩个人。'}, {'done': 'stop'}])
+
 
 class PicturesOfAGroup(unittest.TestCase):
     def test_a_picture_is_made_for_the_model(self):
