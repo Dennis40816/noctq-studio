@@ -117,11 +117,10 @@ def smaller(picture, look):
 
 
 async def stoppable(work):
-    """Run it, and end it when the user stops the job."""
+    """Run it, and end it when the user stops the job. What is done already counts: whoever asked has to know that the model is still there. The next question or the picture notices the stop."""
     task = asyncio.ensure_future(work)
     try:
-        while not task.done():
-            await asyncio.wait({task}, timeout=.3)
+        while not (await asyncio.wait({task}, timeout=.3))[0]:
             noctq_stop.check()
         return task.result()
     finally:
@@ -197,6 +196,10 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
     try:
         answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think)))[0]
+    except noctq_effort.TooLong:
+        if there is not None:
+            there[:] = [model]
+        raise
     except BaseException:
         if there:
             there.clear()  # chat() has unloaded it.
@@ -249,10 +252,16 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
             elif held.model not in (None, model):
                 await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
-            answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
-                                                       temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
+            late = None
+            try:
+                answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
+                                                           temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
+            except noctq_effort.TooLong as exc:
+                late = exc  # Told when the card is given back, because the model stays as after an answer.
             if not together:
                 held.keep(stays, lambda: noctq_ollama.unload(model), model)
+        if late:
+            raise late
     else:
         stage('analyze')
         if schema:

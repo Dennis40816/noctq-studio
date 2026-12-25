@@ -388,7 +388,7 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                 await unload(session, model)
     before, mark, after = ''.join(said).rpartition(THOUGHT)
     if think and ended == 'length' and not (before + after).strip():
-        raise RuntimeError(noctq_effort.TOO_LONG)
+        raise noctq_effort.TooLong()
     weights, skip = [*whole(weights)], len(before + mark) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
     while weights and skip > 0:
         skip -= len(weights.pop(0)['token'])

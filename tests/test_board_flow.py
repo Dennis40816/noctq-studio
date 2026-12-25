@@ -1261,6 +1261,21 @@ class Helpers(unittest.TestCase):
         self.assertEqual((len(seen['asked']['messages'][1]['images']), seen['loaded']), (1, False))
         self.assertGreaterEqual(seen['unloads'], 2)
 
+    def test_a_model_that_thinks_for_too_long_still_leaves_the_card(self):
+        large = lambda **values: self.main.control('ollama_url', **values)
+        self.addCleanup(large, levels={}, thought='')
+        large(answer='', thought='先想一想', levels={'helper:test': {'values': [False, 'low', 'high']}})
+        self.main.call('/api/models')  # The engine tells how much it can think.
+        code, out = self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': 'ollama', 'think': 'high'})
+        self.assertEqual((code, '想得太久' in out['error'], self.main.call('/api/gpu-status')[1]['lease']['state']), (503, True, 'warm'), out)
+        self.main.call('/api/gpu-release', {})
+        self.assertFalse(large()['loaded'])
+        self.main.control(steps_delay=.1)
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', think='high')
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertFalse(large()['loaded'], 'the picture needs the room')
+        self.assertIn('想得太久', self.main.wait(jid)['options']['write_note'])
+
     def test_one_text_loads_the_large_model_once(self):
         rounds = [f'第{n}句說明畫面裡的光線、材質和遠近，讓整張圖看起來更完整' for n in range(1, 9)]
         self.answers('。'.join(rounds) + '。')

@@ -950,6 +950,33 @@ class LeftForTheNext(unittest.TestCase):
                     asyncio.run(stopped(engine.chat('', '', model='big', keep=True)))
                     self.assertEqual(getattr(engine, name).await_count, said == says[0])
 
+    def test_a_model_that_has_answered_is_always_looked_after(self):
+        """A stop in the moment of the answer, or an answer without a word: the model is there, and nobody would unload it."""
+        stopped = noctq_stop.Generation('a')
+        self.addCleanup(noctq_stop.current.reset, noctq_stop.current.set(stopped))
+
+        async def chat(system, *_, **_how):
+            if system == 'thinks':
+                raise effort.TooLong()
+            stopped.request()
+            return 'words', True
+        how = {'helper': 'ollama', 'seed': 1, 'temperature': 0, 'tokens': 9, 'look': 1}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock(), release_memory=mock.Mock()), \
+                mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=False), chat=chat, unload=mock.Mock()):
+            with self.assertRaises(noctq_stop.Stopped), helper.one_text():
+                self.assertEqual(helper.ask_during_job('', '', **how), 'words')
+                noctq_stop.check()
+            ollama.unload.assert_called_once_with('big:35b')
+            stopped.requested.clear()
+            with self.assertRaisesRegex(RuntimeError, '想得太久'), helper.one_text():
+                helper.ask_during_job('thinks', '', **how)
+            self.assertEqual(ollama.unload.call_count, 2)
+            with self.assertRaisesRegex(RuntimeError, '想得太久'):
+                asyncio.run(helper.ask('thinks', '', helper='ollama'))
+            self.assertEqual((helper.LEASE.kept('model'), ollama.unload.call_count), ('big:35b', 2), 'it stays for the next question')
+            helper.LEASE.cool()
+            self.assertEqual(ollama.unload.call_count, 3)
+
     def test_a_free_port_does_not_cost_two_seconds(self):
         """Nobody answers there before the engine is started for the first time."""
         with mock.patch.multiple(noctq_basalt, settings=dict, ours=lambda: None, health=mock.AsyncMock(return_value=None), CONFIG=mock.Mock(basalt_exe=None)):

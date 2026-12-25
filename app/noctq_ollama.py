@@ -241,7 +241,7 @@ async def write(session, model, messages, *, context, stay, take, think=None):
 async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None, think=None, seat=None, spoiled=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
-    With keep the model stays for the next question, and the caller has to call unload().
+    With keep the model stays for the next question, and the caller has to call unload(). After an error it is gone already, except after noctq_effort.TooLong.
     odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words.
     first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once.
     think: a level from noctq_effort.usable(). The thought gets tokens and seconds of its own. The caller makes the context large enough for it.
@@ -285,7 +285,7 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
     answer = (body.get('message') or {}).get('content') if isinstance(body, dict) else None
     whole = body.get('done_reason') != 'length'
     if think and not whole and not (answer or '').strip():
-        raise RuntimeError(noctq_effort.TOO_LONG)
+        raise noctq_effort.TooLong()
     if odds and body.get('logprobs'):
         answer = weighed(behind(body['logprobs'], answer or '') if think else body['logprobs'], *odds)
     return (answer.strip() if isinstance(answer, str) else ''), whole
