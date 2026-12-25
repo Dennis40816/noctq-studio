@@ -193,6 +193,11 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - 修改尺寸或步數時，只改 `noctq_sizes.py`，不要在網頁另外寫死。
 - `localfast` 是局部改色專用的設定，不在畫質選單裡。
 - 批次中的圖片之間會保留模型。`keep_warm_seconds` 決定最後一張完成後保留多久，預設是 0。
+- Basalt 的模型可以有自己的設定：`"basalt_models": {"檔案": {"name": "顯示的名字", "options": {"spec": 0}}}`。只寫名字的舊格式照樣能用。
+  - `options` 寫進引擎設定檔裡這個模型的那一項，所以比 `engine` 優先。換模型時引擎不用重新啟動。寫錯的設定只會讓這個模型載不進去。
+  - 要知道某個模型實際的值，用 `noctq_basalt.option(model, key)`，不要直接讀 `basalt_options`。
+  - 有些模型一定會先思考，例如 Muse Glimmer。它的 `reasoning-wrap-up` 設成 `bare` 時，沒有選思考強度的題目會帶 `reasoning_budget_tokens: 1`，它想一個 token 就開始回答。短的題目另外加 `CLOSING` 個 token，結束思考的標記才不會用掉回答的長度。
+  - 選了思考強度時只送 `reasoning_effort`。引擎的 `answer-room` 會留下回答的長度。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
 
@@ -200,7 +205,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 每一題都要帶上前面的對話，所以長的對話總有一天放不下。網頁在送出前先算，放不下時做得到多少算多少，並寫在頁面上。
 
-- 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用 `basalt_options` 的 `max-context`。
+- 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用這個模型自己的 `max-context`，沒有寫就用 `basalt_options` 的，見 `noctq_basalt.context()`。
 - 一張圖算 `round(寬 / 32) × round(高 / 32) + 2`。Ollama 會把大圖縮到約 2116 以內。
 - 文字的數量是估計。每次回答的最後一行帶著真正讀了多少（`read`）和上限（`context`），`talkRoom.learn()` 用它校正。結果存在瀏覽器的 `noctq.talkRoom`。
 - 另外留 2048 給回答。會思考的模型再留 8192。
