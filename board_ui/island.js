@@ -269,8 +269,11 @@ function createIsland(){
  const PARTS=['isleGpu','isleMore','isleSigns','isleStep','isleOf','emergencyStop'],writes=()=>!!document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range])');
  // A keyboard takes height away while the width stays. A phone that is only turned on its side has room.
  const heights={},keyed=()=>{const seen=window.visualViewport,now=seen?Math.min(innerHeight,seen.height*seen.scale):innerHeight;heights[innerWidth]=Math.max(heights[innerWidth]??0,innerHeight);return now<560&&now<heights[innerWidth]-120&&writes();};keyed();
- let placed='';
+ let placed='',shown;
+ // The words can grow without a new word: a larger letter size, or a font that comes late. Then the pill is measured again.
+ new ResizeObserver(()=>{if(shown&&!open&&el('isleRow').offsetWidth>pill.offsetWidth+1&&Math.abs(el('isleRow').offsetWidth-parseFloat(pill.style.width))>1){placed='';place(shown);}}).observe(el('isleRow'));
  function place(v){
+  shown=v;
   if(open||moves.length)return;
   const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,typing=keyed(),lone=!!v.lone||typing,tiny=!!v.small||lone,soft=document.querySelector('[data-keep=soft]');
   const free=keep=>{
