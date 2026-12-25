@@ -1551,14 +1551,16 @@ class Followed(unittest.TestCase):
         self.assertEqual((data['jobs'][0]['id'], data['active'], data['redrawing']), (again['id'], None, None))
 
     def test_the_second_picture_keeps_the_text_of_the_first(self):
+        written = lambda: len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')])
         self.sees(self.MISSED, self.THERE)
+        before = written()  # Other tests of this class send the same words.
         first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
         again = self.repeated(first)
         old = self.main.job(first)
         self.assertEqual((again['prompt'], again['options']['typed']), (old['prompt'], '小孩放風箏'))
         self.assertEqual(again['options']['sent'], old['prompt'] + '\n畫面中必須清楚看到：風箏。')
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
-        self.assertEqual(len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')]), 1, 'nothing is written twice')
+        self.assertEqual(written(), before + 1, 'nothing is written twice')
 
     WHERE = '風箏飛在小孩頭頂右上方的空曠天空，約有小孩身體一半大，紅色菱形布面，白線一路連到他手中的線軸。'
 
@@ -1626,6 +1628,7 @@ class Followed(unittest.TestCase):
         code, made = self.main.call('/api/redraw', {'id': jid})
         self.assertEqual((code, made['options']['missed']), (202, ['風箏']), made)
         self.assertEqual(self.repeated(jid)['id'], made['id'])
+        self.compared(made['id'])  # Else its check takes the first answer of the next test.
 
     def test_new_work_ends_a_picture_that_nobody_asked_for(self):
         self.sees(self.MISSED)
