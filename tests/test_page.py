@@ -76,6 +76,7 @@ def restarts(env, folder):
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
+    TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2')  # The phone and the computer at the same time.
 
     def flow(self, name):
         family = Together()
@@ -90,16 +91,16 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True, 'helper_clip': '', 'other_ollama_url': f'http://127.0.0.1:{port}'}
             if name == 'tabs':
                 more = {'ollama': True, 'basalt': True, 'helper_clip': ''}
-            if name in ('both', 'apart', 'chat', 'carry'):
-                more = {'tailscale': {}, **({'ollama': True, 'helper_clip': ''} if name in ('chat', 'carry') else {})}
+            if name in self.TWO:
+                more = {'tailscale': {}, **({'ollama': True, 'helper_clip': ''} if name in ('chat', 'carry', 'asks') else {})}
             if name in ('connect', 'away'):
                 more = {'tailscale': {'state': 'NeedsLogin'} if name == 'connect' else {}}
             if name in ('gone', 'interrupt', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('settings', 'models', 'effort', 'bring'):
                 more = {'ollama': True, 'basalt': True}
-            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and three have both at once.
-            away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', 'both', 'apart', 'chat', 'carry')
+            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
+            away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
                               **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}),
                               **({'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M'} if name == 'phone' else {}),
@@ -112,7 +113,7 @@ class PageTest(unittest.TestCase):
                 if guest:
                     guest.start()
                 env.start()
-                if away or name in ('both', 'apart', 'chat', 'carry'):
+                if away or name in self.TWO:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
                 if name in ('trash', 'shelves', 'returned'):
                     env.fill_trash(230)
@@ -122,6 +123,7 @@ class PageTest(unittest.TestCase):
                     moving_pictures(env.folder)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
+                picture((640, 480)).save(Path(folder) / 'third.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
                 if name in ('trials', 'fingers', 'closer'):
                     trial_pictures(Path(folder) / 'trials')
@@ -144,7 +146,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('wall', 'column', 'create', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'both', 'apart', 'chat', 'carry'):
+for _name in ('wall', 'column', 'create', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', *PageTest.TWO):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
