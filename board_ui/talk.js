@@ -130,7 +130,7 @@ function createTalk(){
  const panel=el('talk'),log=el('talkLog'),box=el('talkText'),form=el('talkForm'),opener=el('talkOpen'),model=el('talkModel'),desktop=el('desktop'),down=el('talkDown');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, told, model, think, answer, end, error, full. fit, lost: what stayed out. A diagnosis has shown, about, shots, cast, now and group too.
- let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,waits=[],whole=false,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0;
+ let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,waits=[],whole=false,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0,misses=0;
  const read=(from,key)=>{try{return JSON.parse(from.getItem(key))}catch{return null}},write=(to,key,value)=>{try{to.setItem(key,JSON.stringify(value))}catch{}};
  const covered=()=>['info','styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('motion-off');
@@ -471,7 +471,10 @@ function createTalk(){
  }
  function send(){
   if(run){toast(run.talk===now?'等這一題答完再送。':'上一段對話還在回答，答完再送。');return;}
-  if(pending){void adding.then(send);return;} // A picture that was just added goes along.
+  if(pending){ // A picture that was just added goes along. Nothing goes that was typed after the click, and no question about a picture that did not arrive.
+   const batch=adding,draft=box.value,talk=now,before=misses;
+   void batch.then(()=>{if(misses!==before)return;if(batch===adding&&draft===box.value&&talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
+  }
   const question=box.value.trim();if(!question&&!pictures.length)return;
   const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
   whole=false;
@@ -518,7 +521,7 @@ function createTalk(){
   pending++;renderForm();showTiles();
   adding=adding.then(async()=>{
    let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob,s.told);}catch{bad++;ghosts[n].remove();}}
-   pending--;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
+   pending--;misses+=bad;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();box.focus({preventScroll:true});
   });
  }
  // told: what was asked for when it was drawn. That stands for the picture when it has no room any more.
@@ -532,7 +535,7 @@ function createTalk(){
  add.addEventListener('toggle',()=>{if(add.open)el('talkCanvas').disabled=!shownPicture();});
  el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo]);};
  // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
- function take(ids){
+ function bring(ids){
   const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();
   if(some.length)attach(some.map(id=>{const j=everyJob().find(x=>x.id===id);return Object.assign(async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();},{told:j?asked(j):''});}),'張圖');
   if(some.length<ids.length)toast('沒畫成的沒有圖，所以沒有加入。');
@@ -544,11 +547,11 @@ function createTalk(){
   if(!managing)choosing=false;const b=el('bulkTalk');el('history').classList.toggle('for-talk',choosing);
   b.hidden=showTrash;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';
  }
- el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();take(ids);};
+ el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
  el('deedTalk').hidden=el('previewTalk').hidden=false;
- el('deedTalk').onclick=()=>{el('deeds').open=false;take([studio.current()]);};
- el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();take([id]);};
+ el('deedTalk').onclick=()=>{el('deeds').open=false;bring([studio.current()]);};
+ el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();bring([id]);};
  el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewTalk').hidden=!previewJob?.id;});
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
@@ -632,6 +635,6 @@ function createTalk(){
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();
  })();
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {tick,take,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
 }
 if(LARGE.length)talk=createTalk();

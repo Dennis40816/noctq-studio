@@ -381,7 +381,7 @@ function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 let toastSince=0;
 function hideToast(){
- const host=document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says.
 function toast(t,undo=false,label='復原'){
@@ -893,12 +893,14 @@ async function firstCover(name,img){
 let keptOnce;
 // A look for one time lives in the draft. Its pictures wait beside it, so they are still there after a reload.
 // It takes copies of those that belong to a look of one's own, because that one may change.
+// An edit lays the look aside. It is still the one that they belong to.
+const onceNow=()=>art.once?.pictures||art.once?.waits?art.once:artBefore?.art.once;
 function keepOnce(){
- const now=art.once?.pictures;if(art.once?.waits||now===keptOnce)return;
+ const once=onceNow(),now=once?.pictures;if(once?.waits||now===keptOnce)return;
  keptOnce=now;
  Promise.all((now??[]).map(pictureFile)).then(async files=>{
   if(keptOnce!==now)return;
-  if(now)keptOnce=art.once.pictures=files;
+  if(now)keptOnce=once.pictures=files;
   await lookPictures.put('once',files);renderArt();
  }).catch(()=>{});
 }
@@ -980,7 +982,7 @@ const moveLooks=(()=>{
  };
 })();
 const looksReady=lookPictures.read('once').catch(()=>[]).then(files=>{
- if(art.once?.waits){keptOnce=files;art={...art,once:{...art.once,waits:undefined,pictures:files}};}
+ const once=onceNow();if(once?.waits){once.pictures=keptOnce=files;delete once.waits;}
  renderArt();return moveLooks();
 }).catch(()=>{});
 // The LoRA files that the workbench can draw with: {file,name,text,bytes}. A training names its files <its name>-v<number>-<steps>.
@@ -1112,7 +1114,7 @@ function savedArt(v){
  if(!v||typeof v.key!=='string'||!v.key)return NO_ART;
  const values=Object.fromEntries(Object.entries(v.values??{}).filter(x=>typeof x[1]==='string'));
  const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text,...lookWays(v.once),...(v.once.pictures?.length||v.once.waits?{waits:true}:{})}:null;
- return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(once?{once}:{}),...(typeof v.lora==='string'?{lora:v.lora}:{})};
+ return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(v.anew===true?{anew:true}:{}),...(once?{once}:{}),...(typeof v.lora==='string'?{lora:v.lora}:{})};
 }
 function lookItem(key,name,picture){
  const label=document.createElement('label'),radio=document.createElement('input'),shown=document.createElement('span'),said=document.createElement('span');
@@ -1421,7 +1423,7 @@ function archiveIcon(job,permanent=false,next){
 async function trashFamily(id,control,next=null,place=''){
  let all;try{all=(await wholeFamily(id,place)).filter(eligible);}catch(e){return toastError(reason(e,'請稍後再試。'));}
  const plain=all.filter(j=>!j.starred);
- if(all.length<2)return archiveNow(all.map(j=>j.id),true,next);
+ if(!all.length||all.length<2&&groupAt(id,place)<2)return archiveNow(all.map(j=>j.id),true,next); // One that others still wait beside is asked about like the rest.
  return plain.length?archiveNow(plain.map(j=>j.id),true,next,control,all.length-plain.length):confirmArchive(all.map(j=>j.id),true);
 }
 const allToTrash=n=>'整組 '+n+' 張移到垃圾桶，收藏的會留下';
@@ -5262,7 +5264,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const old=memory.get(memoryKey());
   if(old){for(const input of inputs())if(old[input.dataset.key])input.value=old[input.dataset.key];refresh();updateFill();}
   deleteArmed='';
-  if(unsaved?.key===memoryKey()){const left=unsaved;unsaved=null;bringBack(left);}
+  if(unsaved?.key===memoryKey()){ // It goes on from the version that it began with. What another tab saved since then is not written over.
+   const left=unsaved;unsaved=null;if(entry&&!shipped(key)&&left.version!==entry.version)entries[Number(key)]={...entry,version:left.version};bringBack(left);
+  }
   dialog.querySelector('.style-editor').scrollTop=0;
  }
  // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
@@ -5314,13 +5318,13 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  el('styleClose').onclick=()=>dialog.close();
  // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
  // After another tab saved the same one, the window was asked to be opened anew, and then shows what that tab saved.
- const changed=()=>!!source.value.trim()&&(coverChanged||!asSaved());
+ const changed=()=>name.value.trim()!==(shipped(selected)?'':chosen()?.name??'')||coverChanged||shotsChanged||!!source.value.trim()&&!asSaved();
  function bringBack({item,filled,files,newFiles,face,newFace}){
   open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
   refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
  }
  dialog.onclose=()=>{
-  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
   done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;

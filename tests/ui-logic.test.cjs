@@ -680,3 +680,17 @@ test('a long conversation makes room for itself, the oldest pictures first', () 
   assert.equal(ui.toldOf(2, ['一隻狐狸', '']), '（這一題附過 2 張圖，現在放不下，所以沒有附上。第 1 張的提示詞：一隻狐狸）');
   assert.deepEqual([ui.wordTokens('畫風'.repeat(50)), ui.wordTokens('a'.repeat(100)), ui.wordTokens(null), ui.pictureTokens(2048, 1152), ui.pictureTokens(2048, 2048, 2116), ui.pictureTokens(8, 8)], [80, 32, 0, 2306, 2116, 3]);
 });
+
+test('no function has the name of another one beside it, for the later one would take its place', () => {
+  const folder = path.join(__dirname, '..', 'board_ui');
+  for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.js'))) {
+    const above = [], seen = new Set();
+    fs.readFileSync(path.join(folder, file), 'utf8').split('\n').forEach((line, n) => {
+      if (!line.trim()) return;
+      const deep = line.search(/\S/), name = /^\s*(?:async )?function\*? +(\w+)/.exec(line)?.[1];
+      while (above.length && above.at(-1).deep >= deep) above.pop();
+      if (name) { const key = `${above.at(-1)?.n ?? -1} ${name}`; assert.ok(!seen.has(key), `${file}:${n + 1} ${name}`); seen.add(key); }
+      above.push({deep, n});
+    });
+  }
+});
