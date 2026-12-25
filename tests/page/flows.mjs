@@ -636,6 +636,8 @@ const flows = {
     await p.click('#promptBack'); assert.deepEqual(await p.run(`[${value},${shown('#promptBack')}]`), ['a lantern on a wet street', false], 'the button beside it wipes it again');
     // Wiped with the keyboard. A small change is no reason for a button.
     await p.run(`prompt.focus();prompt.select()`); await p.key('Backspace', 8); assert.deepEqual(await p.run(`[${value},${shown('#promptBack')}]`), ['', true]); await p.click('#promptBack'); assert.equal(await p.run(value), 'a lantern on a wet street'); await p.run('prompt.focus()'); await p.send('Input.insertText', {text: '!'}); assert.deepEqual(await p.run(`[${value}.length,${shown('#promptBack')}]`), [26, false]);
+    // An example takes the place of a text, which comes back.
+    await p.run(`document.querySelector('#example').click()`); assert.ok(await p.run(value + `.startsWith('寫實野生動物')`)); await p.click('#undoArchive'); assert.equal(await p.run(value), 'a lantern on a wet street!');
     // A long text has the whole screen, and says when it is too long.
     await p.run(`prompt.select()`); await p.type('#prompt', long); await whole('a long text'); await p.click('#writeWide'); await p.until(shown('#wideBar')); assert.equal(await p.run(text('#wideCount')), long.length.toLocaleString('en') + ' 字'); await tidy('the whole screen to write'); await phones('the whole screen to write'); await p.phone(390, 844);
     await p.click('#wideClear'); await p.click('#wideBack'); assert.equal(await p.run(value + '.length'), long.length); await p.click('#wideDone'); assert.equal(await p.run(shown('#wideBar')), false);

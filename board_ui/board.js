@@ -1199,11 +1199,11 @@ for(const p of pops){
  document.addEventListener('scroll',e=>{if(shown&&e.target!==bubble)hide();},true);
  addEventListener('resize',hide);
 }
+// What was there comes back with one touch.
+function takeExample(text){if(prompt.value.trim())replacePrompt(text,'已帶入範例。',null);else{prompt.value=text;prompt.dispatchEvent(new Event('input'));}prompt.focus();}
 el('realExample').onclick=()=>{
  examples.open=false;
- if(prompt.value.trim()){toast('先清空提示詞才會帶入範例。');prompt.focus();return;}
- prompt.value='A photorealistic full-body photograph of a woman in her twenties with long wavy blonde hair, blonde eyelashes and large blue eyes. She has very large fennec fox ears and a big fluffy fox tail. She wears a pink sweater, an oversized black winter coat with gold trim, a long blue maxi skirt and a red scarf. She sits beside a campfire in the wilderness at night, playing an acoustic guitar. Warm firelight falls on her face, and the Milky Way fills the sky above her.';
- prompt.dispatchEvent(new Event('input'));prompt.focus();
+ takeExample('A photorealistic full-body photograph of a woman in her twenties with long wavy blonde hair, blonde eyelashes and large blue eyes. She has very large fennec fox ears and a big fluffy fox tail. She wears a pink sweater, an oversized black winter coat with gold trim, a long blue maxi skirt and a red scarf. She sits beside a campfire in the wilderness at night, playing an acoustic guitar. Warm firelight falls on her face, and the Milky Way fills the sky above her.');
 };
 const testSeed=el('testSeed');
 // A dot on 更多 when something in there differs from the defaults.
@@ -1220,9 +1220,7 @@ el('seed42').onclick=()=>{touchComposer();testSeed.value='42';renderSeed();};
 el('seedClear').onclick=()=>{touchComposer();testSeed.value='';renderSeed();};
 el('example').onclick=()=>{
  examples.open=false;
- if(prompt.value.trim()){toast('提示詞已有內容，先清空才會帶入範例。');prompt.focus();return;}
- prompt.value=intent==='style'?'一艘黃色獨木舟停在平靜湖面，遠處是山脈，畫面不出現人物。':slots[1]?'以 pic1 為底，保留構圖和背景。只套用 pic2 的毛色，保留光線與紋理。':slots[0]?'只把狐狸改成趴著休息，保留倒木、秋林構圖和原本光線。':'寫實野生動物攝影。紅狐站在畫面右側、左側留霧林；清晨側逆光，毛髮清晰，遠景柔焦。';
- prompt.dispatchEvent(new Event('input'));prompt.focus();
+ takeExample(intent==='style'?'一艘黃色獨木舟停在平靜湖面，遠處是山脈，畫面不出現人物。':slots[1]?'以 pic1 為底，保留構圖和背景。只套用 pic2 的毛色，保留光線與紋理。':slots[0]?'只把狐狸改成趴著休息，保留倒木、秋林構圖和原本光線。':'寫實野生動物攝影。紅狐站在畫面右側、左側留霧林；清晨側逆光，毛髮清晰，遠景柔焦。');
 };
 function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true});prompt.scrollIntoView({block:'nearest',behavior:'instant'});}
 // While a picture is edited, the base picture is the finished one on the canvas, unless the person keeps it.
@@ -1553,7 +1551,7 @@ function fillInfo(j){
  holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
 }
 function fillParts(j,same){
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
+ const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;el('infoTypedCopy').onclick=()=>copy(said,'已複製你寫的文字。');
  {const words=el('infoTyped'),more=el('infoTypedMore'),clip=open=>{words.classList.toggle('open',open);more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));};
  clip(false);requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});more.onclick=()=>clip(!words.classList.contains('open'));}
 
@@ -2941,6 +2939,7 @@ function renderPromptHelp(busy=false){
  const n=prompt.value.trim().length;
  el('promptTranslate').disabled=busy||!n||n>500;
  el('promptTranslate').title=n>500?'中英對照上限 500 字；可原文直送':'使用本機助手產生預覽，不會送出生圖';
+ el('promptTranslate').textContent=n>500?'中英對照最多 500 字':'產生中英對照'; // a finger sees no title
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
 }
