@@ -75,10 +75,11 @@
 .i-ring.need{color:#241a08}
 .i-ring.need::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--warn)}
 #isle .i-ring.need .i-svg{position:relative;stroke-width:3}
-/* The card is at work: a light behind its sign that breathes. A model that only stays on it, and a card that is free, have none. */
-.i-ring.live::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--hue) 62%,transparent),color-mix(in srgb,var(--hue) 22%,transparent) 70%);box-shadow:0 0 7px 1px color-mix(in srgb,var(--hue) 60%,transparent);opacity:.7}
+/* The card answers: a light behind its sign breathes, in yellow while it works, slowly and in green while it rests. It goes out when nobody hears from the card any more. */
+.i-ring.live{--light:var(--hue);--breath:1.7s}.i-ring.live.calm{--light:var(--good);--breath:3s}
+.i-ring.live::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--light) 62%,transparent),color-mix(in srgb,var(--light) 22%,transparent) 70%);box-shadow:0 0 7px 1px color-mix(in srgb,var(--light) 60%,transparent);opacity:.7}
 #isle .i-ring.live .i-svg{position:relative;color:var(--text)}
-@media(prefers-reduced-motion:no-preference){html:not(.motion-off) .i-ring.live::before{animation:breathe 1.7s steps(24) infinite alternate;will-change:opacity}}
+@media(prefers-reduced-motion:no-preference){html:not(.motion-off) .i-ring.live::before{animation:breathe var(--breath) steps(24) infinite alternate;will-change:opacity}}
 @keyframes breathe{from{opacity:.12}to{opacity:1}}
 .i-ring>img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
 
