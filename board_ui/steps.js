@@ -11,9 +11,10 @@ const STEPS={
 };
 const STATES={done:'做完了',now:'進行中',next:'還沒開始',skip:'不用做',bad:'沒成功',halt:'停在這裡',none:'沒做到'};
 const FAILED={load:'沒有載入成功',write:'沒有寫成',draw:'途中當掉，重畫一次',edit:'途中當掉，重畫一次'}; // A step that came to nothing, after which the job went on.
-const FELT=5; // Seconds. When no other model has to leave for it, a shorter load is in the list, but the line has no mark for it: nobody would choose something else because of it.
+const alone=r=>!['image','builtin','pose',''].includes(r.id??''); // This model needs the card for itself, or comes to the others. So the line names it.
+const FELT=5; // Seconds. When none of our own models has to leave for it, a shorter load is in the list, but the line has no mark for it: nobody would choose something else because of it. The load of a model that comes from outside always counts.
 const OVER=['done','bad','halt'],COUNTED=['draw','edit','try','train'],times=r=>r.times??1,spent=r=>r.took??r.usual??0;
-const counts=r=>!r.later&&!['skip','none'].includes(r.state),marked=r=>r.key==='load'&&(!!r.leaves||spent(r)/times(r)>=FELT),loaded=r=>r.key==='load'&&r.state!=='bad'&&counts(r),felt=r=>loaded(r)&&marked(r);
+const counts=r=>!r.later&&!['skip','none'].includes(r.state),marked=r=>r.key==='load'&&(!!r.leaves||alone(r)||spent(r)/times(r)>=FELT),loaded=r=>r.key==='load'&&r.state!=='bad'&&counts(r),felt=r=>loaded(r)&&marked(r);
 const sum=(rows,of)=>rows.reduce((all,r)=>all+of(r),0);
 const span=s=>{const n=Math.max(1,Math.round(s));return n<60?n+' 秒':n<3600?Math.floor(n/60)+' 分'+(n%60?' '+n%60+' 秒':''):Math.floor(n/3600)+' 小時'+(Math.floor(n%3600/60)?' '+Math.floor(n%3600/60)+' 分':'');};
 const brief=s=>s<59.5?Math.max(1,Math.round(s))+' 秒':span(s).replace(/ 分 (\d+) 秒$/,(_,x)=>':'+x.padStart(2,'0')).replace(/ 分$/,':00');
@@ -92,7 +93,6 @@ const sign=name=>`<svg class="way-i" viewBox="0 0 24 24" aria-hidden="true"><pat
 const look=state=>state==='skip'?'spare':state; // The page has a class of the name skip.
 const safe=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const shortName=name=>String(name??'').replace(/^去審查\s*/,'').replace(/（.*）$/,''); // The line has little room, and the list has the whole name.
-const alone=r=>!['image','builtin','pose',''].includes(r.id??''); // This model needs the card for itself, or comes to the others. So the line names it.
 
 // The page forbids styles in its markup. So data-v carries them, and dress() below puts them on.
 // The line. An arrow: it goes on with the same models. The plate with two arrows: another model is loaded first, and it stands close to the step that needs it.

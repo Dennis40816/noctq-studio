@@ -2143,7 +2143,7 @@ const flows = {
     await see('it is drawn'); await size(sizes[2]); await control({steps_delay: .02});
     await p.until(finished(1)); await p.until(`/核對:done$/.test(${list})`, 'the check is over too');
     assert.equal((await p.run(`(clearInterval(watch),[...tops])`)).length, 1, 'no row has moved: ' + await p.run(`[...tops].join(' | ')`)); assert.equal(await p.run(`document.querySelectorAll('#infoWayList [aria-current]').length`), 0, 'no step is the current one any more');
-    assert.match(await p.run(text('#infoWaySum')), /^用了 .+，換 [12] 次模型/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
+    assert.match(await p.run(text('#infoWaySum')), /^用了 .+，換 2 次模型/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
     assert.equal(await p.run(`document.querySelector('#infoWayList .load small').textContent`), 'helper:test', 'the name that it had then'); await see('it is there'); await size(sizes[2]);
     assert.doesNotMatch(await p.run(text('#infoTimings')), /秒|沿用/, 'the times are not said twice');
     // Closed it is one line, which says how long it took.

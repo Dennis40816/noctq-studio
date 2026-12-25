@@ -562,6 +562,7 @@ test('one sentence says whether a model has to be loaded', () => {
   assert.equal(steps.answer([{key: 'load', id: 'builtin', usual: 4}, {key: 'write', id: 'builtin', usual: 6}, {key: 'load', id: 'image', usual: 3.4}]), '先載入模型，7 秒', 'on an empty card the small ones add up');
   assert.equal(steps.answer([{key: 'load', id: 'image', usual: 8}, {key: 'draw', id: 'image', usual: 12}]), '先載入模型，8 秒', 'on an empty card nothing is changed');
   assert.equal(steps.answer([{key: 'load', id: 'image', usual: 8, sure: false}]), '可能要先載入模型，約 8 秒', 'nobody knows what ComfyUI has');
+  assert.equal(steps.answer([{key: 'load', id: 'ollama', took: 3, state: 'done'}, {key: 'load', id: 'image', leaves: 'ollama', took: 1, state: 'done'}]), '換 2 次模型，共 4 秒', 'a large model counts also when the card was empty and it came at once');
   assert.equal(steps.answer([{key: 'load', id: 'ollama', usual: 56, times: 2, leaves: 'image'}, {key: 'load', id: 'image', usual: 24, times: 2, leaves: 'ollama'}]), '換 4 次模型，共 1:20');
   assert.deepEqual([steps.planned(LARGE_PLAN), steps.planned([{key: 'wait', id: ''}, ...LARGE_PLAN]), steps.planned([{key: 'draw', id: 'image', usual: null}])], ['約 60 秒畫好', '約 60 秒畫好，從輪到算起', '第一次畫這種圖，還不知道多久']);
   assert.deepEqual([steps.about(21.4), steps.about(125), steps.about(0), steps.brief(59), steps.brief(125), steps.brief(120), steps.span(125), steps.span(4000)], ['約 21 秒', '約 2 分', '約 1 秒', '59 秒', '2:05', '2:00', '2 分 5 秒', '1 小時 6 分']);
