@@ -1,22 +1,31 @@
 """What makes the workbench quick on another device, and what must not change by it."""
+import asyncio
 import gzip
+import io
 import json
 import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
 import lab
+import noctq_board as board
 from lab import Environment, picture, png
 from test_phone import NAME
 
 KEPT = 'private, max-age=31536000, immutable'
+NOBODY = 'f' * 32
 
 
 class Fast(unittest.TestCase):
@@ -95,10 +104,90 @@ class Fast(unittest.TestCase):
 
     def test_no_picture_of_the_person_stays_in_the_browser(self):
         jid = self.main.wait(self.main.submit(upload=png(picture())))['id']
-        for path in (f'/image/{jid}', f'/image/{jid}?clean=1', f'/reference/{jid}', f'/api/thumb/{jid}', f'/api/thumb/{jid}?w=640', f'/api/thumb/{jid}?of=reference', '/api/jobs'):
+        for path in (f'/image/{jid}', f'/image/{jid}?clean=1', f'/reference/{jid}', f'/api/thumb/{jid}', f'/api/thumb/{jid}?w=640', f'/api/thumb/{jid}?w=1200', f'/api/thumb/{jid}?of=reference', f'/api/thumb/{jid}?of=reference&w=1200', '/api/jobs'):
             for away in (True, False):
                 code, _, head = self.get(path, away)
                 self.assertEqual((code, head['Cache-Control']), (200, 'no-store'), path)
+
+    # ---------- small pictures ----------
+    def test_a_small_picture_fills_a_screen_but_is_never_blown_up(self):
+        job = self.main.wait(self.main.submit(upload=png(picture((3000, 1000)))))
+        with Image.open(io.BytesIO(self.get(job['reference_url'])[1])) as im:
+            whole = im.size
+        for url, size in ((job['result']['thumb_url'] + '?', job['result']['size']), (job['reference_thumb_url'] + '&', whole)):
+            for asked in (0, 320, 640, 1200, 2048, 9999):
+                code, data, head = self.get(f'{url}w={asked}')
+                with Image.open(io.BytesIO(data)) as small:
+                    self.assertEqual((code, small.format, head['Content-Type'], small.width), (200, 'WEBP', 'image/webp', min(2048, max(96, asked), size[0])), (url, asked))
+                    self.assertAlmostEqual(small.height, small.width * size[1] / size[0], delta=1)
+        self.assertEqual(self.get(job['result']['thumb_url'] + '?w=wide')[0], 400)
+
+    def test_a_deleted_picture_has_no_small_one(self):
+        jid, other = (self.main.wait(self.main.submit(upload=png(picture())))['id'] for _ in range(2))
+        paths = [f'/api/thumb/{jid}{more}' for more in ('?w=320', '?w=640', '?w=1200', '?of=reference', '?of=reference&w=1200')]
+        self.assertEqual([self.get(path)[1][8:12] for path in paths], [b'WEBP'] * 5)
+        self.main.call('/api/archive', {'ids': [jid], 'archive': True})
+        self.assertEqual([self.get(path)[0] for path in paths], [200] * 5, 'the trash still shows it')
+        purge = {'confirm': True, 'mode': 'selected', 'ids': [jid], 'revision': self.main.call('/api/jobs')[1]['trash_revision']}
+        self.assertEqual(self.main.call('/api/trash/purge', purge)[0], 200)
+        self.assertEqual([self.get(path)[0] for path in (*paths, f'/image/{jid}', f'/reference/{jid}')], [404] * 7)
+        self.assertEqual([self.get(path)[0] for path in (f'/api/thumb/{NOBODY}', '/api/thumb/x')], [404] * 2)
+        self.assertEqual(self.get(f'/api/thumb/{other}')[0], 200, 'the others stay')
+
+    def test_a_file_that_was_replaced_or_taken_away_is_noticed(self):
+        job = self.main.wait(self.main.submit())
+        file = next((self.main.folder / 'comfy/output').glob(f"*{job['id']}*"))
+        first = self.get(job['result']['thumb_url'])[1]
+        self.assertEqual(self.get(job['result']['thumb_url'])[1], first)
+        Image.new('RGB', job['result']['size'], (200, 30, 30)).save(file)
+        with Image.open(io.BytesIO(self.get(job['result']['thumb_url'])[1])) as im:
+            red, green, _ = im.convert('RGB').getpixel((5, 5))
+        self.assertTrue(red > 150 and green < 80, (red, green))
+        file.unlink()
+        self.assertEqual(self.get(job['result']['thumb_url'])[0], 404)
+
+
+class Memory(unittest.IsolatedAsyncioTestCase):
+    """How the small pictures are kept, without a workbench."""
+
+    def setUp(self):
+        self.go, self.made = threading.Event(), []
+        self.addCleanup(self.go.set)
+        self.enterContext(mock.patch.multiple(board, thumbs=board.OrderedDict(), making={}, small_copy=self.copy))
+
+    def copy(self, jid, which, width):
+        self.made.append((jid, which, width))
+        self.go.wait(10)
+        return Path(__file__), Path(__file__).stat().st_mtime_ns, b'x' * width
+
+    def ask(self, jid, width):
+        return board.thumb(SimpleNamespace(match_info={'id': jid}, query={'w': str(width)}))
+
+    async def test_whoever_asks_for_the_same_one_waits_for_the_first(self):
+        asked = [asyncio.create_task(self.ask('a', 320)) for _ in range(8)]
+        await asyncio.sleep(.1)
+        asked[0].cancel()  # The first one went away. The others still get it.
+        self.go.set()
+        self.assertEqual([(await one).body for one in asked[1:]], [b'x' * 320] * 7)
+        self.assertEqual(len((await self.ask('a', 320)).body), 320)
+        self.assertEqual((self.made, board.making), ([('a', 'result', 320)], {}))
+
+    async def test_one_that_was_on_its_way_during_a_deletion_is_not_kept(self):
+        asked = asyncio.create_task(self.ask('a', 320))
+        await asyncio.sleep(.1)
+        with mock.patch.object(board, 'purges', board.purges + 1):
+            self.go.set()
+            await asked
+            self.assertEqual(list(board.thumbs), [])
+
+    async def test_the_oldest_go_when_there_is_no_more_room(self):
+        self.go.set()
+        with mock.patch.object(board, 'THUMBS_MOST', 1000):
+            for jid, width in (('a', 400), ('b', 400), ('a', 400), ('c', 400)):  # The one that was looked at again stays.
+                await self.ask(jid, width)
+            self.assertEqual([key[0] for key in board.thumbs], ['a', 'c'])
+            self.assertEqual(len((await self.ask('d', 2000)).body), 2000)
+            self.assertEqual([key[0] for key in board.thumbs], ['d'], 'one that is larger than all the room is still shown')
 
 
 if __name__ == '__main__':

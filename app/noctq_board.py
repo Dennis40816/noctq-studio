@@ -104,7 +104,9 @@ changes = 0
 placings = 0
 started = secrets.token_hex(4)
 tasks = set()
-thumbs = OrderedDict()
+thumbs = OrderedDict()  # {(job, 'result' or 'reference', width): (file, when it was changed, WebP)}
+THUMBS_MOST = 64 * 1024 * 1024
+purges = 0
 log = logging.getLogger('noctq-board')
 
 
@@ -1439,6 +1441,7 @@ async def star(req):
 
 
 async def purge(req):
+    global purges
     try:
         payload = await body(req)
         if payload.get('confirm') is not True:
@@ -1475,7 +1478,12 @@ async def purge(req):
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
             return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
-        done = await asyncio.to_thread(commit_then_remove)
+        try:
+            done = await asyncio.to_thread(commit_then_remove)
+        finally:  # Nothing that was deleted for good stays in memory.
+            purges += 1
+            thumbs.clear()
+            making.clear()
         placed()
         return reply(done)
     except TrashChanged:
@@ -1502,7 +1510,7 @@ def reference_file(row, second=False, key=None):
 
 async def show_file(req):
     jid = req.match_info['id']
-    row = get(jid) if ID.fullmatch(jid) else None
+    row = await asyncio.to_thread(get, jid) if ID.fullmatch(jid) else None
     if req.path.startswith('/image/'):
         path = result_file(row)
     else:
@@ -1524,28 +1532,61 @@ def make_thumb(path, width):
         image = im.convert('RGBA' if transparent(im) else 'RGB')
     image.thumbnail((width, width * 2), Image.Resampling.LANCZOS, reducing_gap=2)
     buffer = io.BytesIO()
-    image.save(buffer, 'WEBP', quality=82, method=3)
+    image.save(buffer, 'WEBP', quality=82 if width <= 640 else 90, method=2)  # A large one is looked at, not only recognised.
     return buffer.getvalue()
 
 
-async def thumb(req):
-    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB."""
-    jid, which = req.match_info['id'], req.query.get('of', 'result')
-    try:
-        width = min(640, max(96, int(req.query.get('w', '320'))))
-    except ValueError:
-        return error(400, '縮圖寬度不正確。')
+making = {}  # Small pictures on their way. Whoever asks for the same one meanwhile waits for it.
+
+
+def small_copy(jid, which, width):
     row = get(jid) if ID.fullmatch(jid) else None
     path = result_file(row) if which == 'result' else reference_file(row)
     if not path:
-        raise web.HTTPNotFound()
-    key = (path.name, path.stat().st_mtime_ns, width)
-    if key not in thumbs:
-        thumbs[key] = await asyncio.to_thread(make_thumb, path, width)
-        while len(thumbs) > 600:
+        return None
+    changed = path.stat().st_mtime_ns
+    return path, changed, make_thumb(path, width)
+
+
+def still_there(kept):
+    """Somebody may have replaced the file or taken it away. One look at the disk, and none at the history."""
+    try:
+        return kept[0].stat().st_mtime_ns == kept[1]
+    except OSError:
+        return False
+
+
+async def new_thumb(key):
+    before = purges
+    made = await asyncio.to_thread(small_copy, *key)
+    thumbs.pop(key, None)
+    if made and before == purges:  # Something was deleted for good meanwhile: maybe this one, so it is not kept.
+        thumbs[key] = made
+        while len(thumbs) > 1 and sum(len(kept[2]) for kept in thumbs.values()) > THUMBS_MOST:
             thumbs.popitem(last=False)
-    thumbs.move_to_end(key)
-    return web.Response(body=thumbs[key], content_type='image/webp')
+    return made
+
+
+async def thumb(req):
+    """Small previews live in memory only. A 3 MB PNG becomes about 15 KB, and about 150 KB when it fills the screen of a phone."""
+    jid, which = req.match_info['id'], 'result' if req.query.get('of', 'result') == 'result' else 'reference'
+    try:
+        width = min(2048, max(96, int(req.query.get('w', '320'))))
+    except ValueError:
+        return error(400, '縮圖寬度不正確。')
+    key = (jid, which, width)
+    kept = thumbs.get(key)
+    if not kept or not still_there(kept):
+        task = making.get(key)
+        if task is None:
+            task = making[key] = launch(new_thumb(key))
+            task.add_done_callback(lambda _: making.pop(key, None))
+        kept = await asyncio.shield(task)
+        if not kept:
+            raise web.HTTPNotFound()
+    if key in thumbs:
+        thumbs.move_to_end(key)
+    return web.Response(body=kept[2], content_type='image/webp')
 
 
 async def preview(req):
