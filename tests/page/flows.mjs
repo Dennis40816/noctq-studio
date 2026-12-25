@@ -367,7 +367,7 @@ const flows = {
       if (some === 'pictures') for (const what of ['a red fox', 'a stone bridge', 'a paper boat', 'a tall tower', 'a green apple', 'a yellow bus']) { if (!await p.run('studio.home()')) await p.click('#newPicture'); await make(what); }
       if (!await p.run('studio.home()')) await p.click('#newPicture');
       for (const size of SIZES) {
-        await at(size); const name = `${some}-${size.join('x')}`, there = await p.run(where); assert.equal(there.length, 4, name); await clear(name); await look(name);
+        await at(size); const name = `${some}-${size.join('x')}`, there = await p.run(where); assert.equal(there.length, 4, name); await p.until(`document.querySelector('#islePill').checkVisibility({visibilityProperty:true})`, 'the island is there at ' + name); await clear(name); await look(name);
         // The sign stands on the edge of the page like the words below it, and nothing moves it.
         const [mark, title, more] = await p.run(`[document.querySelector('#homeWays svg').getBoundingClientRect().left,document.querySelector('#homeLow').getBoundingClientRect().left,innerWidth-document.querySelector('#moreOpen').getBoundingClientRect().right]`); if (size[0] < 500) assert.ok(Math.abs(mark - title) <= 3, `${name}: the sign at ${mark}, the page at ${title}`); assert.ok(mark >= 10 && more >= 10);
         await p.run(`putWords(${JSON.stringify(words)},null)`); await clear(name + ' with a long text'); assert.deepEqual(await p.run(where), there, name); await p.run(`toast('已移到垃圾桶。',true)`); await clear(name + ' with a message'); assert.deepEqual(await p.run(where), there, name); await p.run(`hideToast();putWords('',null);wordsBack=null;save()`);
