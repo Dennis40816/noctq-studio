@@ -501,7 +501,7 @@ function createTalk(){
  add.addEventListener('toggle',()=>{if(add.open)el('talkCanvas').disabled=!shownPicture();});
  el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo]);};
  // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
- function take(ids){
+ function bring(ids){
   const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();
   if(some.length)attach(some.map(id=>async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();}),'張圖');
   if(some.length<ids.length)toast('沒畫成的沒有圖，所以沒有加入。');
@@ -513,11 +513,11 @@ function createTalk(){
   if(!managing)choosing=false;const b=el('bulkTalk');el('history').classList.toggle('for-talk',choosing);
   b.hidden=showTrash;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';
  }
- el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();take(ids);};
+ el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
  el('deedTalk').hidden=el('previewTalk').hidden=false;
- el('deedTalk').onclick=()=>{el('deeds').open=false;take([studio.current()]);};
- el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();take([id]);};
+ el('deedTalk').onclick=()=>{el('deeds').open=false;bring([studio.current()]);};
+ el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();bring([id]);};
  el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewTalk').hidden=!previewJob?.id;});
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
@@ -601,6 +601,6 @@ function createTalk(){
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();
  })();
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {tick,take,bulk,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {tick,bring,bulk,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
 }
 if(LARGE.length)talk=createTalk();
