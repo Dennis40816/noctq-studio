@@ -1311,7 +1311,7 @@ function scrollCompose(){studio?.library(false);caret();prompt.scrollIntoView({b
 let pin=null;
 const pinned=()=>pin??ownPhoto(slots[0]);
 // The picture that was made from the file in the box, its second try, or one of a series. The next change goes on with it, as with any other picture.
-const madeOfFile=j=>pin===null&&!!slots[0]?.file&&!!j&&reuse?.slots[0]===slots[0]&&[j.id,j.options?.redraw_of,...(seriesOf(j)??[]).map(x=>x.id)].includes(reuse.id);
+const madeOfFile=j=>pin===null&&!!slots[0]?.file&&!!j&&reuse?.slots[0]===slots[0]&&[j.id,j.options?.redraw_of,...(seriesOf(j)?.ids??[])].includes(reuse.id);
 function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView,j.result);slots[0].look=lookOf(j);return wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
@@ -1627,7 +1627,7 @@ document.querySelector('#saidRow>.advice').onclick=()=>{studio.info(true);el('in
 el('saidWords').onclick=()=>studio.reuse(data.jobs.find(j=>j.id===studio.current()));
 // The pictures that one press on 開始生圖 made, in the order they were drawn. An older series is known by its sentence.
 function seriesOf(j){
- const there=x=>x&&(x===j||x.result&&!x.missing&&!x.archived_at&&placeOf(x)===placeOf(j)||x.id===data.active),b=[data.batch,data.last_batch].find(b=>b?.total>1&&b.ids?.includes(j.id));
+ const b=[data.batch,data.last_batch].find(b=>b?.total>1&&b.ids?.includes(j.id)),there=x=>x&&(x===j||(x.result||b&&x.status==='failed')&&!x.missing&&!x.archived_at&&placeOf(x)===placeOf(j)||x.id===data.active);
  if(b){const jobs=b.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(there);return {jobs,key:b.id,ids:b===data.batch?b.ids:jobs.map(x=>x.id),total:b===data.batch?b.total:jobs.length};}
  if(j.reference_url)return null;
  const at=data.jobs.indexOf(j),like=x=>x&&!x.reference_url&&asked(x)===asked(j);let a=at,z=at;while(like(data.jobs[a-1]))a--;while(like(data.jobs[z+1]))z++;
@@ -1664,7 +1664,7 @@ const about=(()=>{
    const b=btn('',()=>studio.show(x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','第 '+(i+1)+' 張');if(x===j)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setPicture(img,x);b.append(img);}else if(x.status==='failed')b.append(...lacking(x));else b.classList.add('drawn');return b;
   }),...Array.from({length:Math.max(0,(series?.total??0)-mates.length)},()=>{const i=document.createElement('i');i.className='mate';return i;}));
-  if(row&&series?.total>1){const b=btn('',()=>studio.gather(j),'mate whole');setIcon(b,'這 '+series.total+' 張一起看','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z');el('aboutMates').prepend(b);}
+  if(row&&series?.total>1){const b=btn('',()=>studio.gather(j,true),'mate whole');setIcon(b,'這 '+series.total+' 張一起看','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z');el('aboutMates').prepend(b);}
   if(row)bringAside(el('aboutMates'),el('aboutMates').querySelector('[aria-current]'));
   picture.hidden=!many||beside||row||!j.result;if(!picture.hidden)setPicture(picture,j);
   // The first and the last two, and the one that is shown. The rest is one press away.
@@ -3987,48 +3987,40 @@ function createStudio(){
   setOut();
  }
  desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>90);wallAsks();},{passive:true});
- new ResizeObserver(()=>{if(onWall())renderReel();else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
- function shaped(value){const v=String(value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
+ new ResizeObserver(()=>{if(onWall()){if(asWhole())shaped(1.5);renderReel();}else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
+ function shaped(value){const s=staysOnWall()?asWhole():null,few=s&&noctqFour.fit('place',Math.min(s.total,4),setShape(s),desktop.clientWidth*(narrow.matches?1:.6),innerHeight-(narrow.matches?300:240),4),v=String(few?few.width/few.height:value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
  // The pictures of one press on 開始生圖 stand side by side, all of the same size, from the first moment on and until one of them is chosen.
- // abreast: the key of the series that is seen as a whole.
- let abreast='',batchOf=null;
- const cells=el('canvasSet'),asWhole=()=>{const s=abreast&&job&&!making&&!onWall()?seriesOf(job):null;return s?.key===abreast&&s.total>1?s:null;};
+ // abreast: the key of the series that is seen as a whole. opened: the one of which all pictures are seen, also when there are more than four. While a series is drawn, the large place among all pictures shows it as well.
+ let abreast='',opened='',batchOf=null;
+ const cells=el('canvasSet'),drawnNow=()=>wall&&!home&&!!job&&!!data.batch?.ids?.includes(job.id),asWhole=()=>{const s=job&&!making&&(abreast||drawnNow())?seriesOf(job):null;return s?.total>1&&(drawnNow()||s.key===abreast)?s:null;};
+ const setShape=s=>{const size=s.jobs.find(x=>x.result?.size)?.result.size;return size?size[0]/size[1]:waitShape(job);};
  function setOut(){
-  const s=asWhole(),was=desktop.classList.contains('abreast');desktop.classList.toggle('abreast',!!s);cells.hidden=!s;if(!s){if(was)renderNext();return;}
-  const n=s.total,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,upright=narrow.matches&&innerHeight>500,gap=narrow.matches?4:8,surface=el('canvasSurface'),W=surface.clientWidth;let cols=1,w=0,h=0,H=surface.clientHeight;
-  if(upright){ // The page is as high as they need. Up to four of them are seen without scrolling.
-   cols=n===2&&shape>1.2?1:n>8?3:2;const rows=Math.ceil(n/cols),most=innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140;
-   w=Math.floor((W-gap*(cols-1))/cols);h=Math.round(w/shape);if(n<5&&rows*(h+gap)>most){h=Math.floor(most/rows)-gap;w=Math.round(h*shape);}
-   H=rows*(h+gap)-gap;desktop.style.setProperty('--set-h',H+'px');
+  const s=asWhole(),was=desktop.classList.contains('abreast');desktop.classList.toggle('abreast',!!s&&!onWall());cells.hidden=!s;el('setMore').hidden=!s;if(!s){if(was)renderNext();return;}
+  const n=s.total,all=[...s.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(x=>x&&!x.archived_at&&!x.missing),...Array(Math.max(0,n)).fill(null)].slice(0,n);
+  const shape=setShape(s),upright=!onWall()&&narrow.matches&&innerHeight>500,gap=narrow.matches?4:8,surface=el('canvasSurface'),W=surface.clientWidth;let cols=1,w=0,h=0,H=surface.clientHeight,few=null,left=0,top=0;
+  // Four cells at the most, until somebody asks for all of them, see four.js. On an upright phone the page is as high as they need, and they are seen without scrolling.
+  if(n<5||opened!==s.key){
+   if(upright)H=innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140;
+   few=noctqFour.fit(onWall()?'wall':'canvas',Math.min(n,4),shape,W,H,gap);left=Math.round((W-few.width)/2);if(upright)desktop.style.setProperty('--set-h',few.height+'px');else top=Math.round((H-few.height)/2);
+  }else if(upright){
+   cols=n>8?3:2;w=Math.floor((W-gap*(cols-1))/cols);h=Math.round(w/shape);H=Math.ceil(n/cols)*(h+gap)-gap;desktop.style.setProperty('--set-h',H+'px');
   }else{
    for(let c=1;c<=n;c++){const r=Math.ceil(n/c),x=Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r*shape);if(x>w){w=x;cols=c;}}
    if(w<150&&n>4){cols=Math.max(1,Math.floor((W+gap)/(200+gap)));w=(W-gap*(cols-1))/cols;} // More than one screen of them. They scroll.
    w=Math.floor(w);h=Math.floor(w/shape);
   }
-  cells.style.gridTemplateColumns='repeat('+cols+','+w+'px)';cells.style.gridAutoRows=h+'px';
-  const all=[...s.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(x=>x&&!x.archived_at&&!x.missing),...Array(Math.max(0,n)).fill(null)].slice(0,n);
-  while(cells.children.length>n)cells.lastChild.remove();
-  all.forEach((j,i)=>{
-   const state=!j?'next':j.result?'done':j.id===data.active?'now':j.status==='failed'?'none':'next',key=[state,j?.id].join(),old=cells.children[i];
-   if(old?.dataset.key!==key){const cell=cellOf(j,i,state,old);cell.dataset.key=key;old?old.replaceWith(cell):cells.append(cell);}
-   if(state!=='now')return;
-   const cell=cells.children[i],img=cell.querySelector('img'),src=j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';if(src&&img.getAttribute('src')!==src)img.src=src;cell.style.setProperty('--done',j.total>0?j.step/j.total:0);
-  });
-  if(!was)renderNext();
+  if(!few){cells.style.gridTemplateColumns='repeat('+cols+','+w+'px)';cells.style.gridAutoRows=h+'px';}
+  noctqFour.fill(cells,(few?fourOf(n,noctqFour.at(all)):all.map((_,i)=>i)).map(i=>({i,job:all[i]})),(cell,{job:j})=>{cell.onclick=()=>pick(j?.id,cell);},few,left,top);
+  noctqFour.rest(el('setMore'),n,few,left,top);if(!was&&!onWall())renderNext();
  }
- function cellOf(j,i,state,old){
-  const name='第 '+(i+1)+' 張',cell=document.createElement(state==='next'?'div':'button');cell.className='cell '+{next:'waits',now:'drawing',done:'ready',none:'lost'}[state];
-  if(state==='next'){cell.textContent='等待中';return cell;}
-  cell.type='button';cell.setAttribute('aria-label',name+(state==='done'?'，看這一張':state==='now'?'，正在畫，打開詳細':'，'+noPicture(j)));
-  if(state==='now'){const img=document.createElement('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.onerror=()=>{img.hidden=true;};cell.append(img,document.createElement('i'));cell.onclick=()=>island?.open();return cell;}
-  if(state==='done'){
-   const img=document.createElement('img'),last=old?.querySelector('img:not([hidden])')?.src;if(last)cell.style.backgroundImage='url("'+last+'")'; // the last step, until the picture is there
-   img.alt='';img.draggable=false;setThumb(img,j.result.thumb_url&&j.result.thumb_url+'?w=640',j.result.url);showClear(img,j.result);cell.append(img);
-  }else cell.append(...lacking(j));
-  cell.onclick=()=>{const now=data.jobs.find(x=>x.id===j.id);if(!now)return;const from=cell.getBoundingClientRect(),src=cell.querySelector('img')?.currentSrc,key=abreast;show(now);fromSet=key;arrange();renderNext();if(src&&now.result)noctqWall.fly(src,from,lying(),frame);};
-  return cell;
+ new ResizeObserver(()=>{if(!cells.hidden)setOut();}).observe(el('canvasSurface'));
+ // One of them, large. The way back leads to the others.
+ function pick(id,cell=null){
+  const now=data.jobs.find(x=>x.id===id),key=now&&seriesOf(now)?.key;if(!now)return;const from=cell?.getBoundingClientRect(),src=cell?.querySelector('img')?.currentSrc;
+  show(now);fromSet=key??'';arrange();renderNext();if(src&&now.result)noctqWall.fly(src,from,lying(),frame);
  }
- function gather(j){const s=seriesOf(j);if(!s||s.total<2)return;leaveHome();abreast=s.key;fromSet='';wall=making=false;if(job?.id!==j.id)follow(j);else paint(true);desktop.scrollTop=0;}
+ // all: every picture of it, also when there are more than four.
+ function gather(j,all=false){const s=seriesOf(j);if(!s||s.total<2)return;leaveHome();if(all)opened=s.key;else if(fromSet!==s.key)opened='';abreast=s.key;fromSet='';wall=making=false;if(job?.id!==j.id)follow(j);else paint(true);desktop.scrollTop=0;}
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
  function turnTo(by){
   const next=beside(by);if(!next)return;
@@ -4090,6 +4082,7 @@ function createStudio(){
   const to=tile?.getBoundingClientRect();
   if(src&&to&&to.bottom>0&&to.top<innerHeight)noctqWall.fly(src,from,tile===el('canvasSurface')?lying():to,tile===el('canvasSurface')?frame:tile);
  }
+ el('setMore').onclick=e=>{const next=cells.children.length;gather(job,true);if(!e.detail)cells.children[next]?.focus();};
  // One of the pictures of one press was opened among the others: the way back leads there first.
  let fromSet='';
  const backToSet=()=>{const s=fromSet&&job&&!onWall()?seriesOf(job):null;return s?.key===fromSet&&s.total>1?s:null;};
@@ -4341,7 +4334,7 @@ function createStudio(){
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?small??'':!job&&base?small:j?thumb(j):'');
-  bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
+  bar.disabled=waits;bar.hidden=!words&&(!onWall()&&!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   const unsent=!home&&!!aside.text.trim(),way='回主頁'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
@@ -4382,8 +4375,8 @@ function createStudio(){
  function sync(next){
   noctqWall.visit(next.jobs.filter(j=>j.result));el('firstWait')?.remove();
   if(coming){
-   const {at,id,from,top=0}=coming,j=at==='one'&&next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);coming=null;desktop.classList.remove('coming');
-   if(j)show(j);else if(at==='one'&&from!=='wall')toHome();else{mark=top;wall=true;job=newest();if(job){paint(true);void noctqHome.seek(top);}}
+   const {at,id,from,top=0,set}=coming,j=at==='one'&&next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);coming=null;desktop.classList.remove('coming');
+   if(j){show(j);if(set)gather(j);}else if(at==='one'&&from!=='wall')toHome();else{mark=top;wall=true;job=newest();if(job){paint(true);void noctqHome.seek(top);}}
   }
   if(!settled){settled=true;if(start){noctqFolders.at(start.folder);if(start.library)openHistory(true);}}
   if(home){paint(false);settle();return;} // Home never opens a picture by itself.
@@ -4429,7 +4422,7 @@ function createStudio(){
  // The base picture, or the sentence, is another one than a moment ago, and nobody here did that.
  function refresh(){if(quietly)return;if(making&&!slots[0])make(false);if(home||!job&&(slots[0]||making))paint(false);else if(!job&&!wall)source();else renderNext();}
  if(home)paint(false);else{desktop.dataset.view='stage';desktop.classList.add('coming');}
- return {refresh,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':''),stepBack,inSet:()=>backToSet()?.total??0,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ return {refresh,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':''),stepBack,inSet:()=>backToSet()?.total??0,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id&&!fromSet)follow(j)},pick,whole:()=>!!abreast&&!!asWhole()};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.

@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
+const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -19,6 +19,31 @@ test('a model thinks as much as was chosen, as long as it can', () => {
   // [the levels, what was chosen, what the page shows, what it sends]
   for (const [levels, chosen, now, sent] of [[some, undefined, 'off', undefined], [some, 'high', 'high', 'high'], [some, 'off', 'off', undefined], [some, 'max', 'off', undefined], [always, undefined, 'low', undefined], [always, 'low', 'low', 'low'], [always, 'off', 'low', undefined], [[], 'high', '', undefined], [null, 'high', '', undefined], [undefined, undefined, '', undefined]])
     assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
+});
+
+test('of a series at most four have a cell, and only the last cell changes', () => {
+  for (const total of [1, 2, 3, 4]) for (let at = 0; at < total; at++) assert.deepEqual(plain(ui.fourOf(total, at)), [0, 1, 2, 3].slice(0, total), `${total} have a cell each`);
+  for (const total of [5, 6, 12, 99]) for (let at = 0; at < total; at++) {
+    const shown = plain(ui.fourOf(total, at)), about = `${total}, number ${at + 1} is drawn`; assert.deepEqual(shown.slice(0, 3), [0, 1, 2], about); assert.equal(shown.length, 4, about);
+    assert.ok(shown.includes(at), about + ': it has a cell'); assert.ok(shown[3] > 2 && shown[3] < total, about);
+  }
+  assert.deepEqual([[6, 0], [6, 3], [6, 4], [6, 5], [6, -1]].map(x => plain(ui.fourOf(...x))[3]), [3, 3, 4, 5, 3]);
+});
+
+test('the cells are as large as the room lets them be, and none is cut', () => {
+  const rooms = [[390, 580, 4], [412, 496, 4], [286, 320, 4], [380, 72, 4], [820, 620, 8], [1400, 700, 8]], shapes = [16 / 9, 9 / 16, 1, .75, 3, 1 / 3];
+  for (const [w, h, gap] of rooms) for (const shape of shapes) for (const n of [1, 2, 3, 4]) {
+    const lay = ui.fourFit(n, shape, w, h, gap), about = `${n} of ${shape.toFixed(2)} in ${w}x${h}`, b = plain(lay.boxes); assert.equal(b.length, n, about);
+    assert.ok(lay.width <= w && lay.height <= h && b.every(c => c.x >= 0 && c.y >= 0 && c.x + lay.w <= lay.width + 1 && c.y + lay.h <= lay.height), about + ': inside');
+    assert.ok(Math.abs(lay.w - lay.h * shape) <= Math.max(1, shape) + .01, `${about}: ${lay.w}x${lay.h} has the shape`);
+    b.forEach((c, i) => b.slice(i + 1).forEach(d => assert.ok(d.y >= c.y + lay.h + gap || d.x >= c.x + lay.w + gap && d.y === c.y, about + ': in their order, with a gap')));
+    for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), most = Math.min((w - gap * (cols - 1)) / cols, (h - gap * (rows - 1)) / rows * shape); assert.ok(lay.w >= Math.floor(most / 1.13), `${about}: ${cols} beside each other would be ${most} wide, and not ${lay.w}`); }
+  }
+  const cols = (...x) => ui.fourFit(...x).cols; // On an upright phone two wide ones stand one above the other, and two upright ones beside each other.
+  assert.deepEqual([cols(2, 16 / 9, 390, 580, 4), cols(2, 9 / 16, 390, 580, 4), cols(4, 9 / 16, 390, 580, 4), cols(4, 1, 390, 580, 4), cols(4, 16 / 9, 1400, 700, 8), cols(3, 9 / 16, 1400, 700, 8)], [1, 2, 2, 2, 2, 3]);
+  // The third one of two rows stands in the middle. And a little less room moves nothing.
+  const three = ui.fourFit(3, 9 / 16, 390, 580, 4); assert.equal(three.cols, 2); assert.equal(three.boxes[2].x, Math.round((three.width - three.w) / 2));
+  const line = [...Array(60).keys()].map(i => cols(4, 16 / 9, 390, 580 - i, 4, 1)); assert.deepEqual([...new Set(line)], [1], 'it stays while the room changes a little');
 });
 
 test('the wall shows every picture in its order and in its shape', () => {
