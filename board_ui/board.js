@@ -1245,6 +1245,7 @@ const deepChanged=()=>testSeed.value!==''||wantedNegative!==null&&wantedNegative
 function markExtras(){examples.classList.toggle('changed',!!backdropNow()||deepChanged());}
 examples.addEventListener('toggle',()=>{if(examples.open&&deepChanged())el('extraMore').open=true;});
 // A field that has to be looked at may be behind several doors.
+el('form').addEventListener('invalid',e=>reveal(e.target),true); // The browser says nothing about a field that is put away.
 function reveal(node){studio.make(true);if(el('setBox').contains(node))openSet(true);for(let d=node.closest('details');d;d=d.parentElement.closest('details'))d.open=true;}
 function renderSeed(){
  const fixed=testSeed.value!=='',summary=el('seedSummary');
@@ -3149,9 +3150,9 @@ const narrow=matchMedia(PHONE);
  prompt.addEventListener('scroll',fade,{passive:true});
  narrow.addEventListener('change',fitWriting);new ResizeObserver(()=>fitWriting()).observe(prompt);
 }
-// A press beside something that lies over the page puts it away, and does nothing else. The bar at the bottom is no part of the page.
+// A press beside something that lies over the page puts it away, and does nothing else. The bar at the bottom and a panel at the side are no part of the page.
 let quietUntil=0;
-const ofPage=e=>!!e.target.closest?.('#desktop')&&!e.target.closest('.composer');
+const ofPage=e=>!!e.target.closest?.('#desktop')&&!e.target.closest('.composer,.side,#history,#styleAnswer');
 function onlyAway(e){if(ofPage(e))quietUntil=performance.now()+700;}
 addEventListener('click',e=>{const mine=performance.now()<quietUntil;quietUntil=0;if(mine&&ofPage(e)&&e.detail){e.preventDefault();e.stopImmediatePropagation();}},true);
 // A drawer opens from its button. A press beside it, Escape, and the way back of a phone put it away again.
@@ -3870,7 +3871,7 @@ function createStudio(){
   }else if(j&&!(slots[0]&&intent==='edit'&&(previous?.id===j.id||keptBase()))&&!(slots[0]?.file&&!job)){asPrevious(j,true);return;}
   prompt.focus({preventScroll:true});
  }
- el('canvasEdit').onclick=begin;
+ el('canvasEdit').onclick=begin;document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
  // The switch is the only thing that turns a sentence from one picture to a new one. What was there comes back with it.
  let left=null;
  el('modeNew').onclick=()=>{

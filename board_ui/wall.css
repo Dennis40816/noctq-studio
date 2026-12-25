@@ -9,7 +9,7 @@
 
 /* ---- the page */
 #desktop{--talk:clamp(480px,34vw,640px);--right:0px;--side:24px;--under:196px;
- --pic-h:max(240px,calc(100dvh - var(--top) - var(--under)));
+ --pic-h:max(240px,min(100dvh - var(--top) - var(--under),(100vw - var(--right) - 14px)/var(--shape)));
  --line:min(100% - 2*var(--side),max(660px,var(--pic-h)*var(--shape)));
  position:fixed;inset:0 var(--right) 0 0;overflow:hidden auto;scrollbar-width:thin;scrollbar-gutter:stable;overscroll-behavior:contain;
  display:grid;align-content:start;grid-template-columns:minmax(var(--side),1fr) minmax(0,var(--line)) minmax(var(--side),1fr);grid-template-rows:var(--pic-h);grid-auto-rows:max-content;
@@ -100,6 +100,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 .wait-text{gap:2px 14px;padding-right:96px;font-size:14px;align-items:center}
 .wait-text>#canvasPhase{flex:1 0 100%;font-size:17px;line-height:1.5}
 .wait-text>span:empty{display:none}
+#desktop:has(>#about:not([hidden])) #canvasWaiting:has(.step-picture:not([hidden]))>.wait-text::before{content:"";position:absolute;z-index:-1;inset:-48px -100vw -100vh -40px;background:linear-gradient(transparent,#0c0c0dc8 48px)} /* the words are read over any picture */
 #canvasEstimate{margin:0}
 #canvasDetails{height:32px;padding:0;font-size:14px;color:var(--dim)}
 .wait-text>#stopDock:not(:empty){position:absolute;right:0;bottom:2px}
@@ -293,7 +294,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #setBox{flex:0 1 auto;min-height:0;gap:0;margin:2px 0;padding:4px 8px;border-radius:18px;background:#ffffff0a}
 #setBox>*{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:0 12px;padding:7px 4px}
 #setBox>[hidden]{display:none}
-#setBox .with-tip>strong,#setBox summary>strong{font-weight:450;color:var(--dim);font-size:14px}
+#setBox>section>.with-tip>strong,#setBox>details>summary>strong{font-weight:450;color:var(--dim);font-size:14px}
 #shapes{display:flex;flex-wrap:wrap;gap:2px}
 .shape{display:grid;justify-items:center;align-content:end;gap:6px;min-width:48px;height:54px;padding:6px 6px 5px;border:0;border-radius:12px;background:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .shape i{border:1.6px solid currentColor;border-radius:3px}
@@ -317,7 +318,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #setBox>.pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
 #setBox>.pop>summary:hover{background:var(--hover)}
 #setBox>.pop>summary>span{overflow:hidden;text-overflow:ellipsis}
-#setBox>.pop>.sheet{position:absolute;inset:auto 0 0;width:auto;max-height:min(640px,calc(100dvh - var(--top) - 24px));border-radius:26px;background:var(--raised2)}
+#setBox>.pop>.sheet{position:absolute;inset:auto 10px 62px;width:auto;max-height:min(640px,calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:40px;height:40px;margin:-8px 0 -8px -10px;border-radius:12px}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:22px}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--hue)}
@@ -406,7 +407,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #countMenu>label>span{position:absolute;clip-path:inset(50%)}
  #countMenu>label input{width:64px}
  #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
- #setBox>.pop>.sheet{position:fixed;z-index:31;inset:auto 0 0;max-height:82dvh;border-radius:24px 24px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
+ #setBox>.pop>.sheet{inset:auto 8px 58px;max-height:calc(100dvh - 124px)}
  .shape{min-width:43px;padding-inline:3px}
  .tools>#submit{padding:0 18px}
  #desktop:is(.few,[data-view=home]):not(.making)>#folderRow:not([hidden]){grid-row:7;margin:6px 6px 0}

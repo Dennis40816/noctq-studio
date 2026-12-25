@@ -3,7 +3,7 @@
 :root{
  color-scheme:dark;
  --night:#0c0c0d;--raised:#1a1a1c;--raised2:#262629;--hover:#ffffff12;--press:#ffffff1f;--hair:#ffffff17;
- --text:#f1efea;--dim:#bfbdb7;--faint:#a5a39c;
+ --text:#f1efea;--dim:#c7c5bf;--faint:#aaa8a1;
  --moon:#f2efe6;--on-moon:#16150f;--hue:#f2b63d;--warn:#f3c37b;--error:#ffa3a3;--good:#8fd6b4;
  --bar:52px;--reel:92px;--lift:0 18px 60px #000a,0 2px 10px #0006;
  --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC",sans-serif;
@@ -152,8 +152,8 @@ option{background:var(--raised2);color:var(--text)}
 :is(.news,#settingsOpen.warned,#machine.warned>summary)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
 :is(#settingsOpen.warned,#machine.warned>summary)::after{background:var(--warn)}
 #outsideLine{color:var(--warn)}
-:is(#comfyHome,#trainNeeds a,#modelList a){color:var(--hue);text-decoration:none}
-:is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration:underline}
+:is(#comfyHome,#trainNeeds a,#modelList a){color:var(--text);text-decoration:underline;text-decoration-color:#ffffff4d;text-underline-offset:5px}
+:is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration-color:currentColor}
 :is(#trainNeeds,#modelList) a{white-space:nowrap} /* the arrow stays with its word */
 .telemetry p{white-space:pre-wrap;overflow-wrap:anywhere}
 .telemetry p:empty{display:none}
