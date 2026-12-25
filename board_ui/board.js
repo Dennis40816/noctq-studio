@@ -175,7 +175,7 @@ function leaseView(lease,later=0){
  const line=waiting.slice(0,2).map(w=>'「'+(w.environment||'其他')+'」'+(TASK_NAMES[w.task]||'工作')+(Number.isFinite(w.seconds)?'（已等 '+formatDuration(w.seconds+later)+'）':''));
  if(waiting.length>2)line.push('另外 '+(waiting.length-2)+' 項');
  const queue=line.length?'等候中：'+line.join('、'):'';
- const now=lease.state==='free'?(queue?'顯卡剛釋出':'顯卡可用'):
+ const now=lease.state==='free'?(queue?'顯卡剛釋出':'顯卡空閒'):
   lease.state==='warm'?(lease.mine?'模型仍留在顯存':'顯卡由'+who+'保留模型，需要時會讓出'):
   '顯卡由'+who+'使用中';
  const detail=lease.state==='free'?'':[lease.state==='busy'?lease.label:'',time(lease.seconds)].filter(Boolean).join('，');
@@ -195,6 +195,13 @@ function cardUse(row,status){
 function outsideText(outside,both){
  if(!outside)return '';
  return (outside.model?'另一個 Ollama（'+outside.model+'）':'別的程式')+'佔用 '+(outside.mib/1024).toFixed(1)+' GB 顯存。'+(both?'和工作台的模型擠在一起，畫面會卡。':'這時再載入模型，畫面可能會卡。');
+}
+// The numbers of the card and of the memory, as the page shows them. What nobody reported says so, and its share is null. soon: the first answer is still on its way.
+function cardNumbers(sample,soon=false){
+ const gpu=sample?.gpu,memory=sample?.memory,none={text:soon?'讀取中':'未回報',share:null},ok=(part,all)=>Number.isFinite(part)&&Number.isFinite(all)&&all>0&&part>=0&&part<=all,gb=mib=>(mib/1024).toFixed(1);
+ return {name:gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡',
+  use:ok(gpu?.util,100)?{text:gpu.util+'%',share:gpu.util/100}:none,vram:ok(gpu?.used_mib,gpu?.total_mib)?{text:gb(gpu.used_mib)+' / '+gb(gpu.total_mib)+' GB',share:gpu.used_mib/gpu.total_mib}:none,
+  ram:ok(memory?.free_mib,memory?.total_mib)?{text:'還能用 '+gb(memory.free_mib)+' GB',share:1-memory.free_mib/memory.total_mib}:none};
 }
 function sizeText(result){
  const a=result.render_size,b=result.size,out=b.join(' × ');
@@ -2083,7 +2090,7 @@ async function loadOlder(plain=false){
  finally{olderBusy=false;if(!plain)maxRows+=24;draw();if(plain)wallAsks();}
 }
 let styleFillAvailable=false;
-let lastBoardRead=0,hardware=null,metricsBusy=false,metricsNext=0,translatingStyle=false;
+let lastBoardRead=0,hardware=null,cardSilent=false,metricsBusy=false,metricsNext=0,translatingStyle=false;
 // Estimate only the operation measured. No countdown while the server is stale.
 const etaKey=kind=>'noctq.vision-seconds.v1.'+kind+(otherHelper()?'.'+helper.value:'')+(helperThinks()?'.'+helperThinks():'');
 let sampleRun=null,visionKind='',visionTypical=null;
@@ -2330,7 +2337,7 @@ function showRuntime(){
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
  const sampleTime=Date.parse(hardware?.sampled_at);
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
- const gpu=sample?.gpu,q=sample?.queue;
+ const q=sample?.queue;
  const put=(id,value)=>{const x=el(id);if(x.textContent!==value)x.textContent=value;};
  const phase=splitStage(current?.stage),lease=stale?null:leaseView(hardware?.lease,Math.floor((Date.now()-hardware?.at)/1000));
  document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
@@ -2346,35 +2353,23 @@ function showRuntime(){
  const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
- put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
+ const soon=!hardware&&!cardSilent&&!pollingError,numbers=cardNumbers(sample,soon);
+ put('leaseLine',lease?.text||(soon?'正在讀取顯卡狀態…':'沒有回報誰在用顯卡'));const loaded=sample?.loaded??[];put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length);
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
  const outside=stale?null:outsideNow();
  put('outsideLine',outsideText(outside,!!hardware?.lease?.mine&&hardware.lease.state!=='free'));el('outsideLine').hidden=!outside;
- el('outsideFree').hidden=!outside?.model;el('outsideFree').disabled=freeing;el('machine').classList.toggle('warned',!!outside);
+ el('outsideFree').hidden=!outside?.model;el('outsideFree').disabled=freeing;
  put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n')||(q&&!sample.loaded?.length?'本工作台目前沒有執行模型':''));
- const validGPU=Number.isFinite(gpu?.util)&&gpu.util>=0&&gpu.util<=100;
- const validVRAM=Number.isFinite(gpu?.used_mib)&&gpu.used_mib>=0&&gpu.total_mib>0&&gpu.used_mib<=gpu.total_mib;
- const meters=el('runtimeHardware').querySelector('.meters');
- meters.hidden=!(validGPU||validVRAM||sample?.memory);
- el('hardwareMissing').hidden=!meters.hidden;
- put('hardwareMissing','讀不到使用率與顯存');
- put('gpuReadout',validGPU?gpu.util+'%':'未回報');
- put('vramReadout',validVRAM?(gpu.used_mib/1024).toFixed(1)+' / '+(gpu.total_mib/1024).toFixed(1)+' GB':'未回報');
- el('gpuBar').hidden=!validGPU;el('vramBar').hidden=!validVRAM;
- el('gpuBar').value=validGPU?gpu.util:0;
- el('vramBar').max=validVRAM?gpu.total_mib:1;
- el('vramBar').value=validVRAM?gpu.used_mib:0;
- const memory=sample?.memory,validRAM=memory?.free_mib>=0&&memory.total_mib>=memory.free_mib;
- put('ramReadout',validRAM?'還能用 '+(memory.free_mib/1024).toFixed(1)+' GB':'未回報');
- el('ramBar').hidden=!validRAM;el('ramBar').max=validRAM?memory.total_mib:1;el('ramBar').value=validRAM?memory.total_mib-memory.free_mib:0;
+ for(const [id,x] of [['gpu',numbers.use],['vram',numbers.vram],['ram',numbers.ram]]){put(id+'Readout',x.text);el(id+'Bar').hidden=x.share===null;el(id+'Bar').value=x.share??0;}
+ const memory=sample?.memory;el('ramReadout').classList.toggle('low',!!memory?.low);
  if(!memory?.low)memoryRead=false;el('memoryNote').hidden=!memory?.low||memoryRead;
  put('memoryText',memory?.low?'電腦記憶體只剩 '+(memory.free_mib/1024).toFixed(1)+' GB，生圖會變慢。其他程式也可能出錯。關掉不用的大程式就會恢復。':'');
- put('hardwareLabel',gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡');
+ put('hardwareLabel',numbers.name);
  put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
  put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
  talk?.tick();studio?.sheet();
- island?.look({held:elsewhere&&hardware?.lease?.state!=='warm'?held||'顯卡使用中':''});
+ island?.look({card:{share:numbers.vram.share,busy:lease?hardware.lease.state==='busy'||!!q?.running&&!lease.canRelease:!!q?.running,known:!!lease,soon,warned:!!outside}});
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
 function waitShape(job){const known=job&&island?.shape(job);if(known)return known.w/known.h;const options=job?.options??{},text=presets[options.preset]?.text,[w,h]=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:ownSize(options.aspect,ownLimits)??text?.[options.aspect||'16:9'])??[16,9];return w/h;}
@@ -2412,18 +2407,17 @@ async function refreshHardware(){
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
   hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
-  metricsNext=response.status!==404&&el('machine').open?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
- }catch{hardware=null;metricsNext=Date.now()+3500;}
+  cardSilent=!hardware;metricsNext=response.status!==404&&island?.isOpen()?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
+ }catch{hardware=null;cardSilent=true;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();window.noctqSizeChanged?.();}
 }
-// The open panel has a clock of its own. It reads the card every second, and its seconds go on while an answer is late.
-let machineClock=0;
-function watchMachine(){
- clearTimeout(machineClock);if(!el('machine').open)return;
- machineClock=setTimeout(watchMachine,1100-Date.now()%1000); // Just after the full second, or the time shown would skip one now and then.
+// The page of the island shows the card, and has a clock of its own for it. It reads the card every second, and its seconds go on while an answer is late.
+let cardClock=0;
+function watchCard(){
+ clearTimeout(cardClock);if(!island?.isOpen())return;
+ cardClock=setTimeout(watchCard,1100-Date.now()%1000); // Just after the full second, or the time shown would skip one now and then.
  if(!document.hidden){void refreshHardware();showRuntime();}
 }
-el('machine').addEventListener('toggle',()=>{if(el('machine').open)metricsNext=0;watchMachine();});
 // Windows shows it, only while this page is not in front. It may appear on a locked screen, so it names no prompt and no style.
 const canTell=()=>'Notification' in window&&Notification.permission==='granted';
 function askToTell(){if('Notification' in window&&Notification.permission==='default')void Notification.requestPermission();}
@@ -3185,6 +3179,7 @@ prompt.addEventListener('focus',()=>{if(finger.matches)openSet(false);});
  el('wayFailed').onclick=()=>{studio.library(true);switchHistory(false);el('filter').value='failed';el('filter').dispatchEvent(new Event('change'));};
  el('wayTrash').onclick=()=>{studio.library(true);switchHistory(true);};
  el('wayTrain').onclick=()=>el('trainOpen').click();
+ el('wayCard').onclick=()=>island?.open();
  // Something in there waits to be seen.
  const calls=()=>el('moreOpen').classList.toggle('calls',!!el('moreBox').querySelector('.news,.warned'));
  new MutationObserver(calls).observe(el('moreBox'),{subtree:true,attributes:true,attributeFilter:['class']});calls();
@@ -3634,7 +3629,7 @@ function createStudio(){
   // A wide window gives the words, what can be done, and the box a column beside the picture. So nothing lies on it, however much is written. Else there may be room at its right for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
   desktop.classList.toggle('roomy',!now&&!column&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
-  const beside_=!now&&innerHeight<=500;if(el('about').hasAttribute('data-keep')!==beside_){el('about').toggleAttribute('data-keep',beside_);island?.look();} // It stands beside the picture there, so the island goes over the picture.
+  const beside_=!now&&innerHeight<=500,pic=el('canvasSurface');if((pic.dataset.keep==='soft')!==beside_){if(beside_)pic.dataset.keep='soft';else delete pic.dataset.keep;island?.look();} // On a phone that is turned the words stand beside the picture, and the island above them.
   el('toWall').hidden=now||making&&!column||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
   if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
   setOut();
@@ -3650,11 +3645,11 @@ function createStudio(){
   const s=asWhole(),was=desktop.classList.contains('abreast');desktop.classList.toggle('abreast',!!s);cells.hidden=!s;if(!s){if(was)renderNext();return;}
   const n=s.total,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,upright=narrow.matches&&innerHeight>500,gap=narrow.matches?4:8,surface=el('canvasSurface'),W=surface.clientWidth;let cols=1,w=0,h=0,H=surface.clientHeight;
   if(upright){ // The page is as high as they need. Up to four of them are seen without scrolling.
-   cols=n===2&&shape>1.2?1:n>8?3:2;const rows=Math.ceil(n/cols),most=innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-140;
+   cols=n===2&&shape>1.2?1:n>8?3:2;const rows=Math.ceil(n/cols),most=innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140;
    w=Math.floor((W-gap*(cols-1))/cols);h=Math.round(w/shape);if(n<5&&rows*(h+gap)>most){h=Math.floor(most/rows)-gap;w=Math.round(h*shape);}
-   H=rows*(h+gap)-gap;const free=H+60<most?56:0;cells.style.paddingTop=free+'px';desktop.style.setProperty('--set-h',H+free+'px'); // Where there is room they begin below the island.
+   H=rows*(h+gap)-gap;desktop.style.setProperty('--set-h',H+'px');
   }else{
-   cells.style.paddingTop='';for(let c=1;c<=n;c++){const r=Math.ceil(n/c),x=Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r*shape);if(x>w){w=x;cols=c;}}
+   for(let c=1;c<=n;c++){const r=Math.ceil(n/c),x=Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r*shape);if(x>w){w=x;cols=c;}}
    if(w<150&&n>4){cols=Math.max(1,Math.floor((W+gap)/(200+gap)));w=(W-gap*(cols-1))/cols;} // More than one screen of them. They scroll.
    w=Math.floor(w);h=Math.floor(w/shape);
   }

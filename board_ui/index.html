@@ -27,18 +27,29 @@
 <a class="skip" href="#prompt">跳到提示詞</a>
 <div id="glow" aria-hidden="true"><img id="glowImage" alt="" hidden></div>
 
-<!-- island.js draws it, and board.js goes on writing #runtimeState, #stageBar, #emergencyStop and #stopMessage. -->
+<!-- island.js draws it, and board.js goes on writing #runtimeState, #stageBar, #emergencyStop, #stopMessage and all of #isleCard. -->
 <div id="isle" data-form="none" data-tone="run">
  <div id="isleShade"></div>
  <div id="islePill" class="i-glass" hidden>
   <button id="runtimeOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
-  <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
+  <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><span id="isleGpu"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
  </div>
  <section id="isleSheet" class="i-glass" role="dialog" aria-label="現在的工作" tabindex="-1" hidden>
   <header id="isleHead"><div class="i-big"><b id="isleBig"></b></div><p id="stopMessage" hidden></p><p id="isleSub"></p><progress id="stageBar" class="visually-hidden" hidden aria-label="取樣進度"></progress><button id="isleShut" type="button" aria-label="收起"></button></header>
   <div id="isleScroll">
    <div id="isleLeft"><div id="islePic"></div><div id="isleWhat"></div></div>
    <ol id="isleWay" aria-label="步驟"></ol>
+   <section id="isleCard" aria-labelledby="hardwareLabel">
+    <header><strong id="hardwareLabel">顯卡</strong><button type="button" class="i-more" data-act="rare" aria-expanded="false" aria-controls="isleRare"><span>細節</span><svg class="i-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></header>
+    <div class="meters">
+     <div><span>使用率</span><b id="gpuReadout"></b><progress id="gpuBar" aria-label="顯卡使用率" max="1" value="0"></progress></div>
+     <div><span>顯存</span><b id="vramReadout"></b><progress id="vramBar" aria-label="顯存用量" max="1" value="0"></progress></div>
+     <div><span title="還沒被程式用掉的記憶體。改圖時留 8 GB 以上比較順，不夠時會慢一半左右，成品一樣。">電腦記憶體</span><b id="ramReadout"></b><progress id="ramBar" aria-label="電腦記憶體用量" max="1" value="0"></progress></div>
+    </div>
+    <div class="holder"><div><p id="leaseLine"></p><p id="leaseModel"></p></div><button id="gpuRelease" type="button" class="i-act" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button></div>
+    <div class="holder"><p id="outsideLine" hidden></p><button id="outsideFree" type="button" class="i-act" hidden title="請另一個 Ollama 卸載它的模型。Ollama 不會被關閉。">請它讓出</button></div>
+    <div id="isleRare" hidden><p id="runtimeQueue"></p><p id="flowModels"></p><p id="runtimeLoaded"></p><p id="runtimeTime"></p><a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a></div>
+   </section>
    <div id="isleNeeds"></div>
    <section id="isleSeries" aria-label="這一組"></section>
    <section id="isleAfter" aria-labelledby="isleNext"><header><h3 id="isleNext">其他工作</h3><button type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button></header><div id="isleRows"></div></section>
@@ -145,27 +156,7 @@
      <button id="talkOpen" class="way" type="button" aria-controls="talk" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-4.4 0-8 2.8-8 6.4 0 1.9 1 3.6 2.6 4.8L6 19.5l3.3-1.9c.9.2 1.8.3 2.7.3 4.4 0 8-2.8 8-6.4S16.4 5 12 5Z"/></svg><span>對話</span></button>
      <button type="button" class="way" id="wayTrain" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01"/></svg><span>訓練畫風</span></button>
      <button id="settingsOpen" class="way" type="button" title="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg><span>設定</span></button>
-     <details id="machine" class="pop">
-   <summary class="way" title="顯卡狀態"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3m4-3v3m-4 13v3m4-3v3M2.5 10h3m-3 4h3m13-4h3m-3 4h3"/></svg><span>顯示卡</span></summary>
-   <div class="sheet telemetry">
-    <strong id="hardwareLabel">顯卡</strong>
-    <div class="holder"><p id="leaseLine"></p><p id="leaseModel"></p></div>
-    <div id="runtimeHardware">
-     <div class="meters" hidden>
-      <div><span>使用率</span><b id="gpuReadout"></b><progress id="gpuBar" aria-label="GPU 使用率" max="100" value="0"></progress></div>
-      <div><span>顯存</span><b id="vramReadout"></b><progress id="vramBar" aria-label="顯存用量" max="100" value="0"></progress></div>
-      <div><span title="還沒被程式用掉的記憶體。改圖時留 8 GB 以上比較順，不夠時會慢一半左右，成品一樣。">電腦記憶體</span><b id="ramReadout"></b><progress id="ramBar" aria-label="電腦記憶體用量" max="100" value="0"></progress></div>
-     </div>
-     <span id="hardwareMissing" class="quiet">正在讀取顯卡狀態…</span>
-    </div>
-    <button id="gpuRelease" type="button" class="button" hidden title="卸載還留著的模型。下次使用會重新載入。">立即釋出顯卡</button>
-    <p id="outsideLine" hidden></p><button id="outsideFree" type="button" class="button" hidden title="請另一個 Ollama 卸載它的模型。Ollama 不會被關閉。">請它讓出</button>
-    <p id="runtimeQueue"></p>
-    <details class="more"><summary>完整檔名與更新時間</summary><div class="model-list" tabindex="0" role="region" aria-label="目前使用的模型"><p id="flowModels"></p><p id="runtimeLoaded"></p></div>
-    <p class="quiet"><small id="runtimeTime"></small></p></details>
-    <a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a>
-   </div>
-  </details>
+     <button type="button" class="way" id="wayCard" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3m4-3v3m-4 13v3m4-3v3M2.5 10h3m-3 4h3m13-4h3m-3 4h3"/></svg><span>顯卡</span></button>
     </div></section>
    </div>
    <div class="bar" role="group" aria-label="下一句">

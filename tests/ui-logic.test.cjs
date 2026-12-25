@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'wall.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'cardNumbers', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -187,7 +187,7 @@ test('the lease line names the holder, the time and who waits', () => {
   assert.equal(ui.leaseView({state: 'warm', environment: 'test', mine: true, seconds: 3, waiting: []}).canRelease, true);
   assert.equal(ui.leaseView({state: 'warm', environment: 'main', mine: false, seconds: 3, waiting: []}).canRelease, false);
   const free = ui.leaseView({state: 'free', waiting: []});
-  assert.deepEqual([free.idle, free.text, free.model], [true, '顯卡可用', '']);
+  assert.deepEqual([free.idle, free.text, free.model], [true, '顯卡空閒', '']);
   assert.equal(ui.leaseView(undefined), null);
   assert.equal(ui.leaseView({state: 'new-state'}), null);
 });
@@ -200,6 +200,14 @@ test('the lease names the model, and its seconds go on between two answers', () 
   const stays = ui.leaseView({...lease, state: 'warm', mine: true, use: '留給訓練圖的描述', waiting: []});
   assert.deepEqual([stays.text, stays.model, stays.canRelease], ['模型仍留在顯存（已 58 秒）', '模型：Qwen4（留給訓練圖的描述）', true]);
   assert.equal(ui.leaseView({...lease, model: undefined, use: undefined}).model, '模型未回報', 'an older version does not say it');
+});
+
+test('the numbers of the card are the ones that were reported, and nothing else', () => {
+  const whole = {gpu: {name: 'NVIDIA GeForce RTX 5080', util: 98, used_mib: 14650, total_mib: 16303, temp_c: 67}, memory: {free_mib: 16384, total_mib: 65536}}, show = (...a) => { const n = plain(ui.cardNumbers(...a)); return [n.name, ...['use', 'vram', 'ram'].map(k => [n[k].text, n[k].share === null ? null : +n[k].share.toFixed(2)])]; };
+  assert.deepEqual(show(whole), ['RTX 5080 · 67°C', ['98%', .98], ['14.3 / 15.9 GB', .9], ['還能用 16.0 GB', .75]]);
+  assert.deepEqual(show({...whole, gpu: {name: 'NVIDIA RTX A2000', util: 0, used_mib: 0, total_mib: 6144}}).slice(0, 3), ['RTX A2000', ['0%', 0], ['0.0 / 6.0 GB', 0]], 'nothing used is a number too');
+  const none = ['未回報', null]; assert.deepEqual([null, {}, {gpu: null, memory: null}, {gpu: {util: null, used_mib: null, total_mib: null}, memory: {free_mib: null, total_mib: 65536}}, {gpu: {util: 400, used_mib: 9, total_mib: 0}, memory: {free_mib: 9, total_mib: 3}}].map(s => show(s)), Array(5).fill(['顯卡', none, none, none]));
+  assert.deepEqual(show(null, true)[1], ['讀取中', null], 'the first answer is on its way');
 });
 
 test('stage times tolerate missing keys and never print undefined', () => {
