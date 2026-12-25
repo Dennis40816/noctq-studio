@@ -358,7 +358,7 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
  };
  select.onchange=async()=>{saving=true;try{await choose(model(),select.value);}finally{saving=false;draw();}};effortDraws.push(draw);draw();
 }
-const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name+(engineOf(id)==='ollama'?'（較慢）':''),id));
+const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>nameOption(name+(engineOf(id)==='ollama'?'（較慢）':''),id,34));
 // The main large model has a short name. What was kept while it was one of the others still finds it. One of Ollama that is gone gives its place to the first that is left, as on the server.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:(LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)??(engineOf(String(v??''))==='ollama'?LARGE[0]:null))?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
@@ -379,7 +379,7 @@ const patience=ms=>{
  return late.signal;
 };
 if(Object.keys(HELPERS).length>1){
- for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
+ for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>nameOption(text,value,34)));
  writer.onchange=()=>{helper.value=writer.value;helper.dispatchEvent(new Event('change'));};
  el('helperRow').hidden=false;
  try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
@@ -559,7 +559,7 @@ function nameSettings(){
  const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖';
  const usual=wantedPreset==='quality',rest=[!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''],told=[wide,many+' 張',style?.name,...rest].filter(Boolean).join(' · '),seen=[news&&aspect.value==='phone'?'手機':wide,many+' 張',!news&&style?.name,...rest].filter(Boolean).join(' · ');
  const words=el('setWords'),button=el('setOpen');if(words.textContent!==seen)words.textContent=seen;
- {const b=el('artOpen'),name=style?.name||'畫風';b.hidden=!news;b.classList.toggle('on',!!style);if(b.lastChild.textContent!==name)b.lastChild.textContent=name;b.title=style?'畫風：'+name:'選畫風';b.setAttribute('aria-label',b.title);}
+ {const b=el('artOpen'),name=style?.name||'畫風';b.hidden=!news;b.classList.toggle('on',!!style);if(b.lastChild.textContent!==name)nameEnds(b.lastChild,name);b.title=style?'畫風：'+name:'選畫風';b.setAttribute('aria-label',b.title);}
  button.title='怎麼畫：'+told;button.classList.toggle('changed',!!style||!usual||many!=='1'||(news?aspect.value!=='16:9':!!size.value));
  const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'背景、步數、種子';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
  // The shapes stand there as shapes. The two lists stay what holds the choice.
@@ -1170,7 +1170,7 @@ let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
- el('artLabel').textContent=now?.name??'不套用';artMenu.querySelector('summary').title=now?'畫風：'+now.name+(now.lora?' · '+loraName(now.lora,now.name):''):'畫風';
+ nameEnds(el('artLabel'),now?.name??'不套用');artMenu.querySelector('summary').title=now?'畫風：'+now.name+(now.lora?' · '+loraName(now.lora,now.name):''):'畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
@@ -1183,7 +1183,7 @@ function renderArt(){
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
  el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
- if(mine){el('artOwnName').textContent=entry.name;el('artEdit').title='編輯「'+entry.name+'」';}
+ if(mine){nameEnds(el('artOwnName'),entry.name);el('artEdit').title='編輯「'+entry.name+'」';}
  if(artShownLoras!==loras){artShownLoras=loras;list.replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
   const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
@@ -1465,7 +1465,7 @@ const endOffer=()=>{clearTimeout(offerEnds);el('starTo').hidden=true;};
 function offerFolder(j){
  endOffer();const list=(data.folders??[]).filter(f=>f.id!==placeOf(j));if(!list.length)return;
  const say=document.createElement('span'),row=document.createElement('div');say.textContent='已收藏。也移到資料夾？';
- row.append(...list.slice(0,narrow.matches?2:3).map(f=>named(btn('',()=>{endOffer();void noctqFolders.into(j,f.id);}),'移到「'+f.name+'」',FOLDER,f.name)),btn('其他…',()=>{endOffer();noctqFolders.one(j);},'button'));
+ row.append(...list.slice(0,narrow.matches?2:3).map(f=>named(btn('',()=>{endOffer();void noctqFolders.into(j,f.id);}),'移到「'+f.name+'」',FOLDER,nameEnds(document.createElement('span'),f.name))),btn('其他…',()=>{endOffer();noctqFolders.one(j);},'button'));
  el('starTo').replaceChildren(say,row);el('starTo').hidden=false;offerEnds=setTimeout(()=>{if(!el('starTo').matches(':hover,:focus-within'))endOffer();},7000);
 }
 document.addEventListener('pointerdown',e=>{if(!el('starTo').hidden&&!el('starTo').contains(e.target))endOffer();});
@@ -1773,7 +1773,7 @@ const failures=(()=>{
 let shelfKey='';
 function renderShelf(){
  const row=el('folderRow'),list=data.folders??[],all=reelStands(),lost=all?failures.unread():[],key=JSON.stringify([all,lost.map(j=>j.id),list.map(f=>[f.id,f.name])]);if(key===shelfKey)return;shelfKey=key;
- const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');name.textContent=word;b.append(name);return b;};
+ const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');b.append(nameEnds(name,word));return b;};
  const bad=lost.length?[shelf('沒畫成 '+lost.length,lost.length>1?'看這 '+lost.length+' 筆沒畫成的':'看為什麼沒畫成','M12 8v5M12 16.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0',()=>lost.length>1?el('wayFailed').click():studio.show(lost[0]))]:[];bad[0]?.classList.add('lost');
  row.hidden=!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))));
 }
@@ -5451,7 +5451,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  async function list(wanted){
   const mine=++listed,out=await ask('/api/training');if(mine!==listed)return;
   el('trainRestart').textContent=out.restart??'';
-  choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
+  choice.replaceChildren(...out.styles.map(s=>nameOption(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
  el('trainOpen').onclick=()=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list().catch(e=>say(reason(e,'請稍後再開一次。'),true));};

@@ -73,7 +73,7 @@ const models=(()=>{
  // The same choice as in the conversation itself.
  if(LARGE.length){
   const there=el('talkModel'),here=el('modelTalk'),same=()=>{here.value=there.value;};
-  here.replaceChildren(...[...there.options].map(o=>new Option(o.text,o.value)));same();el('modelTalkRow').hidden=false;
+  here.replaceChildren(...[...there.options].map(o=>nameOption(o.text,o.value,34)));same();el('modelTalkRow').hidden=false;
   there.addEventListener('change',()=>{same();draw();});here.onchange=()=>{there.value=here.value;there.dispatchEvent(new Event('change'));};
   effortChoice(el('modelTalkThink'),{model:()=>here.value,chosen:id=>talkLevels.of(id),choose:(id,level)=>talkLevels.choose(id,level),say});
  }
