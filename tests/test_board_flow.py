@@ -1229,6 +1229,15 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
         self.assertFalse(self.main.control('ollama_url')['loaded'])
 
+    def test_a_text_names_the_models_of_the_last_picture(self):
+        """Or ComfyUI forgets them, and the next picture loads them again."""
+        self.answers('一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。')
+        job = self.main.wait(self.main.submit(prompt='一碗拉麵'))
+        drawn = json.loads(Image.open(io.BytesIO(self.main.call('/image/' + job['id'], raw=True)[1])).text['prompt'])
+        loads = lambda graph: sorted(json.dumps(n['inputs'], sort_keys=True) for n in graph.values() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader'))
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一碗拉麵'})[0], 200)
+        self.assertEqual((len(loads(drawn)), loads(self.main.control()['last_writer'])), (3, loads(drawn)))
+
     def test_a_question_leaves_the_models_of_the_last_picture(self):
         self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
 

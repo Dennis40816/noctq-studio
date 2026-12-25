@@ -26,6 +26,8 @@ UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer aga
 # Windows may define a system proxy. Local traffic must never leave through it.
 log = logging.getLogger('noctq-board')
 sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
+LOADERS = 'UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'
+_drawn = {}  # The loaders of the last picture, see beside().
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
@@ -241,6 +243,19 @@ def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=None):
         bell.clear()  # When it rang too early, the look after this one comes after POLL again.
 
 
+def loaders(graph):
+    """The nodes of a picture graph that load its models, under numbers that no graph for a text has."""
+    names = {key: f'1{key:0>2}' for key, n in graph.items() if n['class_type'] in LOADERS}
+    return {name: node(graph[key]['class_type'], **{k: [names[v[0]], v[1]] if isinstance(v, list) else v for k, v in graph[key]['inputs'].items()}) for key, name in names.items()}
+
+
+def beside(graph):
+    """A graph that only writes or looks, together with the loaders of the last picture.
+
+    Nothing asks for them, so ComfyUI does not run them. But it forgets every result that the running graph does not name, and the next picture would load its models again."""
+    return {**{key: n for key, n in _drawn.items() if n not in graph.values()}, **graph}
+
+
 def finished(graph, complete=bool):
     """Return (history record, seconds, peak MiB, submitted again). One crash of ComfyUI costs time, not the job.
 
@@ -268,9 +283,12 @@ def finished(graph, complete=bool):
 
 def execute(graph, save_node):
     """Return (output record, seconds, peak MiB, submitted again) of the picture that save_node wrote."""
+    global _drawn
+
     def pictures(outputs):
         return outputs.get(save_node, {}).get('images', [])
     if tell := sending.get():
         tell(next(n['inputs']['prompt'] for n in graph.values() if n['class_type'] in ('TextEncodeQwenImage21', 'TextEncodeMingImageEdit')))
     record, *numbers = finished(graph, pictures)
+    _drawn = loaders(graph)
     return pictures(record['outputs'])[0], *numbers

@@ -20,7 +20,7 @@ import noctq_effort
 import noctq_names
 import noctq_ollama
 import noctq_stop
-from noctq_comfy import ComfyError, api, clear_staged, finished, upload
+from noctq_comfy import ComfyError, api, beside, clear_staged, finished, upload
 from noctq_config import CONFIG
 from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
@@ -90,7 +90,7 @@ def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature,
 
 
 def _generate(*args, **options):
-    record, *_ = finished(text_graph(*args, **options))
+    record, *_ = finished(beside(text_graph(*args, **options)))
     answer = (record.get('outputs', {}).get('31', {}).get('text') or [''])[0]
     return answer if isinstance(answer, str) else ''
 
