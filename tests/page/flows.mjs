@@ -73,6 +73,12 @@ const isle = {
   press: async (deed, id = '') => { const key = `#isleSheet [data-act=${deed}]${id && `[data-id="${id}"]`}`; await p.until(`!!document.querySelector('${key}')`, deed + ' is there'); await p.click(key); },
   says: text('#isleSay'), told: text('#isleTell')
 };
+// The size that the island says while a picture is drawn is the one that comes. guess() notes it from now on, after a reload too, and guessed() compares.
+const guess = async () => {
+  const source = `setInterval(()=>{if(typeof island==='undefined'||!island)return;const j=data.jobs.find(j=>j.id===data.active),s=j&&island.shape(j);if(s?.exact)sessionStorage.setItem('said.'+j.id,s.w+'x'+s.h);},20)`;
+  await p.send('Page.addScriptToEvaluateOnNewDocument', {source}); await p.run(source);
+};
+const guessed = async least => { const all = await p.run(`data.jobs.map(j=>[kindName(j),sessionStorage.getItem('said.'+j.id),j.result?.size?.join('x')]).filter(x=>x[1]&&x[2])`); assert.ok(all.length >= least, all.length + ' were seen while they were drawn'); assert.deepEqual(all.filter(([, a, b]) => a !== b), []); };
 async function tidy(where) {
   await sleep(60);
   const bad = await p.run(`(()=>{
@@ -480,7 +486,8 @@ const flows = {
     await at([390, 844]); await control({steps_delay: .2}); await send('海邊的小屋'); await p.until(`data.jobs[0].step>1&&!!data.active`); await control({steps_delay: 1.5}); await isle.open(); const [sx, sy] = await hand.box('#isleFoot [data-act=stop]'); for (const wait of [30, 120, 0]) { await hand.press([sx, sy]); await sleep(wait); }
     await p.until(`!data.active&&${text('#isleBig')}==='停了'`, 'it stops from its page too'); assert.deepEqual(await p.run(`[${sheet},data.jobs.length]`), [true, 3]); await p.until(`${text('#isleFoot')}==='回到輸入框'`); assert.match(await p.run(text('#isleWay .halt')), /停在第 \d+ \/ 25 步/); await tidy('stopped, on its page'); await look('stopped-open-390'); await isle.shut(); await p.type('#prompt', '');
 
-    // Work of all kinds at once: a series, two that wait, and a training.
+    // Work of all kinds at once: a series, two that wait, and a training. The earlier pictures go, so that the strip has room.
+    await p.run(`changeArchive(data.jobs.map(j=>j.id),true).then(()=>poll())`); await p.until(`!data.jobs.length`); await p.run('hideToast()');
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{const way=String(u).split('?')[0];if(way==='/api/training'&&window.list)return Response.json({runs:[],running:'',run:null,last:null,...list});if(way==='/api/training-progress'&&window.far)return Response.json(far);return real(u,...r);};
       window.list={running:'水墨',run:{name:'水墨',step:'train',text:'',done:400,total:1000,stopping:false}};window.far={going:true,step:'train',phase:'train',done:420,total:1000,left:3900,after:0,loss:[420,.064],curve:Array.from({length:42},(_,i)=>[i*10+10,.06+.1*Math.exp(-i/9)])};document.querySelector('#trainDialog').dispatchEvent(new Event('close'));})()`);
     await p.until(`/小時/.test(${isle.says})||!${shown('#isleSay')}`, 'the training alone'); await everywhere('training', async where => { const said = await p.run(text('#isleSheet')); for (const part of [/剩 1 小時 5 分/, /訓練「水墨」/, /誤差 0\.064/, /420 \/ 1000 步42%/]) assert.match(said, part, where); });
@@ -493,6 +500,8 @@ const flows = {
       assert.deepEqual(await p.run(`[...document.querySelectorAll('#isleRows .i-title')].map(e=>e.textContent.replace(/\\d+%/,'n%'))`).then(rows => rows.slice(0, 3)), ['雨後的街道', '山上的小屋', '訓練「水墨」'], where);
       assert.equal(await p.run(text('#isleFoot')), '停止整組畫完這張就停'); if (w === 1440) await weights('the page of the island');
     });
+    // A turned phone is low, but without a keyboard the words have room while the caret is in the box.
+    await at([844, 390]); await p.run(`document.querySelector('#prompt').focus()`); await sleep(100); assert.deepEqual(await p.run(`[document.activeElement.id,${shown('#isleSay')},${shown('#emergencyStop')}]`), ['prompt', true, true]); await p.run(`document.activeElement.blur()`);
     // One that waits is taken out, and one that is there already is shown.
     await at([390, 844]); await isle.open(); await isle.press('cancel', await p.run(`data.line[0].id`)); await p.until(`data.line.length===1&&data.line[0].text==='山上的小屋'&&document.querySelectorAll('#isleRows [data-act=cancel]').length===1`, 'it leaves the line'); assert.equal(await p.run(sheet), true);
     await p.click('.i-tile.done'); await p.until(`${closed}&&studio.current()===data.batch.ids[0]`, 'the first one of the series'); await p.type('#prompt', '');
@@ -993,6 +1002,7 @@ const flows = {
     assert.deepEqual(await p.run(now), [2, 1, -1, '和畫面的圖不同', '已固定'], 'a file of one\'s own'); await p.run('studio.make(true)'); await clear('a file of one\'s own');
   },
   async region() {
+    await guess();
     await p.file('#file1', [path.join(folder, 'base.png')]);
     await p.until(shown('#thumb1'));
     await p.click('#regionPanel summary');
@@ -1021,6 +1031,7 @@ const flows = {
     assert.deepEqual(await p.run(`[!!data.jobs[0].options.region_mask,data.jobs[0].options.region_exact,data.jobs[0].options.style.name]`), [true, true, '水墨畫']);
     assert.equal(await p.run('art.key'), 's:ink', 'the look stays for the next part');
     await p.click('#baseUse'); await p.until(`art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
+    await guessed(2);
   },
   async pose() {
     await p.file('#file1', [path.join(folder, 'base.png')]);
@@ -1047,6 +1058,7 @@ const flows = {
     assert.match(await p.run(text('#graphFields')), /姿勢控制control\.safetensors · 強度 0\.7/);
   },
   async pair() {
+    await guess();
     const small = [path.join(folder, 'small.png')];
     const select = async () => {
       await p.click('#regionPanel summary');
@@ -1086,6 +1098,7 @@ const flows = {
     assert.equal(await p.run(`!!regionFile&&!document.querySelector('#canvasMask').hidden`), true, 'the selection stays');
     await make('Paint the middle blue');
     assert.equal(await p.run(both), 1);
+    await guessed(1);
   },
   async writing() {
     const more = '碗緣有一圈細細的藍色花紋，湯面浮著幾點金黃色的油光，後方木桌上放著一雙深色筷子和一個小陶杯。';
@@ -2041,6 +2054,7 @@ const flows = {
   },
   // Jobs that start from one button, and the kinds of background.
   async kinds() {
+    await guess();
     const last = `data.jobs[0]`, option = key => p.run(`${last}.options.${key}??null`), menu = () => p.click('#deeds summary');
     const background = async value => { await p.click('#exampleMenu summary'); await tidy('more'); await p.click(value); await p.key('Escape', 27); };
     const started = async (count, what) => { await p.until(finished(count), what); await p.until(`${shown('#canvasPhoto')}&&document.querySelector('#canvasPhoto').src.includes(data.jobs[0].id)`, what + ' is on the canvas'); };
@@ -2114,6 +2128,7 @@ const flows = {
     await p.click('#canvasInfo').catch(() => { });
     await p.run(`workflowInspector.show(data.jobs[0])`);
     await p.until(shown('#graphFields'), 'the workflow can be read');
+    await guessed(4);
   },
   // The local model looks at the finished picture and says what is missing.
   async followed() {
@@ -2218,6 +2233,7 @@ const flows = {
     assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
   },
   async size() {
+    await guess();
     const note = () => p.run(text('#sizenote')), fill = (id, value) => p.run(`{const x=document.querySelector('${id}');x.value='${value}';x.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const pick = value => p.run(`{const x=document.querySelector('#aspect');x.value='${value}';x.onchange();}`), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `size-${name}.png`)); } };
     await p.click('#newPicture'); await p.click('#setOpen'); assert.equal(await p.run(shown('#ownRow')), false);
@@ -2251,6 +2267,7 @@ const flows = {
     await pick('1:1'); assert.equal(await p.run(shown('#ownRow')), false);
     await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='own'&&document.querySelector('#ownHeight').value==='1200'`, 'the size of the old picture');
     await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone');
+    await guessed(1);
   },
   async steps() {
     const choose = value => p.run(`{const x=document.querySelector('#preset');x.value=${JSON.stringify(value)};x.onchange();}`);

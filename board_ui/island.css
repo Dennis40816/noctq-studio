@@ -76,8 +76,10 @@
 .i-big{font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.01em}
 .i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
 #isleSub{font-size:14px;line-height:20px;color:var(--dim);min-height:20px;overflow-wrap:anywhere}
-#isleSub>span{display:inline-block;max-width:100%}
-#isleSub>span:not(:last-child)::after{content:"·";margin:0 7px;color:var(--faint)}
+/* The dot between two facts belongs to the second one. At the beginning of a line it is cut off, so no line begins or ends with one. */
+#isleSub,.i-facts{margin-left:-18px;clip-path:inset(0 0 0 18px)}
+:is(#isleSub,.i-facts)>span{position:relative;display:inline-block;max-width:100%;padding-left:18px}
+:is(#isleSub,.i-facts)>span::before{content:"·";position:absolute;left:0;width:18px;text-align:center;color:var(--faint)}
 #stopMessage{font-size:14px;line-height:20px;color:var(--warn)}
 #stopMessage:not([hidden])+#isleSub,#isle:not([data-told]) #stopMessage{display:none}
 #isle:not([data-told]) #stopMessage+#isleSub{display:block}
@@ -178,8 +180,6 @@
 .i-given figure{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
 .i-given img{height:44px;border-radius:6px;display:block}
 .i-facts{font-weight:400;font-size:13px;line-height:20px;color:var(--dim);margin-top:4px}
-.i-facts span{display:inline-block;max-width:100%}
-.i-facts span:not(:last-child)::after{content:"·";margin:0 7px;color:var(--faint)}
 
 /* What else goes on */
 #isleAfter>header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}

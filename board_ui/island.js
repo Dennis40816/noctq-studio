@@ -255,9 +255,11 @@ function createIsland(){
  // Where the closed island may be. [data-keep] marks what it never covers: the box while somebody writes, the name and the buttons of the header. A panel that is open counts too.
  // It takes the gap whose middle is nearest to the middle of the screen. Without enough room it gives up its parts one by one, and the picture last.
  const PARTS=['isleMore','isleSigns','isleStep','isleOf','emergencyStop'],writes=()=>!!document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range])');
+ // A keyboard takes height away while the width stays. A phone that is only turned on its side has room.
+ const heights={},keyed=()=>{const seen=window.visualViewport,now=seen?Math.min(innerHeight,seen.height*seen.scale):innerHeight;heights[innerWidth]=Math.max(heights[innerWidth]??0,innerHeight);return now<560&&now<heights[innerWidth]-120&&writes();};keyed();
  function place(v){
   if(open||moves.length)return;
-  const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,tiny=!!v.small||writes()&&innerHeight<560,gaps=[];let from=8;
+  const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,tiny=!!v.small||keyed(),gaps=[];let from=8;
   const taken=[...document.querySelectorAll('[data-keep],.side,.history,#styleAnswer')].filter(x=>x.checkVisibility()).map(x=>x.getBoundingClientRect()).filter(r=>r.width&&r.top<top+48&&r.bottom>top-4).sort((a,b)=>a.left-b.left);
   for(const r of taken){if(r.left-6>from)gaps.push([from,r.left-6]);from=Math.max(from,r.right+6);}if(wide-8>from)gaps.push([from,wide-8]);
   const set=()=>{const w=el('isleRow').offsetWidth,x=gaps.filter(g=>g[1]-g[0]>=w).map(g=>Math.min(Math.max(wide/2-w/2,g[0]),g[1]-w)).sort((a,b)=>Math.abs(a+w/2-wide/2)-Math.abs(b+w/2-wide/2))[0];if(x===undefined)return false;pill.style.width=w+'px';pill.style.translate=x+'px';pill.style.visibility='';return true;};
@@ -549,7 +551,7 @@ function createIsland(){
  }
  let clock=0;
  const tick=()=>{clearTimeout(clock);if(document.hidden)return;clock=setTimeout(tick,500);if(open&&data.batch)candidateNotice();void askTraining();if(view.form!=='none'||news.length)paint();};
- document.addEventListener('visibilitychange',tick);addEventListener('resize',()=>{kind='';paint();});window.visualViewport?.addEventListener('resize',paint);
+ document.addEventListener('visibilitychange',tick);addEventListener('resize',()=>{keyed();kind='';paint();});window.visualViewport?.addEventListener('resize',paint);
  for(const kind of ['focusin','focusout'])document.addEventListener(kind,()=>setTimeout(paint));
  el('trainDialog').addEventListener('close',()=>{runNext=0;void askTraining();});
  // A series that was cut short while nobody looked. seenBatch() has kept which one was told already.

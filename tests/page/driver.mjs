@@ -68,7 +68,7 @@ export async function launch(folder, turn = 1, more = []) {
     };
     p.until = async (expression, what = expression, ms = 30000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (await p.run(expression).catch(() => false)) return;
-      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
+      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the island says: '+(document.querySelector('#islePill')?.checkVisibility()?document.querySelector('#isleSay').textContent:'nothing')+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
     };
     p.go = async url => { await send('Page.navigate', {url}); await p.until('document.readyState==="complete"&&!!studio&&lastBoardRead>0', 'the page is ready'); };
     p.phone = async (w, h) => { await send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: true}); await p.touch(true); };
