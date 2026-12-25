@@ -627,7 +627,8 @@ function addFile(i,f){
  if(i===1&&!slots[0]){err('先放入底圖，再加參考圖。');return}
  err();epoch++;
  if(i===0){previous=pin=null;if(regionFile){clearRegion();toast('已更換底圖，並移除舊選區。');}}
- setSlot(i,f);controls();save();
+ setSlot(i,f);const aside=i===0?layAside():'';controls();save();
+ if(aside)ownWay('改圖時維持這張圖原本的樣子，',aside);
 }
 el('addImage').onclick=()=>el(slots[0]?'pick2':'pick1').click();
 for(let i=0;i<2;i++){
@@ -1069,13 +1070,19 @@ const byUse=(list,key)=>{const at=x=>(n=>n<0?Infinity:n)(artOrder.indexOf(key(x)
 function setArt(next){
  if(next.key&&next.key!=='once')try{localStorage.setItem(ART_USED,JSON.stringify([next.key,...artUsed().filter(k=>k!==next.key)].slice(0,40)));}catch{}
  touchComposer();art=next;artPicked=true;controls(true);save();planAhead();}
-// The style of this base picture. One that has none leaves the choice as it was.
+// A base picture that has no style keeps the look it has. What was chosen for new pictures waits until it leaves. Gives the name of what waits.
+function layAside(){
+ if(artPicked||!art.key)return '';
+ const name=artBefore?'':artEntry()?.name??'';artBefore??={art};art={...NO_ART};return name;
+}
+const ownWay=(text,name)=>toast(text+'畫風「'+name+'」先收起來。',()=>{if(artBefore)setArt({...artBefore.art});},'套用畫風');
+// The style of this base picture.
 function wearLook(j){
- if(artPicked)return;
+ if(artPicked)return '';
  const look=lookOf(j);
- if(!look){if(artBefore){art=artBefore.art;artBefore=null;}return;}
+ if(!look)return layAside();
  const own=artFrom(look),entry=own.key==='once'&&[GAME_LOOK,...ownLooks].find(x=>x.name===look.name&&!styleTemplates.fields(x.text).length);
- artBefore??={art};art=entry?{key:'m:'+entry.name,values:{}}:own;
+ artBefore??={art};art=entry?{key:'m:'+entry.name,values:{}}:own;return '';
 }
 function takeOffLook(){if(artBefore&&!artPicked)art=artBefore.art;artBefore=null;}
 // Which file of the look the next pictures are drawn with. The look keeps the choice.
@@ -1144,7 +1151,7 @@ function renderArt(){
   artFields.replaceChildren(...keys.map(key=>{const label=document.createElement('label'),input=styleField(key,art.values[key]);label.textContent=key;input.oninput=()=>setArt({...art,values:{...art.values,[key]:input.value}});label.append(input);return label;}));
  }else for(const input of artFields.querySelectorAll('input'))if(document.activeElement!==input)input.value=art.values[input.dataset.key]??'';
  artFields.hidden=!keys.length;
- el('artNote').textContent=now?.problem??(!now?'選一種畫風，提示詞照平常寫就好。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
+ el('artNote').textContent=now?.problem??(!now?usesText()?'選一種畫風，提示詞照平常寫就好。':'改圖時維持這張圖原本的樣子。選一種畫風，整張圖就會重新畫成它。':(art.key==='once'?'這個畫風沒有儲存，只用這一次。':'')+(usesText()?(shown?backdropNow()?'透明背景和無縫圖樣只用畫風的文字。':'會附上 '+shown+' 張參考圖。':'')+(artAlone()?'可以不寫提示詞。':''):(regionFile?'只重畫選區，選區外不變。':wearsArt()?'這張圖已經是這個畫風，改圖時會維持。要整張重畫，再點一次它。':'整張圖會重新畫成這個畫風。')+(artAlone()?'可以不寫提示詞。':'')+(shown?'改圖只用畫風的文字，不附參考圖。':'')));
 }
 // One input of a template. The field 畫風 offers the names of the list.
 function styleField(key,value=''){
@@ -1237,17 +1244,18 @@ function scrollCompose(){studio?.library(false);prompt.focus({preventScroll:true
 // pin: true or false is the person's own choice. null leaves it to the page: a file they brought stays, a finished picture does not.
 let pin=null;
 const pinned=()=>pin??!!slots[0]?.file;
-function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);wearLook(j);}
+function setBase(j,keepView){previous={id:j.id,url:j.result.url};setSlot(0,null,'沿用歷史成品',j.result.url,keepView);slots[0].look=lookOf(j);return wearLook(j);}
 const undoBase=before=>()=>{putDraft(before);toast('已復原原本的底圖。');};
 function asPrevious(j,keepView=false){
  const hadDraft=!!prompt.value.trim(),before=regionFile||slots[0]?.file?snapshotDraft():null,area=!!regionFile;
  if(!slots[0]||intent!=='edit')pin=null;
  epoch++;intent='edit';
- setBase(j,keepView);controls();
+ const aside=setBase(j,keepView);controls();
  const now=artNow(),worn=now?.text?wearsArt()?'，會維持它的畫風「'+now.name+'」':'，會改成「'+now.name+'」畫風':'',off=!before&&worn&&!wearsArt();
  err();count();save();scrollCompose();
  // On a phone the base stands above the box, so there is only something to say when more has changed.
- if(!narrow.matches||worn||area||hadDraft||before)toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
+ if(aside&&!before)ownWay('改圖時維持這張圖原本的樣子，'+(hadDraft?'草稿也還在。':''),aside);
+ else if(!narrow.matches||worn||area||hadDraft||before)toast((area?'成品已設為底圖，舊選區已移除':'成品已設為底圖')+worn+(hadDraft?'，已保留目前草稿。':'。'),before?undoBase(before):off&&(()=>{setArt({...NO_ART});toast('改圖時維持這張圖原本的樣子。');}),off?'不換畫風':undefined);
 }
 // The wider format and the cut-out of this base picture that were already sent. A job that failed did not use them up.
 const shapeSent=()=>!!reuse&&reuse.slots[0]===slots[0]&&reuse.size===size.value&&reuse.backdrop===backdrop&&data.jobs.find(j=>j.id===reuse.id)?.status!=='failed';
@@ -1352,7 +1360,8 @@ async function copy(text,msg){try{await navigator.clipboard.writeText(text);toas
 function btn(label,fn,cls='button'){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b;}
 const asked=j=>j.options?.typed||j.prompt;
 const sentText=j=>j.options?.sent||j.prompt;
-const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style?'改畫風':'改圖':'生圖';
+// The same words as on the button that sent it. An edit that keeps the style of its picture is an edit; only a style that is new for the picture changes it.
+const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style&&!j.options.kept?j.options.style_only?'改畫風':'改圖並換畫風':'改圖':'生圖';
 function makeRow(j){
  const f=el('card').content.cloneNode(true),node=f.querySelector('.job'),q=x=>node.querySelector(x);
  const t={node,q,staticKey:null,dynKey:null};node.id='job-'+j.id;
@@ -2358,7 +2367,7 @@ async function poll(hold=0){
    maxRows=PAGE_ROWS;
    if(finished.status==='done')toast('已完成，已切到成品。');
   }
-  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
+  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());if(lookOf(j))art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
@@ -5661,7 +5670,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const show=button('',()=>showResult(id),'view-'+id);show.className='batch-open';show.title='在畫布查看';show.append(imageFor(j));
    const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star star';showStar(star,j);
    thumb.append(show,star);
-  }else if(j&&!j.archived_at)thumb.append(...lacking(j));
+  }else if(j&&!j.archived_at){const none=document.createElement('div');none.className='batch-open none';none.append(...lacking(j));thumb.append(none);} // laid out like a picture
   else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
   const deeds=document.createElement('div');deeds.className='batch-deeds';
   if(pickable(id)){
