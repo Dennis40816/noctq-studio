@@ -112,7 +112,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('wall', 'create', 'line', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('wall', 'create', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

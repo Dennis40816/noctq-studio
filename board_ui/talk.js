@@ -587,7 +587,13 @@ function createTalk(){
   }catch{}
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();
  })();
+ // An answer that is on its way while nobody sees it, for the island.
+ function going(){
+  if(!run||seen())return null;
+  const {turn,state,since}=run,said=waitWords(state,(Date.now()-since)/1000,usual());
+  return {question:turn.question,model:turn.model.split('/').pop(),...(turn.answer?{title:'正在回答',detail:''}:said)};
+ }
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {tick,bring,bulk,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {going,tick,bring,bulk,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
 }
 if(LARGE.length)talk=createTalk();

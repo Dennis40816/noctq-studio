@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/wall.css?v={{assets}}">
 <script defer src="/static/folders.js?v={{assets}}"></script>
 <script defer src="/static/wall.js?v={{assets}}"></script>
+<link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
@@ -20,36 +21,41 @@
 <script defer src="/static/phone.js?v={{assets}}"></script>
 <script defer src="/static/words.js?v={{assets}}"></script>
 <script defer src="/static/windows.js?v={{assets}}"></script>
+<script defer src="/static/island.js?v={{assets}}"></script>
 </head>
 <body>
 <a class="skip" href="#prompt">跳到提示詞</a>
 <div id="glow" aria-hidden="true"><img id="glowImage" alt="" hidden></div>
 
-<header class="topbar">
- <section class="runtime" data-state="ready" aria-label="工作進度">
-   <button id="runtimeOpen" type="button" aria-label="看顯卡在做什麼"></button>
-  <i class="dot" aria-hidden="true"></i>
-  <div class="runtime-copy">
-   <strong id="runtimeState" role="status">連線中</strong>
-   <span id="runtimeStep"></span>
-   <span id="runtimeETA" hidden></span>
-   <span id="runtimeModel"></span>
-   <span id="stopMessage" role="status" hidden></span>
+<!-- island.js draws it, and board.js goes on writing #runtimeState, #stageBar, #emergencyStop and #stopMessage. -->
+<div id="isle" data-form="none" data-tone="run">
+ <div id="isleShade"></div>
+ <div id="islePill" class="i-glass" hidden>
+  <button id="runtimeOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
+  <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
+ </div>
+ <section id="isleSheet" class="i-glass" role="dialog" aria-labelledby="isleBig" tabindex="-1" hidden>
+  <header id="isleHead"><div class="i-big"><b id="isleBig"></b></div><p id="stopMessage" hidden></p><p id="isleSub"></p><progress id="stageBar" class="visually-hidden" hidden aria-label="取樣進度"></progress><button id="isleShut" type="button" aria-label="收起"></button></header>
+  <div id="isleScroll">
+   <div id="isleLeft"><div id="islePic"></div><div id="isleWhat"></div></div>
+   <ol id="isleWay" aria-label="步驟"></ol>
+   <div id="isleNeeds"></div>
+   <section id="isleSeries" aria-label="這一組"></section>
+   <section id="isleAfter" aria-labelledby="isleNext"><header><h3 id="isleNext">其他工作</h3><button type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button></header><div id="isleRows"></div></section>
   </div>
-  <div id="barDock"><progress id="stageBar" hidden aria-label="取樣進度"></progress></div>
-  <button id="emergencyStop" type="button" hidden title="停止目前的任務與後續候選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg><span id="stopLabel">停止</span></button>
+  <footer id="isleFoot"></footer>
  </section>
-</header>
+ <p id="runtimeState" class="visually-hidden" role="status">連線中</p>
+ <p id="isleTell" class="visually-hidden" role="status"></p>
+</div>
 
 <main id="desktop" data-view="home">
 <section id="stage" aria-label="畫布">
  <div id="canvasSurface">
   <div id="canvasFrame" tabindex="0" role="region" aria-label="圖片畫布，按兩下切換原尺寸，放大後拖曳或用方向鍵移動"><img id="canvasPhoto" alt="畫布上的圖片" hidden><img id="canvasVeil" alt="" hidden><div id="canvasTiles" role="img" aria-label="圖樣重複排列的樣子" hidden></div></div>
-  <section id="canvasWaiting" hidden aria-label="生成進度">
+  <section id="canvasWaiting" hidden aria-label="正在畫的圖">
    <img class="step-picture" alt="" hidden>
-   <div class="wait-words"><p id="canvasAsked"></p><button type="button" id="canvasWritten" class="sent-note" title="看完整文字" hidden></button></div>
-   <div class="wait-text"><strong id="canvasPhase" role="status"></strong><span id="canvasSteps"></span><span id="canvasEstimate"></span><button type="button" id="canvasDetails" class="ghost named" hidden>查看詳情</button><span id="stopDock"></span></div>
-   <div id="canvasMeter"></div>
+   <div class="wait-words"><p id="canvasAsked"></p></div>
   </section>
   <figure id="stepCorner" hidden><img class="step-picture" alt="目前畫到這一步的樣子" hidden><figcaption>目前畫到這裡</figcaption></figure>
   <i id="growLine" aria-hidden="true" hidden></i>
@@ -100,7 +106,6 @@
  <button type="button" id="aboutPlace" class="ghost named" hidden></button>
  <div id="aboutBefore" class="versions"></div>
  <div class="now"><img id="aboutPicture" alt="" hidden><div id="aboutWords" class="told"></div><div id="aboutMates" hidden></div><div id="aboutRow" class="told-row"><span id="aboutFacts"></span><button type="button" id="aboutMore" class="text-action" aria-expanded="false" aria-controls="aboutWords" hidden>全文</button><button type="button" id="aboutUse" class="button">拿來改寫</button><button type="button" id="aboutCopy" class="button">複製</button></div></div>
- <button type="button" id="sentNote" class="sent-note" title="看完整文字" hidden></button>
  <div id="aboutAfter" class="versions"></div>
 </section>
 
@@ -118,8 +123,7 @@
   </section>
   <div id="starTo" role="group" aria-label="放進資料夾" hidden></div>
   <div id="wayOn">
-   <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
-   <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button><button class="text-action" type="button" id="lineLast">取消最後一件</button></div>
+   <div id="candidateNote" hidden><span id="candidateState" role="status"></span></div>
   </div>
  </div>
 
@@ -170,7 +174,7 @@
  </div>
 
  <form id="form" class="box">
-  <div id="panelHead">
+  <div id="panelHead" data-keep>
    <div id="modeSwitch" class="switch" role="group" aria-label="這句話要做什麼"><button type="button" id="modeEdit" aria-pressed="false"><img id="modePicture" alt="" hidden><span>改這張</span></button><button type="button" id="modeNew" aria-pressed="true">畫新的</button></div>
    <span id="counter" hidden>0 / 4,000</span>
    <div id="promptBar" hidden><button type="button" id="promptBack" class="ghost" title="復原" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.500 11.500 9 16M5 11.500h9.500a5 5 0 0 1 0 10H11"/></svg><span>復原</span></button><button type="button" id="promptClear" class="ghost" title="清空提示詞"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg><span>清空</span></button><button type="button" id="writeWide" class="ghost" hidden></button></div>

@@ -32,8 +32,7 @@ const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...c
 const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails();
 varyWords.onchange=()=>{touchComposer();save();setButton();};
 let candidates=null;
-// The server runs the batch. candidates is its view: id, total, done, left, current.
-const batchPlace=b=>b.total-b.left;
+// The server runs the batch. candidates is its view: id, total, done, left, current. The island tells how far it is.
 function candidateNotice(){
  const b=candidates,planned=quantity.validity.valid&&quantity.valueAsNumber>1;
  quantity.disabled=sending;
@@ -44,16 +43,14 @@ function candidateNotice(){
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
- el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
- el('stopCandidates').hidden=!b||!b.left;
- const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
-  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ el('candidateNote').hidden=!planned;queue.draw();
+ const value=planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{touchComposer();setButton();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();};
 quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity())el('setOpen').focus();}};
-let studio=null,talk=null;
+let studio=null,talk=null,island=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
 const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upright, or turned on its side. board.css asks the same.
@@ -464,12 +461,6 @@ function unfolds(words){
  words.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();turn();}};return words;
 }
 const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();return t.length>size?t.slice(0,size)+'…':t;};
-function renderLine(){
- const all=lineNow(),n=all.length;el('lineNote').hidden=!n;if(!n)return;
- const next=all[0],words=shorten(next.text,24),pictures=all.reduce((sum,x)=>sum+x.count,0);
- const value=(data.line_note?data.line_note+' ':'')+'排隊 '+n+' 件'+(pictures>n?'，共 '+pictures+' 張':''),rest=words?'。下一件：'+words:'。';
- if(el('lineState').textContent!==value+rest){el('lineCount').textContent=value;el('lineNext').textContent=rest;}
-}
 const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
 async function leaveLine(ids){
  const gone=data.jobs.filter(j=>ids.includes(j.id));
@@ -482,7 +473,6 @@ async function leaveLine(ids){
  }catch(e){toastError('沒有取消排隊。'+reason(e,'請再試一次。'));}
  finally{listingTag=null;listingBody=null;void poll();}
 }
-el('lineLast').onclick=()=>{const last=lineNow().at(-1);if(last)void leaveLine([last.id]);};
 // Everything that is made or waits, from the canvas and from the training page. Each one can be taken out by itself.
 const queue=(()=>{
  const dialog=el('queueDialog'),list=el('queueList'),note=el('queueNote'),all=el('queueAll'),STEPS={describe:'寫描述',check:'檢查描述',cut:'去背',train:'訓練',try:'試畫'};
@@ -495,7 +485,7 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:'畫圖，正在做',word:el('emergencyStop').checkVisibility()?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
@@ -1626,7 +1616,6 @@ const about=(()=>{
  new ResizeObserver(fit).observe(words);
  return {show,close:()=>turn(false),isOpen:()=>open,box};
 })();
-for(const id of ['canvasWritten','sentNote'])el(id).onclick=()=>{studio.info(true);el('infoClose').focus({preventScroll:true});};
 const infoRow={node:el('infoMore'),q:()=>el('infoMore')};
 let infoKey=null;
 const lookState=id=>{const l=data.looking;return !l?'':l.now===id?'now':l.waiting?.includes(id)?'waiting':l.failed?.id===id?'failed':'';};
@@ -2253,9 +2242,8 @@ function giveBack(id,batch){
  if(sent&&same){art=sent.art;artPicked=true;quantity.value=sent.quantity;if(sent.slots[0]===slots[0]){size.value=sent.size;backdrop=sent.backdrop;}}
  written=sent?sent.written:o.expanded||o.expand?null:{text};
  prompt.value=text;controls(true);count();save();setButton();givenBack=id;
- // The list was faster than the answer to the stop, so its message came too early to speak of the words.
  if(failed)toast(text.trim()?'提示詞已放回輸入框。':'設定已放回。');
- else if(job.status==='failed'&&data.active!==id)toast(data.active||lineNow().length?'已停止，提示詞已放回。接著畫下一件。':text.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
+ else if(job.status==='failed'&&data.active!==id)island?.ended(job); // The list was faster than the answer to the stop.
 }
 // The words of an earlier job, as they were typed. The settings stay as they are now.
 function sayAgain(j){
@@ -2325,16 +2313,9 @@ function showRuntime(){
  if(!meter.hidden){meter.max=current.total;meter.value=current.step;}
  const vision=data.vision?.stage;
  const centered=(occupied()||!!data.redrawing&&studio?.current()===data.redrawing)&&!el('canvasPhoto').hasAttribute('src')&&(studio?.waitsFor(data.active)??true);
- const nextDock=el(centered?'canvasMeter':'barDock');
- if(meter.parentElement!==nextDock)nextDock.append(meter);
  el('canvasWaiting').hidden=!centered;
  if(centered)shapeWaiting(current,meter);
- el('canvasDetails').hidden=!current||studio?.current()!==current.id;
  showStep(stale?null:current,centered);
- // One progress report at a time: the sheet has it, or the pill in the top line.
- const pill=el('runtimeState').closest('.runtime'),stopDock=centered?el('stopDock'):pill,stopButton=el('emergencyStop');
- if(stopButton.parentElement!==stopDock){const focused=document.activeElement===stopButton;stopDock.append(stopButton);if(focused)stopButton.focus();}
- pill.classList.toggle('docked',centered&&!stale&&el('stopMessage').hidden);
  renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
  const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||'等待讀圖服務回報';
@@ -2344,33 +2325,19 @@ function showRuntime(){
  const gpu=sample?.gpu,q=sample?.queue;
  const put=(id,value)=>{const x=el(id);if(x.textContent!==value)x.textContent=value;};
  const phase=splitStage(current?.stage),lease=stale?null:leaseView(hardware?.lease,Math.floor((Date.now()-hardware?.at)/1000));
- put('runtimeStep',centered?'':step);
  document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
  put('runtimeTime',stale&&lastBoardRead?'最後回報 '+time(lastBoardRead):sample?'更新於 '+time(sampleTime):lastBoardRead?'工作台回報 '+time(lastBoardRead):'尚未連線');
- const eta=stale?'':!current&&!el('visionProgress').hidden?
-  [el('visionElapsed').textContent,el('visionETA').textContent].filter(Boolean).join(' · '):samplingEstimate(current,Date.now());
- put('runtimeETA',eta);el('runtimeETA').hidden=!eta||centered;
- if(centered){
-  put('canvasAsked',current?asked(current):'');
-  put('canvasPhase',stale?'等待工作台重新連線':plainStage(phase.title)||(current?.status==='queued'?'排隊中':'準備生成'));
-  put('canvasSteps',meter.hidden?'':current.step+' / '+current.total+' 步');
-  put('canvasEstimate',stale?'暫停顯示上次進度':[phase.detail,eta].filter(Boolean).join(' · ')||(!meter.hidden?'取樣進度由後端回報':'尚無可用的剩餘時間'));
- }
- // What the image model really gets, from the moment it is known: on the waiting sheet, or beside the base picture.
- const words=!stale&&current?sentText(current):'',news=words&&words!==asked(current)?'送進模型：'+words:'';
- for(const [id,wanted] of [['canvasWritten',centered],['sentNote',studio?.current()===data.active]]){put(id,wanted?news:'');el(id).hidden=!wanted||!news;}
+ if(!stale)samplingEstimate(current,Date.now()); // It keeps the countdown, which the island shows.
+ if(centered)put('canvasAsked',current?asked(current):'');
  const namesInUse=q?.models||[];
  const mine=!!data.active||!!data.analyzing||reading||assisting||sending;
  // The card reading trails the job list by a few seconds.
  const settling=Date.now()<settledAt+8000&&hardware?.lease?.mine!==false;
  const checking=!mine&&!stale&&!!data.looking?.now;
- const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease),target=phase.detail||'';
- el('runtimeState').closest('.runtime').dataset.state=stale?'unknown':mine?'busy':elsewhere?'shared':'ready';
+ const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
+ const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
- put('runtimeModel',stale?'':target);
- const opens=el('runtimeOpen'),label=stale?'看顯卡狀態':data.active?'看正在畫的圖':hardware?.lease?.mine&&hardware.lease.task==='train'?'打開訓練視窗':'看顯卡在做什麼',hint=[label,stale?'':target].filter(Boolean).join('\n');
- if(opens.title!==hint){opens.title=hint;opens.setAttribute('aria-label',label);}
  put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
@@ -2399,14 +2366,15 @@ function showRuntime(){
  put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
  put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
  talk?.tick();studio?.sheet();
+ island?.look({held:elsewhere&&hardware?.lease?.state!=='warm'?held||'顯卡使用中':''});
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
-function waitShape(job){const options=job?.options??{},text=presets[options.preset]?.text,[w,h]=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:ownSize(options.aspect,ownLimits)??text?.[options.aspect||'16:9'])??[16,9];return w/h;}
+function waitShape(job){const known=job&&island?.shape(job);if(known)return known.w/known.h;const options=job?.options??{},text=presets[options.preset]?.text,[w,h]=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:ownSize(options.aspect,ownLimits)??text?.[options.aspect||'16:9'])??[16,9];return w/h;}
 function shapeWaiting(job,meter){
  const sheet=el('canvasWaiting').style;
  sheet.setProperty('--shape',String(waitShape(job)));sheet.setProperty('--done',String(meter.hidden?0:meter.value/meter.max));
 }
-// The newest step, blurry and small. A text picture grows on the waiting sheet, an edit in the corner beside its base picture.
+// The newest step, blurry and small. It grows where the finished picture will stand. The numbers are on the island.
 function showStep(job,centered){
  const from=job?.status==='running'&&job.preview>0?'/api/preview/'+job.id+'?n='+job.preview:'';
  const [sheet,corner]=[el('canvasWaiting'),el('stepCorner')].map(x=>x.querySelector('img'));
@@ -2417,7 +2385,7 @@ function showStep(job,centered){
  }
  el('stepCorner').hidden=corner.hidden;
  // The change of a picture grows in its place: over it when the step shows the same frame, else small in the corner. A thin line at its edge says how far it is.
- const part=job?.status==='running'&&job.total>0?job.step/job.total:0,line=el('growLine');line.hidden=centered||!part||studio?.waitsFor(job?.id)===false;
+ const part=job?.status==='running'&&job.total>0?job.step/job.total:0,line=el('growLine');line.hidden=!part||studio?.waitsFor(job?.id)===false;
  el('canvasSurface').style.setProperty('--done',String(part));
 }
 for(const picture of document.querySelectorAll('.step-picture')){
@@ -2428,6 +2396,7 @@ for(const picture of document.querySelectorAll('.step-picture')){
  };
  picture.onerror=()=>{picture.hidden=true;};
 }
+el('canvasWaiting').onclick=()=>island?.open();
 async function refreshHardware(){
  if(document.hidden||metricsBusy||Date.now()<metricsNext)return;
  metricsBusy=true;const begun=Date.now();
@@ -2439,15 +2408,6 @@ async function refreshHardware(){
  }catch{hardware=null;metricsNext=Date.now()+3500;}
  finally{metricsBusy=false;showRuntime();window.noctqSizeChanged?.();}
 }
-// The pill opens what it tells about: the picture that is drawn, the training, or else the panel of the card.
-el('runtimeOpen').onclick=async()=>{
- const job=pollingError?null:data.jobs.find(j=>j.id===data.active),lease=hardware?.lease;
- if(job)return studio.show(job);
- // A training also writes, checks and cuts out. The card then names only that step.
- const ours=!pollingError&&!data.analyzing&&!data.looking?.now&&!reading&&!assisting&&lease?.mine&&lease.state==='busy'&&lease.task!=='chat';
- if(ours&&(lease.task==='train'||await trainingRuns())){if(!document.querySelector('dialog[open]'))el('trainOpen').click();return;}
- studio.make(false);openMore(true);el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});
-};
 // The open panel has a clock of its own. It reads the card every second, and its seconds go on while an answer is late.
 let machineClock=0;
 function watchMachine(){
@@ -2476,7 +2436,7 @@ async function poll(hold=0){
   const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks(restoredDraft?[]:[load().previous,studio?.awaits()])},signal:AbortSignal.timeout(5000+hold)});
   if(seq!==requestNumber||seq<=applied)return;
   quick=r.ok||r.status===304&&hold>0&&Date.now()-begun>hold*.8;
-  if(r.status!==304&&!r.ok)throw Error('讀取歷史失敗，請重新整理。');
+  if(r.status!==304&&!r.ok)throw Object.assign(Error('讀取歷史失敗，請重新整理。'),{said:(await r.json().catch(()=>null))?.error});
   const supportsStyle=r.headers.get('X-NoctQ-Style-Fill')==='1';
   if(styleFillAvailable!==supportsStyle){
    styleFillAvailable=supportsStyle;el('styleDialog').dispatchEvent(new Event('style-capability'));
@@ -2502,31 +2462,24 @@ async function poll(hold=0){
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
   data=withOlder(next);lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(ended){
-   const stopped=wasStopped(ended),told=failureOnCanvas(ended.id);
+   const stopped=wasStopped(ended);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
-   if(ended.status==='failed'&&!stopped&&!told)showNotice((ended.reference_url?'改圖':'生圖')+'失敗：'+(ended.error||'沒有回報原因。'),redoLabel(ended,'帶回原設定'),()=>redo(ended),true);
    // Only on the page that sent it. Another one that is open has no words to get back.
    const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
    const goesOn=!candidates&&(next.active&&next.active!==ended.id||lineNow().length);
-   if(goesOn&&stopped){toast(givenBack===ended.id&&prompt.value.trim()?'已停止，提示詞已放回。接著畫下一件。':'已停止，接著畫下一件。');if(studio?.current()===ended.id)studio.source();}
-   // A picture from the line that is not on the canvas says so, unless a failure still waits to be read.
-   if(ended.status==='done'&&!before&&!candidates&&!ended.options?.redraw_of&&studio?.current()!==ended.id&&!studio?.onWall()&&(el('notice').hidden||!el('notice').classList.contains('failed')))showNotice('畫好了：'+(shorten(asked(ended),30)||kindName(ended)),'看這張',()=>studio?.show(data.jobs.find(x=>x.id===ended.id)??ended));
+   if(goesOn&&stopped&&studio?.current()===ended.id)studio.source();
+   island?.ended(ended,!!before);
   }
   if(repeated&&repeated!==next.redrawing){
    const j=data.jobs.find(x=>x.id===repeated&&x.result);
-   if(j){studio?.advance(j.options.redraw_of,j);showNotice('上一張沒有照做「'+(j.options.missed??[]).join('、')+'」，所以補畫了這張。',otherOf(j)?'看上一張':'',()=>{const k=otherOf(j);if(k)studio?.show(k);});}
+   if(j){studio?.advance(j.options.redraw_of,j);island?.again(j,j.options.missed??[]);}
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
   if(before&&!candidates&&next.last_batch?.id===before.id){
    const {done:n,total,reason}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+' 張後停止。':n+' 張候選都畫好了。');
-   if(next.last_batch.reason)batchEnded(next.last_batch);
-   else{
-    const b=next.last_batch,done='已完成 '+b.done+' 張候選';seenBatch(b);
-    if(b.warned>0)showNotice(done+'，其中 '+b.warned+' 張請確認。');else toast(done+'。');
-   }
+   island?.series(next.last_batch);
   }
-  if(finished&&data.jobs.find(j=>j.id===finished.id)?.stage==='已停止'&&(givenBack===finished.id||!failureOnCanvas(finished.id)))toast(givenBack!==finished.id?'已停止。':prompt.value.trim()?'已停止，提示詞已放回輸入框。':'已停止，設定已放回。');
   if(finished && el('filter').value==='active'){
    el('filter').value=finished.status;noctqFolders.leave();
    maxRows=PAGE_ROWS;
@@ -2534,22 +2487,17 @@ async function poll(hold=0){
   }
   if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,true);if(lookOf(j))art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
- }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
+ }catch(e){if(seq===requestNumber){const before=pollingError;pollingError=e.said||true;if(!before)setButton();}} // What the server said, or only that it is gone.
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
 el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{maxRows=PAGE_ROWS;draw();};
 el('more').onclick=()=>{if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else void loadOlder();};
 function seenBatch(b){try{localStorage.setItem('noctq.seenBatch',b.ended);}catch{}}
-function batchEnded(b){
- const left=b.total-b.done,first=data.jobs.find(j=>j.id===b.id);seenBatch(b);
- showNotice('批次完成 '+b.done+' / '+b.total+' 張後停止：'+String(b.reason).replace(/[。.！!？?]?$/,'。')+(b.warned>0?'已完成的有 '+b.warned+' 張請確認。':''),'帶回設定，準備剩下 '+left+' 張',first?()=>void restore(first,left):null,true);
-}
 // Things a reload would otherwise hide: a stopped batch, images that were not kept.
 function welcome(){
- const last=data.last_batch;let seen='';try{seen=localStorage.getItem('noctq.seenBatch')}catch{}
- if(last?.reason&&last.ended!==seen)batchEnded(last);
- else if(startDraft.images>0&&!slots[0]){showNotice('上次草稿的圖片不會保存，請重新加入。提示詞與設定都還在。');save();}
+ island?.welcome(data.last_batch);
+ if(startDraft.images>0&&!slots[0]){showNotice('上次草稿的圖片不會保存，請重新加入。提示詞與設定都還在。');save();}
 }
 async function bytes(f){const file=await pictureFile(f);return new Promise((ok,bad)=>{const r=new FileReader();r.onerror=bad;r.onload=()=>ok(String(r.result).split(',')[1]);r.readAsDataURL(file);});}
 // Never retry a POST or infer success from idle time.
@@ -2565,7 +2513,8 @@ function accepted(j){
  data.jobs=[j,...data.jobs.filter(x=>x.id!==j.id)];data.recent++;listingTag=null;listingBody=null;
  return j;
 }
-el('stopCandidates').onclick=async()=>{
+// The picture of the moment comes to its end, and the ones after it are dropped.
+async function stopRest(){
  const key=candidates?.current;if(!key)return;
  try{
   const r=await fetch('/api/stop',{method:'POST',signal:AbortSignal.timeout(7000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({key,scope:'rest'})});
@@ -2573,7 +2522,7 @@ el('stopCandidates').onclick=async()=>{
   toast('這張完成後就停止，後面的不再生成。');
  }catch(e){toastError('沒有停止後續。'+reason(e,'請再試一次。'));}
  finally{listingTag=null;listingBody=null;void poll();}
-};
+}
 window.addEventListener('pageshow',e=>{if(e.persisted){setButton();void poll();}});
 el('form').onsubmit=async e=>{
  e.preventDefault();if(submit.disabled)return;
@@ -2882,7 +2831,7 @@ imagePreview.addEventListener('close',()=>{
 });
 // Two fingers on any picture of the page take it from there to the whole screen, whatever a press on it does. It never leaves the fingers.
 // Where the picture stands only says which one it is, so a list may draw itself anew meanwhile.
-const LARGE_ONES='.image-preview-frame,.compare-track,.draw-work',LAYERS='dialog,.side,.history,.sheet,.topbar,.composer,#about.open,#toast'; // The first ones do it themselves. What lies below one of the others is not meant.
+const LARGE_ONES='.image-preview-frame,.compare-track,.draw-work',LAYERS='dialog,.side,.history,.sheet,#isle,.composer,#about.open,#toast'; // The first ones do it themselves. What lies below one of the others is not meant.
 function pictureUnder(x,y){
  for(const e of document.elementsFromPoint(x,y)){
   if(e.localName==='img')return e.closest(LARGE_ONES)||e.id==='canvasVeil'?null:e.naturalWidth?e:null;
@@ -3666,6 +3615,7 @@ function createStudio(){
   desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);
   // Room at the right of the picture for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight;desktop.classList.toggle('roomy',!now&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
+  const beside_=!now&&innerHeight<=500;if(el('about').hasAttribute('data-keep')!==beside_){el('about').toggleAttribute('data-keep',beside_);island?.look();} // It stands beside the picture there, so the island goes over the picture.
   el('toWall').hidden=now||making||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
   if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
  }
@@ -4020,7 +3970,7 @@ function createStudio(){
  function reuse_(j){if(!j)return;if(j.reference_url){const from=data.jobs.find(x=>x.id===j.options?.previous&&x.result&&!x.missing&&!x.archived_at);if(from)asPrevious(from,true);}else if(slots[0])clearRefs(true);sayAgain(j);prompt.focus({preventScroll:true});}
  el('basePin').onclick=()=>{pin=!pinned();if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);el('canvasRedraw').onclick=()=>void drawAgain(job);
- el('canvasWhy').onclick=el('canvasDetails').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
+ el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
  // A picture can be dropped anywhere. The two tiles take their own drops first.
  desktop.ondragover=e=>{if(!e.defaultPrevented&&e.dataTransfer?.types?.includes('Files')){e.preventDefault();desktop.classList.add('drag')}};
@@ -4060,7 +4010,7 @@ backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
  const rest=()=>{from=null;far=0;sign.hidden=true;sign.classList.remove('due');};
  document.addEventListener('touchstart',e=>{
   if(busy)return;rest();
-  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,.drawer,#form,#about.open,#styleAnswer,#fan')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
+  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),.side,.sheet,.drawer,#form,#about.open,#styleAnswer,#fan,#isle')||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
   from={x:e.touches[0].clientX,y:e.touches[0].clientY,on:false};
  },{passive:true});
  document.addEventListener('touchmove',e=>{

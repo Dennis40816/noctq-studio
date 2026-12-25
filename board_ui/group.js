@@ -51,7 +51,7 @@
  }
  function place(){
   const {trigger,at}=from,a=(inLibrary(trigger)&&trigger.matches('.job-family')?holder(trigger).querySelector('.preview'):trigger).getBoundingClientRect(),b=fan.getBoundingClientRect();
-  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('.topbar').getBoundingClientRect().bottom+4); // The bar at the top stays free where it can.
+  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('#islePill').getBoundingClientRect().bottom+4); // The island stays free where it can.
   let left=inside(a.left+a.width/2-b.width/2,b.width,innerWidth),top;
   if(at){ // Never under the finger that opened it.
    const above=Math.min(a.top-GAP,at.y-28)-b.height,over=at.y-28-b.height;

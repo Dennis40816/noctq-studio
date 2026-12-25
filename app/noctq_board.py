@@ -483,6 +483,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
+        progress(jid, stage='補寫畫面細節', step=0, total=0)
     with one_text() if vary else nullcontext():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
@@ -1146,7 +1147,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'island.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
