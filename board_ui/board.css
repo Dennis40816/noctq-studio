@@ -1264,12 +1264,22 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-deeds>*{width:32px;font-size:13px}
 .batch-deeds>.archive-row:hover{background:#4a2024}
 .batch-card:is(:hover,:has(:focus-visible)) :is(.batch-star,.batch-deeds),.batch-star[aria-pressed=true]{opacity:1}
-/* For a finger both are large enough and stand side by side, also on a low picture. */
+/* For a finger both are large enough and stand beside the name. On a small picture they would lie where it is touched to open it. */
 @media(hover:none){
- .batch-star,.batch-deeds{opacity:1}
- .batch-star,.batch-deeds>*{width:40px;height:40px}
- .batch-star{inset:auto 56px 8px auto}
- .batch-thumb .job-flag{inset:8px 8px auto auto}
+ .batch-card{grid-template-columns:minmax(0,1fr) auto auto;gap:2px}
+ .batch-card>*{grid-column:1/4}
+ .batch-thumb:has(>.batch-open){display:contents}
+ .batch-open{position:relative;inset:auto;grid-area:1/1/2/4;width:100%;aspect-ratio:var(--thumb,4/3);background:var(--raised2)}
+ .batch-thumb:has(>.batch-open)>.batch-pick{position:relative;z-index:1;grid-area:1/1;place-self:start}
+ .batch-thumb:has(>.batch-open)>.job-flag{position:relative;inset:auto;z-index:1;grid-area:1/1/2/4;place-self:start end;margin:8px;pointer-events:none}
+ .batch-star,.batch-deeds{position:static;opacity:1}
+ .batch-star,.batch-deeds>*{width:40px;height:40px;background:none}
+ .batch-star{grid-area:2/2}
+ .batch-deeds{grid-area:2/3}
+ .batch-card:has(.batch-open)>.batch-name{grid-area:2/1;margin:0;align-items:center;align-content:center;flex-wrap:wrap;gap:0}
+ .batch-card:has(.batch-open,.batch-words)>.batch-name>.quiet{display:none} /* it stands with the large picture */
+ .batch-card.picked .batch-open{box-shadow:0 0 0 3px var(--hue)}
+ .batch-card[aria-current]:not(.picked) .batch-open{box-shadow:0 0 0 2px var(--moon)}
 }
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
