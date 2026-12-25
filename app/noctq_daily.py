@@ -35,6 +35,7 @@ import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
 from noctq_family import name_families
+from noctq_folders import bring_back
 from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
@@ -915,6 +916,8 @@ class Return:
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
+                if 'folder' in has[0]:
+                    bring_back(c)
 
     def settings(self, path, _name, _private, date):
         """Settings belong to one computer. So they are laid beside the ones that are in use."""
