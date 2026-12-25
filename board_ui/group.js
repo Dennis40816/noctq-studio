@@ -1,6 +1,7 @@
 /* The newest pictures of a group, spread out beside the place that stands for it.
-   A finger swipes from the strip toward the picture, or taps the number on a card of the library. A finger that only rests does nothing.
-   The mouse waits a moment on the strip or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
+   A finger swipes up from the row below the picture, sideways on the wall, or taps the number on a card of the library. That only spreads them out:
+   nothing is chosen before the finger is up and taps one. A finger that only rests does nothing.
+   The mouse waits a moment on the row or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
 (() => {
  'use strict';
  const MOST=5,REST=350,GAP=10,EDGE=8;
@@ -44,17 +45,15 @@
   if(had)(buttons().find(b=>b.dataset.id===had)??grid.firstChild).focus({preventScroll:true});
   say();
  }
- // The line below tells what was asked for in the picture under the finger, the mouse or the keyboard.
+ // The line below tells what was asked for in the picture under the mouse or the keyboard.
  function say(){
-  const at=grid.querySelector('.aim')??grid.querySelector(':focus-visible')??grid.querySelector(':hover');
-  const text=at?at.dataset.words:from?.slide?'滑到一張再放開':'點一張來看';if(words.textContent!==text)words.textContent=text;
+  const at=from?.slide?null:grid.querySelector(':focus-visible')??grid.querySelector(':hover'),text=at?at.dataset.words:'點一張來看';if(words.textContent!==text)words.textContent=text;
  }
  function place(){
   const {trigger,at}=from,a=(inLibrary(trigger)&&trigger.matches('.job-family')?holder(trigger).querySelector('.preview'):trigger).getBoundingClientRect(),b=fan.getBoundingClientRect();
-  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('.topbar').getBoundingClientRect().bottom+4); // The bar at the top stays free where it can.
+  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('#islePill').getBoundingClientRect().bottom+4); // The island stays free where it can.
   let left=inside(a.left+a.width/2-b.width/2,b.width,innerWidth),top;
-  if(!inLibrary(trigger)&&reelStands()){left=inside(a.left-GAP-b.width,b.width,innerWidth);top=inside(Math.max(under,a.top+a.height/2-b.height/2),b.height,innerHeight);}
-  else if(at){ // Never under the finger that opened it.
+  if(at){ // Never under the finger that opened it.
    const above=Math.min(a.top-GAP,at.y-28)-b.height,over=at.y-28-b.height;
    if(above>=under)top=above;else if(over>=under)top=under;
    else if(at.y+36+b.height<=innerHeight-EDGE)top=at.y+36;
@@ -77,7 +76,7 @@
  function close(back=false){
   if(!from)return;
   const {trigger}=from,inside=fan.contains(document.activeElement);from=null;clearTimeout(leaving);
-  fan.hidePopover();fan.hidden=true;fan.removeAttribute('open');grid.querySelector('.aim')?.classList.remove('aim');trigger.removeAttribute('aria-expanded');
+  fan.hidePopover();fan.hidden=true;fan.removeAttribute('open');trigger.removeAttribute('aria-expanded');
   if((back||inside)&&trigger.isConnected)trigger.focus({preventScroll:true});
  }
  function pick(id){
@@ -109,37 +108,30 @@
   if(wired.has(trigger))return;wired.add(trigger);
   let start=null;
   const drop=()=>{start=null;};
-  const spread=(x,y)=>{if(!open(trigger,{at:{x,y}}))return;from.slide=true;from.begin={x,y};say();navigator.vibrate?.(8);};
+  const spread=(x,y)=>{if(!open(trigger,{at:{x,y}}))return;from.slide=true;say();navigator.vibrate?.(8);};
   trigger.addEventListener('pointerdown',e=>{
    drop();if(e.pointerType==='mouse'||!e.isPrimary||!holder(trigger)?.classList.contains('stacked'))return;
    alone=drop;start={x:e.clientX,y:e.clientY};
   });
   trigger.addEventListener('pointermove',e=>{
-   if(!start||!e.isPrimary)return;
+   if(!start||!e.isPrimary||from?.slide)return;
    const [dx,dy]=[e.clientX-start.x,e.clientY-start.y];
-   if(from?.slide)return aim(e.clientX,e.clientY);
-   const [out,along]=reelStands()?[-dx,Math.abs(dy)]:[-dy,Math.abs(dx)];
+   const [out,along]=reelStands()?[Math.abs(dx),Math.abs(dy)]:[-dy,Math.abs(dx)]; // Up and down is the wall itself.
    if(out>=20&&out>along*1.2)spread(e.clientX,e.clientY);
   });
   const lift=e=>{
    if(!e.isPrimary)return drop();
    const was=start,mine=from?.slide&&from.trigger===trigger;drop();if(!mine)return;
-   from.slide=false;swallow=performance.now()+500;const at=grid.querySelector('.aim');
-   if(e.type==='pointerup'&&at)return pick(at.dataset.id);
+   from.slide=false;swallow=performance.now()+500;
    if(e.type==='pointerup'&&was&&e.clientY>was.y+24&&!reelStands())close();else{fan.toggleAttribute('open',true);say();} // It stays for a tap.
   };
   trigger.addEventListener('pointerup',lift);trigger.addEventListener('pointercancel',lift);
-  // While it is spread out, the finger chooses and scrolls nothing. Before that, the page and the lists scroll as ever.
+  // The finger that spread it out scrolls nothing until it is up. Before that, the page and the lists scroll as ever.
   trigger.addEventListener('touchmove',e=>{if(from?.slide&&e.cancelable)e.preventDefault();},{passive:false});
   trigger.addEventListener('dragstart',e=>e.preventDefault());
  }
- function aim(x,y){
-  if(Math.hypot(x-from.begin.x,y-from.begin.y)<8&&!grid.querySelector('.aim'))return;
-  const at=document.elementFromPoint(x,y)?.closest('.fan-grid button')??null,old=grid.querySelector('.aim');if(at===old)return;
-  old?.classList.remove('aim');at?.classList.add('aim');say();if(at)navigator.vibrate?.(4);
- }
- // The tap that puts it away does nothing else, and the lift that ends a slide is no tap.
- addEventListener('click',e=>{if(performance.now()<swallow&&!fan.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}swallow=0;},true);
+ // The tap that puts it away does nothing else, and the lift that ends a movement is no tap, wherever the finger is by then.
+ addEventListener('click',e=>{if(performance.now()<swallow){e.preventDefault();e.stopImmediatePropagation();}swallow=0;},true);
  document.addEventListener('pointerdown',e=>{
   // A second finger means the picture itself, which the two enlarge.
   if(e.pointerType==='touch'&&!e.isPrimary){alone?.();down=null;if(from?.slide)close();return;}
@@ -161,7 +153,8 @@
  fan.addEventListener('pointerup',drop);fan.addEventListener('pointercancel',drop);
 
  // ---- the mouse
- const spot=node=>node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile')??node.closest?.('.job-family')??null;
+ // On the wall only the number opens it. There the mouse goes over many pictures on its way.
+ const spot=node=>(reelStands()?node.closest?.('#reel .tile-count'):node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile'))??node.closest?.('.job-family')??null;
  document.addEventListener('pointerover',e=>{
   if(e.pointerType!=='mouse')return;
   if(fan.contains(e.target)){clearTimeout(leaving);clearTimeout(rest);resting=from?.trigger??null;say();return;}

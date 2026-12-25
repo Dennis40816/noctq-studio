@@ -20,7 +20,7 @@ export function browserPath() {
 const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
 
 const over = browser => browser.exitCode !== null || browser.signalCode !== null;
-// It ends hard, because nobody reads its profile again. Asked to close, it took two seconds. It also gets a high priority, see end() in programs.py, which ends what is left of it.
+// It ends hard when nobody can ask it any more. It also gets a high priority, see end() in programs.py, which ends what is left of it.
 const stop = browser => { if (over(browser)) return; try { os.setPriority(browser.pid, os.constants.priority.PRIORITY_HIGH); } catch { } browser.kill('SIGKILL'); };
 // One browser had eight processes. Without a spare renderer and an empty window, and with the network and the drawing inside, it has four.
 const FEW = ['--disable-features=SpareRendererForSitePerProcess', '--enable-features=NetworkServiceInProcess2', '--in-process-gpu', '--no-startup-window'];
@@ -31,7 +31,7 @@ export async function launch(folder, turn = 1, more = []) {
   const browser = spawn(browserPath(), ['--headless=new', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
     '--disable-gpu', '--disable-breakpad', '--force-prefers-reduced-motion', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', ...FEW, ...more], {stdio: 'ignore'});
-  process.on('exit', () => stop(browser)); // Also after an error that nobody caught.
+  let asked = false; process.on('exit', () => { if (!asked) stop(browser); }); // Also after an error that nobody caught.
   const ready = path.join(profile, 'DevToolsActivePort');
   let lines = [];
   for (let i = 0; i < 1200 && lines.length < 2 && !over(browser); i++) { await sleep(50); try { lines = fs.readFileSync(ready, 'utf8').trim().split('\n'); } catch { } }
@@ -46,6 +46,7 @@ export async function launch(folder, turn = 1, more = []) {
     const w = waiting.get(m.id); waiting.delete(m.id);
     m.error ? w.bad(Error(m.error.message)) : w.ok(m.result);
   };
+  // While a finger scrolled a long list, a browser drew nothing for up to 18 seconds. Its page still answered.
   const raw = (method, params = {}, sessionId) => new Promise((ok, bad) => { waiting.set(++last, {ok, bad}); setTimeout(() => bad(Error('no answer to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 60000).unref(); socket.send(JSON.stringify({id: last, method, params, sessionId})); });
 
   async function page(width, height) {
@@ -59,6 +60,7 @@ export async function launch(folder, turn = 1, more = []) {
       if (m.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', {accept: true});
     });
     for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(domain + '.enable');
+    if (process.env.NOCTQ_PAGE_SLOW) await send('Emulation.setCPUThrottlingRate', {rate: +process.env.NOCTQ_PAGE_SLOW}); // As on a slow computer, for this page alone.
     const p = {send, problems};
     p.size = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false});
     p.run = async expression => {
@@ -68,7 +70,7 @@ export async function launch(folder, turn = 1, more = []) {
     };
     p.until = async (expression, what = expression, ms = 30000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (await p.run(expression).catch(() => false)) return;
-      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
+      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the island says: '+(document.querySelector('#islePill')?.checkVisibility()?document.querySelector('#isleSay').textContent:'nothing')+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
     };
     p.go = async url => { await send('Page.navigate', {url}); await p.until('document.readyState==="complete"&&!!studio&&lastBoardRead>0', 'the page is ready'); };
     p.phone = async (w, h) => { await send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: true}); await p.touch(true); };
@@ -104,5 +106,7 @@ export async function launch(folder, turn = 1, more = []) {
     await p.size(width, height);
     return p;
   }
-  return {page, close: async () => stop(browser)};
+  // Asked to close, it gives its files back, and its folder can go, see own_folder() in programs.py, which also waits for it. One that is ended hard keeps some of them for minutes on a busy computer.
+  const close = async () => { if (over(browser)) return; asked = true; try { os.setPriority(browser.pid, os.constants.priority.PRIORITY_HIGH); } catch { } await Promise.race([raw('Browser.close').catch(() => { }), sleep(2000)]); };
+  return {page, close};
 }

@@ -185,14 +185,16 @@ async def learn(session, model):
 
 def why(text):
     """What went wrong, as an error with words for the page. detail: what Ollama itself said. It can quote the question, so it goes to the page that asked and into no log.
-    ended: its program for the model came to an end, so another try can help."""
+    ended: its program for the model came to an end, so another try can help. long: the question has no room, see noctq_basalt.too_long()."""
     if isinstance(text, dict):
         text = text.get('error')
     with contextlib.suppress(ValueError, TypeError, AttributeError):
         text = json.loads(text).get('error') or text
     text = str(text or '').strip()
-    low, ended = text.lower(), False
-    if sizes := re.search(r'system memory \(([\d.]+ \w+)\).*?\(([\d.]+ \w+)\)', text):
+    low, ended, long = text.lower(), False, noctq_basalt.too_long(text)
+    if long is not None:
+        said = noctq_basalt.TOO_LONG
+    elif sizes := re.search(r'system memory \(([\d.]+ \w+)\).*?\(([\d.]+ \w+)\)', text):
         said = f'電腦的記憶體不夠載入這個模型，要 {sizes[1]}，只剩 {sizes[2]}。請關掉不用的大程式再試一次。'
     elif 'memory' in low:
         said = '記憶體不夠載入這個模型，請關掉不用的大程式再試一次。'
@@ -200,12 +202,10 @@ def why(text):
         said, ended = 'Ollama 的模型程式中途結束了，多半是記憶體不夠。請關掉不用的大程式再試一次。', True
     elif 'timed out' in low or 'timeout' in low:
         said, ended = 'Ollama 載入模型太久，所以放棄了。請再問一次。', True
-    elif 'context' in low and ('exceed' in low or 'too long' in low or 'limit' in low):
-        said = '這段對話太長，模型讀不下。請開新對話再問。'
     else:
         said = 'Ollama 沒有完成這次回答。'
     exc = RuntimeError(said)
-    exc.detail, exc.ended = text[:300], ended
+    exc.detail, exc.ended, exc.long = text[:300], ended, long
     return exc
 
 
@@ -217,10 +217,11 @@ def how_much(level):
 async def write(session, model, messages, *, context, stay, take, think=None):
     """Ask, and give every line of the answer to take() as soon as it comes. The caller holds the graphics card.
 
-    stay: seconds until Ollama gives the model back by itself. think: a level from noctq_effort.usable()."""
+    stay: seconds until Ollama gives the model back by itself. think: a level from noctq_effort.usable().
+    truncate, shift: without these two Ollama leaves out the oldest words of a long conversation and tells nobody. Now it says that there is no room, and the page chooses what stays, see room.js."""
     if model in noctq_basalt.MODELS:
         return await noctq_basalt.write(session, model, messages, take=take, think=think)
-    request = {'model': model, 'messages': messages, 'stream': True, 'think': how_much(think), 'keep_alive': stay, 'options': {'num_ctx': context}}
+    request = {'model': model, 'messages': messages, 'stream': True, 'think': how_much(think), 'keep_alive': stay, 'truncate': False, 'shift': False, 'options': {'num_ctx': context}}
     data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
     async with session.post(HOST + '/api/chat', data=data, headers={'Content-Type': 'application/json'}) as reply:
         if reply.status != 200:

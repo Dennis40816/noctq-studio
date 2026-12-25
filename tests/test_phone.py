@@ -110,6 +110,12 @@ class Switch(unittest.TestCase):
             self.assertEqual(self.look()['state'], 'missing')
         self.assertEqual([words for words in self.tailscale.asked if words != STATUS], [])
 
+    def test_an_answer_with_a_link_may_take_its_time(self):
+        """On a busy computer a program needs a moment to end. Its answer counts, also when there is an address in it."""
+        self.tailscale.say(state='NeedsLogin', auth='https://login.tailscale.com/a/123', linger=2)
+        view = self.look()
+        self.assertEqual((view['state'], view['link']), ('login', 'https://login.tailscale.com/a/123'))
+
     def test_the_switch_waits_for_tailscale(self):
         """Turned on too early, it stays on, and works as soon as Tailscale does."""
         self.tailscale.say(state='Stopped')
@@ -330,6 +336,20 @@ class Workbench(unittest.TestCase):
         for wrong in ({'on': 'yes'}, {'on': None}, {'on': 1}, []):
             self.assertEqual(self.main.call('/api/phone', wrong)[0], 400, wrong)
         self.assertFalse(self.main.call('/api/phone')[1]['on'])
+
+
+class Along(unittest.TestCase):
+    def test_the_switch_for_what_starts_along(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder, start_with=["& 'D:/x/Start-Test.ps1' -Preview"]).start()
+            self.addCleanup(env.stop)
+            view = {'there': True, 'on': True, 'test': True}
+            self.assertEqual(env.call('/api/start-with'), (200, view))
+            for on in (False, False, True, True):
+                self.assertEqual(env.call('/api/start-with', {'on': on}), (200, {**view, 'on': on}))
+                self.assertEqual(len([*Path(folder).rglob('start-with-off')]), int(not on))
+            for wrong in ({}, {'on': 1}, {'on': None}):
+                self.assertEqual(env.call('/api/start-with', wrong)[0], 400)
 
 
 class Restart(unittest.TestCase):
