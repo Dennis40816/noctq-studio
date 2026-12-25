@@ -561,6 +561,7 @@ test('the place of the answer says what it waits for, and how it ended', () => {
   assert.equal(note({end: 'cut'}), '連線中斷，只收到一部分。');
   assert.equal(note({end: 'cut', answer: ''}), '連線中斷了，沒有收到回答。');
   assert.equal(note({answer: ''}), '這次沒有寫出答案。');
+  assert.deepEqual([note({end: 'cutin'}), note({end: 'cutin', answer: ''}), note({end: 'next', answer: ''})], ['你打岔了，寫到這裡停住。', '還沒回答，會和下一句一起回答。', '這一句還沒送出。']);
   assert.match(note({answer: '', end: 'length', think: 'high'}), /^想到長度上限，還沒寫出答案。請選低一點的思考強度/); assert.equal(note({answer: '', end: 'length'}), '這次沒有寫出答案。');
   assert.equal(note({end: 'error', error: '這個模型不能看圖。', answer: ''}), '這個模型不能看圖。');
   assert.match(note({full: .85}), /^這段對話快滿了/); assert.equal(note({full: .85}, false), '', 'only under the last answer');
