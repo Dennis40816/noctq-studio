@@ -462,6 +462,12 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .fan-grid{display:grid;gap:8px}
 .fan-grid>button{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised);font-size:14px;font-weight:600}
 .fan-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lack{position:relative;z-index:1;display:grid;justify-items:center;gap:3px;color:var(--text)}
+.lack svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lack small{font-size:12px;font-weight:500;line-height:1.2}
+.tile.lacks{display:grid;place-items:center}
+.tile .lack small{display:none}
+.tile.lacks .was,.fan-pic .was,.batch-thumb .was{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22!important}
 .fan-number{position:absolute;right:5px;bottom:5px;min-width:20px;padding:4px 5px;border-radius:7px;background:#16181ee6;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}
 .fan-grid>button[aria-current]{box-shadow:0 0 0 2px var(--moon)}
 .fan-grid>button:is(:hover,:focus-visible,.aim){outline:3px solid var(--hue);outline-offset:0}
@@ -694,6 +700,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 /* Dialogs */
 dialog{border:0;border-radius:22px;background:var(--raised);color:var(--text);padding:26px 28px;width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;box-shadow:var(--lift);scrollbar-width:thin}
 dialog::backdrop{background:#050609d9}
+dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 .queue-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
 #queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}

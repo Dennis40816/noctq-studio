@@ -1600,16 +1600,26 @@ reel.onkeydown=e=>{
  e.preventDefault();const next=all[Math.max(0,Math.min(all.length-1,to))];next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});
 };
 const reelStands=()=>getComputedStyle(reel).flexDirection==='column';
+// Why there is no picture, in a word. The drawing of it stands on the picture it was to be made from.
+const noPicture=j=>j.result?j.missing?'原檔不在':'':j.status==='failed'?wasStopped(j)?'已停止':'沒畫成':j.status==='running'?'處理中':'排隊中';
+function lacking(j){
+ const parts=[],word=noPicture(j),base=j.reference_thumb_url||j.reference_url;
+ if(base){const x=document.createElement('img');x.alt='';x.draggable=false;x.className='was';setThumb(x,base,j.reference_url);parts.push(x);}
+ const said=document.createElement('span'),name=document.createElement('small');said.className='lack';
+ setIcon(said,'',{已停止:'M7 7h10v10H7z',沒畫成:'M12 5v8m0 5v.01',原檔不在:'M12 5v8m0 5v.01',排隊中:'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18'}[word]??'M12 3a9 9 0 1 0 9 9');
+ said.removeAttribute('aria-label');said.removeAttribute('title');name.textContent=word;said.append(name);parts.push(said);
+ return parts;
+}
 function renderReel(){
  const now=data.jobs.find(j=>j.id===data.active),seen=data.jobs.find(j=>j.id===studio?.current()),shown=seen&&familyOf(seen),first=now&&familyOf(now);
- const all=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at),data.families??{}),list=[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)].slice(0,16);
+ const all=families(data.jobs.filter(j=>j===now||!j.missing&&!j.archived_at),data.families??{}),list=[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)].slice(0,16);
  reel.hidden=!list.length;
  for(const [id,tile] of tiles)if(!list.some(f=>f.id===id)){tile.parentElement.remove();tiles.delete(id);}
  list.forEach((f,i)=>{
   // A group that is drawn on keeps its newest finished picture as the cover, and the progress lies on it.
   const j=f.shown,run=f.id===first&&!now.result?now:null;let tile=tiles.get(f.id);
   if(!tile){
-   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(k)studio.show(k);};tiles.set(f.id,tile);
+   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(!k)return;studio.show(k);if(k.status==='failed')studio.info(true);};tiles.set(f.id,tile);
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.press(tile,e),'tile-count');count.tabIndex=-1;
    const drop=btn('',e=>{if(e.detail>1)return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
@@ -1618,12 +1628,12 @@ function renderReel(){
   const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1;if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
   slot.classList.toggle('stacked',many);if(many)window.noctqGroup?.wire(tile);
   drop.hidden=!!run||!eligible(j);tile.dataset.job=run?.id??j.id;
-  const part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(needsLook(j)?' warned':''),key=[cls,tile.dataset.job,j.id,f.size].join();
+  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':''),key=[cls,none,tile.dataset.job,j.id,f.size].join();
   if(tile.key!==key){
    tile.key=key;tile.className=cls;tile.replaceChildren();
    if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);tile.append(x);}
-   if(run)tile.append(document.createElement('span'));
-   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':'')+words+(many?'（這組 '+f.size+' 張）':''));
+   if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
+   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    count.hidden=!many;count.textContent=f.size;count.setAttribute('aria-label','看這組最近幾張，共 '+f.size+' 張');
    drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
   }
@@ -5019,7 +5029,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
- let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false;
+ let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -5186,6 +5196,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const old=memory.get(memoryKey());
   if(old){for(const input of inputs())if(old[input.dataset.key])input.value=old[input.dataset.key];refresh();updateFill();}
   deleteArmed='';
+  if(unsaved?.key===memoryKey()){const left=unsaved;unsaved=null;bringBack(left);}
   dialog.querySelector('.style-editor').scrollTop=0;
  }
  // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
@@ -5235,13 +5246,21 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   });
  };
  el('styleClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
+ // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
+ const changed=()=>!!source.value.trim()&&(coverChanged||!asSaved());
+ function bringBack({item,filled,files,newFiles,face,newFace}){
+  open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
+  refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
+ }
+ dialog.onclose=()=>{
+  if(!done&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  done=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
    const entry=chosen(),same=asSaved();
    setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...styleTemplates.drawn(look()),text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
+   done=true;const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
    dialog.close();scrollCompose();const said='已選畫風「'+artNow().name+'」';
    if(same)toast(said+'，尚未送出。');else toast(said+'。只用這一次，還沒存。',()=>void keepMade(made),'存起來');return;
   }
@@ -5249,7 +5268,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(result!==before)originalPrompt={before,applied:result};
   written={text:result}; // the fields were read here, and the look in the text stays as it is
   prompt.value=result;prompt.dispatchEvent(new Event('input',{bubbles:true}));
-  dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
+  done=true;dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
  };
  // A look that was used without being saved. It is saved as the window would have done it, and what is chosen for the next picture is then the saved one.
  async function keepMade({item,was,filled,files,newFiles,cover:face,newCover,worn}){
@@ -5568,7 +5587,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(!j)return '目前歷史未載入或記錄已移除';
   if(j.archived_at)return '在垃圾桶，無法選用';
   if(j.missing)return '原檔不可用';
-  return ({queued:'等候中',running:'處理中',done:'已完成',failed:'失敗'})[j.status]||'狀態未確認';
+  return j.status==='done'?'已完成':noPicture(j);
  }
  function sourceLabel(j){
   if(!j?.reference_url)return '沒有底圖';
@@ -5642,7 +5661,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const show=button('',()=>showResult(id),'view-'+id);show.className='batch-open';show.title='在畫布查看';show.append(imageFor(j));
    const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star star';showStar(star,j);
    thumb.append(show,star);
-  }else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
+  }else if(j&&!j.archived_at)thumb.append(...lacking(j));
+  else{const state=document.createElement('p');state.className='batch-status';state.textContent=caption(j);thumb.append(state)}
   const deeds=document.createElement('div');deeds.className='batch-deeds';
   if(pickable(id)){
    thumb.append(pick);
@@ -5657,7 +5677,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   card.append(thumb,line);
   if(mode!=='batch'&&j){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
   if(j?.status==='failed'&&j.error){const failure=document.createElement('p');failure.className='quiet';failure.textContent=j.error;card.append(failure)}
-  if(mode==='batch'&&j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
+  if(j?.status==='failed'&&!j.archived_at)card.append(button(redoLabel(j,'帶回設定（不送出）'),()=>{const fresh=find(id);if(!fresh||fresh.status!=='failed'||fresh.archived_at){lastKey='';render();return}dialog.close();redo(fresh)},'restore-'+id));
   return card;
  }
  let cards=new Map();
@@ -5700,7 +5720,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   tools.append(button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function say(){
-  const here=currentIds().length,all=data.families?.[versionRoot]??here,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(loading&&here<all?'。正在載入更早的…':'');
+  const here=currentIds().length,all=data.families?.[versionRoot]??here,lost=currentIds().map(find).filter(j=>j?.status==='failed').length,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&here<all?'。正在載入更早的…':'');
   if(note.textContent!==words)note.textContent=words;
  }
  function render(){
