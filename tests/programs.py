@@ -38,18 +38,22 @@ if WINDOWS:
     kernel.OpenProcess.argtypes = kernel.OpenThread.argtypes = wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
     kernel.Thread32First.argtypes = kernel.Thread32Next.argtypes = wintypes.HANDLE, ctypes.c_void_p
     kernel.SetThreadPriority.argtypes = wintypes.HANDLE, ctypes.c_int
-    kernel.CloseHandle.argtypes = wintypes.HANDLE,
+    kernel.SetPriorityClass.argtypes = wintypes.HANDLE, wintypes.DWORD
+    kernel.CloseHandle.argtypes = kernel.GetPriorityClass.argtypes = wintypes.HANDLE,
 
-    def hurry(ids):
-        """Lets the threads of these processes run before all others."""
+    def hurry(ids, priority=15, most=31):
+        """Lets the threads of these processes run before all others. Or it gives another priority to those that have at most so much of it now. Gives their number."""
+        ids, found = set(ids), 0
         snapshot, thread = kernel.CreateToolhelp32Snapshot(4, 0), Thread(ctypes.sizeof(Thread))
         more = kernel.Thread32First(snapshot, ctypes.byref(thread))
         while more:
-            if thread.owner in ids and (handle := kernel.OpenThread(0x20, False, thread.id)):  # THREAD_SET_INFORMATION
-                kernel.SetThreadPriority(handle, 15)  # THREAD_PRIORITY_TIME_CRITICAL
+            if thread.owner in ids and thread.priority <= most and (handle := kernel.OpenThread(0x20, False, thread.id)):  # THREAD_SET_INFORMATION
+                kernel.SetThreadPriority(handle, priority)  # 15 is THREAD_PRIORITY_TIME_CRITICAL, and 0 the normal one.
                 kernel.CloseHandle(handle)
+                found += 1
             more = kernel.Thread32Next(snapshot, ctypes.byref(thread))
         kernel.CloseHandle(snapshot)
+        return found
 else:
     import fcntl
     import signal
@@ -98,12 +102,34 @@ class Together:
             kernel.WaitForSingleObject(handle, max(0, int((deadline - time.monotonic()) * 1000)))
             kernel.CloseHandle(handle)
 
-    def run(self, command, timeout=None, **options):
-        """Like subprocess.run with its output, and nothing that the program started stays, however it ends."""
+    def even(self):
+        """Gives the slow ones among them the priority of this test. A browser has threads that run only when nothing else wants to, and a backup is a program of that kind.
+        On a busy computer such a thread stood still for up to 25 seconds, and ended browsers did not go away meanwhile. A small backup took more than 90 seconds."""
+        if not WINDOWS:
+            return
+        ids, own = self.members(), kernel.GetPriorityClass(kernel.GetCurrentProcess())
+        for pid in ids:
+            if handle := kernel.OpenProcess(0x1200, False, pid):  # PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION
+                if kernel.GetPriorityClass(handle) in (0x40, 0x4000):  # IDLE_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS
+                    kernel.SetPriorityClass(handle, own)
+                kernel.CloseHandle(handle)
+        hurry(ids, 0, 4)
+
+    def run(self, command, timeout=None, among=None, **options):
+        """Like subprocess.run with its output, and nothing that the program started stays, however it ends. among: the programs that must not stand still meanwhile, when it is more than this one."""
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', start_new_session=not WINDOWS, **options) as process:
             try:
                 self.add(process)
-                out, error = process.communicate(timeout=timeout)
+                started = time.monotonic()
+                while True:
+                    left = 1e9 if timeout is None else timeout - (time.monotonic() - started)
+                    try:
+                        out, error = process.communicate(timeout=max(0, min(3, left)))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if left <= 3:
+                            raise
+                        (among or self).even()
             except subprocess.TimeoutExpired:
                 self.end()
                 out, error = process.communicate()

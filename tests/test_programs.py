@@ -11,9 +11,10 @@ from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
-import alone  # noqa: F401
-import programs
-from test_page import FLOWS, browser
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import alone  # noqa: E402, F401
+import programs  # noqa: E402
+from test_page import FLOWS, browser  # noqa: E402
 
 HERE, PYTHON = Path(__file__).resolve().parent, Path(sys.executable).stem.lower()
 # What a flow of the page starts: a workbench, its ComfyUI, node and a browser. Then nothing more happens.
@@ -76,6 +77,25 @@ class EndTest(unittest.TestCase):
         names = running(family)
         self.assertEqual((names.count('node'), browsers(names)), (0, []), 'the browser is gone before the next one may start')
         self.assertGreaterEqual(names.count(PYTHON), 3, 'and the test goes on')
+
+
+@unittest.skipUnless(programs.WINDOWS, 'needs Windows')
+class EvenTest(unittest.TestCase):
+    def test_what_gives_way_to_all_others_gets_the_priority_of_the_test(self):
+        kernel = programs.kernel
+        code = 'import ctypes, sys; k = ctypes.WinDLL("kernel32"); k.GetCurrentThread.restype = ctypes.c_void_p; print(k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), 0x10000), flush=True); sys.stdin.read()'  # THREAD_MODE_BACKGROUND_BEGIN
+        for what, flags in ('a thread', 0), ('a program', subprocess.IDLE_PRIORITY_CLASS):
+            with self.subTest(what):
+                family = programs.Together()
+                self.addCleanup(family.end)
+                slow = subprocess.Popen([sys.executable, '-B', '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=flags)
+                self.addCleanup(slow.communicate)
+                self.addCleanup(slow.kill)
+                family.add(slow)
+                self.assertEqual(slow.stdout.readline(), '1\n')
+                family.even()
+                self.assertEqual(kernel.GetPriorityClass(int(slow._handle)), kernel.GetPriorityClass(kernel.GetCurrentProcess()))
+                self.assertEqual(programs.hurry(family.members(), 0, 4), 0, 'none of its threads is slow any more')
 
 
 class PlaceTest(unittest.TestCase):

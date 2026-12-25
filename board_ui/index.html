@@ -261,7 +261,7 @@
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
    <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkLibrary" class="button">從圖庫選</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
-   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="submit" id="talkSend" class="button">送出</button></div>
+   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="button" id="talkStop" class="ghost" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button><button type="submit" id="talkSend" class="button">送出</button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
 </aside>
