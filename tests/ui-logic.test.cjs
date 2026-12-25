@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['board.js', 'wall.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'wall.js', 'home.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
+const names = ['placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -37,6 +37,43 @@ test('the wall shows every picture in its order and in its shape', () => {
     boxes.forEach((b, n) => assert.ok(Math.abs(Math.log(b.w / b.h / shapes[n])) < .27, `${n} is ${b.w}x${b.h} and should be ${shapes[n]}`));
   }
   assert.ok(filled > 1, 'there is a way to fill most of them');
+});
+
+test('every place is a step in the history of the browser', () => {
+  // The history as a browser keeps it: a list, and where one is in it.
+  let list = [{at: 'home', n: 0}], now = 0;
+  const to = place => {
+    const step = plain(ui.placeStep(list[now], place)); if (!step) return 'stays';
+    if (step.go) { now += step.go; return ui.placeStep(list[now], place) === null ? 'back ' + -step.go : 'lost'; }
+    if (step.push) { list = [...list.slice(0, now + 1), step.push]; now++; return 'forward'; }
+    list[now] = step.put; return 'instead';
+  }, back = () => { now--; return list[now].at + (list[now].id ? ' ' + list[now].id : ''); };
+  const one = (id, few = false) => ({at: 'one', id, few}), wall = few => ({at: 'wall', few: !!few}), home = {at: 'home'};
+  assert.deepEqual([to(home), to(wall()), to(one('a')), to(one('b')), back(), back(), now], ['stays', 'forward', 'forward', 'instead', 'wall', 'home', 0], 'a picture leads to where the first one was opened from');
+  assert.deepEqual([to(one('a')), to(one('b')), to(wall()), to(one('c')), back(), back(), now], ['forward', 'instead', 'instead', 'forward', 'wall', 'home', 0], 'from home into a picture, and on to all of them');
+  assert.deepEqual([to(wall()), to(one('a')), to(wall()), to(one('a')), to(home), now], ['forward', 'forward', 'back 1', 'forward', 'back 2', 0], 'home is the first step, from everywhere');
+  assert.deepEqual([to(wall(true)), to(one('a', true)), to(wall(true)), back(), now], ['forward', 'instead', 'instead', 'home', 0], 'a few pictures have no wall, so there is one step');
+  assert.deepEqual([to({at: 'photo', few: false}), to(one('a')), back(), now], ['forward', 'instead', 'home', 0], 'a photo of his own');
+  assert.ok(!('few' in list[1]), 'only the place is kept');
+});
+
+test('loaded again is the same place, and opened anew is home', () => {
+  const here = {at: 'one', id: 'a', n: 2, from: 'wall'}, start = (...a) => ui.placeAtStart(...a)?.at ?? 'home';
+  assert.deepEqual([start('reload', false, here), start('back_forward', false, here), start('navigate', true, here)], ['one', 'one', 'one'], 'loaded again, come back to, and taken up after a sleep');
+  assert.deepEqual([start('navigate', false, here), start('prerender', false, here), start(undefined, false, here)], ['home', 'home', 'home'], 'the same address opened once more');
+  assert.deepEqual([start('reload', false, null), start('reload', false, {at: 'moon'}), start('reload', false, {})], ['home', 'home', 'home'], 'nothing of this page');
+});
+
+test('the low row has one square for a group and one for what is drawn', () => {
+  const job = (id, result = {url: id}) => ({id, result}), group = (...all) => ({shown: all.find(j => j.result) ?? all[0], all});
+  const row = (groups, now = null, ids = [], places = 4) => Array.from(ui.homeRow(groups, now, ids, places), x => x.id + (x.now ? ' now' : '') + (x.job ? ' ' + x.job.id : ''));
+  const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(id => job(id)), run = job('x', null);
+  assert.deepEqual(row([]), []);
+  assert.deepEqual(row([group(a), group(b, c), group(d)]), ['a a', 'b b', 'd d'], 'the newest of each group');
+  assert.deepEqual(row([a, b, c, d, e].map(j => group(j))), ['a a', 'b b', 'c c', 'd d'], 'as many as there are places');
+  assert.deepEqual(row([group(a)], run), ['x now', 'a a'], 'a new one that is drawn comes first');
+  assert.deepEqual(row([group(a), group(run, b), group(c)], run), ['x now b', 'a a', 'c c'], 'a change that is drawn has the square of its group');
+  assert.deepEqual(row([group(a), group(b), group(c)], run, ['a', 'b', 'x']), ['x now', 'c c'], 'a series is one square');
 });
 
 test('the browser can read every script of the page', () => {
