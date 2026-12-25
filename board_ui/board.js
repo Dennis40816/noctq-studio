@@ -4056,7 +4056,7 @@ function createStudio(){
  el('bigCount').onclick=e=>{if(!samePress(e)&&job)window.noctqBatchView.openVersions(job.id,el('bigCount'));};
  el('bigDrop').onclick=e=>{if(!samePress(e)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
-  if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
+  if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!e.target.closest('[data-way=historyToggle]')&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
  });
  document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.isComposing||e.key!=='Escape'||document.querySelector('dialog[open]')||!home&&pops.some(p=>p.open))return;
@@ -4383,8 +4383,9 @@ function backCloses(node,isOpen,close){
   if(isOpen()&&!watch&&finger.matches&&window.CloseWatcher){const mine=watch=new CloseWatcher();mine.onclose=()=>{if(watch!==mine)return;watch=null;if(isOpen())close();};}
   else if(!isOpen()&&watch){const old=watch;watch=null;old.destroy();}
  };
- new MutationObserver(look).observe(node,{attributes:true,attributeFilter:['hidden','open','class']});
+ new MutationObserver(look).observe(node,{attributes:true,attributeFilter:['hidden','open','class','data-to']});
 }
+backCloses(el('toWall'),()=>studio.inSet()>0,()=>studio.stepBack()); // One picture of a series: the others come first, as with a pull.
 for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose']])backCloses(el(panel),()=>!el(panel).hidden,()=>el(button).click());
 // A page of the settings covers the row that opened it, so it has a way back of its own.
 for(const id of ['artMenu','writeMenu','exampleMenu']){const p=el(id),b=btn('',()=>{p.open=false;p.querySelector('summary').focus({preventScroll:true});},'ghost sheet-back');setIcon(b,'回到設定','M15 5l-7 7 7 7');p.querySelector('.sheet .with-tip').prepend(b);}

@@ -118,6 +118,17 @@ const noctqHome=(()=>{
   box.hidden=!on;if(on){box.scrollTop=0;box.focus({preventScroll:true});}else by('homeAll').focus({preventScroll:true});
  }
 
+ // The ways that are used most, as small signs at the upper left. Each one is the button of the menu behind the round button, so there is one of everything.
+ function signs(){
+  for(const id of ['historyToggle','talkOpen','wayTrain','settingsOpen']){
+   const own=by(id),name=own.querySelector('span').textContent,b=document.createElement('button');
+   b.type='button';b.dataset.way=id;b.title=name;b.setAttribute('aria-label',name);b.append(own.querySelector('svg').cloneNode(true));b.onclick=()=>own.click();
+   for(const what of ['aria-controls','aria-haspopup'])if(own.hasAttribute(what))b.setAttribute(what,own.getAttribute(what));
+   const same=()=>{b.hidden=own.hidden;b.classList.toggle('calls',own.matches('.news,.warned'));if(own.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded',own.getAttribute('aria-expanded'));};
+   new MutationObserver(same).observe(own,{attributes:true,attributeFilter:['hidden','class','aria-expanded']});same();by('homeWays').append(b);
+  }
+ }
+
  // ---- what lies on home. A press beside it puts it away and does nothing else. A page of the settings goes first.
  let beside=null,stylesOpen=false;
  function pressed(e){
@@ -130,6 +141,7 @@ const noctqHome=(()=>{
 
  // board.js calls it when it is there.
  function wire(){
+  signs();
   addEventListener('popstate',stepped);addEventListener('pagehide',keep);document.addEventListener('visibilitychange',()=>{if(document.hidden)keep();});
   document.addEventListener('pointerdown',pressed,true);
   addEventListener('click',e=>{const go=beside;beside=null;if(go&&e.detail){e.preventDefault();e.stopImmediatePropagation();go();}},true);

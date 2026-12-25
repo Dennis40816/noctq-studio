@@ -2,7 +2,7 @@
    Everything is counted from the lower edge, so the button, the row and the round button stay where they are whatever is written or drawn. Only the words grow, upwards into the empty room.
    The box is the one of the panel (#form), and wall.css has the look of its parts.
    --edge: from the side. --floor: from the lower edge. --room: between the box and the row. --tile: one square. */
-#desktop:not([data-view=home]) :is(#homeTitle,#homeLow,#homeArt,#setTitle,#setEnd),#form:has(#setBox[hidden])>#setShade,#desktop:not([data-view=home]) #setShade{display:none}
+#desktop:not([data-view=home]) :is(#homeWays,#homeTitle,#homeLow,#homeArt,#setTitle,#setEnd),#form:has(#setBox[hidden])>#setShade,#desktop:not([data-view=home]) #setShade{display:none}
 /* Nothing is shown before it is known which page it is. */
 #desktop[data-view=""],#desktop.coming>:not(.composer),.coming .bar{visibility:hidden}
 #firstWait{visibility:visible}
@@ -22,6 +22,16 @@ body:has([data-view=home])>#toast{box-shadow:none} /* It would lie on the title.
 [data-view=home] #nextRow>.bar{visibility:hidden}
 [data-view=home] #nextRow>:is(.round,.drawer){pointer-events:auto}
 [data-view=home] #moreOpen:not(:hover,[aria-expanded=true]){background:#ffffff0d;box-shadow:none}
+
+/* The ways that are used most: signs at the upper left, in the line of the island. The sign itself stands on the edge of the page, and the room for a finger goes beyond it.
+   The upper right is left free, for there the way home is on every other page. What is opened lies over them. */
+#homeWays{position:fixed;z-index:19;top:calc(env(safe-area-inset-top,0px) + 6px);left:calc(max(var(--edge),env(safe-area-inset-left,0px)) - 11px);display:flex}
+#homeWays>button{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);cursor:pointer;touch-action:manipulation}
+#homeWays>[hidden]{display:none}
+#homeWays>button:is(:hover,:active,[aria-expanded=true]){background:var(--raised2);color:var(--text)}
+#homeWays svg{width:22px;height:22px;stroke-width:1.6}
+#homeWays>.calls::after{content:"";position:absolute;right:8px;top:10px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
+:is(.typing,.wide)>#homeWays{display:none}
 
 /* ---- the box */
 [data-view=home]>.composer>#form{display:flex;flex:0 1 auto;min-height:0;max-height:none;width:var(--width);justify-content:flex-end;gap:8px;margin:0 0 var(--room);padding:0 10px 10px;border-radius:26px;background:none;box-shadow:none;animation:none;cursor:text}
@@ -92,7 +102,7 @@ span.sq{background:#ffffff08}
 [data-view=home] .shape{min-width:0;padding-inline:3px}
 [data-view=home] #countMenu .switch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-column:2;justify-self:stretch;padding:0;background:none}
 [data-view=home] #countMenu .switch>button{min-width:44px;min-height:44px;border-radius:12px}
-[data-view=home] #countMenu>label:has(#candidateCount){width:calc((100% - 8px)/5)}
+[data-view=home] #countMenu>label:has(#candidateCount){grid-area:1/2;justify-self:end;width:calc((100% - 8px)/5)}
 [data-view=home] #countMenu>label>span{position:absolute;clip-path:inset(50%)}
 [data-view=home] #countMenu>label #candidateCount{width:100%;height:44px;padding-inline:2px;text-align:center}
 [data-view=home] #countMenu>label:has(#candidateCount)::after{width:100%!important}
@@ -180,6 +190,18 @@ span.sq{background:#ffffff08}
 @media(max-width:599px){
  .typing[data-view=home]#desktop{--edge:8px}
 }
+/* An upright phone has no room beside the island, so the signs have the line below it. */
+@media(max-width:699px) and (min-height:501px){
+ #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + 48px)}
+ #homeWays{top:var(--isle-room)}
+}
+@media(max-width:699px) and (max-height:500px),(max-height:300px){#homeWays{display:none}} /* All of them are behind the round button too. */
+@media(max-height:345px){#desktop[data-view=home]{--room:2px}#homeWays{top:env(safe-area-inset-top,0px)}} /* directly above the title */
+@media(max-height:345px) and (min-width:700px){ /* No line is left for a message above the title, so it stands at the right of the signs. */
+ body:has([data-view=home])>#toast{top:calc(env(safe-area-inset-top,0px) + 2px);bottom:auto;left:auto;right:12px;width:max-content;max-width:calc(100vw - 212px);min-height:40px}
+ body:has(>#toast:not([hidden])) [data-view=home]>.composer{padding-top:var(--head)}
+}
+@media(min-width:1000px){#homeWays{top:14px}} /* in one line with the way home */
 /* Not even the title has room, or the row has none and nobody types. */
 @media(max-width:599px) and (max-height:410px){
  [data-view=home]:not(.typing)>.composer>#homeLow{display:none}
