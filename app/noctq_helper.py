@@ -156,6 +156,11 @@ def one_text():
             noctq_ollama.unload(model)
 
 
+def still_there():
+    """Whether the large model of the text that is written now is loaded. It leaves with a question that is given up in its middle."""
+    return bool(_there.get())
+
+
 @contextmanager
 def shown_text(helper):
     """The card for a text of a large model that is only shown. The model stays for a moment. Whoever else asks for the card ends that at once."""

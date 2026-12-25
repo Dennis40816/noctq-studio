@@ -54,7 +54,7 @@ from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_leng
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, thinking
+from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, still_there, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
@@ -560,31 +560,34 @@ def write_waiting(jid, opts, clock=None):
     def waits(other):
         return any(job['id'] == other for job in line)
     for other in [job['id'] for job in line]:
-        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until:
+        # To load the model again would only make the picture of the moment late.
+        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there():
             break
-        row = get(other)
-        theirs = json.loads(row['options']) if row else {}
-        # An edit has a picture to look at first, and a batch with words of its own writes all of them when it is its turn.
-        if not theirs.get('expand') or row['reference'] or any(theirs.get(k) for k in ('vary', 'missed', 'style_only', 'style_ref')) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
-            continue
-        token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
         try:
-            progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
-            _, name = put_details(theirs, row['prompt'])
-        except Dropped:  # It was taken out of the line, and the model went with its question.
-            break
-        finally:
-            noctq_stop.current.reset(token)
-        if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
-            break
-        if waits(other):
-            theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
+            row = get(other)
+            theirs = json.loads(row['options']) if row else {}
+            # An edit has a picture to look at first, and a batch with words of its own writes all of them when it is its turn.
+            if not theirs.get('expand') or row['reference'] or any(theirs.get(k) for k in ('vary', 'missed', 'style_only', 'style_ref')) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
+                continue
+            token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
             try:
-                update(other, prompt=name, options=json.dumps(theirs, ensure_ascii=False))
-            except sqlite3.OperationalError:
-                log.warning('The words for %s were not stored', other)  # The picture of the moment matters more.
+                progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
+                _, name = put_details(theirs, row['prompt'])
+            finally:
+                noctq_stop.current.reset(token)
+            if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
                 break
-            written += 1
+            if waits(other):
+                theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
+                update(other, prompt=name, options=json.dumps(theirs, ensure_ascii=False))
+                written += 1
+        except Dropped:  # It was taken out of the line.
+            break
+        except (noctq_stop.Stopped, noctq_stop.Detached):
+            raise
+        except Exception:  # Whatever is wrong with that job, it must not cost the picture of the moment.
+            log.exception('No words were written for the waiting job %s', other)
+            break
     if clock and written:
         clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
 

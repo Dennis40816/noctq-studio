@@ -1400,6 +1400,25 @@ class Helpers(unittest.TestCase):
         done = self.main.wait(second)
         self.assertEqual((done['status'], done['prompt'], self.main.control('ollama_url')['loaded']), ('done', '一盤水餃\n' + self.MORE, False))
 
+    def test_a_batch_that_is_cut_short_does_not_load_the_model_again_for_the_line(self):
+        self.main.control('ollama_url', delay=1.5)
+        (first, second), before = self.lined_up({'prompt': '一碗拉麵', 'count': 4, 'vary': True, **self.LARGE}, {'prompt': '一盤水餃', **self.LARGE})
+        self.main.wait(first, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before['chats'] + 2)
+        self.assertEqual(self.main.call('/api/stop', {'key': first, 'scope': 'rest'})[0], 202)
+        self.main.control('ollama_url', delay=0)
+        one, two = self.main.wait(first), self.main.wait(second)
+        self.assertEqual((one['status'], 'texts' in one['result']['timing']), ('done', False), 'the model left with the text that nobody wants any more')
+        self.assertEqual((two['status'], two['prompt'], 'words' in two['result']['timing']), ('done', '一盤水餃\n' + self.MORE, False), 'and comes back for the one that needs it')
+
+    def test_a_waiting_job_that_cannot_be_read_costs_no_other_picture(self):
+        self.main.control('ollama_url', delay=1)
+        (first, odd, last), before = self.lined_up(*({'prompt': text, **self.LARGE} for text in ('一碗拉麵', '一盤水餃', '一杯茶')))
+        with closing(sqlite3.connect(self.main.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute("UPDATE jobs SET options=json_remove(options, '$.seed') WHERE id=?", (odd,))
+        done = [self.main.wait(jid) for jid in (first, odd, last)]
+        self.assertEqual([j['status'] for j in done], ['done', 'failed', 'done'], done[0]['error'])
+        self.assertEqual((done[2]['prompt'], self.main.control('ollama_url')['loaded']), ('一杯茶\n' + self.MORE, False))
+
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())
         listed = json.loads(re.search(r'data-large-models="(\[.*?\])" data-', page)[1])
