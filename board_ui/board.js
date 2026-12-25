@@ -41,13 +41,13 @@ function candidateNotice(){
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),pace=b?job&&paceOf(job):planned?paceOf(plannedJob()):null,each=pace?.total;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
- if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',batchSeconds(pace,b.left,b.texts)+(countdown?.id===b.current?countdown.left:batchSeconds(pace,1,job.options?.expand?1:0)),Date.now()):batchCountdown;
+ if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
  el('stopCandidates').hidden=!b||!b.left;
  const value=b?'第 '+batchPlace(b)+' / '+b.total+' 張'+(batchCountdown?' · 整批約剩 '+formatDuration(roundLeft(batchCountdown.left)):''):
-  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked?quantity.valueAsNumber:1))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+  planned?(each?'整批約 '+formatDuration(batchSeconds(pace,quantity.valueAsNumber,ownWords&&varyWords.checked,slowHelper(),plainWriting(lengthNow())))+'。':'')+(ownWords&&varyWords.checked?'每張補寫不同內容，畫面比較不像。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{touchComposer();setButton();};
@@ -1966,18 +1966,34 @@ function medianDuration(values){
  return !list.length?null:list.length%2?list[m]:(list[m]+list[m-1])/2;
 }
 // What earlier jobs of one kind took, wait for the card left out: the whole job, one step, and what follows the last step.
-// more: older jobs of the kind. The pictures of a batch often have no text of their own, so the time of one text may be further back.
+// more: older jobs of the kind. Three kinds of pictures take different times, so each has a number of its own: right after its words were written (new),
+// with other words that were ready (ready), and with the same words as the picture before (same). first: loading the writer and one text. next: one more text.
 function jobPace(jobs,more=jobs){
  const rows=jobs.map(j=>({t:j.result?.timing,steps:j.result?.steps,seconds:j.result?.seconds})),number=x=>Number.isFinite(x)?x:0;
  const after=t=>number(t.decode)+number(t.save)+number(t.composite)+number(t.check);
- const write=number(medianDuration(more.map(j=>j.result?.timing).filter(t=>t?.write>0).slice(0,5).map(t=>t.write/(t.texts||1))));
- const drawing=medianDuration(rows.map(r=>r.t?.total>0?r.t.total-number(r.t.wait)-number(r.t.write):r.seconds));
- return {write,total:drawing&&drawing+write,
+ const all=more.map(j=>{const t=j.result?.timing;return {t,as:t?.write>0?'new':t?.words??'same',draw:t?.total>0?t.total-number(t.wait)-number(t.write):j.result?.seconds};});
+ const drawn=as=>medianDuration(all.filter(r=>r.as===as).slice(0,5).map(r=>r.draw)),fresh=drawn('new'),ready=drawn('ready'),same=drawn('same');
+ const wrote=all.filter(r=>r.as==='new').map(r=>r.t),first=number(medianDuration(wrote.slice(0,5).map(t=>t.write-number(t.more))));
+ const draw={new:fresh??ready??same,ready:ready??fresh??same,same:same??ready??fresh};
+ return {first,next:medianDuration(wrote.filter(t=>t.texts>1).slice(0,5).map(t=>t.more/(t.texts-1))),draw,total:draw.new&&draw.new+first,
   sample:medianDuration(rows.map(r=>number(r.t?.sample))),step:medianDuration(rows.map(r=>r.t?.sample>0&&r.steps>0?r.t.sample/r.steps:NaN)),
   tail:medianDuration(rows.map(r=>r.t?after(r.t):NaN))};
 }
-// So many pictures, and so many texts for them.
-const batchSeconds=(pace,pictures,texts)=>(pace.total-pace.write)*pictures+pace.write*(texts||0);
+// So many pictures, each with words of its own. A large model writes several before it leaves the card, see WRITTEN_AT_ONCE and WRITTEN_WITHIN on the server.
+// text: what one more text takes when nobody has measured it yet.
+const nextText=(pace,text)=>pace.next??Math.min(pace.first,text);
+const textsAtOnce=(large,next)=>large?Math.min(8,1+Math.ceil(45/Math.max(next,1))):1;
+function ownSeconds(pace,pictures,large,text){
+ const next=nextText(pace,text),loads=Math.ceil(pictures/textsAtOnce(large,next));
+ return loads*(pace.draw.new+pace.first)+(pictures-loads)*(pace.draw.ready+next);
+}
+const batchSeconds=(pace,pictures,vary,large,text)=>vary?ownSeconds(pace,pictures,large,text):pace.draw.new+pace.first+(pictures-1)*pace.draw.same;
+// What follows the picture of the moment. further: this one is still at its words, so a large model writes for the others too before it leaves.
+function restSeconds(pace,b,large,further,text){
+ if(!b.vary)return b.left*pace.draw.same;
+ const next=nextText(pace,text),ready=b.left-b.texts,now=further?Math.min(b.texts,Math.max(0,textsAtOnce(large,next)-1-ready)):0;
+ return (ready+now)*pace.draw.ready+now*next+ownSeconds(pace,b.texts-now,large,text);
+}
 // One countdown for the whole job. A new estimate makes it faster or holds it still. It goes up only when it was far off.
 function steadyLeft(held,id,target,now){
  if(!Number.isFinite(target))return held?.id===id?{...held,left:Math.max(0,(held.end-now)/1000)}:null;
@@ -2052,6 +2068,8 @@ function paceOf(job){
  return jobPace(same.slice(0,5),same);
 }
 const typicalSeconds=job=>paceOf(job).total;
+const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
+const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number.
 function measuredFor(job){
@@ -2071,7 +2089,7 @@ function secondsLeft(job,now){
   return pace?Math.max(0,pace*(total-step)-(now-r.at)/1000)+tail:null;
  }
  if(/解碼|儲存|貼回|檢查成品/.test(stage))return Math.min(tail,countdown?.id===job.id?Math.max(0,(countdown.end-now)/1000):tail);
- const before=usual.total?usual.total-(startedAt.written?usual.write:0):job.id===data.active&&measuredFor(job);
+ const before=usual.total?startedAt.written?usual.draw[startedAt.written]:usual.total:job.id===data.active&&measuredFor(job);
  return before?Math.max((usual.sample??0)+tail,before-(now-startedAt.at)/1000):null;
 }
 function samplingEstimate(job,now){
@@ -2081,8 +2099,8 @@ function samplingEstimate(job,now){
  // The wait for the card belongs to someone else's work, so the clock of this job starts after it.
  if(splitStage(job.stage).detail){countdown=null;startedAt={id:job.id,at:now};return [used,'輪到後會自動開始'].filter(Boolean).join(' · ');}
  // A large model writes for the next pictures too. How many it manages is not known, so this picture counts down after that.
- if(job.options?.expanded&&/^補寫第/.test(job.stage||'')){countdown=null;startedAt={id:job.id,at:now,written:true};return used;}
- if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand};
+ if(furtherWords(job)){countdown=null;startedAt={id:job.id,at:now,written:'new'};return used;}
+ if(startedAt?.id!==job.id)startedAt={id:job.id,at:Math.min(now,Date.parse(job.created)||now),written:candidates?.current===job.id&&candidates.id!==job.id&&!job.options?.expand?candidates.vary?'ready':'same':null};
  countdown=steadyLeft(countdown,job.id,secondsLeft(job,now),now);
  return !countdown?used||'正在準備':countdown.left<1.5?'快好了':'約剩 '+formatDuration(roundLeft(countdown.left));
 }
