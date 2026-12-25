@@ -52,6 +52,7 @@ import noctq_ollama
 import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
+import noctq_shared as shared
 import noctq_sizes as sizes
 import noctq_steps
 import noctq_stop
@@ -165,10 +166,12 @@ def boot():
         family.name_families(c)
         brothers.prepare(c)
         folders.prepare(c)
+        known = shared.prepare(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
         waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
+    shared.tell(known[1], known[0])
     line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
     recovering.update(row['id'] for row in interrupted)
     return interrupted
@@ -1523,6 +1526,8 @@ async def guard(req, handler):
         res.headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
+    if shared.HEADER in req.headers:  # A page of an older release does not say it, and hears nothing of it.
+        res.headers[shared.HEADER] = shared.mark()
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
     res.headers['Cache-Control'] = res.headers.get('Cache-Control', 'no-cache' if req.path.startswith('/static/') else 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
@@ -1552,7 +1557,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'steps.css', 'wall.css', 'home.css', 'island.css', 'pick.css', 'four.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'steps.css', 'wall.css', 'home.css', 'island.css', 'pick.css', 'four.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1801,7 +1806,7 @@ async def listing(req):
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
     while req.headers.get('If-None-Match') == (tag := mark(now := around())):
-        if time.monotonic() >= until:
+        if time.monotonic() >= until or req.headers.get(shared.HEADER, shared.mark()) != shared.mark():  # Another device wrote something. The page asks for it at /api/shared.
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
     # Two parts: everything else, and the steps. A page that has everything else gets only what the running picture says of itself.
@@ -2378,8 +2383,9 @@ async def plan_steps(req):
         return error(400, str(exc) or '資料格式不正確。')
 
 
-def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None):
-    """batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
+def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None, draft=None):
+    """draft: the sentence that this job was made from. It ends together with this, so whatever happens to the answer, it does not wait any more on another device.
+    batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         if instead:
@@ -2394,6 +2400,8 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
         c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
         if instead:
             after.move(c, instead, token)
+        rev = shared.end(c, draft) if draft else 0
+    shared.tell(rev)
     (placed if instead else bump)()
 
 
@@ -2726,6 +2734,7 @@ async def add(req):
     try:
         b = await body(req)
         prompt, count, fixed, opts = check_request(b)
+        draft = shared.end_of(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
         key = written_key(prompt, opts, fixed)
@@ -2745,7 +2754,7 @@ async def add(req):
         share(opts, token, reference, count)
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, token if count > 1 else None)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, token if count > 1 else None, draft=draft)
         made = []
         # Answer before the first await inside process() can change the row.
         answer = reply(state(get(token)), 202)
@@ -2873,6 +2882,7 @@ def create_app():
             launch(resume(interrupted))
         launch(put_together())
         launch(asyncio.to_thread(times_before))
+        launch(asyncio.to_thread(shared.tidy, db))
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -2903,6 +2913,7 @@ def create_app():
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])
+    shared.mount_shared(app, sys.modules[__name__])
     return app
 
 

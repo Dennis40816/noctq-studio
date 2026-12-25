@@ -6,8 +6,8 @@ async function askBackup(path='',body){
  return out;
 }
 const backups=(()=>{
- const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄和參考圖',pictures:'畫好的圖',settings:'工作台設定'};
- const LOCKED=['歷史紀錄','參考圖','圖片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
+ const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',settings:'工作台設定'};
+ const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false;
  const count=n=>n.toLocaleString();
@@ -36,7 +36,7 @@ const backups=(()=>{
  // What there is, but does not go anywhere without a password.
  function unlocked(){
   const there=id=>all.items?.some(x=>x.id===id&&x.on&&x.files),waits=all.waits??now.done?.waits;
-  return [there('history')&&'歷史紀錄和參考圖',there('pictures')&&'畫好的圖',waits&&waits+' 份私人的畫風或訓練'].filter(Boolean).join('、');
+  return [there('history')&&'歷史紀錄、參考圖、草稿和對話',there('pictures')&&'畫好的圖',waits&&waits+' 份私人的畫風或訓練'].filter(Boolean).join('、');
  }
  // The same in a few words, beside the name of the group and of what is folded away.
  function how(){
