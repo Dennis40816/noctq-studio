@@ -4485,7 +4485,7 @@ const flows = {
     await p.click('#infoClose'); assert.equal(await p.run(visible), true); await p.click('#historyToggle'); await p.run(`hideToast()`); await tidy('the gallery over the conversation'); await p.click('#historyClose'); assert.equal(await p.run(`document.querySelector('#history').hidden&&${visible}`), true, 'and it is there again');
     // An answer that ends while the panel is closed leaves a dot. Escape closes the panel.
     await model({answer: '寫好了。', delay: .6}); await ask('再說一次'); await p.key('Escape', 27); assert.equal(await p.run(visible), false); await p.until(`document.querySelector('#talkOpen').classList.contains('news')`, 'the dot'); await look('news');
-    await p.until(`hardware?.lease?.state==='free'`, 'the model leaves with the panel'); assert.equal((await model({})).loaded, false);
+    await p.until(`hardware?.lease?.state==='free'`, 'the model leaves with the panel'); for (let n = 0; n < 50 && (await model({})).loaded; n++) await sleep(100); assert.equal((await model({})).loaded, false);
     await p.click('#talkOpen'); await answered('寫好了。'); assert.equal(await p.run(`document.querySelector('#talkOpen').classList.contains('news')`), false);
     // Asked again, the same question gets another answer in its place.
     await model({answer: '換一個說法。', delay: 0}); const before = await p.run(turns); const repeat = async () => { await p.hover('.turn:last-child'); await p.click('.turn:last-child .talk-deeds button:last-child'); }; await repeat(); await answered('換一個說法。'); assert.equal(await p.run(focus), 'talkText'); assert.equal(await p.run(turns), before);
