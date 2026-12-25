@@ -1773,7 +1773,7 @@ function renderReel(){
    count.hidden=!many;count.textContent=f.size;count.setAttribute('aria-label','看這組最近幾張，共 '+f.size+' 張');
    drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
   }
-  if(run){tile.style.setProperty('--done',part);tile.lastChild.textContent=part?Math.round(part*100)+'%':'…';}
+  if(run){tile.style.setProperty('--done',part);const far=part?Math.round(part*100)+'%':'…';if(tile.lastChild.textContent!==far)tile.lastChild.textContent=far;}
   if(shown===f.id)tile.setAttribute('aria-current','true');else tile.removeAttribute('aria-current');
  });
  const stop=list.some(f=>f.id===shown)?shown:[...tiles].find(x=>x[1]===document.activeElement)?.[0]??list[0]?.id;for(const [id,tile] of tiles){tile.tabIndex=id===stop?0:-1;tile.nextElementSibling.tabIndex=tile.tabIndex;}
@@ -1784,8 +1784,8 @@ function renderReel(){
 }
 // Older pictures come by themselves before the end of the wall is reached.
 const wallGoesOn=()=>data.has_more===true&&!(past.jobs.query===''&&past.jobs.left===false);
-function wallAsks(){const page=el('desktop');if(reelStands()&&wallGoesOn()&&!olderBusy&&!pollingError&&page.scrollHeight-page.scrollTop-page.clientHeight<innerHeight)void loadOlder(true);}
-el('reelMore').onclick=()=>void loadOlder(true);
+function wallAsks(){const page=el('desktop');if(reelStands()&&wallGoesOn()&&!olderBusy&&!pollingError&&page.scrollHeight-page.scrollTop-page.clientHeight<innerHeight)void loadOlder({plain:true});}
+el('reelMore').onclick=()=>void loadOlder({plain:true});
 // BEGIN PURE
 const PNG_MOST=72*1024*1024; // More than any picture that is drawn here.
 // Read only the PNG selected by an explicit action. Never POST a graph or
@@ -2071,9 +2071,23 @@ function renderMore(found,total){
  button.textContent=olderBusy?'載入中…':local?'顯示更多':onlyStars()?'找出更早的收藏':s?(showTrash?'搜尋整個垃圾桶':side.all?'搜尋整個資料夾':'搜尋全部記錄'):'載入更早的記錄';
  const all=showTrash?data.trash_count:side.all??data.count;note.hidden=local||!more||!Number.isInteger(all);
  note.textContent='已載入 '+total+' / '+all+' 筆。';
+ endWatch.unobserve(button);endWatch.observe(button); // It tells anew whether the end is near, for the list may still be short.
+}
+// Whoever comes near the end of the list gets its next part without a press. The button stays for the keyboard, and for when a part failed or brought nothing to see.
+let endStuck=null,endTimer=0;
+const listNow=()=>[showTrash,noctqFolders.open(),el('filter').value,wantedRows()].join('\n');
+const endWatch=new IntersectionObserver(seen=>{
+ if(!seen.at(-1).isIntersecting){clearTimeout(endTimer);endTimer=0;endStuck=null;return;} // Whoever comes back to the end tries again.
+ if(!endTimer&&!olderBusy&&endStuck!==listNow())endTimer=setTimeout(()=>{endTimer=0;if(endStuck!==listNow())void goOn(true);},el('search').value.trim()?300:0); // The words of a search are typed first.
+},{root:el('history'),rootMargin:'0px 0px 100%'});
+async function goOn(quiet=false){
+ if(olderBusy||el('more').hidden)return;
+ const list=listNow(),had=visibleJobs.length,side=sideNow(wantedRows());
+ if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else await loadOlder({quiet});
+ endStuck=visibleJobs.length>had||sideNow(wantedRows())!==side?null:list; // A search goes on in the folders when the finished ones have no more.
 }
 // plain: for the wall. It goes on below the finished pictures, whatever the library looks for.
-async function loadOlder(plain=false){
+async function loadOlder({plain=false,quiet=plain}={}){
  if(olderBusy)return;
  olderBusy=true;const trash=showTrash&&!plain,q=plain?'':wantedRows(),words=plain?'':el('search').value.trim(),starred=!plain&&onlyStars(),name=trash?'trash':'jobs',side=plain?past.jobs:sideNow(q);
  if(q!==side.query){side.query=q;side.left=null;}
@@ -2087,7 +2101,7 @@ async function loadOlder(plain=false){
   }
   if(side.query===q&&side.cursor[q]===began){side.cursor[q]=base;side.left=left;} // Else this list was begun anew meanwhile, see folders.js.
   data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});noctqFolders.loaded(placed);
-  if(!fresh.length&&!left&&!plain)toast('沒有更早的記錄了。');
+  if(!fresh.length&&!left&&!quiet)toast('沒有更早的記錄了。');
  }catch(e){if(plain)side.left=false;toastError(reason(e,'請稍後再試。'));}
  finally{olderBusy=false;if(!plain)maxRows+=24;draw();if(plain)wallAsks();}
 }
@@ -2223,7 +2237,7 @@ function secondsLeft(job,now){
   if(step>r.last){r.last=step;r.at=now;}
   // The first steps say little, because the list arrives once a second or less.
   const own=r.last-r.first>=2?(r.at-r.from)/1000/(r.last-r.first):null,pace=own&&usual.step?(own+usual.step)/2:own??usual.step;
-  return pace?Math.max(0,pace*(total-step)-(now-r.at)/1000)+tail:null;
+  return pace?Math.max(0,pace*(total-step)-Math.min(pace,(now-r.at)/1000))+tail:null; // A step that takes longer than usual does not use up the time of the others.
  }
  if(/解碼|儲存|貼回|檢查成品/.test(stage))return Math.min(tail,countdown?.id===job.id?Math.max(0,(countdown.end-now)/1000):tail);
  const before=usual.total?startedAt.written?usual.draw[startedAt.written]:usual.total:job.id===data.active&&measuredFor(job);
@@ -2354,7 +2368,7 @@ function showRuntime(){
  const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
  const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
-  data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
+  data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
  put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
@@ -2508,8 +2522,8 @@ async function poll(hold=0){
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
-el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{maxRows=PAGE_ROWS;draw();};
-el('more').onclick=()=>{if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else void loadOlder();};
+el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{clearTimeout(endTimer);endTimer=0;maxRows=PAGE_ROWS;draw();};
+el('more').onclick=()=>void goOn();
 function seenBatch(b){try{localStorage.setItem('noctq.seenBatch',b.ended);}catch{}}
 // Things a reload would otherwise hide: a stopped batch, images that were not kept.
 function welcome(){
