@@ -420,7 +420,7 @@ function createIsland(){
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},
-  box(){hide();prompt.focus({preventScroll:true});},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
+  box(b,id){const j=jobOf(id);hide();studio.toBox(j&&{...j,reference_url:studio.box('change').text.trim()&&j.reference_url?j.reference_url:''});prompt.focus({preventScroll:true});},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
   card(){hide();if(el('moreBox').hidden)el('moreOpen').click();el('machine').open=true;el('machine').querySelector('summary').focus({preventScroll:true});},
  };
@@ -567,6 +567,6 @@ function createIsland(){
  {const b=data.last_batch;if(b)welcome(b);}
  function welcome(b){let told='';try{told=localStorage.getItem('noctq.seenBatch')}catch{}if(b?.reason&&b.ended!==told)series(b);}
  tick();
- return {look,ended,again,series,welcome,shape:j=>shapeOf(j,{presets,limits,own:ownLimits},base(j)),open:show,close:hide};
+ return {look,ended,again,series,welcome,keyed,shape:j=>shapeOf(j,{presets,limits,own:ownLimits},base(j)),open:show,close:hide};
 }
 island=createIsland();showRuntime();

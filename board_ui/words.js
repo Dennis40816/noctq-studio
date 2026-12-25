@@ -22,10 +22,11 @@
   ].filter(Boolean);
  }
  function take(part){
+  studio.library(false);studio.info(false);studio.toBox(made); // They go where words of their kind have their box.
   const old=prompt.value.trimEnd(),on=!!old&&after.checked,text=on?old+'\n'+part.text:part.text;
   dialog.close();if(imagePreview.open)imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();
   replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark);
-  studio.library(false);studio.info(false);studio.make(true);
+  studio.make(true);
   if(!narrow.matches){prompt.focus();prompt.setSelectionRange(text.length,text.length);} // On a phone the keyboard stays away until somebody wants to type.
  }
  function row(part){
@@ -41,13 +42,15 @@
   }
   return node;
  }
+ // Something is written already in the box that these words go to.
+ const there=()=>!!(studio.making()?prompt.value:studio.box(purpose(made)).text).trim();
  function label(){
-  const on=!!prompt.value.trim()&&after.checked;
+  const on=there()&&after.checked;
   for(const b of dialog.querySelectorAll('.words-put')){b.textContent=on?'接在後面':'放進輸入框';b.setAttribute('aria-label',b.textContent+'：'+b.dataset.name);}
  }
  function open(job){
   if(!job||dialog.open)return;
-  made=job;after.checked=false;el('wordsAfterRow').hidden=!prompt.value.trim();
+  made=job;after.checked=false;el('wordsAfterRow').hidden=!there();
   const all=stepsTo(job),earlier=all.slice(0,-1).map((j,n)=>({job:j,name:nameOf(n,all)})).reverse();
   list.replaceChildren(...partsOf(job).map(row));
   before.replaceChildren(...earlier.flatMap(({job:j,name})=>partsOf(j).filter(p=>!p.note).map(p=>row({...p,name:name+'，'+p.name}))));
