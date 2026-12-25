@@ -232,6 +232,41 @@ def change_start_with(path, action, command):
     return ('已加入：' if action == 'add' else '已拿掉：') + f'{command}\n下次執行 Start-NoctQ.ps1 時生效。原來的設定檔備份為 {backup.name}'
 
 
+def add_basalt_model(path, file, name=None, options=()):
+    """Add a model file of Basalt to basalt_models, or change its name and its own options. Nothing else in the file changes. Returns what happened, and quotes nothing that was there."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        settings.Config(data, base=path.parent)
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    own = {}
+    for pair in options:
+        key, mark, value = pair.partition('=')
+        if not mark or not key.strip():
+            raise SetupError(f'--option 看不懂「{pair}」。格式是 鍵=值，例如 kv=int8 或 spec=0。')
+        try:
+            own[key.strip()] = json.loads(value)
+        except ValueError:
+            own[key.strip()] = value.strip()
+    full, models = Path(os.path.abspath(path.parent / Path(file).expanduser())), dict(data.get('basalt_models') or {})
+    if not full.is_file():
+        raise SetupError(f'找不到模型檔，沒有改動：{full}')
+    known = next((at for at in models if Path(at).name.casefold() == full.name.casefold()), None)
+    before = models.get(known, '')
+    before = {'name': before} if isinstance(before, str) else before
+    after = {'name': before.get('name', '') if name is None else name.strip(), 'options': {**before.get('options', {}), **own}}
+    models[known or str(file).replace('\\', '/')] = after if after['options'] else after['name']
+    if known and models == data['basalt_models']:
+        return f'已經有這個模型，設定也一樣：{full.stem}'
+    try:
+        settings.Config({**data, 'basalt_models': models}, base=path.parent)
+    except ValueError as exc:
+        raise SetupError(f'沒有改動：{exc}') from None
+    backup = replace_file(path, with_key(text, 'basalt_models', models), newline='')
+    return ('已更新模型：' if known else '已加入模型：') + f'{after["name"] or full.stem}\n重新啟動工作台後生效。原來的設定檔備份為 {backup.name}'
+
+
 # ------------------------------------------------------------------ checks
 
 def run(command, timeout=20):
@@ -658,9 +693,14 @@ def parse(argv):
     parser.add_argument('--verify-hash', action='store_true', help='核對模型的 SHA-256，需要較長時間')
     parser.add_argument('--download', action='store_true', help='下載缺少的模型，可續傳')
     parser.add_argument('--start-with', choices=('add', 'remove'), help='給 Start-NoctQ.ps1 的 -With 和 -Without 用。指令放在環境變數 NOCTQ_COMMAND')
+    parser.add_argument('--basalt-model', metavar='檔案', help='把一個 .basalt 模型檔加進設定檔，或改它的名字和設定。別的設定不變，舊檔會先備份')
+    parser.add_argument('--name', help='搭配 --basalt-model，選單上顯示的名字')
+    parser.add_argument('--option', action='append', default=[], metavar='鍵=值', help='搭配 --basalt-model，只給這個模型的 Basalt 設定，可重複使用')
     args = parser.parse_args(argv)
     if args.force and not args.write:
         parser.error('--force 要和 --write 一起使用')
+    if (args.name is not None or args.option) and not args.basalt_model:
+        parser.error('--name 和 --option 要和 --basalt-model 一起使用')
     return args
 
 
@@ -670,9 +710,9 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8', errors='replace')
     args = parse(argv)
     path = settings.settings_path()
-    if args.start_with:
+    if args.start_with or args.basalt_model:
         try:
-            print(change_start_with(path, args.start_with, os.environ['NOCTQ_COMMAND']))
+            print(change_start_with(path, args.start_with, os.environ['NOCTQ_COMMAND']) if args.start_with else add_basalt_model(path, args.basalt_model, args.name, args.option))
         except (SetupError, OSError) as exc:
             note(str(exc))
             return 1
