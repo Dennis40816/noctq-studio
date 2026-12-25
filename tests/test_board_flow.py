@@ -710,9 +710,9 @@ class BoardFlow(unittest.TestCase):
         with Image.open(io.BytesIO(full[1])) as a, Image.open(io.BytesIO(clean[1])) as b:
             self.assertEqual((b.text, a.tobytes()), ({}, b.tobytes()))
 
-    def queued(self, jid):
+    def queued(self, jid, env=None):
         """The entry of a job in the queue of ComfyUI, as its page reads it: number, id, graph and extra data."""
-        with urllib.request.urlopen(self.main.settings['comfy_url'] + '/queue', timeout=5) as answer:
+        with urllib.request.urlopen((env or self.main).settings['comfy_url'] + '/queue', timeout=5) as answer:
             rows = json.load(answer)
         return next(row for row in rows['queue_running'] + rows['queue_pending'] if row[3]['client_id'] == jid)
 
@@ -738,13 +738,20 @@ class BoardFlow(unittest.TestCase):
                     self.assertEqual((json.loads(a.text['workflow']), set(json.loads(a.text['prompt'])), b.text), (workflow, set(graph), {}))
 
     def test_a_picture_is_drawn_when_comfyui_does_not_describe_its_nodes(self):
-        self.main.control(no_info=True, steps_delay=.15)
-        self.addCleanup(self.main.control, no_info=False)
-        jid = self.main.submit()
-        self.main.wait(jid, states=('running',), where=lambda j: j.get('step'))
-        self.assertNotIn('extra_pnginfo', self.queued(jid)[3])
-        self.main.control(steps_delay=.01)
-        self.assertEqual(self.main.wait(jid)['status'], 'done')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # A workbench of its own, because this one may know them from another picture.
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(no_info=True, steps_delay=.15)
+            jid = env.submit()
+            env.wait(jid, states=('running',), where=lambda j: j.get('step'))
+            self.assertNotIn('extra_pnginfo', self.queued(jid, env)[3])
+            env.control(steps_delay=.01)
+            self.assertEqual(env.wait(jid)['status'], 'done')
+            # What it did not tell is asked again for the next picture, and what it told is not.
+            env.control(no_info=False)
+            asked = [env.wait(env.submit()) and env.control()['info'] for _ in range(2)]
+            self.assertEqual((asked[0] > 5, asked[1] - asked[0]), (True, 0), asked)
 
     def test_the_icon_is_served_when_it_exists(self):
         icon = Path(__file__).resolve().parents[1] / 'board_ui/icon.svg'

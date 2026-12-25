@@ -128,11 +128,23 @@ def queued(pid):
     return any(len(row) > 1 and row[1] == pid for key in ('queue_running', 'queue_pending') for row in queue.get(key, []))
 
 
+_about = {}  # What ComfyUI told about each kind of node, and when.
+ABOUT_LASTS = 600  # Seconds. Another ComfyUI may be there after that.
+
+
+def about(kinds):
+    """What ComfyUI tells about these kinds of nodes. Only a restart can change that, so it is not asked for every picture."""
+    now = time.monotonic()
+    for kind in kinds:
+        if kind not in _about or now - _about[kind][0] > ABOUT_LASTS:
+            _about[kind] = now, api('/object_info/' + kind, timeout=3)[kind]
+    return {kind: _about[kind][1] for kind in kinds}
+
+
 def shown(graph, pid):
     """What the ComfyUI page needs to open this job from its queue. ComfyUI also writes it into the PNG."""
     try:
-        about = {kind: api('/object_info/' + kind, timeout=3)[kind] for kind in {n['class_type'] for n in graph.values()}}
-        return {'extra_pnginfo': {'workflow': canvas(graph, about, pid)}} if graph else {}
+        return {'extra_pnginfo': {'workflow': canvas(graph, about({n['class_type'] for n in graph.values()}), pid)}} if graph else {}
     except Exception as exc:  # The picture matters more than a look at its nodes.
         log.warning('This job cannot be opened in the ComfyUI page: %r', exc)
         return {}
@@ -228,6 +240,7 @@ def finished(graph, complete=bool):
             record, peak = wait_for(pid)
             break
         except JobLost:
+            _about.clear()
             if again:
                 raise
             again = True

@@ -34,7 +34,7 @@ state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': Fa
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
-counts = {'free': 0, 'prompt': 0}
+counts = {'free': 0, 'prompt': 0, 'info': 0}
 cancelled = set()
 NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
 
@@ -227,6 +227,7 @@ async def queue(request):
 
 async def object_info(request):
     kind = request.match_info['kind']
+    counts['info'] += 1
     if state['no_info']:
         return web.Response(status=500)
     return web.json_response({kind: NODES[kind]} if kind in NODES else {})

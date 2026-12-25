@@ -449,6 +449,16 @@ class Talk(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def test_a_kind_of_node_is_asked_for_once(self):
+        with mock.patch.dict(comfy._about, clear=True), mock.patch.object(comfy, 'api', side_effect=lambda route, timeout: {route.rsplit('/', 1)[1]: route}) as asked, mock.patch.object(comfy.time, 'monotonic', self.clock):
+            for later, kinds, count in ((0, 'AB', 2), (60, 'ABC', 3), (comfy.ABOUT_LASTS + 1, 'AB', 5)):  # Another ComfyUI may be there by then.
+                self.clock.now += later
+                self.assertEqual((comfy.about(set(kinds)), asked.call_count), ({k: '/object_info/' + k for k in kinds}, count))
+            with mock.patch.multiple(comfy, submit=mock.Mock(return_value='p'), wait_for=mock.Mock(side_effect=[comfy.JobLost('gone'), ({'status': {'completed': True}, 'outputs': {'9': 1}}, 0)])):
+                self.assertTrue(comfy.finished({})[-1])
+            comfy.about('A')
+            self.assertEqual(asked.call_count, 6, 'it was started again, maybe as another version')
+
     def test_a_server_error_while_waiting_is_temporary(self):
         self.answers(server_error(), server_error(), {'p': {'outputs': {}}})
         self.assertEqual(comfy.wait_for('p', clock=self.clock, sleep=self.clock.sleep)[0], {'outputs': {}})
