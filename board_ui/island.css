@@ -224,9 +224,10 @@
 #isle[data-low][data-kind=two] #isleFoot{padding:8px 0 10px}
 #isle[data-low] #isleShut{top:6px}
 #isle[data-low] .i-big{font-size:22px;line-height:28px}
-#isle[data-bare]>#isleSheet{grid-template-columns:minmax(0,1fr);width:min(var(--w),560px)}
+#isle[data-bare]>#isleSheet,#isle[data-low][data-bare][data-kind=two]>#isleSheet{grid-template-columns:minmax(0,1fr);width:min(var(--w),560px)}
 #isle[data-bare] :is(#isleHead,#isleScroll,#isleFoot){grid-column:1}
 #isle[data-bare][data-kind=two] :is(#isleHead,#isleScroll){padding-left:20px}
+#isle[data-low][data-bare][data-kind=two] #isleHead{padding-left:20px}
 #isle[data-bare][data-kind=two] #isleFoot{margin-left:20px}
 #isle[data-bare] #isleLeft{display:none}
 

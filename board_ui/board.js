@@ -1636,7 +1636,7 @@ function renderReel(){
    count.hidden=!many;count.textContent=f.size;count.setAttribute('aria-label','看這組最近幾張，共 '+f.size+' 張');
    drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
   }
-  if(run){tile.style.setProperty('--done',part);tile.lastChild.textContent=part?Math.round(part*100)+'%':'…';}
+  if(run){tile.style.setProperty('--done',part);const far=part?Math.round(part*100)+'%':'…';if(tile.lastChild.textContent!==far)tile.lastChild.textContent=far;}
   if(shown===f.id)tile.setAttribute('aria-current','true');else tile.removeAttribute('aria-current');
  });
  const stop=list.some(f=>f.id===shown)?shown:list[0]?.id;for(const [id,tile] of tiles)tile.tabIndex=id===stop||tile===document.activeElement?0:-1;
@@ -2077,7 +2077,7 @@ function secondsLeft(job,now){
   if(step>r.last){r.last=step;r.at=now;}
   // The first steps say little, because the list arrives once a second or less.
   const own=r.last-r.first>=2?(r.at-r.from)/1000/(r.last-r.first):null,pace=own&&usual.step?(own+usual.step)/2:own??usual.step;
-  return pace?Math.max(0,pace*(total-step)-(now-r.at)/1000)+tail:null;
+  return pace?Math.max(0,pace*(total-step)-Math.min(pace,(now-r.at)/1000))+tail:null; // A step that takes longer than usual does not use up the time of the others.
  }
  if(/解碼|儲存|貼回|檢查成品/.test(stage))return Math.min(tail,countdown?.id===job.id?Math.max(0,(countdown.end-now)/1000):tail);
  const before=usual.total?startedAt.written?usual.draw[startedAt.written]:usual.total:job.id===data.active&&measuredFor(job);
@@ -2204,7 +2204,7 @@ function showRuntime(){
  const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
  const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
-  data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held||'顯卡使用中':'工作台閒置');
+  data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
  put('leaseLine',lease?.text||'顯卡使用權未回報');put('leaseModel',lease?.model??'');
  el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
  el('gpuRelease').disabled=releasing;
