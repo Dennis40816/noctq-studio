@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -545,5 +545,138 @@ test('the place of the answer says what it waits for, and how it ended', () => {
   assert.equal(note({answer: ''}), '這次沒有寫出答案。');
   assert.match(note({answer: '', end: 'length', think: 'high'}), /^想到長度上限，還沒寫出答案。請選低一點的思考強度/); assert.equal(note({answer: '', end: 'length'}), '這次沒有寫出答案。');
   assert.equal(note({end: 'error', error: '這個模型不能看圖。', answer: ''}), '這個模型不能看圖。');
-  assert.match(note({full: .85}), /^這段對話快滿了/); assert.equal(note({full: .85}, false), '', 'only under the last answer');
+  assert.equal(note({answer: '', end: 'waits'}), '', 'it was not asked yet');
+  assert.match(note({full: .85}), /^這段對話快滿了/); assert.doesNotMatch(note({full: .85}), /忘記/, 'nothing is lost silently'); assert.equal(note({full: .85}, false), '', 'only under the last answer');
+});
+
+// ---- diagnose.js and room.js ----
+const hex = n => String(n).padStart(32, '0');
+// A group as the server tells of it: version n was made at minute n. more: what is different for this one.
+const drawnJob = (n, {options = {}, result = {}, ...more} = {}) => ({id: hex(n), created: `2026-12-25T10:${String(n).padStart(2, '0')}:00`, status: 'done', stage: '完成', prompt: '第 ' + n + ' 句', family: hex(1), starred: false, error: null,
+  options: {preset: 'quality', turbo: true, ...options}, result: result && {size: [1920, 1088], seed: 100 + n, steps: 8, turbo: true, url: '/image/' + hex(n), ...result}, ...more});
+const edited = (n, from, more = {}) => drawnJob(n, {reference_url: '/reference/' + hex(n), ...more, options: {previous: hex(from), ...more.options}});
+const tags = cast => plain(cast).map(i => i.tag);
+
+test('a group becomes a cast with the numbers of the group window', () => {
+  const failed = edited(3, 2, {status: 'failed', result: null, error: '記憶體不夠\n細節'}), going = edited(4, 2, {status: 'running', result: null}), gone = edited(5, 77), again = edited(6, 77);
+  const two = edited(7, 6, {reference2_url: '/reference2/' + hex(7)});
+  // The page has the newest first. What the group window numbers from the oldest on, this does too.
+  const cast = plain(ui.castOf([two, again, gone, going, failed, edited(2, 1), drawnJob(1)], hex(6)));
+  assert.deepEqual(cast.map(i => i.tag), ['1', '2', '3', '4', 'B5', '5', '6', 'R7', '7'], 'a base that is gone stands before the first version that needs it, and only once');
+  assert.deepEqual(cast.filter(i => i.none).map(i => [i.tag, i.none]), [['3', '沒畫成'], ['4', '處理中']]);
+  assert.deepEqual(cast.filter(i => i.job).map(i => [i.tag, i.base]), [['1', ''], ['2', '1'], ['3', '2'], ['4', '2'], ['5', 'B5'], ['6', 'B5'], ['7', '6']]);
+  assert.deepEqual(cast.filter(i => i.now).map(i => i.tag), ['6']);
+  // A file of the person is picture 0. One can go on from it with a job that has nothing else beside it.
+  const own = ui.castOf([edited(1, 0, {options: {previous: undefined, region_mask: 'x.png'}}), edited(2, 0, {options: {previous: undefined}}), edited(3, 2)], hex(3));
+  assert.deepEqual(tags(own), ['0', '1', '2', '3']); assert.deepEqual([own[0].id, own[0].of], [hex(2), 'reference']);
+  assert.deepEqual(tags(ui.castOf([drawnJob(1)], hex(1))), ['1']);
+  const names = ['0', '3', 'B5', 'R3'].map(ui.castName); assert.deepEqual(names, ['起始圖', '版本 3', '版本 5 的底圖', '版本 3 的參考圖']);
+});
+
+test('the model is told what was asked, how, and what came of it', () => {
+  const tell = {quality: key => ({quality: '高品質'})[key] ?? '', lora: file => file.replace('.safetensors', '')};
+  const look = {name: '水彩', text: 'soft', lora: 'water.safetensors', strength: .8}, followed = {points: [{want: '風箏放大', seen: '風箏和之前一樣大。', verdict: 'no'}, {want: '天空是藍色', seen: '藍天', verdict: 'yes'}]};
+  const jobs = [drawnJob(1, {options: {negative: '文字'}}), edited(2, 1), edited(3, 2, {prompt: '把左邊的風箏放大', options: {style: look}, result: {followed, checks: {level: 'warn', items: [{title: '看不出有改動', detail: '成品和原圖幾乎相同。請把指令寫得更具體。'}], changed_share: .012}}}),
+    edited(4, 3, {prompt: '長長的補寫', options: {typed: '風箏再大', expanded: true}}), edited(5, 4, {status: 'failed', result: null, error: '記憶體不夠\n請再試'}), edited(6, 3, {prompt: '長長的補寫', options: {typed: '風箏再大', expanded: true}}), drawnJob(7, {options: {extend_only: true, extend: '16:9', previous: hex(6)}, reference_url: 'x'})];
+  const cast = ui.castOf(jobs, hex(6)), facts = (tag, more = {}) => ui.factsOf(cast.find(i => i.tag === tag), cast, {...tell, ...more});
+  assert.equal(facts('1'), '版本 1｜新圖｜高品質，加速 8 步，1920 × 1088，種子 101\n我寫的：第 1 句\n排除詞：文字');
+  assert.equal(facts('3', {liked: true}), '版本 3｜改圖並換畫風，底圖是版本 2｜高品質，加速 8 步，1920 × 1088，種子 103｜畫風「水彩」，LoRA water，強度 0.8｜我比較喜歡這張\n我寫的：把左邊的風箏放大\n工作台核對：風箏放大，沒有，看到的是風箏和之前一樣大；天空是藍色，有；看不出有改動：成品和原圖幾乎相同，畫面約有 1% 不同');
+  assert.equal(facts('4', {shown: false}), '版本 4｜改圖，底圖是版本 3｜高品質，加速 8 步，1920 × 1088，種子 104\n我寫的：風箏再大\n補寫後送出的：長長的補寫\n（這張只附文字，沒有附圖）');
+  assert.equal(facts('5'), '版本 5｜改圖，底圖是版本 4｜高品質\n我寫的：第 5 句\n沒有成品：沒畫成，記憶體不夠 請再試');
+  assert.equal(facts('6'), '版本 6｜文字和設定同版本 4，只換種子 106');
+  assert.match(facts('7'), /^版本 7｜延伸到 16:9，底圖是版本 6｜.*\n我寫的：沒有寫字$/);
+  assert.match(ui.factsOf(cast.find(i => i.tag === '4'), cast, {...tell, short: 2}), /補寫後送出的：長長（後面省略）/);
+  // The version that has the same words was taken out, so this one says all of it.
+  assert.match(ui.factsOf(cast.find(i => i.tag === '6'), cast.filter(i => i.tag !== '4'), tell), /我寫的：風箏再大/);
+  assert.match(ui.factsOf(cast[0], cast, {...tell, turbo: false}), /，8 步，/);
+});
+
+test('the text for the model has every part, and only settings that the page has', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8'), settings = ui.settingsText({quality: ['草稿', '高品質'], turbo: true, styles: ['水彩', '我的'], ratios: ['16:9', '1:1'], pose: true});
+  for (const name of ['步數', '種子', '排除詞', '改原圖', '只借風格', '照一張照片的姿勢', '放大精修', '透明', '無縫圖樣']) { assert.ok(settings.includes(name), name); assert.ok(html.includes(name.replace('無縫圖樣', '無縫')), name + ' is on the page'); }
+  assert.doesNotMatch(ui.settingsText({quality: ['草稿'], ratios: ['1:1']}), /步數|姿勢|false|undefined/);
+  const jobs = [edited(1, 0, {options: {previous: undefined, style: {name: '我的', text: 'x'.repeat(300)}}}), edited(2, 1, {options: {expanded: true, typed: '短'}, prompt: '長'.repeat(300)}), edited(3, 2), edited(4, 3)];
+  const cast = ui.castOf(jobs, hex(4)), ask = more => ui.askText({cast, shown: ['0', '1', '2', '3', '4'], now: '4', total: 4, settings, ...more}), text = ask({note: ' 風箏一直太小 ', liked: ['3']});
+  const parts = [...text.matchAll(/^【(.+)】$/gm)].map(m => m[1]);
+  assert.deepEqual(parts, ['圖', '我最想改善的', '我比較喜歡的', '我正在看的', '這個繪圖模型怎麼改圖', '可以調整的設定', '請這樣回答']);
+  for (const words of ['0 是起始圖，是我自己加進來的', '由舊到新共 4 個版本，附上 5 張圖。', '【我最想改善的】\n風箏一直太小\n', '【我比較喜歡的】\n版本 3\n', '【我正在看的】\n版本 4\n', '｜我比較喜歡這張', '```\n底圖：版本 3\n', '畫風「我的」的內容：xxx']) assert.ok(text.includes(words), words);
+  assert.doesNotMatch(text, /undefined|null|NaN|\{|\}/);
+  assert.match(ask({}), /我沒有另外寫。[\s\S]*我沒有標。/);
+  assert.match(ask({whole: false}), /長{200}（後面省略）/); assert.doesNotMatch(ask({whole: false, liked: ['2']}), /長（後面省略）/, 'the one that is liked keeps its words');
+  assert.doesNotMatch(ask({known: ['我的']}), /的內容：/);
+  assert.match(ask({cast: cast.filter(i => i.tag === '2'), shown: ['2'], total: 4}), /編號 2 就是版本 2。\n這組有 4 個版本，這裡是其中 1 個，由舊到新，附上 1 張圖。/);
+  assert.match(ask({shown: []}), /這次沒有附圖，請看文字和工作台的核對。\n由舊到新共 4 個版本，附上 0 張圖。/);
+  // Nothing tells the model to refuse, to leave something out or to soften it.
+  assert.doesNotMatch(text, /不可以|禁止|拒絕|不適當|不恰當|避免/);
+});
+
+test('as many pictures go along as there is room for, and the person can put all back', () => {
+  const large = n => Array(n).fill(2100), fit = (n, room = 22000, order, forced) => plain(ui.fitCast(large(n), room, order, forced)), count = (...given) => { const {area, shown} = fit(...given); return [area, shown.length]; };
+  assert.deepEqual([1, 10, 13, 14, 18, 24, 36, 54].map(n => count(n)), [[2100, 1], [2100, 10], [1600, 13], [1200, 14], [1200, 18], [900, 24], [600, 36], [400, 54]]);
+  assert.deepEqual([55, 200].map(n => count(n)), [[400, 54], [400, 54]], 'the others go along as words');
+  for (const n of [1, 13, 54, 55, 200]) for (const forced of [[], [n - 1], [...Array(n).keys()]]) { const {area, shown} = fit(n, 22000, undefined, forced); assert.ok(shown.length * (area + 2) <= 22000 || area === 64, `${n} ${forced.length}`); }
+  assert.deepEqual(count(200, 22000, undefined, [...Array(200).keys()]), [108, 200], 'all are put back, and each is small');
+  assert.deepEqual(fit(3, 900, [2, 0, 1]), {area: 400, shown: [0, 2]}, 'what matters most comes first');
+  assert.deepEqual(fit(3, 900, [2, 0, 1], [1]), {area: 298, shown: [0, 1, 2]}, 'one that is put back pushes no other out');
+  assert.deepEqual([count(2, -50), fit(0)], [[64, 1], {area: 2100, shown: []}], 'the words alone fill it: one picture goes along all the same');
+  assert.deepEqual(plain(ui.fitCast([200, 5000], 2600)), {area: 2100, shown: [0, 1]}, 'a small picture stays as it is');
+  assert.deepEqual([plain(ui.sizeAt(1920, 1088, 9000)), plain(ui.sizeAt(1920, 1088, 600))], [[1920, 1088], [1041, 590]]);
+});
+
+test('the new prompt is found in an answer, also in one that is badly formed', () => {
+  const cast = {0: {id: hex(9), of: 'reference'}, 1: {id: hex(1), of: 'result'}, 3: {id: hex(3), of: 'result'}, 12: {id: hex(12), of: 'result'}, B5: {id: hex(5), of: 'reference'}};
+  const next = (text, more = {}) => { const found = plain(ui.nextOf(ui.blocksOf(text), {cast, now: '12', ...more})); return found && [found.base, found.text, found.note]; }, block = (first, lang = '') => '主要原因：太含糊。\n\n```' + lang + '\n' + first + '\n把風箏放大\n第二行\n```\n';
+  const words = '把風箏放大\n第二行';
+  for (const [line, base] of [['底圖：版本 3', '3'], ['底圖:版本3', '3'], ['底圖： 第 3 版', '3'], ['底圖：3', '3'], ['**底圖：版本 3**', '3'], ['**底圖**：版本 3。', '3'], ['- 底圖：「版本 3」（風箏最大的那張）', '3'], ['底圖：起始圖', '0'], ['底圖：原圖', '0'], ['底圖：無', ''], ['底圖：沒有', ''], ['底圖：不用底圖', ''], ['底圖：版本 5 的底圖', 'B5'], ['底圖：B5', 'B5'], ['底圖：版本 12', '12']])
+    for (const lang of ['', 'text']) assert.deepEqual(next(block(line, lang)), [base, words, ''], line);
+  assert.deepEqual(next('```\n\n底圖：版本 3\n\n把風箏放大\n第二行\n```'), ['3', words, ''], 'empty lines');
+  assert.deepEqual(next('~~~\n底圖：版本 3\n把風箏放大\n第二行\n~~~'), ['3', words, '']);
+  assert.deepEqual(next('底圖：版本 3\n```\n把風箏放大\n第二行\n```'), ['3', words, ''], 'the line stands above the block');
+  assert.deepEqual(next('5. 新的提示詞\n   底圖：版本 3\n\n   ```\n   把風箏放大\n   第二行\n   ```'), ['3', words, ''], 'in a list');
+  assert.deepEqual(next('```\n底圖：版本 3，把風箏放大\n```'), ['3', '把風箏放大', ''], 'all in one line');
+  assert.deepEqual(next('```\n底圖：版本 1\n舊的\n```\n改一下：\n```\n底圖：版本 3\n把風箏放大\n第二行\n```'), ['3', words, ''], 'the last one counts');
+  assert.deepEqual(next('```\n底圖：版本 3\n把風箏放大\n第二行\n```\n設定：\n```\n高品質\n```'), ['3', words, ''], 'the one with the line counts');
+  assert.deepEqual(next('```\n底圖：版本 3\n底圖：照舊\n```'), ['3', '底圖：照舊', ''], 'only the first line is not a part of it');
+  // Without a base that can be used it is the picture that was looked at, and the page says so.
+  assert.deepEqual(next('```\n把風箏放大\n第二行\n```'), ['12', words, '它沒有寫從哪一張改，先用你正在看的版本 12。']);
+  assert.deepEqual(next(block('底圖：看起來最好的')), ['12', words, '它沒有寫從哪一張改，先用你正在看的版本 12。']);
+  assert.deepEqual(next(block('底圖：版本 99')), ['12', words, '版本 99 不在這組，先用你正在看的版本 12。']);
+  assert.deepEqual(next(block('底圖：版本 99'), {now: ''}), ['12', words, '版本 99 不在這組，先用最新的版本 12。']);
+  assert.deepEqual(next('```\n把風箏放大\n```', {cast: {}, now: ''}), ['', '把風箏放大', '它沒有寫從哪一張改，所以會畫新圖。']);
+  assert.deepEqual(next(block('底圖：起始圖'), {cast: {1: cast[1]}, now: '1'}), ['1', words, ''], 'the first picture was made here');
+  // No block, an empty one, one that was cut off in the middle, and code that is no prompt.
+  assert.equal(next('主要原因：太含糊。\n底圖：版本 3\n把風箏放大'), null); assert.equal(next(''), null); assert.equal(next('```\n底圖：版本 3\n```'), null); assert.equal(next('```json\n{"a": 1}\n```'), null);
+  const cut = '```\n底圖：版本 3\n把風箏放大\n第二行';
+  assert.equal(next(cut, {ended: false}), null, 'more of it may come'); assert.deepEqual(next(cut), ['3', words, ''], 'the model only forgot the end of the block');
+  assert.equal(next('```\n把風箏放大\n```', {ended: false}), null, 'the block with the line may still come');
+});
+
+test('the block of the new prompt becomes a card with its buttons', () => {
+  const turn = {cast: {3: {id: hex(3), of: 'result'}, 0: {id: hex(9), of: 'reference'}}, now: '3', group: {family: hex(1)}}, blocks = ui.blocksOf('先看這裡。\n```\n底圖：版本 3\n把風箏放大\n```\n就這樣。');
+  const marked = ui.markNext(blocks, turn, true); assert.deepEqual(plain(marked).map(b => b.kind), ['words', 'next', 'words']);
+  const tree = plain(ui.treeOf(marked[1])), buttons = tree[1].at(-1)[1];
+  assert.deepEqual([tree[0], tree[2].class, tree[1][0][1][0], tree[1][1]], ['section', 'next-step', ['h3', ['新提示詞 · 從版本 3 改']], ['p', ['把風箏放大']]]);
+  assert.deepEqual(buttons.map(b => [b[1][0], b[2]['data-do']]), [['用這句改版本 3', 'next'], ['複製', 'copy'], ['繼續問', 'ask']]);
+  assert.deepEqual([buttons[0][2]['data-id'], buttons[0][2]['data-of'], buttons[0][2]['data-family']], [hex(3), 'result', hex(1)]);
+  const label = first => { const t = plain(ui.treeOf(ui.markNext(ui.blocksOf('```\n' + first + '\nx\n```'), turn, true)[0])); return [t[1][0][1][0][1][0], t[1].at(-1)[1][0][1][0]]; };
+  assert.deepEqual([label('底圖：起始圖'), label('底圖：無')], [['新提示詞 · 從起始圖改', '用這句改起始圖'], ['新提示詞 · 畫新圖', '用這句畫新圖']]);
+  assert.equal(ui.markNext(blocks, undefined, true), blocks, 'a usual conversation stays as it is');
+});
+
+test('a long conversation makes room for itself, the oldest pictures first', () => {
+  const turn = (pictures = [], more = {}) => ({words: 100, reply: 300, told: 50, pictures, ...more}), last = (pictures = []) => ({words: 100, reply: 0, told: 0, pictures}), fit = (...given) => plain(ui.fitTalk(...given));
+  const left = out => out.left.map(x => x.out ? 'out' : x.bare ? 'bare' : '').join('|');
+  let out = fit([turn([1000]), turn(), last([1000])], 5000); assert.deepEqual([left(out), out.share, out.total], ['||', 1, 2900]);
+  out = fit([turn([1000]), turn([1000]), turn([1000]), last([1000])], 5000); assert.deepEqual([left(out), out.share, out.total], ['bare|bare||', 1, 3400], 'more than needed, so that the next question fits too');
+  // What stayed out stays out, or the engine reads everything again.
+  const again = fit([turn([1000], {bare: true}), turn([1000], {bare: true}), turn([1000]), turn([1000]), last()], 5000); assert.deepEqual([left(again), again.total], ['bare|bare|||', 3800]);
+  assert.equal(left(fit([turn([1000], {bare: true}), last()], 5000)), '|', 'a model with more room gets all of it again');
+  // A diagnosis and the last question stay. Their pictures get smaller, and then the questions between them make way.
+  out = fit([turn([1500, 1500], {keep: true}), turn(), turn(), last([500])], 4000); assert.deepEqual([left(out), out.share < 1 && out.share >= .5, out.total <= 3201], ['|||', true, true]);
+  out = fit([turn([1500, 1500], {keep: true}), ...Array(5).fill(0).map(() => turn()), last([500])], 3500); assert.deepEqual([left(out), out.share, out.total <= 2800], ['|out|out|out|out||', .5, true]);
+  out = fit([turn([9000], {keep: true}), turn(), last()], 2000); assert.deepEqual([left(out), out.share < .5, out.total <= 1601], ['|out|', true, true]);
+  assert.deepEqual(left(fit([turn([9000]), last([9000])], Infinity)), '|', 'the person wants all of it');
+  assert.deepEqual([{pictures: 5}, {questions: 3, middle: true}, {pictures: 2, share: .5, questions: 1}, {}].map(ui.fitWords), ['較早的 5 張圖只附文字', '不附中間的 3 題', '較早的 2 張圖只附文字，圖縮小一些，不附最早的 1 題', '']);
+  assert.equal(ui.toldOf(2, ['一隻狐狸', '']), '（這一題附過 2 張圖，現在放不下，所以沒有附上。第 1 張的提示詞：一隻狐狸）');
+  assert.deepEqual([ui.wordTokens('畫風'.repeat(50)), ui.wordTokens('a'.repeat(100)), ui.wordTokens(null), ui.pictureTokens(2048, 1152), ui.pictureTokens(2048, 2048, 2116), ui.pictureTokens(8, 8)], [80, 32, 0, 2306, 2116, 3]);
 });

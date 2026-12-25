@@ -9,11 +9,14 @@ Ollama from before 0.34.3}, and "thought" is what a model that shall think write
 "leaving" is how many seconds a model takes to leave the card.
 """
 import asyncio
+import base64
+import io
 import json
 import re
 import sys
 
 from aiohttp import web
+from PIL import Image
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
@@ -26,6 +29,15 @@ def began(body):
     new = not state['loaded'] or state['there'] != there
     state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new, there=there)
     return new
+
+
+def squares(picture):
+    """The tokens of a picture, as the real one counts them. Some tests send a word where a picture belongs."""
+    try:
+        w, h = Image.open(io.BytesIO(base64.b64decode(picture))).size
+    except (OSError, ValueError):
+        return 0
+    return max(1, round(w / 32)) * max(1, round(h / 32)) + 2
 
 
 async def tags(_request):
@@ -74,7 +86,7 @@ async def letters(request, body, new):
         await line(error=state['error_line'])
     else:
         await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop', load_duration=31_200_000_000 if new else 0,
-                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + state['answer']))
+                   prompt_eval_count=sum(len(m['content']) + sum(map(squares, m.get('images') or [])) for m in body['messages']), eval_count=len(thought + state['answer']))
     return reply
 
 

@@ -36,6 +36,8 @@ python tests/run_all.py
 
 ```powershell
 node --check board_ui/board.js
+node --check board_ui/room.js
+node --check board_ui/diagnose.js
 node --check board_ui/talk.js
 node --check board_ui/models.js
 node --check board_ui/backup.js
@@ -133,6 +135,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 思考強度 | `noctq_effort.py`、`board_ui/board.js` 的 `effortChoice()` | 每個大模型有哪些強度，由引擎自己說：Ollama 的 `/api/show`、Basalt 的 `/v1/models`。說過的存在資料夾的 `thinking.json`，刪掉會再問。`[]` 是沒有得選，`null` 是還沒問過。送出的 `think` 不在清單裡時，當作沒有選。沒有選時送的內容和以前一樣。思考有自己的 token（`ROOM`）和秒數（`TIME`），不會擠掉回答。工作裡的每一題由 `noctq_helper.thinking()` 帶著，所以中間的程式不用多傳參數。訓練另外記在 `描述思考` 和 `檢查思考`，新訓練的預設在 `style-training/新的訓練.json` |
 | 其他程式的對話 | `noctq_gateway.py` | `/ollama/` 底下的請求原樣轉給 Ollama 或 Basalt。會載入模型的請求先拿 GPU 租約，等候時每 5 秒回一行註解，對方才不會逾時 |
 | 網頁上的對話 | `noctq_talk.py`、`board_ui/talk.js` | `POST /api/talk` 的回覆是一行一個 JSON：先說在等什麼，再逐字送出回答。Basalt 的回答由 `noctq_basalt.write()` 轉成和 Ollama 一樣的格式。網頁送出的每一題都帶一個 `id`，連線斷了也會繼續寫。網頁用 `GET /api/talk/{id}` 接回全部的回答，用 `POST /api/talk/{id}/stop` 停止。同一個 `id` 再送一次也是接回，不會重問。寫好的回答在記憶體裡留一天，工作台重新啟動就沒有了。每 5 秒至少有一行，超過 16 秒沒有聲音，網頁就重新連線。沒有帶 `id` 的問題，斷線就結束。模型在載入途中結束時，會自動再試一次。對話只存在瀏覽器的 IndexedDB，伺服器不寫進檔案或紀錄檔。網頁每次只寫入一題，兩個分頁才不會蓋掉對方 |
+| 診斷一組圖 | `board_ui/diagnose.js`、`noctq_talk.py` 的 `shot()` | `castOf()` 把一組圖排成版本 1、2、3，另外有起始圖 `0`、已經不在這組的底圖 `B5` 和參考圖 `R3`。`askText()` 寫出送給模型的全文，設定的名稱和值取自網頁本身。網頁只送圖的編號 `{id, of, tag, area}`，`shot()` 在伺服器縮小圖片，並在上方加一條寫著編號的黑條，因為兩個引擎都把圖放在文字前面。`nextOf()` 在回答裡找第一行是「底圖：版本 3」的程式碼區塊，格式不對時也盡量找。`board.js` 的 `takeNext()` 把文字和底圖一起放進輸入框 |
+| 對話放不下時 | `board_ui/room.js`、`noctq_talk.py`、`noctq_basalt.too_long()` | 送出前先估算 token，見[對話能讀多少](#對話能讀多少) |
 | 沒有排隊的程式 | `noctq_live_status.py` | 向 `other_ollama_url` 查詢已載入的模型。其他程式沒有名稱，只在租約空著而且顯存仍超過 `gpu_admission_mib` 時算數。只提醒，不擋工作 |
 | 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
 | 送進模型的文字 | `noctq_comfy.py` | 送出前回報節點裡的文字，存成該筆工作的 `options.sent` |
@@ -158,6 +162,30 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - 批次中的圖片之間會保留模型。`keep_warm_seconds` 決定最後一張完成後保留多久，預設是 0。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
+
+## 對話能讀多少
+
+每一題都要帶上前面的對話，所以長的對話總有一天放不下。網頁在送出前先算，放不下時做得到多少算多少，並寫在頁面上。
+
+- 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用 `basalt_options` 的 `max-context`。
+- 一張圖算 `round(寬 / 32) × round(高 / 32) + 2`。Ollama 會把大圖縮到約 2116 以內。
+- 文字的數量是估計。每次回答的最後一行帶著真正讀了多少（`read`）和上限（`context`），`talkRoom.learn()` 用它校正。結果存在瀏覽器的 `noctq.talkRoom`。
+- 另外留 2048 給回答。會思考的模型再留 8192。
+- `fitTalk()` 的順序：較早的圖改成只附提示詞，其他的圖縮小，最後才不附最早的幾題。最新的一題和診斷永遠都在。一次降到八成，才不會每一題都讓引擎從頭重讀。
+- Ollama 的請求帶 `truncate: false` 和 `shift: false`，所以它不會自己丟掉舊的內容。
+- 引擎說太長時，伺服器回傳 `long: true`，模型留在顯卡上。網頁會少附一些，自動再問一次。
+
+context 沒有改。以下是建議，數字是計算的結果，還沒有在顯示卡上實測：
+
+| context | 一組圖能附幾張 1920 × 1088 的原大小（不思考 / 會思考） | 縮小後能附幾張 | 什麼時候用 |
+| --- | --- | --- | --- |
+| 32768 | 11 / 7 | 55 / 37 | 平常的對話，和十張左右的組 |
+| 65536 | 26 / 23 | 127 / 109 | 常常診斷超過十張的組，又要看細節 |
+| 131072 | 57 / 53 | 271 / 253 | 只建議 Basalt，要先實測 |
+
+- 加大時，Basalt 同時設 `basalt_options.kv=int8`，自己的 Ollama 設環境變數 `OLLAMA_KV_CACHE_TYPE=q8_0`，多用的顯存會少一半。
+- OpenCode 經過工作台用同一個模型時，要用同一個數字，不然模型會重新載入。
+- 對話的指示（`RULES`）和寫給繪圖模型的提示詞都不需要加長。
 
 ## 設定的原則
 

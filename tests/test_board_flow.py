@@ -2003,7 +2003,7 @@ class Basalt(unittest.TestCase):
     def setUp(self):
         self.main.call('/api/gpu-release', {})
         self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
-        self.fast(answer=self.LONG, delay=0, pace=0, fail=0, stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
+        self.fast(answer=self.LONG, delay=0, pace=0, fail=0, why='D:/a/private/path does not fit', stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
 
     def fast(self, **values):
         return self.main.control('basalt_url', **values)
@@ -2241,6 +2241,9 @@ class Basalt(unittest.TestCase):
             _, text, end = self.talk()
             self.assertEqual((text, end['error'], self.lease()['state']), ('', words, 'free'))
             self.assertIn('does not fit', end['detail'], 'the page that asked hears the words of the engine')
+        words = 'prompt (40000 tokens) leaves no room to answer in the context (32768); requests are never truncated'
+        self.fast(fail=400, why=words)
+        self.assertEqual((self.talk()[2], self.lease()['state']), ({'error': '這段對話太長，模型一次讀不下。', 'detail': words, 'long': True, 'read': 40000, 'context': 32768}, 'warm'), 'nothing is wrong with the model, so it stays')
         self.fast(fail=0, pace=.05, answer='字' * 400)
         with put_question(self.main, [{'role': 'user', 'content': 'x'}], self.HELPER) as reply:
             while 'state' in json.loads(reply.readline()):
@@ -2457,7 +2460,8 @@ class Talking(unittest.TestCase):
         self.assertEqual(self.main.run('import noctq_talk; print(noctq_talk.KEEP)'), '120')
         self.assertGreater(asked['keep_alive'], 120, 'longer than the workbench keeps it')
         read = sum(len(m['content']) for m in asked['messages']) + 3
-        self.assertEqual(parts[-1], {'done': 'stop', 'load': 31.2, 'full': round(read / 16384, 2)})
+        self.assertEqual(parts[-1], {'done': 'stop', 'load': 31.2, 'full': round(read / 16384, 2), 'read': read, 'context': 16384})
+        self.assertEqual((asked['truncate'], asked['shift']), (False, False), 'Ollama leaves nothing out silently')
         self.ollama(num_ctx=0)
         self.ask()
         self.assertEqual(self.ollama()['asked']['options'], {'num_ctx': 32768}, 'the model file names none')
@@ -2669,6 +2673,41 @@ class Talking(unittest.TestCase):
         self.ollama(answer='又好了')
         self.assertEqual(self.ask()[1], '又好了')
 
+    def test_a_question_that_is_too_long_leaves_the_model_there(self):
+        words = 'request (40960 tokens) exceeds the available context size (16384 tokens), try increasing it'
+        self.ask()
+        self.ollama(refuse=words)
+        states, text, end = self.ask()
+        self.assertEqual((states[-1], text, end), ({'state': 'read'}, '', {'error': '這段對話太長，模型一次讀不下。', 'detail': words, 'long': True, 'read': 40960, 'context': 16384}))
+        self.assertEqual((self.lease()['kept'], self.counted()), ('talk', (1, 1, 0)))
+        self.ollama(refuse='')
+        self.assertEqual((self.ask()[0], self.counted()), ([{'state': 'read'}], (2, 1, 0)), 'the same question with fewer words is answered at once')
+
+    def test_the_pictures_of_a_group_come_from_the_history_with_their_numbers(self):
+        first = self.main.wait(self.main.submit(upload=png(picture((900, 600))), upload2=png(picture((300, 300), (10, 200, 10)))))
+        name = lambda of, tag, area=2000, jid=first['id']: {'id': jid, 'of': of, 'tag': tag, 'area': area}
+        ask = lambda *images, **more: self.ask(messages=[{'role': 'user', 'content': '看圖', 'images': [*images]}], **more)
+        states, text, end = ask(name('reference', '0'), name('result', '1'), name('result', '1', 200), name('reference2', 'R1'), 'aGk=')
+        self.assertEqual((text, end['done'], 'lost' in end), ('你好嗎', 'stop', False))
+        self.assertLessEqual({s.get('text') for s in states if '正在準備圖片' in s.get('text', '')}, {f'正在準備圖片 {n} / 4' for n in range(1, 5)})
+        asked = self.ollama()['asked']['messages'][-1]
+        self.assertEqual((asked['content'], len(asked['images']), asked['images'][-1]), ('看圖', 5, 'aGk='), 'a picture that the page sends itself stays as it is')
+        base, large, small, second = [Image.open(io.BytesIO(base64.b64decode(i))) for i in asked['images'][:4]]
+        self.assertEqual((base.format, base.size, second.size), ('JPEG', (900, 600 + 38), (300, 300 + 28)), 'nothing is made larger, and the bar stands above it')
+        w, h = first['result']['size']
+        self.assertEqual(large.width, round(w * min(1, (2000 * 1024 / (w * h * 17 / 16)) ** .5)))
+        self.assertAlmostEqual(small.width * small.height / 1024, 200, delta=12)
+        for image in (base, large, small, second):
+            bar = max(28, round((image.height - 28) / 17))
+            self.assertLess(max(image.getpixel((image.width - 4, bar // 2))), 24, 'black beside the number')
+            self.assertGreater(image.convert('L').crop((0, 0, bar * 2, bar)).getextrema()[1], 200, 'the number is white')
+        for wrong in ('0' * 32, first['id']):  # One that nobody knows, and one whose file is gone.
+            if wrong == first['id']:
+                Path(first['result']['image_path']).unlink()
+            _, text, end = ask(name('result', '7', jid=wrong), name('reference', '0'))
+            asked = self.ollama()['asked']['messages'][-1]
+            self.assertEqual((text, end['lost'], asked['content'], len(asked['images'])), ('你好嗎', ['7'], '看圖\n（編號 7 的圖檔已經不在，所以沒有附上。）', 1), 'the question goes on without it')
+
     def listen(self, key, stop=False):
         request = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/api/talk/{key}' + '/stop' * stop, data=b'{}' if stop else None, headers={
             'Origin': f'http://127.0.0.1:{self.main.board_port}', 'X-NoctQ-Board': '1', 'Content-Type': 'application/json'})
@@ -2852,7 +2891,7 @@ asyncio.run(main())"""
         self.assertTrue(told['rules'])
         talk = lambda **b: self.main.call('/api/talk', b)
         one = [{'role': 'user', 'content': 'x'}]
-        for b in ({}, {'model': 'ollama'}, {'model': 'ollama', 'messages': []}, {'model': 'ollama', 'messages': [{**one[0], 'images': [3]}]}, {'model': 'ollama', 'messages': [{'role': 'system', 'content': 'x'}]},
+        for b in ({}, {'model': 'ollama'}, {'model': 'ollama', 'messages': []}, *({'model': 'ollama', 'messages': [{**one[0], 'images': [i]}]} for i in (3, {}, {'id': '../x', 'of': 'result', 'tag': '1', 'area': 9}, {'id': '0' * 32, 'of': 'mask', 'tag': '1', 'area': 9}, {'id': '0' * 32, 'of': 'result', 'tag': '1', 'area': 0}, {'id': '0' * 32, 'of': 'result', 'tag': 1, 'area': 9})), {'model': 'ollama', 'messages': [{'role': 'system', 'content': 'x'}]},
                   {'model': 'builtin', 'messages': one}, {'model': ['ollama'], 'messages': one}, {'model': 'ollama:nobody:1b', 'messages': one}):
             code, told = talk(**b)
             self.assertEqual((code, set(told)), (400, {'error'}), b)

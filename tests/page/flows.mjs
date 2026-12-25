@@ -1563,6 +1563,92 @@ const flows = {
     await p.phone(390, 844); await p.click('#canvasLarge').catch(() => p.run(`document.querySelector('#canvasLarge').click()`)); await p.until(`document.querySelector('#imagePreview').open`); await p.until(shown('#previewCopy')); await p.click('#previewCopy'); await p.until(opened);
     await sleep(250); await p.click(row(1, '.words-put')); await p.until(`!document.querySelector('dialog[open]')&&${shown('#backToLook')}`, 'both windows are gone');
   },
+  async diagnose() {
+    // A group in which one edit changed nothing and one failed goes into a conversation of its own. The answer has new words, with the picture to go on from.
+    const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'diagnose-' + name + '.png')); } };
+    const open = `document.querySelector('#diagnoseDialog').open`, tile = (n, part) => `#diagnosePictures .exhibit:nth-child(${n}) .exhibit-${part}`, names = `[...document.querySelectorAll('.exhibit-words b')].map(b=>b.textContent)`, box = `document.querySelector('#prompt').value`;
+    const size = text('#diagnoseSize span'), hint = text('#diagnoseHint'), ready = `${text('#talkSend')}==='送出'`, turn = part => `document.querySelector('.turn:last-child ${part}')`;
+    const wish = '把左邊天空的紅色風箏放大，佔滿天空的左半邊，石橋維持原本的樣子', block = (base, words = wish) => '\n\n```\n底圖：' + base + '\n' + words + '\n```';
+    const said = '主要原因：「大一點」太含糊，模型照抄了底圖。\n\n1. 版本 2：風箏放大，沒有，看到的風箏和版本 1 一樣大。\n2. 版本 3：到晚上，有。\n\n設定：步數改成完整，數量會比較準。';
+    // Four versions: a picture, an edit that changed nothing, one at night, and one that was not drawn.
+    await make('a red kite over a stone bridge'); await p.click('#canvasEdit');
+    await control({mode: 'same'}); await make('風箏大一點'); await control({mode: 'ok'}); await make('改成晚上');
+    await control({mode: 'oom'}); await send('風箏再大一點'); await p.until(`!data.active&&data.jobs[0].status==='failed'`, 'one edit fails'); await control({mode: 'ok'}); await p.type('#prompt', 'my own draft');
+    const [failed, night, same, first] = await p.run(`data.jobs.map(j=>j.id)`), family = await p.run(`familyOf(data.jobs[0])`); await p.run(`studio.show(data.jobs[1])`);
+    // The window: all versions with their numbers, the one that is looked at, and why one has no picture.
+    await p.size(1366, 860); await tidy('the button below the picture'); await look('button-desktop');
+    await p.click('#canvasDiagnose'); await p.until(open); assert.deepEqual(await p.run(names), ['版本 1', '版本 2', '版本 3 · 目前', '版本 4']);
+    assert.deepEqual(await p.run(`[${text(tile(4, 'words span'))},document.querySelector('${tile(4, 'picture')}').nodeName,${text('#diagnoseTitle')},document.querySelector('#diagnoseWay').hidden]`), ['風箏再大一點', 'DIV', '診斷這組圖', false]);
+    await tidy('the window of the diagnosis'); await weights('the window of the diagnosis'); await look('window-desktop');
+    // A press marks a favourite. That is the star of the history, and it goes when the mark is taken back.
+    const star = id => `!!data.jobs.find(j=>j.id==='${id}').starred`; await p.click(tile(2, 'picture')); await p.until(star(same), 'the mark is the star'); await p.click(tile(2, 'picture')); await p.until(`!${star(same)}`, 'and it goes again');
+    await p.click(tile(1, 'picture')); await p.until(star(first)); assert.equal(await p.run(`document.querySelector('${tile(1, 'picture')}').getAttribute('aria-pressed')`), 'true');
+    // Only the way to this picture, one that stays out, and all that will be sent.
+    await p.click('#diagnoseWay button:nth-child(2)'); assert.deepEqual(await p.run(names), ['版本 1', '版本 2', '版本 3 · 目前']); await p.click('#diagnoseWay button:nth-child(1)');
+    await p.click(tile(3, 'drop')); assert.equal(await p.run(`document.querySelector('#diagnosePictures .exhibit:nth-child(3)').hasAttribute('data-out')`), true); await p.click('#diagnoseShow'); assert.match(await p.run(text('#diagnoseText')), /這組有 4 個版本，這裡是其中 3 個/); await p.click('#diagnoseShow'); await p.click(tile(3, 'drop'));
+    await p.type('#diagnoseNote', '風箏一直沒有變大'); await p.click('#diagnoseShow'); await tidy('what will be sent'); await look('text-desktop'); const words = await p.run(text('#diagnoseText')); await p.click('#diagnoseShow');
+    for (const part of ['【我最想改善的】\n風箏一直沒有變大', '【我比較喜歡的】\n版本 1', '【我正在看的】\n版本 3', '我寫的：風箏大一點', '沒有成品：沒畫成']) assert.ok(words.includes(part), part + ' in ' + words);
+    // It goes out in a new conversation: three pictures with their numbers, and exactly these words.
+    await model({answer: said + block('版本 1'), pace: 0, delay: .3}); await p.click('#diagnoseGo'); await p.until(`${ready}&&!!${turn('.next-step')}`, 'the new words'); const sent = (await model({})).asked;
+    const plain = t => t.replace(/^工作台核對：.*\n/gm, ''); // The checks of the pictures can come in between.
+    assert.deepEqual([sent.messages.map(m => m.role), sent.messages.at(-1).images.length, plain(sent.messages.at(-1).content)], [['system', 'user'], 3, plain(words)]);
+    assert.deepEqual(await p.run(`[${turn('.next-step h3')}.textContent,${turn('.next-step p')}.textContent,${turn('.next-step [data-do=next]')}.textContent,${turn('.asked-card p')}.textContent]`), ['新提示詞 · 從版本 1 改', wish, '用這句改版本 1', '診斷這組 4 張\n比較喜歡：版本 1\n想改善：風箏一直沒有變大']);
+    await tidy('the answer to a diagnosis'); await weights('the answer to a diagnosis'); await look('answer-desktop');
+    // The words and their base go into the box together, and one press takes all of it back.
+    const state = `[${box},intent,previous?.id??null,studio.current()]`, was = await p.run(state); await p.click('.next-step [data-do=next]'); await p.until(`${box}!=='my own draft'`); assert.deepEqual(await p.run(state), [wish, 'edit', first, first]);
+    assert.equal(await p.run(text('#toastText')), '已放進輸入框，底圖是版本 1。還沒開始畫。'); await tidy('the new words in the box'); await look('taken-desktop'); await p.click('#undoArchive'); await p.until(`${box}==='my own draft'`); assert.deepEqual(await p.run(state), was);
+    await p.click('.next-step [data-do=next]'); await p.until(`${box}!=='my own draft'`); await make('');
+    assert.deepEqual(await p.run(`(j=>[j.options.previous,familyOf(j),j.options.typed??j.prompt])(data.jobs[0])`), [first, family, wish], 'it is drawn from version 1 and stays in the group');
+    // While another answer is written, the diagnosis waits and then goes out by itself.
+    await p.click('#talkNew'); await model({answer: '慢慢寫。'.repeat(60), pace: .02}); await p.type('#talkText', '別的問題'); await p.key('Enter', 13); await p.until(`${turn('.answer')}.textContent.length>4`);
+    await p.click('#canvasDiagnose'); await p.until(open); assert.equal(await p.run(names + '.length'), 5); await p.click('#diagnoseGo'); await p.until(`${turn('.talk-fit')}.textContent.startsWith('上一題答完就送出診斷。')`, 'it waits'); await tidy('a diagnosis that waits'); await look('waits-desktop');
+    await model({answer: said + '\n\n底圖：無\n\n```text\nA red kite fills the sky\n```', pace: 0}); await p.until(`${ready}&&!!${turn('.next-step')}`, 'it goes out by itself', 60000);
+    assert.deepEqual(await p.run(`[${turn('.next-step h3')}.textContent,document.querySelectorAll('.turn').length]`), ['新提示詞 · 畫新圖', 1]); await p.click('.next-step [data-do=next]'); await p.until(`${box}==='A red kite fills the sky'`); assert.deepEqual(await p.run(`[intent,slots[0]]`), ['edit', null]);
+    // From the window of the group, for the ones that are ticked.
+    await p.run(`noctqBatchView.openVersions(data.jobs[0].id,null)`); await p.until(shown('.batch-dialog[open] [data-batch-focus=diagnose]')); assert.equal(await p.run(text('.batch-dialog[open] [data-batch-focus=diagnose]')), '診斷'); await tidy('the group with its diagnosis'); await look('group-desktop');
+    for (const n of [1, 2]) await p.click(`.batch-dialog[open] .batch-card:nth-child(${n}) .batch-pick input`); assert.equal(await p.run(text('.batch-dialog[open] [data-batch-focus=diagnose]')), '診斷這 2 張');
+    await p.click('.batch-dialog[open] [data-batch-focus=diagnose]'); await p.until(open); assert.equal(await p.run(`document.querySelectorAll('.exhibit[data-out]').length`), 3); await tidy('the diagnosis of two'); await p.key('Escape', 27); await p.until(`!${open}`); await p.key('Escape', 27);
+    // From one that was not drawn: there is no row below it, so its details have the button.
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${failed}'))`); if (!await p.run(shown('#info'))) await p.click('#canvasInfo'); await p.until(`[...document.querySelectorAll('#infoActions button')].some(b=>b.textContent==='診斷')`); await tidy('the details of a failure'); await look('failed-desktop');
+    await p.run(`[...document.querySelectorAll('#infoActions button')].find(b=>b.textContent==='診斷').click()`); await p.until(open); assert.match(await p.run(names + '.join()'), /版本 4 · 目前/); await p.key('Escape', 27); await p.run('studio.info(false)');
+    // A model that reads little: all words go along, fewer pictures, and the page says so. The person can put all of them back.
+    await p.run(`localStorage.setItem('noctq.talkRoom',JSON.stringify({[tagOf(document.querySelector('#talkModel').value)]:{context:9000,ratio:1}}))`);
+    await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasDiagnose'); await p.until(open); await p.until(`/^(圖太多|圖比較多)/.test(${size})`, 'it says what has no room'); await tidy('a diagnosis with little room'); await look('small-desktop'); await p.key('Escape', 27);
+    // The phone: four taps from the picture to the next edit, and nothing to type.
+    const {press, box: at} = fingersOf(p), tap = async e => { await press(await at(e)); await sleep(150); };
+    for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) {
+      await p.run(`localStorage.removeItem('noctq.talkRoom')`); await p.phone(w, h); await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click();studio.make(false);studio.show(data.jobs.find(j=>j.id==='${night}'))`); await p.until(shown('#canvasDiagnose'));
+      await tidy(`the button at ${w}x${h}`); await look(`button-${w}`); await phones(`the button at ${w}x${h}`); await p.phone(w, h);
+      await model({answer: said + block('版本 3'), pace: 0}); await tap('#canvasDiagnose'); await p.until(open); await sleep(250); await tidy(`the window at ${w}x${h}`); await look(`window-${w}`); await phones(`the window of the diagnosis at ${w}x${h}`); await p.phone(w, h);
+      await p.click('#diagnoseShow'); await tidy(`what will be sent at ${w}x${h}`); await look(`text-${w}`); await p.click('#diagnoseShow');
+      await tap('#diagnoseGo'); await p.until(`${ready}&&!!${turn('.next-step')}`, 'the new words on the phone'); await sleep(200); await tidy(`the answer at ${w}x${h}`); await look(`question-${w}`);
+      for (let n = 0; n < 3 && await p.run(shown('#talkDown')); n++) { assert.equal(await p.run(text('#talkDown')), '看新提示詞 ↓'); await tap('#talkDown'); } assert.equal(await p.run(shown('#talkDown')), false, 'the button of the new words is in view'); await tidy(`the new words at ${w}x${h}`); await look(`answer-${w}`); await phones(`the answer to a diagnosis at ${w}x${h}`); await p.phone(w, h); await p.run(`${turn('.next-step [data-do=next]')}.scrollIntoView({block:'nearest'})`); await sleep(100);
+      await tap('.next-step [data-do=next]'); await p.until(`${box}===${JSON.stringify(wish)}&&${shown('#submit')}`, 'the page to write on'); assert.deepEqual(await p.run(`[previous?.id,document.activeElement.id==='prompt']`), [night, false], 'the keyboard waits'); await look(`taken-${w}`);
+      if (w === 390) { await tidy('the new words in the box'); const count = await p.run('data.jobs.length'); await tap('#submit'); await p.until(`data.jobs.length>${count}&&!data.active&&data.jobs[0].status==='done'`, 'the edit'); assert.equal(await p.run(`data.jobs[0].options.previous`), night); }
+    }
+    // From the large view.
+    await p.phone(390, 844); await p.run(`studio.make(false);document.querySelector('#canvasLarge').click()`); await p.until(`document.querySelector('#imagePreview').open`); await p.click('#imagePreviewMenu summary'); await sleep(150); await tidy('more in the large view'); await look('large-390'); await tap('#previewDiagnose'); await p.until(open); await p.key('Escape', 27); await p.until(`!${open}`);
+    await p.run(`noctqBatchView.openVersions(data.jobs[0].id,null)`); await p.until(shown('.batch-dialog[open] [data-batch-focus=diagnose]')); await sleep(200); await tidy('the group on the phone'); await look('group-390'); await phones('the group with its diagnosis');
+  },
+  async full() {
+    // A conversation that has more pictures than the model can read. The oldest ones make way for their words, the page says so before and after, and all of them can go along anyhow.
+    const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'full-' + name + '.png')); } };
+    const ready = `${text('#talkSend')}==='送出'`, turn = part => `document.querySelector('.turn:last-child ${part}')`, line = text('#talkRoom span'), counts = async () => (await model({})).asked.messages.filter(m => m.role === 'user').map(m => m.images?.length ?? 0), tiles = n => p.until(`document.querySelectorAll('#talkPictures .ref.has-file').length===${n}&&!document.querySelector('#talkPictures .is-coming')`);
+    const ask = async (words, answer) => { await model({answer, pace: 0}); await p.type('#talkText', words); await p.click('#talkSend'); await p.until(`${ready}&&(${turn('.answer')}?.textContent??'').includes('${answer}')`, 'the answer: ' + answer); };
+    await make('a red kite'); await make('a stone well'); await p.size(1366, 860); await p.click('#deeds>summary'); await p.click('#deedTalk'); await tiles(1); assert.equal(await p.run(shown('#talkRoom')), false, 'there is room');
+    // A model that reads so much: two pictures go in, three do not.
+    await model({num_ctx: 7500}); await ask('第一張有什麼？', '一口井'); assert.deepEqual(await counts(), [1]); const again = async () => { await p.click('#deeds>summary'); await p.click('#deedTalk'); await tiles(1); };
+    await again(); await ask('現在呢？', '還是井'); await again();
+    await p.until(`/^這次放不下全部。較早的 \\d 張圖只附文字/.test(${line})`, 'it says so before it is sent'); await p.type('#talkText', '第三次呢？'); await tidy('a full conversation'); await look('before-desktop');
+    await p.phone(390, 844); await tidy('a full conversation on the phone'); await look('before-390'); await phones('a full conversation'); await p.phone(390, 844);
+    await ask('第三次呢？', '看到了'); let last = (await model({})).asked.messages; assert.equal((await counts())[0], 0, 'the oldest picture makes way'); assert.equal((await counts()).at(-1), 1, 'the new one goes along');
+    assert.match(last.find(m => m.role === 'user').content, /第一張有什麼？\n\n（這一題附過 1 張圖，現在放不下，所以沒有附上。第 1 張的提示詞：a stone well）/); assert.match(await p.run(`${turn('.talk-fit p')}.textContent`), /^為了讀得下，較早的 \d 張圖只附文字/);
+    await p.run(`document.querySelector('#talkLog').scrollTop=1e6`); await tidy('what stayed out, on the phone'); await look('after-390'); await p.size(1366, 860); await p.touch(false); await tidy('what stayed out'); await look('after-desktop');
+    await model({answer: '全部看到了'}); await p.click('.turn:last-child .talk-fit button'); await p.until(`${ready}&&${turn('.answer')}.textContent.includes('全部看到了')`); assert.deepEqual(await counts(), [1, 1, 1], 'all of them, when the person says so'); assert.equal(await p.run(`${turn('.talk-fit')}.hidden`), true);
+    // The model says itself that it is too much. The same question goes out again with less. When that does not help either, the page says why, and what one can do.
+    await model({refuse: 'request (9000 tokens) exceeds the available context size (7500 tokens)'}); await p.type('#talkText', '再一次'); await p.key('Enter', 13); await p.until(`${ready}&&${turn('.talk-note')}.textContent.length>4`, 'it says why'); await tidy('too much for the model'); await look('refused-desktop');
+    assert.equal((await model({})).unloads, 0, 'the model stays'); await model({refuse: '', answer: '這次可以'}); await p.click('.turn:last-child .talk-fit button'); await p.until(`${ready}&&${turn('.answer')}.textContent.includes('這次可以')`, 'less beside it');
+  },
   async windows() {
     const opened = id => `document.querySelector('${id}').open`, edge = id => p.run(`(r=>[Math.max(3,r.left/2),r.top+r.height/2,r.top])(document.querySelector('${id}').getBoundingClientRect())`);
     const beside = async (id, what) => { const [x, y] = await edge(id); await p.press(x, y); await p.until(`!${opened(id)}`, what); };

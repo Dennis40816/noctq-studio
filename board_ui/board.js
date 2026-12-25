@@ -381,7 +381,7 @@ function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
 let undoAction=null;
 let toastSince=0;
 function hideToast(){
- const host=document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ const host=document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says.
 function toast(t,undo=false,label='復原'){
@@ -767,7 +767,9 @@ for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wan
 // Enter goes on to the next field. It must not send a picture whose height is still the old one.
 for(const [id,next] of [['ownWidth',el('ownHeight')],['ownHeight',prompt]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.focus();if(next!==prompt)next.select();}};
 size.onchange=()=>{touchComposer();if(size.value)backdrop='';controls(true);save();};
+// BEGIN PURE
 const BACKDROPS={none:'透明背景',tile:'無縫圖樣'};
+// END PURE
 function renderBackdrop(){
  const words=usesText(),now=backdropNow(),chip=el('backdropChip');
  el('backdropBox').hidden=!words&&!plainEdit();el('backdropTile').hidden=!words;
@@ -1358,10 +1360,12 @@ async function sendNow(body){
 }
 async function copy(text,msg){try{await navigator.clipboard.writeText(text);toast(msg);}catch{toast('未能複製，可展開詳情後手動選取。');}}
 function btn(label,fn,cls='button'){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b;}
+// BEGIN PURE
 const asked=j=>j.options?.typed||j.prompt;
 const sentText=j=>j.options?.sent||j.prompt;
 // The same words as on the button that sent it. An edit that keeps the style of its picture is an edit; only a style that is new for the picture changes it.
 const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style&&!j.options.kept?j.options.style_only?'改畫風':'改圖並換畫風':'改圖':'生圖';
+// END PURE
 function makeRow(j){
  const f=el('card').content.cloneNode(true),node=f.querySelector('.job'),q=x=>node.querySelector(x);
  const t={node,q,staticKey:null,dynKey:null};node.id='job-'+j.id;
@@ -1459,7 +1463,9 @@ async function drawAgain(j,route='/api/redraw'){
 }
 // The server names the sampling stage after the algorithm. The page says what it means.
 const plainStage=stage=>stage==='取樣中'?'繪製中':stage;
+// BEGIN PURE
 const wasStopped=j=>j.status==='failed'&&/^(已停止|停止後)/.test(j.stage||'');
+// END PURE
 const stateName=j=>j.status==='failed'&&!wasStopped(j)?modes.failed:plainStage(j.stage)||modes[j.status]||'未知';
 const troubles=j=>[j.damaged?'這筆記錄的資料已損壞，只能看到提示詞。':j.error||(j.missing?'原檔已移走或刪除。':''),j.unmerged?'模型原圖還在輸出資料夾：'+j.unmerged:''].filter(Boolean).join('\n');
 // group: {size, whole, busy}. whole: the card stands for all of its group. Else it is one picture of it, found by a search.
@@ -1590,6 +1596,7 @@ function fillParts(j,same){
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
  if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
+ if(window.noctqDiagnose&&!j.archived_at){const look=btn('診斷',()=>noctqDiagnose.open(j,look));actions.append(look);} // Also for one that was not drawn. Nothing else on the canvas leads there.
  if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
  el('infoTimings').textContent=timingText(r);
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
@@ -1609,7 +1616,9 @@ reel.onkeydown=e=>{
 };
 const reelStands=()=>getComputedStyle(reel).flexDirection==='column';
 // Why there is no picture, in a word. The drawing of it stands on the picture it was to be made from.
+// BEGIN PURE
 const noPicture=j=>j.result?j.missing?'原檔不在':'':j.status==='failed'?wasStopped(j)?'已停止':'沒畫成':j.status==='running'?'處理中':'排隊中';
+// END PURE
 function lacking(j){
  const parts=[],word=noPicture(j),base=j.reference_thumb_url||j.reference_url;
  if(base){const x=document.createElement('img');x.alt='';x.draggable=false;x.className='was';setThumb(x,base,j.reference_url);parts.push(x);}
@@ -1854,7 +1863,7 @@ function draw(){
  renderMore(jobs.length,showTrash?source.length:source.filter(j=>placeOf(j)===noctqFolders.open()).length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
-markFound();renderReel();noctqFolders.draw();window.noctqBatchView?.sync();window.noctqGroup?.sync();
+markFound();renderReel();noctqFolders.draw();window.noctqBatchView?.sync();window.noctqGroup?.sync();window.noctqDiagnose?.sync();
  if(imagePreview.open)previewPlace(); // one more or one less
 }
 // BEGIN PURE
@@ -2936,6 +2945,26 @@ function replacePrompt(text,message,mark=written){
  prompt.addEventListener('beforeinput',()=>{old=prompt.value;wiped=prompt.selectionEnd-prompt.selectionStart;});
  prompt.addEventListener('input',e=>{if(e.isTrusted)wordsBack=Math.max(wiped,old.length-prompt.value.length)>=20?{text:old,mark:written,now:prompt.value,undone:false}:null;wiped=0;},true);
 }
+// The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
+// name, id, of, family: which picture. Without an id a new picture is drawn. What was chosen for the quality, the seed and the number of pictures stays.
+async function takeNext(text,{name='',id='',of='',family=''}={}){
+ if(id&&!data.jobs.some(j=>j.id===id))await wholeFamily(family).catch(()=>{}); // It is older than what is loaded.
+ let file=null,job=id&&of==='result'?data.jobs.find(j=>j.id===id&&j.result&&!j.missing&&!j.archived_at):null,gone='';
+ if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
+ const before=snapshotDraft(),was=studio.current(),area=!!regionFile,phone=narrow.matches;epoch++;
+ if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
+ else if(file){
+  // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
+  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
+  if(from&&!from.reference2_url&&!from.options?.region_mask&&!slots[1])reuse={id,slots:[...slots],region:null};
+ }else if(!id){clearRefs(!phone);intent='edit';}
+ putWords(text,{text});controls(true);count();save();
+ if(phone){studio.library(false);studio.info(false);studio.make(true);} // The keyboard stays away until somebody wants to type.
+ else{prompt.focus({preventScroll:true});prompt.setSelectionRange(text.length,text.length);}
+ toast((gone?after(gone)+'已經不在，底圖沒有換。文字已放進輸入框。':name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(area&&!regionFile?'舊選區已移除。':''),back);
+ el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
+ function back(){putDraft(before);const j=data.jobs.find(j=>j.id===was);if(j)studio.show(j);if(phone)studio.make(true);toast('已復原原本的草稿。');}
+}
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
 async function draftBody(text,drawn=true){
@@ -3660,7 +3689,7 @@ function createStudio(){
   const note=!other?'':why==='area'?'有選區，先不換':why==='size'?'要延伸，先不換':'和畫面的圖不同';if(el('baseNote').textContent!==note)el('baseNote').textContent=note;
   el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
-  el('canvasEdit').textContent=look?'改這張':'接著改這張';el('canvasAgain').hidden=write;el('canvasEdit').hidden=!on||!look&&!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。');el('newPicture').hidden=!on||!look&&!slots[0]&&intent!=='style';
+  el('canvasEdit').textContent=look?'改這張':'接著改這張';el('canvasAgain').hidden=write;el('canvasEdit').hidden=!on||!look&&!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。',...(window.noctqDiagnose?['診斷：把這組圖和你寫過的要求一起交給模型看，找出原因，再寫一句新的提示詞。']:[]));el('canvasDiagnose').hidden=!window.noctqDiagnose||write;el('newPicture').hidden=!on||!look&&!slots[0]&&intent!=='style';
   el('nextRow').hidden=!on;
  }
  el('newPicture').onclick=()=>{const had=!!slots[0];clearRefs(true);if(intent==='style')setIntent('edit');save();if(narrow.matches)source();prompt.focus();if(had&&!narrow.matches)toast('已移除底圖，下一句會畫新圖。');};
@@ -5751,6 +5780,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    const every=plain.length?plain:able,full=every.every(id=>selected.has(id));
    tools.append(button(full?'取消選取':every.length<able.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render()},'all'));
   }
+  if(group&&window.noctqDiagnose){const look=button(noctqDiagnose.button(picks),()=>noctqDiagnose.open(find(ids.includes(studio.current())?studio.current():picks[0]??ids[0]),look,picks.length?picks:null),'diagnose');tools.append(look);}
   if(!picks.length){if(group&&able.length>1)wholeTools(ids.map(find).filter(available),ids);return}
   const [a,b]=pictures;
   if(picks.length===2&&b){

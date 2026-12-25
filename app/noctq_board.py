@@ -1146,7 +1146,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
+ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1162,7 +1162,7 @@ def render_page():
         own = json.dumps(noctq_looks.listed())
     except OSError as exc:  # The page opens all the same, and its menu asks for them again.
         log.warning('The styles of the person cannot be seen: %s', exc)
-    values = dict(CONFIG.public(), assets=asset_tag(), looks=own)
+    values = dict(CONFIG.public(), assets=asset_tag(), looks=own, contexts=json.dumps(noctq_talk.contexts()))
     values['large-models'] = json.dumps([[*row, noctq_effort.levels(row[1])] for row in json.loads(values['large-models'])], ensure_ascii=False)
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 

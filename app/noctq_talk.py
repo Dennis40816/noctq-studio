@@ -4,14 +4,20 @@ POST /api/talk answers with one JSON object per line. A question with an id goes
 loses its connection whenever its screen goes dark. GET /api/talk/ID brings all that has come so far, and then the rest. Without an id
 the question ends with its connection. The browser keeps the conversation. An answer stays in the memory here for a while and nothing of it
 goes into a file or a log, so of an error only the kind is logged.
+
+A picture of a question is base64, or the name of one in the history: {id, of, tag, area}. Then it is made here, see shot(), and a phone
+does not have to fetch it and send it back.
 """
 import asyncio
+import base64
+import io
 import json
 import logging
 import re
 from contextlib import suppress
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import noctq_basalt
 import noctq_effort
@@ -20,6 +26,7 @@ import noctq_ollama
 from noctq_comfy import api
 from noctq_gpu import LEASE, roomy
 from noctq_helper import chosen, is_large
+from noctq_reference import flatten
 
 RULES = ('請用臺灣慣用的繁體中文回答，就算問題是簡體字。對方要求別的語言時照做。'
          '寫給生圖用的提示詞時，把提示詞單獨放進一個程式碼區塊。')
@@ -28,6 +35,7 @@ KEEP = 120  # Seconds that the model stays after an answer, so that the next que
 LOOK = .2  # Seconds between two looks at the connection.
 SIGN = 5  # Seconds of silence until the page hears that its connection is still there. It looks for a new one after three times that.
 HELD = 86400  # Seconds that a finished answer waits for a page that lost its connection.
+SIDE = 32  # The models count a picture in squares of so many pixels. Every square is one token.
 waiting = 0  # Questions that are open.
 log = logging.getLogger('noctq-board.talk')
 
@@ -51,6 +59,60 @@ async def let_go():
     return False
 
 
+def contexts():
+    """{helper: how many tokens its model can read}, for those that are known without asking an engine. The page learns the others from an answer."""
+    return {helper: noctq_basalt.settings()['engine']['max-context'] for helper, model in noctq_ollama.MODELS.items() if model in noctq_basalt.MODELS}
+
+
+def named(want):
+    """Whether this is the name of a picture in the history, see shot()."""
+    return (isinstance(want, dict) and isinstance(want.get('id'), str) and bool(re.fullmatch('[0-9a-f]{32}', want['id'])) and want.get('of') in ('result', 'reference', 'reference2')
+            and isinstance(want.get('tag'), str) and type(want.get('area')) in (int, float) and want['area'] > 0)
+
+
+def shot(board, want):
+    """One picture of the history as base64, with its number in a black bar above it. None when its file is gone.
+
+    An engine puts all pictures of a question before its words, so only the picture itself can say which one it is. The bar covers nothing of it.
+    area: how many tokens it may take, with the bar. It is never made larger than it is."""
+    row = board.get(want['id'])
+    try:
+        with Image.open(board.result_file(row) if want['of'] == 'result' else board.reference_file(row, key=want['of'])) as source:
+            picture = flatten(ImageOps.exif_transpose(source))
+    except (AttributeError, OSError, ValueError, SyntaxError):  # There is no file, or it is none that can be read.
+        return None
+    w, h = picture.size
+    scale = min(1, (want['area'] * SIDE * SIDE / (w * h * 17 / 16)) ** .5)
+    w, h = max(1, round(w * scale)), max(1, round(h * scale))
+    if (w, h) != picture.size:
+        picture = picture.resize((w, h), Image.Resampling.LANCZOS, reducing_gap=2)
+    if want['tag']:
+        bar = max(28, round(h / 16))
+        whole = Image.new('RGB', (w, h + bar))
+        whole.paste(picture, (0, bar))
+        ImageDraw.Draw(whole).text((bar // 4, bar // 2), want['tag'], 'white', ImageFont.load_default(round(bar * .8)), 'lm')
+        picture = whole
+    data = io.BytesIO()
+    picture.save(data, 'JPEG', quality=90)
+    return base64.b64encode(data.getvalue()).decode('ascii')
+
+
+async def bring(board, messages, tell):
+    """Make the pictures that the question only names. The numbers of those that are gone: the model hears that they are missing, and so does the page."""
+    lost, wanted = [], [(m, n) for m in messages for n, i in enumerate(m.get('images', ())) if isinstance(i, dict)]
+    for at, (m, n) in enumerate(wanted, 1):
+        tell('wait', f'正在準備圖片 {at} / {len(wanted)}')
+        want = m['images'][n]
+        m['images'][n] = await asyncio.to_thread(shot, board, want)
+        if not m['images'][n]:
+            lost.append(want['tag'])
+            m['content'] += f'\n（編號 {want["tag"]} 的圖檔已經不在，所以沒有附上。）'
+    for m in messages:
+        if 'images' in m:
+            m['images'] = [i for i in m['images'] if i]
+    return lost
+
+
 def question(b):
     """(model, messages, how much it thinks) of a request. ValueError with words for the page."""
     helper = b.get('model')
@@ -62,7 +124,7 @@ def question(b):
     messages = [] if b.get('plain') is True else [{'role': 'system', 'content': RULES}]  # plain: the model reads nothing but the conversation.
     for m in asked:
         images = m.get('images') or [] if isinstance(m, dict) else None
-        if (not isinstance(images, list) or any(not isinstance(i, str) for i in images)
+        if (not isinstance(images, list) or any(not isinstance(i, str) and not named(i) for i in images)
                 or m.get('role') not in ('user', 'assistant') or not isinstance(m.get('content'), str)):
             raise ValueError('對話的資料格式不正確。')
         messages.append({'role': m['role'], 'content': m['content'], **({'images': images} if images else {})})
@@ -117,7 +179,7 @@ async def answer(session, model, messages, tell, send, think=None):
             if part.get('done'):
                 read = (part.get('prompt_eval_count') or 0) + max(0, (part.get('eval_count') or 0) - thoughts)
                 await send({'done': 'length' if part.get('done_reason') == 'length' else 'stop',
-                            'load': 0 if ready else round((part.get('load_duration') or 0) / 1e9, 1), 'full': round(read / context, 2)})
+                            'load': 0 if ready else round((part.get('load_duration') or 0) / 1e9, 1), 'full': round(read / context, 2), 'read': read, 'context': context})
         try:
             while True:
                 try:
@@ -129,6 +191,8 @@ async def answer(session, model, messages, tell, send, think=None):
                     await noctq_ollama.write(session, model, messages, context=context, stay=KEEP + 30, take=take, think=noctq_effort.usable(model, think))
                     break
                 except (ClientError, RuntimeError) as exc:  # An engine that ends while it loads often manages it the second time.
+                    if getattr(exc, 'long', None) is not None:  # Nothing is wrong with the model. It stays for the same question with fewer words.
+                        stay()
                     if there or tries or isinstance(exc, asyncio.TimeoutError) or not (isinstance(exc, ClientError) or getattr(exc, 'ended', False)):
                         raise
                     tries, ready = 1, False
@@ -158,7 +222,7 @@ class Question:
     """One question and what has come of it. Its work goes on whoever listens, and everybody who listens gets all of it."""
 
     def __init__(self):
-        self.parts, self.anew, self.end, self.ended, self.work = [], 0, None, 0, None
+        self.parts, self.anew, self.end, self.ended, self.work, self.lost = [], 0, None, 0, None, []
         self.news = asyncio.Event()  # Another one after every piece.
         self.tell('wait', '正在準備')
 
@@ -168,7 +232,7 @@ class Question:
 
     async def send(self, part):
         if 'text' not in part:
-            self.end = part
+            self.end = {**part, **({'lost': self.lost} if self.lost else {})}
         else:
             if part.get('anew'):  # What came before was only a thought.
                 self.parts, self.anew = [], self.anew + 1
@@ -215,14 +279,15 @@ def mount_talk(app, board):
         global waiting
         waiting += 1
         try:
+            q.lost = await bring(board, messages, q.tell)
             await board.looker.pause()
             await board.ahead.pause()
             async with ClientSession(timeout=ClientTimeout(total=None, connect=10, sock_read=noctq_ollama.PATIENCE)) as session:
                 await answer(session, model, messages, q.tell, q.send, think)
         except Exception as exc:
             log.warning('A question on the page was not answered: %s', type(exc).__name__)
-            detail = getattr(exc, 'detail', '')
-            await q.send({'error': said(exc, model), **({'detail': detail} if detail else {})})
+            detail, long = getattr(exc, 'detail', ''), getattr(exc, 'long', None)
+            await q.send({'error': said(exc, model), **({'detail': detail} if detail else {}), **({} if long is None else {'long': True, **long})})
         finally:
             waiting -= 1
             if not q.end and not closing:  # A page that hears no end asks again when the workbench is back.

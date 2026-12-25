@@ -522,7 +522,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #wordsDialog[open]{display:grid;gap:14px;align-content:start}
 .words-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .words-top h2{margin:0}
-.words-top .icon{margin-right:-8px}
+.words-top .icon,.diagnose-top .icon{margin-right:-8px}
 #wordsList,#wordsBefore{display:grid;gap:12px}
 #wordsList>section,#wordsBefore>section{display:grid;gap:8px;justify-items:start;padding:14px 16px;border-radius:14px;background:var(--hover)}
 .words-head{display:flex;align-items:center;gap:8px;width:100%}
@@ -557,6 +557,46 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .batch-source-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;width:100%}
 .small-refs{display:flex;gap:10px}
 .small-refs img{width:88px;height:66px;object-fit:cover;border-radius:10px}
+
+/* Diagnose a group: its pictures, one line about what does not get better, and what will be sent. Only the pictures scroll. */
+#diagnoseDialog{width:min(780px,calc(100vw - 28px))}
+#diagnoseDialog[open]{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+#diagnoseDialog>*{flex:none}
+.diagnose-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.diagnose-top h2{margin:0}
+.diagnose-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+#diagnoseHint,#diagnoseSize{margin:0;font-size:14px;line-height:1.5}
+#diagnoseHint,#diagnoseSize>span{white-space:pre-line}
+#diagnoseDialog>#diagnosePictures{flex:0 1 auto;min-height:0;overflow:hidden auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px 10px;padding:4px;margin:0 -4px;align-content:start;scrollbar-width:thin}
+#diagnosePictures[hidden]{display:none!important}
+.exhibit{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;min-width:0}
+.exhibit-picture{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);width:100%;min-height:44px;padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised2);color:var(--dim)}
+.exhibit-picture>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.exhibit-picture>.was{opacity:.3}
+.exhibit .lack{margin-right:36px} /* beside the button in the corner */
+.exhibit .lack small{font-weight:450}
+.exhibit-star{position:absolute;left:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#16181ecc;color:var(--text)}
+.exhibit-star svg{width:17px;height:17px}
+.exhibit[data-liked]>.exhibit-picture{box-shadow:0 0 0 3px var(--warn)}
+.exhibit[data-liked] .exhibit-star{color:var(--warn)}
+.exhibit[data-liked] .exhibit-star path{fill:currentColor}
+.exhibit-drop{position:absolute;right:0;top:0;z-index:1;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:none;color:var(--text);font-size:18px;line-height:1}
+.exhibit-drop::before{content:"";position:absolute;inset:7px;border-radius:50%;background:#16181ee6;z-index:-1}
+.exhibit-words{display:grid;gap:1px;min-height:44px;align-content:start;padding:4px 0;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font-size:13px;line-height:1.45}
+.exhibit-words>b{white-space:nowrap;font-weight:600}
+.exhibit-words>span{color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.exhibit[data-out]>.exhibit-picture{filter:grayscale(1);opacity:.35}
+.exhibit[data-out]>.exhibit-words{opacity:.6}
+.exhibit[data-bare]>.exhibit-picture>img{opacity:.35}
+#diagnoseWords:not([hidden]){flex:0 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:thin;border-radius:12px;background:var(--night)}
+#diagnoseText{margin:0;padding:12px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7}
+.diagnose-foot{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#diagnoseSize:not([hidden]){display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+#diagnoseNote{width:100%;min-height:46px;max-height:22dvh;field-sizing:content;resize:none;padding:10px 12px;border:0;border-radius:14px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair);font-size:16px;line-height:1.6}
+.diagnose-foot>.row{flex-wrap:nowrap;gap:16px}
+.diagnose-foot>.row>.text-action{min-height:44px}
+#diagnoseGo{min-height:46px;margin-left:auto;padding:0 26px;border-radius:999px}
+@media(max-height:500px){.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;align-items:end}#diagnoseSize{grid-column:1/-1}} /* a turned phone: the pictures need the height */
 
 /* The conversation. The info of a picture and its report lie over it, and it is still there when they close. */
 #talk{width:min(var(--talk),calc(100vw - 24px))}
@@ -607,6 +647,26 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .talk-note{color:var(--dim);font-size:14px;white-space:pre-line}
 .talk-note.error{color:var(--error)}
 .asked>.text-action{font-size:14px}
+/* What was chosen for a diagnosis stands for its long text. */
+.asked-card{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px;border-radius:18px;background:var(--raised2)}
+.asked-card>.asked-pictures{justify-content:flex-start;align-items:center}
+#talkLog .asked-card>.asked-pictures img{width:54px;height:54px;max-width:none;object-fit:cover}
+.asked-card>.asked-pictures>button{border-radius:10px}
+.asked-card p{white-space:pre-wrap}
+.asked-card b{font-weight:600}
+.asked-card>.row{gap:0 16px}
+.asked-card .text-action{min-height:32px;font-size:14px}
+.asked-card>.asked-text{padding-top:10px;border-top:1px solid var(--hair);font-size:14px;color:var(--dim)}
+.talk-fit{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:0 16px;margin-top:-6px;font-size:14px;color:var(--dim)}
+.talk-fit>p{white-space:pre-line;text-wrap:pretty}
+.talk-fit>.text-action{min-height:32px}
+/* The new prompt of a diagnosis, with the picture that it is for. */
+.next-step{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 16px;border-radius:16px;background:var(--raised2);box-shadow:inset 0 0 0 1px var(--hair)}
+.next-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.answer .next-head>h3{margin:0;font-size:16px}
+.next-head>img{flex:none;height:52px;max-width:92px;border-radius:8px;object-fit:cover}
+.next-step>.quiet{font-size:14px}
+.next-step>.row{flex-wrap:wrap;gap:8px}
 .talk-deeds{display:flex;flex-wrap:wrap;gap:0 16px;min-height:28px;margin:-6px -2px 0;font-size:14px}
 @media(hover:hover){
  .turn:not(:last-child)>.talk-deeds{opacity:0;transition:opacity .15s}
@@ -636,6 +696,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:6px 8px 2px;font-size:16px;line-height:1.6;min-height:36px;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
 #talkPictures{padding:4px 4px 2px}
+#talkRoom:not([hidden]){display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin:0;padding:2px 8px 0;font-size:14px;line-height:1.5;color:var(--dim)}
 #talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:8px;padding:12px}
 #talkRules{margin-right:auto}
 #talkRules label{display:flex;align-items:center;gap:8px}
@@ -1329,6 +1390,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + 10px);translate:-50%;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(640px,calc(100vw - 32px));padding:10px 20px;border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 :is(.batch-dialog,#trainDialog,#picDialog) #toast{top:auto;bottom:24px}
+#diagnoseDialog>#toast{top:12px;bottom:auto} /* not on the button that sends */
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:28px;left:calc(100vw - 12px - min(1000px,100vw - 24px)/2)}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px)}} /* below the head of the conversation */
 #toast.failed{background:#4a2024;color:#ffe3e3;border-radius:16px}
@@ -1421,9 +1483,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .told.open{max-height:38dvh}
  .looking :is(.box:not(#talkForm),.foot,#saidWords,#nextTip),.making :is(#said,.canvas-tools){display:none!important}
  .looking #wayOn{flex-wrap:wrap;gap:8px;overflow:visible;padding:2px 2px 0;background:none}
- .looking #nextRow:not([hidden]){display:flex;flex:1 0 100%;gap:8px;margin:0}
- .looking #nextRow>button{flex:1 1 0;min-height:46px;margin:0;padding:0 8px;border-radius:999px;background:var(--raised2);color:var(--text);font-weight:600;text-decoration:none;white-space:nowrap}
- .looking #nextRow>#canvasEdit{flex-grow:1.35;background:var(--moon);color:var(--on-moon)}
+ .looking #nextRow:not([hidden]){display:flex;flex:1 0 100%;gap:6px;margin:0}
+ .looking #nextRow>button{flex:1 1 auto;min-height:46px;margin:0;padding:0 6px;border-radius:999px;background:var(--raised2);color:var(--text);font-weight:600;text-decoration:none;white-space:nowrap}
+ .looking #nextRow>#canvasEdit{flex-grow:1.5;background:var(--moon);color:var(--on-moon)}
  .looking #nextRow>[hidden]{display:none}
  #backToLook:not([hidden]){display:inline-flex;align-items:center;gap:2px;padding:0 12px 0 6px}
  #backToLook svg{width:18px;height:18px}
@@ -1568,7 +1630,14 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #wideCount.over{color:var(--error)}
  #wideBar>.button{min-height:44px;padding-inline:14px}
  #wideDone{background:var(--moon);color:var(--on-moon)}
- .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
+ /* The whole height, so that the pictures get what the words leave. */
+ #diagnoseDialog[open]{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px 14px 12px;gap:10px}
+ #diagnoseDialog>#diagnosePictures{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px 8px}
+ .next-step>.row>.button,.next-step>.row>.primary{min-height:44px}
+ .next-step>.row>.primary{flex:1 0 100%}
+ .next-step>.row>.button{flex:1}
+ :is(.asked-card,.talk-fit) .text-action{min-height:44px}
+ .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more],[data-batch-focus=diagnose]),.batch-actions.all>[data-batch-focus=more]{display:none}
  #farBox:not([hidden]){display:grid;gap:18px}
  #farBox>section{display:grid;gap:8px;align-items:start}
  #varyRow{justify-content:start}

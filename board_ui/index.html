@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
+<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-contexts="{{contexts}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
@@ -12,6 +12,8 @@
 <script defer src="/static/folders.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
+<script defer src="/static/room.js?v={{assets}}"></script>
+<script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
@@ -133,7 +135,7 @@
   </section>
   <div id="wayOn">
    <button type="button" id="backToLook" class="ghost named" hidden></button>
-   <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" class="tip" id="nextTip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
+   <div id="nextRow" hidden><button type="button" id="canvasEdit" class="button">接著改這張</button><button type="button" id="canvasAgain" class="text-action direct">再來一張</button><button type="button" id="newPicture" class="text-action" >畫新圖</button><button type="button" id="canvasDiagnose" class="text-action" hidden>診斷</button><button type="button" class="tip" id="nextTip" aria-label="說明：接著改這張：拿這張當底圖，再寫要改什麼。&#10;再來一張：設定不變，換一個構圖。&#10;畫新圖：不用底圖，重新畫一張。"></button></div>
    <div id="candidateNote" hidden><span id="candidateState" role="status"></span><button class="text-action" type="button" id="stopCandidates" hidden>停止後續</button></div>
    <div id="lineNote" hidden><span id="lineState" role="status"><span id="lineCount"></span><span id="lineNext"></span></span><button class="text-action" type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button><button class="text-action" type="button" id="lineLast">取消最後一件</button></div>
   </div>
@@ -251,6 +253,7 @@
  <button type="button" id="talkDown" class="button" hidden>往下看 ↓</button>
  <p id="talkCard"><span id="talkCardText" role="status"></span><button type="button" id="talkFree" class="text-action" hidden></button></p>
  <form id="talkForm" class="box">
+  <p id="talkRoom" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
@@ -300,7 +303,7 @@
 </dialog>
 <dialog id="imagePreview" aria-labelledby="imagePreviewTitle">
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
- <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>前後對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
+ <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>前後對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><button type="button" id="previewDiagnose" class="ghost named" hidden>診斷</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden></div>
  <div id="previewChecks" class="checks" hidden></div>
@@ -608,6 +611,17 @@
  <label id="wordsAfterRow" class="check" hidden><input type="checkbox" id="wordsAfter"><span>接在輸入框現有的字後面</span></label>
  <div id="wordsList"></div><p id="wordsNone" class="quiet" hidden>這張圖沒有你寫的文字。</p>
  <details id="wordsSteps" class="more"><summary>之前幾步的文字</summary><div id="wordsBefore"></div></details>
+</dialog>
+<dialog id="diagnoseDialog" aria-labelledby="diagnoseTitle">
+ <form method="dialog" class="diagnose-top"><h2 id="diagnoseTitle">診斷這組圖</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
+ <div class="diagnose-line"><div id="diagnoseWay" class="switch" role="group" aria-label="要看哪些版本" hidden><button type="button" aria-pressed="true"></button><button type="button" aria-pressed="false"></button></div><p id="diagnoseHint" class="quiet"></p></div>
+ <div id="diagnosePictures"></div>
+ <div id="diagnoseWords" hidden><p id="diagnoseText" tabindex="0"></p></div>
+ <div class="diagnose-foot">
+  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button></p>
+  <textarea id="diagnoseNote" rows="1" aria-label="哪裡一直改不好" placeholder="哪裡一直改不好？可以不寫"></textarea>
+  <div class="row"><button type="button" id="diagnoseShow" class="text-action">會送出的內容</button><button type="button" id="diagnoseCopy" class="text-action" hidden>複製</button><button type="button" id="diagnoseGo" class="primary">開始診斷</button></div>
+ </div>
 </dialog>
 <dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>←</kbd></dt><dd>在最近的成品上，展開這組最近幾張</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">
