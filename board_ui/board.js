@@ -1749,7 +1749,8 @@ function renderReel(){
  page.classList.toggle('few',!onWall&&many<WALL_LEAST);
  if(!onWall&&many>=WALL_LEAST){reel.hidden=true;el('reelMore').hidden=true;return;} // Nobody sees them now. They stay as they are for the way back.
  const list=onWall?all.filter(f=>f.id!==shown):[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)];
- reel.hidden=!list.length||!onWall&&list.length===1&&list[0].id===shown;
+ const beside=!onWall&&seen?seriesOf(seen)?.jobs??[]:[]; // They stand in a row below their sentence already.
+ reel.hidden=!list.length||!onWall&&list.every(f=>f.id===shown||beside.some(x=>x.id===f.shown.id));
  const top=page.scrollTop,held=onWall&&top>80?[...tiles.values()].map(t=>t.parentElement).filter(s=>s.isConnected&&s.offsetTop+reel.offsetTop>=top).sort((a,b)=>a.offsetTop-b.offsetTop)[0]:null,was=held?.offsetTop;
  for(const [id,tile] of tiles)if(!list.some(f=>f.id===id)){tile.parentElement.remove();tiles.delete(id);}
  list.forEach((f,i)=>{
@@ -3226,10 +3227,11 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
   const making=studio?.making(),part=making?el('form'):el('nextRow'),root=document.documentElement.style,r=(making?el('panelHead'):el('nextRow').querySelector('.bar')).getBoundingClientRect();
   const top=part.getBoundingClientRect().top;root.setProperty('--foot',Math.max(0,Math.round(innerHeight-top))+'px');el('desktop').classList.toggle('packed',!!making&&narrow.matches&&!turned.matches&&top<140);
   // Over the panel a message has a line of its own, which the panel makes room for. Else it lies above the bar, and above whatever stands there, so the next sentence can begin at any time.
+  // On a turned phone the reason of a failure and its buttons end right there. Then it stands below the picture.
   const f=el('form').getBoundingClientRect();
   // Something may stand above the bar. The page ends above that, so everything on it can be brought into sight.
   const told=composer.querySelector('.said').getBoundingClientRect();root.setProperty('--low',Math.max(0,Math.round(innerHeight-(told.height?Math.min(top,told.top):top)))+'px');
-  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:turned.matches&&!studio?.onWall()&&composer.getBoundingClientRect().left>240?[['--say-x',12],['--say-w',composer.getBoundingClientRect().left-24],['--say-b',12],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+8],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
+  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:turned.matches&&!el('lost').hidden&&composer.getBoundingClientRect().left>400?[['--say-x',12],['--say-w',composer.getBoundingClientRect().left-24],['--say-b',12],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+8],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
  };
  placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
 }
