@@ -19,6 +19,7 @@ import noctq_basalt
 import noctq_effort
 import noctq_names
 import noctq_ollama
+import noctq_steps
 import noctq_stop
 from noctq_comfy import ComfyError, api, beside, clear_staged, finished, upload
 from noctq_config import CONFIG
@@ -152,6 +153,7 @@ def one_text():
     finally:
         _there.reset(token)
         for model in there:
+            noctq_steps.told.get()('load', noctq_steps.IMAGE)  # What comes next needs the picture models back. They come as soon as this one has left.
             noctq_ollama.unload(model)
 
 
@@ -189,20 +191,25 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
     if not model:  # The settings changed while the job waited in line.
         raise RuntimeError('這個助手已經不在設定裡。請改選別的助手。')
     there = _there.get()
+    if there != [model]:
+        noctq_steps.told.get()('load', current(helper))
     if not there:
         release_memory(api)
     elif there != [model]:
         noctq_ollama.unload(there.pop())
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
     try:
-        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think)))[0]
+        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))[0]
     except noctq_effort.TooLong:
         if there is not None:
             there[:] = [model]
+        noctq_steps.told.get()('failed')
         raise
-    except BaseException:
+    except BaseException as exc:
         if there:
             there.clear()  # chat() has unloaded it.
+        if isinstance(exc, (RuntimeError, OSError, ValueError, asyncio.TimeoutError)):  # Not when somebody stopped it.
+            noctq_steps.told.get()('failed')
         raise
     if there is not None:
         there[:] = [model]

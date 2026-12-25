@@ -6,18 +6,19 @@ For an answer that comes letter by letter in /api/chat there are also "pace" (se
 of an error behind the answer), "refuse" (the text of an error with status 400), "falls" (how often the model ends while it is loaded) and "num_ctx" (of the model file). "vram" is the
 memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
 Ollama from before 0.34.3}, and "thought" is what a model that shall think writes before its answer.
-"leaving" is how many seconds a model takes to leave the card.
+"leaving" is how many seconds a model takes to leave the card. "loaded_at" is when a question had to load its model.
 """
 import asyncio
 import json
 import re
 import sys
+import time
 
 from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
-         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': '', 'falls': 0}
+         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': '', 'falls': 0, 'loaded_at': []}
 
 
 def began(body):
@@ -25,6 +26,8 @@ def began(body):
     there = [body['model'], (body.get('options') or {}).get('num_ctx', state['num_ctx'])]
     new = not state['loaded'] or state['there'] != there
     state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new, there=there)
+    if new:
+        state['loaded_at'].append(time.time())
     return new
 
 
@@ -50,31 +53,31 @@ async def chat(request):
         return web.json_response({'error': 'llama runner process has terminated: exit status 2'}, status=500)
     new = began(body)
     await asyncio.sleep(state['delay'])
-    if body.get('stream'):
-        return await letters(request, body, new)
     asked = str(body['messages'])
     answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer'].replace('<number>', (re.search(r'This is number ([0-9]+)', asked) or [0, '1'])[1])
+    if body.get('stream'):
+        return await letters(request, body, new, answer)
     return web.json_response({'message': {'content': answer, **({'thinking': state['thought']} if body.get('think') else {})}, 'done_reason': 'stop' if answer else 'length'})
 
 
-async def letters(request, body, new):
+async def letters(request, body, new, answer):
     reply = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson'})
     await reply.prepare(request)
 
     async def line(**part):
         await reply.write(json.dumps({'model': body['model'], **part}).encode() + b'\n')
-    thought = state['thought'] if body.get('think') else ''
+    thought, short = state['thought'] if body.get('think') else '', 'num_predict' in body.get('options', {})  # short: a text for a picture. Only a conversation is read while it is written, so only there the pace matters.
     for letter in thought:
         await line(message={'role': 'assistant', 'content': '', 'thinking': letter}, done=False)
         await asyncio.sleep(state['pace'])
-    for letter in state['answer']:
+    for letter in [answer] * bool(answer) if short else answer:
         await line(message={'role': 'assistant', 'content': letter}, done=False)
         await asyncio.sleep(state['pace'])
     if state['error_line']:
         await line(error=state['error_line'])
     else:
-        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop', load_duration=31_200_000_000 if new else 0,
-                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + state['answer']))
+        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop' if answer or not short else 'length', load_duration=31_200_000_000 if new else 0,
+                   prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + answer))
     return reply
 
 

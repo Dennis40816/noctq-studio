@@ -15,6 +15,7 @@ import uuid
 from contextvars import ContextVar
 from weakref import WeakValueDictionary
 
+import noctq_steps
 import noctq_stop
 from noctq_canvas import canvas, slot_names
 from noctq_config import CONFIG
@@ -187,7 +188,7 @@ def drawing(jid):
 def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
     """Send the job once and return its id. Without a clear answer, look for the job. Never send it twice."""
     pid = str(uuid.uuid4())
-    extra = {'preview_method': 'latent2rgb', **shown(graph, pid)}
+    extra = {'preview_method': 'latent2rgb', noctq_steps.MARK: True, **shown(graph, pid)}
     try:
         # ComfyUI sends a small picture after every step. It costs no model time.
         return api('/prompt', {'prompt': graph, 'client_id': noctq_stop.job_id(), 'prompt_id': pid,
@@ -297,12 +298,14 @@ def finished(graph, complete=bool):
     noctq_stop.check()
     started, again = time.monotonic(), False
     while True:
-        pid = submit(graph)
+        pid = noctq_steps.LOADED.through(graph, submit)
         try:
             record, peak = wait_for(pid)
             break
         except JobLost:
             _about.clear()
+            noctq_steps.LOADED.emptied()
+            noctq_steps.told.get()('failed')
             if again:
                 raise
             again = True
@@ -311,6 +314,7 @@ def finished(graph, complete=bool):
         # A stop request that raced with the end of the job is reported as a stop.
         if not status.get('completed'):
             noctq_stop.check(api, pid)
+        noctq_steps.told.get()('failed')
         raise explain_status(status)
     return record, round(time.monotonic() - started, 1), peak, again
 

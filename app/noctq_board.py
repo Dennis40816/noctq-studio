@@ -51,6 +51,7 @@ import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
 import noctq_sizes as sizes
+import noctq_steps
 import noctq_stop
 import noctq_styles as styles
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle
@@ -103,6 +104,7 @@ stand = None, {}  # What standing() found, and for which state of the workbench.
 line_note = None  # Why the line does not move, when it is not the running job.
 serving = None
 live = {}
+ways = OrderedDict()  # {job: its noctq_steps.Way}, while it runs and after it failed. A finished picture has its own in its result.
 previews = {}  # The newest step of a running job as JPEG. Never written to disk.
 changes = 0
 placings = 0
@@ -226,7 +228,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn')
+         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'way')
 
 
 def state(row):
@@ -242,6 +244,8 @@ def state(row):
         r.update(live.get(row['id'], {}))
     if row['status'] == 'waiting' and standing().get(row['id'], ('',))[0] == 'stuck':
         r['stage'] = after.FAILED
+    if row['id'] in ways:
+        r['way'] = ways[row['id']].view()
     try:
         r['options'] = json.loads(row['options'])
         if r['options'].get('under'):
@@ -382,8 +386,9 @@ def discard(paths):
 class StageClock:
     """Where the seconds of one job went. Kept with the result, so slow stages are visible."""
 
-    def __init__(self):
-        self.started = self.since = time.monotonic()
+    def __init__(self, way):
+        self.started, self.way = time.monotonic(), way
+        self.since = self.started
         self.name, self.spent = 'wait', {}
         self.texts, self.more = 1, 0  # How many were written in this job, and the seconds after the first one. A large model also writes for the next pictures.
         self.words = None  # Where the words of a later picture come from: the same as the one before in its batch, or ready for this one.
@@ -394,6 +399,8 @@ class StageClock:
         now = time.monotonic()
         self.spent[self.name] = self.spent.get(self.name, 0) + now - self.since
         self.name, self.since = name, now
+        if name in ('decode', 'save', 'composite', 'check'):
+            self.way.enter('end', noctq_steps.IMAGE)
 
     def result(self):
         self.enter('end')
@@ -424,12 +431,15 @@ async def run_events(jid, ws, clock, steps=0):
                 node = None
                 clock.enter('prepare')
                 progress(jid, stage='載入模型與準備', step=0, total=0)
+            elif kind == 'execution_cached':
+                clock.way.cached(data.get('nodes') or ())
             elif kind == 'executing':
                 node = data.get('node')
                 if node is None:
                     noctq_comfy.over(data.get('prompt_id'))
-                elif node == WRITER:
+                elif node == WRITER and noctq_steps.LOADED.writes:  # A picture in 8 steps has a node with this number too.
                     clock.enter('write')
+                    clock.way.writes()
                     progress(jid, stage='補寫畫面細節', step=0, total=0)
                 elif node in SAMPLERS:
                     clock.enter('sample')
@@ -443,6 +453,7 @@ async def run_events(jid, ws, clock, steps=0):
                     progress(jid, stage='處理與儲存', step=0, total=0)
             elif (kind == 'progress' and node in SAMPLERS and data.get('node') == node and type(data.get('value')) is int
                   and type(data.get('max')) is int and 0 < data['value'] <= data['max'] <= 100):
+                clock.way.step(data['value'] + (led if node != LEADER else 0))
                 if node == LEADER:
                     led = data['max']
                     progress(jid, step=data['value'], total=max(steps, led), stage='取樣中')
@@ -535,10 +546,12 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
         update(jid, options=opts, **changed)
         if vary:
             if is_large(opts.get('helper')) and 'write_note' not in opts:
+                noctq_steps.told.get()('made', made=1)
                 began = time.monotonic()
                 write_further(jid, run, number + 1)
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
+                    clock.way.enter('write', opts['helper'], times=clock.texts)
         elif run:  # The first one may have failed before it had any words. The others are drawn from its files all the same.
             files = {key: name for key, name in reference_names(run['id']).items() if opts.get(key)}
             if opts.get('helpers'):
@@ -549,8 +562,8 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     return text
 
 
-WRITTEN_AT_ONCE = 8  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
-WRITTEN_WITHIN = 45  # Seconds. After that the first picture does not wait for one more.
+WRITTEN_AT_ONCE = noctq_steps.AT_ONCE  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
+WRITTEN_WITHIN = noctq_steps.WITHIN  # Seconds. After that the first picture does not wait for one more.
 
 
 class Dropped(Exception):
@@ -586,6 +599,7 @@ def write_further(jid, run, number):
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
+            noctq_steps.told.get()('made', made=1 + len(ready))
     except Dropped:
         pass
     finally:
@@ -677,11 +691,47 @@ def still_worn(opts):
 BEGINS = '檢查顯卡與工作佇列'
 
 
+def card_now(sure=True):
+    """What is on the card and in ComfyUI, for the plan of a new picture. sure: False to ask ComfyUI whether somebody else used it."""
+    ours = looker.busy or ahead.running
+    kept = LEASE.kept() or ours and 'look' or None
+    if kept in ('talk', 'chat', 'vision'):
+        return noctq_steps.Card(kept, large=noctq_steps.large_of(noctq_steps.helper_of(LEASE.kept('model')), context=noctq_talk.CONTEXT if kept == 'talk' else 8192))
+    return noctq_steps.Card(kept, noctq_steps.LOADED.files if kept else (), sure=sure or bool(ours) or noctq_steps.LOADED.known(noctq_comfy.api, kept))
+
+
+def follow_steps(jid, opts, reference):
+    """The steps of this job, with a plan that is reckoned again as soon as the card is ours."""
+    run = batch if batch and batch['current'] == jid and opts.get('vary') and opts.get('expand') and is_large(opts.get('helper')) else None
+    texts = min(WRITTEN_AT_ONCE, 1 + run['left']) if run else 1
+    ways[jid] = way = noctq_steps.Way(lambda card: noctq_steps.foretell(card, noctq_steps.picture(noctq_steps.task_of(opts, bool(reference), texts=texts))), card_now(), bump)
+    while len(ways) > 50:
+        ways.popitem(last=False)
+    before = ''
+
+    def told(what, name='', **more):
+        """ComfyUI says nothing about a large model, so its load gets words of its own here."""
+        nonlocal before
+        way.told(what, name, **more)
+        stage = live.get(jid, {}).get('stage', '')
+        if name in CONFIG.large and what == 'load':
+            before = stage
+            progress(jid, stage='載入 ' + noctq_names.HELPERS[name], step=0, total=0)
+        elif name in CONFIG.large and stage.startswith('載入 '):
+            progress(jid, stage=before if before.startswith('補寫') else '補寫畫面細節')
+    return way, told
+
+
 async def process(jid, opts, reference, prompt):
     global active, generation, redrawing, yielding
     generation = noctq_stop.Generation(jid)
     token = noctq_stop.current.set(generation)
-    told = notify.set(lambda message: progress(jid, stage='等待顯卡：' + message))
+    way, doing = follow_steps(jid, opts, reference)
+
+    def waits(message):
+        way.enter('wait', note=message)
+        progress(jid, stage='等待顯卡：' + message)
+    told, stepped = notify.set(waits), noctq_steps.told.set(doing)
     sent = noctq_comfy.sending.set(lambda text: note_sent(jid, opts, text))
 
     def seconds_to_keep():
@@ -693,7 +743,7 @@ async def process(jid, opts, reference, prompt):
         kept = opts.get('keep_warm')
         return max(CONFIG.keep_warm_seconds if kept is None else kept, followed.KEEP) if opts.get('follow') else kept
     warm = keep_warm.set(seconds_to_keep)
-    clock, res, reason, drawn, refused = StageClock(), None, None, False, False
+    clock, res, reason, drawn, refused = StageClock(way), None, None, False, False
     clock.words = live.get(jid, {}).get('words')
     if batch and batch['current'] == jid and len(batch['ids']) > 1 and opts.get('expanded') and not opts.get('expand'):
         clock.words = 'ready' if in_batch('vary') else 'same'
@@ -754,11 +804,13 @@ async def process(jid, opts, reference, prompt):
         reason = 'closing'
     except noctq_stop.Stopped:
         reason = '已依要求停止'
+        way.close('halt')
         if yielding == jid:  # Nobody asked for this one, so it leaves no trace.
             await asyncio.to_thread(forget, jid)
         else:
             await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
     except Exception as exc:
+        way.close('halt' if generation.dispatched else 'bad')
         if generation.dispatched:
             reason = '已要求停止'
             await settle(jid, status='failed', stage='停止後待確認', error='已要求停止，尚未確認顯卡作業是否結束。')
@@ -773,6 +825,7 @@ async def process(jid, opts, reference, prompt):
             reason = '已依要求停止'
         noctq_stop.current.reset(token)
         notify.reset(told)
+        noctq_steps.told.reset(stepped)
         noctq_comfy.sending.reset(sent)
         keep_warm.reset(warm)
         live.pop(jid, None)
@@ -814,7 +867,11 @@ async def finish(jid, res, clock=None, opts=None, reference=None):
         res['owned_more'] = await asyncio.to_thread(owned_png.other_proofs, jid, res, OUT, DB)
     if clock:
         res['timing'] = clock.result()
+        clock.way.close()
+        res['way'] = clock.way.kept()
+        noctq_steps.TIMES.learn(opts or {}, bool(reference), res)
     await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
+    ways.pop(jid, None)
     await hand_on(jid)
     if opts and opts.get('redraw_of'):
         await asyncio.to_thread(add_result, opts['redraw_of'], redrawn=jid)
@@ -859,6 +916,7 @@ def idle():
 
 def told(jid, found):
     global redraw_next
+    noctq_steps.TIMES.add('look', found['seconds'])
     if found['level'] == 'warn' and jid == redraw_wish:
         redraw_next = jid
 
@@ -1456,7 +1514,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
+ASSETS = ('board.css', 'folders.css', 'steps.css', 'folders.js', 'steps.js', 'board.js', 'group.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2142,6 +2200,71 @@ async def write_ahead(req):
     return reply({'ready': ready})
 
 
+def times_before():
+    """How long the last pictures took, once after the start."""
+    with db() as c:
+        rows = c.execute("SELECT options, reference, result FROM jobs WHERE status='done' ORDER BY created DESC LIMIT 200").fetchall()
+    for row in reversed(rows):
+        try:
+            noctq_steps.TIMES.learn(json.loads(row['options']), bool(row['reference']), json.loads(row['result']))
+        except (ValueError, TypeError, AttributeError, KeyError):
+            continue  # One damaged row must not hide the others.
+
+
+OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
+
+
+def comes_between(now):
+    """Who gets the card after the work of this moment and before the next picture, in a few words, or ''. Whoever it is needs other models."""
+    waits, asked = now['waiting'], noctq_talk.waiting - (now['state'] == 'busy' and now['mine'] and now['task'] == 'talk')
+    ours = ('image', 'vision') if vision_active else ('image',)
+    own = next((n for n, t in enumerate(waits) if t['mine'] and t['task'] in ours), -1)  # This work may stand in line itself. Whoever is before it does not count.
+    asked -= sum(t['mine'] and t['task'] == 'talk' for t in waits[:own + 1])
+    if asked > 0:  # Some of them are not in line yet, but they will be before the picture ends.
+        return '對話也在等'
+    return '還有別的工作在等' if any(not t['mine'] or t['task'] not in noctq_steps.SAME_MODELS for t in waits[own + 1:]) else ''
+
+
+def next_card():
+    """What a new picture finds: (the card, the jobs that come before it, why it waits). Whatever this workbench does by itself makes way."""
+    drawn = taken() and active
+    first = [row for row in map(get, [*([drawn] if drawn else []), *(job['id'] for job in line)]) if row]
+    jobs = [noctq_steps.picture(noctq_steps.task_of(json.loads(row['options']), bool(row['reference'])))[0] for row in first]
+    now = LEASE.describe()
+    if first or vision_active:
+        between = comes_between(now)
+        if between:  # A question stood in line before the next picture did. Those that are left of a batch come after it too.
+            jobs[1:1] = [noctq_steps.SOMEBODY, *(jobs[:1] if batch and batch['current'] == drawn and batch['left'] else [])]
+        many = sum(job['count'] for job in line) + (1 + (batch['left'] if batch and batch['current'] == drawn else 0) if drawn else 0)
+        stays = active or CONFIG.keep_warm_seconds and now['state'] == 'busy' and now['mine'] and now['task'] == 'image'  # A model in ComfyUI reads, and the settings keep it.
+        return noctq_steps.Card('image', noctq_steps.LOADED.files) if stays else noctq_steps.Card(), jobs, (f'前面還有 {many} 張' if first else '等正在讀的圖或文字做完') + (between and '，' + between)
+    if active:
+        return noctq_steps.Card(), [], None  # A repeat that started by itself. It is stopped, and a stop empties the card.
+    if noctq_talk.waiting:
+        return noctq_steps.Card(), [], '等對話答完'
+    if now['state'] == 'busy' and not (looker.busy or ahead.running):  # Whoever it is empties the card before the next one gets it.
+        who = '這裡' if now['mine'] else f"「{now['environment']}」"
+        return noctq_steps.Card(), [], (who + '在訓練，' + ('做完這一步就讓出來' if now['mine'] else '要等它練完') if now['task'] == 'train' else f"{who}正在用顯示卡（{now['label']}）")
+    card = card_now(sure=False)
+    return card, [], OUTSIDE if noctq_steps.LOADED.busy and not card.sure else None
+
+
+async def plan_steps(req):
+    """What a new picture would do, step by step, and which models have to be loaded for it. Nothing is started. With 'uses' the same for every task, by the models that are chosen."""
+    def work():
+        if isinstance(b.get('uses'), dict):
+            return {'uses': noctq_steps.uses(b['uses']), 'on': card_now(sure=False).who()}
+        card, jobs, why = next_card()
+        until = LEASE.kept('until') if not why else None
+        left = noctq_steps.CHECK if why == OUTSIDE else until and max(0, min(noctq_steps.CHECK, round(until - time.monotonic(), 1)))
+        return noctq_steps.answer(b, card, jobs, why, left)
+    try:
+        b = await body(req)
+        return reply(await asyncio.to_thread(work))
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+        return error(400, str(exc) or '資料格式不正確。')
+
+
 def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None):
     """batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
     with db() as c:
@@ -2636,6 +2759,7 @@ def create_app():
         if interrupted or line:
             launch(resume(interrupted))
         launch(put_together())
+        launch(asyncio.to_thread(times_before))
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -2651,7 +2775,7 @@ def create_app():
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
-        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead),
+        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead), web.post('/api/steps', plan_steps),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/jobs/{jid}/skip', skip_failed), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/helper/{id}/{n:[0-9]{1,3}}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),

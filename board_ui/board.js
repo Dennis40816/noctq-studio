@@ -220,20 +220,18 @@ function sizeText(result){
  return Array.isArray(a)&&Math.abs(a[0]*a[1]/(b[0]*b[1])-1)>.05?out+'（模型原生 '+a.join(' × ')+'）':out;
 }
 function timingText(result){
- const names=[['wait','等待顯卡'],['write','補寫細節'],['prepare','載入與準備'],['sample','取樣'],['decode','解碼'],['save','存檔'],['composite','貼回選區'],['check','核對'],['total','全程']];
- const t=result?.timing,parts=[],notes=[];
- for(const [key,label] of names)if(Number.isFinite(t?.[key])&&(t[key]>=.05||key==='total'))parts.push(label+' '+t[key].toFixed(1)+' 秒'+(key==='write'&&t.texts>1?'（'+t.texts+' 份）':''));
+ const notes=[]; // Where the seconds went stands in the list of the steps, see steps.js.
  const a=result?.render_size,b=result?.size;
  if(Array.isArray(a)&&Array.isArray(b)&&a.join()!==b.join())notes.push('以 '+a.join(' × ')+' 生成，再調整為 '+b.join(' × '));
  const refs=Array.isArray(result?.reference_sizes)?result.reference_sizes.filter(v=>Array.isArray(v)&&v.length===2):[];
  if(Number.isInteger(result?.encode_side))refs.forEach((v,n)=>notes.push((n?'參考圖 ':'底圖 ')+v.join(' × ')+'，模型以約 '+encodedSize(...v,result.encode_side).join(' × ')+' 讀取'));
  if(Array.isArray(result?.style_sizes)&&result.style_sizes.length)notes.push('附上 '+result.style_sizes.length+' 張畫風的參考圖');
- if(result?.warm_start===true)notes.push('沿用已載入的模型');
+ if(result?.warm_start===true&&!result.way)notes.push('沿用已載入的模型');
  if(result?.recovered===true)notes.push('工作台重新啟動後接回，沒有耗時記錄');
  if(result?.retried===true)notes.push('ComfyUI 途中當掉，已自動重跑一次');
  if(Array.isArray(result?.region_colour)&&result.region_colour.some(Boolean))notes.push('選區已扣掉模型帶來的色偏');
  if(result?.region_grown>0)notes.push('已自動補齊漏選的地方，比選區多 '+Math.max(1,Math.round(result.region_grown*100))+'%');
- return [parts.join(' · '),notes.join('；')].filter(Boolean).join('\n');
+ return notes.join('；');
 }
 // END PURE
 // The server owns the list of qualities and their pixel sizes. Older servers have no list.
@@ -363,9 +361,8 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
 const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name+(engineOf(id)==='ollama'?'（較慢）':''),id));
 // The main large model has a short name. What was kept while it was one of the others still finds it.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
-const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
- ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，每次約多 40 秒。第一次載入可能要 2 分鐘。',
- basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
+const HELPER_NOTES={builtin:'和生圖一起放得下，不用換模型。',clip:'多載入一個約 9 GB 的模型，約 10 秒。生圖仍用官方 8B，所以同一個種子會得到同樣的圖。',
+ ollama:'要和生圖輪流，每次約 40 秒。',basalt:'要和生圖輪流，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
@@ -724,13 +721,15 @@ const writesDetails=()=>writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
 const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
 el('writeDetails').onchange=()=>{writes[writeKind()]=el('writeDetails').checked;wroteAs=null;touchComposer();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
+// Words of one's own that have the chosen length already are drawn as they are.
+const longWords=()=>ownWeight()>limits.short*(slots[1]&&!usesText()?2:1),longEnough=()=>!!spanOf(lengthNow())&&longWords()&&finalText().trim().length>=spanOf(lengthNow())[0];
 function refreshEdit(){
- const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
+ const short=canWrite(),own=reviewed(),long=longWords();
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，約多 '+writingTime(lengthNow())+' 秒':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&!otherHelper()?'已經先寫好了':'';taskSteps.changed(); // Who writes and how long it takes stands in the line below the button.
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
@@ -1580,13 +1579,19 @@ function showFollowed(j){
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
 setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
+// The steps of this picture. While it is drawn they are open and go on by themselves. Afterwards one line says how long it took and whether a model had to be loaded.
+function showWay(j,same){
+ const box=el('infoWay'),rows=taskSteps.show(el('infoWayList'),j);box.hidden=!rows.length;
+ el('infoWaySum').textContent=j.result&&rows.length?taskSteps.used(rows):'';if(!same)box.open=!j.result;
+}
 function fillInfo(j){
- const key=JSON.stringify([j.id,noctqFolders.says(j),j.status,j.stage,j.error,j.missing,j.archived_at,j.result,j.prompt,j.options,lookState(j.id),otherOf(j)?.id,data.redrawing]);
- if(key===infoKey)return;
+ const key=JSON.stringify([j.id,noctqFolders.says(j),j.status,j.stage,j.error,j.missing,j.archived_at,j.result,j.prompt,j.options,j.way?.seen.length,j.way?.over,lookState(j.id),otherOf(j)?.id,data.redrawing]);
+ if(key===infoKey)return void(j.way&&showWay(j,true));
  const same=!!infoKey&&JSON.parse(infoKey)[0]===j.id,body=el('infoFacts').parentElement;infoKey=key;
  holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
 }
 function fillParts(j,same){
+ showWay(j,same);
  const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  {const words=el('infoTyped'),more=el('infoTypedMore'),clip=open=>{words.classList.toggle('open',open);more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));};
  clip(false);requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});more.onclick=()=>clip(!words.classList.contains('open'));}
@@ -1608,7 +1613,7 @@ function fillParts(j,same){
  if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
  if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
- el('infoTimings').textContent=timingText(r);
+ el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
  if(workflowInspector.can(j))extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
  el('infoMore').hidden=!extra.children.length&&!el('infoTimings').textContent&&!el('infoDeep').children.length;
@@ -2068,16 +2073,15 @@ function pairSeconds(times,preset,base,helped){
  return points&&base?.[0]>0?measuredPair(points,editSide(presets[preset],...base,helped)):null;
 }
 function measuredSeconds(){
- if(willWrite()&&slowHelper())return null;
- const writing=willWrite()?writingTime(lengthNow()):0,times=turboNow()?MEASURED.turbo:MEASURED;
- if(usesText())return times[sentPictures().length?'like':'text'][preset.value]+writing;
+ const times=turboNow()?MEASURED.turbo:MEASURED;
+ if(usesText())return times[sentPictures().length?'like':'text'][preset.value];
  const points=times.edit[preset.value],img=el('thumb1');
  if(slots[1]){
   const known=pairSeconds(times,preset.value,[img.naturalWidth,img.naturalHeight],'original');
-  return known&&Math.round((regionFile?.pose?POSED:1)*known)+writing;
+  return known&&Math.round((regionFile?.pose?POSED:1)*known);
  }
  const grown=extendTo()&&extendSize(presets[preset.value],img.naturalWidth,img.naturalHeight,extendTo());
- return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)))+writing;
+ return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],img.naturalWidth,img.naturalHeight)));
 }
 function paceText(){
  const own=typicalSeconds(plannedJob()),known=measuredSeconds();
@@ -2096,14 +2100,17 @@ const typicalSeconds=job=>paceOf(job).total;
 const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
 const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
-// For the first job of a kind: the times of another card, better than no number.
-function measuredFor(job){
+// For the first job of a kind: the times of another card, better than no number. drawnFor: without the writing.
+function drawnFor(job){
  const o=job.options??{},helps=job.helpers?.length||0,times=o.turbo?MEASURED.turbo:MEASURED,pair=job.reference_url&&helps;
  // The size follows the base picture. Where that one is not known, there is no number, as before sending.
  const base=pair&&(sentWords.get(job.id)?.base??data.jobs.find(j=>j.id===o.previous)?.result?.size);
  const row=pair?pairSeconds(times,o.preset,base,o.helper_size||'small'):times[job.reference_url?'edit':helps?'like':'text']?.[o.preset];
- if(!row||helps>1||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
- return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
+ return !row||helps>1||o.refine||o.extend?null:Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row));
+}
+function measuredFor(job){
+ const drawn=drawnFor(job),o=job.options??{};
+ return drawn==null||wrote(job)&&o.helper==='clip'?null:drawn+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){
@@ -4682,7 +4689,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
   el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
   el('trainFixRow').hidden=several();const plain=now.settings['純提示'];el('trainDraftsNote').hidden=plain?!(now.settings['寫幾份']>1):!several()||now.measured;el('trainDraftsNote').textContent=plain?'用「純 prompt」時只寫一份':'這個檢查模型沒測過，合成時可能選錯'; // Making one out of several puts them right anyway.
-  drawEfforts();const pair=[now.settings['描述模型'],now.settings['檢查模型']];el('trainPairNote').hidden=pair[0]===pair[1]||!pair.every(v=>HELPERS[v]&&isLarge(v));
+  drawEfforts();
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
   again.hidden=!some.length;again.disabled=busy;again.textContent=armed==='*'?'再按一次，'+now.pictures.length+' 張都重寫'+(straight()?'，然後訓練':''):'全部重寫';
   const clear=el('trainClear');clear.hidden=!full.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+full.length+' 張的描述都清空':'全部清空';
@@ -5400,11 +5407,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
   const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  const usual=typicalSeconds(plannedJob()),known=lastBoardRead&&measuredSeconds(),lease=hardware?.lease;
-  // Nobody knows how long the work of another program takes. A model that it only keeps is given up at once.
-  const taken=lease?.state==='busy'&&(!lease.mine||lease.task==='chat'),pace=taken?'等待顯卡':usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
-  const line=[said,pace].filter(Boolean).join(' · ');
-  if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
+  if(el('sizenote').textContent!==said)el('sizenote').textContent=said;taskSteps.changed();
  }
  window.noctqSizeChanged=updateSize;size.addEventListener('change',updateSize);el('thumb1').addEventListener('load',updateSize);
  new MutationObserver(updateSize).observe(el('regionStatus'),{childList:true,characterData:true,subtree:true});

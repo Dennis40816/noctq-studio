@@ -797,7 +797,7 @@ board.noctq_comfy.over = heard.append
 async def told():
     for node in ('30', '31', '6', '9', None):
         yield WSMessage(WSMsgType.TEXT, json.dumps({'type': 'executing', 'data': {'node': node, 'prompt_id': 'p'}}), None)
-clock = board.StageClock()
+clock = board.StageClock(board.noctq_steps.Way())
 asyncio.run(board.run_events('job', told(), clock))
 print(heard, clock.name)"""
         self.assertEqual(self.main.run(code), "['p'] save")
@@ -1638,6 +1638,7 @@ class Followed(unittest.TestCase):
 
     def setUp(self):
         self.main.control(mode='ok', steps_delay=.01, writer='', pointer='')
+        self.looking(lambda now: not now or not (now['now'] or now['waiting']))  # The last picture of the test before would take the answer that is meant for this one.
         self.sees(('一隻狐狸', '一隻狐狸', 'yes'))
 
     def sees(self, *points):

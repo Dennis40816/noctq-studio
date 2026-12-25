@@ -333,7 +333,7 @@ def messages(system, text, pictures, first):
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': [*shown, {'type': 'text', 'text': text}] if shown else text}]
 
 
-async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None):
+async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None, begun=None):
     """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat().
 
     seat: a number for a row of questions about the same pictures, when others are asked at the same time. The engine keeps what it has read for every seat, so none of them pushes out the pictures of another.
@@ -370,6 +370,8 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                     part = json.loads(line[5:])
                     if part.get('error'):
                         raise RuntimeError(UNFINISHED)
+                    if begun and not said:
+                        begun()
                     for choice in part.get('choices') or ():
                         said.append((choice.get('delta') or {}).get('content') or '')
                         weights += (choice.get('logprobs') or {}).get('content') or ()

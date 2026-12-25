@@ -238,21 +238,37 @@ async def write(session, model, messages, *, context, stay, take, think=None):
     raise why(None)
 
 
-async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None, think=None, seat=None, spoiled=None):
+async def _joined(reply, begun):
+    """An answer that comes word by word, as if it had come in one piece."""
+    said, part = [], None
+    async for line in noctq_basalt.lines(reply.content):
+        part = json.loads(line)
+        if part.get('error'):
+            raise RuntimeError('Ollama 沒有完成這次回覆，請再試一次。')
+        if not said:
+            begun()
+        said.append((part.get('message') or {}).get('content') or '')
+    if not part or not part.get('done'):
+        raise RuntimeError('和 Ollama 的連線中斷，請再試一次。')
+    return {**part, 'message': {'content': ''.join(said)}}
+
+
+async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=600, context=8192, temperature=.2, seed=None, timeout=PATIENCE, keep=False, odds=None, first=None, think=None, seat=None, spoiled=None, begun=None):
     """Return (answer, finished). The caller holds the graphics card and gets it back empty.
 
     With keep the model stays for the next question, and the caller has to call unload(). After an error it is gone already, except after noctq_effort.TooLong.
     odds: two words, such as ('錯', '對'). The answer has a number for each of them, see weighed(). A server that cannot count leaves the words.
     first: a line that opens every question about the same pictures. Then they come before the rules of the question, and Ollama reads them only once.
     think: a level from noctq_effort.usable(). The thought gets tokens and seconds of its own. The caller makes the context large enough for it.
-    seat, spoiled: only for Basalt, which can answer several questions at the same time. See noctq_basalt.chat()."""
+    seat, spoiled: only for Basalt, which can answer several questions at the same time. See noctq_basalt.chat().
+    begun: called with the first word, so from then on the model is loaded. The answer then comes word by word."""
     if think:
         tokens, timeout = tokens + noctq_effort.ROOM, timeout + noctq_effort.TIME
     if model in noctq_basalt.MODELS:
         answer, weights, complete = await noctq_basalt.chat(system, text, model=model, pictures=pictures, schema=schema, tokens=tokens, temperature=temperature, seed=seed,
-                                                            timeout=timeout, keep=keep, odds=bool(odds), first=first, think=think, seat=seat, spoiled=spoiled)
+                                                            timeout=timeout, keep=keep, odds=bool(odds), first=first, think=think, seat=seat, spoiled=spoiled, begun=begun)
         return weighed(weights, *odds).strip() if odds and weights else answer, complete
-    request = {'model': model, 'stream': False, 'think': how_much(think), 'keep_alive': KEPT if keep else 0,
+    request = {'model': model, 'stream': bool(begun), 'think': how_much(think), 'keep_alive': KEPT if keep else 0,
                'options': {'num_ctx': context, 'num_predict': tokens, 'temperature': temperature, **({} if seed is None else {'seed': seed})},
                'messages': [{'role': 'system', 'content': first}, {'role': 'user', 'content': ''}, {'role': 'user', 'content': f'{system}\n\n{text}'}] if first and pictures else [{'role': 'system', 'content': system}, {'role': 'user', 'content': text}]}
     if schema:
@@ -276,7 +292,7 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
             async with session.post(HOST + '/api/chat', json=request) as reply:
                 if reply.status != 200:
                     raise RuntimeError('Ollama 沒有完成這次回覆，請再試一次。')
-                body = await reply.json()
+                body = await _joined(reply, begun) if begun else await reply.json()
         except ClientError as exc:
             raise RuntimeError('和 Ollama 的連線中斷，請再試一次。') from exc
         finally:
