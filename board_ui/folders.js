@@ -1,3 +1,11 @@
+// Many names begin the same way and differ at their end. Where one has too little room, its middle gives way and never its end.
+const nameParts=(name,end=8)=>{const all=[...String(name??'')];return all.length>end+4?[all.slice(0,-end).join(''),all.slice(-end).join('')]:null;};
+function nameEnds(node,name){const parts=nameParts(name);node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?parts.map(words=>{const b=document.createElement('bdi');b.textContent=words;return b;}):[String(name??'')]));return node;}
+// The closed menu has one line, so it gets the beginning and the end of a long name. The open list shows the whole name, see below.
+function nameOption(name,value,room=24){const o=new Option(name,value),wide=c=>c.charCodeAt(0)>0x2e7f?2:1,all=[...String(name)],size=list=>list.reduce((n,c)=>n+wide(c),0);if(size(all)<=room)return o;const from=[],to=[];while(from.length+to.length<all.length&&size(from)+size(to)<room-2){to.unshift(all[all.length-1-to.length]);if(size(from)+size(to)<room-2)from.push(all[from.length]);}o.dataset.short=o.label=from.join('')+'…'+to.join('');return o;}
+{const wholeNames=(menu,whole)=>{for(const o of menu.options)if(o.dataset.short){if(whole)o.removeAttribute('label');else o.label=o.dataset.short;}},menuOf=e=>e.target?.tagName==='SELECT'?e.target:e.target?.closest?.('select');
+ for(const kind of ['pointerdown','keydown'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu)wholeNames(menu,true);},true);
+ for(const kind of ['change','blur','keyup'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu&&!(kind==='keyup'&&CSS.supports('selector(:open)')&&menu.matches(':open')))wholeNames(menu,false);},true);}
 /* Folders of one's own. What is put into one leaves the finished pictures, the strip and the row of swipes, and is found there. See app/noctq_folders.py.
    This file is read before board.js, which asks it from its first line on. What it needs from there, it uses later. */
 const noctqFolders=(()=>{
@@ -142,7 +150,7 @@ const noctqFolders=(()=>{
   const x=document.createElement('img');x.alt='';x.decoding='async';x.draggable=false;x.onerror=()=>x.remove();x.src='/api/thumb/'+id;box.append(x);return box;
  };
  const newest=()=>data.jobs.find(j=>!j.folder&&j.result&&!j.missing)?.id;
- const face=(name,n,id,icon)=>[cover(id,icon),make('span','folder-name',name),make('span','folder-count',n.toLocaleString())];
+ const face=(name,n,id,icon)=>[cover(id,icon),nameEnds(make('span','folder-name'),name),make('span','folder-count',n.toLocaleString())];
  const kept=new WeakMap(),differs=(node,key)=>kept.get(node)!==key&&!!kept.set(node,key);
  function drawShelf(){
   const list=[{id:'',name:'成品',count:data.pictures??0,cover:newest()},...all()],now=showTrash?null:open;
@@ -173,7 +181,7 @@ const noctqFolders=(()=>{
   if(!at)tag?.remove();
   else{
    if(!tag){tag=make('button','job-place text-action');tag.type='button';words.prepend(tag);}
-   if(tag.dataset.at!==at.id+at.name){tag.dataset.at=at.id+at.name;tag.replaceChildren(sign(FOLDER),make('span','',at.name));tag.title='打開這個資料夾';tag.setAttribute('aria-label','在資料夾「'+at.name+'」，打開它');tag.onclick=()=>go(at.id);}
+   if(tag.dataset.at!==at.id+at.name){tag.dataset.at=at.id+at.name;tag.replaceChildren(sign(FOLDER),nameEnds(make('span'),at.name));tag.title='打開這個資料夾';tag.setAttribute('aria-label','在資料夾「'+at.name+'」，打開它');tag.onclick=()=>go(at.id);}
   }
   // The other controls are made anew now and then, see updateRow().
   queueMicrotask(()=>{
@@ -285,12 +293,12 @@ const noctqFolders=(()=>{
  function drawDeed(){
   if(!ready)return;
   const j=job&&(data.jobs.find(x=>x.id===job.id)??job),ways=j?waysOf(j):[],at=j?placeOf(j):'',list=all().filter(f=>f.id!==at);deed.hidden=sentFrom.hidden=el('intoMenu').hidden=!j;if(!j)return;
-  sentFrom.hidden=!find(at);if(find(at)&&differs(sentFrom,at+find(at).name)){sentFrom.replaceChildren(sign(FOLDER),make('span','',find(at).name));sentFrom.title='打開資料夾「'+find(at).name+'」';}
+  sentFrom.hidden=!find(at);if(find(at)&&differs(sentFrom,at+find(at).name)){sentFrom.replaceChildren(sign(FOLDER),nameEnds(make('span'),find(at).name));sentFrom.title='打開資料夾「'+find(at).name+'」';}
   if(!differs(deed,JSON.stringify([j.id,at,find(at)?.name,ways.map(w=>w[0]),whole,list.map(f=>[f.id,f.name])])))return;
   const had=deed.contains(document.activeElement)&&[...deed.querySelectorAll('button')].indexOf(document.activeElement);
   head.textContent=at?'換資料夾':'移到資料夾';where.textContent=at?'現在在'+quoted(at)+'。':'移進去就不在「成品」裡，只在那個資料夾看得到。';
   which.hidden=ways.length<2;which.replaceChildren(...ways.map(([words],n)=>{const b=btnOf('','','',()=>{whole=!!n;drawDeed();});b.textContent=words;b.setAttribute('aria-pressed',String(!!n===whole));return b;}));
-  const pick=(words,icon,press)=>{const b=btnOf('','button',icon,()=>{el('intoMenu').open=false;press();});b.append(make('span','',words));return b;},ids=()=>ways[whole&&ways[1]?1:0][1];
+  const pick=(words,icon,press)=>{const b=btnOf('','button',icon,()=>{el('intoMenu').open=false;press();});b.append(nameEnds(make('span'),words));return b;},ids=()=>ways[whole&&ways[1]?1:0][1];
   chips.replaceChildren(...(at?[pick('放回成品',GALLERY,()=>void moveTo('',ids()))]:[]),...list.slice(0,at?2:3).map(f=>pick(f.name,FOLDER,()=>void moveTo(f.id,ids()))),pick(all().length?'其他…':'新增資料夾',INTO,()=>one(j,whole)));
   if(had!==false&&had>=0)deed.querySelectorAll('button')[had]?.focus({preventScroll:true});
  }
@@ -299,7 +307,7 @@ const noctqFolders=(()=>{
  function places(box,id,place,choose){
   const at=id?data.spread?.[id]:null;box.hidden=!at;if(!at)return;
   const list=['',...all().map(f=>f.id)].filter(p=>at[p]);if(!differs(box,JSON.stringify([id,place,list.map(p=>[p,at[p],find(p)?.name])])))return;
-  box.replaceChildren(...list.map(p=>{const b=btnOf('','','',()=>{choose(p);[...box.children].find(x=>x.getAttribute('aria-pressed')==='true')?.focus({preventScroll:true});});b.append(make('span','',p?find(p).name:'成品'),' '+at[p]);b.setAttribute('aria-pressed',String(p===place));return b;}));
+  box.replaceChildren(...list.map(p=>{const b=btnOf('','','',()=>{choose(p);[...box.children].find(x=>x.getAttribute('aria-pressed')==='true')?.focus({preventScroll:true});});b.append(nameEnds(make('span'),p?find(p).name:'成品'),' '+at[p]);b.setAttribute('aria-pressed',String(p===place));return b;}));
  }
 
  function start(){
