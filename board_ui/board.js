@@ -374,7 +374,8 @@ if(Object.keys(HELPERS).length>1){
 }
 // Only this draft: the choice in the menu stays as the person left it for the next visit.
 function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';if(tagOf(helper.value))helperLevels.only(helper.value,level);else drawEfforts();explainHelper();}
-function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
+// unsure: nobody knows whether it was sent. The library tells, so the message leads there.
+function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').append(btn('打開圖庫',()=>{err();studio.browse();},'text-action'));el('error').hidden=!t;}
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
 function hideToast(){
@@ -1377,7 +1378,7 @@ async function sendNow(body){
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
   if(j.status==='waiting')linedUp();else studio?.show(j);
   draw();
- }catch(e){err(reason(e,'無法確認是否已送出，請先看歷史再決定是否重送。'));}
+ }catch(e){err(reason(e,'無法確認是否已送出，請先看圖庫再決定是否重送。'),true);}
  finally{sending=false;setButton();void poll();}
 }
 async function copy(text,msg){try{await navigator.clipboard.writeText(text);toast(msg);}catch{toast('未能複製，可展開詳情後手動選取。');}}
@@ -1490,7 +1491,7 @@ async function drawAgain(j,route='/api/redraw'){
   const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始。');
   accepted(made);if(made.status==='waiting')linedUp();else studio?.show(made);
   draw();
- }catch(e){toast(reason(e,'無法確認是否已開始，請先看歷史。'));}
+ }catch(e){toast(reason(e,'無法確認是否已開始，請先看圖庫。'));}
  finally{sending=false;setButton();void poll();}
 }
 // The server names the sampling stage after the algorithm. The page says what it means.
@@ -2593,7 +2594,7 @@ el('form').onsubmit=async e=>{
   }
   el('search').value='';el('filter').value='all';draw();
   if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits){studio?.make(false);linedUp();}
- }catch(e){err(reason(e,'無法確認是否已送出，請先看歷史再決定是否重送。草稿仍在。'));}
+ }catch(e){err(reason(e,'無法確認是否已送出，請先看圖庫再決定是否重送。草稿仍在。'),true);}
  finally{sending=false;setButton();poll();}
 };
 let managing=false,showTrash=false,selected=new Set(),visibleJobs=[],archiving=false,reading=false,styleText='',reportSlot=0,pendingArchive=null,lastArchive=null,visionStart=0,visionTimer,readingSlot=0;
@@ -2659,7 +2660,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
   toast(archive?'已移到垃圾桶 '+changed+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''):'已還原 '+changed+' 筆',archive&&!!changed);
   if(!returnTo?.isConnected||document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
- }catch(e){toastError('變更沒有完成。'+reason(e,'請查看歷史再試一次。'));}
+ }catch(e){toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));}
  finally{archiving=false;bulkUI();}
 }
 let pendingPurge=null;
