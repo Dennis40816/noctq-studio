@@ -1484,6 +1484,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
  :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
  .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]),#shortText>label{min-height:40px}
+ #wordsAfterRow{min-height:44px}
  input[type=range]{height:40px}
  #imagePreviewMenu summary{min-width:40px;min-height:40px}
 }
