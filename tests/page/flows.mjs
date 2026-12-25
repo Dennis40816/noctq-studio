@@ -1062,7 +1062,7 @@ const flows = {
     await p.click('.batch-card:nth-child(2) .archive-row');
     await p.until(count(2), 'one version less');
     assert.equal(await p.run(`document.querySelector('#archiveDialog').open`), false, 'no question for one picture');
-    assert.equal(await p.run(`data.trash.some(j=>j.id==='${middle}')`), true);
+    await p.until(`data.trash.some(j=>j.id==='${middle}')`, 'and is in the trash');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.batch-card h3')].map(n=>n.textContent.slice(0,4))`), ['版本 2', '版本 1'], 'the newest first');
     await p.until(shown('#toast'));
     await tidy('a version less');
@@ -3478,6 +3478,46 @@ const flows = {
     await p.run(`data.jobs=data.jobs.filter(j=>j.id!==data.active)`); await p.until(`!!${now}`, 'the picture is there again');
     const before = await p.run('heard.length'); await p.run('listingTag=null;listingBody=null;void poll()'); await p.until(`heard.slice(${before}).some(([keys])=>keys!=='steps')`, 'all of it on request');
     await control({steps_delay: .01}); await p.until(finished(2), 'the picture is done'); await p.until(`${shown('#canvasPhoto')}&&!${shown('#canvasWaiting')}&&studio.current()===data.jobs[0].id&&!data.active`, 'and is on the canvas'); assert.equal(await p.run('data.jobs.length'), 2);
+  },
+  async quick() {
+    // What a press does shows at once, however slow the line is. The next press waits for nothing, and all of it is taken back when the server says no.
+    for (const words of ['a red fox', 'a green teapot', 'a stone bridge', 'a small boat']) await make(words);
+    await p.run(`{const real=window.fetch;window.slow=0;window.refuse=false;window.fetch=async(a,o)=>{if(o?.method==='POST'){await new Promise(r=>setTimeout(r,window.slow));if(window.refuse)return Response.json({error:'測試說不行。'},{status:503});}return real(a,o);};}`);
+    const [a, b, c, d] = await p.run('data.jobs.map(j=>j.id)'), now = `[data.jobs.map(j=>j.id),document.querySelectorAll('#reel .tile-slot').length]`, still = () => p.until('!archiving', 'the server has answered'), said = text('#toastText');
+    await p.run('slow=1200');
+    assert.deepEqual(await p.run(`(()=>{void archiveNow(['${b}'],true);void archiveNow(['${c}'],true);return ${now};})()`), [[a, d], 2], 'two, one straight after the other');
+    await still(); assert.deepEqual(await p.run(now), [[a, d], 2]); assert.deepEqual(await p.run('data.trash.map(j=>j.id).sort()'), [b, c].sort());
+    // Undo, while the server has not even heard of it. It brings back this one and not the one before.
+    assert.deepEqual(await p.run(`(()=>{void archiveNow(['${d}'],true);const gone=${now};void undoArchive();return gone;})()`), [[a], 1]);
+    await still(); assert.deepEqual(await p.run(now), [[a, d], 2], 'only the last one came back'); assert.match(await p.run(said), /^已復原 1 筆/);
+    // The server says no.
+    await p.run('slow=300;refuse=true'); assert.deepEqual(await p.run(`(()=>{void archiveNow(['${d}'],true);return ${now};})()`), [[a], 1]);
+    await still(); assert.deepEqual(await p.run(now), [[a, d], 2], 'it is back in its place'); assert.match(await p.run(said), /^變更沒有完成。/);
+    assert.equal(await p.run(`(()=>{void toggleStar(data.jobs[1]);return data.jobs[1].starred;})()`), true); await p.until(`!data.jobs[1].starred&&/測試說不行/.test(${said})`, 'the star is taken back');
+    await p.run('refuse=false'); await p.run(`void archiveNow(['${a}'],true)`); await still(); await p.run('refuse=true');
+    assert.deepEqual(await p.run(`(()=>{void undoArchive();return archiving;})()`), true); await p.until(`${now}[0].length===2`, 'it is seen before the answer'); await still(); assert.deepEqual(await p.run(now), [[d], 1], 'and stays in the trash'); assert.match(await p.run(said), /^復原沒有完成。/);
+    await p.run('refuse=false;slow=0;listingTag=null;void poll()'); await p.until(`data.trash.length===3`); assert.deepEqual(await p.run(now), [[d], 1], 'the server says the same');
+  },
+  // A press shows at once in a long history too, and nothing between the pages gets lost, however it ends.
+  async older() {
+    const id = n => n.toString(16).padStart(32, '0'), run = (from, to) => Array.from({length: to - from + 1}, (_, n) => id(from + n)), down = (from, to) => Array.from({length: from - to + 1}, (_, n) => from - n);
+    await p.run(`fetch('/api/archive',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids:${JSON.stringify(run(1, 230))},archive:false})}).then(r=>r.json())`);
+    await p.go(HOME); await p.until('data.jobs.length>0'); await p.click('#historyToggle'); for (let i = 0; i < 40 && await p.run(shown('#more')); i++) { await p.run(`document.querySelector('#more').click()`); await p.until('!olderBusy'); }
+    const listed = `data.jobs.map(j=>parseInt(j.id,16))`, all = down(230, 1), without = (...gone) => all.filter(n => !gone.includes(n)), is = async (wanted, why) => assert.deepEqual(await p.run(listed), wanted, why), still = () => p.until('!archiving', 'the server has answered');
+    const press = what => p.run(`(()=>{void ${what};return ${listed};})()`), said = text('#toastText'), anew = async () => { const n = await p.run('requestNumber'); await p.run('listingTag=null;listingBody=null;void poll()'); await p.until('applied>' + n, 'the list has come'); await sleep(300); };
+    await is(all, 'all of them are loaded'); const page = await p.run('data.recent'); assert.ok(page < 200, 'which are more than one page: ' + page);
+    await p.run(`{const real=window.fetch;window.refuse=false;window.fetch=async(a,o)=>{if(o?.method==='POST'&&a==='/api/archive'){await new Promise(r=>setTimeout(r,400));if(window.refuse)return Response.json({error:'測試說不行。'},{status:503});}return real(a,o);};}`);
+    const edge = 230 - page + 1; // the last one of the first page
+    for (const n of [229, edge, edge - 1, 50]) {
+      assert.deepEqual(await press(`archiveNow(['${id(n)}'],true)`), without(n), n + ' leaves at the press'); await still(); await is(without(n)); await anew(); await is(without(n), n + ' stays away');
+      await press('undoArchive()'); await p.until(`data.jobs.length===230`, n + ' is seen before the answer'); await is(all, n + ' comes back to its place'); await still(); await is(all); await anew(); await is(all, 'and nothing else has left');
+      await p.run('refuse=true'); assert.deepEqual(await press(`archiveNow(['${id(n)}'],true)`), without(n)); await still(); await is(all, 'the server says no: ' + n); assert.match(await p.run(said), /^變更沒有完成。/); await anew(); await is(all);
+      await p.run('refuse=false'); await press(`archiveNow(['${id(n)}'],true)`); await still(); await p.run('refuse=true'); await press('undoArchive()'); await still(); assert.match(await p.run(said), /^復原沒有完成。/); await is(without(n), 'and no to the undo'); await anew(); await is(without(n));
+      assert.equal(await p.run(`data.trash.some(j=>j.id==='${id(n)}')`), true, 'it is in the trash'); await p.run('refuse=false'); await press(`archiveNow(['${id(n)}'],false)`); await still(); await anew(); await is(all, 'until it is taken out of there');
+    }
+    // All of the first page at once. What was chosen is chosen again when the server says no.
+    const first = run(edge, 230); await p.run(`refuse=true;managing=true;selected=new Set(${JSON.stringify(first)});draw()`); assert.deepEqual(await press(`archiveNow([...selected],true)`), down(edge - 1, 1)); assert.equal(await p.run('selected.size'), 0);
+    await still(); await is(all, 'all of them are back'); assert.equal(await p.run('selected.size'), first.length); await p.run('refuse=false'); await press(`archiveNow([...selected],true)`); await still(); await is(down(edge - 1, 1)); await anew(); await is(down(edge - 1, 1), 'and now they are gone, and only they');
   },
   async zoom() {
     // Two fingers on any picture take it to the whole screen, whatever a press on it does. It stays below them from the first moment on.
