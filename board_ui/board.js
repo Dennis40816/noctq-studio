@@ -350,7 +350,8 @@ const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:true}:{})}:body;
-const explainHelper=()=>{setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
+const writer=el('writer'); // the same choice, where the length is chosen
+const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
 const patience=ms=>{
  const late=new AbortController();let left=ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),at=Date.now();
@@ -361,7 +362,8 @@ const patience=ms=>{
  return late.signal;
 };
 if(Object.keys(HELPERS).length>1){
- helper.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
+ for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>new Option(text,value)));
+ writer.onchange=()=>{helper.value=writer.value;helper.dispatchEvent(new Event('change'));};
  el('helperRow').hidden=false;
  try{const v=helperNamed(localStorage.getItem('noctq.helper'));if(v)helper.value=v;}catch{}
  explainHelper();
@@ -694,7 +696,7 @@ function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=ownWeight()>limits.short*(slots[1]&&!usesText()?2:1);
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;showLength();showWriting(short,own,writing);
+ const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;

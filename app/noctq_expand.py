@@ -175,6 +175,17 @@ PARTS = ('the foreground: what is closest to the camera, and what lies on the gr
          'the light: reflections, the shape and direction of the shadows, bright and dark areas, the sky or the window',
          'small things beside the main subject that belong to this place, each with its colour and material',
          'surfaces: how the floor, the walls, the ground and the large areas look and what they are made of')
+# A long text needs more places than that. After all of these the model has nothing left to say about one picture.
+PLACES = PARTS + ('the outer surface of the main subject: layers, folds, seams, fastenings, how the material falls and where it shines',
+                  'what the main subject touches, stands on or holds, and exactly how',
+                  'the middle distance: what stands between the main subject and the background, with size and distance',
+                  'the left third of the picture, from top to bottom',
+                  'the right third of the picture, from top to bottom',
+                  'the upper edge: sky, ceiling, eaves, branches, lamps or cables',
+                  'glass, metal, water and other things that shine, and what exactly can be seen in them',
+                  'the edges of the shadows, and where the light becomes weaker',
+                  'the colours: the exact shade of each large thing, and where the same shade comes back',
+                  'how wet, dry, smooth, rough, thick or thin the things in the picture are')
 RANGE = re.compile(r'(\d+) to (\d+) (words in English|characters)')
 SPAN = re.compile(r'([1-9]\d{1,3})-([1-9]\d{1,3})')
 SHORTEST = 50  # An answer of fewer characters counts as broken.
@@ -299,10 +310,11 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style
 
     place: which part of the picture this round is about, when several rounds go through all of them."""
     system, reminder = _sized(MORE_SYSTEM, detail)
-    first = len(re.findall('[。！？.!?]', text)) if place is None else place  # another place to begin in every round
-    for turn in range(3):
-        part = f'\nThis time write only about {PARTS[(first + turn) % len(PARTS)]}.' if again or turn else ''
-        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
+    first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
+    for turn in range(3 if place is None else 1):
+        about = PARTS[(first + turn) % len(PARTS)] if place is None else PLACES[place % len(PLACES)]
+        part = f'\nThis time write only about {about}.' if again or turn else ''
+        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn + (place or 0)) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
         added = _fresh(_unstyled(added, text, style, least=12), text)
         if added:
             break
@@ -441,15 +453,15 @@ def _full(text, detail, further, own=''):
     wanted = span(detail)
     if wanted:
         own = own.rstrip() if text.startswith(own.rstrip()) else ''
-        text, turn = _within(text, wanted[1], own), 0
-        while len(text) < wanted[0]:
-            try:
-                longer = _within(further(text, turn), wanted[1], own)
-            except Unchanged:
+        text, missed = _within(text, wanted[1], own), 0
+        for place in range(2 * len(PLACES)):  # the second time only as long as it helps
+            if len(text) >= wanted[0] or missed >= (len(PLACES) if place < len(PLACES) else 3):
                 break
-            if len(longer) <= len(text):
-                break  # The next sentence would be too long.
-            text, turn = longer, turn + 1
+            try:
+                longer = _within(further(text, place), wanted[1], own)
+            except Unchanged:
+                longer = ''
+            text, missed = (longer, 0) if len(longer) > len(text) else (text, missed + 1)  # nothing new there, or the next sentence is too long
         return text
     for _ in range(3 if detail == 'rich' else 0):
         try:

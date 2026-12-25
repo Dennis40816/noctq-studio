@@ -282,6 +282,37 @@ class ShortPrompts(unittest.TestCase):
                 self.assertEqual([low > usual[0], high > usual[1]], [longer, longer], (detail, low, high))
                 self.assertIn(f'{low} to {high} characters', reminder)
 
+    def test_a_length_in_numbers(self):
+        for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
+            self.assertEqual(expand.span(detail), wanted, detail)
+        self.assertEqual([expand.is_length(d) for d in ('brief', 'rich', '300-500', 'long', None, '9-9')], [True, True, True, False, False, False])
+        own, places = '雨夜的老街。', []
+
+        def further(text, place=None):
+            places.append(place)
+            if place in (1, 2, 5):  # nothing new there
+                raise expand.Unchanged('nothing')
+            return text + f'第{place}個地方另有一句新的描述，說明它的材質和顏色。'
+        said = expand._full(own + '路面映著燈光。', '300-360', further, own)
+        self.assertTrue(300 <= len(said) <= 360, len(said))
+        self.assertTrue(said.startswith(own))
+        self.assertEqual(places, list(range(len(places))), 'every round looks at another place, also after one with nothing new')
+        # Too long: whole sentences go from the end, and never the words of the person.
+        self.assertEqual(expand._full(own + '第一句在這裡。第二句也在這裡。', '50-50', further, own)[:len(own)], own)
+        self.assertEqual(expand._within(own + '第一句在這裡。第二句也在這裡。', 14, own), own + '第一句在這裡。')
+        self.assertEqual(expand._within(own * 9, 20, own * 9), own * 9)
+
+        def silent(text, place=None):
+            places.append(place)
+            raise expand.Unchanged('nothing')
+        places.clear()
+        self.assertEqual(expand._full(own + '路面映著燈光。', '300-360', silent, own), own + '路面映著燈光。', 'a model with nothing more to say')
+        self.assertEqual(len(places), len(expand.PLACES), 'is asked once for every place')
+        with self.assertRaisesRegex(expand.Unchanged, '已經有 54 字'):
+            expand._long_enough(own * 9, '50-80', False)
+        expand._long_enough(own * 9, '50-80', True)
+        expand._long_enough(own * 9, 'rich', False)
+
     def test_a_further_round_drops_what_is_already_there(self):
         text = '一位陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙。'
         new = '轉盤下方的木桌上放著一塊摺好的米色棉布和一支細長的竹刀。'
