@@ -38,6 +38,8 @@ python tests/run_all.py
 node --check board_ui/board.js
 node --check board_ui/chain.js
 node --check board_ui/apart.js
+node --check board_ui/shared.js
+node --check board_ui/draft.js
 node --check board_ui/repair.js
 node --check board_ui/plan.js
 node --check board_ui/take.js
