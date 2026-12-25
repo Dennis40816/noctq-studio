@@ -178,6 +178,47 @@ class BoardFlow(unittest.TestCase):
         self.assertNotIn('sent', first['options'])  # nothing was added, so there is nothing more to show
         self.assertIn('置於畫面中央', json.loads(Image.open(io.BytesIO(body)).info['prompt'])['4']['inputs']['prompt'])
 
+    ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+
+    def words_of(self, typed, count):
+        """What the pictures of the last batch were drawn from, the first one first."""
+        jobs = [j for j in self.main.call('/api/jobs')[1]['jobs'] if (j['options'].get('typed') or j['prompt']) == typed][:count]
+        self.assertEqual([j['status'] for j in jobs], ['done'] * count)
+        return [j['prompt'] for j in reversed(jobs)]
+
+    def test_every_picture_of_a_batch_can_get_words_of_its_own(self):
+        self.main.control(writer=self.ANOTHER)
+        self.main.submit(prompt='一碗蕎麥麵', expand=True, count=3, vary=True)
+        self.batch_end()
+        self.assertEqual(self.words_of('一碗蕎麥麵', 3), ['一碗蕎麥麵\n' + self.ANOTHER.replace('<number>', n) for n in '123'])
+        first, second = self.main.control()['asked'][-3:-1]
+        self.assertNotIn('This is number', first)
+        self.assertIn('The camera is far away', second)
+        for job in self.main.call('/api/jobs')[1]['jobs'][:3]:
+            self.assertEqual((job['options']['expanded'], 'vary' in job['options'], 'expand' in job['options']), (True, False, False))
+
+    def test_a_batch_in_the_line_keeps_that_too(self):
+        self.main.control(writer=self.ANOTHER, steps_delay=.05)
+        self.main.submit(prompt='先畫的')
+        self.main.submit(prompt='一碗烏龍麵', expand=True, count=2, vary=True)
+        self.main.control(steps_delay=.01)
+        self.batch_end()
+        self.assertEqual(len(set(self.words_of('一碗烏龍麵', 2))), 2)
+
+    def test_an_edit_and_one_picture_need_no_words_of_their_own(self):
+        self.main.control(writer=self.ANOTHER)
+        self.main.submit(prompt='換成藍色', upload=png(picture()), expand=True, count=2, vary=True)
+        self.batch_end()
+        self.assertEqual(len(set(self.words_of('換成藍色', 2))), 1, 'both show the same change')
+        self.assertNotIn('vary', self.main.wait(self.main.submit(prompt='一碗冷麵', expand=True, vary=True))['options'])
+
+    def test_a_text_that_fails_costs_no_picture_of_the_batch(self):
+        self.main.control(writer='too short')
+        self.main.submit(prompt='一碗米粉', expand=True, count=2, vary=True)
+        self.batch_end()
+        self.assertEqual(self.words_of('一碗米粉', 2), ['一碗米粉'] * 2)
+        self.assertIn('用原句', self.main.call('/api/jobs')[1]['jobs'][0]['options']['write_note'])
+
     def test_the_own_sentence_stays_in_front_of_what_the_helper_wrote(self):
         wrote = '雜技演員站在空曠的練習場中央，頭上頂著一疊書，手裡拿著綠色氣球，柔和的日光從左側照來，背景是黃色的木欄杆。'
         self.main.control(writer=wrote)
@@ -1160,6 +1201,51 @@ class Helpers(unittest.TestCase):
             self.assertEqual(self.main.call('/api/gpu-status')[1]['lease']['state'], 'warm')
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
         self.assertEqual((count()['loads'], self.main.control('ollama_url')['loaded']), (3, False))
+
+    ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+
+    def test_the_words_of_a_batch_are_written_while_the_large_model_is_there(self):
+        self.answers(self.ANOTHER)
+        self.main.control('ollama_url', delay=.3)
+        before = self.main.control('ollama_url')
+        jid, stages = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', count=4, vary=True), set()
+        self.main.wait(jid, ('queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
+        now = self.main.control('ollama_url')
+        self.assertEqual([now[k] - before[k] for k in ('chats', 'loads')] + [now['loaded']], [4, 1, False], 'all of them at once, and it is gone before the picture')
+        self.assertTrue({'補寫第 2 份，共 4 份', '補寫第 4 份，共 4 份'} <= stages, stages)
+        until = time.monotonic() + 30
+        while not (listing := self.main.call('/api/jobs')[1])['last_batch'] and time.monotonic() < until:
+            time.sleep(.1)
+        jobs = listing['jobs'][:4]
+        self.assertEqual([j['prompt'] for j in jobs], ['一碗拉麵\n' + self.ANOTHER.replace('<number>', n) for n in '4321'])
+        self.assertEqual({(j['status'], j['options']['typed'], j['options']['helper'], j['options']['expanded']) for j in jobs}, {('done', '一碗拉麵', 'ollama', True)})
+        self.assertEqual(len({j['options']['seed'] for j in jobs}), 4)
+
+    def test_nothing_more_is_written_for_pictures_that_were_dropped(self):
+        self.answers(self.ANOTHER)
+        self.main.control('ollama_url', delay=2)
+        before = self.main.control('ollama_url')['chats']
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', count=6, vary=True)
+        self.main.wait(jid, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before + 2)
+        started = time.monotonic()
+        self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
+        job = self.main.wait(jid)
+        self.assertEqual((job['status'], job['prompt']), ('done', '一碗拉麵\n' + self.ANOTHER.replace('<number>', '1')))
+        self.assertLess(time.monotonic() - started, 6)
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['chats'], now['loaded']), (before + 2, False))
+        self.assertEqual(self.main.call('/api/jobs')[1]['last_batch']['total'], 1)
+
+    def test_stopping_the_first_picture_ends_the_words_for_the_others(self):
+        self.answers(self.ANOTHER)
+        self.main.control('ollama_url', delay=2)
+        before = self.main.control('ollama_url')['chats']
+        jid = self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama', count=6, vary=True)
+        self.main.wait(jid, ('running',), where=lambda j: self.main.control('ollama_url')['chats'] == before + 2)
+        self.main.call('/api/stop', {'key': jid})
+        self.assertEqual(self.main.wait(jid)['stage'], '已停止')
+        self.assertEqual(self.main.control('ollama_url')['loaded'], False)
+        self.assertIsNone(self.main.call('/api/jobs')[1]['active'])
 
     def test_a_second_large_model_can_be_chosen(self):
         page = html.unescape(self.main.call('/', raw=True)[1].decode())

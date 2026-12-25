@@ -44,6 +44,7 @@ import noctq_reference as reference
 import noctq_region_lock as region_lock
 import noctq_stop
 from noctq_lease import Lease
+import noctq_vary as vary
 import noctq_vision as vision
 import run_all
 from noctq_config import Config
@@ -282,6 +283,37 @@ class ShortPrompts(unittest.TestCase):
                 self.assertTrue(50 <= low < high)
                 self.assertEqual([low > usual[0], high > usual[1]], [longer, longer], (detail, low, high))
                 self.assertIn(f'{low} to {high} characters', reminder)
+
+    def test_every_picture_of_a_batch_goes_another_way(self):
+        lines = [[line for line in vary.direction(n, '一碗拉麵').splitlines() if line.startswith('- ')] for n in range(1, 101)]
+        self.assertEqual({len(found) for found in lines}, {5})
+        self.assertEqual(len({tuple(found) for found in lines}), 100)
+        self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
+        self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
+
+    def test_what_the_request_says_is_never_changed(self):
+        said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
+                                      'colours': 'The large colours:'}[name] in vary.direction(2, request, *how)]
+        everything = ['camera', 'light', 'surroundings', 'colours']
+        for request, missing in (('一碗拉麵', []), ('夜晚的老街', ['light']), ('雨中的車站', ['light']), ('貓的特寫', ['camera']), ('一隻狗，白底', ['surroundings']), ('水墨畫，山谷', ['colours']),
+                                 ('a fox at sunset, wide shot', ['camera', 'light']), ('穿紅色大衣的女子', [])):
+            self.assertEqual(said(request), [name for name in everything if name not in missing], request)
+        self.assertEqual(said('一位旅人', None, '厚塗，夕陽的暖光'), ['camera', 'surroundings'], 'the style says how the light and the colours are')
+        self.assertEqual(said('一位旅人', None, ''), ['camera', 'light', 'surroundings'])
+        self.assertIn('The motifs:', vary.direction(1, '海浪紋', 'tile'))
+        self.assertEqual(said('海浪紋', 'tile') + said('一隻狗', 'none'), ['colours'] * 2, 'no place and no camera')
+
+    def test_only_the_first_answer_gets_the_direction(self):
+        for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
+            asked, told = [], iter(range(1000))
+
+            def answer(system, request, **_):
+                asked.append(request)
+                return f'畫面第{next(told)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+            with mock.patch.object(expand, 'ask_during_job', answer):
+                expand.expand(text, '16:9', 7, detail=detail, number=3)
+            self.assertGreater(len(asked), 1)
+            self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
 
     def test_a_length_in_numbers(self):
         for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):

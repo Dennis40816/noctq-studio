@@ -153,6 +153,8 @@ async def work():
                 if isinstance(seen, list) and system.startswith('You check whether'):
                     seen = seen.pop(0) if len(seen) > 1 else seen[0]
                 usual = seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith(('You compare a description', '你要比對描述和圖片')) else state['instead'] if system.startswith(('Each numbered phrase', '每一句有編號的短句')) else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                if isinstance(usual, str):  # which picture of a batch the words are for
+                    usual = usual.replace('<number>', (re.search(r'This is number ([0-9]+)', graph[writer]['inputs']['prompt']) or [0, '1'])[1])
                 outputs = {k: {'text': [usual]}
                            for k, n in graph.items() if n['class_type'] == 'PreviewAny'}
             running.pop(pid, None)
