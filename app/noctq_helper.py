@@ -28,7 +28,7 @@ from noctq_lease import Together
 
 BUILT_IN, OTHER_CLIP, OLLAMA, BASALT = 'builtin', 'clip', 'ollama', 'basalt'
 WRITER = '30'
-NEXT_ROUND = 60  # Seconds that a large model stays after a text that was only shown, because the next round often follows.
+NEXT_ROUND = 60  # Seconds that a large model stays after an answer that was only shown, because the next question often follows.
 _there = ContextVar('noctq_large_model_that_is_loaded', default=None)
 _think = ContextVar('noctq_how_much_it_thinks', default=None)
 TOGETHER = Together(LEASE)
@@ -219,7 +219,7 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
 async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0, odds=None, first=None, think=None, seat=None):
     """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
 
-    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card.
+    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card. Without it one that is asked alone stays for NEXT_ROUND.
     LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
@@ -229,6 +229,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         think = noctq_effort.usable(model, think or _think.get())
         stage('gpu')
         together = seat is not None and model in noctq_basalt.MODELS
+        stays = keep or (0 if together else NEXT_ROUND)
         card = partial(TOGETHER.hold_async, keep=keep, free=partial(noctq_ollama.unload, model)) if together else LEASE.hold_async
         async with card('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT, uses=noctq_names.helper(helper, bool(png)), model=model) as held:
             if not held.warm:
@@ -244,9 +245,9 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
                 await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
             answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
-                                                       temperature=temperature, seed=seed, keep=bool(keep), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
-            if keep and not together:
-                held.keep(keep, lambda: noctq_ollama.unload(model), model)
+                                                       temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
+            if not together:
+                held.keep(stays, lambda: noctq_ollama.unload(model), model)
     else:
         stage('analyze')
         if schema:

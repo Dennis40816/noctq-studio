@@ -844,10 +844,13 @@ class LeftForTheNext(unittest.TestCase):
     def test_a_model_that_is_there_is_not_cleared_away(self):
         for there in (True, False):
             with self.subTest(there=there), tempfile.TemporaryDirectory() as folder, \
-                    mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock()), mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=there), chat=mock.AsyncMock(return_value=('words', True))):
+                    mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock()), mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=there), chat=mock.AsyncMock(return_value=('words', True)), unload=mock.Mock()):
                 self.assertEqual(asyncio.run(helper.ask('', '', helper='ollama')), ('words', True))
                 ollama.there.assert_called_once_with('big:35b')
                 self.assertEqual(helper.admit_gpu.called, not there)
+                self.assertEqual((helper.LEASE.kept('model'), ollama.unload.called), ('big:35b', False), 'it stays for the next question')
+                helper.LEASE.cool()
+                ollama.unload.assert_called_once_with('big:35b')
 
     def test_a_stop_before_the_first_word_does_not_leave_the_model_behind(self):
         """It was there before the question, and nobody else looks after it any more."""

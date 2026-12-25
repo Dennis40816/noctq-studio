@@ -1133,6 +1133,7 @@ class Helpers(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
+        self.main.call('/api/gpu-release', {})  # A large model stays for a moment after a question of the test before.
         self.main.control(mode='ok', steps_delay=.01, writer='')
         self.main.control('ollama_url', answer='', delay=0, vision=True, asked=None, unloads=0)
 
@@ -1174,6 +1175,18 @@ class Helpers(unittest.TestCase):
         code, out = self.main.call('/api/describe-original', {'upload': png(picture())})
         self.assertEqual(code, 503)
         self.assertIn('不完整', out['error'])
+
+    def test_a_large_model_stays_for_the_next_question_and_leaves_for_a_picture(self):
+        before = self.main.control('ollama_url')
+        words = '一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。'
+        for route, body, answer in (('/api/prompt-preview', {'text': '草地上的狐狸'}, {'zh': '草地上的狐狸', 'en': 'A fox on the grass'}), ('/api/describe', {'upload': png(picture())}, words), ('/api/write-preview', {'prompt': '一碗拉麵'}, words)):
+            self.answers(answer)
+            self.assertEqual(self.main.call(route, {**body, 'helper': 'ollama'})[0], 200, route)
+            self.assertEqual((self.main.control('ollama_url')['loaded'], self.main.call('/api/gpu-status')[1]['lease']['state']), (True, 'warm'), route)
+        now = self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'] > 2), (1, True))
+        self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
+        self.assertFalse(self.main.control('ollama_url')['loaded'])
 
     def test_a_question_leaves_the_models_of_the_last_picture(self):
         self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
@@ -1287,7 +1300,10 @@ class Helpers(unittest.TestCase):
         for helper, model in (('ollama:second:35b', 'second:35b'), ('ollama', 'helper:test')):
             self.assertEqual(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': helper})[0], 200)
             seen = self.main.control('ollama_url')
-            self.assertEqual((seen['asked']['model'], seen['loaded']), (model, False), 'the one that answered gives the card back')
+            self.assertEqual((seen['asked']['model'], seen['loaded']), (model, True), 'the one that answered stays for the next question')
+        self.assertEqual(self.main.control('ollama_url')['unloads'], 1, 'and it gives the card to the other one')
+        self.main.call('/api/gpu-release', {})
+        self.assertFalse(self.main.control('ollama_url')['loaded'])
         self.answers('一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。')
         job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b'))
         self.assertEqual((job['status'], job['options']['helper'], job['options']['expanded']), ('done', 'ollama:second:35b', True), job)
@@ -2028,6 +2044,7 @@ class Basalt(unittest.TestCase):
     def setUp(self):
         self.main.call('/api/gpu-release', {})
         self.assertIn(self.main.call('/api/prompt-preview', {'text': '草地上的狐狸', 'helper': self.HELPER})[0], (200, 503), 'it runs from here on, whatever it answered')
+        self.main.call('/api/gpu-release', {})  # Or the workbench unloads its model in the middle of the test.
         self.fast(answer=self.LONG, delay=0, pace=0, fail=0, stuck=False, starting=False, loading=False, slow=0, loaded=None, asked=None, unloads=0, loads=0, chats=0)
 
     def fast(self, **values):
@@ -2527,7 +2544,7 @@ class Talking(unittest.TestCase):
         self.assertEqual(self.ollama()['asked']['think'], 'low')
         self.ollama(answer='Soft light from the left, muted palette, fine film grain.')
         self.assertEqual(self.main.call('/api/describe', {'upload': png(picture()), 'helper': 'ollama', 'think': 'max'})[0], 200)
-        self.assertEqual((self.ollama()['asked']['think'], self.lease()['state']), ('max', 'free'))
+        self.assertEqual((self.ollama()['asked']['think'], self.lease()['state']), ('max', 'warm'), 'it stays for the next question')
         self.ollama(answer='')
         code, out = self.main.call('/api/prompt-preview', {'text': 'x', 'helper': 'ollama', 'think': 'low'})
         self.assertEqual(code, 503)
