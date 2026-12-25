@@ -23,7 +23,7 @@
   const to=close?innerHeight-d.getBoundingClientRect().top+far:0;
   d.animate({translate:['0 '+far+'px','0 '+to+'px']},{duration:close?170:200,easing:close?'cubic-bezier(.4,0,1,1)':'cubic-bezier(.2,.8,.3,1)',fill:'forwards'}).finished.then(a=>{end();a.cancel();},end);
  }
- for(const d of document.querySelectorAll('dialog')){
+ const pulls=d=>{
   d.addEventListener('touchstart',e=>{
    if(pull?.on)leave(d,pull.far,false);pull=null;
    if(e.touches.length!==1||!narrow.matches||e.target.closest('dialog')!==d||e.target.closest(OWN))return;
@@ -46,9 +46,11 @@
   },{passive:false});
   const lift=e=>{
    const mine=pull;pull=null;if(mine?.d!==d||!mine.on)return;
-   const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
+   const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
    leave(d,mine.far,e.type==='touchend'&&(mine.far>Math.min(120,innerHeight*.2)||mine.far>24&&speed>.5));
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
- }
+ };
+ // The window of the folders is made when the page is ready.
+ document.addEventListener('DOMContentLoaded',()=>{for(const d of document.querySelectorAll('dialog'))pulls(d);},{once:true});
 })();
