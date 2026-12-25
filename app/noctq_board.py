@@ -49,7 +49,7 @@ import noctq_redraw as redraw
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import LENGTHS, Unchanged, expand, instruct, point_out, restyle
+from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
@@ -1708,8 +1708,8 @@ def check_request(b):
     if keep is not None and (type(keep) is not int or not 0 <= keep <= 600):
         raise ValueError('保留模型的秒數必須是 0–600。')
     detail = b.get('detail') or 'usual'
-    if not isinstance(detail, str) or detail not in LENGTHS:
-        raise ValueError('不支援的補寫長度。')
+    if not is_length(detail):
+        raise ValueError(f'補寫字數要是 {SHORTEST} 到 {LONGEST:,} 之間的範圍，例如 800-1000。')
     follow = checker(b['follow']) if b.get('follow') else None
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')

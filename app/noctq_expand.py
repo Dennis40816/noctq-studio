@@ -176,6 +176,19 @@ PARTS = ('the foreground: what is closest to the camera, and what lies on the gr
          'small things beside the main subject that belong to this place, each with its colour and material',
          'surfaces: how the floor, the walls, the ground and the large areas look and what they are made of')
 RANGE = re.compile(r'(\d+) to (\d+) (words in English|characters)')
+SPAN = re.compile(r'([1-9]\d{1,3})-([1-9]\d{1,3})')
+SHORTEST = 50  # An answer of fewer characters counts as broken.
+
+
+def span(detail):
+    """(the fewest, the most) characters of the whole text when the person gave the length in numbers, such as 800-1000. None for a length with a name."""
+    found = SPAN.fullmatch(detail) if isinstance(detail, str) else None
+    low, high = (int(n) for n in found.groups()) if found else (0, 0)
+    return (low, high) if SHORTEST <= low <= high <= LONGEST else None
+
+
+def is_length(detail):
+    return isinstance(detail, str) and (detail in LENGTHS or span(detail) is not None)
 
 
 class Unchanged(ValueError):
@@ -235,16 +248,22 @@ def tidy(answer, request):
 
 def _sized(system, detail):
     """(the instructions with the wanted length, a reminder for the end of the request)"""
-    factor, amount = LENGTHS[detail or 'usual']
+    wanted = span(detail)
+    if wanted:
+        # One answer gets no longer than a rich one, whatever the model is told. Further rounds bring the rest.
+        usual = int(RANGE.findall(system)[-1][1])
+        factor, amount = min(max(wanted[1] / usual, .3), LENGTHS['rich'][0]), ''
+    else:
+        factor, amount = LENGTHS[detail or 'usual']
     if factor == 1:
         return system, ''
 
     def scaled(match):
         # An answer under 40 characters counts as broken.
-        low, high = (max(round(int(match[n]) * factor / 10) * 10, 50 + 30 * (n - 1) if match[3] == 'characters' else 0) for n in (1, 2))
+        low, high = (max(round(int(match[n]) * factor / 10) * 10, SHORTEST + 30 * (n - 1) if match[3] == 'characters' else 0) for n in (1, 2))
         return f'{low} to {high} {match[3]}'
     system = RANGE.sub(scaled, system)
-    return system + amount + '\n', f'\nYour answer: {amount} {RANGE.findall(system)[-1][0]} to {RANGE.findall(system)[-1][1]} characters in Chinese.'
+    return system + (amount + '\n' if amount else ''), f'\nYour answer:{" " + amount if amount else ""} {RANGE.findall(system)[-1][0]} to {RANGE.findall(system)[-1][1]} characters in Chinese.'
 
 
 def _pairs(text):
@@ -275,10 +294,12 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None):
-    """The text of the user, word for word, with new details behind it. Every further round adds to the last one."""
+def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None, place=None):
+    """The text of the user, word for word, with new details behind it. Every further round adds to the last one.
+
+    place: which part of the picture this round is about, when several rounds go through all of them."""
     system, reminder = _sized(MORE_SYSTEM, detail)
-    first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
+    first = len(re.findall('[。！？.!?]', text)) if place is None else place  # another place to begin in every round
     for turn in range(3):
         part = f'\nThis time write only about {PARTS[(first + turn) % len(PARTS)]}.' if again or turn else ''
         added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
@@ -406,14 +427,43 @@ def _behind(text, answer):
     return answer if answer.startswith(text.rstrip()) else text.rstrip() + '\n' + answer
 
 
-def _full(text, detail, further):
-    """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds."""
+def _within(text, high, own):
+    """Not longer than this. Whole sentences go from the end. The words of the person stay, and one sentence behind them."""
+    pieces = re.findall(r'(?:[^。！？.!?]|\.(?=\d))+[。！？.!?]*["」』”]*\s*', text[len(own):])
+    while len(pieces) > 1 and len(own) + sum(map(len, pieces)) > high:
+        pieces.pop()
+    return (own + ''.join(pieces)).rstrip()
+
+
+def _full(text, detail, further, own=''):
+    """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds.
+    A length in numbers takes as many rounds as it needs. own: the words of the person at the beginning, which are never cut."""
+    wanted = span(detail)
+    if wanted:
+        own = own.rstrip() if text.startswith(own.rstrip()) else ''
+        text, turn = _within(text, wanted[1], own), 0
+        while len(text) < wanted[0]:
+            try:
+                longer = _within(further(text, turn), wanted[1], own)
+            except Unchanged:
+                break
+            if len(longer) <= len(text):
+                break  # The next sentence would be too long.
+            text, turn = longer, turn + 1
+        return text
     for _ in range(3 if detail == 'rich' else 0):
         try:
             text = further(text)
         except Unchanged:
             break
     return text
+
+
+def _long_enough(text, detail, more):
+    """The person's own text already has the length that they asked for. Another round is for a click on its own button."""
+    wanted = span(detail)
+    if wanted and not more and len(text.rstrip()) >= wanted[0]:
+        raise Unchanged(f'原文已經有 {len(text.rstrip()):,} 字，達到你要的字數')
 
 
 def frame(aspect):
@@ -426,13 +476,15 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is."""
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    def further(done, place=None):
+        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=place)
     if more or not is_short(text):
-        return _full(_more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style), detail,
-                     lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
+        _long_enough(text, detail, more)
+        added = _more(text, f'Frame: {shape}{note}', seed, helper, detail=detail, again=more, style=style)
+        return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
     answer = _unstyled(_write(text, system, f'{text}\nFrame: {shape}{note}{reminder}', seed, helper, temperature=.6), text, style)
-    return _full(_behind(text, answer), detail,
-                 lambda done: _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style))
+    return _full(_behind(text, answer), detail, further, text)
 
 
 def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
@@ -440,14 +492,17 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
 
     style: another one than the picture has. In its own style the writer sees everything that there is to know."""
     note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
+
+    def further(done, place=None):
+        return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
     if more or not is_short(text, len(pictures) > 1):
-        return _full(_more(text, note, seed, helper, pictures, detail, again=more, style=style), detail,
-                     lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
+        _long_enough(text, detail, more)
+        added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
+        return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
     answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
     answer = _no_trace(text, _one_pose(text, answer))
-    return _full(_behind(text, answer), detail,
-                 lambda done: _more(done, note, seed, helper, pictures, again=True, style=style))
+    return _full(_behind(text, answer), detail, further, text)
 
 
 POINT_SYSTEM = """\
