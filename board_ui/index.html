@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-contexts="{{contexts}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
+<html lang="zh-Hant" data-label="{{label}}" data-build="{{build}}" data-page="{{page}}" data-looks="{{looks}}" data-large-models="{{large-models}}" data-helper-clip="{{helper-clip}}" data-turbo-lora="{{turbo-lora}}" data-contexts="{{contexts}}" data-pose="{{pose}}" data-unet="{{unet}}" data-clip="{{clip}}" data-vae="{{vae}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
@@ -352,7 +352,7 @@
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
  <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><button type="button" id="previewDiagnose" class="ghost named" hidden>診斷</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
- <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden></div>
+ <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><span id="previewTurn" aria-hidden="true" hidden></span></div>
  <div id="previewChecks" class="checks" hidden></div>
  <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button><button type="button" id="previewCopy" class="ghost"></button></div></section>
  <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewInfo" class="ghost"></button><button type="button" id="previewEdit" class="button">改這張</button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>

@@ -199,6 +199,34 @@ class Settings(Case):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             setup.main(['--name', 'x'])
 
+    def test_a_model_of_ollama_leaves_the_menus(self):
+        path = self.dir / 'noctq.local.json'
+        old, new = 'own/Qwen3.6-35B:Q4', 'other-qwen4:32k'
+
+        def drop(word, code=0, **data):
+            path.write_text(json.dumps({'label': 'secret', **data}), encoding='utf-8')
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--drop-model', word]), code)
+            self.assertNotIn('secret', out.getvalue(), 'nothing else that stood there is shown')
+            now = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(now.pop('label'), 'secret')
+            return out.getvalue(), now
+        # The main one goes, and the next one takes its place.
+        said, now = drop('QWEN3.6', vision_model=old, vision_models={old: '舊的', new: '新的'}, training_model=old)
+        self.assertEqual(now, {'vision_model': new, 'vision_models': {new: '新的'}, 'training_model': ''})
+        self.assertIn(f'改用：{new}', said)
+        self.assertIn('模型檔沒有刪除', said)
+        # One of the others goes, and the main one stays.
+        self.assertEqual(drop('qwen3.6', vision_model=new, vision_models={old: ''})[1], {'vision_model': new, 'vision_models': {}})
+        # Only one of Basalt is left.
+        said, now = drop('qwen3.6', vision_model=old, basalt_models={'models/Fast-35B.basalt': '快'})
+        self.assertEqual(now, {'vision_model': '', 'basalt_models': {'models/Fast-35B.basalt': '快'}})
+        self.assertIn('改用：Fast-35B', said)
+        self.assertIn('改用內建模型', drop('qwen3.6', vision_model=old)[0])
+        for word in ('none', ' '):
+            self.assertIn('--drop-model' if word == ' ' else '沒有改動', drop(word, code=1, vision_model=old)[0])
+
     def test_a_broken_file_is_not_touched(self):
         path = self.put('noctq.local.json', '{"board_port": 1}')
         for action in ('add', 'remove'):

@@ -359,8 +359,8 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
  select.onchange=async()=>{saving=true;try{await choose(model(),select.value);}finally{saving=false;draw();}};effortDraws.push(draw);draw();
 }
 const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name+(engineOf(id)==='ollama'?'（較慢）':''),id));
-// The main large model has a short name. What was kept while it was one of the others still finds it.
-const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
+// The main large model has a short name. What was kept while it was one of the others still finds it. One of Ollama that is gone gives its place to the first that is left, as on the server.
+const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:(LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)??(engineOf(String(v??''))==='ollama'?LARGE[0]:null))?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
  ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，每次約多 40 秒。第一次載入可能要 2 分鐘。',
  basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
@@ -2082,6 +2082,8 @@ function pastPage(rows,page,key){
 // END PURE
 // How many of a group are at one place, and at all of them. '' is the place of the finished ones, else it is a folder, see folders.js.
 const groupAt=(id,place='')=>data.spread?.[id]?data.spread[id][place]??0:place?noctqFolders.sizes(place)[id]??1:data.families?.[id]??1;
+// Which one of its group a picture is, counted from the oldest as everywhere, and how many lie there. null for one that stands alone.
+const turnOf=j=>{const size=groupAt(familyOf(j),placeOf(j)),at=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)).findIndex(o=>o.id===j.id):-1;return at<0||at>=size?null:[size-at,size];};
 const groupAll=(id,place)=>data.spread?.[id]?Object.values(data.spread[id]).reduce((a,b)=>a+b,0):groupAt(id,place);
 // Rows loaded beyond the newest page of the history and of the trash.
 const pastRows=(key,more,size)=>({key,more,size,rows:[],query:'',left:null,cursor:Object.create(null)});
@@ -2574,6 +2576,7 @@ async function poll(hold=0){
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates,repeated=data.redrawing;candidates=next.batch??null;
   data=withOlder(next);dropViews();lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
+  if(next.page&&!outdated&&next.page!==PAGE.page){outdated=true;tellOutdated();}
   if(ended){
    const stopped=wasStopped(ended);
    if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
@@ -2923,8 +2926,9 @@ function openImagePreview(job,trigger,list=()=>[],leads=true,here=trigger?.query
 }
 const previewAt=all=>all.findIndex(j=>previewJob?.id?j.id===previewJob.id:!!previewJob&&j.result.url===previewJob.result.url); // Not every picture belongs to a job.
 function previewPlace(){
- const all=previewList(),at=previewAt(all),{size}=previewJob.result;
- el('imagePreviewSize').textContent=[size?.join(' × '),at>=0&&all.length>1?(at+1)+' / '+all.length:'',narrow.matches?'':noctqFolders.says(previewJob)].filter(Boolean).join(' · ');
+ const all=previewList(),at=previewAt(all),{size}=previewJob.result,turn=previewJob.id&&!previewJob.archived_at?turnOf(previewJob):null;
+ el('imagePreviewSize').textContent=[size?.join(' × '),turn?'這組 '+turn.join(' / '):at>=0&&all.length>1?(at+1)+' / '+all.length:'',narrow.matches?'':noctqFolders.says(previewJob)].filter(Boolean).join(' · ');
+ el('previewTurn').hidden=!turn;el('previewTurn').textContent=turn?turn.join(' / '):'';
 }
 const previewTold=wireTold(el('previewWords'),el('previewFacts'),el('previewMore'));
 function fillPreview(job,open=()=>{},here=''){
@@ -4042,7 +4046,7 @@ function createStudio(){
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
   el('canvasActions').hidden=!resultView;renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
-  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;if(el('bigCount').textContent!==String(everywhere)){el('bigCount').textContent=everywhere;el('bigCount').setAttribute('aria-label','這組 '+everywhere+' 張，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
+  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;const turn=own?turnOf(job):null,count=turn?turn.join(' / '):String(everywhere);if(el('bigCount').textContent!==count){el('bigCount').textContent=count;el('bigCount').setAttribute('aria-label',(turn?'這組第 '+turn[0]+' 張，共 '+turn[1]+' 張':'這組 '+everywhere+' 張')+'，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
   el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
   // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
@@ -4285,6 +4289,20 @@ backCloses(el('backToLook'),()=>!el('backToLook').hidden,()=>el('backToLook').cl
 backCloses(el('moreBox'),()=>!el('moreBox').hidden,()=>openMore(false));backCloses(el('setBox'),()=>!el('setBox').hidden&&studio.making(),()=>openSet(false));
 backCloses(about.box,()=>about.isOpen(),()=>about.close());
 backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
+// What a new load of the page does not keep, in words. Empty when nothing gets lost.
+const lostByLoading=()=>reading||assisting?'進行中的分析會中斷':styleText?'分析結果不會留著':slots.some(s=>s?.file)||regionFile?'加入的圖要再選一次':window.noctqUnapplied?.()?'沒套用的選區不會留著':'';
+function loadAgain(){
+ save();
+ try{sessionStorage.setItem(placeKey,JSON.stringify({id:studio.onWall()?null:studio.current(),library:!el('history').hidden,folder:noctqFolders.open(),seed:testSeed.value,count:quantity.value}));}catch{}
+ location.reload();
+}
+// After an update, or with another model, a page that stayed open knows nothing of it. It says so when it hears of it, and each time somebody comes back to it.
+let outdated=false;
+function tellOutdated(){
+ if(!outdated||document.hidden)return;const lost=lostByLoading();
+ toast('工作台更新過了，重新載入才看得到新功能和新模型。'+(lost?lost+'。':''),loadAgain,'重新載入');
+}
+document.addEventListener('visibilitychange',tellOutdated);
 // A pull from the top loads the page again, as in other apps. What lies above the page closes with it instead, see windows.js, and an enlarged picture keeps it.
 {
  const sign=el('pullSign'),icon=sign.firstElementChild,words=sign.lastElementChild,FULL=64;let from=null,far=0,busy=false;
@@ -4300,14 +4318,12 @@ backCloses(el('wideBar'),()=>!el('wideBar').hidden,()=>el('wideDone').click());
   const x=e.touches[0].clientX-from.x,y=e.touches[0].clientY-from.y;
   if(!from.on){if(Math.max(Math.abs(x),y)<14&&y>-8)return;if(y<14||y<Math.abs(x)*1.4)return rest();from.on=true;from.y+=14;return;}
   far=Math.max(0,Math.min(88,y*.5));sign.hidden=!far;sign.style.translate='-50% '+far+'px';icon.style.rotate=far*4+'deg';
-  const due=far>=FULL,lost=reading||assisting?'，進行中的分析會中斷':styleText?'，分析結果不會留著':slots.some(s=>s?.file)||regionFile?'，加入的圖要再選一次':window.noctqUnapplied?.()?'，沒套用的選區不會留著':'',said=due?'放開就重新載入'+lost:'';if(words.textContent!==said)words.textContent=said;
+  const due=far>=FULL,lost=lostByLoading(),said=due?'放開就重新載入'+(lost&&'，'+lost):'';if(words.textContent!==said)words.textContent=said;
   if(due!==sign.classList.contains('due')){sign.classList.toggle('due',due);if(due)navigator.vibrate?.(8);}
  },{passive:true});
  document.addEventListener('touchend',()=>{
   if(!from||far<FULL)return rest();
-  busy=true;from=null;words.textContent='重新載入中…';sign.classList.add('busy');save();
-  try{sessionStorage.setItem(placeKey,JSON.stringify({id:studio.onWall()?null:studio.current(),library:!el('history').hidden,folder:noctqFolders.open(),seed:testSeed.value,count:quantity.value}));}catch{}
-  location.reload();
+  busy=true;from=null;words.textContent='重新載入中…';sign.classList.add('busy');loadAgain();
  });
  document.addEventListener('touchcancel',rest);
 }
@@ -5062,7 +5078,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(pic.contains(el('toast')))(dialog.open?dialog:document.body).append(el('toast'));
   return last;
  }
- pic.addEventListener('close',()=>{const last=leavePic();if(last?.item.isConnected){last.pair.focus({preventScroll:true});last.item.scrollIntoView({block:'nearest'});}});
+ pic.addEventListener('close',()=>{if(pic.open)return;const last=leavePic();if(last?.item.isConnected){last.pair.focus({preventScroll:true});last.item.scrollIntoView({block:'nearest'});}});
  // One trial picture in the whole window. The keys, the buttons and a finger go to another scene or to another result. The place and the scale stay, so only the difference moves.
  const trial=el('trialDialog'),trialPhoto=el('trialPhoto'),trialOwn=el('trialOwn'),trialCut=el('trialCut'),trialZoom=wireCanvasZoom(trialPhoto.parentElement,trialPhoto,el('trialZoom'),[[trialOwn.parentElement,trialOwn]],{alike:true,stage:el('trialStage')});
  const stepsOf=r=>r.file?r.steps+' 步':'沒有訓練',loaded=new Map();
@@ -5546,7 +5562,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   try{await ask(address(name,'/forget'),{});await list();toast('已刪除「'+name+'」的訓練資料。');}catch(e){showKeep();say(reason(e,'請再試一次。'),true);}
  };
  el('trainClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{leavePic();pic.close();trial.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;leavePic();pic.close();trial.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
 })();
 
 (()=>{
@@ -6356,7 +6372,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   ofIsland=view;follow();mode='batch';selected.clear();opener=trigger;if(currentIds().length)openSheet();else ofIsland=null;
  }
  open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;openSheet()};
- dialog.addEventListener('close',()=>{document.body.append(el('toast'));lastKey=toolsKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;if(ofIsland){ofIsland=null;if(batch?.id===dismissed)batch=null;sync();}});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;document.body.append(el('toast'));lastKey=toolsKey='';selected.clear();cards.clear();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;if(ofIsland){ofIsland=null;if(batch?.id===dismissed)batch=null;sync();}});
  window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions,openBatch,pictures});
 })();
 

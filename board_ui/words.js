@@ -56,7 +56,7 @@
   label();dialog.showModal();dialog.scrollTop=0;
  }
  after.onchange=label;
- dialog.addEventListener('close',()=>{made=null;list.replaceChildren();before.replaceChildren();});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;made=null;list.replaceChildren();before.replaceChildren();});
  // The place that opens it: an icon where the words stand, or a button with a name.
  function wire(button,job,icon=true){
   if(icon)setIcon(button,'複製或再用這些字',COPY);

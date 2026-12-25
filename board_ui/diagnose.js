@@ -287,6 +287,7 @@ function nextTree({name,text,note,id,of,family}){
  // The way back of a phone leaves the text first, as the button beside it says.
  dialog.addEventListener('cancel',e=>{if(e.target===dialog&&reading){e.preventDefault();reading=false;draw();}});
  dialog.addEventListener('close',()=>{
+  if(dialog.open)return;
   due=false;
   if(dialog.contains(el('toast')))(document.querySelector('.batch-dialog[open]')??document.body).append(el('toast'));
   nodes=new Map();grid.replaceChildren();if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;
