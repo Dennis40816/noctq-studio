@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from ctypes import wintypes
@@ -79,7 +80,7 @@ class EndTest(unittest.TestCase):
 
 class PlaceTest(unittest.TestCase):
     def test_a_place_is_free_again_when_its_test_was_killed(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='2'):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='2', NOCTQ_TEST_PLACED=''):
             code = 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import programs\nwith programs.place(2, pathlib.Path(sys.argv[2])): print("held", flush=True); sys.stdin.read()'
             other = subprocess.Popen([sys.executable, '-B', '-c', code, str(HERE), folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             self.addCleanup(other.communicate)
@@ -92,6 +93,22 @@ class PlaceTest(unittest.TestCase):
                 self.assertIsNone(programs._lock(Path(folder) / '1'))
             for n in range(2):
                 programs._lock(Path(folder) / str(n)).close()
+
+    def test_the_number_of_places_changes_for_everyone(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='', NOCTQ_TEST_PLACED=''):
+            place, room = Path(folder), Path(folder) / 'room'
+            self.assertGreaterEqual(programs.room(place), 4)
+            room.write_text('1')
+            with programs.place(1, place):
+                self.assertEqual(programs.room(place), 1)
+                threading.Timer(.4, room.write_text, ['2']).start()
+                with programs.place(1, place) as waited:  # It waits already when a second place appears.
+                    self.assertGreater(waited, .2)
+
+    def test_who_has_a_place_does_not_wait_for_another(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='1', NOCTQ_TEST_PLACED=''):
+            with programs.place(1, Path(folder)), mock.patch.dict(os.environ, NOCTQ_TEST_PLACED='1'), programs.place(1, Path(folder)) as waited:
+                self.assertEqual(waited, 0)
 
 
 if __name__ == '__main__':
