@@ -4,6 +4,7 @@ import base64
 import binascii
 import datetime
 import functools
+import gzip
 import hashlib
 import html
 import io
@@ -1115,10 +1116,14 @@ async def guard(req, handler):
     finally:
         if writing:
             maintenance.writes -= 1
+    if (away(req) and not outside and isinstance(res, web.Response) and isinstance(res.body, bytes) and len(res.body) > 2000
+            and res.content_type in ('application/json', 'text/html')):
+        res.body = await asyncio.to_thread(gzip.compress, res.body, 1)
+        res.headers.update({'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding'})
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
-    res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else res.headers.get('Cache-Control', 'no-store')
+    res.headers['Cache-Control'] = res.headers.get('Cache-Control', 'no-cache' if req.path.startswith('/static/') else 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
     res.headers['Content-Security-Policy'] = ("default-src 'self'; style-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
                                               "base-uri 'none'; form-action 'self'")
@@ -1167,13 +1172,35 @@ def render_page():
     return re.sub(r'\{\{([a-z-]+)\}\}', lambda m: html.escape(values[m.group(1)], quote=True), source)
 
 
+packed = {}  # The scripts and the style sheets, compressed once. {name: (the tag they were read under, data)}
+
+
+def away(req):
+    """A page on another device takes less, and waits less. On this computer packing would only cost time."""
+    return req.host != ADDR and 'gzip' in req.headers.get('Accept-Encoding', '')
+
+
+def pack(name, tag):
+    if packed.get(name, ('',))[0] != tag:
+        packed[name] = tag, gzip.compress((WEB / name).read_bytes(), 6)
+    return packed[name][1]
+
+
 async def page(req):
     name = req.match_info.get('name', 'index.html')
     if name not in ('index.html', *ASSETS, *KINDS) and name not in styles.PICTURES or not (WEB / name).is_file():
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
-    return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    if name not in ASSETS:
+        return web.FileResponse(WEB / name, headers={'Content-Type': KINDS[name]} if name in KINDS else None)
+    tag = await asyncio.to_thread(asset_tag)
+    # It stays in the browser only under the address that names what is in it now. A page from before an update must not keep the new file under the old address.
+    kept = {'Cache-Control': 'private, max-age=31536000, immutable'} if req.query.get('v') == tag else {}
+    if away(req):
+        return web.Response(body=await asyncio.to_thread(pack, name, tag), content_type='text/css' if name.endswith('.css') else 'text/javascript',
+                            headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', **kept})
+    return web.FileResponse(WEB / name, headers=kept)
 
 
 async def health(req):
