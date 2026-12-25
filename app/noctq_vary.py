@@ -6,7 +6,7 @@ back, and two pictures in a row differ in every line. Earlier texts are not show
 import re
 
 CAMERA = ('far away: the main subject takes about a third of the height, and much of the place around it is seen',
-          'close: the main subject fills most of the frame, and only a little of the place is seen',
+          'close: the main subject is large in the frame, and two or three typical things beside and behind it still show clearly which place it is',
           'low, looking slightly up, with the main subject in the left third',
           'high, looking down at an angle, with the main subject in the right third',
           'at eye level from the side, with something large and out of focus very near to the camera')
@@ -18,7 +18,7 @@ LIGHT = ('warm low sun shortly before sunset, with long shadows',
          'sun that comes in patches through leaves, blinds or a window',
          'shortly after rain: everything is wet and reflects')
 SURROUNDINGS = ('several things that belong to the place stand close to the main subject',
-                'an open and nearly empty place, with one large thing far behind',
+                'an open and tidy part of the place, with one large thing that is typical of it far behind',
                 'three layers: something very near, something in the middle and something far away')
 COLOURS = ('warm ones, such as ochre, brick red and cream', 'cool ones, such as slate blue, grey green and white',
            'quiet greys and browns, with one strong colour at a single spot', 'clear light ones, such as sky blue, mint and lemon')
@@ -26,7 +26,9 @@ COLOURS = ('warm ones, such as ochre, brick red and cream', 'cool ones, such as 
 VIEW = ('from the side', 'in a three-quarter view', 'from slightly above', 'from the front, turned a little', 'from slightly below')
 MOTIFS = ('a few large motifs with space between them', 'many small motifs, close together', 'large and small motifs mixed',
           'motifs in loose diagonal rows', 'motifs that overlap a little')
-OTHERS = ('what comes to mind second', 'something rare that still fits', 'the plainest kind')
+OTHERS = ('what comes to mind second', 'something pretty that one does not expect first', 'the plainest kind')
+
+COLOURED = {None: 'The background, and clothes that the request does not describe, have', 'tile': 'The motifs and the ground have', 'none': 'Clothes that the request does not describe have'}
 
 # What the request says about a line. Then the line is left out, whatever the helper would make of it.
 SAYS = {
@@ -38,7 +40,11 @@ SAYS = {
     'colours': re.compile(r'色調|色系|配色|主色|黑白|單色|水墨|素描|鉛筆|炭筆|剪影|膠片|底片|palette|monochrom|black.and.white|sepia|sketch|pencil|charcoal|silhouette|ink wash', re.I),
 }
 BEGIN = ('\nSeveral pictures are drawn from this request, and each one has to look clearly different. This is number {}. What the request says is fixed: '
-         'its subjects, counts, actions, place, time, light, weather, framing, colours and medium. Only what it leaves open goes this way:')
+         'its subjects and what they look like, their counts, actions, place, time, light, weather, framing, colours and medium. '
+         'Only what is around the subjects and how they are seen goes this way:')
+# The writer gets the look of a breed wrong, and the image model knows it.
+KNOWN = ('An animal, a plant or a thing that the request names is known to the image model. Call it by the name in the request, and say where it is and what it does. '
+         'Do not describe its head, ears, coat, parts or colours')
 END = '\nWrite about this one picture only. Do not mention the others or its number.'
 
 
@@ -48,6 +54,9 @@ def _pick(choices, number):
 
 def direction(number, request, backdrop=None, style=None):
     """What the helper is told for picture number of a batch, counted from 0. The first one is free, so it gets nothing.
+
+    Every line is about what is around the subject, or about how it is seen. A line that could also mean the subject itself changes it:
+    the built-in model then wrote about a grey Shiba with hanging ears.
 
     style: its own words can say how the light and the colours are. They count like the request."""
     if not number:
@@ -60,9 +69,11 @@ def direction(number, request, backdrop=None, style=None):
         lines += [] if fixed['camera'] else ['The main subject is seen ' + _pick(VIEW, number)]
     else:
         lines += [] if fixed['camera'] else ['The camera is ' + _pick(CAMERA, number)]
-        lines += [] if fixed['light'] else ['The light: ' + _pick(LIGHT, number) + '. Indoors it comes through a window or from lamps']
+        lines += [] if fixed['light'] else ['The light: ' + _pick(LIGHT, number)]
         lines += [] if fixed['surroundings'] else ['The surroundings: ' + _pick(SURROUNDINGS, number)]
     if style is None and not fixed['colours']:
-        lines.append('The large colours: ' + _pick(COLOURS, number))
-    lines.append('Everything else that is open, such as pose, clothes, material and the things nearby: ' + _pick(OTHERS, number))
+        lines.append((COLOURED.get(backdrop) or COLOURED[None]) + ' these colours: ' + _pick(COLOURS, number))
+    lines.append(('What people wear' if backdrop == 'none' else 'Small things nearby, and what people wear') + ' if the request does not say it: ' + _pick(OTHERS, number))
+    if not backdrop:  # Alone on nothing, the subject is all that there is to describe.
+        lines.append(KNOWN)
     return BEGIN.format(number + 1) + ''.join(f'\n- {line}.' for line in lines) + END

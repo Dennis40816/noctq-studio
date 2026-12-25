@@ -1,15 +1,20 @@
 """Use the page like a person would, in a real browser, against the ComfyUI stand-in."""
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from lab import Environment, Service, free_port, picture
+from programs import Together, place
+from test_folders import fill
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
 
@@ -19,6 +24,17 @@ def browser():
         return False
     look = "import('./driver.mjs').then(m=>process.exit(m.browserPath()?0:1))"
     return subprocess.run(['node', '-e', look], cwd=FLOWS.parent).returncode == 0
+
+
+def moving_pictures(folder):
+    """Two tries that failed, two drawings of one request, a group of four, and four more."""
+    fill(folder, 2, status='failed', result=None)
+    first, second = fill(folder, 2, 3)
+    fill(folder, 4, 5, family=f'{5:032x}')
+    fill(folder, 4, 9)
+    with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
+        c.execute("UPDATE jobs SET result=json_set(result, '$.redrawn', ?, '$.followed', json(?)) WHERE id=?", (second, json.dumps({'points': [{'want': '風箏', 'seen': '只有一條線', 'verdict': 'no'}]}), first))
+        c.execute('UPDATE jobs SET options=? WHERE id=?', (json.dumps({'redraw_of': first}), second))
 
 
 def trial_pictures(folder):
@@ -40,7 +56,9 @@ class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
 
     def flow(self, name):
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        with place(2 if name == 'looks' else 1) as waited, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # That one opens a second browser.
+            if waited > 1:
+                print(f'\nwaited {waited:.0f} s for a browser', file=sys.stderr)  # run_all.py takes it off again.
             more, guest = {}, None
             if name == 'talk':  # The second one stands for the Ollama of another program.
                 port = free_port()
@@ -52,7 +70,7 @@ class PageTest(unittest.TestCase):
                 more = {'tailscale': {'state': 'NeedsLogin'} if name == 'connect' else {}}
             if name == 'gone':
                 more = {'ollama': True, 'helper_clip': ''}
-            if name in ('settings', 'models', 'effort'):
+            if name in ('settings', 'models', 'effort', 'bring'):
                 more = {'ollama': True, 'basalt': True}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. These two begin there, because they turn the switch.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away')
@@ -70,8 +88,10 @@ class PageTest(unittest.TestCase):
                 env.start()
                 if away:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
-                if name == 'trash':
+                if name in ('trash', 'shelves', 'returned'):
                     env.fill_trash(230)
+                if name == 'beside':
+                    moving_pictures(env.folder)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
@@ -86,8 +106,8 @@ class PageTest(unittest.TestCase):
                 picture((1500, 520)).save(whole / 'more' / 'tall.png')
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
-                done = subprocess.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      capture_output=True, text=True, encoding='utf-8', timeout=240, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
+                done = Together().run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
+                                      timeout=240, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
@@ -95,7 +115,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('create', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'dialogs', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
+for _name in ('create', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

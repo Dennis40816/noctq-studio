@@ -3,7 +3,7 @@
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
 <number> in an answer becomes the picture of a batch that the words are for.
 For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
-of an error behind the answer), "refuse" (the text of an error with status 400) and "num_ctx" (of the model file). "vram" is the
+of an error behind the answer), "refuse" (the text of an error with status 400), "falls" (how often the model ends while it is loaded) and "num_ctx" (of the model file). "vram" is the
 memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
 Ollama from before 0.34.3}, and "thought" is what a model that shall think writes before its answer.
 "leaving" is how many seconds a model takes to leave the card.
@@ -17,7 +17,7 @@ from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
-         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': ''}
+         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': '', 'falls': 0}
 
 
 def began(body):
@@ -45,6 +45,9 @@ async def chat(request):
     body = await request.json()
     if state['refuse']:
         return web.json_response({'error': state['refuse']}, status=400)
+    if state['falls']:
+        state['falls'] -= 1
+        return web.json_response({'error': 'llama runner process has terminated: exit status 2'}, status=500)
     new = began(body)
     await asyncio.sleep(state['delay'])
     if body.get('stream'):

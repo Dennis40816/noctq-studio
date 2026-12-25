@@ -1,7 +1,9 @@
 """The conversation on the page: one question to a large model in Ollama or Basalt, and its answer word by word.
 
-POST /api/talk answers with one JSON object per line. When the page closes the connection, the question ends, whatever it
-waits for. The browser keeps the conversation. Nothing of it goes into a file or a log here, so of an error only the kind is logged.
+POST /api/talk answers with one JSON object per line. A question with an id goes on by itself until it is answered or stopped: a phone
+loses its connection whenever its screen goes dark. GET /api/talk/ID brings all that has come so far, and then the rest. Without an id
+the question ends with its connection. The browser keeps the conversation. An answer stays in the memory here for a while and nothing of it
+goes into a file or a log, so of an error only the kind is logged.
 """
 import asyncio
 import json
@@ -9,7 +11,7 @@ import logging
 import re
 from contextlib import suppress
 
-from aiohttp import ClientSession, ClientTimeout, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 import noctq_basalt
 import noctq_effort
@@ -24,7 +26,8 @@ RULES = ('請用臺灣慣用的繁體中文回答，就算問題是簡體字。�
 CONTEXT = 32768  # Only when the model file names no num_ctx. Another number than OpenCode uses would load the model again.
 KEEP = 120  # Seconds that the model stays after an answer, so that the next question is answered at once.
 LOOK = .2  # Seconds between two looks at the connection.
-SIGN = 5  # Seconds of silence until the page hears once more what its question waits for.
+SIGN = 5  # Seconds of silence until the page hears that its connection is still there. It looks for a new one after three times that.
+HELD = 86400  # Seconds that a finished answer waits for a page that lost its connection.
 waiting = 0  # Questions that are open.
 log = logging.getLogger('noctq-board.talk')
 
@@ -86,7 +89,7 @@ async def answer(session, model, messages, tell, send, think=None):
     able, context = await noctq_ollama.about(session, model)  # Before the line, so a missing model is said at once.
     if 'vision' not in able and any(m.get('images') for m in messages):
         raise RuntimeError('這個模型不能看圖。')
-    context, thoughts = context or CONTEXT, 0
+    context, thoughts, tries = context or CONTEXT, 0, 0
     async with LEASE.hold_async('talk', wait=float('inf'), tell=lambda text: tell('wait', text), uses=noctq_names.asked(model)) as held:
         ready = held.warm and held.model == model
         asked = there = False
@@ -116,10 +119,23 @@ async def answer(session, model, messages, tell, send, think=None):
                 await send({'done': 'length' if part.get('done_reason') == 'length' else 'stop',
                             'load': 0 if ready else round((part.get('load_duration') or 0) / 1e9, 1), 'full': round(read / context, 2)})
         try:
-            if fast:  # Not before the card is ours: an engine with other settings is ended, and somebody could be using it.
-                await noctq_basalt.ensure(session)
-            asked = True
-            await noctq_ollama.write(session, model, messages, context=context, stay=KEEP + 30, take=take, think=noctq_effort.usable(model, think))
+            while True:
+                try:
+                    if fast:  # Not before the card is ours: an engine with other settings is ended, and somebody could be using it.
+                        await noctq_basalt.ensure(session)
+                    elif tries:
+                        await noctq_ollama.ensure(session)
+                    asked = True
+                    await noctq_ollama.write(session, model, messages, context=context, stay=KEEP + 30, take=take, think=noctq_effort.usable(model, think))
+                    break
+                except (ClientError, RuntimeError) as exc:  # An engine that ends while it loads often manages it the second time.
+                    if there or tries or isinstance(exc, asyncio.TimeoutError) or not (isinstance(exc, ClientError) or getattr(exc, 'ended', False)):
+                        raise
+                    tries, ready = 1, False
+                    log.warning('A model was not loaded: %s. It is tried once more.', type(exc).__name__)
+                    tell('load', '第一次沒有載入成功，正在再試一次')
+                    await whole(asyncio.to_thread(noctq_ollama.unload, model))
+                    await whole(asyncio.to_thread(roomy, api))
         except asyncio.CancelledError:
             if ready:  # A question that is taken back does not push out what was there before it.
                 stay()
@@ -132,85 +148,157 @@ async def answer(session, model, messages, tell, send, think=None):
 def said(exc, model):
     """What the page says about an error. Our own texts also have words about the setting of the helper, which is another one."""
     words = re.findall('[^。]+。', str(exc)) if isinstance(exc, RuntimeError) else ()
-    return ''.join(s for s in words if '設定' not in s) or f"和 {'Basalt' if model in noctq_basalt.MODELS else 'Ollama'} 的連線中斷了。"
+    engine = 'Basalt' if model in noctq_basalt.MODELS else 'Ollama'
+    if isinstance(exc, asyncio.TimeoutError):
+        return f'{engine} 太久沒有回應，所以沒有答完。請再問一次。'
+    return ''.join(s for s in words if '設定' not in s) or f'{engine} 的程式中途結束了，所以沒有答完。請再問一次。'
 
 
-class Reply:
-    """The stream to the page. Until the first word it says what the question waits for."""
+class Question:
+    """One question and what has come of it. Its work goes on whoever listens, and everybody who listens gets all of it."""
 
-    def __init__(self, req):
-        self.req = req
-        # Set here, because the server adds its own headers after the stream has begun.
-        self.stream = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
-        self.told, self.answering = None, False
+    def __init__(self):
+        self.parts, self.anew, self.end, self.ended, self.work = [], 0, None, 0, None
+        self.news = asyncio.Event()  # Another one after every piece.
         self.tell('wait', '正在準備')
 
-    def gone(self):
-        return self.req.transport is None or self.req.transport.is_closing()
-
     def tell(self, state, text=None):
-        """The thread that stands in line calls this too, so it only leaves a note. watch() sends it."""
+        """The thread that stands in line calls this too, so it only leaves a note. listen() finds it."""
         self.state = {'state': state, **({'text': text} if text else {})}
 
-    async def _write(self, part):
-        await self.stream.write(json.dumps(part).encode() + b'\n')
-
     async def send(self, part):
-        if not self.answering:
-            self.answering = True
-            if self.state != self.told:  # The page always hears whether the model had to be loaded.
-                await self._write(self.state)
-        await self._write(part)
+        if 'text' not in part:
+            self.end = part
+        else:
+            if part.get('anew'):  # What came before was only a thought.
+                self.parts, self.anew = [], self.anew + 1
+            self.parts.append(part['text'])
+        self.news.set()
+        self.news = asyncio.Event()
 
-    async def watch(self, work):
-        """aiohttp does not end a request by itself when its connection closes."""
-        silent = 0
-        with suppress(ConnectionError):
-            while not self.gone():
-                await asyncio.sleep(LOOK)
+    async def listen(self, write, gone, late=False):
+        """Until the end, or until the page is gone. Before the first word it says what the question waits for. late: the page may have a part already. All of it comes in its place."""
+        told, seen, anew, silent = None, 0, 0, 0
+        while not gone():
+            news = self.news
+            if (self.parts or self.end) and not seen and self.state != told:  # The page always hears whether the model had to be loaded.
+                told = self.state
+                await write(told)
+            fresh, late = (late and bool(self.parts)) or anew != self.anew, late and not self.parts
+            if fresh:
+                seen, anew = 0, self.anew
+            pieces, end = self.parts[seen:], self.end
+            seen += len(pieces)
+            if fresh and len(pieces) > 1:
+                pieces = [''.join(pieces)]
+            for text in pieces:
+                await write({'text': text, **({'anew': True} if fresh else {})})
+            if end:
+                return await write(end)
+            try:
+                await asyncio.wait_for(news.wait(), LOOK)
+                silent = 0
+            except asyncio.TimeoutError:
                 silent += LOOK
-                if not self.answering and (self.state != self.told or silent >= SIGN):
-                    silent, self.told = 0, self.state
-                    await self._write(self.told)
-        work.cancel()
+                if not seen and (self.state != told or silent >= SIGN):
+                    silent, told = 0, self.state
+                    await write(told)
+                elif silent >= SIGN:
+                    silent = 0
+                    await write({'on': True})
 
 
 def mount_talk(app, board):
-    async def talk(req):
+    asked, closing = {}, []  # {id: Question}
+
+    async def go(q, model, messages, think):
         global waiting
-        try:
-            b = await board.body(req)
-        except (ValueError, TypeError):
-            return board.error(400, '資料格式不正確。')
-        try:
-            model, messages, think = question(b)
-        except ValueError as exc:
-            return board.error(400, str(exc))
-        out = Reply(req)
         waiting += 1
-        watch = asyncio.ensure_future(out.watch(asyncio.current_task()))
         try:
-            await out.stream.prepare(req)
             await board.looker.pause()
             await board.ahead.pause()
             async with ClientSession(timeout=ClientTimeout(total=None, connect=10, sock_read=noctq_ollama.PATIENCE)) as session:
-                await answer(session, model, messages, out.tell, out.send, think)
+                await answer(session, model, messages, q.tell, q.send, think)
         except Exception as exc:
-            if not out.gone():
-                log.warning('A question on the page was not answered: %s', type(exc).__name__)
-                with suppress(ConnectionError):
-                    await out.send({'error': said(exc, model)})
+            log.warning('A question on the page was not answered: %s', type(exc).__name__)
+            detail = getattr(exc, 'detail', '')
+            await q.send({'error': said(exc, model), **({'detail': detail} if detail else {})})
         finally:
-            watch.cancel()
             waiting -= 1
+            if not q.end and not closing:  # A page that hears no end asks again when the workbench is back.
+                await q.send({'done': 'stopped'})
+            q.ended = asyncio.get_running_loop().time()
             # A picture check that stood aside goes on: now when somebody asked for it or no model stays, else as soon as it has left.
             board.launch(board.look_now())
             board.looker.start()
             asyncio.get_running_loop().call_later(KEEP + 5, board.looker.start)
-        return out.stream
+
+    async def stream(req, q, late=False, alone=False):
+        """alone: nobody else can ask for this answer, so the question ends with the connection."""
+        # Set here, because the server adds its own headers after the stream has begun.
+        out = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+        # aiohttp does not end a request by itself when its connection closes.
+        gone = lambda: closing or req.transport is None or req.transport.is_closing()
+        try:
+            with suppress(ConnectionError):
+                await out.prepare(req)
+                await q.listen(lambda part: out.write(json.dumps(part).encode() + b'\n'), gone, late)
+        finally:
+            if alone and not q.end:
+                q.work.cancel()
+        if q.work and (alone or not gone()):
+            await asyncio.wait({q.work})  # The page hears of the end when the card is free.
+        return out
+
+    async def talk(req):
+        try:
+            b = await board.body(req)
+        except (ValueError, TypeError):
+            return board.error(400, '資料格式不正確。')
+        key = b.get('id') if isinstance(b.get('id'), str) else None
+        if key and key in asked:  # The page did not hear that it had arrived.
+            return await stream(req, asked[key], late=True)
+        try:
+            model, messages, think = question(b)
+        except ValueError as exc:
+            return board.error(400, str(exc))
+        now = asyncio.get_running_loop().time()
+        for old in [k for k, q in asked.items() if q.ended and now - q.ended > HELD]:
+            del asked[old]
+        q = Question()
+        if key:
+            asked[key] = q
+        q.work = asyncio.ensure_future(go(q, model, messages, think))
+        return await stream(req, q, alone=not key)
+
+    async def more(req):
+        q = asked.get(req.match_info['id'])
+        return await stream(req, q, late=True) if q else board.error(404, '這一題已經不在工作台裡。')
+
+    async def stop(req):
+        q = asked.get(req.match_info['id'])
+        if not q:  # It was stopped before it arrived, so it does not begin any more.
+            q = asked[req.match_info['id']] = Question()
+            q.ended = asyncio.get_running_loop().time()
+            await q.send({'done': 'stopped'})
+        elif q.work and not q.work.done():
+            q.work.cancel()
+            await asyncio.wait({q.work}, timeout=20)
+        return board.reply({'stopped': True})
+
+    async def leave(_app):
+        closing.append(True)
+        works = [q.work for q in asked.values() if q.work and not q.work.done()]
+        for work in works:
+            work.cancel()
+        if works:
+            await asyncio.wait(works, timeout=20)
 
     async def rules(_req):
         return board.reply({'rules': RULES})
 
+    app.on_shutdown.append(leave)
     app.router.add_get('/api/talk', rules)
     app.router.add_post('/api/talk', talk)
+    app.router.add_get('/api/talk/{id}', more)
+    app.router.add_post('/api/talk/{id}/stop', stop)
