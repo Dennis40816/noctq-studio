@@ -3627,9 +3627,9 @@ function createStudio(){
   // Room at the right of the picture for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight;desktop.classList.toggle('roomy',!now&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
   el('toWall').hidden=now||making||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
-  if(was!==now){if(now){renderReel();desktop.scrollTop=mark;}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>innerHeight*.5);}
+  if(was!==now){if(now){renderReel();desktop.scrollTop=mark;}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
  }
- desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>innerHeight*.5);wallAsks();},{passive:true});
+ desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>90);wallAsks();},{passive:true});
  new ResizeObserver(()=>{if(onWall())renderReel();else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
  function shaped(value){const v=String(value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.

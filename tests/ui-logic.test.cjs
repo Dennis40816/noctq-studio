@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['board.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'wall.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent'];
+const names = ['ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -19,6 +19,24 @@ test('a model thinks as much as was chosen, as long as it can', () => {
   // [the levels, what was chosen, what the page shows, what it sends]
   for (const [levels, chosen, now, sent] of [[some, undefined, 'off', undefined], [some, 'high', 'high', 'high'], [some, 'off', 'off', undefined], [some, 'max', 'off', undefined], [always, undefined, 'low', undefined], [always, 'low', 'low', 'low'], [always, 'off', 'low', undefined], [[], 'high', '', undefined], [null, 'high', '', undefined], [undefined, undefined, '', undefined]])
     assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
+});
+
+test('the wall shows every picture in its order and in its shape', () => {
+  const kinds = [1.78, 1.5, 1, .75, .5625, 1.33, 2.4, .42], shapes = Array.from({length: 300}, (_, n) => kinds[n * 7 % 8]);
+  for (const [width, want, gap] of [[390, 140, 3], [360, 130, 3], [1392, 225, 6], [1872, 240, 6]]) for (const count of [1, 2, 5, 40, 300]) for (const ends of [true, false]) {
+    const {boxes, height} = ui.wallRows(shapes.slice(0, count), width, want, gap, ends), rows = new Map(), about = `${count} pictures on ${width}`; assert.equal(boxes.length, count, about);
+    boxes.forEach((b, n) => { rows.set(b.y, [...rows.get(b.y) ?? [], b]); assert.ok(Math.abs(b.w / b.h / shapes[n] - 1) < .12, `${about}: ${n} is ${b.w}x${b.h} and should be ${shapes[n]}`); });
+    const all = [...rows.values()]; assert.ok(all.every(r => r.every((b, n) => !n || b.x === r[n - 1].x + r[n - 1].w + gap)), about + ': side by side'); assert.ok(all.every(r => r.at(-1).x + r.at(-1).w <= width + 1), about + ': inside');
+    assert.ok(all.slice(0, -1).every(r => Math.abs(r.at(-1).x + r.at(-1).w - width) <= 1), about + ': the rows are full'); assert.equal(height, all.at(-1)[0].y + all.at(-1)[0].h, about);
+  }
+  // Beside the large picture they fill the room to its edges, and lose no more than a narrow edge for it.
+  let filled = 0;
+  for (const [width, height] of [[560, 640], [400, 520], [700, 700], [300, 250]]) {
+    const {boxes} = ui.wallBeside(shapes, width, height, 180, 6); if (!boxes.length) continue; filled++;
+    assert.equal(Math.max(...boxes.map(b => b.x + b.w)), width); assert.equal(Math.max(...boxes.map(b => b.y + b.h)), height);
+    boxes.forEach((b, n) => assert.ok(Math.abs(Math.log(b.w / b.h / shapes[n])) < .27, `${n} is ${b.w}x${b.h} and should be ${shapes[n]}`));
+  }
+  assert.ok(filled > 1, 'there is a way to fill most of them');
 });
 
 test('the browser can read every script of the page', () => {
