@@ -55,12 +55,12 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
 function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
  const list=all=>all.join('、');
  return ['改圖和畫新圖都有：','- 畫質：'+quality.join('／')+'。',
-  turbo&&'- 步數：完整／加速。在「其他」的「進階」裡，預設是完整。加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。',
+  turbo&&'- 步數：完整／加速。在「進階」裡，預設是完整。加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不指定'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
   '- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
   '只有改圖時有：','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 局部：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
   '- 畫面範圍：原圖比例，或延伸到 '+list(ratios)+'。','- 改原圖／只借風格。',
-  '只有畫新圖時有：','- 比例：'+list(ratios)+'。','- 排除詞：寫不要出現的東西。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
+  '只有畫新圖時有：','- 形狀：'+list(ratios)+'。','- 不要出現：寫不要的東西。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
 }
 // How this model edits. docs/GUIDE.md says the same to the person.
 const EDITS=`- 每次改圖，它都看得到底圖，也會照著底圖畫。要求寫得含糊時，它就照抄底圖，看起來像沒有改。

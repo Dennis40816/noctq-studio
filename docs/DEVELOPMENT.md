@@ -39,6 +39,7 @@ node --check board_ui/board.js
 node --check board_ui/chain.js
 node --check board_ui/apart.js
 node --check board_ui/repair.js
+node --check board_ui/howto.js
 node --check board_ui/room.js
 node --check board_ui/diagnose.js
 node --check board_ui/talk.js
@@ -183,6 +184,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。頁面流程是 `apart` |
+| 怎麼畫：一行字與五列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |

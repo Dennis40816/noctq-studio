@@ -359,12 +359,12 @@ button.cell{cursor:pointer}
 #countMenu>label:has(#candidateCount){grid-area:1/2;justify-self:end}
 #varyRow .opt{gap:8px;font-size:14px}
 #varyRow input{width:17px;min-width:17px;flex:none}
-#setBox>.pop{position:static;padding:0}
-#setBox>.pop>summary{grid-column:1/-1;display:grid;grid-template-columns:84px minmax(0,1fr) 18px;align-items:center;gap:12px;width:100%;height:auto;min-height:46px;padding:0 4px;border-radius:12px;cursor:pointer;list-style:none;text-align:left;white-space:nowrap}
-#setBox>.pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
-#setBox>.pop>summary:hover{background:var(--hover)}
-#setBox>.pop>summary>span{overflow:hidden;text-overflow:ellipsis}
-#setBox>.pop>.sheet{position:absolute;inset:auto 10px 62px;width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
+#setBox .pop{position:static;padding:0}
+#setBox .pop>summary{grid-column:1/-1;display:grid;grid-template-columns:84px minmax(0,1fr) 18px;align-items:center;gap:12px;width:100%;height:auto;min-height:46px;padding:0 4px;border-radius:12px;cursor:pointer;list-style:none;text-align:left;white-space:nowrap}
+#setBox .pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
+#setBox .pop>summary:hover{background:var(--hover)}
+#setBox .pop>summary>span{overflow:hidden;text-overflow:ellipsis}
+#setBox .pop>.sheet{position:absolute;inset:auto 10px 62px;width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:40px;height:40px;margin:-8px 0 -8px -10px;border-radius:12px}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:22px}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--hue)}
@@ -443,7 +443,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 .column #countMenu>label>span{position:absolute;clip-path:inset(50%)}
 .column #countMenu>label input{width:52px;padding-inline:8px;text-align:center}
 .column #countMenu .switch button{min-width:42px}
-.column #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
+.column #setBox .pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
 .column #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .column #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
 .column .shape{min-width:0;padding-inline:3px}
@@ -519,8 +519,8 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #countMenu>label input{width:64px}
  #setBox #preset{margin-left:-13px}
  #shapeBox>:has(>#shapeTitle),#shapeBox>#shapeTitle{align-self:start;margin-top:17px} /* beside the first row of the shapes */
- #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
- #setBox>.pop>.sheet{inset:auto 8px 58px;max-height:min(var(--menu),calc(100dvh - 124px))}
+ #setBox .pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
+ #setBox .pop>.sheet{inset:auto 8px 58px;max-height:min(var(--menu),calc(100dvh - 124px))}
  #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
  #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
  .shape{min-width:0;padding-inline:3px}
@@ -592,9 +592,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  .wall>#reel{grid-area:1/2/5/4}
  .wall>#about:not(.open){padding:8px 96px 0 8px;height:60px}
 }
-@media(max-width:389px),(min-width:1000px) and (max-width:1400px){
- #circleOpen>span{position:absolute;clip-path:inset(50%)}
-}
+@media(max-width:345px){#circleOpen>span{position:absolute;clip-path:inset(50%)}}
 @media(max-width:374px){
  #canvasAgain span{position:absolute;clip-path:inset(50%)}
  #canvasEdit{gap:8px;padding-left:7px}

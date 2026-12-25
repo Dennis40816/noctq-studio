@@ -559,11 +559,10 @@ const queue=(()=>{
 const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16','phone'];
 let shapesDrawn='';
 function nameSettings(){
- const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖';
- const atHome=!!studio?.home(),usual=wantedPreset==='quality',rest=[!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''],join=x=>x.filter(Boolean).join(' · '),told=join([wide,many+' 張',style?.name,...rest]),name=news&&aspect.value==='phone'?'手機':wide,seen=join(atHome?[name,many+' 張']:[name,many+' 張',style?.name,...rest]); // On home the style has a button of its own, and the rest is one press away.
- const words=el('setWords'),button=el('setOpen');if(words.textContent!==seen)words.textContent=seen;
- button.title='怎麼畫：'+told;button.setAttribute('aria-label',button.title);button.classList.toggle('changed',!!style&&!atHome||!usual||many!=='1'||!!testSeed?.value||(news?aspect.value!=='16:9':!!size.value));
- const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'背景、步數、種子';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
+ const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖',usual=wantedPreset==='quality';
+ const button=el('setOpen');button.title='怎麼畫：'+[wide,many+' 張',style?.name,!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · ');button.setAttribute('aria-label',button.title);
+ button.classList.toggle('changed',!!style||!usual||many!=='1'||!!testSeed?.value||(news?aspect.value!=='16:9':!!size.value));
+ const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'找設定、畫質、種子、背景';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
  // The shapes stand there as shapes. The two lists stay what holds the choice.
  const list=news?aspect:size,offers=[...list.options].map(o=>[o.value,o.disabled]),key=JSON.stringify([news,offers,list.disabled]);
  if(key!==shapesDrawn){
@@ -573,9 +572,10 @@ function nameSettings(){
    mark.style.width=Math.round(w*k)+'px';mark.style.height=Math.round(h*k)+'px';if(value==='own'||!value)mark.style.borderStyle='dashed';
    b.dataset.shape=value;b.disabled=off||list.disabled;b.append(mark,value==='own'?'自訂':value==='phone'?'手機':value||'同原圖');b.setAttribute('aria-label',(news?'':'延伸到 ')+(value==='own'?'自訂尺寸':value==='phone'?'直拿的手機，'+PHONE_SIZE.replace('x',' × '):value?value+' '+(ASPECT_NAMES[value]??''):'和原圖一樣'));return b;
   }));
-  el('shapeTitle').textContent=news?'比例':'範圍';for(const x of [aspect,size])x.tabIndex=-1;
+  el('shapeTitle').textContent=news?'形狀':'範圍';for(const x of [aspect,size])x.tabIndex=-1;
  }
  for(const b of el('shapes').children){const on=String(b.dataset.shape===list.value);if(b.getAttribute('aria-pressed')!==on)b.setAttribute('aria-pressed',on);}
+ noctqHow.draw();
 }
 for(const select of [el('aspect'),size])select.addEventListener('change',()=>nameSettings());
 function setButton(){
@@ -587,7 +587,7 @@ function setButton(){
  submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
  submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
- submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改圖'):'開始生圖';
+ submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改'):'開始畫';
  if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':submit.textContent;el('setGo').disabled=submit.disabled&&!only;}
@@ -721,7 +721,7 @@ writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)ret
 function showWriting(short,own,writing){
  const now=lengthNow(),span=spanOf(now),told=!short?'先寫幾個字':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'自動補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
  if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
- el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
+ noctqHow.picks();el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
 }
 function showLength(){
  const now=lengthNow(),span=spanOf(now),listed=[...writeLength.options].some(o=>o.value===now),own=!!span&&(typedSpan||!listed);
@@ -829,7 +829,7 @@ function renderSteps(){
  const own=usesText()&&ownNegative();
  el('stepsBox').hidden=!PAGE.turboLora;el('stepsChip').hidden=!PAGE.turboLora||allSteps;
  for(const x of document.getElementsByName('steps')){x.checked=(x.value==='turbo')===turboNow();x.disabled=own;}
- el('stepsHint').textContent=own?'填了自己的排除詞，這張會用完整步數。':'';
+ el('stepsHint').textContent=own?'自己寫了不要出現的東西，這張會用完整步數。':'';
 }
 function setSteps(all){touchComposer();allSteps=all;controls(true);save();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value==='all');
@@ -1274,10 +1274,9 @@ el('realExample').onclick=()=>{
  takeExample('A photorealistic full-body photograph of a woman in her twenties with long wavy blonde hair, blonde eyelashes and large blue eyes. She has very large fennec fox ears and a big fluffy fox tail. She wears a pink sweater, an oversized black winter coat with gold trim, a long blue maxi skirt and a red scarf. She sits beside a campfire in the wilderness at night, playing an acoustic guitar. Warm firelight falls on her face, and the Milky Way fills the sky above her.');
 };
 const testSeed=el('testSeed');
-// A dot on 更多 when something in there differs from the defaults.
+// A dot on 進階 when something in there differs from the defaults.
 const deepChanged=()=>testSeed.value!==''||wantedNegative!==null&&wantedNegative!==negativePrompt||!!PAGE.turboLora&&!allSteps;
 function markExtras(){examples.classList.toggle('changed',!!backdropNow()||deepChanged());}
-examples.addEventListener('toggle',()=>{if(examples.open&&deepChanged())el('extraMore').open=true;});
 // A field that has to be looked at may be behind several doors.
 el('form').addEventListener('invalid',e=>reveal(e.target),true); // The browser says nothing about a field that is put away.
 function reveal(node){studio.make(true);if(el('setBox').contains(node))openSet(true);for(let d=node.closest('details');d;d=d.parentElement.closest('details'))d.open=true;}
@@ -1618,7 +1617,7 @@ function wireTold(box,facts,more){
 }
 document.querySelector('#saidRow>.advice').onclick=()=>{studio.info(true);el('infoClose').focus({preventScroll:true});};
 el('saidWords').onclick=()=>studio.reuse(data.jobs.find(j=>j.id===studio.current()));
-// The pictures that one press on 開始生圖 made, in the order they were drawn. An older series is known by its sentence.
+// The pictures that one press on 開始畫 made, in the order they were drawn. An older series is known by its sentence.
 function seriesOf(j){
  const there=x=>x&&(x===j||x.result&&!x.missing&&!x.archived_at&&placeOf(x)===placeOf(j)||x.id===data.active),b=[data.batch,data.last_batch].find(b=>b?.total>1&&b.ids?.includes(j.id));
  if(b){const jobs=b.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(there);return {jobs,key:b.id,ids:b===data.batch?b.ids:jobs.map(x=>x.id),total:b===data.batch?b.total:jobs.length};}
@@ -1740,7 +1739,7 @@ function fillParts(j,same){
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖'],...(j.style_urls??[]).map(url=>[url,'','畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);refs.append(x);}
  refs.hidden=!refs.children.length;
  const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
-  deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['排除詞',typeof r?.negative==='string'?r.negative||'不使用':'']];
+  deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['不要出現',typeof r?.negative==='string'?r.negative||'不使用':'']];
  for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;b.textContent=value;return [a,b];}));
  const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const actions=el('infoActions'),extra=el('infoExtra');actions.replaceChildren();extra.replaceChildren();
@@ -1970,7 +1969,7 @@ function initWorkflowInspector(){
     ['模型',graph['1'].inputs.unet_name],['CLIP',graph['2'].inputs.clip_name+' · '+graph['2'].inputs.type],
     ['VAE',graph['3'].inputs.vae_name],['畫風 LoRA',loraOf('60')],['加速 LoRA',loraOf('29')],['姿勢控制',graph['61']&&graph['61'].inputs.name+' · 強度 '+graph['65'].inputs.strength],['取樣',k.steps+' 步 · CFG '+k.cfg+' · '+k.sampler_name+' · '+k.scheduler+(k.denoise<1?' · 重畫 '+Math.round(k.denoise*100)+'%':'')],
     ...['30','23','28','22','20','21'].filter(id=>graph[id]).map(id=>[graph[id].class_type,Object.entries(graph[id].inputs).filter(([name])=>name!=='model').map(([name,v])=>name+' '+v).join(' · ')]),
-    ['種子',k.seed],['提示詞',graph[ref?'5':'4'].inputs.prompt],...(ref?[]:[['排除詞',graph['4'].inputs.negative_prompt||'不使用']])
+    ['種子',k.seed],['提示詞',graph[ref?'5':'4'].inputs.prompt],...(ref?[]:[['不要出現',graph['4'].inputs.negative_prompt||'不使用']])
    ];
    for(const [name,value] of values){
     const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=name;dd.textContent=value;fields.append(dt,dd);
@@ -2679,14 +2678,14 @@ el('form').onsubmit=async e=>{
   if(total>1)quantity.value='1';
   // Whoever went to another place meanwhile stays there. What was sent leaves its box all the same.
   const here=kind===studio.kind(),newerDraft=revision!==(here?composerRevision:studio.box(kind).revision)||restoreAtSubmit!==restoreRequest;
-  if(!newerDraft&&!here){studio.lay({text:'',written:null,...(text?{}:{size:'',backdrop:''})});artPicked=false;controls(true);save();if(waits)linedUp();}
+  if(!newerDraft&&!here){studio.lay({text:'',written:null,...(text?{}:{size:'',backdrop:''}),...noctqHow.left(used.slots[0])});artPicked=false;controls(true);save();if(waits)linedUp();}
   else if(!newerDraft){
    const hold=!!(mode==='edit'&&slots[0]&&j.reference_url&&studio?.onDraft());
    // Pictures, mask and style stay, so a second instruction works on the same material.
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    // The style stays: the next edit keeps it, and so does the next new picture.
    artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
-   el('wideDone').click();prompt.value='';controls(true);save();if(!waits){studio?.show(j,true,hold);if(total>1)studio?.gather(j);} // The whole screen for the words has nothing more to show.
+   el('wideDone').click();prompt.value='';noctqHow.spent();controls(true);save();if(!waits){studio?.show(j,true,hold);if(total>1)studio?.gather(j);} // The whole screen for the words has nothing more to show.
   }
   el('search').value='';el('filter').value='all';draw();
   if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits&&here){studio?.make(false);linedUp();}
@@ -3953,7 +3952,7 @@ function createStudio(){
  desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>90);wallAsks();},{passive:true});
  new ResizeObserver(()=>{if(onWall())renderReel();else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
  function shaped(value){const v=String(value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
- // The pictures of one press on 開始生圖 stand side by side, all of the same size, from the first moment on and until one of them is chosen.
+ // The pictures of one press on 開始畫 stand side by side, all of the same size, from the first moment on and until one of them is chosen.
  // abreast: the key of the series that is seen as a whole.
  let abreast='',batchOf=null;
  const cells=el('canvasSet'),asWhole=()=>{const s=abreast&&job&&!making&&!onWall()?seriesOf(job):null;return s?.key===abreast&&s.total>1?s:null;};
@@ -4302,7 +4301,7 @@ function createStudio(){
   el('canvasAgain').hidden=!on;
   // The switch: the picture that is changed, or a new one.
   const base=slots[0],small=base&&(base.result?.thumb_url||base.url);put(el('modePicture'),small??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
-  el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j?'改這張':'改照片';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈選';el('circleOpen').classList.toggle('on',!!regionFile);
+  el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j?'改這張':'改照片';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈一塊';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   noctqApart.draw(making&&!prompt.value.trim());el('modeNew').classList.toggle('waits',!!base&&!!aside.text.trim());
   const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
@@ -4381,7 +4380,7 @@ function createStudio(){
   leaveHome();if(previous?.id!==from.id){epoch++;pin=null;intent='edit';setBase(from,true);controls(true);}job=from;wall=false;abreast='';paint(true);make(true);
  }
  function reuse_(j){if(!j)return;toBox(j);sayAgain(j);caret();}
- noctqChain.wire();noctqRepair.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
+ noctqChain.wire();noctqRepair.wire();noctqHow.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
@@ -6075,7 +6074,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   // Nobody knows how long the work of another program takes. A model that it only keeps is given up at once.
   const taken=lease?.state==='busy'&&(!lease.mine||lease.task==='chat'),pace=taken?'等待顯卡':usual?'約 '+formatDuration(usual):known?'約 '+formatDuration(known):'';
   const line=[said,pace].filter(Boolean).join(' · ');
-  if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();
+  if(el('sizenote').textContent!==line)el('sizenote').textContent=line;el('sizenote').title=paceText();noctqHow.pace(pace);
  }
  window.noctqSizeChanged=updateSize;size.addEventListener('change',updateSize);el('thumb1').addEventListener('load',updateSize);
  new MutationObserver(updateSize).observe(el('regionStatus'),{childList:true,characterData:true,subtree:true});

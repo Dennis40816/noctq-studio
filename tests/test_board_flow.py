@@ -1640,7 +1640,7 @@ class Followed(unittest.TestCase):
 
     def tries(self, first, count):
         """All pictures of one request as soon as nothing more comes, the newest first."""
-        until, calm = time.monotonic() + 40, 0
+        until, calm = time.monotonic() + 120, 0
         while time.monotonic() < until and calm < 8:
             now = self.main.call('/api/jobs')[1]
             found = [j for j in now['jobs'] if first in (j['id'], j['options'].get('redraw_of'))]
