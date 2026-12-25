@@ -3664,6 +3664,7 @@ controls(true);count();poll();
 (function initRegionDraw(){
  const dialog=el('drawDialog'), view=el('drawCanvas'), base=el('drawBase'), cursor=el('drawCursor');
  const paint=document.createElement('canvas'), pc=paint.getContext('2d',{willReadFrequently:true}), vc=view.getContext('2d');
+ let chosen=null, path=null; // chosen: the sides of what is selected
  let source=null, mode='paint', drawing=false, ready=false, encoding=false, last=null, keypoint={x:0,y:0}, serial=0;
  const say=text=>{el('drawMessage').textContent=text};
  const back=[],forward=[];
@@ -3694,10 +3695,10 @@ controls(true);count();poll();
   for(let i=0;i<mask.length;i++)if(mask[i]>=128){
    const x=i%w,y=Math.floor(i/w);l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);count++;
   }
-  box.hidden=!count||Math.max(w,h)<=1024;
+  box.hidden=!count||Math.max(w,h)<=1024;chosen=count?{l,t,r,b}:null;nearer();
   badShape=false;el('drawApply').disabled=encoding;
   if(!count){el('maskStats').textContent='尚未選取';return}
-  let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';
+  let summary='可修改 '+(100*count/(w*h)).toFixed(1)+'%';const brief=summary;
   if(!box.hidden){
    l=Math.max(0,l-90);t=Math.max(0,t-90);r=Math.min(w,r+90);b=Math.min(h,b+90);
    Object.assign(box.style,{left:l*100/w+'%',top:t*100/h+'%',width:(r-l)*100/w+'%',height:(b-t)*100/h+'%'});
@@ -3707,6 +3708,7 @@ controls(true);count();poll();
    if(badShape)summary+=' · 選區太'+(ratio>1?'扁，請加高':'窄，請加寬')+'後再套用';
    el('drawApply').disabled=badShape||encoding;
   }else summary+=' · 整張推論，僅回貼選區';
+  if(narrow.matches){el('maskStats').textContent=badShape?summary.split(' · ').at(-1):brief;return;}
   el('maskStats').textContent=summary+' · 邊緣依選區大小自動羽化 0–6 px'; // the server picks the width
  }
  function pickColor(p){
@@ -3741,10 +3743,19 @@ controls(true);count();poll();
  function enlarge(factor){
   wide=factor;base.style.maxWidth='none';base.style.maxHeight='none';
   base.style.width=Math.round(Math.min(wrap.clientWidth/view.width,(narrow.matches?wrap.clientHeight:innerHeight*.5)/view.height,1)*view.width*factor)+'px';
-  whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
+  nearer();whole.hidden=wide<1.005;whole.firstChild.textContent=wide.toFixed(1)+' 倍';whole.setAttribute('aria-label','放大 '+wide.toFixed(1)+' 倍，按一下看整張');
  }
  el('maskZoom').onchange=()=>enlarge(Number(el('maskZoom').value));
  whole.onclick=()=>{el('maskZoom').value='1';enlarge(1);};
+ // One press leads to what is chosen, and the next one back to the whole picture.
+ const near=el('maskNear');
+ const nearest=()=>{const fit=Math.min(wrap.clientWidth/view.width,wrap.clientHeight/view.height,1);return chosen?Math.max(1,Math.min(8,.7*Math.min(wrap.clientWidth/((chosen.r-chosen.l)*fit),wrap.clientHeight/((chosen.b-chosen.t)*fit)))):1;};
+ function nearer(){near.hidden=!chosen||wide>=1.005||nearest()<1.3;}
+ near.onclick=()=>{const {l,t,r,b}=chosen;enlarge(nearest());wrap.scrollLeft=(l+r)/2/view.width*work.offsetWidth-wrap.clientWidth/2;wrap.scrollTop=(t+b)/2/view.height*work.offsetHeight-wrap.clientHeight/2;};
+ function zoomAt(factor,x,y){
+  const r=work.getBoundingClientRect(),w=wrap.getBoundingClientRect(),at=[(x-r.left)/r.width,(y-r.top)/r.height];
+  enlarge(factor);wrap.scrollLeft=at[0]*work.offsetWidth-(x-w.left);wrap.scrollTop=at[1]*work.offsetHeight-(y-w.top);
+ }
  // Two fingers move and enlarge it, as on every other picture. What the first one drew until the second came is taken back.
  // While they hold it, it only looks larger. The page is laid out once, when one of them leaves.
  const touches=new Map();let pinched=null,due=0;
@@ -3778,7 +3789,41 @@ controls(true);count();poll();
   el('maskStats').textContent='';el('maskBox').hidden=true;base.style.width='';
  });
 
- function setMode(next){mode=next;el('pickColor').setAttribute('aria-pressed',String(next==='color'));el('toleranceWrap').hidden=next!=='color';el('drawPaint').setAttribute('aria-pressed',String(next==='paint'));el('drawErase').setAttribute('aria-pressed',String(next==='erase'));}
+ const TOOLS={loop:['drawLoop','把要改的地方圈起來，裡面會自動填滿。兩指可以放大。'],box:['drawFrame','從一角拉到另一角。兩指可以放大。'],paint:['drawPaint','塗在要改的地方。放大之後，筆刷會跟著變細。'],erase:['drawErase','擦掉不想改的部分。放大之後，會擦得更細。'],
+  move:['drawMove','一指拖動畫面。點兩下放大，再點兩下看整張。'],color:['pickColor','點一下圖，選起顏色相近的一整塊。']};
+ function setMode(next){
+  mode=next;path=null;dialog.dataset.mode=next;for(const name in TOOLS)el(TOOLS[name][0]).setAttribute('aria-pressed',String(name===next));el('toleranceWrap').hidden=next!=='color';
+  if(ready){redraw();if(narrow.matches)say(TOOLS[next][1]);}
+ }
+ // On a phone the brush keeps its size on the screen, so it gets finer when the picture is enlarged.
+ const brush=()=>Number(el('drawSize').value)/(narrow.matches?wide:1),perDot=()=>view.width/view.getBoundingClientRect().width;
+ // An outline: what is inside gets chosen when the finger leaves. path: its points so far, in pixels of the picture.
+ const isShape=()=>mode==='loop'||mode==='box';
+ const corners=()=>mode!=='box'?path:path.length<2?[]:[path[0],{x:path[1].x,y:path[0].y},path[1],{x:path[0].x,y:path[1].y}];
+ const trace=(c,points)=>{c.beginPath();points.forEach((q,i)=>i?c.lineTo(q.x,q.y):c.moveTo(q.x,q.y));};
+ function outline(){
+  redraw();const points=corners(),k=perDot();if(points.length<2)return;
+  vc.save();vc.lineJoin=vc.lineCap='round';trace(vc,points);vc.closePath();vc.fillStyle='rgba(255,90,65,.45)';vc.fill();
+  if(mode==='loop')trace(vc,points);vc.strokeStyle='#111';vc.lineWidth=5*k;vc.stroke();vc.strokeStyle='#fff';vc.lineWidth=2.5*k;vc.stroke();vc.restore();
+ }
+ function enclose(){
+  const points=corners();path=null;let area=0,long=0;
+  points.forEach((a,i)=>{const b=points[(i+1)%points.length];area+=a.x*b.y-b.x*a.y;long+=Math.hypot(b.x-a.x,b.y-a.y);});
+  if(long<20*perDot()){redraw();return;} // a tap
+  const line=mode==='loop'&&Math.abs(area)/2<.012*long*long;remember();pc.globalCompositeOperation='source-over';pc.strokeStyle=pc.fillStyle='white';trace(pc,points);
+  // Somebody who draws across a thing and not around it means the thing as well.
+  if(line){pc.lineCap=pc.lineJoin='round';pc.lineWidth=brush();pc.stroke();}else{pc.closePath();pc.fill();}
+  redraw();if(!narrow.matches)say('已修改選區；套用前不會變更原遮罩。');
+ }
+ // The finger hides what it draws on. This shows it beside the finger.
+ const loupe=el('maskLoupe'),glass=loupe.getContext('2d');let side='left';
+ function magnify(e){
+  const p=position(e),w=wrap.getBoundingClientRect(),k=perDot(),size=116,span=size*k/2,x=p.x-span/2,y=p.y-span/2,n=loupe.width;
+  glass.fillStyle='#0b0d13';glass.fillRect(0,0,n,n);glass.drawImage(base,x,y,span,span,0,0,n,n);glass.globalAlpha=Number(view.style.opacity)||1;glass.drawImage(view,x,y,span,span,0,0,n,n);glass.globalAlpha=1;
+  const round=isShape()?7:Math.max(4,brush()/2/span*n);glass.beginPath();glass.arc(n/2,n/2,round,0,Math.PI*2);glass.lineWidth=5;glass.strokeStyle='#111';glass.stroke();glass.lineWidth=2.5;glass.strokeStyle='#fff';glass.stroke();
+  if(e.clientY<w.top+size+50){if(e.clientX<w.left+size+50)side='right';else if(e.clientX>w.right-size-50)side='left';}
+  loupe.style.top=w.top+8+'px';loupe.style.left=(side==='left'?w.left+8:w.right-size-8)+'px';loupe.hidden=false;
+ }
  function redraw(){
   vc.clearRect(0,0,view.width,view.height);vc.globalCompositeOperation='source-over';vc.drawImage(paint,0,0);
   vc.globalCompositeOperation='source-in';vc.fillStyle='rgb(255,90,65)';vc.fillRect(0,0,view.width,view.height);vc.globalCompositeOperation='source-over';
@@ -3786,8 +3831,8 @@ controls(true);count();poll();
  function position(e){const r=view.getBoundingClientRect();return {x:Math.max(0,Math.min(view.width-1,(e.clientX-r.left)*view.width/r.width)),y:Math.max(0,Math.min(view.height-1,(e.clientY-r.top)*view.height/r.height))};}
  function mark(a,b){
   if(!ready||encoding)return;
-  pc.globalCompositeOperation=mode==='paint'?'source-over':'destination-out';pc.strokeStyle='white';pc.fillStyle='white';pc.lineCap=pc.lineJoin='round';pc.lineWidth=Number(el('drawSize').value);
-  pc.beginPath();pc.moveTo(a.x,a.y);pc.lineTo(b.x,b.y);pc.stroke();pc.beginPath();pc.arc(b.x,b.y,pc.lineWidth/2,0,Math.PI*2);pc.fill();pc.globalCompositeOperation='source-over';redraw();say('已修改選區；套用前不會變更原遮罩。');
+  pc.globalCompositeOperation=mode==='paint'?'source-over':'destination-out';pc.strokeStyle='white';pc.fillStyle='white';pc.lineCap=pc.lineJoin='round';pc.lineWidth=brush();
+  pc.beginPath();pc.moveTo(a.x,a.y);pc.lineTo(b.x,b.y);pc.stroke();pc.beginPath();pc.arc(b.x,b.y,pc.lineWidth/2,0,Math.PI*2);pc.fill();pc.globalCompositeOperation='source-over';redraw();if(!narrow.matches)say('已修改選區；套用前不會變更原遮罩。');
  }
  function keyCursor(){cursor.hidden=false;cursor.style.left=(100*keypoint.x/view.width)+'%';cursor.style.top=(100*keypoint.y/view.height)+'%';}
  function u32(n){const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n>>>0);return b;}
@@ -3855,34 +3900,46 @@ controls(true);count();poll();
   const zipped=new Uint8Array(await new Response(stream).arrayBuffer()),header=new Uint8Array(13),dv=new DataView(header.buffer);dv.setUint32(0,w);dv.setUint32(4,h);header[8]=8;header[9]=0;
   return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zipped),chunk('IEND',new Uint8Array())],{type:'image/png'});
  }
- el('drawPaint').onclick=()=>setMode('paint');el('drawErase').onclick=()=>setMode('erase');
+ let liked=null;for(const name of ['loop','box','paint','erase','move'])el(TOOLS[name][0]).onclick=()=>{if(name!=='erase'&&name!=='move')liked=name;setMode(name);};
+ const more=el('maskMore'),showMore=on=>{dialog.classList.toggle('more',on);more.setAttribute('aria-expanded',String(on));more.textContent=on?'收起':'更多';};
+ more.onclick=()=>{showMore(!dialog.classList.contains('more'));if(wide<1.005)enlarge(1);};
  let sized=false;el('drawSize').oninput=e=>{sized||=!!e;el('drawSizeValue').textContent=el('drawSize').value};
  el('drawClear').onclick=()=>{if(!ready||encoding)return;remember();pc.clearRect(0,0,paint.width,paint.height);redraw();showBounds();say('已清除畫布選區，尚未套用。');};
  el('drawClose').onclick=()=>dialog.close();
  // A finger draws as soon as it moves or has lain there for a moment. Until then it may be the first of two.
  let coming=null;
  const forget=()=>{clearTimeout(coming?.timer);coming=null;};
- function takeBack(){if(!drawing)return;stop();travel(back,forward);forward.pop();historyButtons();}
- function begin(){const from=coming?.at;forget();if(!from||!ready||encoding)return;remember();drawing=true;last=from;mark(from,from);}
+ function takeBack(){if(!drawing)return;if(path){path=null;drawing=false;last=null;redraw();return;}stop();travel(back,forward);forward.pop();historyButtons();}
+ function start(at){drawing=true;last=at;if(isShape()){path=[at];return;}remember();mark(at,at);}
+ function begin(){const from=coming?.at;forget();if(!from||!ready||encoding)return;start(from);}
+ // held: one finger or the mouse moves the enlarged picture. tapped: the last short touch, for two of them make it large or small.
+ let held=null,tapped=null,pressed=null;
+ const hold=e=>{held={x:e.clientX,y:e.clientY,left:wrap.scrollLeft,top:wrap.scrollTop};};
+ function tap(e){
+  const now=performance.now(),spot={x:e.clientX,y:e.clientY,at:now};
+  if(!pressed||pinched||now-pressed.at>280||Math.hypot(spot.x-pressed.x,spot.y-pressed.y)>12||!isShape()&&mode!=='move'){tapped=null;return;}
+  if(tapped&&now-tapped.at<360&&Math.hypot(spot.x-tapped.x,spot.y-tapped.y)<36){tapped=null;if(wide<1.005)zoomAt(2.5,spot.x,spot.y);else enlarge(1);}else tapped=spot;
+ }
  view.onpointerdown=e=>{if(!ready||encoding||e.button!==0)return;e.preventDefault();cursor.hidden=true;
   if(e.pointerType==='touch'){
    if(e.isPrimary)touches.clear();if(touches.size<2)touches.set(e.pointerId,{x:e.clientX,y:e.clientY});view.setPointerCapture(e.pointerId);
-   if(touches.size===2){forget();takeBack();if(pageLarge())touches.clear();else pinch();return;}
+   if(touches.size===2){forget();takeBack();held=null;loupe.hidden=true;if(pageLarge())touches.clear();else pinch();return;}
+   pressed={x:e.clientX,y:e.clientY,at:performance.now()};if(mode==='move'){hold(e);return;}
    if(mode==='color')return; // It picks when the finger leaves, for a second one may still come.
    coming={at:position(e),x:e.clientX,y:e.clientY,timer:setTimeout(begin,90)};return;
   }
-  if(mode==='color'){pickColor(position(e));return}remember();drawing=true;view.setPointerCapture(e.pointerId);last=position(e);mark(last,last);};
- view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){if(!due)due=requestAnimationFrame(spread);return;}}if(coming&&Math.hypot(e.clientX-coming.x,e.clientY-coming.y)>8)begin();if(!drawing)return;e.preventDefault();const p=position(e);mark(last,p);last=p;};
- const stop=()=>{if(drawing)showBounds();drawing=false;last=null};
- const lift=e=>{if(coming&&e.type==='pointerup')begin();forget();if(e.type==='pointercancel'&&pageLarge())takeBack();stop();if(touches.size===2&&touches.has(e.pointerId))lay();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
+  if(mode==='color'){pickColor(position(e));return}view.setPointerCapture(e.pointerId);if(mode==='move'){hold(e);return;}start(position(e));};
+ view.onpointermove=e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinched&&touches.size===2){if(!due)due=requestAnimationFrame(spread);return;}}if(held){wrap.scrollLeft=held.left-(e.clientX-held.x);wrap.scrollTop=held.top-(e.clientY-held.y);return;}if(coming&&Math.hypot(e.clientX-coming.x,e.clientY-coming.y)>8)begin();if(!drawing)return;e.preventDefault();const p=position(e);if(path){if(mode==='box')path[1]=p;else path.push(p);outline();}else mark(last,p);last=p;if(e.pointerType==='touch')magnify(e);};
+ const stop=()=>{if(drawing){if(path)enclose();showBounds();}drawing=false;last=null};
+ const lift=e=>{held=null;loupe.hidden=true;if(e.type==='pointercancel'&&path)takeBack();if(e.type==='pointerup'&&e.pointerType==='touch'&&touches.size===1)tap(e);if(coming&&e.type==='pointerup')begin();forget();if(e.type==='pointercancel'&&pageLarge())takeBack();stop();if(touches.size===2&&touches.has(e.pointerId))lay();if(!touches.delete(e.pointerId))return;if(!touches.size){if(!pinched&&mode==='color'&&e.type==='pointerup')pickColor(position(e));pinched=null;}};
  view.onpointerup=lift;view.onpointercancel=lift;view.onlostpointercapture=lift;
  view.onkeydown=e=>{if(!ready||encoding)return;const step=e.ctrlKey?1:10,delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
   if(delta){e.preventDefault();keypoint.x=Math.max(0,Math.min(view.width-1,keypoint.x+delta[0]));keypoint.y=Math.max(0,Math.min(view.height-1,keypoint.y+delta[1]));keyCursor();}
-  else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{remember();mark(keypoint,keypoint);showBounds()}}
+  else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{if(mode!=='erase')setMode('paint');remember();mark(keypoint,keypoint);showBounds()}}
  };
  el('drawOpen').onclick=async()=>{
   if(!slots[0]||intent!=='edit'||dialog.open)return;
-  touchComposer();const token=++serial;source=slots[0];ready=false;encoding=false;dirty=false;badShape=false;setMode('paint');cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
+  touchComposer();const token=++serial;source=slots[0];ready=false;encoding=false;dirty=false;badShape=false;chosen=null;showMore(false);setMode(liked??(narrow.matches?'loop':'paint'));cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
   try{
    const image=new Image();image.src=source.url;await image.decode();if(token!==serial||!dialog.open||source!==slots[0])return;
    const w=image.naturalWidth,h=image.naturalHeight;if(!w||!h||Math.max(w,h)>limits.region_side)throw Error('畫選支援長邊 '+limits.region_side+' 像素以下的底圖。');
@@ -3912,7 +3969,7 @@ controls(true);count();poll();
    const again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
    redraw();ready=true;el('maskOpacity').oninput();el('maskZoom').value='1';el('maskZoom').onchange();
    if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
-   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':'畫選要修改的範圍；可用橡皮擦修正。');view.focus();
+   el('drawApply').disabled=false;showBounds();say(again?'已帶回上次沒有套用的選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');view.focus();
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法讀取底圖。');}
  };
  window.noctqUnapplied=()=>dialog.open||!!kept&&kept.source===slots[0];
@@ -5320,7 +5377,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const ring=document.createElement('span');ring.className='v154-brush';ring.hidden=true;ring.setAttribute('aria-hidden','true');work.append(ring);
   let last=null,raf=0;
   const hide=()=>{last=null;ring.hidden=true;if(raf)cancelAnimationFrame(raf);raf=0;};
-  const render=()=>{raf=0;if(!last||!dialog.open||byId('drawApply')?.disabled||!view.width){ring.hidden=true;return;}
+  const render=()=>{raf=0;if(!last||!dialog.open||!['paint','erase'].includes(dialog.dataset.mode)||byId('drawApply')?.disabled||!view.width){ring.hidden=true;return;}
    const r=view.getBoundingClientRect(),p=work.getBoundingClientRect();
    if(!r.width||!r.height||last.x<r.left||last.x>r.right||last.y<r.top||last.y>r.bottom){ring.hidden=true;return;}
    const diameter=Math.max(1,Number(size.value)*r.width/view.width);
