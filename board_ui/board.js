@@ -1937,8 +1937,22 @@ function renderMore(found,total){
  button.textContent=olderBusy?'載入中…':local?'顯示更多':onlyStars()?'找出更早的收藏':s?(showTrash?'搜尋整個垃圾桶':side.all?'搜尋整個資料夾':'搜尋全部記錄'):'載入更早的記錄';
  const all=showTrash?data.trash_count:side.all??data.count;note.hidden=local||!more||!Number.isInteger(all);
  note.textContent='已載入 '+total+' / '+all+' 筆。';
+ endWatch.unobserve(button);endWatch.observe(button); // It tells anew whether the end is near, for the list may still be short.
 }
-async function loadOlder(){
+// Whoever comes near the end of the list gets its next part without a press. The button stays for the keyboard, and for when a part failed or brought nothing to see.
+let endStuck=null,endTimer=0;
+const listNow=()=>[showTrash,noctqFolders.open(),el('filter').value,wantedRows()].join('\n');
+const endWatch=new IntersectionObserver(seen=>{
+ if(!seen.at(-1).isIntersecting){clearTimeout(endTimer);endTimer=0;endStuck=null;return;} // Whoever comes back to the end tries again.
+ if(!endTimer&&!olderBusy&&endStuck!==listNow())endTimer=setTimeout(()=>{endTimer=0;if(endStuck!==listNow())void goOn(true);},el('search').value.trim()?300:0); // The words of a search are typed first.
+},{root:el('history'),rootMargin:'0px 0px 100%'});
+async function goOn(quiet=false){
+ if(olderBusy||el('more').hidden)return;
+ const list=listNow(),had=visibleJobs.length;
+ if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else await loadOlder(quiet);
+ endStuck=visibleJobs.length>had?null:list;
+}
+async function loadOlder(quiet=false){
  if(olderBusy)return;
  olderBusy=true;const q=wantedRows(),words=el('search').value.trim(),starred=onlyStars(),name=showTrash?'trash':'jobs',side=sideNow(q);
  if(q!==side.query){side.query=q;side.left=null;}
@@ -1952,7 +1966,7 @@ async function loadOlder(){
   }
   if(side.query===q&&side.cursor[q]===began){side.cursor[q]=base;side.left=left;} // Else this list was begun anew meanwhile, see folders.js.
   data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});noctqFolders.loaded(placed);
-  if(!fresh.length&&!left)toast('沒有更早的記錄了。');
+  if(!fresh.length&&!left&&!quiet)toast('沒有更早的記錄了。');
  }catch(e){toastError(reason(e,'請稍後再試。'));}
  finally{olderBusy=false;maxRows+=24;draw();}
 }
@@ -2397,8 +2411,8 @@ async function poll(hold=0){
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
-el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{maxRows=PAGE_ROWS;draw();};
-el('more').onclick=()=>{if(el('more').textContent==='顯示更多'){maxRows+=24;draw();}else void loadOlder();};
+el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{clearTimeout(endTimer);endTimer=0;maxRows=PAGE_ROWS;draw();};
+el('more').onclick=()=>void goOn();
 function seenBatch(b){try{localStorage.setItem('noctq.seenBatch',b.ended);}catch{}}
 function batchEnded(b){
  const left=b.total-b.done,first=data.jobs.find(j=>j.id===b.id);seenBatch(b);

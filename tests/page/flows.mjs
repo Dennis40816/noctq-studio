@@ -1283,13 +1283,13 @@ const flows = {
     assert.equal(await p.run(shown('#history')), false, 'a click outside closes the library');
   },
   async trash() {
-    const rows = `document.querySelectorAll('#jobs .job').length`, more = async () => { await p.run(`document.querySelector('#more').scrollIntoView()`); await p.click('#more'); await p.until('!olderBusy'); };
+    const rows = `document.querySelectorAll('#jobs .job').length`;
     await p.click('#historyToggle');
     await p.click('#trash');
-    for (let i = 0; i < 30 && await p.run(shown('#more')); i++) await more();
+    await p.until(`(document.querySelector('#history').scrollTop=1e6,!olderBusy&&document.querySelector('#more').hidden)`, 'who goes down comes to the end');
     assert.equal(await p.run(rows), 230, 'every deleted row can be reached');
     assert.equal(await p.run(`[...document.querySelectorAll('#jobs .job')].every((n,i)=>n.id==='job-'+(230-i).toString(16).padStart(32,'0'))`), true, 'in order');
-    await tidy('all of the trash');
+    await p.run(`document.querySelector('#history').scrollTop=0`); await tidy('all of the trash');
     // A row restored from the last page leaves the trash, and the rest stays loaded.
     await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],false)`);
     await p.until(`document.querySelector('#archiveDialog').open`);
