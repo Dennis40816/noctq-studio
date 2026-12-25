@@ -460,6 +460,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 .column #countMenu .switch button{min-width:42px}
 .column #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
 .column #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.column #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
 .column .shape{min-width:0;padding-inline:3px}
 .column .tools{gap:6px}
 .column .tools>#submit{padding:0 16px}
@@ -538,6 +539,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
  #setBox>.pop>.sheet{inset:auto 8px 58px;max-height:calc(100dvh - 124px)}
  #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
  .shape{min-width:0;padding-inline:3px}
  .tools>#submit{padding:0 18px}
  .tools{gap:2px}

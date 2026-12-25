@@ -2645,6 +2645,9 @@ const flows = {
     const note = () => p.run(text('#sizenote')), fill = (id, value) => p.run(`{const x=document.querySelector('${id}');x.value='${value}';x.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const pick = value => p.run(`{const x=document.querySelector('#aspect');x.value='${value}';x.onchange();}`), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `size-${name}.png`)); } };
     await p.click('#newPicture'); await p.click('#setOpen'); assert.equal(await p.run(shown('#ownRow')), false);
+    // A phone that is held upright: one press, no numbers to type. From there the own size begins with these numbers.
+    await p.click('#shapes [data-shape="phone"]'); assert.deepEqual(await p.run(`[wantedAspect,document.querySelector('#shapes [data-shape="phone"]').getAttribute('aria-pressed'),${shown('#ownRow')}]`), ['820x1200', 'true', false]); assert.match(await note(), /存成 820 × 1200/); await tidy('the size of a phone'); await look('phone-on-a-computer');
+    await pick('own'); assert.equal(await p.run(`document.querySelector('#ownWidth').value+'x'+document.querySelector('#ownHeight').value`), '820x1200');
     await pick('9:16'); await pick('own');
     assert.equal(await p.run(`document.querySelector('#ownWidth').value+'x'+document.querySelector('#ownHeight').value+document.activeElement.id`), '1088x1920ownWidth', 'it begins with the size that was there');
     await fill('#ownWidth', '820'); await fill('#ownHeight', '1200');
@@ -2666,6 +2669,9 @@ const flows = {
     await p.key('Enter', 13); assert.equal(await p.run('document.activeElement.id'), 'prompt'); assert.equal(await p.run('data.jobs.length'), 0, 'nothing was sent');
     await p.click('#submit'); await p.until(finished(1), 'the picture');
     assert.deepEqual(await p.run(`[data.jobs[0].result.size,data.jobs[0].options.aspect]`), [[820, 1200], '820x1200']);
+    // On a phone too, and the choice stays after a visit.
+    await p.phone(390, 844); await p.go(await p.run('location.href')); await p.run(`studio.make(true)`); await p.until(shown('#setOpen')); if (!await p.run(shown('#setBox'))) await p.click('#setOpen'); await p.until(shown('#shapes')); await p.click('#shapes [data-shape="phone"]'); assert.equal(await p.run('wantedAspect'), '820x1200'); await tidy('the size of this phone'); await look('phone');
+    await p.go(await p.run('location.href')); await p.until(`document.querySelector('#aspect').value==='phone'`, 'the phone is kept'); await p.phone(1366, 860, false).catch(() => {}); await p.go(await p.run('location.href')); await p.run(`studio.make(true)`); if (!await p.run(shown('#setBox'))) await p.click('#setOpen'); await pick('own');
     // Larger than the model draws: no more detail, and the line says so.
     await fill('#ownWidth', '2400'); await fill('#ownHeight', '3600');
     assert.match(await note(), /再放大成 2400 × 3600，細節不會變多/);
@@ -2673,7 +2679,7 @@ const flows = {
     await p.go(await p.run('location.href')); await p.until(`document.querySelector('#aspect').value==='own'`, 'the choice is kept');
     assert.equal(await p.run(`document.querySelector('#ownWidth').value`), '2400');
     await pick('1:1'); assert.equal(await p.run(shown('#ownRow')), false);
-    await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='own'&&document.querySelector('#ownHeight').value==='1200'`, 'the size of the old picture');
+    await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='phone'&&wantedAspect==='820x1200'`, 'the size of the old picture'); await pick('own');
     await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone');
     await guessed(1);
   },

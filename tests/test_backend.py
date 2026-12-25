@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'app')]
 import alone  # noqa: E402, F401
 import noctq_ahead
+import noctq_graph
 import noctq_basalt
 import noctq_comfy as comfy
 import noctq_effort as effort
@@ -310,6 +311,22 @@ class ShortPrompts(unittest.TestCase):
             self.assertIn(vary.KNOWN, told)
             self.assertNotIn(vary.KNOWN, vary.direction(n, '海邊的一隻柴犬', 'none') + vary.direction(n, '海浪紋', 'tile'))
             self.assertNotRegex(told, r'(?i)\bpose|material|everything else|\brare\b|empty')
+
+    def test_the_writer_leaves_out_what_the_person_does_not_want(self):
+        self.assertEqual(noctq_graph.to_avoid(noctq_graph.NEGATIVE), '')
+        self.assertEqual(noctq_graph.to_avoid(None), '')
+        self.assertEqual(noctq_graph.to_avoid(noctq_graph.NEGATIVE + ', glasses，雨傘、 雨傘\nText'), 'glasses、雨傘')
+        for text in ('一碗拉麵', '老街上有一位旅人慢慢走著。' * 8):
+            for avoid in ('', '雨傘'):
+                asked = []
+
+                def answer(system, request, **_):
+                    asked.append(request)
+                    return f'畫面第{len(asked)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+                with mock.patch.object(expand, 'ask_during_job', answer):
+                    expand.expand(text, '16:9', 7, detail='200-300', avoid=avoid)
+                self.assertGreater(len(asked), 1)
+                self.assertEqual({'does not want to see this in the picture: 雨傘' in request for request in asked}, {bool(avoid)}, 'every round hears of it')
 
     def test_only_the_first_answer_gets_the_direction(self):
         for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):

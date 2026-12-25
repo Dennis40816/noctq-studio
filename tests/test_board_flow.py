@@ -577,6 +577,19 @@ class BoardFlow(unittest.TestCase):
         self.assertTrue(self.main.call('/api/write-preview', {'prompt': '一座燈塔'})[1]['text'].startswith('一座燈塔'))
         self.assertEqual(asked(), count + 3)
 
+    def test_words_to_avoid_reach_the_writer_and_the_image_model(self):
+        def told():
+            return json.dumps(self.main.control()['last_writer'], ensure_ascii=False)
+        words = {'prompt': '一隻狐狸走在雨中的街上', 'expand': True}
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
+        self.assertNotIn('does not want to see', told())
+        count = len(self.main.control()['asked'])
+        job = self.main.wait(self.main.submit(**words, negative='雨傘'))  # Not the words that were written without it.
+        self.assertEqual((job['status'], len(self.main.control()['asked']), job['result']['negative']), ('done', count + 1, '雨傘'), job)
+        self.assertIn('does not want to see this in the picture: 雨傘', told())
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一座燈塔', 'negative': '海鷗'})[0], 200)
+        self.assertIn('picture: 海鷗', told())
+
     def test_the_same_words_twice_are_two_pictures(self):
         words = {'prompt': '一隻貓坐在窗邊', 'expand': True}
         self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])

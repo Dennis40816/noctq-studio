@@ -42,6 +42,7 @@ import noctq_extend as extension
 import noctq_family as family
 import noctq_folders as folders
 import noctq_followed as followed
+import noctq_graph
 import noctq_looks
 import noctq_names
 import noctq_ollama
@@ -460,7 +461,7 @@ def _details_for(opts, prompt, pictures, number):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
         return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')))
-    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number)
+    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')))
 
 
 def put_details(opts, prompt, pictures=(), number=0):
