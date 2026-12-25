@@ -395,7 +395,9 @@ class GoesOn(Workbench):
         now, job = self.away()
         self.assertEqual([now['batch'][k] for k in ('done', 'failed', 'left', 'total')], [1, 0, 1, 3])
         self.assertEqual((job['nth'], job['status']), (1, 'running'))
-        self.assertEqual(self.lab.job(self.lab.submit(prompt='a green teapot'))['status'], 'waiting', 'what is sent now comes after it')
+        other = self.lab.submit(prompt='a green teapot')
+        self.assertEqual(self.lab.job(other)['status'], 'waiting', 'what is sent now comes after it')
+        self.lab.call('/api/unqueue', {'ids': [other]})  # When it begins, last_batch is gone.
         time.sleep(1.5)
         self.assertEqual(self.now()['active'], job['id'])
         self.comfy_again()

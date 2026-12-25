@@ -993,6 +993,10 @@ const flows = {
     await p.until(`!data.active&&!data.batch&&data.last_batch?.failed===1`, 'the others are drawn', 20000);
     assert.deepEqual(await p.run(`[prompt.value,quantity.value,${text('#noticeAction')}]`), ['eight little boats', '4', '帶回設定，準備剩下 1 張']); assert.match(await p.run(text('#noticeText')), /^批次完成 3 \/ 4 張，1 張沒有畫成：顯存不足/);
     assert.deepEqual(await p.run(`data.jobs.filter(j=>/^eight/.test(j.prompt)).map(j=>j.status)`), ['done', 'done', 'failed', 'done']);
+    // The same when the next one of the line begins at once, so that nothing is told about the end.
+    await p.run('hideNotice()'); await control({trip: 1}); await send('nine little boats'); await p.until(`data.batch?.failed===1`, 'the first one failed', 20000); await p.type('#prompt', 'a blue teapot'); await p.run(`quantity.value='1';quantity.oninput()`); await p.click('#submit'); await p.until(`data.line.length===1&&prompt.value===''`, 'it waits');
+    await p.until(`!data.active&&!data.batch&&data.jobs[0].status==='done'&&/teapot/.test(data.jobs[0].prompt)`, 'all are drawn', 30000);
+    assert.deepEqual(await p.run(`[prompt.value,quantity.value,data.last_batch]`), ['nine little boats', '1', null], 'the words come back, and the settings that were changed meanwhile stay');
   },
   // Edits of one picture take one place in the library, two of them can be compared, and a favourite stays one.
   async versions() {

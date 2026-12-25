@@ -2405,10 +2405,11 @@ async function poll(hold=0){
    if(j){studio?.advance(j.options.redraw_of,j);showNotice('上一張沒有照做「'+(j.options.missed??[]).join('、')+'」，所以補畫了這張。',otherOf(j)?'看上一張':'',()=>{const k=otherOf(j);if(k)studio?.show(k);});}
   }
   if(before&&candidates&&before.current!==candidates.current){const j=data.jobs.find(x=>x.id===candidates.current);if(j)studio?.advance(before.current,j);}
+  // The words wait for the end of the batch, also when its last picture succeeded, and when the next one of the line began at once.
+  const lost=before&&candidates?.id!==before.id&&sentWords.has(before.id)&&data.jobs.find(j=>before.ids?.includes(j.id)&&j.status==='failed'&&!wasStopped(j));
+  if(lost&&lost.id!==ended?.id)giveBack(lost.id,before.id);
   if(before&&!candidates&&next.last_batch?.id===before.id){
    const {done:n,total,reason,failed}=next.last_batch,tried=n+failed>=total;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+(tried?' 張，'+failed+' 張沒有畫成。':' 張後停止。'):n+' 張候選都畫好了。');
-   // The words wait for the end of the batch, also when the last picture succeeded.
-   const lost=data.jobs.find(j=>next.last_batch.ids?.includes(j.id)&&j.status==='failed'&&!wasStopped(j));if(lost&&lost.id!==ended?.id&&sentWords.has(before.id))giveBack(lost.id,before.id);
    if(next.last_batch.reason)batchEnded(next.last_batch);
    else{
     const b=next.last_batch,done='已完成 '+b.done+' 張候選';seenBatch(b);
