@@ -570,6 +570,8 @@ test('a group becomes a cast with the numbers of the group window', () => {
   const own = ui.castOf([edited(1, 0, {options: {previous: undefined, region_mask: 'x.png'}}), edited(2, 0, {options: {previous: undefined}}), edited(3, 2)], hex(3));
   assert.deepEqual(tags(own), ['0', '1', '2', '3']); assert.deepEqual([own[0].id, own[0].of], [hex(2), 'reference']);
   assert.deepEqual(tags(ui.castOf([drawnJob(1)], hex(1))), ['1']);
+  // The older ones are not loaded yet. The numbers are the right ones all the same.
+  assert.deepEqual(plain(ui.castOf([edited(3, 2), edited(4, 3)], hex(4), 2)).map(i => [i.tag, i.base ?? '']), [['B3', ''], ['3', 'B3'], ['4', '3']]);
   const names = ['0', '3', 'B5', 'R3'].map(ui.castName); assert.deepEqual(names, ['起始圖', '版本 3', '版本 5 的底圖', '版本 3 的參考圖']);
 });
 
@@ -589,6 +591,14 @@ test('the model is told what was asked, how, and what came of it', () => {
   // The version that has the same words was taken out, so this one says all of it.
   assert.match(ui.factsOf(cast.find(i => i.tag === '6'), cast.filter(i => i.tag !== '4'), tell), /我寫的：風箏再大/);
   assert.match(ui.factsOf(cast[0], cast, {...tell, turbo: false}), /，8 步，/);
+  // The file of a finished version is gone. The server sends it without a result then.
+  const lost = ui.castOf([drawnJob(1), edited(2, 1, {result: null, missing: true})], hex(1)); assert.equal(lost[1].none, '原檔不在'); assert.match(ui.factsOf(lost[1], lost, tell), /\n沒有成品：原檔不在$/);
+  // The workbench drew it once more by itself and added a sentence. The model hears of it, and does not take the seed for the reason.
+  const more = {redraw_of: hex(1), missed: ['風箏'], expanded: true, typed: '小孩放風箏'}, written = '小孩放風箏，在草地上。', redrawn = [drawnJob(1, {prompt: written, options: {expanded: true, typed: '小孩放風箏'}}), drawnJob(2, {prompt: written, options: {...more, sent: written + '\n畫面中必須清楚看到：風箏。'}}), drawnJob(3, {prompt: written, options: {expanded: true, typed: '小孩放風箏'}})], again = ui.castOf(redrawn, hex(3));
+  assert.equal(ui.factsOf(again[1], again, tell), '版本 2｜我寫的字和設定同版本 1，換了種子 102\n工作台自動補畫，因為上一張沒有照做：風箏。送出時多加的字：畫面中必須清楚看到：風箏。');
+  assert.equal(ui.factsOf(again[2], again, tell), '版本 3｜文字和設定同版本 1，只換種子 103');
+  assert.match(ui.factsOf(again[2], again.slice(1), tell), /我寫的：小孩放風箏/, 'it is not the same as the one with the added words');
+  assert.match(ui.factsOf(again[1], again.slice(1), tell), /補寫後送出的：小孩放風箏，在草地上。\n工作台自動補畫，因為上一張沒有照做：風箏。送出時多加的字：畫面中必須清楚看到：風箏。$/);
   // Without any words only the style changes. The prompt of the job is its title then, and what was sent is the description of the style.
   const alone = ui.castOf([drawnJob(1), edited(2, 1, {prompt: '改成水彩', options: {style: look, style_only: true, style_details: '柔和的水彩'}})], hex(2)); assert.match(ui.factsOf(alone[1], alone, tell), /^版本 2｜改畫風，.*\n我寫的：沒有寫字\n補寫後送出的：柔和的水彩$/);
 });
@@ -608,8 +618,10 @@ test('the text for the model has every part, and only settings that the page has
   assert.doesNotMatch(ask({known: ['我的']}), /的內容：/);
   assert.match(ask({cast: cast.filter(i => i.tag === '2'), shown: ['2'], total: 4}), /編號 2 就是版本 2。\n這組有 4 個版本，這裡是其中 1 個，由舊到新，附上 1 張圖。/);
   assert.match(ask({shown: []}), /這次沒有附圖，請看文字和工作台的核對。\n由舊到新共 4 個版本，附上 0 張圖。/);
+  // One picture is no group of which something does not get better.
+  const single = ui.castOf([drawnJob(1)], hex(1)), one = ui.askText({cast: single, shown: ['1'], now: '1', total: 1, settings}); assert.match(one, /^我用繪圖模型畫了一張圖，想讓它更好。/); assert.match(text, /^我用繪圖模型畫了一組圖，有些地方一直改不好。/); assert.match(ui.askText({cast: single, shown: ['1'], total: 4, settings}), /^我用繪圖模型畫了一組圖/);
   // Nothing tells the model to refuse, to leave something out or to soften it.
-  assert.doesNotMatch(text, /不可以|禁止|拒絕|不適當|不恰當|避免/);
+  for (const said of [text, one]) assert.doesNotMatch(said, /不可以|禁止|拒絕|不適當|不恰當|避免/);
 });
 
 test('as many pictures go along as there is room for, and the person can put all back', () => {
@@ -641,11 +653,26 @@ test('the new prompt is found in an answer, also in one that is badly formed', (
   assert.deepEqual(next('```\n底圖：版本 3\n底圖：照舊\n```'), ['3', '底圖：照舊', ''], 'only the first line is not a part of it');
   // Without a base that can be used it is the picture that was looked at, and the page says so.
   assert.deepEqual(next('```\n把風箏放大\n第二行\n```'), ['12', words, '它沒有寫從哪一張改，先用你正在看的版本 12。']);
-  assert.deepEqual(next(block('底圖：看起來最好的')), ['12', words, '它沒有寫從哪一張改，先用你正在看的版本 12。']);
+  assert.deepEqual(next(block('底圖：看起來最好的')), ['12', words, '看不出它要從哪一張改，先用你正在看的版本 12。']);
   assert.deepEqual(next(block('底圖：版本 99')), ['12', words, '版本 99 不在這組，先用你正在看的版本 12。']);
   assert.deepEqual(next(block('底圖：版本 99'), {now: ''}), ['12', words, '版本 99 不在這組，先用最新的版本 12。']);
   assert.deepEqual(next('```\n把風箏放大\n```', {cast: {}, now: ''}), ['', '把風箏放大', '它沒有寫從哪一張改，所以會畫新圖。']);
   assert.deepEqual(next(block('底圖：起始圖'), {cast: {1: cast[1]}, now: '1'}), ['1', words, ''], 'the first picture was made here');
+  // Other letters, other numbers and other languages. The line never stays in the prompt.
+  for (const [line, base] of [['底图：版本 3', '3'], ['底图:版本3', '3'], ['底图：起始图', '0'], ['底图：无', ''], ['底图：没有', ''], ['底圖：版本三', '3'], ['底圖：第三版', '3'], ['底圖：版本十二', '12'], ['底圖：版本 #3', '3'], ['底圖：版本（3）', '3'], ['底圖：【版本 3】', '3'], ['底圖：版本３', '3'], ['底圖：Version 3', '3'], ['底圖：V3', '3'], ['Base: version 3', '3'], ['Base image: version 3 ', '3'], ['Base: none', ''], ['底圖＝版本 3', '3'], ['底圖 版本 3', '3'], ['底圖是版本 3', '3'], ['5. 底圖：版本 3', '3'], ['底圖：重新畫一張', '']])
+    assert.deepEqual(next(block(line)), [base, words, ''], line);
+  // The words of a prompt that only look like it stay where they are.
+  for (const line of ['Base: a stone well', 'Base: 3 apples on a table', '底圖是夜晚的石橋']) assert.deepEqual(next(block(line)), ['12', line + '\n' + words, '它沒有寫從哪一張改，先用你正在看的版本 12。'], line);
+  // The name of what comes next: between the line and the block, in the block, and on the line that opens it.
+  for (const label of ['提示詞：', '新的提示詞', '**新提示詞：**', '提示词：', 'Prompt:']) {
+    assert.deepEqual(next('底圖：版本 3\n' + label + '\n```\n' + words + '\n```'), ['3', words, ''], label); assert.deepEqual(next('底圖：版本 3\n\n' + label + '\n\n```\n' + words + '\n```'), ['3', words, ''], label);
+    assert.deepEqual(next('```\n底圖：版本 3\n' + label + '\n' + words + '\n```'), ['3', words, ''], label);
+  }
+  assert.deepEqual(next('```\n底圖：版本 3\n提示詞：把風箏放大\n第二行\n```'), ['3', words, '']); assert.deepEqual(next('```\n底圖：版本 3\n提示詞卡片上寫著：生日快樂\n```'), ['3', '提示詞卡片上寫著：生日快樂', ''], 'these words are of the picture');
+  assert.deepEqual(next('```底圖：版本 3\n' + words + '\n```'), ['3', words, ''], 'on the line that opens the block');
+  assert.deepEqual(next('```\n底圖：版本 3\n' + words + '```\n\n希望這樣有幫助，還有問題再問我。'), ['3', words, ''], 'the end stands behind the last word');
+  assert.deepEqual(next('```\n底圖：版本 3 把風箏放大\n```'), ['3', '把風箏放大', '']); assert.deepEqual(next('```\n舊的\n```\n底圖：版本 3\n```\n新的\n```'), ['3', '新的', ''], 'each block has its own line');
+  assert.deepEqual(next(block('底圖：版本 3 的底圖'), {cast: {...cast, 3: {...cast[3], from: '1'}}}), ['1', words, ''], 'the base of a version can be a version itself');
   // No block, an empty one, one that was cut off in the middle, and code that is no prompt.
   assert.equal(next('主要原因：太含糊。\n底圖：版本 3\n把風箏放大'), null); assert.equal(next(''), null); assert.equal(next('```\n底圖：版本 3\n```'), null); assert.equal(next('```json\n{"a": 1}\n```'), null);
   const cut = '```\n底圖：版本 3\n把風箏放大\n第二行';

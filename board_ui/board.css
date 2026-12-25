@@ -567,26 +567,31 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .diagnose-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 #diagnoseHint,#diagnoseSize{margin:0;font-size:14px;line-height:1.5}
 #diagnoseHint,#diagnoseSize>span{white-space:pre-line}
-#diagnoseDialog>#diagnosePictures{flex:0 1 auto;min-height:0;overflow:hidden auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px 10px;padding:4px;margin:0 -4px;align-content:start;scrollbar-width:thin}
+#diagnoseDialog>#diagnosePictures{flex:0 1 auto;min-height:0;overflow:hidden auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px 10px;padding:4px;margin:0 -4px;align-content:start;scrollbar-width:thin}
 #diagnosePictures[hidden]{display:none!important}
 .exhibit{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;min-width:0}
 .exhibit-picture{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);width:100%;min-height:44px;padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised2);color:var(--dim)}
 .exhibit-picture>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .exhibit-picture>.was{opacity:.3}
-.exhibit .lack{margin-right:36px} /* beside the button in the corner */
 .exhibit .lack small{font-weight:450}
 .exhibit-star{position:absolute;left:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#16181ecc;color:var(--text)}
 .exhibit-star svg{width:17px;height:17px}
 .exhibit[data-liked]>.exhibit-picture{box-shadow:0 0 0 3px var(--warn)}
 .exhibit[data-liked] .exhibit-star{color:var(--warn)}
 .exhibit[data-liked] .exhibit-star path{fill:currentColor}
-.exhibit-drop{position:absolute;right:0;top:0;z-index:1;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:none;color:var(--text);font-size:18px;line-height:1}
-.exhibit-drop::before{content:"";position:absolute;inset:7px;border-radius:50%;background:#16181ee6;z-index:-1}
+/* Nothing in the middle of the picture: a touch there marks it. The way to see it large is a small sign in its corner, and the one that takes it out stands below, beside the name. */
+.exhibit-foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px;align-items:start}
+.exhibit-large{position:absolute;right:0;top:0;z-index:1;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:var(--text)}
+.exhibit-large::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#16181ecc;z-index:-1}
+.exhibit-large svg{width:15px;height:15px}
+.exhibit-drop{display:grid;place-items:center;width:40px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--dim);font-size:19px;line-height:1}
+.exhibit-drop:hover{background:var(--hover);color:var(--text)}
+.exhibit[data-out] .exhibit-drop,.exhibit[data-bare] .exhibit-drop{color:var(--text)}
 .exhibit-words{display:grid;gap:1px;min-height:44px;align-content:start;padding:4px 0;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font-size:13px;line-height:1.45}
 .exhibit-words>b{white-space:nowrap;font-weight:600}
 .exhibit-words>span{color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .exhibit[data-out]>.exhibit-picture{filter:grayscale(1);opacity:.35}
-.exhibit[data-out]>.exhibit-words{opacity:.6}
+.exhibit[data-out] .exhibit-words{opacity:.6}
 .exhibit[data-bare]>.exhibit-picture>img{opacity:.35}
 #diagnoseWords:not([hidden]){flex:0 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:thin;border-radius:12px;background:var(--night)}
 #diagnoseText{margin:0;padding:12px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7}
@@ -596,7 +601,12 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .diagnose-foot>.row{flex-wrap:nowrap;gap:16px}
 .diagnose-foot>.row>.text-action{min-height:44px}
 #diagnoseGo{min-height:46px;margin-left:auto;padding:0 26px;border-radius:999px}
-@media(max-height:500px){.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;align-items:end}#diagnoseSize{grid-column:1/-1}} /* a turned phone: the pictures need the height */
+/* A turned phone: the pictures need the height. An upright one is as low when its keyboard is open, but narrow, and there the words need the width. */
+@media(max-height:500px) and (min-width:560px){.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;align-items:end}#diagnoseSize{grid-column:1/-1}}
+/* While somebody types on a phone, only the words, the pictures and the buttons stay. */
+@media(max-height:500px){#diagnoseDialog:has(#diagnoseNote:focus)>.diagnose-line,#diagnoseDialog:has(#diagnoseNote:focus) #diagnoseSize{display:none!important}#diagnoseNote{max-height:34dvh}}
+@media(max-height:300px){#diagnoseDialog:has(#diagnoseNote:focus)>:is(.diagnose-top,#diagnosePictures){display:none!important}#diagnoseNote{max-height:none;height:calc(100dvh - 100px)}}
+@media(max-height:300px) and (min-width:560px){#diagnoseNote{height:calc(100dvh - 44px)}} /* the buttons stand beside it */
 
 /* The conversation. The info of a picture and its report lie over it, and it is still there when they close. */
 #talk{width:min(var(--talk),calc(100vw - 24px))}
@@ -649,14 +659,17 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .asked>.text-action{font-size:14px}
 /* What was chosen for a diagnosis stands for its long text. */
 .asked-card{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px;border-radius:18px;background:var(--raised2)}
-.asked-card>.asked-pictures{justify-content:flex-start;align-items:center}
-#talkLog .asked-card>.asked-pictures img{width:54px;height:54px;max-width:none;object-fit:cover}
-.asked-card>.asked-pictures>button{border-radius:10px}
+.asked-card>.asked-pictures{justify-content:flex-start;align-items:flex-start;gap:6px 8px}
+#talkLog .asked-card>.asked-pictures img{width:54px;height:54px;max-width:none;object-fit:cover;border-radius:10px}
+.asked-card>.asked-pictures>button:not(.text-action){width:54px;border-radius:10px;overflow:visible;background:none}
+.asked-pictures small{display:block;margin-top:2px;font-size:12px;line-height:1.35;color:var(--dim);text-align:center;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.asked-card>.asked-pictures>.text-action{min-height:54px;padding:0 4px;color:var(--hue);overflow:visible;background:none;cursor:pointer}
 .asked-card p{white-space:pre-wrap}
 .asked-card b{font-weight:600}
 .asked-card>.row{gap:0 16px}
 .asked-card .text-action{min-height:32px;font-size:14px}
-.asked-card>.asked-text{padding-top:10px;border-top:1px solid var(--hair);font-size:14px;color:var(--dim)}
+.asked-text{padding-top:10px;border-top:1px solid var(--hair);font-size:14px;color:var(--dim)}
+.asked-text>.button{position:sticky;bottom:6px;display:block;margin:8px 0 0 auto;border-radius:999px;background:var(--raised);color:var(--text);box-shadow:0 0 0 1px var(--hair),0 6px 20px #0008}
 .talk-fit{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:0 16px;margin-top:-6px;font-size:14px;color:var(--dim)}
 .talk-fit>p{white-space:pre-line;text-wrap:pretty}
 .talk-fit>.text-action{min-height:32px}
@@ -667,6 +680,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .next-head>img{flex:none;height:52px;max-width:92px;border-radius:8px;object-fit:cover}
 .next-step>.quiet{font-size:14px}
 .next-step>.row{flex-wrap:wrap;gap:8px}
+/* A turned phone shows little of the conversation. The new words and their buttons stand side by side there, so both are in view. */
+@media(max-height:500px) and (min-width:560px){.next-step{grid-template-columns:minmax(0,1fr) 160px;gap:2px 14px;padding:8px 12px;font-size:15px}.next-step>.row{grid-area:1/2/span 3/3;align-self:center}.next-step>.row>.button{padding:0 6px}.next-head>img{display:none}}
 .talk-deeds{display:flex;flex-wrap:wrap;gap:0 16px;min-height:28px;margin:-6px -2px 0;font-size:14px}
 @media(hover:hover){
  .turn:not(:last-child)>.talk-deeds{opacity:0;transition:opacity .15s}
@@ -683,6 +698,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .talk-row:is(:hover,:focus-within){background:var(--hover)}
 .talk-past{flex:1;min-width:0;display:flex;align-items:baseline;gap:14px;min-height:42px;padding:8px 12px;border:0;background:none;text-align:left;font-size:15px}
 .talk-past span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk-past:has(>img){align-items:center}
+.talk-past>img{flex:none;width:44px;height:44px;border-radius:9px;object-fit:cover;background:var(--raised2)}
 .talk-past small{flex:none;color:var(--faint);font-variant-numeric:tabular-nums}
 .talk-row .icon{flex:none;margin-right:4px;font-size:18px}
 @media(hover:hover){.talk-row:not(:hover,:focus-within) .icon{opacity:0}}
@@ -1381,6 +1398,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  .batch-star{grid-area:2/2}
  .batch-deeds{grid-area:2/3}
  .batch-card:has(.batch-open)>.batch-name{grid-area:2/1;margin:0;align-items:center;align-content:center;flex-wrap:wrap;gap:0}
+ .batch-card:has(.batch-open)>.batch-name>h3{min-width:0;line-height:20px;white-space:normal;word-break:keep-all} /* the name of the one that is looked at is longer, and the star stands beside it */
  .batch-card:has(.batch-open,.batch-words)>.batch-name>.quiet{display:none} /* it stands with the large picture */
  .batch-card.picked .batch-open{box-shadow:0 0 0 3px var(--hue)}
  .batch-card[aria-current]:not(.picked) .batch-open{box-shadow:0 0 0 2px var(--moon)}
@@ -1633,7 +1651,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #wideDone{background:var(--moon);color:var(--on-moon)}
  /* The whole height, so that the pictures get what the words leave. */
  #diagnoseDialog[open]{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px 14px 12px;gap:10px}
- #diagnoseDialog>#diagnosePictures{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px 8px}
+ #diagnoseDialog>#diagnosePictures{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
  .next-step>.row>.button,.next-step>.row>.primary{min-height:44px}
  .next-step>.row>.primary{flex:1 0 100%}
  .next-step>.row>.button{flex:1}
@@ -1793,8 +1811,10 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #prompt{min-height:44px}
  #wayOn{min-height:36px}
  #wayOn button:not(.tip){min-height:36px}
+ /* After a failure the way to the diagnosis stands beside the base picture. A row of its own would push the words out of the box. */
+ .said:has(~#form>#refGrid:not([hidden]))>#wayOn:has(>#nextRow.failed:not([hidden])):not(:has(>:not(#nextRow,[hidden]))){position:relative;z-index:6;top:8px;justify-self:end;min-height:0;height:36px;margin-bottom:-36px;padding:0 14px}
  .tools>:is(#addImage,.pop,.opt:has(select)):not([hidden]){height:38px}
- #promptBar>.ghost{height:30px}
+ #promptBar>.ghost{height:38px}
  .tools>.pop>summary>.tile-icon,.tools>#addImage>svg,.tools>.opt>:is(#ratioMark,.tile-icon){display:none}
  .tools>#submit{min-height:42px}
  body:not(:has(dialog[open]))>#toast{left:26.5vw;max-width:50vw} /* on the picture, not on what is typed */
@@ -1830,6 +1850,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #form:has(>#refGrid:not([hidden])){row-gap:0}
  #form:has(>#refGrid:not([hidden])) .ref>button:first-child{width:36px;height:36px}
  #form:has(>#refGrid:not([hidden]))>#prompt:not(:focus){max-height:44px}
+ #form:has(>#refGrid:not([hidden]))>.tools{padding-top:0} /* or it lies on the button above it */
  #form:has(>#refGrid:not([hidden]))~.foot{display:none}
 }
 /* A phone that is turned, with its keyboard: only what is typed finds room. */

@@ -2650,7 +2650,7 @@ class Talking(unittest.TestCase):
     def test_what_goes_wrong_is_said_and_the_card_is_free(self):
         self.assertEqual(self.ask(model='ollama:gone:7b')[1:], ('', {'error': 'Ollama 裡沒有模型 gone:7b。'}))
         self.ollama(vision=False)
-        self.assertEqual(self.ask(messages=[{'role': 'user', 'content': '', 'images': ['aGk=']}])[2], {'error': '這個模型不能看圖。'})
+        self.assertEqual(self.ask(messages=[{'role': 'user', 'content': '', 'images': ['aGk=']}])[2], {'error': '這個模型不能看圖。', 'blind': True})  # The page offers to send the words alone.
         self.assertEqual((self.counted(), self.lease()['state']), ((0, 0, 0), 'free'))
         self.ollama(answer='', error_line='model requires more system memory (30 GiB) than is available (9 GiB)')
         self.assertEqual(self.ask()[1:], ('', {'error': '電腦的記憶體不夠載入這個模型，要 30 GiB，只剩 9 GiB。請關掉不用的大程式再試一次。', 'detail': 'model requires more system memory (30 GiB) than is available (9 GiB)'}))

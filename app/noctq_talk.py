@@ -141,6 +141,10 @@ async def whole(work):
         raise
 
 
+class Blind(RuntimeError):
+    """The model cannot see pictures. The page offers to send the words alone."""
+
+
 async def answer(session, model, messages, tell, send, think=None):
     """tell(state, text) says what the question waits for. send(part) takes every piece of the answer. Of a thought the page only hears that there is one.
 
@@ -150,7 +154,7 @@ async def answer(session, model, messages, tell, send, think=None):
         await noctq_ollama.ensure(session)
     able, context = await noctq_ollama.about(session, model)  # Before the line, so a missing model is said at once.
     if 'vision' not in able and any(m.get('images') for m in messages):
-        raise RuntimeError('這個模型不能看圖。')
+        raise Blind('這個模型不能看圖。')
     context, thoughts, tries = context or CONTEXT, 0, 0
     async with LEASE.hold_async('talk', wait=float('inf'), tell=lambda text: tell('wait', text), uses=noctq_names.asked(model)) as held:
         ready = held.warm and held.model == model
@@ -287,7 +291,7 @@ def mount_talk(app, board):
         except Exception as exc:
             log.warning('A question on the page was not answered: %s', type(exc).__name__)
             detail, long = getattr(exc, 'detail', ''), getattr(exc, 'long', None)
-            await q.send({'error': said(exc, model), **({'detail': detail} if detail else {}), **({} if long is None else {'long': True, **long})})
+            await q.send({'error': said(exc, model), **({'detail': detail} if detail else {}), **({'blind': True} if isinstance(exc, Blind) else {}), **({} if long is None else {'long': True, **long})})
         finally:
             waiting -= 1
             if not q.end and not closing:  # A page that hears no end asks again when the workbench is back.

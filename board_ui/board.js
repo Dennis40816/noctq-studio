@@ -1619,7 +1619,7 @@ reel.onkeydown=e=>{
 const reelStands=()=>getComputedStyle(reel).flexDirection==='column';
 // Why there is no picture, in a word. The drawing of it stands on the picture it was to be made from.
 // BEGIN PURE
-const noPicture=j=>j.result?j.missing?'原檔不在':'':j.status==='failed'?wasStopped(j)?'已停止':'沒畫成':j.status==='running'?'處理中':'排隊中';
+const noPicture=j=>j.missing?'原檔不在':j.result?'':j.status==='failed'?wasStopped(j)?'已停止':'沒畫成':j.status==='running'?'處理中':'排隊中';
 // END PURE
 function lacking(j){
  const parts=[],word=noPicture(j),base=j.reference_thumb_url||j.reference_url;
@@ -2954,16 +2954,18 @@ async function takeNext(text,{name='',id='',of='',family=''}={}){
  let file=null,job=id&&of==='result'?data.jobs.find(j=>j.id===id&&j.result&&!j.missing&&!j.archived_at):null,gone='';
  if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
  const before=snapshotDraft(),was=studio.current(),area=!!regionFile,phone=narrow.matches;epoch++;
+ // The words are written for this one picture. A second picture and a wider format of an older draft would make another edit of it.
+ const rest=!id||gone?[]:[slots[1]&&'參考圖',size.value&&'延伸的範圍'].filter(Boolean);if(rest.length){setSlot(1);el('file2').value='';size.value='';}
  if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
  else if(file){
   // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
   const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
-  if(from&&!from.reference2_url&&!from.options?.region_mask&&!slots[1])reuse={id,slots:[...slots],region:null};
+  if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(!id){clearRefs(!phone);intent='edit';}
  putWords(text,{text});controls(true);count();save();
  if(phone){studio.library(false);studio.info(false);studio.make(true);} // The keyboard stays away until somebody wants to type.
  else{prompt.focus({preventScroll:true});prompt.setSelectionRange(text.length,text.length);}
- toast((gone?after(gone)+'已經不在，底圖沒有換。文字已放進輸入框。':name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(area&&!regionFile?'舊選區已移除。':''),back);
+ toast((gone?after(gone)+'已經不在，底圖沒有換。文字已放進輸入框。':name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':''),back);
  el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
  function back(){putDraft(before);const j=data.jobs.find(j=>j.id===was);if(j)studio.show(j);if(phone)studio.make(true);toast('已復原原本的草稿。');}
 }
@@ -3682,7 +3684,7 @@ function createStudio(){
  narrow.addEventListener('change',()=>paint(resultView));
  // The way on from a finished picture. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
-  const on=resultView&&!job.archived_at,phone=narrow.matches&&on,look=phone&&!making,write=phone&&making;
+  const on=resultView&&!job.archived_at,phone=narrow.matches&&on,look=phone&&!making,write=phone&&making,failed=narrow.matches&&!resultView&&job?.status==='failed'&&!job.archived_at&&!!window.noctqDiagnose; // A phone has no sign for the details there.
   desktop.classList.toggle('looking',look);desktop.classList.toggle('making',write);el('about').hidden=!look;el('backToLook').hidden=!write;
   const editing=!!slots[0]&&intent==='edit',other=editing&&on&&previous?.id!==job.id,why=other&&!pinned()?tied():'';
   el('baseBox').hidden=!editing;el('drop1').classList.toggle('other',other);
@@ -3691,8 +3693,8 @@ function createStudio(){
   const note=!other?'':why==='area'?'有選區，先不換':why==='size'?'要延伸，先不換':'和畫面的圖不同';if(el('baseNote').textContent!==note)el('baseNote').textContent=note;
   el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
-  el('canvasEdit').textContent=look?'改這張':'接著改這張';el('canvasAgain').hidden=write;el('canvasEdit').hidden=!on||!look&&!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。',...(window.noctqDiagnose?['診斷：把這組圖和你寫過的要求一起交給模型看，找出原因，再寫一句新的提示詞。']:[]));el('canvasDiagnose').hidden=!window.noctqDiagnose||write;el('newPicture').hidden=!on||!look&&!slots[0]&&intent!=='style';
-  el('nextRow').hidden=!on;
+  el('canvasEdit').textContent=look?'改這張':'接著改這張';el('canvasAgain').hidden=write||!on;el('nextTip').hidden=!on;el('canvasEdit').hidden=!on||!look&&!!slots[0]&&(editing||previous?.id===job.id);setTip('nextTip',...(el('canvasEdit').hidden?[]:['接著改這張：拿這張當底圖，再寫要改什麼。']),'再來一張：設定不變，換一個構圖。','畫新圖：不用底圖，重新畫一張。',...(window.noctqDiagnose?['診斷：把這組圖和你寫過的要求一起交給模型看，找出原因，再寫一句新的提示詞。']:[]));el('canvasDiagnose').hidden=!window.noctqDiagnose||write;el('newPicture').hidden=!on||!look&&!slots[0]&&intent!=='style';
+  el('nextRow').hidden=!on&&!failed;el('nextRow').classList.toggle('failed',failed);
  }
  el('newPicture').onclick=()=>{const had=!!slots[0];clearRefs(true);if(intent==='style')setIntent('edit');save();if(narrow.matches)source();prompt.focus();if(had&&!narrow.matches)toast('已移除底圖，下一句會畫新圖。');};
  // keep: the picture that is changed next stays the same.
@@ -5789,7 +5791,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const [a,b]=pictures;
   if(picks.length===2&&b){
    tools.append(beside('左右對照',a,b,ids));
-  }else if(picks.length===1&&a?.reference_url==='/reference/'+a.id){const before=button('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
+  }else if(picks.length===1&&a&&a.reference_url==='/reference/'+a.id){const before=button('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
   if(a)tools.append(button('下載',()=>void saveAll(pictures),'download'));
   tools.append(button('移到資料夾',()=>noctqFolders.several(picks),'folder'),button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
