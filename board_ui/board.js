@@ -2787,6 +2787,7 @@ setIcon(el('previewInfo'),'這張圖的提示詞與設定','M12 21a9 9 0 1 0 0-1
 setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
 previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){if(previewPhoto.last&&!previewPhoto.dataset.whole){holdView(previewPhoto.getAttribute('src'));keepBeside(previewBeside);}previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
 previewPhoto.onerror=()=>{if(imagePreview.open){
+ const {url}=previewJob.result;if(viewOf(previewJob.result)!==url&&!previewPhoto.dataset.whole){previewPhoto.dataset.whole=url;return bringIn(previewPhoto,[previewPhoto.naturalWidth?previewPhoto.currentSrc:'',url]);}
  const missing='無法載入原圖，檔案可能已移動。';if(previewPhoto.dataset.whole&&previewPhoto.naturalWidth){delete previewPhoto.dataset.whole;return toast(missing);} // The smaller one stays, and it is tried again when somebody enlarges it once more.
  previewPhoto.hidden=true;previewState.hidden=false;previewState.textContent=missing;}};
 imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePreview;});
@@ -3696,7 +3697,7 @@ function createStudio(){
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
   if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
  };
- photo.onerror=()=>{if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')};
+ photo.onerror=()=>{if(reduced())photo.src=photo.dataset.of;else if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')}; // Without the smaller one it is the picture itself.
  let tiled=false;
  function showTiles(){
   const box=el('canvasTiles');box.hidden=!tiled;photo.classList.toggle('behind',tiled);
