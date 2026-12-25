@@ -1087,8 +1087,8 @@ class Restore(Bench):
         self.move_to('two')
         ask(*marks)
         self.assertFalse(self.restore()['failed'])
-        two = f'{2:032x}'
-        self.assertEqual(ask('SELECT family, batch, nth FROM jobs ORDER BY id'), [(f'{1:032x}', None, None), (two, two, 0), (two, two, 1)])
+        one, two, three = (f'{n:032x}' for n in (1, 2, 3))  # Each is a group of its own for now, see TOGETHER in noctq_family.py.
+        self.assertEqual(ask('SELECT family, batch, nth FROM jobs ORDER BY id'), [(one, None, None), (two, two, 0), (three, two, 1)])
         # A backup of this release has the marks, and brings them along.
         ask("UPDATE jobs SET picked='2026-12-25T00:00:00+00:00' WHERE nth=1")
         self.back_up()
