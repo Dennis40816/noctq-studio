@@ -345,7 +345,7 @@ const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>new Option(name
 // The main large model has a short name. What was kept while it was one of the others still finds it.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)?.[0];
 const HELPER_NOTES={builtin:'和生圖共用同一個模型，幾秒就回覆。',clip:'只負責寫描述與看圖，生圖仍用官方 8B，所以同一個種子會得到同樣的圖。每次會多載入一個約 9 GB 的模型。',
- ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，所以慢很多。第一次載入可能要 2 分鐘。',
+ ollama:'模型較大，每次都要先卸下生圖模型，回覆後再載入，每次約多 40 秒。第一次載入可能要 2 分鐘。',
  basalt:'大模型裡回答最快的一個。生圖時會先卸下它，要用時再載入，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
@@ -648,8 +648,9 @@ const SPAN={least:50,most:4000,first:'800-1000'};
 const spanOf=detail=>{const m=/^([1-9]\d{1,3})-([1-9]\d{1,3})$/.exec(detail??'');return m&&+m[1]>=SPAN.least&&+m[1]<=+m[2]&&+m[2]<=SPAN.most?[+m[1],+m[2]]:null;};
 const knownLength=detail=>typeof detail==='string'&&(Object.hasOwn(WRITING,detail)||!!spanOf(detail));
 // Every round adds about a hundred characters.
-const writingTime=detail=>{const span=spanOf(detail);return span?WRITING.usual+Math.max(0,Math.ceil((span[0]-180)/SPAN_ROUND.text))*SPAN_ROUND.seconds:WRITING[detail]??WRITING.usual;};
-const SPAN_ROUND={text:100,seconds:2};
+// Seconds that a text takes. A large model and the one that draws take turns on the card, and that is most of its time.
+const writingTime=(detail,who=helper.value)=>{const span=spanOf(detail);return (isLarge(who)?SWAP:0)+(span?WRITING.usual+Math.max(0,Math.ceil((span[0]-180)/SPAN_ROUND.text))*SPAN_ROUND.seconds:WRITING[detail]??WRITING.usual);};
+const SPAN_ROUND={text:100,seconds:3},SWAP=35;
 // A new picture, a new look and an edit each keep their own length, as they keep their own switch. typedSpan: the two boxes stay open, also when they say what the list has.
 let lengths={new:'usual',look:'usual',edit:'usual'},typedSpan=false;
 const lengthNow=()=>lengths[writeKind()];
@@ -704,7 +705,7 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，會慢很多':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':helper.value==='clip'?'由'+HELPERS.clip+' 寫':slowHelper()?'由 '+HELPERS[helper.value]+' 寫，約多 '+writingTime(lengthNow())+' 秒':spanOf(lengthNow())&&long&&finalText().trim().length>=spanOf(lengthNow())[0]?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()?'已經先寫好了':'約多 '+writingTime(lengthNow())+' 秒';
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
@@ -2018,7 +2019,7 @@ let countdown=null,startedAt=null,batchCountdown=null;
 function measuredFor(job){
  const o=job.options??{},row=(o.turbo?MEASURED.turbo:MEASURED)[job.reference2_url?'pair':job.reference_url?'edit':'text']?.[o.preset];
  if(!row||o.refine||o.extend||wrote(job)&&o.helper==='clip')return null;
- return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail):0);
+ return Math.round((o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row))+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet.
 function secondsLeft(job,now){
