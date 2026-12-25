@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its own folder does not look beside the program.
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
+from noctq_brothers import mark_old
 from noctq_config import CONFIG, VERSION
 from noctq_family import name_families
 from noctq_folders import bring_back
@@ -918,6 +919,8 @@ class Return:
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
+                if 'batch' in has[0]:
+                    mark_old(c)  # Nor which were drawn from the same sentence.
                 if 'folder' in has[0]:
                     self.places += bring_back(c)
 

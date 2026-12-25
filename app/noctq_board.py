@@ -35,6 +35,7 @@ from noctq_maintenance import BUILD, Maintenance, announce_ready
 
 maintenance = Maintenance()
 import noctq_ahead
+import noctq_brothers as brothers
 import noctq_comfy
 import noctq_effort
 import noctq_extend as extension
@@ -142,13 +143,14 @@ def boot():
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
         have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
-        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS):
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS, *brothers.COLUMNS):
             if name not in have:
                 c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
         family.name_families(c)
+        brothers.prepare(c)
         folders.prepare(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
@@ -223,10 +225,16 @@ def state(row):
     r['starred'], r['family'] = bool(row['starred']), row['family'] or row['id']
     if row['folder']:
         r['folder'] = row['folder']
+    if row['batch']:
+        r['batch'], r['nth'] = row['batch'], row['nth']
+    if row['picked']:
+        r['picked'] = row['picked']
     if row['status'] in ('queued', 'running'):
         r.update(live.get(row['id'], {}))
     try:
         r['options'] = json.loads(row['options'])
+        if r['options'].get('under'):
+            r['under'] = r['options']['under']
         if r['options'].get('previous') and not r['options'].get('style') and 'wears' not in r['options']:
             r['options']['wears'] = worn(r['options']['previous'])  # A job from before the style was kept.
         if row['reference']:
@@ -789,16 +797,16 @@ def missed_in(row):
     return redraw.missed(json.loads(row['result']).get('followed'))
 
 
-async def repeat(row, token, points=None, waits=False):
-    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight."""
+async def repeat(row, token, points=None, waits=False, instead=False):
+    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed."""
     global active, redrawing
     made = []
     try:
-        prompt, opts = redraw.again(row, points)
+        prompt, opts = redraw.instead(row) if instead else redraw.again(row, points)
         opts['seed'] = clear_of(secrets.randbelow(2**32), opts.get('base_seeds', ()))
         reference = row['reference'] and reference_names(token)['reference']
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
     except (ValueError, KeyError, sqlite3.Error):
         log.exception('Could not draw %s again', row['id'])
         discard(made)
@@ -905,9 +913,11 @@ async def serve_line():
             row = get(jid)
             opts = json.loads(row['options'])
             plan = opts.pop('line', None) or {}
+            count = plan.get('count', 1)
+            first = {'batch': jid, 'nth': 0} if count > 1 and not row['batch'] else {}  # An older release put it into the line.
             # The list is in the order of drawing, and the time that is left counts from here.
-            await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
-            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')))
+            await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False), **first)
+            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')))
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -937,7 +947,11 @@ async def leave_line(req):
     line[:] = [job for job in line if job['id'] not in gone]
     for jid in gone:
         await settle(jid, status='failed', stage='已取消', error='已取消排隊，可以帶回設定。', archived_at=stamp())
-    bump()
+
+    def give_back():
+        with db() as c:
+            return any([brothers.give_place_back(c, jid) for jid in gone])
+    (placed if await asyncio.to_thread(give_back) else bump)()
     looker.start()
     return reply({'removed': gone})
 
@@ -964,7 +978,7 @@ def next_in_batch(jid, reason, warned=False):
         try:
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
-            insert(token, prompt, reference, opts)
+            insert(token, prompt, reference, opts, batch=batch['id'])
             batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
             active = token
             launch(process(token, opts, reference, prompt))
@@ -1279,7 +1293,7 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
     """One page of the history or of the trash. Search runs over every row, not only the newest page.
 
     The history is what no folder has. folder: only this one, or 'any' of them. The first page also brings the newest pictures of the
-    folders in held, and the jobs in also wherever they are."""
+    folders in held, and the jobs in also wherever they are. Every page but that of the trash brings in brothers what the groups on it need besides."""
     key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
     where, values = [side, *(['starred = 1'] if starred else [])], []
     if not trash:
@@ -1308,8 +1322,13 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
         if trash:
             return {'trash': page, 'trash_more': more}
         found = {'jobs': page, 'has_more': more}
+
+        def beside(shown):
+            """Not in also: a page of an older release puts every row from there on its list once more with each answer."""
+            others = [state(dict(c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())) for jid in brothers.missing(c, shown)]
+            return {'brothers': others} if others else {}
         if before or query or starred or folder:
-            return {**found, 'groups': folders.groups_of(c, rows)} if folder else found
+            return {**found, **beside(page), **({'groups': folders.groups_of(c, rows)} if folder else {})}
         history = read_trash_snapshot(c)
         gone = [dict(r) for r in c.execute('SELECT * FROM jobs WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC LIMIT ?', (PAGE + 1,))]
         count, pictures = c.execute("SELECT COUNT(*), COUNT(CASE WHEN status='done' THEN 1 END) FROM jobs INDEXED BY jobs_places WHERE archived_at IS NULL AND folder IS NULL").fetchone()
@@ -1322,6 +1341,7 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
             row = c.execute('SELECT * FROM jobs WHERE id=? AND archived_at IS NULL', (jid,)).fetchone()
             if row and jid not in have:
                 around.setdefault('also', []).append(state(dict(row)))
+        around |= beside([*page, *(j for one in around.get('held', {}).values() for j in one['jobs']), *around.get('also', ())])
     return {**found, **around, 'count': count, 'pictures': pictures, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
@@ -1346,7 +1366,7 @@ async def listing(req):
 
     def around():
         return {'active': active, 'analyzing': vision_active, 'vision': vision_state, 'stop': stop_state(), 'batch': batch_view(),
-                'last_batch': last_batch, 'line': line, 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
+                'last_batch': last_batch, 'line': line[:], 'line_note': line_note, 'looking': looker.view(), 'redrawing': redrawing if active == redrawing else None}
 
     def mark(now):
         seen = json.dumps([started, changes, output_changed(), now, before, query, trash, starred, folder, opened, also], sort_keys=True)
@@ -1384,8 +1404,11 @@ async def archive(req):
 
     def write():
         with db() as c:
-            return [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
-                                                                   (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
+            moved = [jid for jid in dict.fromkeys(ids) if c.execute("UPDATE jobs SET archived_at=? WHERE id=? AND status IN ('done','failed') AND (archived_at IS NULL) = ?",
+                                                                    (stamp() if hide else None, jid, 1 if hide else 0)).rowcount]
+            if not hide:
+                brothers.settle(c, moved)
+            return moved
     moved = await asyncio.to_thread(write)
     placed()
     return reply({'changed': len(moved), 'ids': moved})
@@ -1409,6 +1432,28 @@ async def star(req):
         return error(404, '找不到這張圖。')
     bump()
     return reply({'changed': changed, 'starred': on} if 'ids' in b else {'id': ids[0], 'starred': on})
+
+
+async def pick(req):
+    """Choose one of the pictures of a sentence, or take that back. Nothing is deleted. The one that was chosen before loses its mark.
+
+    picked: true, false, or the time of an older choice from was in an earlier answer, which brings that one back as it was."""
+    jid = req.match_info['jid']
+    try:
+        wish = (await body(req)).get('picked')
+        when = stamp() if wish is True else None if wish is False else datetime.datetime.fromisoformat(wish).isoformat()
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '無法辨識要選的圖。')
+
+    def write():
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return brothers.pick(c, jid, when)
+    was = await asyncio.to_thread(write)
+    if was is None:
+        return error(404, '找不到這張圖。')
+    bump()
+    return reply({'id': jid, 'picked': when, 'was': was})
 
 
 async def purge(req):
@@ -1767,12 +1812,19 @@ async def write_ahead(req):
     return reply({'ready': ready})
 
 
-def insert(token, prompt, reference, opts, waits=False):
+def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None):
+    """batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
-        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,family) VALUES (?,?,?,?,?,?,?,?)',
-                  (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出')), family.family_of(c, token, opts)))
-    bump()
+        if instead:
+            place = brothers.take_place(c, instead, stamp())
+        else:
+            place = dict(zip(('batch', 'nth'), (batch, brothers.next_place(c, batch)) if batch else brothers.beside(c, beside) if beside else ()))
+        brothers.note_under(c, opts)
+        row = {'id': token, 'created': stamp(), 'prompt': prompt, 'reference': reference, 'options': json.dumps(opts, ensure_ascii=False),
+               **dict(zip(('status', 'stage'), ('waiting', '排隊中') if waits else ('queued', '已送出'))), 'family': family.family_of(c, token, opts, place.get('batch')), **place}
+        c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
+    (placed if instead else bump)()
 
 
 def check_request(b):
@@ -1899,10 +1951,13 @@ async def compare(req):
 
 
 async def draw_again(req):
-    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed."""
+    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed.
+
+    instead: true draws one that failed anew at its place. One that is finished meanwhile keeps its place, and gets a brother."""
     missing = req.path == '/api/redraw'
     try:
-        jid = (await body(req)).get('id')
+        b = await body(req)
+        jid, instead = b.get('id'), b.get('instead') is True
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
@@ -1914,7 +1969,7 @@ async def draw_again(req):
     waits = not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token, points, waits)
+        await repeat(row, token, points, waits, instead and row['status'] == 'failed')
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)
@@ -1957,7 +2012,7 @@ async def store_references(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous') if old.get(k)})
+        opts.update({k: old.get(k) for k in ('reference2', 'region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under') if old.get(k)})
         opts['base_seeds'] = old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))
         opts['base_key'] = row['family'] or row['id']
         note_worn(b, opts, old.get('previous'))
@@ -2066,7 +2121,7 @@ async def add(req):
             opts['staged'] = token
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, token if count > 1 else None)
         made = []
         # Answer before the first await inside process() can change the row.
         answer = reply(state(get(token)), 202)
@@ -2209,7 +2264,7 @@ def create_app():
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
         web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead),
-        web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/trash/purge', purge),
+        web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
         web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])

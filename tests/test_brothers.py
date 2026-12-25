@@ -1,0 +1,346 @@
+"""Pictures of one sentence belong together from the first second, and nothing that is done with one of them breaks that."""
+import datetime
+import json
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+from contextlib import closing
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
+import noctq_brothers as brothers
+import noctq_family as family
+from lab import Environment, picture, png
+from test_folders import fill
+
+
+class Marks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.lab = Environment(cls.temporary.name).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.lab.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.lab.control(mode='ok', writer='')
+        self.addCleanup(self.rest)
+
+    def rest(self):
+        self.lab.control(steps_delay=.01)
+        until = time.monotonic() + 40
+        while time.monotonic() < until:
+            now = self.now()
+            if not now['active'] and not now['line']:
+                return
+            time.sleep(.05)
+        self.fail('it did not end')
+
+    def now(self, **headers):
+        return self.lab.call('/api/jobs', headers={f'X-NoctQ-{k}': v for k, v in headers.items()})[1]
+
+    def made(self, **body):
+        return self.lab.wait(self.lab.submit(**body))
+
+    def again(self, jid, **more):
+        code, job = self.lab.call('/api/again', {'id': jid, **more})
+        self.assertEqual(code, 202, job)
+        return self.lab.wait(job['id'])
+
+    def group(self, jid):
+        """Every picture that belongs to this one, by its place in the row or as a version."""
+        return self.lab.call('/api/families/' + self.lab.job(jid)['family'])[1]['jobs']
+
+    def places(self, jid):
+        """[(id, place)] of the brothers of this one, in their order."""
+        batch = self.lab.job(jid)['batch']
+        return sorted(((j['id'], j['nth']) for j in self.group(jid) if j.get('batch') == batch), key=lambda one: one[1])
+
+    def test_new_pictures_drawn_at_once_are_one_group_from_the_first_second(self):
+        self.lab.control(steps_delay=.05)
+        first = self.lab.submit(count=4)
+        job = self.lab.job(first)
+        self.assertEqual((job['batch'], job['nth'], job['family']), (first, 0, first))
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        now = self.now()
+        drawn = now['jobs'][:4]
+        self.assertEqual([(j['batch'], j['nth'], j['family'], j['status']) for j in drawn], [(first, n, first, 'done') for n in (3, 2, 1, 0)])
+        self.assertEqual(now['families'][first], 4)
+        self.assertFalse([j for j in drawn if {'batch', 'nth', 'picked'} & set(j['options'])], 'they are no options, which one more picture would copy')
+        one = self.made(prompt='a green teapot')
+        self.assertFalse({'batch', 'nth', 'picked', 'under'} & set(one), 'a single picture has no marks')
+        self.assertEqual(one['family'], one['id'])
+
+    def test_words_of_their_own_and_the_line_change_nothing_about_that(self):
+        self.lab.control(steps_delay=.05, writer='第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        self.lab.submit(prompt='先畫的')
+        first = self.lab.submit(prompt='一碗蕎麥麵', expand=True, vary=True, count=3)
+        self.assertEqual([self.lab.job(first).get(k) for k in ('status', 'batch', 'nth')], ['waiting', first, 0], 'also while it waits')
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual([n for _, n in self.places(first)], [0, 1, 2])
+        self.assertEqual(len({j['prompt'] for j in self.group(first)}), 3)
+
+    def test_a_batch_that_an_older_release_put_into_the_line(self):
+        self.lab.control(steps_delay=.05)
+        self.lab.submit()
+        first = self.lab.submit(prompt='three boats', count=2)
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute('UPDATE jobs SET batch=NULL, nth=NULL WHERE id=?', (first,))
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual([n for _, n in self.places(first)], [0, 1])
+
+    def test_one_more_picture_stands_behind_all_others(self):
+        one = self.made()
+        two = self.again(one['id'])
+        self.assertEqual(self.places(one['id']), [(one['id'], 0), (two['id'], 1)], 'both of them know it now')
+        three = self.again(two['id'])
+        self.lab.call('/api/archive', {'ids': [three['id']], 'archive': True})
+        four = self.again(one['id'])
+        self.assertEqual((four['batch'], four['nth']), (one['id'], 3), 'the one in the trash keeps its place')
+        self.lab.call('/api/archive', {'ids': [three['id']], 'archive': False})
+        self.assertEqual(self.places(one['id']), [(j['id'], n) for n, j in enumerate((one, two, three, four))])
+
+    def test_one_more_while_the_others_are_still_drawn(self):
+        self.lab.control(steps_delay=.05)
+        first = self.lab.submit(count=3)
+        self.lab.wait(first)
+        more = self.lab.call('/api/again', {'id': first})[1]
+        self.assertEqual(more['status'], 'waiting')
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        self.assertEqual([n for _, n in self.places(first)], [0, 1, 2, 3], 'no place has two pictures')
+
+    def test_a_change_is_a_version_and_no_brother(self):
+        first = self.lab.submit(count=2)
+        self.rest()
+        second = next(j for j, n in self.places(first) if n)
+        night = self.made(prompt='at night', previous=second)
+        self.assertEqual((night.get('batch'), night['under'], night['family']), (None, {'batch': first, 'nth': 1}, first))
+        hat = self.made(prompt='with a hat', previous=night['id'])
+        self.assertEqual(hat['under'], night['under'], 'a version of a version stands below the same brother')
+        other = self.made(prompt='with a scarf', reference_from=hat['id'])
+        self.assertEqual(other['under'], night['under'], 'and so does another change of the same picture')
+        # Three changes of one picture are brothers below it.
+        snow = self.lab.submit(prompt='in the snow', previous=night['id'], count=2)
+        self.rest()
+        for j in self.group(first):
+            if j.get('batch') == snow:
+                self.assertEqual((j['under'], j['options']['previous']), (night['under'], night['id']))
+        rain = self.made(prompt='in the rain', previous=snow)
+        self.assertEqual(rain['under'], {'batch': snow, 'nth': 0}, 'the nearest one counts')
+        # The brother is deleted for good. What was made from it still knows its place, and so does the next one.
+        self.lab.call('/api/archive', {'ids': [second, night['id']], 'archive': True})
+        self.lab.call('/api/trash/purge', {'mode': 'all', 'revision': self.now()['trash_revision'], 'confirm': True})
+        self.assertEqual(self.lab.job(hat['id'])['under'], {'batch': first, 'nth': 1})
+        self.assertEqual(self.again(hat['id'])['under'], {'batch': first, 'nth': 1})
+        self.assertEqual(self.made(prompt='with gloves', reference_from=hat['id'])['under'], {'batch': first, 'nth': 1})
+        self.assertEqual(self.made(prompt='with boots', previous=hat['id'])['under'], {'batch': hat['id'], 'nth': 0}, 'it got a brother a moment ago')
+
+    def test_what_was_made_from_a_picture_learns_of_its_first_brother(self):
+        one = self.made()
+        night = self.made(prompt='at night', previous=one['id'])
+        hat = self.made(prompt='with a hat', previous=night['id'])
+        self.assertEqual([j.get('under') for j in (one, night, hat)], [None] * 3)
+        two = self.again(one['id'])
+        self.assertEqual([self.lab.job(j['id']).get('under') for j in (one, night, hat, two)], [None, *[{'batch': one['id'], 'nth': 0}] * 2, None])
+
+    def test_a_picture_of_another_group_brings_nobody_in(self):
+        """A dress that was borrowed from a picture ties nothing together, else one photo of a dress would make one group of half the library."""
+        a, b = uuid.uuid4().hex, uuid.uuid4().hex
+        self.assertEqual(family.links({'previous': a, 'helpers': [{'file': 'x.png', 'job': b, 'role': 'dress'}]}), [a])
+        self.assertEqual(family.links({'helpers': [{'job': b}]}, 'c' * 32), ['c' * 32])
+        first = self.lab.submit(count=2)
+        self.rest()
+        fox, tea = self.made(prompt='a fox'), self.made(prompt='a green teapot')
+        night = self.made(prompt='at night', previous=fox['id'])
+        self.assertEqual(({j['family'] for j in (fox, night)}, tea['family'], self.lab.job(first)['family']), ({fox['id']}, tea['id'], first))
+        self.assertNotIn('batch', night)
+
+    def test_every_kind_of_picture(self):
+        """A change of a file, a part of a picture and a style with pictures all go the same way."""
+        style = {'name': '厚塗', 'text': '厚塗的插畫'}
+        for body in ({'prompt': 'make it blue', 'upload': png(picture())}, {'prompt': '一座風車', 'style': style, 'style_pictures': [png(picture())]}):
+            first = self.lab.submit(count=2, **body)
+            self.rest()
+            self.assertEqual([(j['nth'], j['batch']) for j in self.group(first)], [(1, first), (0, first)])
+
+    def test_a_group_in_a_folder(self):
+        first = self.lab.submit(count=3)
+        self.rest()
+        ids = [jid for jid, _ in self.places(first)]
+        made = self.lab.call('/api/folders', {'name': '狐狸', 'ids': ids})[1]['id']
+        self.assertEqual([(j['nth'], j['folder']) for j in self.now(Folders=made)['held'][made]['jobs']], [(2, made), (1, made), (0, made)])
+        # One more picture is new work, so it stands among the finished ones. The page hears of the others all the same.
+        more = self.again(ids[1])
+        now = self.now()
+        self.assertEqual((more['nth'], 'folder' in more, now['spread'][first]), (3, False, {made: 3, '': 1}))
+        self.assertEqual([(j['id'], j['folder']) for j in now['brothers']], [(jid, made) for jid in ids[::-1]])
+        self.assertNotIn('also', now, 'a page of the release before would put them on its list again with every answer')
+
+    def test_one_of_them_is_chosen(self):
+        first = self.lab.submit(count=3)
+        self.rest()
+        one, two, three = (jid for jid, _ in self.places(first))
+        pick = lambda jid, picked=True: self.lab.call(f'/api/jobs/{jid}/pick', {'picked': picked})
+        chosen = lambda: {j['id']: j['picked'] for j in self.group(first) if 'picked' in j}
+        self.assertEqual(chosen(), {})
+        code, said = pick(two)
+        at = said['picked']
+        self.assertEqual((code, said, chosen()), (200, {'id': two, 'picked': at, 'was': {}}, {two: at}))
+        self.assertLess(abs(time.time() - datetime.datetime.fromisoformat(at).timestamp()), 60)
+        said = pick(three)[1]
+        self.assertEqual((said['was'], list(chosen())), ({two: at}, [three]), 'only one of them is')
+        self.assertEqual(pick(two, at)[0], 200)
+        self.assertEqual(chosen(), {two: at}, 'taken back, it is as it was, also its time')
+        self.assertEqual((pick(two, False)[1], chosen()), ({'id': two, 'picked': None, 'was': {two: at}}, {}))
+        self.assertEqual(len(self.group(first)), 3, 'nothing is thrown away')
+        pick(two)
+        self.assertNotIn('picked', self.again(two), 'one more picture is not chosen by itself')
+        other = self.made(prompt='a green teapot')['id']
+        pick(other)
+        self.assertEqual(list(chosen()), [two], 'another group is another choice')
+        for code, path, body in ((404, 'f' * 32, {'picked': True}), (400, one, {}), (400, one, {'picked': 'now'}), (400, one, {'picked': 1})):
+            self.assertEqual(self.lab.call(f'/api/jobs/{path}/pick', body)[0], code, body)
+
+
+class FarBehind(unittest.TestCase):
+    """The list goes by time. The brothers of a new picture can be older than everything that a page has."""
+
+    def setUp(self):
+        self.lab = Environment(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.addCleanup(self.lab.stop)
+        self.lab.start()
+
+    def write(self, *lines):
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c, c:
+            for jid, more in lines:
+                c.execute(f"UPDATE jobs SET {','.join(k + '=?' for k in more)} WHERE id=?", (*more.values(), jid))
+
+    def test_a_page_gets_what_its_groups_need(self):
+        ids = fill(self.lab.folder, 230)
+        a, b, c, d = brood = ids[:4]
+        self.write(*((jid, {'batch': a, 'nth': n, 'family': a}) for n, jid in enumerate(brood)))
+        # Two old versions of the first one, one old version of the second, whose brother is in the trash, and a new one of the third.
+        for jid, base, nth in ((ids[4], a, 0), (ids[5], ids[4], 0), (ids[6], b, 1), (ids[200], c, 2)):
+            self.write((jid, {'family': a, 'options': json.dumps({'previous': base, 'under': {'batch': a, 'nth': nth}})}))
+        self.write((b, {'archived_at': '2026-02-01T00:00:00+00:00'}), (d, {'prompt': 'a unicorn'}))
+        now = self.lab.call('/api/jobs')[1]
+        self.assertIn(ids[200], [j['id'] for j in now['jobs']])
+        self.assertEqual([j['id'] for j in now['brothers']], [ids[6], ids[5], d, c, a], 'every brother that is not in the trash, and the newest version of each')
+        self.assertEqual({j['id']: (j.get('nth'), j.get('under', {}).get('nth')) for j in now['brothers']}, {ids[6]: (None, 1), ids[5]: (None, 0), d: (3, None), c: (2, None), a: (0, None)})
+        # An older page has nearly all of them. A search finds one of them, and is told of the others.
+        self.assertEqual([j['id'] for j in self.lab.call(f'/api/jobs?before={ids[99]}')[1]['brothers']], [ids[200]])
+        found = self.lab.call('/api/jobs?q=unicorn')[1]
+        self.assertEqual(([j['id'] for j in found['jobs']], [j['id'] for j in found['brothers']]), ([d], [ids[200], ids[6], ids[5], c, a]))
+        # Somebody goes back to the first row and chooses there. The page has to know which one, although its newest picture stands in another row.
+        self.write((ids[201], {'family': a, 'batch': ids[201], 'nth': 0, 'options': json.dumps({'previous': ids[200], 'under': {'batch': a, 'nth': 2}})}),
+                   (ids[202], {'family': a, 'batch': ids[201], 'nth': 1, 'options': json.dumps({'previous': ids[200], 'under': {'batch': a, 'nth': 2}})}),
+                   (ids[203], {'family': a, 'options': json.dumps({'previous': ids[202], 'under': {'batch': ids[201], 'nth': 1}})}),
+                   *((jid, {'created': '2025-12-31T00:00:00+00:00'}) for jid in ids[200:203]))
+        self.lab.call('/api/star', {'id': d, 'on': True})  # The page hears of what was written here past the workbench.
+        self.assertEqual({j['id'] for j in self.lab.call('/api/jobs')[1]['brothers']}, {ids[201], ids[202]})
+        self.lab.call(f'/api/jobs/{d}/pick', {'picked': True})
+        now = {j['id']: j for j in self.lab.call('/api/jobs')[1]['brothers']}
+        self.assertEqual((set(now), 'picked' in now[d]), ({ids[201], ids[202], ids[5], ids[6], a, c, d}, True))
+
+
+class OlderRelease(unittest.TestCase):
+    """What an older release drew gets its marks, as far as they are certain."""
+
+    def setUp(self):
+        self.c = sqlite3.connect(':memory:')
+        self.addCleanup(self.c.close)
+        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT)')
+        self.time = 0
+
+    def job(self, jid, prompt='a fox', **opts):
+        self.time += 1
+        self.c.execute('INSERT INTO jobs(id,created,prompt,options) VALUES (?,?,?,?)', (jid, f'2026-01-01T00:{self.time:02}', prompt, json.dumps(opts, ensure_ascii=False)))
+
+    def start(self):
+        family.name_families(self.c)
+        brothers.prepare(self.c)
+
+    def marks(self):
+        return {jid: (batch, nth) for jid, batch, nth in self.c.execute('SELECT id, batch, nth FROM jobs ORDER BY created') if batch}
+
+    def families(self):
+        found = {}
+        for jid, group in self.c.execute('SELECT id, family FROM jobs ORDER BY created'):
+            found.setdefault(group, []).append(jid)
+        return found
+
+    def under(self):
+        return {jid: (opts['under']['batch'], opts['under']['nth']) for jid, options in self.c.execute('SELECT id, options FROM jobs ORDER BY created') if 'under' in (opts := json.loads(options))}
+
+    def test_only_what_is_certain_gets_marks(self):
+        self.job('base')
+        for jid in ('e1', 'e2', 'e3'):  # Three changes of one picture.
+            self.job(jid, '在晚上', previous='base', staged='e1')
+        self.job('v1', '加帽子', previous='e2')
+        self.job('v2', '加圍巾', previous='v1')
+        for jid in ('n1', 'n2'):  # New pictures at once, and a selection: nothing ties them together.
+            self.job(jid, '兩艘船')
+        for jid in ('r1', 'r2'):
+            self.job(jid, '換顏色', previous='n1', region_mask='x.png')
+        for jid in ('s1', 's2'):  # A style with pictures. Each of them was a family of its own, and one of them has a version.
+            self.job(jid, '一座風車', style_ref='x.png', staged='s1')
+        self.job('sv', '晚上', previous='s2')
+        self.job('p1', '一碗麵')
+        self.job('p2', '一碗麵\n寫好的內容', typed='一碗麵', again_of='p1')  # Once more, and this time the helper wrote something.
+        self.job('p3', '一碗飯', again_of='p1')  # Other words. That is another sentence.
+        self.job('p4', '一碗飯', again_of='p3')
+        self.job('q1', '小孩放風箏')
+        self.job('q2', '小孩放風箏', redraw_of='q1', missed=['風箏'])
+        self.job('e4', '在晚上', previous='base', again_of='e2')
+        self.job('lost', '一匹馬', again_of='gone')
+        self.start()
+        want = {'e1': ('e1', 0), 'e2': ('e1', 1), 'e3': ('e1', 2), 's1': ('s1', 0), 's2': ('s1', 1), 'p1': ('p1', 0), 'p2': ('p1', 1), 'p3': ('p3', 0), 'p4': ('p3', 1),
+                'q1': ('q1', 0), 'q2': ('q1', 1), 'e4': ('e1', 3)}
+        self.assertEqual(self.marks(), want)
+        self.assertEqual(self.families(), {'base': ['base', 'e1', 'e2', 'e3', 'v1', 'v2', 'e4'], 'n1': ['n1', 'r1', 'r2'], 'n2': ['n2'], 's1': ['s1', 's2', 'sv'],
+                                           'p1': ['p1', 'p2', 'p3', 'p4'], 'q1': ['q1', 'q2'], 'gone': ['lost']})
+        self.assertEqual(self.under(), {'v1': ('e1', 1), 'v2': ('e1', 1), 'sv': ('s1', 1)})
+        # A second start changes nothing.
+        before = self.c.execute('SELECT * FROM jobs ORDER BY id').fetchall()
+        written = self.c.total_changes
+        self.start()
+        self.assertEqual((self.c.execute('SELECT * FROM jobs ORDER BY id').fetchall(), self.c.total_changes), (before, written))
+        # The older release draws again for a while. What it made joins the others, and nobody changes the place.
+        self.job('e5', '在晚上', previous='base', again_of='e4')
+        self.job('v3', '加手套', previous='v2')
+        self.job('n3', '兩艘船', again_of='n2')
+        self.start()
+        self.assertEqual(self.marks(), {**want, 'e5': ('e1', 4), 'n2': ('n2', 0), 'n3': ('n2', 1)})
+        self.assertEqual(self.under()['v3'], ('e1', 1))
+
+    def test_what_is_left_of_a_batch(self):
+        """Some were deleted for good before anything got a mark."""
+        self.job('e2', previous='base', staged='e1')
+        self.job('e3', previous='base', staged='e1')
+        self.job('x2', '一座橋', staged='x1')
+        self.start()
+        self.assertEqual(self.marks(), {'e2': ('e1', 0), 'e3': ('e1', 1)}, 'one that is alone is a single picture')
+
+    def test_a_damaged_row_stops_nothing(self):
+        self.job('a', again_of='b')
+        self.job('b', again_of='a')
+        self.job('c', staged='c')
+        self.job('d', staged='c')
+        self.c.execute("INSERT INTO jobs(id,created,prompt,options) VALUES ('broken','2026-01-02','x','{\"again_of\": ')")
+        self.start()
+        self.assertEqual({k: v for k, v in self.marks().items() if k in 'cd'}, {'c': ('c', 0), 'd': ('c', 1)})
+
+
+if __name__ == '__main__':
+    unittest.main()

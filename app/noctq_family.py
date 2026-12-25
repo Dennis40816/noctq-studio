@@ -7,20 +7,24 @@ picture that somebody added, the name is the key of that file, and every edit of
 import hashlib
 import json
 
-LINKS = ('redraw_of', 'again_of', 'previous')  # The first try of a repeat, the picture that was drawn once more, and the base picture.
+# The first try of a repeat, the picture that was drawn once more, the base picture, and the first one that was drawn from the same sentence.
+# A picture that only helped with a change (options.helpers) is no link. One photo of a dress would tie half of the library together.
+LINKS = ('redraw_of', 'again_of', 'previous', 'batch')
 
 
 def key_of(data):
     return hashlib.sha256(data).hexdigest()[:32]
 
 
-def links(opts):
-    return [opts[k] for k in LINKS if isinstance(opts.get(k), str)]
+def links(opts, batch=None):
+    """batch: from the column of the row, see noctq_brothers.py. The others are options."""
+    found = {**opts, 'batch': batch}
+    return [found[k] for k in LINKS if isinstance(found.get(k), str)]
 
 
-def family_of(c, jid, opts):
+def family_of(c, jid, opts, batch=None):
     """The family of a new row. The caller holds the write lock, or the row it comes from could change its family meanwhile."""
-    made_from = links(opts)
+    made_from = links(opts, batch)
     for link in made_from:
         row = c.execute('SELECT family FROM jobs WHERE id=?', (link,)).fetchone()
         if row:

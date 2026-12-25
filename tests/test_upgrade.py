@@ -75,6 +75,7 @@ class FirstRelease(unittest.TestCase):
                 self.assertEqual(sorted(found.values()), [2, 2, 3])
                 now = {j['id']: j['family'] for j in workbench.call('/api/jobs')[1]['jobs']}
                 self.assertEqual((now[ADDED], now[ADDED] == ADDED, now[LOST]), (now[TWICE], False, LOST))
+                self.assertEqual({jid: (j['batch'], j['nth']) for jid, j in jobs.items() if 'batch' in j}, {EDITED: (EDITED, 0), AGAIN: (EDITED, 1)}, 'one more picture of the same sentence')
                 self.assertEqual(listing['trash_count'], 1)
                 self.assertEqual(jobs[DRAWN]['prompt'], 'an old lighthouse')
                 self.assertEqual(jobs[DRAWN]['result']['seed'], 7)
@@ -93,6 +94,35 @@ class FirstRelease(unittest.TestCase):
                 now = workbench.call('/api/jobs')[1]
                 self.assertEqual((made['moved'], DRAWN in {j['id'] for j in now['jobs']}), ({DRAWN: None}, False))
                 self.assertEqual([(f['name'], f['count'], f['cover']) for f in now['folders']], [('海邊', 1, DRAWN)])
+            finally:
+                workbench.stop()
+
+    def test_an_older_release_works_with_the_history_of_this_one(self):
+        """Somebody goes back a step and forward again. The older release knows none of the marks, and its rows have none."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            workbench = Environment(temporary)
+            try:
+                workbench.start()
+                first = workbench.submit(count=2)
+                until = time.monotonic() + 30
+                while not (now := workbench.call('/api/jobs')[1])['last_batch'] and time.monotonic() < until:
+                    time.sleep(.05)
+                night = workbench.wait(workbench.submit(prompt='at night', previous=first))
+                self.assertEqual(workbench.call(f'/api/jobs/{first}/pick', {'picked': True})[0], 200)
+                want = {j['id']: {k: j.get(k) for k in ('batch', 'nth', 'picked', 'under', 'family')} for j in workbench.call('/api/jobs')[1]['jobs']}
+                workbench.board.kill()
+                with closing(sqlite3.connect(workbench.folder / 'data/board-history.sqlite3')) as c, c:
+                    # What it does with the file at its start and with every picture.
+                    for line in ('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY)', 'CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)', "UPDATE jobs SET status='failed' WHERE status IN ('queued','running')"):
+                        c.execute(line)
+                    for n, (jid, opts) in enumerate(((ADDED, {'again_of': first}), (TWICE, {'previous': night['id'], 'staged': TWICE}), (ORPHAN, {'previous': night['id'], 'staged': TWICE}), (SISTER, {}))):
+                        c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,family) VALUES (?,?,?,?,?,?,?,?)',
+                                  (jid, f'2099-01-01T00:00:{n:02}+00:00', now['jobs'][0]['prompt'], None, json.dumps(opts), 'failed', '', SISTER if jid == SISTER else first))
+                workbench.board.start()
+                jobs = {j['id']: {k: j.get(k) for k in ('batch', 'nth', 'picked', 'under', 'family')} for j in workbench.call('/api/jobs')[1]['jobs']}
+                self.assertEqual({jid: jobs[jid] for jid in want}, want, 'nothing of it is lost')
+                self.assertEqual([(jobs[jid]['batch'], jobs[jid]['nth'], jobs[jid]['under']) for jid in (ADDED, TWICE, ORPHAN, SISTER)],
+                                 [(first, 2, None), (TWICE, 0, {'batch': first, 'nth': 0}), (TWICE, 1, {'batch': first, 'nth': 0}), (None, None, None)])
             finally:
                 workbench.stop()
 
