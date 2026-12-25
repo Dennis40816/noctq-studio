@@ -12,8 +12,8 @@
  --pic-h:max(240px,calc(100dvh - var(--top) - var(--under)));
  --line:min(100% - 2*var(--side),max(660px,var(--pic-h)*var(--shape)));
  position:fixed;inset:0 var(--right) 0 0;overflow:hidden auto;scrollbar-width:thin;scrollbar-gutter:stable;overscroll-behavior:contain;
- display:grid;align-content:start;grid-template-columns:minmax(var(--side),1fr) minmax(0,var(--line)) minmax(var(--side),1fr);grid-template-rows:var(--pic-h) auto auto auto;
- padding:var(--top) 0 calc(var(--foot) + 20px)}
+ display:grid;align-content:start;grid-template-columns:minmax(var(--side),1fr) minmax(0,var(--line)) minmax(var(--side),1fr);grid-template-rows:var(--pic-h);grid-auto-rows:max-content;
+ padding:var(--top) 0 calc(var(--low,var(--foot)) + 20px);scroll-padding:calc(var(--top) + 8px) 0 calc(var(--low,var(--foot)) + 12px)}
 #desktop:has(>#talk:not([hidden])){--right:calc(var(--talk) + 24px)}
 #desktop:has(>#info:not([hidden])){--right:424px}
 #desktop:has(>#styleAnswer:not([hidden])){--right:544px}
@@ -31,13 +31,14 @@
 /* What can be done with this picture. */
 .canvas-tools,#canvasActions{display:flex;align-items:center;gap:2px}
 #canvasToolbar .ghost{min-width:44px;height:44px;border-radius:14px}
-.canvas-tools>.pop>.sheet{left:auto;right:0;bottom:calc(100% + 8px);width:min(380px,calc(100vw - 32px));max-height:min(620px,72dvh)}
+.canvas-tools>.pop>.sheet{left:auto;right:0;bottom:calc(100% + 8px);width:min(380px,calc(100vw - 32px));max-height:min(620px,max(320px,var(--top) + var(--pic-h) - 16px))}
 #deeds>summary::after{display:none}
 #toWall{position:fixed;z-index:21;left:14px;top:6px;padding:0 14px 0 6px!important}
 #canvasZoom:has(option[value=fit]:checked){display:none}
 #canvasSize{padding:8px 12px 2px;font-size:13px;font-variant-numeric:tabular-nums}
 #canvasSize:empty{display:none}
 .ways{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
+#deedRow{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
 .way:is(.news,.warned)::after{right:calc(50% - 20px)!important;top:9px!important;box-shadow:0 0 0 2px var(--raised2)!important}
 :is(#deeds>summary,#moreOpen) svg{stroke-width:2.8}
 .way{position:relative;display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;min-height:76px;padding:8px 2px;border:0;border-radius:14px;background:none;color:var(--text);font-size:13px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;list-style:none}
@@ -45,10 +46,8 @@
 .way:disabled{opacity:.4}
 .way svg{width:23px;height:23px;stroke-width:1.5}
 .deeds>.deed.way{display:flex;justify-content:start;min-height:48px;gap:12px;padding:0 12px;font-size:15px}
-.deeds>#dropMenu>summary{display:flex;justify-content:start;min-height:48px;gap:12px;padding:0 12px;font-size:15px}
-.deeds>.view-choice{justify-self:start;margin:4px 8px}
-.deeds>:is(#canvasDrop,#dropMenu){color:var(--error);margin-top:4px}
-.deeds>#dropMenu>.deeds{display:grid;padding:0 0 4px;color:var(--text)}
+#dropMenu>summary::after{display:none}
+#canvasToolbar:has(>.canvas-tools>.pop[open]){z-index:22} /* its sheet lies over the bar */
 
 /* ---- what it was asked for, and the others of its group. The newest comes first. */
 #aboutPlace{height:32px;margin:0 0 2px -8px;padding:0 8px;gap:6px;font-size:13px;color:var(--dim)}
@@ -91,6 +90,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #about.open #aboutRow{grid-column:1;padding-top:8px;flex-wrap:wrap;justify-content:flex-end}
 #about.open #aboutFacts{flex:1 1 auto}
 #about.open #aboutRow>.button{display:inline-flex}
+#about img.none{visibility:hidden}
 #about .missed{text-decoration:underline wavy var(--warn) 1.4px;text-underline-offset:5px}
 
 #sentNote{position:static;max-width:68ch;margin:4px 0 6px;border:0;background:none;box-shadow:none;font-size:14px;-webkit-line-clamp:2}
@@ -109,6 +109,9 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #stepCorner.whole{inset:0;margin:auto;width:var(--pw);height:var(--ph);border-radius:0;box-shadow:none;background:none;pointer-events:none;opacity:calc(.08 + .84*var(--done,0));transition:opacity .3s linear}
 #stepCorner.whole img{height:100%;object-fit:cover}
 #stepCorner.whole figcaption{display:none}
+#beforePeek{position:absolute;z-index:5;inset:0;margin:0;pointer-events:none;background:var(--night)}
+#beforePeek img{display:block;width:100%;height:100%;object-fit:contain}
+#beforePeek figcaption{position:absolute;left:50%;bottom:14px;translate:-50% 0;padding:5px 14px;border-radius:14px;background:#0c0c0dc4;font-size:14px}
 
 /* One line, and only when something is not as it was asked for. */
 #said{padding-top:4px}
@@ -128,14 +131,14 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #canvasRedraw{flex:none;min-height:40px}
 
 /* ---- the wall: the newest picture is large, and the others fill the rows beside and below it. wall.js says where. */
-.wall#desktop{--big-w:60%;--big-h:480px;grid-template-columns:var(--side) var(--big-w) minmax(0,1fr) var(--side);grid-template-rows:var(--big-h) auto auto 1fr auto}
+.wall#desktop{--big-w:60%;--big-h:480px;grid-template-columns:var(--side) var(--big-w) minmax(0,1fr) var(--side);grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
 .wall #canvasSurface{grid-area:1/2}
 .wall>#about:not(.open){grid-area:2/2;padding:10px 100px 0 0;height:68px;overflow:hidden}
 .wall>#about:not(.open) #aboutWords{--lines:2;font-size:15px;line-height:1.5}
 .wall>#about:not(.open) :is(#aboutBefore,#aboutAfter,#aboutMates,.now>img,#aboutPlace,#aboutRow){display:none!important}
 .wall>#about:not(.open) .now{padding:0!important;grid-template-columns:minmax(0,1fr)!important}
 .wall #canvasToolbar{grid-area:2/2;padding-top:6px}
-.wall :is(#toWall,#deeds,#canvasActions,#canvasZoom,#said,.batch-strip){display:none!important}
+.wall :is(#toWall,#deeds,#canvasCompare,#canvasDrop,#dropMenu,#canvasActions,#canvasZoom,#said,.batch-strip){display:none!important}
 .wall #canvasAgain span{position:absolute;clip-path:inset(50%)}
 .wall #canvasFrame{pointer-events:none;border-radius:8px}
 #bigOpen{position:absolute;inset:0;z-index:4;border:0;background:none;cursor:pointer}
@@ -169,6 +172,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 
 /* The other pictures while there are only a few: one row. */
 #desktop:not(.wall)>#reel{display:none}
+#desktop.few:has(>#reel:not([hidden])){--under:264px} /* the row is in sight without scrolling */
 #desktop.few:not(.making)>#reel:not([hidden]){grid-row:5;display:flex;gap:10px;padding:14px 0 6px;overflow:auto hidden;scrollbar-width:none}
 .tile{position:relative;flex:none;width:72px;height:72px;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--raised2);opacity:.7;transition:opacity .15s}
 .tile:hover,.tile-slot:hover .tile,.tile[aria-current=true]{opacity:1}
@@ -314,6 +318,8 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #setBox>.pop>summary:hover{background:var(--hover)}
 #setBox>.pop>summary>span{overflow:hidden;text-overflow:ellipsis}
 #setBox>.pop>.sheet{position:absolute;inset:auto 0 0;width:auto;max-height:min(640px,calc(100dvh - var(--top) - 24px));border-radius:26px;background:var(--raised2)}
+#setBox .sheet-back{width:40px;height:40px;margin:-8px 0 -8px -10px;border-radius:12px}
+#exampleMenu .extras>section:first-of-type{display:flex;gap:22px}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--hue)}
 #exampleMenu.changed>summary::before{content:none}
 #setBox>.foot{display:flex;flex-wrap:wrap;gap:2px 14px;min-height:0;margin:0;padding:4px 4px 8px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -333,7 +339,8 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #wideBar>.button{min-height:44px;padding-inline:14px}
 #wideDone{background:var(--moon);color:var(--on-moon)}
 
-/* A message takes the place of the bar for a moment, or of the head of the panel. It never lies on the picture. */
+/* A message takes the place of the bar for a moment. While somebody writes the panel makes a line for it, so its buttons stay free. It never lies on the picture. */
+body:has(>#toast:not([hidden])) .making #form{padding-top:60px}
 body>#toast{pointer-events:none;top:auto;left:var(--say-x);bottom:var(--say-b);translate:none;width:var(--say-w);max-width:none;min-height:var(--say-h);padding:4px 8px 4px 20px;border-radius:28px;background:var(--moon);color:var(--on-moon)}
 body>#toast>button{pointer-events:auto}
 body>#toast.failed{background:#4a2024;color:#ffe3e3}
@@ -343,18 +350,22 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 /* ---- phones, upright and turned */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  :root{--top:0px;--foot:76px}
- #desktop{--side:0px;--pic-h:min(100vw/var(--shape),62dvh);--line:100%;scrollbar-width:none;scrollbar-gutter:auto;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--pic-h) auto auto auto;inset:0}
+ #desktop{--side:0px;--pic-h:min(100vw/var(--shape),62dvh);--line:100%;scrollbar-width:none;scrollbar-gutter:auto;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--pic-h);inset:0}
  #desktop:has(>:is(#info,#styleAnswer,#talk):not([hidden])){--right:0px}
  #canvasToolbar{grid-area:2/2;justify-self:stretch;justify-content:space-between;padding:6px 6px 0}
  #toWall{position:static}
+ #toWall span span{display:none}
+ #canvasToolbar{gap:0;padding-inline:4px}
+ .canvas-tools{gap:0}
  #canvasActions,#canvasSize,#canvasZoom{display:none}
  .canvas-tools{margin-left:auto}
  #said{padding:2px 16px 0}
  #about{grid-area:4/2;padding:6px 16px 0}
  .batch-strip{grid-area:5/2;padding:0 16px}
  #aboutWords{--lines:4;font-size:17px;line-height:1.6}
+ #desktop:not(.wall){touch-action:pan-y pinch-zoom}
  .canvas-tools>.pop>.sheet{inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;border-radius:24px;padding:14px 10px 10px}
- .wall#desktop{--side:0px;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--big-h) auto auto 1fr auto}
+ .wall#desktop{--side:0px;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
  .wall #canvasSurface{grid-area:1/2}
  .wall #canvasFrame{border-radius:0}
  .wall>#about:not(.open){grid-area:2/2;padding:10px 104px 0 16px;height:66px}
@@ -379,6 +390,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  .making .composer{padding-inline:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}
  #form{padding:6px 8px 8px;border-radius:24px;max-height:calc(100dvh - 56px)}
  .packed #canvasSurface{visibility:hidden} /* a strip of a picture shows nothing */
+ .making:has(#prompt:focus) #notice:not(.failed){display:none} /* it waits until the sentence is written */
  #form:has(#setBox:not([hidden])) #prompt{max-height:calc(2.5lh + 8px)}
  #prompt{max-height:none;padding:4px 8px}
  #modeSwitch>button{padding:0 11px}
@@ -397,6 +409,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #setBox>.pop>.sheet{position:fixed;z-index:31;inset:auto 0 0;max-height:82dvh;border-radius:24px 24px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}
  .shape{min-width:43px;padding-inline:3px}
  .tools>#submit{padding:0 18px}
+ #desktop:is(.few,[data-view=home]):not(.making)>#folderRow:not([hidden]){grid-row:7;margin:6px 6px 0}
  #desktop.few:not(.making)>#reel:not([hidden]){grid-row:6;padding:12px 14px 4px;gap:8px}
  #samples:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
  #samples>p{padding:max(20px,env(safe-area-inset-top)) 16px 14px}
@@ -410,19 +423,24 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  body:has(.making) .topbar{visibility:hidden}
  #form{max-height:calc(100dvh - 12px)}
  #panelHead:has(#writeWide:not([hidden])) #circleOpen{display:none}
- #panelHead #writeWide:not([hidden]){display:inline-flex}
+ #panelHead:has(#circleOpen) #writeWide:not([hidden]){display:inline-flex}
+}
+@media(max-width:960px) and (max-height:330px){
+ #intentHint{display:none!important}
 }
 /* A phone that is turned: the picture at the left, everything else at the right. */
 @media(min-width:560px) and (max-width:960px) and (max-height:500px){
- #desktop:not(.wall,[data-view=home]){--pic-h:100dvh;--half:min(56vw,100dvh*var(--shape));grid-template-columns:0 var(--half) minmax(0,1fr) 0;grid-template-rows:auto auto auto auto 1fr;padding:0 0 calc(var(--foot) + 8px)}
+ #desktop:not(.wall,[data-view=home]){--pic-h:100dvh;--half:min(56vw,100dvh*var(--shape));grid-template-columns:0 var(--half) minmax(0,1fr) 0;grid-template-rows:repeat(6,max-content) 1fr;padding:0 0 calc(var(--low,var(--foot)) + 8px)}
  #desktop:not(.wall,[data-view=home]) #canvasSurface{grid-area:1/2/-1/3;position:sticky;top:0;height:100dvh}
  #desktop:not(.wall,[data-view=home]) #canvasToolbar{grid-area:1/3}
  #desktop:not(.wall,[data-view=home]) #said{grid-area:2/3}
  #desktop:not(.wall,[data-view=home])>#about:not(.open){grid-area:3/3}
+ #about:not(.open) #aboutWords{--lines:6}
  #desktop:not(.wall,[data-view=home]) .batch-strip{grid-area:4/3}
  #desktop.few:not(.wall,.making)>#reel:not([hidden]){grid-area:5/3}
+ #desktop.few:not(.wall,.making)>#folderRow:not([hidden]){grid-area:6/3}
  #desktop:not(.wall,[data-view=home])>.composer{left:var(--half)}
- #desktop.making:not(.wall){grid-template-rows:auto auto auto auto 1fr}
+ #desktop.making:not(.wall){grid-template-rows:repeat(6,max-content) 1fr}
  #desktop:not(.wall,[data-view=home])>#about.open{left:var(--half)}
  #samples:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
  .wall#desktop{--side:8px;grid-template-columns:var(--side) var(--big-w) minmax(0,1fr) var(--side);padding-top:8px}
@@ -431,11 +449,14 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 }
 @media(max-width:374px){
  #newPicture{padding:0 12px 0 10px;gap:4px}
+ #canvasAgain span{position:absolute;clip-path:inset(50%)}
  #canvasEdit{gap:8px;padding-left:7px}
  #panelHead #counter{font-size:12px;padding:0}
  #modeSwitch>button{padding:0 8px;gap:5px;font-size:14px}
  #modeSwitch img{width:26px;height:26px}
 }
+@media(max-width:345px){#modeSwitch img{display:none}}
+@media(pointer:coarse){#setBox .sheet-back{width:44px;height:44px}#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}
 @media(pointer:coarse){.wall .tile-drop{display:none}}
 
 /* A picture grows out of its place on the wall. */

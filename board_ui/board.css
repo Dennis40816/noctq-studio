@@ -227,7 +227,6 @@ option{background:var(--raised2);color:var(--text)}
 .deed .button{min-height:32px;padding:0 11px;font-variant-numeric:tabular-nums}
 button.deed:hover:not(:disabled){background:var(--hover)}
 .deed:disabled{opacity:.5}
-.view-choice:has(:disabled){display:none}
 
 /* The one place to type */
 .by-touch{display:none}
@@ -345,7 +344,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .tile-slot{--peek:-3px;--in:5px}
 .job{--peek:-5px;--in:10px}
 /* The two behind would shine through a dimmed place, so here only its picture is dimmed. */
-.tile-slot.stacked .tile{opacity:1;background-color:var(--night);touch-action:pan-y}
+.tile-slot.stacked .tile{opacity:1;background-color:var(--night);touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
 .tile-slot.stacked .tile img{opacity:.62;transition:opacity .15s}
 .tile-slot.stacked:hover .tile img,.tile-slot.stacked .tile:is([aria-current=true],[aria-expanded]) img{opacity:1}
 .tile-slot.stacked .tile.warned::after{right:auto;left:6px}
@@ -1273,7 +1272,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #drawBase{max-height:100cqh}
  .when-narrow{display:revert}
  .told.open{max-height:38dvh}
- .tile-slot.stacked .tile{touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
  .batch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 10px}
  .batch-line{flex-direction:column;align-items:stretch;gap:8px}
  .by-mouse{display:none}
