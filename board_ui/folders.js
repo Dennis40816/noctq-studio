@@ -49,7 +49,8 @@ const noctqFolders=(()=>{
  // What lies in folders also tells how long a picture takes, what was asked for last, and what belongs to a picture. So a page knows the newest ones, as it does when there is no folder.
  async function recall(){try{take(await anywhere());}catch{known=false;}}
  async function anywhere(more={}){const r=await fetch('/api/jobs?'+new URLSearchParams({folder:'any',...more}),{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();return r.json();}
- function take(page){const have=new Set(data.jobs.map(j=>j.id));keep(page.jobs.filter(j=>!have.has(j.id)),page.groups);again();loaded(page.placed);}
+ // One that is known already is only fresher when nothing was moved in between.
+ function take(page){const have=new Map(data.jobs.map(j=>[j.id,j.folder]));keep(page.jobs.filter(j=>!have.has(j.id)||page.placed===data.placed&&have.get(j.id)===j.folder),page.groups);again();loaded(page.placed);}
  // How far each list was loaded beyond its first page. Up to there it has every row. upto: its last one, or null when it went on to the end.
  const ends=()=>[past.jobs,...Object.values(sides)].flatMap(side=>{const last=side.cursor[''],all=!side.query&&side.left===false;return all||last?[{side,upto:all?null:[last.created,last.id]}]:[];});
  // A search starts from the beginning when something was moved, for nothing tells whether it would find more now.
@@ -118,9 +119,10 @@ const noctqFolders=(()=>{
    try{const page=await anywhere({...(typed?{q:typed}:{}),...(onlyStars()?{starred:'1'}:{})});found.left=page.has_more;found.cursor[words]=page.jobs.at(-1);take(page);}catch{finds.delete(words);}
   },200);
  }
+ // Pictures for the conversation may come from several folders, so they stay chosen.
  function go(place,{focus=true}={}){
   if(showTrash)switchHistory(false);
-  open=place;managing=false;selected.clear();el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;by('history').scrollTop=0;draw();void poll();
+  open=place;if(!el('history').classList.contains('for-talk')){managing=false;selected.clear();}el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;by('history').scrollTop=0;draw();void poll();
   if(focus)(shelf.querySelector('[aria-pressed=true]')??el('gallery')).focus({preventScroll:true});
  }
  // From somewhere else: the library opens at this folder.
@@ -240,7 +242,7 @@ const noctqFolders=(()=>{
  }
  function fill(){
   title.textContent=asked.title;scope.hidden=!(asked.ways?.length>1);
-  if(!scope.hidden)scope.replaceChildren(...asked.ways.map(([words],n)=>{const b=btnOf('','','',()=>{asked.way=n;fill();scope.children[n].focus({preventScroll:true});});b.textContent=words;b.setAttribute('aria-pressed',String(n===asked.way));return b;}));
+  if(!scope.hidden&&differs(scope,JSON.stringify([asked.way,asked.ways.map(([words])=>words)])))scope.replaceChildren(...asked.ways.map(([words],n)=>{const b=btnOf('','','',()=>{asked.way=n;fill();scope.children[n].focus({preventScroll:true});});b.textContent=words;b.setAttribute('aria-pressed',String(n===asked.way));return b;}));
   const moving=!!asked.ways,list=[...(!moving||asked.from!==''?[{id:'',name:'成品',count:data.pictures??0,cover:newest()}]:[]),...all()];
   none.hidden=all().length>0;none.textContent=moving?'還沒有資料夾。取個名字，圖就放進去。':'還沒有資料夾。取個名字新增一個，再把喜歡的圖移進去。';
   add.textContent=moving?'新增並移入':'新增';
@@ -317,7 +319,6 @@ const noctqFolders=(()=>{
   dialog.append(top,scope,none,grid,form,editing);document.body.append(dialog);
   form.onsubmit=e=>{e.preventDefault();const {act,ways,way}=asked;dialog.close();if(ways)act(null,ways[way][1]);else create(name.value);};
   editing.onsubmit=e=>{e.preventDefault();const id=open,to=newName.value;dialog.close();void rename(id,to);};
-  let down=false;dialog.addEventListener('pointerdown',e=>{down=e.target===dialog;});dialog.addEventListener('click',e=>{if(down&&e.target===dialog)dialog.close();down=false;});
   dialog.addEventListener('close',()=>{asked=null;});
   // A phone goes back from a folder to the finished ones first, and then out of the library.
   new MutationObserver(()=>{drawShelf();if(viewed()&&open)void poll();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
