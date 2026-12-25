@@ -2025,6 +2025,13 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#ownWidth').value`), '2400');
     await pick('1:1'); assert.equal(await p.run(shown('#ownRow')), false);
     await p.run(`restore(data.jobs[0])`); await p.until(`document.querySelector('#aspect').value==='own'&&document.querySelector('#ownHeight').value==='1200'`, 'the size of the old picture');
+    // A second picture makes the result no smaller, and the line beside the button says the size that comes.
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
+    await p.until(`/原圖 1280 × 960 → 輸出約 1280 × 960 · 約/.test(${text('#sizenote')})`, 'alone');
+    await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2')); await sleep(100);
+    assert.match(await note(), /原圖 1280 × 960 → 輸出約 1280 × 960/);
+    await make('wear the hat of pic2');
+    assert.deepEqual(await p.run(`(j=>[j.result.size,j.options.helper_size,j.helpers.length])(data.jobs[0])`), [[1280, 960], 'original', 1]);
     await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone');
   },
   async steps() {
