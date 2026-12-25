@@ -386,6 +386,10 @@ test('the time of a batch counts every text, and loading a large model once', ()
   // What is left after the picture of the moment.
   const pace = all([...own, ...shared]), left = (b, further) => ui.restSeconds(pace, {left: 3, ...b}, true, further, 6);
   assert.deepEqual([left({vary: false, texts: 0}), left({vary: true, texts: 0}), left({vary: true, texts: 2}, true), left({vary: true, texts: 1}, false)], [24, 36, 44, 24 + 46]);
+  assert.equal(pace.total + left({vary: true, texts: 3}, true), ui.batchSeconds(pace, 4, true, true, 6), 'the countdown begins where the plan was');
+  assert.equal(left({left: 11, vary: true, texts: 9}, true), 2 * 12 + 5 * 16 + 46 + 3 * 16, 'eight texts at most before this picture, and the others later');
+  const small = all([...each, ...one]);
+  assert.equal(small.total + ui.restSeconds(small, {left: 3, vary: true, texts: 3}, false, true, 6), ui.batchSeconds(small, 4, true, false, 6), 'the built-in model writes for one picture');
 });
 
 test('the countdown never goes up for a small correction, and it ends with the job', () => {

@@ -41,7 +41,7 @@ function candidateNotice(){
  for(const x of countChoices){x.disabled=quantity.disabled;x.setAttribute('aria-pressed',String(x.dataset.count===quantity.value));}
  const job=b&&data.jobs.find(j=>j.id===b.current),pace=b?job&&paceOf(job):planned?paceOf(plannedJob()):null,each=pace?.total;
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
- if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
+ if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail))+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
  el('candidateNote').hidden=!b&&!planned;renderLine();queue.draw();
@@ -1958,15 +1958,18 @@ function jobPace(jobs,more=jobs){
 }
 // So many pictures, each with words of its own. A large model writes several before it leaves the card, see WRITTEN_AT_ONCE and WRITTEN_WITHIN on the server.
 // text: what one more text takes when nobody has measured it yet.
+const nextText=(pace,text)=>pace.next??Math.min(pace.first,text);
+const textsAtOnce=(large,next)=>large?Math.min(8,1+Math.ceil(45/Math.max(next,1))):1;
 function ownSeconds(pace,pictures,large,text){
- const next=pace.next??Math.min(pace.first,text),each=large?Math.min(8,1+Math.ceil(45/Math.max(next,1))):1,loads=Math.ceil(pictures/each);
+ const next=nextText(pace,text),loads=Math.ceil(pictures/textsAtOnce(large,next));
  return loads*(pace.draw.new+pace.first)+(pictures-loads)*(pace.draw.ready+next);
 }
 const batchSeconds=(pace,pictures,vary,large,text)=>vary?ownSeconds(pace,pictures,large,text):pace.draw.new+pace.first+(pictures-1)*pace.draw.same;
-// What follows the picture of the moment. further: the large model is there and writes for the others now.
+// What follows the picture of the moment. further: this one is still at its words, so a large model writes for the others too before it leaves.
 function restSeconds(pace,b,large,further,text){
  if(!b.vary)return b.left*pace.draw.same;
- return (b.left-b.texts)*pace.draw.ready+(further?b.texts*(pace.draw.ready+(pace.next??Math.min(pace.first,text))):ownSeconds(pace,b.texts,large,text));
+ const next=nextText(pace,text),ready=b.left-b.texts,now=further?Math.min(b.texts,Math.max(0,textsAtOnce(large,next)-1-ready)):0;
+ return (ready+now)*pace.draw.ready+now*next+ownSeconds(pace,b.texts-now,large,text);
 }
 // One countdown for the whole job. A new estimate makes it faster or holds it still. It goes up only when it was far off.
 function steadyLeft(held,id,target,now){
