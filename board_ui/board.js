@@ -5038,7 +5038,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
- let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false;
+ let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false,outdated=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -5048,7 +5048,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // Nothing in the window changes while a look is on its way to its folder.
  async function storing(work){
   const at=document.activeElement;dialog.inert=true;
-  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed)void readOwnLooks().catch(()=>{});}
+  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed){outdated=true;void readOwnLooks().catch(()=>{});}}
   finally{dialog.inert=false;at?.focus({preventScroll:true});}
  }
  const shotBox=el('recipeShots'),shotAdd=el('shotAdd'),shotFile=el('shotFile');
@@ -5256,14 +5256,15 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  };
  el('styleClose').onclick=()=>dialog.close();
  // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
+ // After another tab saved the same one, the window was asked to be opened anew, and then shows what that tab saved.
  const changed=()=>!!source.value.trim()&&(coverChanged||!asSaved());
  function bringBack({item,filled,files,newFiles,face,newFace}){
   open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
   refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
  }
  dialog.onclose=()=>{
-  if(!done&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
-  done=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
+  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){

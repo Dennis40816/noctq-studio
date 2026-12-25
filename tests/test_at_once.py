@@ -184,7 +184,7 @@ class AtOnce(unittest.TestCase):
                 for file in (*self.folder.glob('*.txt'), *self.folder.glob('*.json')):
                     file.unlink()
                 self.settle(描述模型=writer, 檢查模型=checker, 描述長度='usual')
-                self.asked, self.most, self.models, self.slow = [], 0, set(), lambda thing, kind: .05
+                self.asked, self.most, self.models, self.slow = [], 0, set(), lambda thing, kind: .3 if most > 1 else .01  # Long enough to meet each other on a busy computer.
                 tool.run('我的', 'describe')
                 self.own(made)
                 self.assertEqual({len(some) for some in self.models}, {1})
