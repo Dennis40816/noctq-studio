@@ -379,9 +379,9 @@ function createTalk(){
   clear(){box.value='';letGo();renderForm();remember();},
   // After a reload the pictures of this tab come back from the store of the browser. The ones that were still on their way are only named in the draft.
   restore({body:b}){
-   const want=b.pictures??[],back=()=>{for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p);};
-   if(!want.length)return;if(!pending)return back();
-   pending++;adding=adding.then(async()=>{while(pictures.some(x=>x.blob&&fact(x.blob)===undefined))await new Promise(ok=>setTimeout(ok,20));back();}).finally(()=>{pending--;renderForm();noctqShared.touched();});
+   const want=b.pictures??[],unnamed=()=>pictures.some(x=>x.blob&&fact(x.blob)===undefined),back=()=>{for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p);};
+   if(!want.length)return;if(!pending&&!unnamed())return back(); // Without its name a picture would stand there twice.
+   pending++;adding=adding.then(async()=>{while(unnamed())await new Promise(ok=>setTimeout(ok,20));back();}).finally(()=>{pending--;renderForm();noctqShared.touched();});
   },
   words:b=>({prompt:b?.prompt??''}),composing:()=>composing,
   calm:()=>!pending&&!composing&&!owed,
