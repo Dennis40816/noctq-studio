@@ -53,14 +53,14 @@ const noctqWall=(()=>{
  const page=()=>document.getElementById('desktop');
  // The large picture: as large as the window lets it be, with room for its words below.
  function big(shape,width,phone){
-  const low=innerHeight<=500,most=phone&&!low?innerHeight*.62:innerHeight-parseFloat(getComputedStyle(page()).paddingTop)-(low?128:228);
+  const low=innerHeight<=500,most=phone&&!low?Math.max(innerHeight*.5,innerHeight-236):innerHeight-parseFloat(getComputedStyle(page()).paddingTop)-(low?128:228);
   if(phone&&!low){const h=Math.min(width/shape,most);return {w:width,h:Math.round(h)};}
   const h=Math.max(150,Math.min(most,width*(low?.56:.62)/shape));return {w:Math.round(h*shape),h:Math.round(h)};
  }
  // Gives every tile its place. slots: the elements, in the order of jobs. Only what changed is touched.
  function lay(slots,jobs,current,more){
   const desktop=page(),reel=document.getElementById('reel'),phone=narrow.matches,low=innerHeight<=500,style=getComputedStyle(desktop),side=parseFloat(style.getPropertyValue('--side'))||0;
-  const width=desktop.clientWidth-2*side,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,a=big(shape,width,phone),gap=phone?3:6;
+  const width=desktop.clientWidth-2*side,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,a=big(shape,width,phone),gap=phone?4:8;
   desktop.style.setProperty('--big-w',a.w+'px');desktop.style.setProperty('--big-h',a.h+'px');
   const words=document.getElementById('about'),shelf=document.getElementById('folderRow'),under=low?60:phone?66:68,shelfHigh=shelf.hidden?0:shelf.offsetHeight||48;
   const shapes=jobs.map(shapeOf),key=JSON.stringify([width,a,shelfHigh,more,shapes,slots.map(s=>s.dataset.family)]);
@@ -96,7 +96,7 @@ const noctqWall=(()=>{
   if(Math.abs(from.left-to.left)+Math.abs(from.top-to.top)+Math.abs(from.width-to.width)<4)return;
   const img=new Image();img.id='flight';img.alt='';img.src=src;Object.assign(img.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'});document.body.append(img);
   place.classList.add('landing');const ends=landed=()=>{img.remove();place.classList.remove('landing');};
-  img.animate([{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'},{left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px'}],{duration:220,easing:'cubic-bezier(.2,.75,.2,1)',fill:'forwards'}).finished.then(ends,ends);
+  img.animate([{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'},{left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px'}],{duration:place.id==='canvasFrame'?280:200,easing:'cubic-bezier(.2,0,0,1)',fill:'forwards'}).finished.then(ends,ends);
  }
  return Object.freeze({lay,forget,beside,visit,fresh,open,fly,shapeOf});
 })();

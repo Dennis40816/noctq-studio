@@ -375,7 +375,7 @@ if(Object.keys(HELPERS).length>1){
 // Only this draft: the choice in the menu stays as the person left it for the next visit.
 function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';if(tagOf(helper.value))helperLevels.only(helper.value,level);else drawEfforts();explainHelper();}
 function err(t=''){el('error').textContent=t;el('error').hidden=!t;}
-let undoAction=null;
+let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
 function hideToast(){
  const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
@@ -384,7 +384,7 @@ function hideToast(){
 function toast(t,undo=false,label='復原'){
  hideToast();undoAction=typeof undo==='function'?undo:null;
  el('toast').classList.remove('failed');el('toastText').setAttribute('role','status');el('toastClose').hidden=true;
- el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;
+ el('toastText').textContent=t;el('undoArchive').hidden=!undo;el('undoLabel').textContent=label;el('undoKey').hidden=!!undoAction;el('toast').hidden=false;placeMessage();
  // It lies on the picture of a phone, so it is short there: as long as it takes to read, or to change one's mind.
  toastSince=performance.now();toastTimer=setTimeout(hideToast,undo?finger.matches?5000:8000:finger.matches?Math.min(3600,1300+t.length*45):2600);
 }
@@ -393,7 +393,7 @@ document.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&!el('toa
 // Failures stay until somebody closes them.
 function toastError(t){
  hideToast();el('toast').classList.add('failed');el('toastText').setAttribute('role','alert');
- el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;toastSince=performance.now()+800;
+ el('toastText').textContent=t;el('toastClose').hidden=false;el('toast').hidden=false;placeMessage();toastSince=performance.now()+800;
 }
 el('toastClose').onclick=hideToast;
 // A description without one of its phrases. The others keep their commas, and the end its full stop.
@@ -565,6 +565,7 @@ function setButton(){
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
  submit.textContent=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改圖'):'開始生圖';
  if(!submit.disabled&&quantity.validity.valid&&quantity.valueAsNumber>1)submit.textContent+=' · '+quantity.valueAsNumber+' 張';
+ el('wideGo').textContent=submit.textContent;el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.id==='canvasAgain'?'設定不變，換一個種子再畫':'';}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(isBusy()||sending||restoring);
@@ -1559,10 +1560,10 @@ el('saidWords').onclick=()=>sayAgain(data.jobs.find(j=>j.id===studio?.current())
 // The pictures that one press on 開始生圖 made, in the order they were drawn. An older series is known by its sentence.
 function seriesOf(j){
  const there=x=>x&&(x===j||x.result&&!x.missing&&!x.archived_at&&placeOf(x)===placeOf(j)||x.id===data.active),b=[data.batch,data.last_batch].find(b=>b?.total>1&&b.ids?.includes(j.id));
- if(b){const jobs=b.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(there);return {jobs,total:b===data.batch?b.total:jobs.length};}
+ if(b){const jobs=b.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(there);return {jobs,key:b.id,ids:b===data.batch?b.ids:jobs.map(x=>x.id),total:b===data.batch?b.total:jobs.length};}
  if(j.reference_url)return null;
  const at=data.jobs.indexOf(j),like=x=>x&&!x.reference_url&&asked(x)===asked(j);let a=at,z=at;while(like(data.jobs[a-1]))a--;while(like(data.jobs[z+1]))z++;
- const jobs=data.jobs.slice(a,z+1).filter(there).reverse();return jobs.length>1?{jobs,total:jobs.length}:null;
+ const jobs=data.jobs.slice(a,z+1).filter(there).reverse();return jobs.length>1?{jobs,key:jobs[0].id,ids:jobs.map(x=>x.id),total:jobs.length}:null;
 }
 // The words of the picture on the screen, and the other pictures of its group with theirs. Newest first, and the one that is shown stands among them.
 // closed: a few lines. open: a sheet above the bar, where the text scrolls and what can be done with it stays in sight.
@@ -1583,7 +1584,7 @@ const about=(()=>{
  function show(j){
   if(j?.id!==job?.id&&familyOf(j??{})!==familyOf(job??{}))all=false;if(j?.id!==job?.id)open=false;job=j;box.hidden=!j;if(!j){key='';return box.classList.remove('open');}
   const group=data.jobs.filter(x=>x===j||familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at),size=j.archived_at?1:Math.max(groupAt(familyOf(j),placeOf(j)),group.length),written=j.options?.expanded&&j.prompt!==asked(j)?j.prompt:'';
-  const beside=el('desktop').classList.contains('roomy'),now=JSON.stringify([j.id,!!j.result,j.status,open,all,size,beside,written,saysOf(j),missedPoints(j),noctqFolders.name(j),group.map(x=>[x.id,saysOf(x),noPicture(x)]),seriesOf(j)?.jobs.map(x=>[x.id,!!x.result]),seriesOf(j)?.total]);if(now===key)return;key=now;
+  const beside=el('desktop').matches('.roomy,.column'),now=JSON.stringify([j.id,!!j.result,j.status,open,all,size,beside,written,saysOf(j),missedPoints(j),noctqFolders.name(j),group.map(x=>[x.id,saysOf(x),noPicture(x)]),seriesOf(j)?.jobs.map(x=>[x.id,!!x.result]),seriesOf(j)?.total]);if(now===key)return;key=now;
   box.classList.toggle('open',open);
   place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j));place.onclick=()=>noctqFolders.show(placeOf(j));}
   words.replaceChildren(text(j));if(open&&written){const p=document.createElement('p'),b=document.createElement('b');b.textContent='補寫後送出的全文，共 '+written.length.toLocaleString()+' 字';p.append(b,written);words.append(p);}words.classList.toggle('open',open);if(open)words.scrollTop=0;
@@ -1595,6 +1596,7 @@ const about=(()=>{
    const b=btn('',()=>studio.show(x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','第 '+(i+1)+' 張');if(x===j)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setPicture(img,x);b.append(img);}else if(x.status==='failed')b.append(...lacking(x));else b.classList.add('drawn');return b;
   }),...Array.from({length:Math.max(0,(series?.total??0)-mates.length)},()=>{const i=document.createElement('i');i.className='mate';return i;}));
+  if(row&&series?.total>1){const b=btn('',()=>studio.gather(j),'mate whole');setIcon(b,'整批一起看','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z');el('aboutMates').prepend(b);}
   if(row)bringAside(el('aboutMates'),el('aboutMates').querySelector('[aria-current]'));
   picture.hidden=!many||beside||row||!j.result;if(!picture.hidden)setPicture(picture,j);
   // The first and the last two, and the one that is shown. The rest is one press away.
@@ -1715,9 +1717,9 @@ function lacking(j){
 function bringAside(row,one){if(!one?.isConnected||row.hidden)return;const a=row.getBoundingClientRect(),b=one.getBoundingClientRect();row.scrollLeft+=b.left+b.width/2-a.left-a.width/2;}
 let shelfKey='';
 function renderShelf(){
- const row=el('folderRow'),list=data.folders??[],key=JSON.stringify(list.map(f=>[f.id,f.name]));if(key===shelfKey)return;shelfKey=key;
- row.hidden=!list.length;row.replaceChildren(...list.map(f=>named(btn('',()=>noctqFolders.show(f.id),'shelf'),'打開資料夾「'+f.name+'」',FOLDER,'')));
- for(const [i,b] of [...row.children].entries()){const name=document.createElement('span');name.textContent=list[i].name;b.append(name);}
+ const row=el('folderRow'),list=data.folders??[],all=reelStands(),key=JSON.stringify([all,list.map(f=>[f.id,f.name])]);if(key===shelfKey)return;shelfKey=key;
+ const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');name.textContent=word;b.append(name);return b;};
+ row.hidden=!list.length;row.replaceChildren(...(all?[shelf('圖庫','打開圖庫，可以搜尋','M10.500 4.500a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 15l5 5',()=>studio.library(true))]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))));
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
 // The first visit: the samples of the styles. One press takes the sentence and the style, and the box is open for the next word.
@@ -2305,6 +2307,10 @@ async function freeOutside(){
  finally{freeing=false;metricsNext=0;showRuntime();void refreshHardware();}
 }
 el('outsideFree').onclick=freeOutside;
+// The note about the memory is one line. A press shows the rest of it, and it can be put away until the memory runs out again. The round button keeps its sign.
+let memoryRead=false;
+el('memoryMore').onclick=()=>el('memoryMore').setAttribute('aria-expanded',String(el('memoryMore').getAttribute('aria-expanded')!=='true'));
+el('memoryClose').onclick=()=>{memoryRead=true;el('memoryNote').hidden=true;};
 function showRuntime(){
  renderStop();
  const current=data.jobs.find(j=>j.id===data.active);
@@ -2362,8 +2368,8 @@ function showRuntime(){
  const memory=sample?.memory,validRAM=memory?.free_mib>=0&&memory.total_mib>=memory.free_mib;
  put('ramReadout',validRAM?'還能用 '+(memory.free_mib/1024).toFixed(1)+' GB':'未回報');
  el('ramBar').hidden=!validRAM;el('ramBar').max=validRAM?memory.total_mib:1;el('ramBar').value=validRAM?memory.total_mib-memory.free_mib:0;
- el('memoryNote').hidden=!memory?.low;
- put('memoryNote',memory?.low?'這台電腦的記憶體快用完了，只剩 '+(memory.free_mib/1024).toFixed(1)+' GB。生圖會明顯變慢，其他程式也可能出錯。關掉不用的大程式就會恢復。':'');
+ if(!memory?.low)memoryRead=false;el('memoryNote').hidden=!memory?.low||memoryRead;
+ put('memoryText',memory?.low?'電腦記憶體只剩 '+(memory.free_mib/1024).toFixed(1)+' GB，生圖會變慢。其他程式也可能出錯。關掉不用的大程式就會恢復。':'');
  put('hardwareLabel',gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡');
  put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
  put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
@@ -2388,7 +2394,7 @@ function showStep(job,centered){
  el('stepCorner').hidden=corner.hidden;
  // The change of a picture grows in its place: over it when the step shows the same frame, else small in the corner. A thin line at its edge says how far it is.
  const part=job?.status==='running'&&job.total>0?job.step/job.total:0,line=el('growLine');line.hidden=!part||studio?.waitsFor(job?.id)===false;
- el('canvasSurface').style.setProperty('--done',String(part));
+ el('canvasSurface').style.setProperty('--done',String(part));studio?.setOut();
 }
 for(const picture of document.querySelectorAll('.step-picture')){
  picture.onload=()=>{
@@ -2559,7 +2565,7 @@ el('form').onsubmit=async e=>{
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    // The style stays: the next edit keeps it, and so does the next new picture.
    artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
-   el('wideDone').click();prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold); // The whole screen for the words has nothing more to show.
+   el('wideDone').click();prompt.value='';controls(true);save();if(!waits){studio?.show(j,true,hold);if(total>1)studio?.gather(j);} // The whole screen for the words has nothing more to show.
   }
   el('search').value='';el('filter').value='all';draw();
   if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits){studio?.make(false);linedUp();}
@@ -2778,7 +2784,7 @@ let previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],pr
 // here: the same picture where it stands on the page. It is seen until the large one has come.
 function openImagePreview(job,trigger,list=()=>[],leads=true,here=trigger?.querySelector?.('img')){
  if(imagePreview.open)return;
- previewTrigger=trigger;previewList=list;previewLeads=leads;backdropDown=false;fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth?here.currentSrc:'');
+ previewTrigger=trigger;previewList=list;previewLeads=leads;backdropDown=false;const alone=narrow.matches&&finger.matches&&trigger===el('canvasLarge');imagePreview.classList.toggle('whole',alone);imagePreview.classList.toggle('bare',alone);fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth?here.currentSrc:'');
 }
 const previewAt=all=>all.findIndex(j=>previewJob?.id?j.id===previewJob.id:!!previewJob&&j.result.url===previewJob.result.url); // Not every picture belongs to a job.
 function previewPlace(){
@@ -2808,6 +2814,13 @@ imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
 },true);
+// Opened from the picture on the page, the large view is nothing but the picture. One touch brings what can be done with it, and the next one takes it away again. Two touches enlarge, so one waits a moment for the other.
+{
+ const box=previewPhoto.parentElement,zoom=el('previewZoom');let was='',soon=0;
+ box.addEventListener('pointerdown',()=>{was=zoom.value;clearTimeout(soon);},true);
+ box.addEventListener('click',e=>{if(e.pointerType==='touch'&&imagePreview.classList.contains('whole')&&zoom.value===was&&!e.target.closest('button'))soon=setTimeout(()=>imagePreview.classList.toggle('bare'),340);});
+ imagePreview.addEventListener('close',()=>clearTimeout(soon));imagePreview.addEventListener('keydown',()=>imagePreview.classList.remove('bare'));
+}
 el('previewStar').onclick=async()=>{const {id}=previewJob;await toggleStar(previewJob);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);}};
 el('previewEdit').onclick=()=>{const job=previewJob;imagePreview.close();asPrevious(job);};
 el('previewDrop').onclick=e=>{
@@ -3132,15 +3145,17 @@ const narrow=matchMedia(PHONE);
   const told=words+' 字'+(n>limits.prompt?'，超過 '+(n-limits.prompt).toLocaleString()+' 字':'');if(el('wideCount').textContent!==told)el('wideCount').textContent=told;
   el('wideCount').classList.toggle('over',n>limits.prompt);el('wideClear').disabled=el('wideCopy').disabled=!n;
  };
- button.onclick=()=>wide(true);el('wideDone').onclick=()=>wide(false);
+ button.onclick=()=>wide(true);el('wideDone').onclick=()=>wide(false);setIcon(el('wideDone'),'縮小','M10 4v6H4M10 10L4 4M14 20v-6h6M14 14l6 6');el('wideGo').onclick=()=>submit.click();
  // While somebody writes, the rest of a phone folds away. A press takes the focus, all of it comes back, and the button is somewhere else when it is let go.
  for(const e of [button,el('promptClear'),el('promptBack'),el('submit')])e.addEventListener('mousedown',x=>{if(document.activeElement===prompt)x.preventDefault();});
  el('wideCopy').onclick=()=>void copy(prompt.value,'已複製提示詞。');
  el('wideClear').onclick=el('promptClear').onclick=()=>{putWords('',null);prompt.focus({preventScroll:true});};
  el('wideBack').onclick=el('promptBack').onclick=goBack;
  // A long text goes on below its edges, and never ends in the middle of a line.
+ // The line that is written in stays clear. While somebody types it may be the first or the last one that is seen.
  const fade=()=>{prompt.classList.toggle('above',prompt.scrollTop>6);prompt.classList.toggle('below',prompt.scrollHeight-prompt.clientHeight-prompt.scrollTop>6);};
  prompt.addEventListener('scroll',fade,{passive:true});
+ for(const kind of ['input','keydown'])prompt.addEventListener(kind,()=>prompt.classList.add('typed'));for(const kind of ['wheel','touchmove'])prompt.addEventListener(kind,()=>prompt.classList.remove('typed'),{passive:true});
  narrow.addEventListener('change',fitWriting);new ResizeObserver(()=>fitWriting()).observe(prompt);
 }
 // A press beside something that lies over the page puts it away, and does nothing else. The bar at the bottom and a panel at the side are no part of the page.
@@ -3178,13 +3193,13 @@ prompt.addEventListener('focus',()=>{if(finger.matches)openSet(false);});
  const composer=el('composer'),turned=matchMedia('(min-width:560px) and (max-width:960px) and (max-height:500px)'),look=()=>{ // On a phone that is turned the picture stands beside the panel.
   const making=studio?.making(),part=making?el('form'):el('nextRow'),root=document.documentElement.style,r=(making?el('panelHead'):el('nextRow').querySelector('.bar')).getBoundingClientRect();
   const top=part.getBoundingClientRect().top;root.setProperty('--foot',Math.max(0,Math.round(innerHeight-top))+'px');el('desktop').classList.toggle('packed',!!making&&narrow.matches&&!turned.matches&&top<140);
-  // Over the panel a message has a line of its own, which the panel makes room for. At rest it takes the place of the bar.
+  // Over the panel a message has a line of its own, which the panel makes room for. Else it lies above the bar, and above whatever stands there, so the next sentence can begin at any time.
   const f=el('form').getBoundingClientRect();
   // Something may stand above the bar. The page ends above that, so everything on it can be brought into sight.
   const told=composer.querySelector('.said').getBoundingClientRect();root.setProperty('--low',Math.max(0,Math.round(innerHeight-(told.height?Math.min(top,told.top):top)))+'px');
-  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:[['--say-x',r.left],['--say-w',r.width],['--say-b',innerHeight-r.bottom],['--say-h',r.height]])root.setProperty(name,Math.round(v)+'px');
+  if(r.width)for(const [name,v] of making?[['--say-x',f.left+8],['--say-w',f.width-16],['--say-b',innerHeight-f.top-54],['--say-h',46]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+8],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
  };
- const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
+ placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
 }
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
@@ -3615,24 +3630,66 @@ function createStudio(){
   const was=onWall(),now=wall&&!making&&!!job&&hasWall();
   if(was&&!now)mark=desktop.scrollTop;
   desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);
-  // Room at the right of the picture for the others of its group.
-  const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight;desktop.classList.toggle('roomy',!now&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
+  // A wide window gives the words, what can be done, and the box a column beside the picture. So nothing lies on it, however much is written. Else there may be room at its right for the others of its group.
+  const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
+  desktop.classList.toggle('roomy',!now&&!column&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
   const beside_=!now&&innerHeight<=500;if(el('about').hasAttribute('data-keep')!==beside_){el('about').toggleAttribute('data-keep',beside_);island?.look();} // It stands beside the picture there, so the island goes over the picture.
-  el('toWall').hidden=now||making||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
+  el('toWall').hidden=now||making&&!column||!hasWall();el('bigOpen').hidden=el('reelAll').hidden=!now;
   if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
+  setOut();
  }
  desktop.addEventListener('scroll',()=>{desktop.classList.toggle('far',onWall()&&desktop.scrollTop>90);wallAsks();},{passive:true});
  new ResizeObserver(()=>{if(onWall())renderReel();else{arrange();if(job&&(resultView||!job.result))about.show(job);}}).observe(desktop);
  function shaped(value){const v=String(value>0?value:1.5);if(desktop.style.getPropertyValue('--shape')===v)return;desktop.style.setProperty('--shape',v);if(onWall())renderReel();else arrange();}
+ // The pictures of one press on 開始生圖 stand side by side, all of the same size, from the first moment on and until one of them is chosen.
+ // abreast: the key of the series that is seen as a whole.
+ let abreast='';
+ const cells=el('canvasSet'),asWhole=()=>{const s=abreast&&job&&!making&&!onWall()?seriesOf(job):null;return s?.key===abreast&&s.total>1?s:null;};
+ function setOut(){
+  const s=asWhole(),was=desktop.classList.contains('abreast');desktop.classList.toggle('abreast',!!s);cells.hidden=!s;if(!s){if(was)renderNext();return;}
+  const n=s.total,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,upright=narrow.matches&&innerHeight>500,gap=narrow.matches?4:8,surface=el('canvasSurface'),W=surface.clientWidth;let cols=1,w=0,h=0,H=surface.clientHeight;
+  if(upright){ // The page is as high as they need. Up to four of them are seen without scrolling.
+   cols=n===2&&shape>1.2?1:n>8?3:2;const rows=Math.ceil(n/cols),most=innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-140;
+   w=Math.floor((W-gap*(cols-1))/cols);h=Math.round(w/shape);if(n<5&&rows*(h+gap)>most){h=Math.floor(most/rows)-gap;w=Math.round(h*shape);}
+   H=rows*(h+gap)-gap;const free=H+60<most?56:0;cells.style.paddingTop=free+'px';desktop.style.setProperty('--set-h',H+free+'px'); // Where there is room they begin below the island.
+  }else{
+   cells.style.paddingTop='';for(let c=1;c<=n;c++){const r=Math.ceil(n/c),x=Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r*shape);if(x>w){w=x;cols=c;}}
+   if(w<150&&n>4){cols=Math.max(1,Math.floor((W+gap)/(200+gap)));w=(W-gap*(cols-1))/cols;} // More than one screen of them. They scroll.
+   w=Math.floor(w);h=Math.floor(w/shape);
+  }
+  cells.style.gridTemplateColumns='repeat('+cols+','+w+'px)';cells.style.gridAutoRows=h+'px';
+  const all=[...s.ids.map(id=>data.jobs.find(x=>x.id===id)).filter(x=>x&&!x.archived_at&&!x.missing),...Array(Math.max(0,n)).fill(null)].slice(0,n);
+  while(cells.children.length>n)cells.lastChild.remove();
+  all.forEach((j,i)=>{
+   const state=!j?'next':j.result?'done':j.id===data.active?'now':j.status==='failed'?'none':'next',key=[state,j?.id].join(),old=cells.children[i];
+   if(old?.dataset.key!==key){const cell=cellOf(j,i,state,old);cell.dataset.key=key;old?old.replaceWith(cell):cells.append(cell);}
+   if(state!=='now')return;
+   const cell=cells.children[i],img=cell.querySelector('img'),src=j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';if(src&&img.getAttribute('src')!==src)img.src=src;cell.style.setProperty('--done',j.total>0?j.step/j.total:0);
+  });
+  if(!was)renderNext();
+ }
+ function cellOf(j,i,state,old){
+  const name='第 '+(i+1)+' 張',cell=document.createElement(state==='next'?'div':'button');cell.className='cell '+{next:'waits',now:'drawing',done:'ready',none:'lost'}[state];
+  if(state==='next'){cell.textContent='等待中';return cell;}
+  cell.type='button';cell.setAttribute('aria-label',name+(state==='done'?'，看這一張':state==='now'?'，正在畫，打開詳細':'，'+noPicture(j)));
+  if(state==='now'){const img=document.createElement('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.onerror=()=>{img.hidden=true;};cell.append(img,document.createElement('i'));cell.onclick=()=>island?.open();return cell;}
+  if(state==='done'){
+   const img=document.createElement('img'),last=old?.querySelector('img:not([hidden])')?.src;if(last)cell.style.backgroundImage='url("'+last+'")'; // the last step, until the picture is there
+   img.alt='';img.draggable=false;setThumb(img,j.result.thumb_url&&j.result.thumb_url+'?w=640',j.result.url);showClear(img,j.result);cell.append(img);
+  }else cell.append(...lacking(j));
+  cell.onclick=()=>{const now=data.jobs.find(x=>x.id===j.id);if(!now)return;const from=cell.getBoundingClientRect(),src=cell.querySelector('img')?.currentSrc;show(now);if(src&&now.result)noctqWall.fly(src,from,lying(),frame);};
+  return cell;
+ }
+ function gather(j){const s=seriesOf(j);if(!s||s.total<2)return;abreast=s.key;wall=making=false;if(job?.id!==j.id)follow(j);else paint(true);desktop.scrollTop=0;}
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
  function turnTo(by){
   const next=beside(by);if(!next)return;
-  wall=false;follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
+  wall=false;abreast='';follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
  }
  const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
  let peeked=false; // The picture before was looked at: this touch does nothing else.
  // A finger may also start on the words below the picture, where the thumb is.
- const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about:not(.open)')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{
+ const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about:not(.open)')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{
   if(Math.abs(x)>Math.abs(y))return turnTo(x<0?1:-1);
   // Upwards: the others of its group, or the words below it.
   if(y<0&&!(resultView&&groupAt(familyOf(job),placeOf(job))>1&&window.noctqGroup.open(frame)))desktop.scrollBy({top:-2*y,behavior:calm.matches?'auto':'smooth'});
@@ -3670,7 +3727,7 @@ function createStudio(){
  // Back to all pictures. The picture returns to its place there.
  function toWall(){
   const from=lying(),src=resultView&&job?photo.currentSrc||photo.src:'',group=resultView&&job&&familyOf(job);
-  openHistory(false);openInfo(false);openMore(false);report.hidden=true;prompt.blur();making=writing=false;wall=true;watched='';job=newest();zoom.reset();paint(true);
+  openHistory(false);openInfo(false);openMore(false);report.hidden=true;prompt.blur();making=writing=false;wall=true;abreast=watched='';job=newest();zoom.reset();paint(true);
   if(!onWall()){desktop.scrollTop=0;return;}
   const tile=tiles.get(group)?.parentElement.isConnected?tiles.get(group):group===familyOf(job??{})?el('canvasSurface'):null,to=tile?.getBoundingClientRect();
   if(src&&to&&to.bottom>0&&to.top<innerHeight)noctqWall.fly(src,from,tile===el('canvasSurface')?lying():to,tile===el('canvasSurface')?frame:tile);
@@ -3679,7 +3736,8 @@ function createStudio(){
  // From the wall into one picture. It grows out of the place where it was pressed.
  function open(j,tile){
   const from=tile?tile.getBoundingClientRect():lying(),src=tile?tile.querySelector('img')?.currentSrc:photo.currentSrc;
-  noctqWall.open(j);if(tile)show(j);else{wall=false;paint(resultView);}
+  noctqWall.open(j);if(data.batch?.ids?.includes(j.id)&&data.batch.total>1)return gather(j); // The series is not done, so nobody has chosen one.
+  if(tile)show(j);else{wall=false;paint(resultView);}
   if(src)noctqWall.fly(src,from,lying(),frame);
  }
  el('bigOpen').onclick=()=>open(job);
@@ -3697,6 +3755,8 @@ function createStudio(){
   else if(making&&!el('setBox').hidden){openSet(false);el('setOpen').focus({preventScroll:true});}
   else if(making)el('backToLook').click();
   else if(!el('toWall').hidden)toWall();
+  else return;
+  e.preventDefault(); // Else a phone with a keyboard goes back one step more.
  });
  // The arrows turn to the picture before and after, as a wipe does.
  document.addEventListener('keydown',e=>{
@@ -3835,7 +3895,7 @@ function createStudio(){
  el('cutoutNow').onclick=()=>act({backdrop:'none'});
  // The page shows a picture, or the panel to write in over it. The person goes from one to the other, and a picture that lands leaves an open panel alone.
  function make(on){
-  if(making===on)return;making=on;if(!on){openSet(false);refsOpen=false;el('wideDone').click();}else{about.close();openMore(false);}
+  if(making===on)return;making=on;if(!on){openSet(false);refsOpen=false;el('wideDone').click();}else{about.close();openMore(false);if(desktop.classList.contains('column'))openInfo(false);} // It would lie on the box.
   if(!on&&!job&&!slots[0]){wall=true;job=newest();}
   paint(resultView||!!job?.result&&!slots[0]);foldRefs();if(!on)settle();
  }
@@ -3882,7 +3942,7 @@ function createStudio(){
    controls(true);count();save();paint(resultView);prompt.focus({preventScroll:true});
   }else if(j)asPrevious(j,true);else el('pick1').click();
  };
- el('circleOpen').onclick=()=>el('drawOpen').click();
+ el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
  // The bar, and what stands above the words. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
   const on=resultView&&!job.archived_at,words=shorten(prompt.value,120),j=editable();
@@ -3898,10 +3958,10 @@ function createStudio(){
   // The switch: the picture that is changed, or a new one.
   const base=slots[0];put(el('modePicture'),base?.url??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
   el('modeEdit').lastChild.textContent=base&&other?'改別張':'改這張';el('circleOpen').hidden=!editing||!!slots[1]&&!regionFile;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈一塊';el('circleOpen').classList.toggle('on',!!regionFile);
-  // The bar: a sentence that waits says what it is for. Else its left half means this picture.
+  // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,told=words||(waits?'畫好就能改':'想改哪裡？');
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),words||keptBase()?base?.url??'':!job&&base?base.url:j?thumb(j):'');
-  bar.disabled=waits;bar.hidden=!words&&!waits&&!j&&!base;el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
+  bar.disabled=waits;bar.hidden=!words&&(!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   el('newPicture').hidden=!!words;foldRefs();sheet();
  }
@@ -3929,14 +3989,14 @@ function createStudio(){
  el('canvasDrop').onclick=e=>{if(!(e.detail>1))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
  el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};
  {const sign=(id,name,path,word)=>named(el(id),name,path,word);
-  setIcon(el('canvasCompare'),'和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');sign('canvasLarge','放大預覽',expand,'放大');sign('deedSave','下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4','下載');sign('canvasInfo','提示詞與設定','M12 11v6M12 7.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0','詳細');
+  sign('canvasCompare','和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');sign('canvasLarge','放大預覽',expand,'放大');sign('deedSave','下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4','下載');sign('canvasInfo','提示詞與設定','M12 11v6M12 7.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0','詳細');
   sign('canvasMask','修改選區','M8.500 19c-3.500-1-5-3.600-5-6.500C3.500 7.700 7.300 4.500 12 4.500s8.500 3.200 8.500 7.500-3.800 7-8 7c-1.200 0-1.500 1.500-.500 2.200','修改選區');sign('viewReport','中英分析','M5 5h14M5 10h14M5 15h9M5 20h6','中英分析');}
  el('deedRow').addEventListener('click',e=>{if(e.target.closest('.way'))el('deeds').open=false;});
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  // Without a base picture there is nothing of its own to show, so the person is back among the pictures.
  function source(){openInfo(false);zoom.reset();if(slots[0]){job=null;wall=false;paint(false);}else{wall=true;watched='';job=newest();paint(true);}}
  let writing=false;for(const kind of ['focus','pointerdown','input'])prompt.addEventListener(kind,()=>{writing=true;}); // The cursor may still stand there from the words that were sent.
- function show(j,output=true,hold=false){openHistory(false);openMore(false);if(making)el('wideDone').click();making=writing=wall=false;openSet(false);refsOpen=false;follow(j,output,hold);foldRefs();settle();}
+ function show(j,output=true,hold=false){openHistory(false);openMore(false);if(making)el('wideDone').click();making=writing=wall=false;abreast='';openSet(false);refsOpen=false;follow(j,output,hold);foldRefs();settle();}
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false,keep=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
@@ -3982,7 +4042,7 @@ function createStudio(){
   e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
  };
  source();
- return {show,open,make,making:()=>making,sheet,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>place?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
+ return {show,open,make,gather,setOut,making:()=>making,sheet,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>place?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)}};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
@@ -6047,8 +6107,8 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(focus){const replacement=[...dialog.querySelectorAll('[data-batch-focus]')].find(n=>n.dataset.batchFocus===focus);if(replacement&&!replacement.disabled)replacement.focus({preventScroll:true})}
  }
  function sync(){
-  follow();bar.hidden=!batch||!!data.batch; // while it runs, the line above the prompt counts
-  if(batch){const done=batch.ids.map(find).filter(available).length;barText.textContent='完成 '+done+' / '+batch.total+' 張';only.hidden=!batch.ids.includes(studio?.current())||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
+  const here=studio?.current();follow();bar.hidden=!batch||!!data.batch||!!here&&!batch.ids.includes(here)&&here!==data.jobs[0]?.id; // While it runs, the island counts. An older picture has nothing to do with it.
+  if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
   render();
  }
  open.onclick=()=>{if(!batch||dialog.open)return;mode='batch';selected.clear();opener=open;openSheet()};

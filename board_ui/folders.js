@@ -281,16 +281,16 @@ const noctqFolders=(()=>{
  // ---- the picture that is looked at
  const deed=make('div','deed');deed.id='folderDeed';const head=make('strong'),where=make('small'),which=make('div','switch'),chips=make('div','row');let whole=false,deedFor=null;
  function canvas(now){if(deedFor!==now?.id)whole=false;deedFor=now?.id;job=now;drawDeed();}
- // Two presses for the usual case: the menu, and one of the folders that got something last.
+ // Two presses for the usual case: its sign in the row below the picture, and one of the folders that got something last.
  function drawDeed(){
   if(!ready)return;
-  const j=job&&(data.jobs.find(x=>x.id===job.id)??job),ways=j?waysOf(j):[],at=j?placeOf(j):'',list=all().filter(f=>f.id!==at);deed.hidden=sentFrom.hidden=!j;if(!j)return;
+  const j=job&&(data.jobs.find(x=>x.id===job.id)??job),ways=j?waysOf(j):[],at=j?placeOf(j):'',list=all().filter(f=>f.id!==at);deed.hidden=sentFrom.hidden=el('intoMenu').hidden=!j;if(!j)return;
   sentFrom.hidden=!find(at);if(find(at)&&differs(sentFrom,at+find(at).name)){sentFrom.replaceChildren(sign(FOLDER),make('span','',find(at).name));sentFrom.title='打開資料夾「'+find(at).name+'」';}
   if(!differs(deed,JSON.stringify([j.id,at,find(at)?.name,ways.map(w=>w[0]),whole,list.map(f=>[f.id,f.name])])))return;
   const had=deed.contains(document.activeElement)&&[...deed.querySelectorAll('button')].indexOf(document.activeElement);
   head.textContent=at?'換資料夾':'移到資料夾';where.textContent=at?'現在在'+quoted(at)+'。':'移進去就不在「成品」裡，只在那個資料夾看得到。';
   which.hidden=ways.length<2;which.replaceChildren(...ways.map(([words],n)=>{const b=btnOf('','','',()=>{whole=!!n;drawDeed();});b.textContent=words;b.setAttribute('aria-pressed',String(!!n===whole));return b;}));
-  const pick=(words,icon,press)=>{const b=btnOf('','button',icon,()=>{el('deeds').open=false;press();});b.append(make('span','',words));return b;},ids=()=>ways[whole&&ways[1]?1:0][1];
+  const pick=(words,icon,press)=>{const b=btnOf('','button',icon,()=>{el('intoMenu').open=false;press();});b.append(make('span','',words));return b;},ids=()=>ways[whole&&ways[1]?1:0][1];
   chips.replaceChildren(...(at?[pick('放回成品',GALLERY,()=>void moveTo('',ids()))]:[]),...list.slice(0,at?2:3).map(f=>pick(f.name,FOLDER,()=>void moveTo(f.id,ids()))),pick(all().length?'其他…':'新增資料夾',INTO,()=>one(j,whole)));
   if(had!==false&&had>=0)deed.querySelectorAll('button')[had]?.focus({preventScroll:true});
  }
@@ -310,7 +310,8 @@ const noctqFolders=(()=>{
   shelf.addEventListener('wheel',e=>{if(!e.shiftKey&&!e.deltaX&&shelf.scrollWidth>shelf.clientWidth){shelf.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
   many.id='bulkFolder';many.append('移到資料夾');el('bulkAction').before(many);
   // The menu of the canvas, and the large view of a phone.
-  deed.append(head,where,which,chips);which.setAttribute('role','group');which.setAttribute('aria-label','移哪幾張');el('deedRow').after(deed);el('canvasSize').after(sentFrom);
+  deed.append(head,where,which,chips);which.setAttribute('role','group');which.setAttribute('aria-label','移哪幾張');el('intoMenu').lastElementChild.append(deed);el('canvasSize').after(sentFrom);
+  setIcon(el('canvasInto'),'移到資料夾',INTO);
   const into=btnOf('移到資料夾','ghost',INTO,()=>void one(data.jobs.find(j=>j.id===previewJob.id)??previewJob));into.id='previewFolder';el('previewDrop').before(into);
   // The window.
   dialog.id='folderDialog';title.id='folderTitle';dialog.setAttribute('aria-labelledby','folderTitle');shut.type='button';shut.title='關閉（Esc）';shut.setAttribute('aria-label','關閉');shut.onclick=()=>dialog.close();
