@@ -1616,6 +1616,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* First the list, at the thumb. Then one group, with the way back in the same corner. */
  #settingsDialog{width:calc(100vw - 16px);height:fit-content;margin-bottom:8px;max-height:calc(100dvh - 16px)}
  #settingsDialog:has(>.inside){height:calc(100dvh - 48px)}
+ #settingsDialog:not(:has(>.inside)){overflow:auto} /* where the list finds no room, its button is further down */
  .layers{grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:14px}
  .layer-list{grid-row:auto;margin:0;padding:0;border:0}
  .layer-list h2{padding-inline:2px}
@@ -1659,7 +1660,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .attach-tools .switch>:is(button,label){padding-inline:7px}
  .attach-tools .pop>summary{padding-inline:5px}
 }
-@media(max-width:340px){#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
+@media(max-width:340px){#drawDialog #drawApply{padding-inline:4px}#talkForm>.row{flex-wrap:wrap}#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
 /* A phone on its side with the keyboard open has five lines of height. They belong to the words and to the button that sends them. */
 @media(max-width:960px) and (max-height:300px){
  body:has(#prompt:focus) .topbar,#desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:not(#submit,#counter){display:none!important}
@@ -1688,6 +1689,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #desktop:not([data-view=home]){grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(310px,47%);grid-template-areas:"stage composer" "reel composer";overflow:hidden}
  #desktop.looking:not([data-view=home]){grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(310px,44%);grid-template-areas:"stage about" "reel composer"}
  .looking #about:not([hidden]){overflow:hidden auto;scrollbar-width:thin;padding:8px 14px 0 6px}
+ #desktop:has(>:is(#history,#info,#styleAnswer,#talk):not([hidden]))>#about{visibility:hidden} /* or its scrollbar shows beside the panel that covers it */
  .looking .told:not(.steps){--lines:6}
  .told.open{max-height:none;overflow:visible}
  #desktop:not([data-view=home])>#stage{overflow:hidden auto;scrollbar-width:none}
@@ -1714,6 +1716,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
  .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
  .batch-line{flex-direction:row;align-items:center;gap:14px}
+ .layer-list{grid-template-columns:1fr 1fr}
+ .layer-list h2{grid-column:1/-1}
  .batch-dialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);max-height:none;padding:8px 14px 0;gap:4px}
  /* The search, the choice of several and the way out share one row. */
  #history:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start}
@@ -1775,7 +1779,11 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #talkText{max-height:calc(100dvh - 136px)}
 }
 /* Four buttons leave little room for the progress between them and the name. */
-@media(max-width:480px){.topbar{gap:4px;padding:0 6px 0 10px}.top-nav{gap:0}.top-nav .ghost{min-width:44px;padding:0 9px}.runtime{padding:0 10px;gap:4px}.runtime .dot,.runtime-copy>span:empty{display:none}.runtime-copy{gap:6px}
+@media(max-width:480px){
+ /* A panel takes the whole width. What lies behind it shows neither at its sides nor at its round corners. */
+ .side{width:calc(100vw - 24px)}
+ .side,.history{box-shadow:0 0 0 12px var(--night);clip-path:inset(0 -12px -12px)}
+ .topbar{gap:4px;padding:0 6px 0 10px}.top-nav{gap:0}.top-nav .ghost{min-width:44px;padding:0 9px}.runtime{padding:0 10px;gap:4px}.runtime .dot,.runtime-copy>span:empty{display:none}.runtime-copy{gap:6px}
  #talk:has(#talkModel:not([hidden])) #talkTitle{position:absolute;clip-path:inset(50%)} /* leaves room for the name of the model */
  #talkModel{margin-right:auto}
 }
