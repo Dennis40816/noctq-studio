@@ -36,13 +36,16 @@ SEED = 7  # The same question about the same picture gets the same answer.
 
 
 def current(name):
-    """A large model has a longer name as long as it is not the main one. Whatever was kept with that name still means the same model.
-    A model of Ollama that is no longer in the settings gives its place to the first large one that is left."""
-    if CONFIG.vision_model and name == f'{OLLAMA}:{CONFIG.vision_model}':
-        return OLLAMA
-    if isinstance(name, str) and name.partition(':')[0] == OLLAMA and name not in CONFIG.large:
-        return next(iter(CONFIG.large), name)
-    return name
+    """A large model has a longer name as long as it is not the main one. Whatever was kept with that name still means the same model."""
+    return OLLAMA if CONFIG.vision_model and name == f'{OLLAMA}:{CONFIG.vision_model}' else name
+
+
+def still(name):
+    """For what the settings of a training remember. A model of Ollama that is no longer in the settings file gives its place to the
+    first large one that is left. A question that names such a model gets an error instead: nobody else answers in its name."""
+    name = current(name)
+    gone = isinstance(name, str) and name.partition(':')[0] == OLLAMA and name not in CONFIG.large
+    return next(iter(CONFIG.large), name) if gone else name
 
 
 def chosen(name):

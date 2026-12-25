@@ -1907,7 +1907,7 @@ const flows = {
     await p.run(`window.late=4000`); const started = await p.run(`reads`); await p.until(`/已 1 分 0[01] 秒/.test(${text('#leaseLine')})`, 'the seconds go on while the answer is late', 6000);
     assert.ok(await p.run(`reads`) - started <= 2 && await p.run('most') === 1, 'one reading at a time');
     assert.equal(await p.run(below), place, 'the figures stay where they are');
-    await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='模型未回報'`, 'an older version does not name it', 8000);
+    await p.run(`window.late=0`); await card({...other, model: undefined, use: undefined}); await p.until(`${text('#leaseModel')}==='那邊沒有寫是哪個模型，不影響畫圖'`, 'another program does not have to name it', 8000);
     await card({...other, state: 'warm', task: 'warm', use: null}); await p.until(`${text('#leaseModel')}==='模型：Qwen4'`, 'a model that is only kept'); assert.equal(await p.run(below), place);
     assert.equal(await p.run(pace), usual, 'a model that is only kept is no reason to wait');
     await card({...other, mine: true, task: 'chat'}); await p.until(`/等待顯卡/.test(${pace})`, 'a chat of another program');

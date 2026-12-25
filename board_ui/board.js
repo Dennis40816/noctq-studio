@@ -186,7 +186,7 @@ function leaseView(lease,later=0){
   lease.state==='warm'?(lease.mine?'模型仍留在顯存':'顯卡由'+who+'保留模型，需要時會讓出'):
   '顯卡由'+who+'使用中';
  const detail=lease.state==='free'?'':[lease.state==='busy'?lease.label:'',time(lease.seconds)].filter(Boolean).join('，');
- const model=lease.state==='free'?'':lease.model?'模型：'+lease.model+(lease.use?'（'+lease.use+'）':''):'模型未回報';
+ const model=lease.state==='free'?'':lease.model?'模型：'+lease.model+(lease.use?'（'+lease.use+'）':''):lease.mine?'':'那邊沒有寫是哪個模型，不影響畫圖';
  return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),model,idle:lease.state==='free'&&!queue,
   canRelease:lease.state==='warm'&&lease.mine===true,queue};
 }
