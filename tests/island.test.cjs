@@ -101,6 +101,7 @@ test('a series: which one of how many, all of them small, and the time of all', 
   assert.deepEqual([over.big, over.sub, over.foot.map(b => b.word), over.series.frames.map(f => f.state)], ['停了', ['畫好 1 張，共 4 張'], ['帶回設定，準備剩下 3 張', '看這一組'], ['done', 'halt', 'none', 'none']]);
   const whole = {id: 'a', kind: 'done', age: 1, batch: {...batch, ids: ['b', 'a'], total: 2, done: 2, warned: 1}, job: job({status: 'done', stage: '完成', result: {size: [1248, 1664], thumb_url: '/thumb/a'}})}, all = view(world({news: [whole]}, {jobs: [whole.job, first]}));
   assert.deepEqual([all.big, all.series.title, all.sub.at(-1), deeds(all), all.dot], ['畫好了', '2 張都畫好了', '其中 1 張請確認', ['group'], 'ask']);
+  assert.deepEqual([all.sub.length, view(world({news: [{...whole, batch: {...whole.batch, ended: new Date(NOW + 78000).toISOString()}}]}, {jobs: [whole.job, first]})).sub[0]], [1, '整組用了 1 分 40 秒'], 'the time of all of them, or none');
 });
 
 test('a stop is one press, and it is told until it is sure', () => {
@@ -114,6 +115,8 @@ test('what is over stays until it was seen, and never takes the place of work', 
   const good = view(world({news: [ended()]})); assert.deepEqual([good.say, good.sub, deeds(good), good.dot, !!good.small], ['畫好了', ['用了 40 秒'], ['show'], 'new', false]);
   assert.equal(view(world({news: [ended({age: 20})]})).small, true, 'after a moment only the picture stays');
   const failed = view(world({news: [ended({kind: 'bad', age: 9000}, bad)]})); assert.deepEqual([failed.say, failed.sub, deeds(failed), failed.tone, failed.dot, !!failed.small], ['沒畫成', ['顯存不足'], ['redo', 'seen'], 'need', 'ask', false]);
+  // The page that somebody has open keeps it, although a training goes on. Closed, the training comes back.
+  const kept = {news: [ended({age: 20})], training: {run, far}}; assert.deepEqual([view(world({...kept, shown: 'z'})), view(world(kept)), view(drawn({...kept, shown: 'z'}))].map(v => [v.kind, v.big]), [['draw', '畫好了'], ['train', '剩 1 小時 5 分'], ['draw', '剩 40 秒']]);
   // Beside work it is a sign and a row.
   const beside = view(drawn({news: [ended({kind: 'bad'}, bad), ended({id: 'y'}, {id: 'y', prompt: '一隻魚'})]}));
   assert.deepEqual([beside.say, beside.dot, beside.signs.map(s => s.icon), beside.needs.map(r => r.title), beside.heard], ['剩 40 秒', 'ask', ['need', 'done'], ['沒畫成：一隻狗', '畫好了：一隻魚'], '沒畫成：一隻狗']);
@@ -138,6 +141,8 @@ test('a training runs for hours beside other work', () => {
   assert.equal(view(world({training: {run, far}, phone: true, alone: 9})).small, true, 'on a phone it makes itself small');
   assert.equal(view(world({training: {run, far}, alone: 9})).small, false);
   const beside = view(drawn({training: {run, far}})); assert.deepEqual([beside.kind, beside.signs, beside.after.map(r => [r.title, r.sub, r.note, r.open])], ['draw', [{icon: 'train', share: .42}], [['訓練「水墨」', ['第 420 / 1000 步', '42%', '剩 1 小時 5 分'], '先把顯卡讓給這張圖', 'train']]]);
+  // While it waits for the card, or is being stopped, nobody knows when it is done.
+  assert.deepEqual([{text: '等顯示卡空下來，會自己接著做。'}, {stopping: true}].map(more => view(world({training: {run: {...run, ...more}, far}})).sub), [['訓練「水墨」'], ['訓練「水墨」']]);
   // The faster numbers are left alone while they are about something else.
   assert.equal(view(world({training: {run: {...run, step: 'describe', done: 3, total: 10, file: 'a.png'}, far}})).way[0].count, '3 / 10 張');
   const over = {name: '水墨', step: 'train', failed: false, age: 1}, ended = view(world({trained: over})); assert.deepEqual([ended.big, deeds(ended)], ['「水墨」練好了', ['train', 'trainSeen']]);
