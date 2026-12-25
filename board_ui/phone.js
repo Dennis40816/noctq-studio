@@ -57,7 +57,7 @@ const phone=(()=>{
   failed:['沒有打開','沒有打開。下面是 Tailscale 的回答。','看 Tailscale 的說明 ↗'],
   ready:['還沒打開','還沒有打開。打開之後，登入同一個 Tailscale 帳號的手機就能用這個工作台。'],
   on:['已打開','已經打開。手機先打開 Tailscale，再用相機掃這個圖。']};
- const STAYS=['ready','on','failed','silent']; // The others change by what the person does elsewhere, so they are looked at again and again.
+ const STAYS=['ready','on','failed']; // The others change by what the person does elsewhere, or were only too slow, so they are looked at again and again.
  const box=el('phoneBox'),dialog=el('settingsDialog'),power=el('phoneOn'),away=location.hostname!==HERE,onPhone=away&&matchMedia('(pointer:coarse)').matches,put=(id,text)=>{const e=el(id);if(e.textContent!==text)e.textContent=text;e.hidden=!text;};
  let now={on:false,state:null,said:'',link:'',url:'',left:false},clock=0,busy=false,wanted=null;
  async function ask(body){
