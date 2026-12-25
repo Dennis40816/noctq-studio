@@ -15,7 +15,7 @@ const NOW = new Date(2026, 11, 25, 14).getTime(), text = {'16:9': [1920, 1080], 
 const presets = {quality: {label: '高品質', text, render: {'1:1': [1024, 1024]}, edit_side: 1440, edit_least: 1024, edit_pair_side: 896}};
 const limits = {refine: 2752 * 1536}, own = {least: 256, most: 4096, shape: 3};
 const job = (more = {}, options = {}) => ({id: 'a', status: 'running', stage: '取樣中', step: 10, total: 25, preview: 3, created: new Date(NOW - 22000).toISOString(), prompt: '一隻貓', reference_url: null, ...more, options: {preset: 'quality', aspect: '3:4', seed: 7, ...options}});
-const FREE = {share: .1, busy: false, known: true, soon: false, warned: false};
+const FREE = {share: .1, busy: false, kept: false, known: true, soon: false, warned: false};
 // Everything that the page knows. Without a change nothing goes on.
 const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
   slow: () => false, base: () => null, preview: j => '/api/preview/' + j.id, log: () => ({}), left: null, batchLeft: null, pressed: false, onCanvas: false, between: false, news: [], training: null, trained: null, reading: null, talk: null, backup: null, bring: null, card: FREE, trains: false, phone: false, close: false, ...more});
@@ -89,13 +89,14 @@ test('one glance: what, how far, how long still', () => {
 test('while nothing runs the island is a quiet sign of the card', () => {
   const card = more => view(world({card: {...FREE, ...more}})), said = v => [v.rest, v.say, v.big, v.share, v.tone, deeds(v)];
   assert.deepEqual(said(card()), [true, '顯卡空閒', '顯卡空閒', .1, 'run', []]);
-  assert.deepEqual(said(card({share: .8})), [true, '顯卡空閒', '顯卡空閒', .8, 'run', []], 'a model that stays shows in the ring');
+  assert.deepEqual(said(card({share: .8, kept: true})), [true, '模型還留著', '模型還留著', .8, 'run', []], 'a full ring is not called free');
+  assert.equal(card({kept: true, busy: true}).say, '顯卡使用中');
   assert.deepEqual(said(card({busy: true})), [true, '顯卡使用中', '顯卡使用中', .1, 'run', []], 'another program has it');
   assert.deepEqual(deeds(view(world({card: {...FREE, busy: true}, trains: true}))), ['train'], 'a training that the page does not know yet');
   // Nothing is made up: neither before the first answer, nor without one.
   const none = {share: null, known: false}; assert.deepEqual([card({...none, soon: true}), card(none), card({...none, share: .3})].map(v => [v.say, v.share]), [['顯卡', 0], ['顯卡未回報', 0], ['顯卡', .3]]);
-  // A program that does not stand in the line fills it. That is said here, and once to whoever listens. While somebody uses it, that is what is said.
-  const full = card({warned: true}); assert.deepEqual([full.say, full.tone, full.dot, full.sub], ['顯存被佔用', 'need', 'ask', []]); assert.deepEqual([card({warned: true, busy: true})].map(v => [v.say, v.tone])[0], ['顯卡使用中', 'need']);
+  // A program that does not stand in the line fills it. That is said here, and once to whoever listens, also while somebody uses it: the colour never says it alone.
+  const full = card({warned: true}); assert.deepEqual([full.say, full.tone, full.dot, full.sub], ['顯存被佔用', 'need', 'ask', []]); assert.deepEqual([{busy: true}, {kept: true}].map(more => card({warned: true, ...more})).map(v => [v.say, v.tone]), Array(2).fill(['顯存被佔用', 'need']));
   assert.equal(view(world({card: FREE, close: true})).small, undefined, 'its words stay, for it lies on nothing');
 });
 

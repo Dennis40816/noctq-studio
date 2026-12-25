@@ -204,7 +204,7 @@ test('the lease names the model, and its seconds go on between two answers', () 
 
 test('the numbers of the card are the ones that were reported, and nothing else', () => {
   const whole = {gpu: {name: 'NVIDIA GeForce RTX 5080', util: 98, used_mib: 14650, total_mib: 16303, temp_c: 67}, memory: {free_mib: 16384, total_mib: 65536}}, show = (...a) => { const n = plain(ui.cardNumbers(...a)); return [n.name, ...['use', 'vram', 'ram'].map(k => [n[k].text, n[k].share === null ? null : +n[k].share.toFixed(2)])]; };
-  assert.deepEqual(show(whole), ['RTX 5080 · 67°C', ['98%', .98], ['14.3 / 15.9 GB', .9], ['還能用 16.0 GB', .75]]);
+  assert.deepEqual(show(whole), ['RTX 5080 · 67°C', ['98%', .98], ['14.3 / 15.9 GB', .9], ['48.0 / 64.0 GB', .75]], 'the words and the bar tell the same');
   assert.deepEqual(show({...whole, gpu: {name: 'NVIDIA RTX A2000', util: 0, used_mib: 0, total_mib: 6144}}).slice(0, 3), ['RTX A2000', ['0%', 0], ['0.0 / 6.0 GB', 0]], 'nothing used is a number too');
   const none = ['未回報', null]; assert.deepEqual([null, {}, {gpu: null, memory: null}, {gpu: {util: null, used_mib: null, total_mib: null}, memory: {free_mib: null, total_mib: 65536}}, {gpu: {util: 400, used_mib: 9, total_mib: 0}, memory: {free_mib: 9, total_mib: 3}}].map(s => show(s)), Array(5).fill(['顯卡', none, none, none]));
   assert.deepEqual(show(null, true)[1], ['讀取中', null], 'the first answer is on its way');
@@ -552,6 +552,7 @@ test('the line above the text box says who uses the card', () => {
   assert.deepEqual(line({outside, lease: warm, loaded: true}), {text: '另一個 Ollama（guest:7b）佔用 5.3 GB 顯存。和工作台的模型擠在一起，畫面會卡。', warn: true, button: '請它讓出'});
   assert.deepEqual(line({outside: {model: null, mib: 6144}}), {text: '別的程式佔用 6.0 GB 顯存。這時再載入模型，畫面可能會卡。', warn: true});
   assert.equal(ui.outsideText(null, true), '');
+  assert.equal(ui.outsideText({model: 'guest:7b'}, false), '另一個 Ollama（guest:7b）佔用顯存。這時再載入模型，畫面可能會卡。', 'no size, no figure');
 });
 
 test('the place of the answer says what it waits for, and how it ended', () => {

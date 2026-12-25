@@ -194,14 +194,14 @@ function cardUse(row,status){
 // A program on the card that does not stand in the line. both: a model of ours is there as well.
 function outsideText(outside,both){
  if(!outside)return '';
- return (outside.model?'另一個 Ollama（'+outside.model+'）':'別的程式')+'佔用 '+(outside.mib/1024).toFixed(1)+' GB 顯存。'+(both?'和工作台的模型擠在一起，畫面會卡。':'這時再載入模型，畫面可能會卡。');
+ return (outside.model?'另一個 Ollama（'+outside.model+'）':'別的程式')+(Number.isFinite(outside.mib)?'佔用 '+(outside.mib/1024).toFixed(1)+' GB 顯存。':'佔用顯存。')+(both?'和工作台的模型擠在一起，畫面會卡。':'這時再載入模型，畫面可能會卡。');
 }
 // The numbers of the card and of the memory, as the page shows them. What nobody reported says so, and its share is null. soon: the first answer is still on its way.
 function cardNumbers(sample,soon=false){
  const gpu=sample?.gpu,memory=sample?.memory,none={text:soon?'讀取中':'未回報',share:null},ok=(part,all)=>Number.isFinite(part)&&Number.isFinite(all)&&all>0&&part>=0&&part<=all,gb=mib=>(mib/1024).toFixed(1);
  return {name:gpu?.name?gpu.name.replace(/^NVIDIA (GeForce )?/,'')+(gpu.temp_c!=null?' · '+gpu.temp_c+'°C':''):'顯卡',
   use:ok(gpu?.util,100)?{text:gpu.util+'%',share:gpu.util/100}:none,vram:ok(gpu?.used_mib,gpu?.total_mib)?{text:gb(gpu.used_mib)+' / '+gb(gpu.total_mib)+' GB',share:gpu.used_mib/gpu.total_mib}:none,
-  ram:ok(memory?.free_mib,memory?.total_mib)?{text:'還能用 '+gb(memory.free_mib)+' GB',share:1-memory.free_mib/memory.total_mib}:none};
+  ram:ok(memory?.free_mib,memory?.total_mib)?{text:gb(memory.total_mib-memory.free_mib)+' / '+gb(memory.total_mib)+' GB',share:1-memory.free_mib/memory.total_mib}:none};
 }
 function sizeText(result){
  const a=result.render_size,b=result.size,out=b.join(' × ');
@@ -2318,6 +2318,12 @@ el('outsideFree').onclick=freeOutside;
 let memoryRead=false;
 el('memoryMore').onclick=()=>el('memoryMore').setAttribute('aria-expanded',String(el('memoryMore').getAttribute('aria-expanded')!=='true'));
 el('memoryClose').onclick=()=>{memoryRead=true;el('memoryNote').hidden=true;};
+let loud=false; // The card works hard. It takes more to become so than to stay so, or the word would change to and fro.
+// A button that is pressed keeps the focus while it waits. When it goes away, the card gets the focus, so nobody has to begin at the top again.
+function cardButton(id,gone,waits){
+ const b=el(id);if(gone&&!b.hidden&&document.activeElement===b)el('isleCard').focus({preventScroll:true});
+ b.hidden=gone;b.setAttribute('aria-disabled',String(waits));
+}
 function showRuntime(){
  renderStop();
  const current=data.jobs.find(j=>j.id===data.active);
@@ -2354,22 +2360,24 @@ function showRuntime(){
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
  const soon=!hardware&&!cardSilent&&!pollingError,numbers=cardNumbers(sample,soon);
- put('leaseLine',lease?.text||(soon?'正在讀取顯卡狀態…':'沒有回報誰在用顯卡'));const loaded=sample?.loaded??[];put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length);
- el('gpuRelease').hidden=!lease?.canRelease||!!data.active||!!data.analyzing;
- el('gpuRelease').disabled=releasing;
- const outside=stale?null:outsideNow();
+ const loaded=sample?.loaded??[];
+ // Somebody can use the card without standing in our line. Just after a picture the reading is still about the picture.
+ loud=!data.active&&hardware?.lease?.state!=='busy'&&Date.now()>=settledAt+8000&&(numbers.use.share??0)>=(loud?.3:.6);const outside=stale?null:outsideNow(),strange=loud&&!!lease?.idle&&!outside;
+ put('leaseLine',strange||!lease&&!soon?'沒有回報誰在用顯卡':lease?lease.idle&&loaded.length?'':lease.text:'正在讀取顯卡狀態…');put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length&&!strange);
+ cardButton('gpuRelease',!lease?.canRelease||!!data.active||!!data.analyzing,releasing);
  put('outsideLine',outsideText(outside,!!hardware?.lease?.mine&&hardware.lease.state!=='free'));el('outsideLine').hidden=!outside;
- el('outsideFree').hidden=!outside?.model;el('outsideFree').disabled=freeing;
- put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n')||(q&&!sample.loaded?.length?'本工作台目前沒有執行模型':''));
+ cardButton('outsideFree',!outside?.model,freeing);
+ put('flowModels',[data.active?PAGE.unet||'':'',...(data.active?[]:namesInUse)].filter(Boolean).map((n,i)=>(i?'':'使用的模型：\n')+n.replace(/\.safetensors$/,'')).join('\n'));
  for(const [id,x] of [['gpu',numbers.use],['vram',numbers.vram],['ram',numbers.ram]]){put(id+'Readout',x.text);el(id+'Bar').hidden=x.share===null;el(id+'Bar').value=x.share??0;}
  const memory=sample?.memory;el('ramReadout').classList.toggle('low',!!memory?.low);
+ put('ramLeft',numbers.ram.share===null?'':'電腦記憶體還能用 '+(memory.free_mib/1024).toFixed(1)+' GB。改圖時留 8 GB 以上比較順。');
  if(!memory?.low)memoryRead=false;el('memoryNote').hidden=!memory?.low||memoryRead;
  put('memoryText',memory?.low?'電腦記憶體只剩 '+(memory.free_mib/1024).toFixed(1)+' GB，生圖會變慢。其他程式也可能出錯。關掉不用的大程式就會恢復。':'');
  put('hardwareLabel',numbers.name);
  put('runtimeQueue',!q?'讀不到目前的工作':q.running||q.pending?'正在處理 '+q.running+' 件，等候 '+q.pending+' 件':'本工作台目前沒有工作');
  put('runtimeLoaded',sample?.loaded?.length?'語言模型留在顯存：'+sample.loaded.join('、'):'');
  talk?.tick();studio?.sheet();
- island?.look({card:{share:numbers.vram.share,busy:lease?hardware.lease.state==='busy'||!!q?.running&&!lease.canRelease:!!q?.running,known:!!lease,soon,warned:!!outside}});
+ island?.look({card:{share:numbers.vram.share,busy:loud||(lease?hardware.lease.state==='busy'||!!q?.running&&!lease.canRelease:!!q?.running),kept:hardware?.lease?.state==='warm'&&!!lease||loaded.length>0,known:!!lease,soon,warned:!!outside}});
 }
 // The waiting sheet has the shape of the picture to come and brightens with every step.
 function waitShape(job){const known=job&&island?.shape(job);if(known)return known.w/known.h;const options=job?.options??{},text=presets[options.preset]?.text,[w,h]=options.size??options.extend?.split(':').map(Number)??(job?.reference_url?null:ownSize(options.aspect,ownLimits)??text?.[options.aspect||'16:9'])??[16,9];return w/h;}
@@ -2405,10 +2413,13 @@ async function refreshHardware(){
  metricsBusy=true;const begun=Date.now();
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+  if(!response.ok&&response.status!==404)throw Error();
   hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   cardSilent=!hardware;metricsNext=response.status!==404&&island?.isOpen()?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
- }catch{hardware=null;cardSilent=true;metricsNext=Date.now()+3500;}
+ }catch{ // One reading that got lost changes nothing. The last one counts until it is as old as showRuntime() allows.
+  if(!(Date.now()-hardware?.at<25000)){hardware=null;cardSilent=true;}metricsNext=island?.isOpen()?begun+900:Date.now()+3500;
+ }
  finally{metricsBusy=false;showRuntime();window.noctqSizeChanged?.();}
 }
 // The page of the island shows the card, and has a clock of its own for it. It reads the card every second, and its seconds go on while an answer is late.
