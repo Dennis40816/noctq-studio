@@ -310,6 +310,8 @@ body:has(#toast:not([hidden])) #notice{margin-top:66px}
 #shortText{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
 #infoTyped{margin:0;font-weight:600}
 #shortText label{display:flex;align-items:center;gap:8px;color:var(--text);white-space:nowrap}
+#lengthPick,#writeSpan{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+#writeSpan input{width:5.2em;padding-inline:8px;text-align:center}
 #maskAdvice{color:var(--warn)}
 .style-adopted{color:var(--dim)}
 .style-adopted textarea{margin-top:8px}
@@ -489,6 +491,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .side-body>section{display:grid;gap:6px;justify-items:start}
 .side-body>section>.row{width:100%;min-height:36px}
 #infoTyped{font-size:16px;line-height:1.65;overflow-wrap:anywhere}
+#infoTyped:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
 #infoSent{position:relative}
 #infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
@@ -1316,7 +1319,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #deedRow:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;padding:2px 4px 6px}
  #deedRow>.button{flex:1 1 auto;min-height:44px}
  .looking .view-choice{grid-area:3/1;justify-self:start;margin:4px 0 0}
- .looking .canvas-tools{grid-column:1/3;justify-self:end}
+ .looking .canvas-tools{grid-area:3/1/4/3;justify-self:end}
  .looking #said{grid-column:1/3}
  #reel{flex-direction:row;align-items:center;gap:8px;padding:8px 14px 10px;overflow:auto hidden}
  .tile-slot.stacked .tile{touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
@@ -1402,11 +1405,28 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* A picture of the library, what it was asked for, and the bin. All else comes with the picture itself, one touch away. */
  .job.ready{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;column-gap:6px}
  .job.ready>:is(.preview,.failure){grid-column:1/3}
- .job.ready>.actions{grid-area:2/2/4/3;align-items:start;padding:7px 0 0}
+ .job.ready>.actions{grid-area:3/2;align-items:center;padding:0}
  .job.ready>.actions>.less:not([aria-pressed=true]){display:none}
  .job.ready>.actions>.button{flex:none;width:36px;min-height:40px;height:40px}
- .job.ready>.prompt-preview{grid-area:2/1;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45}
- .job.ready>.job-meta{grid-area:3/1}
+ .job.ready>.prompt-preview{grid-area:2/1/3/3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.45}
+ .job.ready>.job-meta{grid-area:3/1;align-self:center}
+ /* A long text: a button beside it, and then the whole screen. */
+ #form{position:relative}
+ #writeWide:not([hidden]){position:absolute;right:6px;margin-top:4px;display:grid;justify-items:center;align-content:center;gap:1px;width:46px;height:48px;padding:0;border:0;border-radius:12px;background:var(--hover);color:var(--text)}
+ #writeWide svg{width:19px;height:19px}
+ #writeWide small{font-size:11px;line-height:1.2;color:var(--dim);font-variant-numeric:tabular-nums}
+ #prompt:has(+#writeWide:not([hidden])){padding-right:56px}
+ #counter:not(.near){display:none} /* the button says it */
+ #desktop.wide{grid-template:minmax(0,1fr)/minmax(0,1fr)!important;grid-template-areas:"composer"!important;overflow:hidden}
+ #desktop.wide>:not(#composer),.wide #composer>:not(#form),.wide #form>:not(#prompt,#wideBar){display:none!important}
+ .wide #composer{align-self:stretch;height:100%;min-height:0;padding-top:4px;padding-bottom:8px;overflow:hidden}
+ .wide #form{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box}
+ .wide #prompt{flex:1 1 0;height:auto;min-height:0!important;max-height:none!important;field-sizing:fixed;padding:10px 12px;line-height:1.7}
+ #wideBar:not([hidden]){display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px}
+ #wideCount{margin-right:auto;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}
+ #wideCount.over{color:var(--error)}
+ #wideBar>.button{min-height:44px;padding-inline:14px}
+ #wideDone{background:var(--moon);color:var(--on-moon)}
  .batch-actions:has(>[data-batch-focus=more]):not(.all)>:not([data-batch-focus=trash],[data-batch-focus=more]),.batch-actions.all>[data-batch-focus=more]{display:none}
  #farBox:not([hidden]){display:grid;gap:18px}
  #farBox>section{display:grid;gap:8px;align-items:start}
