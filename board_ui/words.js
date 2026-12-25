@@ -25,8 +25,8 @@
   const old=prompt.value.trimEnd(),on=!!old&&after.checked,text=on?old+'\n'+part.text:part.text;
   dialog.close();if(imagePreview.open)imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();
   replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark);
-  if(narrow.matches){studio.library(false);studio.info(false);studio.make(true);} // The keyboard stays away until somebody wants to type.
-  else{prompt.focus();prompt.setSelectionRange(text.length,text.length);}
+  studio.library(false);studio.info(false);studio.make(true);
+  if(!narrow.matches){prompt.focus();prompt.setSelectionRange(text.length,text.length);} // On a phone the keyboard stays away until somebody wants to type.
  }
  function row(part){
   const node=document.createElement('section'),head=document.createElement('div'),name=document.createElement('h3'),size=document.createElement('span'),words=document.createElement('p');
@@ -64,7 +64,6 @@
  }
  const shown=()=>everyJob().find(j=>j.id===studio.current());
  window.noctqWords={open,wire,of:partsOf,job:()=>made};
- wire(el('aboutCopy'),shown);
  wire(el('previewCopy'),()=>previewJob);
  wire(el('infoWords'),shown,false);
 })();

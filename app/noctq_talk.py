@@ -1,7 +1,8 @@
 """The conversation on the page: one question to a large model in Ollama or Basalt, and its answer word by word.
 
 POST /api/talk answers with one JSON object per line. A question with an id goes on by itself until it is answered or stopped: a phone
-loses its connection whenever its screen goes dark. GET /api/talk/ID brings all that has come so far, and then the rest. Without an id
+loses its connection whenever its screen goes dark. GET /api/talk/ID brings all that has come so far, and then the rest. A question can
+name others that it takes the place of, because somebody cut in. Without an id
 the question ends with its connection. The browser keeps the conversation. An answer stays in the memory here for a while and nothing of it
 goes into a file or a log, so of an error only the kind is logged.
 
@@ -133,12 +134,15 @@ def question(b):
 
 async def whole(work):
     """Let it end, also when the page is gone in its middle. The card stays ours as long as somebody works on it."""
-    task = asyncio.ensure_future(work)
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        await asyncio.wait({task})
-        raise
+    task, gone = asyncio.ensure_future(work), None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as exc:  # Somebody can press the button twice.
+            gone = exc
+    if gone:
+        raise gone
+    return task.result()
 
 
 class Blind(RuntimeError):
@@ -225,7 +229,8 @@ def said(exc, model):
 class Question:
     """One question and what has come of it. Its work goes on whoever listens, and everybody who listens gets all of it."""
 
-    def __init__(self):
+    def __init__(self, model=None):
+        self.model = model
         self.parts, self.anew, self.end, self.ended, self.work, self.lost = [], 0, None, 0, None, []
         self.news = asyncio.Event()  # Another one after every piece.
         self.tell('wait', '正在準備')
@@ -279,10 +284,33 @@ class Question:
 def mount_talk(app, board):
     asked, closing = {}, []  # {id: Question}
 
-    async def go(q, model, messages, think):
+    async def end_at_once(key):
+        """What it still writes is not wanted any more. One that was ended before it arrived does not begin."""
+        q = asked.get(key)
+        if not q:
+            q = asked[key] = Question()
+            q.ended = asyncio.get_running_loop().time()
+            await q.send({'done': 'stopped'})
+        elif q.work and not q.work.done():
+            q.work.cancel()
+            await asyncio.wait({q.work}, timeout=20)
+
+    async def cut_in(q, keys):
+        """q takes the place of these. A model that is being loaded goes on with it, because q needs it as well. To end that would begin the load anew."""
+        for key in keys:
+            old = asked.get(key)
+            try:
+                while old and old.work and not old.work.done() and old.model == q.model and old.state['state'] == 'load' and not old.parts:
+                    q.state = old.state
+                    await asyncio.wait({old.work}, timeout=LOOK)
+            finally:
+                await end_at_once(key)
+
+    async def go(q, model, messages, think, keys):
         global waiting
         waiting += 1
         try:
+            await cut_in(q, keys)
             q.lost = await bring(board, messages, q.tell)
             await board.looker.pause()
             await board.ahead.pause()
@@ -334,10 +362,10 @@ def mount_talk(app, board):
         now = asyncio.get_running_loop().time()
         for old in [k for k, q in asked.items() if q.ended and now - q.ended > HELD]:
             del asked[old]
-        q = Question()
+        q = Question(model)
         if key:
             asked[key] = q
-        q.work = asyncio.ensure_future(go(q, model, messages, think))
+        q.work = asyncio.ensure_future(go(q, model, messages, think, [k for k in b.get('instead') or () if isinstance(k, str) and k != key]))
         return await stream(req, q, alone=not key)
 
     async def more(req):
@@ -345,14 +373,7 @@ def mount_talk(app, board):
         return await stream(req, q, late=True) if q else board.error(404, '這一題已經不在工作台裡。')
 
     async def stop(req):
-        q = asked.get(req.match_info['id'])
-        if not q:  # It was stopped before it arrived, so it does not begin any more.
-            q = asked[req.match_info['id']] = Question()
-            q.ended = asyncio.get_running_loop().time()
-            await q.send({'done': 'stopped'})
-        elif q.work and not q.work.done():
-            q.work.cancel()
-            await asyncio.wait({q.work}, timeout=20)
+        await end_at_once(req.match_info['id'])
         return board.reply({'stopped': True})
 
     async def leave(_app):

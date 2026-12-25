@@ -202,8 +202,7 @@ def mount_folders(app, board):
         async def answer(req):
             def act(b):
                 with board.db() as c:
-                    if writes:
-                        c.execute('BEGIN IMMEDIATE')
+                    c.execute('BEGIN IMMEDIATE' if writes else 'BEGIN')  # All that one answer says is of the same moment.
                     return work(c, b)
             try:
                 out = await asyncio.to_thread(act, await board.body(req))

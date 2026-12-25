@@ -162,5 +162,5 @@ const backups=(()=>{
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);
- return {watch,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
+ return {watch,going:()=>following?now.running:null,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
 })();

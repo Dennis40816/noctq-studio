@@ -46,7 +46,7 @@ export async function launch(folder, turn = 1, more = []) {
     const w = waiting.get(m.id); waiting.delete(m.id);
     m.error ? w.bad(Error(m.error.message)) : w.ok(m.result);
   };
-  const raw = (method, params = {}, sessionId) => new Promise((ok, bad) => { waiting.set(++last, {ok, bad}); setTimeout(() => bad(Error('no answer to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 15000).unref(); socket.send(JSON.stringify({id: last, method, params, sessionId})); });
+  const raw = (method, params = {}, sessionId) => new Promise((ok, bad) => { waiting.set(++last, {ok, bad}); setTimeout(() => bad(Error('no answer to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 60000).unref(); socket.send(JSON.stringify({id: last, method, params, sessionId})); });
 
   async function page(width, height) {
     const {targetId} = await raw('Target.createTarget', {url: 'about:blank'});
@@ -68,22 +68,31 @@ export async function launch(folder, turn = 1, more = []) {
     };
     p.until = async (expression, what = expression, ms = 30000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (await p.run(expression).catch(() => false)) return;
-      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
+      throw Error('never happened: ' + what + ', the newest jobs are ' + await p.run(`data.jobs.slice(0,3).map(j=>j.status+(j.error?' ('+j.error+')':'')).join()+', the page says: '+document.querySelector('#toast').textContent+', the training says: '+document.querySelector('#trainNote').textContent+', the notice: '+document.querySelector('#noticeText').textContent+', the island says: '+(document.querySelector('#islePill')?.checkVisibility()?document.querySelector('#isleSay').textContent:'nothing')+', the canvas shows number '+data.jobs.findIndex(j=>j.id===studio.current())+(pollingError?', and the last look failed':'')`).catch(() => 'unknown'));
     };
     p.go = async url => { await send('Page.navigate', {url}); await p.until('document.readyState==="complete"&&!!studio&&lastBoardRead>0', 'the page is ready'); };
     p.phone = async (w, h) => { await send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: true}); await p.touch(true); };
     p.touch = on => send('Emulation.setTouchEmulationEnabled', {enabled: on}); // The page then sees a coarse pointer.
     p.shot = async file => fs.writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', {format: 'png'})).data, 'base64'));
     const mouse = (type, x, y, button = 'left') => send('Input.dispatchMouseEvent', {type, x, y, button, clickCount: 1});
-    // Click where a person would click, and fail when something else lies on top.
+    // Click where a person would click, and fail when something else lies on top. On a busy computer the page may move things just before the press. What came there gets nothing of it, and the click looks again. A click that the page itself makes on another button is none of its business.
     p.click = async target => {
       const find = `(()=>{const t=${JSON.stringify(target)};return t.startsWith('text=')?[...document.querySelectorAll('button,summary,a,label')].find(n=>n.checkVisibility()&&n.textContent.trim()===t.slice(5)):document.querySelector(t)})()`;
       await p.until(`!${find}?.disabled`).catch(() => { }); // A button is off for a moment after a job ends.
-      const at = await p.run(`(async()=>{let e=${find};if(!e)return 'missing';if(e.disabled)return 'disabled';e.scrollIntoView({block:'nearest'});await new Promise(f=>requestAnimationFrame(f));if(!e.isConnected)e=${find}??e;
-        const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(!r.width)return 'not visible';const hit=document.elementFromPoint(x,y);
-        return hit&&(e.contains(hit)||hit.contains(e)&&hit.tagName==='LABEL')?[x,y]:'covered by '+(hit?hit.tagName+'#'+hit.id+'.'+hit.className:'nothing, it is off the page')})()`);
-      if (!Array.isArray(at)) throw Error(target + ' is ' + at);
-      await p.press(...at);
+      for (let turn = 1, missed = true, end = Date.now() + 1000; missed; turn++) {
+        const at = await p.run(`(async()=>{let e=${find};if(!e)return 'missing';if(e.disabled)return 'disabled';e.scrollIntoView({block:'nearest'});await new Promise(f=>requestAnimationFrame(f));if(!e.isConnected)e=${find}??e;
+          const right=hit=>hit&&(e.contains(hit)||hit.contains(e)&&hit.tagName==='LABEL'),r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(!r.width)return 'not visible';const hit=document.elementFromPoint(x,y);
+          if(!right(hit))return 'covered by '+(hit?hit.tagName+'#'+hit.id+'.'+hit.className:'nothing, it is off the page');
+          const types=['pointerdown','mousedown','pointerup','mouseup','click'];let missed=false;
+          const look=q=>{if(!q.isTrusted)return;if(!e.isConnected)e=${find}??e;if(q.type==='pointerdown'||q.type==='click'&&!right(document.elementFromPoint(q.clientX,q.clientY)))missed=!right(q.target);if(missed){q.preventDefault();q.stopImmediatePropagation();}};
+          for(const type of types)addEventListener(type,look,true);window.pressed=()=>{for(const type of types)removeEventListener(type,look,true);return missed;};
+          return [x,y]})()`);
+        if (/^covered/.test(at) && Date.now() < end) { turn--; await sleep(40); continue; } // A menu that has just opened may still be on its way to its place.
+        if (!Array.isArray(at)) throw Error(target + ' is ' + at);
+        await p.press(...at);
+        missed = await p.run('window.pressed?.()').catch(() => false); // The page may be another one by now.
+        if (missed && turn === 5) throw Error(target + ' moves away from every press');
+      }
     };
     p.press = async (x, y, down = 0) => { await mouse('mouseMoved', x, y, 'none'); await mouse('mousePressed', x, y); await sleep(down); await mouse('mouseReleased', x, y); };
     p.hover = async selector => { const [x, y] = await p.run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await mouse('mouseMoved', x, y, 'none'); };

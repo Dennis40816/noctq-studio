@@ -28,6 +28,13 @@ function fitTalk(turns,room,share=1){
 function fitWords({pictures=0,questions=0,share=1,middle=false}){
  return [pictures&&'較早的 '+pictures+' 張圖只附文字',share<.97&&'圖縮小一些',questions&&'不附'+(middle?'中間':'最早')+'的 '+questions+' 題'].filter(Boolean).join('，');
 }
+// The questions of a conversation, the oldest first, and the last one is the one that is asked now. Each comes with those before it that somebody cut in on
+// before a word of an answer had come: they go along with it, as one question. What has no answer for another reason stays out.
+function asksOf(turns){
+ const out=[];let open=[];
+ turns.forEach((t,i)=>{const last=i===turns.length-1;if(!last&&!t.answer&&!t.on)return;open.push(t);if(last||t.answer){out.push(open);open=[];}});
+ return out;
+}
 // The words that stand for pictures which have no room any more.
 const toldOf=(count,told=[])=>'（這一題附過 '+count+' 張圖，現在放不下，所以沒有附上。'+Array.from({length:count},(_,i)=>told?.[i]?'第 '+(i+1)+' 張的提示詞：'+told[i]:'').filter(Boolean).join('\n')+'）';
 // How large a picture gets that may take so many tokens. bar: with the number above it, as the server makes it, see shot() in noctq_talk.py.
@@ -53,24 +60,25 @@ const talkRoom=(()=>{
  }
  // A picture of the history that the server makes, see diagnose.js.
  const shotTokens=({area,size},id)=>Math.min(area,size?pictureTokens(size[0],size[1]*17/16,most(id)):area);
- const measured=(rows,id,was)=>Promise.all(rows.map(async t=>({
-  words:wordTokens(t.question)+20,reply:wordTokens(t.answer),told:wordTokens(toldOf(t.pictures.length,t.told)),keep:!!t.cast,bare:!!was?.bare.includes(t.id),out:!!was?.out.includes(t.id),
-  pictures:t.shots?t.shots.map(s=>shotTokens(s,id)):await Promise.all(t.pictures.map(b=>blobTokens(b,id)))})));
+ const sum=(all,of)=>all.reduce((n,t)=>n+of(t),0),held=(all,ids)=>all.some(t=>ids?.includes(t.id));
+ const measured=(rows,id,was)=>Promise.all(rows.map(async all=>({
+  words:sum(all,t=>wordTokens(t.question)+20),reply:wordTokens(all.at(-1).answer),told:sum(all,t=>t.pictures.length?wordTokens(toldOf(t.pictures.length,t.told)):0),keep:all.some(t=>t.cast),bare:held(all,was?.bare),out:held(all,was?.out),
+  pictures:(await Promise.all(all.map(t=>t.shots?t.shots.map(s=>shotTokens(s,id)):Promise.all(t.pictures.map(b=>blobTokens(b,id)))))).flat()})));
  // What a question takes along. turns ends with it. tight: the model has said that it was too much.
  async function plan(turns,id,level,{whole=false,tight=false}={}){
-  const rows=turns.filter((t,i)=>i===turns.length-1||t.answer),was=rows.slice(0,-1).findLast(t=>t.fit)?.fit,all=await measured(rows,id,was),room=free(id,level)-100; // The words of the workbench.
-  const {left,share,total}=fitTalk(all,whole?Infinity:room*(tight?.75:1),was?.share),ids=what=>rows.filter((_,i)=>left[i][what]).map(t=>t.id);
-  const fit={bare:ids('bare'),out:ids('out'),share,pictures:rows.reduce((n,t,i)=>n+(left[i].bare&&!left[i].out?t.pictures.length:0),0),questions:ids('out').length,middle:!!rows[0].cast};
+  const rows=asksOf(turns),was=rows.flat().slice(0,-1).findLast(t=>t.fit)?.fit,all=await measured(rows,id,was),room=free(id,level)-100; // The words of the workbench.
+  const {left,share,total}=fitTalk(all,whole?Infinity:room*(tight?.75:1),was?.share),ids=what=>rows.filter((_,i)=>left[i][what]).flat().map(t=>t.id);
+  const fit={bare:ids('bare'),out:ids('out'),share,pictures:sum(rows.filter((_,i)=>left[i].bare&&!left[i].out).flat(),t=>t.pictures.length),questions:ids('out').length,middle:rows[0].some(t=>t.cast)};
   return {rows,left,share,total,used:total/room,fit:fitWords(fit)?fit:null};
  }
  // The messages for the server. smaller(blob, area) makes a picture smaller.
  async function compose(turns,turn,{tight=false,smaller}){
   const {rows,left,share,total,fit}=await plan(turns.slice(0,turns.indexOf(turn)+1),turn.model,turn.think,{whole:turn.whole,tight}),messages=[];
-  for(const [i,t] of rows.entries()){
-   const {bare,out}=left[i];if(out)continue;
-   const images=t.shots?t.shots.map(({id,of,tag,area})=>({id,of,tag,area:Math.max(16,Math.round(area*share))})):bare?[]:await Promise.all(t.pictures.map(async b=>bytes(share<.97?await smaller(b,await blobTokens(b,turn.model)*share):b)));
-   messages.push({role:'user',content:bare?[t.question,toldOf(t.pictures.length,t.told)].filter(Boolean).join('\n\n'):t.question,...(images.length?{images}:{})});
-   if(t!==turn)messages.push({role:'assistant',content:t.answer});
+  for(const [i,all] of rows.entries()){
+   const {bare,out}=left[i],end=all.at(-1);if(out)continue;
+   const images=(await Promise.all(all.map(t=>t.shots?t.shots.map(({id,of,tag,area})=>({id,of,tag,area:Math.max(16,Math.round(area*share))})):bare?[]:Promise.all(t.pictures.map(async b=>bytes(share<.97?await smaller(b,await blobTokens(b,turn.model)*share):b)))))).flat();
+   messages.push({role:'user',content:all.flatMap(t=>[t.question,bare&&t.pictures.length?toldOf(t.pictures.length,t.told):'']).filter(Boolean).join('\n\n'),...(images.length?{images}:{})});
+   if(end!==turn)messages.push({role:'assistant',content:end.answer});
   }
   return {messages,fit,total};
  }

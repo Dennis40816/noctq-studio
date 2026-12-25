@@ -483,6 +483,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     number = len(run['ids']) - 1 if vary else 0
     if clock and is_large(opts.get('helper')):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
+        progress(jid, stage='補寫畫面細節', step=0, total=0)
     with one_text() if vary else nullcontext():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
@@ -862,10 +863,11 @@ def serve():
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False):
-    """Draw a stored job. The workbench is already claimed for it."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, waited=False):
+    """Draw a stored job. The workbench is already claimed for it. waited: it stood in the line."""
     global batch, last_batch
-    last_batch = None
+    if not waited:  # From the line it begins at once, and until then no page may have heard how the batch before it ended.
+        last_batch = None
     if count > 1:
         batch = {'id': token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'warned': 0, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
@@ -907,7 +909,7 @@ async def serve_line():
             plan = opts.pop('line', None) or {}
             # The list is in the order of drawing, and the time that is left counts from here.
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=json.dumps(opts, ensure_ascii=False))
-            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')))
+            begin(jid, row['prompt'], row['reference'], opts, plan.get('count', 1), bool(plan.get('fixed')), waited=True)
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -1146,7 +1148,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'folders.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'island.css', 'folders.js', 'wall.js', 'board.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 

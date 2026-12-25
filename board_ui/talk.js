@@ -122,6 +122,8 @@ function endNote({answer,end,error,detail,full,think},last=true){
  if(end==='error')return (error||'這次沒有寫出答案。')+(detail?'\n模型的程式說：'+detail:'');
  if(end==='stopped')return '已停止';
  if(end==='waits')return ''; // That stands below the question.
+ if(end==='cutin')return answer?'你打岔了，寫到這裡停住。':'還沒回答，會和下一句一起回答。';
+ if(end==='next')return '這一句還沒送出。';
  if(end==='cut')return answer?'連線中斷，只收到一部分。':'連線中斷了，沒有收到回答。';
  if(!answer)return think&&end==='length'?'想到長度上限，還沒寫出答案。請選低一點的思考強度，再問一次。':'這次沒有寫出答案。';
  return [end==='length'?'寫到長度上限就停了，可以說「繼續」。':'',last&&full>.8?'這段對話快滿了。放不下時，較早的圖會先改成只附文字，並寫在問題下面。':''].filter(Boolean).join('\n');
@@ -183,7 +185,7 @@ function createTalk(){
   tabs.postMessage(talk.id);return true;
  }
  function adopt(talk,kept){
-  const ours=new Map(talk.turns.map(t=>[t.id,t])),newer=t=>t===run?.turn||live.has(t);
+  const ours=new Map(talk.turns.map(t=>[t.id,t])),newer=t=>t===run?.turn||t===run?.next||live.has(t);
   talk.turns=kept.turns.map(t=>{const mine=ours.get(t.id);ours.delete(t.id);return !mine?t:newer(mine)?mine:Object.assign(mine,t,{pictures:mine.pictures});});
   talk.turns.push(...[...ours.values()].filter(newer));talk.changed=kept.changed;if(talk===now)show();
  }
@@ -260,16 +262,16 @@ function createTalk(){
  }
  function draw(turn){
   const v=views.get(turn);if(!v)return;
-  const going=run?.turn===turn,last=now.turns.at(-1)===turn,theirs=!going&&away.has(turn.id);
+  const going=run?.turn===turn,next=run?.next===turn,last=now.turns.at(-1)===turn,theirs=!going&&away.has(turn.id);
   paint(v,turn.answer??'',going,turn);v.answer.hidden=!turn.answer;drawFit(v,turn,last);
-  v.wait.hidden=!going||!!turn.answer;v.more.hidden=!going||!turn.answer;
+  v.wait.hidden=!next&&(!going||!!turn.answer||!!run.next);v.more.hidden=!going||!turn.answer||!!run.next;
   if(!v.wait.hidden){
    const w=waitWords(run.lost?{state:'lost'}:run.state,(Date.now()-run.since)/1000,usual());
    if(v.title.textContent!==w.title)v.title.textContent=w.title;v.detail.textContent=w.detail;
    v.bar.hidden=w.part===undefined;v.bar.value=w.part??0;
   }
-  const note=going?run.lost&&turn.answer?'連線斷了，正在接回去。電腦上會繼續寫。':'':theirs&&turn.end==='cut'?'另一個分頁正在回答這一題。':endNote(turn,last);v.note.textContent=note;v.note.hidden=!note;v.note.classList.toggle('error',turn.end==='error');
-  const [copies,prompts,asks]=v.deeds.children;v.deeds.hidden=going;copies.hidden=!turn.answer;
+  const note=next?'':going?run.lost&&turn.answer?'連線斷了，正在接回去。電腦上會繼續寫。':'':theirs&&turn.end==='cut'?'另一個分頁正在回答這一題。':endNote(turn,last);v.note.textContent=note;v.note.hidden=!note;v.note.classList.toggle('error',turn.end==='error');
+  const [copies,prompts,asks]=v.deeds.children;v.deeds.hidden=going||next;copies.hidden=!turn.answer;
   prompts.hidden=!turn.answer||v.blocks.some(b=>['code','next'].includes(b.kind));asks.hidden=!last||!!run||theirs;
   seeEnd();
  }
@@ -378,12 +380,12 @@ function createTalk(){
   if(run||turn?.end!=='cut'||!turn.ask||away.has(turn.id)||sought.has(turn.ask))return;
   sought.add(turn.ask);await ask(turn,null,true);
  }
- // late: the question was asked before, and only its answer is wanted.
- async function ask(turn,before=null,late=false,of=now){
+ // late: the question was asked before, and only its answer is wanted. instead: the questions that this one cut in on.
+ async function ask(turn,before=null,late=false,talk=now,instead=[]){
   waits=waits.filter(x=>x.turn.id!==turn.id||x.free?.()); // It waits no longer, whoever asks it.
-  const mine=run={talk:of,turn,before,stop:new AbortController(),state:null,since:Date.now(),kept:Date.now(),lost:false,heard:0,cut:null},{talk}=mine,{signal}=mine.stop;let over=false,nobody=false,free=()=>{};
+  const mine=run={talk,turn,before,instead,next:null,stop:new AbortController(),state:null,since:Date.now(),kept:Date.now(),lost:false,heard:0,cut:null},{signal}=mine.stop;let over=false,nobody=false,free=()=>{};
   if(!late)Object.assign(turn,{ask:crypto.randomUUID(),answer:'',end:'cut',error:'',detail:'',full:0,long:false,blind:false,lost:null}); // What is kept is cut off until the end has come.
-  signal.addEventListener('abort',()=>{if(!over)void tellStop(turn.ask);});
+  signal.addEventListener('abort',()=>{if(!over&&!mine.next)for(const id of [turn.ask,...mine.instead])void tellStop(id);}); // The question that cut in tells it itself.
   for(const t of talk.turns)draw(t);renderForm();tick();
   const clock=setInterval(()=>{if(!turn.answer)draw(turn);},1000),pause=talk.turns.some(t=>t.pictures.length)?10000:2000; // The browser writes the pictures again every time.
   const stage=m=>m?.state+(/^正在/.test(m?.text??'')?m.text:'');
@@ -395,7 +397,7 @@ function createTalk(){
    if(m.error){turn.end='error';turn.error=m.error;turn.detail=m.detail||'';turn.long=!!m.long;turn.blind=!!m.blind;}
   };
   // The conversation up to this question, as much of it as the model can read, see room.js.
-  const compose=async tight=>{const {messages,fit,total}=await talkRoom.compose(talk.turns,turn,{tight,smaller});turn.fit=fit;mine.guess=total;draw(turn);return JSON.stringify({id:turn.ask,model:turn.model,messages,plain:plain.checked,think:turn.think});};
+  const compose=async tight=>{const {messages,fit,total}=await talkRoom.compose(talk.turns,turn,{tight,smaller});turn.fit=fit;mine.guess=total;draw(turn);return JSON.stringify({id:turn.ask,model:turn.model,messages,plain:plain.checked,think:turn.think,...(mine.instead.length?{instead:mine.instead}:{})});};
   try{
    free=await claim(turn,signal,late);if(!free){free=()=>{};nobody=true;throw Error();} // Another tab was faster.
    live.add(turn);let words='';
@@ -418,7 +420,7 @@ function createTalk(){
      const r=await (first?fetch('/api/talk',{method:'POST',signal:cut.signal,headers:HEAD,body:words}):fetch('/api/talk/'+turn.ask,{signal:cut.signal,cache:'no-store'}));
      if(r.status===404&&!first)return false;
      if(!r.ok){const said=(await r.json().catch(()=>null))?.error;if(r.status===503||r.status>500&&!said)throw Error();hear({error:said||'工作台沒有接受這個問題，請再試一次。'});return true;}
-     limit=SILENT;mine.heard=Date.now();mine.lost=false;tries=0;draw(turn);
+     limit=SILENT;mine.heard=Date.now();mine.lost=false;mine.instead=[];tries=0;draw(turn);
      const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let held='';
      for(;;){
       const {done,value}=await reader.read();if(done)break;
@@ -443,14 +445,15 @@ function createTalk(){
     }
    }
   }catch(e){if(!over&&!signal.aborted&&!nobody)hear({error:reason(e,'請再試一次。')});}
-  if(signal.aborted&&!['stop','length'].includes(turn.end))turn.end='stopped';
-  over=true;const stopped=turn.end==='stopped';let gone=false;
-  clearInterval(clock);clearTimeout(painting);painting=0;run=null;ended={at:Date.now(),model:turn.model,warm:!!turn.answer||stopped&&mine.state?.state==='read'};
-  if(!turn.answer&&before){const note=stopped?'':endNote(turn);Object.assign(turn,before);if(note)toastError(note);} // The earlier answer is still good.
+  const {next}=mine,whole=['stop','length','error'].includes(turn.end);if(signal.aborted&&!whole)turn.end=next?'cutin':'stopped';
+  over=true;const stopped=turn.end==='stopped',cut=turn.end==='cutin';let gone=false;
+  clearInterval(clock);clearTimeout(painting);painting=0;run=null;ended={at:Date.now(),model:turn.model,warm:!!turn.answer||(stopped||cut)&&mine.state?.state==='read'};
+  if(!turn.answer&&before){const note=stopped||cut?'':endNote(turn);Object.assign(turn,before);if(note)toastError(note);} // The earlier answer is still good.
   else if(!turn.answer&&stopped&&!turn.cast&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
    gone=true;talk.turns.splice(talk.turns.indexOf(turn),1);views.get(turn)?.node.remove();views.delete(turn);box.value=turn.question;turn.pictures.forEach((blob,i)=>hold(blob,turn.told?.[i]));
   }
   live.add(turn);const kept=keep(talk,turn,gone).then(ok=>{if(ok||gone)live.delete(turn);free();});
+  if(next){void ask(next,null,false,talk,whole?[]:[turn.ask,...mine.instead]);return;}
   if(!talk.turns.length){await brief(kept);if(now===talk&&!talk.turns.length)render();}
   for(const t of now.turns)draw(t);renderForm();remember();metricsNext=0;tick();void refreshHardware();
   if(now!==talk&&!now.turns.length)void renderStart(); // The list said that it was being answered.
@@ -492,7 +495,7 @@ function createTalk(){
   tellAway(good?diagnosis?'診斷好了':'回答好了':'沒有回答完',good?diagnosis?'新的提示詞寫好了。':'模型已經寫完。':'打開對話看原因。',go);
  }
  function send(){
-  if(run){toast(run.talk===now?'等這一題答完再送。':'上一段對話還在回答，答完再送。');return;}
+  if(run&&run.talk!==now){toast('上一段對話還在回答，答完再送。');return;}
   if(pending){ // A picture that was just added goes along. Nothing goes that was typed after the click, and no question about a picture that did not arrive.
    const batch=adding,draft=box.value,talk=now,before=misses;
    void batch.then(()=>{if(misses!==before)return;if(batch===adding&&draft===box.value&&talk===now)send();else toast('內容改過了，請再按一次送出。');});return;
@@ -501,26 +504,35 @@ function createTalk(){
   const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
   whole=false;
   if(!now.turns.length){log.replaceChildren();listing++;}
-  now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);void ask(turn);toTop(turn);remember();back();
+  now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);if(run)cutIn(turn);else void ask(turn);toTop(turn);remember();back();
+ }
+ // The answer stops where it is, and this is asked at once. The model sees what it had written until then.
+ function cutIn(turn){
+  const last=run.next??run.turn;last.on=true;Object.assign(turn,{answer:'',end:'next',error:'',detail:'',full:0});
+  if(run.next){last.end='cutin';void keep(run.talk,last);}
+  run.next=turn;run.stop.abort();for(const t of now.turns)draw(t);renderForm();
  }
  function again(turn){if(run)return;const {answer,end,error,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,full,model:by,think}:null);toTop(turn);back();}
  function renderForm(){
-  const b=el('talkSend'),stops=run?.talk===now,words=stops?'停止':'送出';if(b.textContent!==words)b.textContent=words;
-  b.disabled=!stops&&!box.value.trim()&&!pictures.length&&!pending;count();
+  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words)b.textContent=words;
+  b.disabled=!here&&!filled;el('talkStop').hidden=!here||!filled;
+  const hint=here?'可以直接打岔，問下一句':hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';if(box.placeholder!==hint)box.placeholder=hint;
+  count();
  }
  // Before it is sent: what has no room any more. The person can send all of it anyhow.
  let counting=0;const roomLine=el('talkRoom');
  function count(){
   clearTimeout(counting);if(!panel.hidden)counting=setTimeout(async()=>{
-   const talk=now,draft={id:'',question:box.value,pictures:pictures.map(x=>x.blob),told:pictures.map(x=>x.told)},{used,fit}=await talkRoom.plan([...talk.turns.filter(t=>t.answer),draft],model.value,talkLevels.sent(model.value),{whole});
+   const talk=now,draft={id:'',question:box.value,pictures:pictures.map(x=>x.blob),told:pictures.map(x=>x.told)},{used,fit}=await talkRoom.plan([...talk.turns.map(t=>t===run?.turn||t===run?.next?{...t,on:true}:t),draft],model.value,talkLevels.sent(model.value),{whole});
    if(talk!==now)return;const share=Math.round(used*100),text=whole&&used>1?'會全部附上，約是模型讀得下的 '+share+'%，可能讀不完。':fit?'這次放不下全部。'+fitWords(fit)+'。':used>.7&&(box.value.trim()||pictures.length)?'這次送出約占模型讀得下的 '+share+'%。':'';
    const [say,b]=roomLine.children;if(say.textContent!==text)say.textContent=text;b.textContent=whole?'放不下的不附':'全部附上';b.hidden=!fit&&!(whole&&used>1);roomLine.hidden=!text;
   },200);
  }
  roomLine.lastElementChild.onclick=()=>{whole=!whole;count();box.focus({preventScroll:true});};
  form.onsubmit=e=>{e.preventDefault();send();};
- // The same button sends and stops. The second half of a double click must not stop what the first one sent.
- el('talkSend').onclick=e=>{if(run?.talk===now){e.preventDefault();if(e.detail<2){run.stop.abort();box.focus({preventScroll:true});}}};
+ // The same button sends and stops. With words in the box it cuts in, and a button beside it stops. The second half of a double click must not stop what the first one sent.
+ const halt=e=>{if(e.detail<2){run?.stop.abort();box.focus({preventScroll:true});}};
+ el('talkSend').onclick=e=>{if(e.currentTarget.textContent==='停止'){e.preventDefault();halt(e);}};el('talkStop').onclick=halt;
  box.oninput=()=>{renderForm();remember();};
  // Enter also ends a word in an input method. Such an Enter, and one that is still held down after it, never sends.
  box.addEventListener('compositionend',e=>{composedAt=e.timeStamp;});
@@ -630,7 +642,7 @@ function createTalk(){
  addEventListener('storage',e=>{const v=e.key==='noctq.talkModel'&&read(localStorage,e.key);if(LARGE.some(([id])=>id===v)){model.value=v;model.dispatchEvent(new Event('change'));}});
  effortChoice(el('talkThink'),{model:()=>model.value,chosen:id=>talkLevels.of(id),choose:(id,level)=>{talkLevels.choose(id,level);count();},say:text=>text&&toastError(text)});
  model.onkeydown=e=>{if(e.key==='Escape'&&e.target.localName==='option')e.stopPropagation();}; // It closes the list, and the panel stays.
- box.placeholder=hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';
+ renderForm();
  // The database takes nothing any more while the page goes. This does, and the next page puts it back.
  // The question stands in the list of everything that is made or waits, too.
  queue.join(()=>{if(!run)return [];const stands=!run.turn.answer&&(run.state?.state??'wait')==='wait';return [{id:'q'+run.turn.id,title:(run.turn.shown??run.turn.question).trim()||'附圖的問題',sub:stands?'對話，等顯示卡':'對話，正在回答',doing:!stands,word:stands?'取消':'停止',act:async()=>{run?.stop.abort();}},...waits.map(({turn})=>({id:'q'+turn.id,title:turn.shown??turn.question,sub:'對話，等上一題答完',doing:false,word:'取消',act:async()=>callOff(turn)}))];});
@@ -656,7 +668,13 @@ function createTalk(){
   }catch{}
   if(!panel.hidden)render();else if(last?.open)open(false);renderForm();void pickUp();
  })();
+ // An answer that is on its way while nobody sees it, for the island.
+ function going(){
+  if(!run||seen())return null;
+  const {turn,state,since,lost}=run,said=waitWords(lost?{state:'lost'}:state,(Date.now()-since)/1000,usual());
+  return {question:turn.shown??turn.question,model:turn.model.split('/').pop(),...(turn.answer&&!lost?{title:'正在回答',detail:''}:said)};
+ }
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
+ return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)box.focus({preventScroll:true});}};
 }
 if(LARGE.length)talk=createTalk();

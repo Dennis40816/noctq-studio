@@ -1695,6 +1695,17 @@ class Line(unittest.TestCase):
         self.assertTrue(all(j['status'] == 'done' and 'line' not in j['options'] for j in made))
         self.assertTrue(all(j['result']['warm_start'] for j in made[:3]))  # The models stay between them.
 
+    def test_the_end_of_a_batch_is_told_although_another_job_begins_at_once(self):
+        first = self.main.submit(count=2)
+        after = self.main.submit(prompt='a green teapot')
+        self.main.wait(after)
+        last = self.main.call('/api/jobs')[1]['last_batch']
+        self.assertEqual((last['id'], last['done'], last['total'], last['reason']), (first, 2, 2, None))
+        # What is sent to a free workbench forgets it, as before.
+        self.rest()
+        self.main.wait(self.main.submit())
+        self.assertIsNone(self.main.call('/api/jobs')[1]['last_batch'])
+
     def test_a_waiting_job_can_be_taken_out_and_keeps_its_picture(self):
         self.busy()
         jid = self.main.submit(prompt='make it blue', upload=png(picture()))
@@ -1976,10 +1987,10 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
-def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, key=None, **headers):
+def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, key=None, instead=None, **headers):
     """A question of the page in the conversation. The reply is still open, and has one JSON object per line."""
     address = f'http://127.0.0.1:{env.board_port}'
-    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), **({'think': think} if think else {}), **({'id': key} if key else {}), 'messages': messages}).encode() if method == 'POST' else None,
+    request = urllib.request.Request(address + '/api/talk', method=method, data=json.dumps({'model': model, **({'plain': True} if plain else {}), **({'think': think} if think else {}), **({'id': key} if key else {}), **({'instead': instead} if instead else {}), 'messages': messages}).encode() if method == 'POST' else None,
                                      headers={'Origin': address, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json', **headers})
     return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30)
 
@@ -2749,6 +2760,48 @@ class Talking(unittest.TestCase):
         with put_question(self.main, words, 'ollama:helper:test', key='third') as reply:
             self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'done': 'stopped'})
         self.assertEqual(self.counted()[0], 2)
+
+    def test_a_new_question_cuts_in(self):
+        text, words, by = '一二三四五六七八九十' * 4, [{'role': 'user', 'content': 'x'}], 'ollama:helper:test'
+        end = lambda key: [json.loads(line) for line in self.listen(key).read().splitlines()][-1]
+
+        def cut_in(key, before, when, instead):
+            """All that the page hears of the second question, which comes as soon as the first one is that far."""
+            with put_question(self.main, words, by, key=before) as reply:
+                while not when(json.loads(reply.readline())):
+                    pass
+                with put_question(self.main, words, by, key=key, instead=instead) as after:
+                    return [json.loads(line) for line in after.read().splitlines()]
+        # During the answer: it ends where it is, and the model stays for the new question. An id that nobody knows does no harm.
+        self.ollama(answer=text, pace=.03)
+        parts = cut_in('b', 'a', lambda p: 'text' in p, ['unheard of', 'a', 7])
+        self.assertEqual((''.join(p.get('text', '') for p in parts), parts[-1]['done'], end('a')), (text, 'stop', {'done': 'stopped'}))
+        self.assertEqual(self.counted(), (2, 1, 0))
+        # While the model is loaded: that goes on, and the new question says so.
+        self.main.call('/api/gpu-release', {})
+        self.until(lambda: self.ollama()['unloads'] == 1)
+        self.ollama(delay=1.5, pace=.01, unloads=0, loads=0, chats=0)
+        began = time.monotonic()
+        parts = cut_in('d', 'c', lambda p: p.get('state') == 'load', ['c'])
+        self.assertLess(time.monotonic() - began, 6)
+        self.assertIn('load', [p.get('state') for p in parts])
+        self.assertEqual((''.join(p.get('text', '') for p in parts), parts[-1]['done'], end('c')), (text, 'stop', {'done': 'stopped'}))
+        self.assertEqual(self.counted(), (2, 1, 0), 'it was loaded once')
+        # A question that is stopped while it waits for that takes the one before along.
+        self.main.call('/api/gpu-release', {})
+        self.until(lambda: self.ollama()['unloads'] == 1)
+        self.ollama(delay=20, unloads=0, loads=0, chats=0)
+        first = put_question(self.main, words, by, key='e')
+        self.until(lambda: self.ollama()['chats'] == 1)
+        second = put_question(self.main, words, by, key='f', instead=['e'])
+        json.loads(second.readline())
+        with self.listen('f', stop=True) as reply:
+            self.assertEqual(json.loads(reply.read()), {'stopped': True})
+        for reply in (first, second):
+            with reply:
+                self.assertEqual(json.loads(reply.read().splitlines()[-1]), {'done': 'stopped'})
+        self.until(lambda: self.lease()['state'] == 'free', 5)
+        self.assertEqual(self.counted(), (1, 1, 1))
 
     def test_a_model_that_ends_while_it_is_loaded_is_tried_once_more(self):
         self.ollama(falls=1)

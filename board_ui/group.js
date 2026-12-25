@@ -1,6 +1,6 @@
 /* The newest pictures of a group, spread out beside the place that stands for it.
-   A finger swipes from the strip toward the picture, or taps the number on a card of the library. A finger that only rests does nothing.
-   The mouse waits a moment on the strip or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
+   A finger swipes up from the row below the picture, sideways on the wall, or taps the number on a card of the library. A finger that only rests does nothing.
+   The mouse waits a moment on the row or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
 (() => {
  'use strict';
  const MOST=5,REST=350,GAP=10,EDGE=8;
@@ -51,10 +51,9 @@
  }
  function place(){
   const {trigger,at}=from,a=(inLibrary(trigger)&&trigger.matches('.job-family')?holder(trigger).querySelector('.preview'):trigger).getBoundingClientRect(),b=fan.getBoundingClientRect();
-  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('.topbar').getBoundingClientRect().bottom+4); // The bar at the top stays free where it can.
+  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('#islePill').getBoundingClientRect().bottom+4); // The island stays free where it can.
   let left=inside(a.left+a.width/2-b.width/2,b.width,innerWidth),top;
-  if(!inLibrary(trigger)&&reelStands()){left=inside(a.left-GAP-b.width,b.width,innerWidth);top=inside(Math.max(under,a.top+a.height/2-b.height/2),b.height,innerHeight);}
-  else if(at){ // Never under the finger that opened it.
+  if(at){ // Never under the finger that opened it.
    const above=Math.min(a.top-GAP,at.y-28)-b.height,over=at.y-28-b.height;
    if(above>=under)top=above;else if(over>=under)top=under;
    else if(at.y+36+b.height<=innerHeight-EDGE)top=at.y+36;
@@ -118,7 +117,7 @@
    if(!start||!e.isPrimary)return;
    const [dx,dy]=[e.clientX-start.x,e.clientY-start.y];
    if(from?.slide)return aim(e.clientX,e.clientY);
-   const [out,along]=reelStands()?[-dx,Math.abs(dy)]:[-dy,Math.abs(dx)];
+   const [out,along]=reelStands()?[Math.abs(dx),Math.abs(dy)]:[-dy,Math.abs(dx)]; // Up and down is the wall itself.
    if(out>=20&&out>along*1.2)spread(e.clientX,e.clientY);
   });
   const lift=e=>{
@@ -161,7 +160,8 @@
  fan.addEventListener('pointerup',drop);fan.addEventListener('pointercancel',drop);
 
  // ---- the mouse
- const spot=node=>node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile')??node.closest?.('.job-family')??null;
+ // On the wall only the number opens it. There the mouse goes over many pictures on its way.
+ const spot=node=>(reelStands()?node.closest?.('#reel .tile-count'):node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile'))??node.closest?.('.job-family')??null;
  document.addEventListener('pointerover',e=>{
   if(e.pointerType!=='mouse')return;
   if(fan.contains(e.target)){clearTimeout(leaving);clearTimeout(rest);resting=from?.trigger??null;say();return;}

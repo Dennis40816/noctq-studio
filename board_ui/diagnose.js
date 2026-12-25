@@ -55,7 +55,7 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
 function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
  const list=all=>all.join('、');
  return ['改圖和畫新圖都有：','- 畫質：'+quality.join('／')+'。',
-  turbo&&'- 步數：加速／完整。在「更多」的「進階」裡。加速的時候，東西的數量比較容易畫錯。要畫對數量，或想要更多構圖變化，就用完整，比較慢。',
+  turbo&&'- 步數：加速／完整。在「其他」的「進階」裡。加速的時候，東西的數量比較容易畫錯。要畫對數量，或想要更多構圖變化，就用完整，比較慢。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不指定'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
   '- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
   '只有改圖時有：','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 局部：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
@@ -300,7 +300,7 @@ function nextTree({name,text,note,id,of,family}){
  // They go on at the canvas or in the conversation, so this window makes way first.
  for(const id of ['previewEdit','previewInfo','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
  const shown=()=>data.jobs.find(j=>j.id===studio.current());
- el('canvasDiagnose').onclick=()=>open(shown(),el('canvasDiagnose'));
+ el('canvasDiagnose').onclick=()=>{el('deeds').open=false;open(shown(),el('deeds').querySelector('summary'));}; // Its button is away with the menu, so the way back leads to the menu.
  el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job);};
  el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewDiagnose').hidden=!data.jobs.some(j=>j.id===previewJob?.id&&!j.archived_at);});
 
