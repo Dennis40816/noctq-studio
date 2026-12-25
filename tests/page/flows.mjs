@@ -85,7 +85,8 @@ async function phones(where) {
 }
 // With a finger every list comes to its end, and what stands there is on the screen. Nothing that has to be read or pressed is cut off below.
 const LONG = '一位成年女子坐在窗邊的木椅上，午後的陽光從左邊照進來。'.repeat(28);
-const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
+const FRONT = `[...document.querySelectorAll('.side,.history,#desktop>#styleAnswer')].find(e=>e.checkVisibility())??document.body`; // A panel lies over the page.
+const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??${FRONT};
   const over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1,out=[];window.lists=[];
   for(const e of [root,...root.querySelectorAll('*')]){
     if(!over(e)||e.clientHeight<30||!e.checkVisibility({visibilityProperty:true}))continue;
@@ -93,8 +94,8 @@ const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.queryS
     for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>t+14&&!at;y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);while(q&&!over(q))q=q.parentElement;if(q===e)at=[x,y,t+12];}
     if(at){window.lists.push(e);out.push([e.id||e.className||e.tagName,...at]);}
   }return out})()`;
-const FINGER = n => `(()=>{const e=window.lists[${n}],r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(innerHeight,r.bottom),right=Math.min(innerWidth,r.right),over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1;
-  for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>t+14;y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);while(q&&!over(q))q=q.parentElement;if(q===e)return [x,y,t+12];}return null})()`;
+const FINGER = n => `(()=>{const e=window.lists[${n}],r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(innerHeight,r.bottom),right=Math.min(innerWidth,r.right),over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1;let far=null;
+  for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>Math.max(t+14,far?.[1]??0);y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);while(q&&!over(q))q=q.parentElement;if(q===e){far=[x,y,t+12];break;}}return far})()`; // Where it has the longest way.
 const LEFT = n => `(()=>{const e=window.lists[${n}],w=innerWidth,h=innerHeight,r=e.getBoundingClientRect(),out=[],rest=Math.round(e.scrollHeight-e.clientHeight-e.scrollTop);
   if(rest>2)out.push('stops '+rest+' px before its end');if(r.bottom>h+1)out.push('ends '+Math.round(r.bottom-h)+' px below the screen');
   if(e.tagName!=='TEXTAREA'){const last=[...e.querySelectorAll('button,a,summary,select,input,textarea,p,span,h2,h3,small,li,label,img')].filter(q=>q.checkVisibility({visibilityProperty:true,opacityProperty:true})&&q.getBoundingClientRect().height>6&&q.getBoundingClientRect().width>6&&!q.closest('.visually-hidden'))
@@ -102,7 +103,7 @@ const LEFT = n => `(()=>{const e=window.lists[${n}],w=innerWidth,h=innerHeight,r
     if(last){const [q,b]=last,name=(q.id||q.className||q.tagName)+' "'+(q.textContent||q.ariaLabel||'').trim().slice(0,14)+'"';if(b.bottom>Math.min(h,r.bottom)+1)out.push(name+' ends '+Math.round(b.bottom-Math.min(h,r.bottom))+' px too low');
       else{const hit=document.elementFromPoint(b.left+b.width/2,b.bottom-Math.min(6,b.height/2));if(hit&&!q.contains(hit)&&!hit.contains(q)&&!e.contains(hit))out.push(name+' is behind '+(hit.id||hit.className||hit.tagName));}}}
   return out})()`;
-const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,out=[];
+const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??${FRONT},out=[];
   for(const e of root.querySelectorAll('button,a,summary,select,input:not([type=file]),textarea,p,h2,h3,small,li,label,img')){
     if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true})||e.closest('.visually-hidden,#glow,#canvasFrame,.image-preview-frame,.compare-track'))continue;
     const r=e.getBoundingClientRect(),name=(e.id||e.className.baseVal||e.className||e.tagName)+' "'+(e.textContent||e.ariaLabel||'').trim().slice(0,14)+'"';if(r.width<6||r.height<6)continue;
@@ -113,9 +114,10 @@ const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySele
       if(/auto|scroll/.test(s.overflowX)){right=-1e9;}else if(/hidden|clip/.test(s.overflowX)&&right>c.right+4&&right>0)lost='is cut '+Math.round(right-c.right)+' px on the right by '+(q.id||q.className||q.tagName);
       if(lost)break;if(s.position==='fixed'||q===root)break;}
     if(!lost&&b>h+2)lost='ends '+Math.round(b-h)+' px below the screen and nothing scrolls';if(!lost&&(right>w+2||right>-1e8&&r.left<-2&&r.right>0))lost='leaves the screen at the side';
+    if(!lost&&e.matches('button,summary')&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().right>r.right-1)lost='has more words than room';}
     if(lost&&getComputedStyle(e).webkitLineClamp==='none')out.push(name+' '+lost);
   }return [...new Set(out)].slice(0,12)})()`;
-async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 560]]) {
+async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 560], [844, 390]]) {
   const bad = [], [w, h] = await p.run('[innerWidth,innerHeight]'), hand = fingersOf(p);
   for (const [width, height] of sizes) {
     await p.phone(width, height); await sleep(150);
@@ -124,6 +126,7 @@ async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 56
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `ends-${where.replaceAll(' ', '-')}-${width}x${height}-0.png`));
     for (const [n, [name]] of lists.entries()) {
       await p.run(`window.lists[${n}].scrollTop=0`); await hand.frame();
+      if (await p.run(`(e=>e.scrollHeight>e.clientHeight*9&&(e.scrollTop=e.scrollHeight-e.clientHeight*4))(window.lists[${n}])`)) await hand.frame(); // Of a very long list only the last part goes by hand.
       let was = -1, still = 0;
       for (let i = 0; i < 70 && still < 3; i++) {
         const at = await p.run(FINGER(n)); if (!at) { said(name + ' cannot be reached with a finger'); break; }
@@ -134,6 +137,23 @@ async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 56
   }
   await p.touch(false); await p.size(w, h); await sleep(60);
   return bad;
+}
+// What a walk through the phone page finds, one place after the other. Whatever cannot be opened is a finding too.
+const walk = () => {
+  const bad = [], began = Date.now(), tell = (...found) => { for (const x of found) console.log(`${Math.round((Date.now() - began) / 1000)} s: ${x}`); bad.push(...found); }; // Told at once, for a flow that takes too long is ended.
+  return {bad, tell, see: async (where, sizes) => tell(...await ends(where, sizes)), step: async (name, f) => { try { await f(); } catch (e) { tell(name + ' did not go on: ' + e.message.slice(0, 300)); await p.key('Escape', 27); } console.log(`${Math.round((Date.now() - began) / 1000)} s: after ${name}`); }};
+};
+// The strip ends with a whole picture. Behind it, up to the button and around that, it is the same with the pictures and without them.
+async function aside(tell, where) {
+  const look = async (x, width) => (await p.send('Page.captureScreenshot', {format: 'png', clip: {...await p.run(`(r=>({y:r.top-6,height:r.height+12}))(document.querySelector('#reelAll').getBoundingClientRect())`), x, width, scale: 1}})).data;
+  await p.until(`[...document.querySelectorAll('#reel .tile img')].slice(0,9).every(i=>i.naturalWidth>0)`, 'the strip has its pictures'); await p.run(`hideToast()`); await sleep(100);
+  for (const left of [0, 95, 9999]) {
+    await p.run(`document.querySelector('#reel').scrollLeft=${left}`); await sleep(60);
+    const [end, room] = await p.run(`(e=>[Math.max(...[...document.querySelectorAll('#reel .tile')].map(t=>t.getBoundingClientRect().right).filter(r=>r<=e)),innerWidth])(document.querySelector('#reelAll').getBoundingClientRect().left)`), both = async () => [await look(end - 3, 3), await look(end + 4, room - end - 4)], has = await both();
+    await p.run(`document.querySelectorAll('#reel .tile-slot').forEach(e=>e.style.visibility='hidden')`); await sleep(60); const none = await both();
+    await p.run(`document.querySelectorAll('#reel .tile-slot').forEach(e=>e.style.visibility='')`); if (has[0] === none[0]) tell(`${where}: the last picture of the strip is cut, ${left} px along`); if (has[1] !== none[1]) tell(`${where}: a part of a picture shows beside the button of the strip, ${left} px along`);
+  }
+  await p.run(`document.querySelector('#reel').scrollLeft=0`);
 }
 // Three weights: 400 explains, 450 is read or pressed, 600 names something. Every letter on the screen has one of them, and none comes from the font without them.
 async function weights(where) {
@@ -3803,26 +3823,74 @@ const flows = {
     await p.run(`clearInterval(white)`); await p.size(1366, 768); await p.click('#emergencyStop'); await p.until(`!data.active`);
   },
   async reach() {
-    const bad = [], see = async (where, sizes) => bad.push(...await ends(where, sizes)), step = async (name, f) => { try { await f(); } catch (e) { bad.push(name + ' could not be opened: ' + e.message.slice(0, 200)); await p.key('Escape', 27); } };
+    const {bad, tell, see, step} = walk();
     await p.phone(390, 844); await sleep(200);
-    await see('home');
-    await step('library', async () => { await p.click('#historyToggle'); await p.until(shown('#history')); await sleep(300); await see('library'); await p.click('#historyClose'); });
+    await see('home'); await p.phone(390, 844); await aside(tell, 'home');
+    await step('library', async () => {
+      const count = `document.querySelectorAll('#jobs .job').length`, over = `document.querySelector('#more').hidden`, order = `[...document.querySelectorAll('#jobs .job')].map(j=>parseInt(j.id.slice(4),16)).join()`, from = (a, b) => Array.from({length: a - b + 1}, (_, n) => a - n).join();
+      // The end comes near, and more is there without a press. What somebody looks at stays where it is meanwhile, in every frame.
+      const stands = async (screens, where) => {
+        const [more, ...places] = await p.run(`(async()=>{const h=document.querySelector('#history'),had=${count},frame=()=>new Promise(requestAnimationFrame),seen=new Set();h.scrollTop=h.scrollHeight-h.clientHeight*${screens};
+          const card=[...document.querySelectorAll('#jobs .job')].find(j=>j.getBoundingClientRect().bottom>150),look=()=>seen.add(h.scrollTop+' '+card.getBoundingClientRect().top);look();
+          for(let i=0;i<400&&${count}===had;i++){await frame();look();}for(let i=0;i<5;i++){await frame();look();}return [${count}-had,...seen]})()`);
+        if (more < 1 || more > 48 || places.length !== 1) tell(`${where}: ${more} more, and what is looked at stood at ${places.slice(0, 4).join(', ')}`);
+      };
+      const down = async (where, wanted) => { // With a finger alone.
+        const hand = fingersOf(p); for (let i = 0; i < 160 && !await p.run(`${over}&&(h=>h.scrollHeight-h.clientHeight-h.scrollTop<2)(document.querySelector('#history'))`); i++) await hand.push([200, 780], [200, 160], true);
+        await p.until(over, where + ' comes to its end', 3000); assert.equal(await p.run(order), wanted, where);
+      };
+      // A half of them lies in a folder. Some of each half is on the server only.
+      const id = await p.run(`fetch('/api/folders',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({name:'一個很長很長的資料夾名稱，用來看看版面會不會壞掉',ids:Array.from({length:130},(_,n)=>(n+1).toString(16).padStart(32,'0'))})}).then(r=>r.json()).then(f=>f.id)`); await p.go(HOME);
+      await p.run(`(()=>{window.calls=[];window.sends=window.fetch;window.fetch=(u,...r)=>{if(String(u).startsWith('/api/jobs?')){calls.push(u);if(window.broken)return Promise.reject(new TypeError('Failed to fetch'));}return sends(u,...r);};})()`);
+      await p.click('#historyToggle'); await p.until(shown('#history')); await sleep(600); const few = await p.run(count);
+      if (few > 48 || (await p.run('calls')).length) tell(`the library begins with ${few} pictures and ${await p.run('calls')}`);
+      await stands(1.5, 'near the end'); await stands(1, 'at the end');
+      // The server is away: it is tried once, the button stays for another try, and it works then.
+      await p.run('window.broken=true'); await p.until(`(document.querySelector('#history').scrollTop=1e6,calls.length>0&&!olderBusy)`); await sleep(900);
+      assert.deepEqual(await p.run(`[calls.length,document.querySelector('#more').disabled,${over},${text('#toastText')}]`), [1, false, false, '連不上工作台。請稍後再試。'], 'one try, and then the button'); await tidy('the button after a failure');
+      await p.run('window.broken=false'); const had = await p.run(count); await p.run(`document.querySelector('#more').focus()`); await p.key(' ', 32); await p.until(`${count}>${had}`, 'the button brings the next ones');
+      await down('the gallery', from(260, 131)); await see('library', [[390, 844], [360, 640], [300, 560], [844, 390]]); await p.phone(390, 844);
+      // The same in a folder, and in what a search finds.
+      await p.run(`document.querySelector('#history').scrollTop=0`); await p.click('#gallery'); await p.until(`document.querySelector('#folderDialog').open`); await see('the folders', [[390, 844], [300, 560], [844, 390]]); await p.phone(390, 844);
+      await p.click(`#folderDialog [data-place="${id}"]`); await p.until(`${count}>0`); assert.ok(await p.run(count) <= 48, 'a folder begins with some of them'); await down('a folder', from(130, 1)); await see('in a folder', [[390, 844], [360, 640]]); await p.phone(390, 844);
+      await p.run(`document.querySelector('#history').scrollTop=0`); await p.click('#folderEdit'); await see('the name of a folder', [[390, 844], [390, 510], [844, 390]]); await p.phone(390, 844); await p.key('Escape', 27);
+      await p.run(`document.querySelector('.places [aria-pressed=true]').click()`); await p.click(`#folderDialog [data-place=""]`); await p.type('#search', '海邊'); await p.until(`${count}>0`); await p.until(`(document.querySelector('#history').scrollTop=1e6,${over})`, 'a search comes to its end'); assert.equal(await p.run(order), from(260, 1), 'all that it finds');
+      await p.type('#search', '沒有這種圖'); await p.until(`${over}&&${shown('#jobs .empty')}`, 'and says when there is nothing'); assert.equal(await p.run(`document.querySelector('#toast').hidden`), true, 'without a message about it'); await p.run(`document.querySelector('#historyClose').click()`);
+    });
+    await p.phone(390, 844);
     await step('settings', async () => {
       await p.click('#settingsOpen'); await see('settings');
-      for (const id of await p.run(`[...document.querySelectorAll('#settingsDialog [aria-controls]')].filter(e=>e.checkVisibility()).map(e=>e.getAttribute('aria-controls'))`)) await step('settings ' + id, async () => { await p.phone(390, 844); await p.run(`document.querySelector('#settingsDialog').open||document.querySelector('#settingsOpen').click()`); await p.run(`document.querySelector('[aria-controls=${id}]').click()`); await sleep(250); await see('settings ' + id, [[390, 844], [360, 640]]); await p.run(`document.querySelector('#settingsDialog').close()`); });
+      for (const id of await p.run(`[...document.querySelectorAll('#settingsDialog [aria-controls]')].filter(e=>e.checkVisibility()).map(e=>e.getAttribute('aria-controls'))`)) await step('settings ' + id, async () => { await p.phone(390, 844); await p.run(`document.querySelector('#settingsDialog').open||document.querySelector('#settingsOpen').click()`); await p.run(`document.querySelector('[aria-controls=${id}]').click()`); await sleep(250); await see('settings ' + id, [[390, 844], [360, 640], [844, 390]]); await p.run(`document.querySelector('#settingsDialog').close()`); });
       await p.run(`document.querySelector('#settingsDialog').close()`);
     });
     await p.phone(390, 844);
     await step('arts', async () => { await p.click('#artMenu summary'); await see('arts'); await p.phone(390, 844); await p.click('#styleOpen'); await see('style window'); await p.run(`document.querySelector('#styleDialog').close()`); });
+    assert.deepEqual(bad, []);
+  },
+  async reach2() {
+    const {bad, tell, see, step} = walk();
+    await p.phone(390, 844); await sleep(200);
+    await step('looking', async () => { await p.click('#reel .tile'); await p.until(shown('#canvasPhoto')); await sleep(300); await see('looking'); await p.phone(390, 844); await aside(tell, 'looking');
+      await p.phone(390, 844); await p.run(`document.querySelector('.looking .told .text-action, #about .text-action')?.click()`); await sleep(200); await see('all its words'); await p.phone(390, 844); await p.click('#deeds summary'); await see('deeds'); await p.phone(390, 844); if (!await p.run(`document.querySelector('#deeds').open`)) await p.click('#deeds summary'); await p.click('#deedInfo'); await sleep(300); await see('info'); await p.run(`document.querySelector('#infoClose').click()`); });
     await p.phone(390, 844);
-    await step('looking', async () => { await p.click('#reel .tile'); await p.until(shown('#canvasPhoto')); await sleep(300); await see('looking');
-      await p.phone(390, 844); await p.run(`document.querySelector('.looking .told .text-action, #about .text-action')?.click()`); await sleep(200); await see('all its words'); await p.phone(390, 844); await p.click('#deeds summary'); await see('deeds'); await p.phone(390, 844); await p.click('#deedInfo'); await sleep(300); await see('info'); await p.run(`document.querySelector('#infoClose').click()`); });
+    await step('large', async () => { await p.run(`document.querySelector('#canvasLarge').click()`); await p.until('imagePreview.open'); await sleep(300); await see('large', [[390, 844], [360, 640], [844, 390]]); await p.key('Escape', 27); });
     await p.phone(390, 844);
     await step('changing', async () => { await p.run(`studio.make(true)`); await p.run(`document.querySelector('#canvasEdit').click()`); await p.until(shown('#thumb1')); await sleep(300); await see('changing'); await p.phone(390, 844);
-      await p.type('#prompt', LONG); await sleep(200); await see('changing with long words'); await p.phone(390, 844); await p.run(`document.querySelector('#prompt').focus()`); await see('with the keyboard', [[390, 510], [360, 380]]); });
+      await p.type('#prompt', LONG); await sleep(200); await see('changing with long words', [[390, 844], [360, 640], [844, 390]]); await p.phone(390, 844); await aside(tell, 'changing with long words'); await p.run(`document.querySelector('#prompt').focus()`); await see('with the keyboard', [[390, 510], [360, 380], [844, 200]]); });
     await p.phone(390, 844);
-    await step('talk', async () => { await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('#talk')); await sleep(300); await see('talk'); });
-    console.log(JSON.stringify(bad, null, 1));
+    await step('drawing', async () => { await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawBase').naturalWidth>0`); await sleep(300); await see('drawing'); await p.run(`document.querySelector('#drawClose').click()`); });
+    assert.deepEqual(bad, []);
+  },
+  async reach3() {
+    const {bad, see, step} = walk();
+    await p.phone(390, 844); await sleep(200);
+    await step('talk', async () => {
+      await control({answer: '第一行，說得久一點，看看這一行會不會超出畫面的邊界。\n\n'.repeat(16) + '`' + 'x'.repeat(90) + '`\n\n最後一行。', pace: 0, delay: 0}, ollama);
+      await p.click('#talkOpen'); await p.until(shown('.talk-hello')); await sleep(300); await see('talk, empty', [[390, 844], [300, 560], [844, 390]]); await p.phone(390, 844);
+      await p.type('#talkText', '說一個很長的故事'); await p.click('#talkSend'); await p.until(`${text('#talkSend')}==='送出'&&(document.querySelector('.turn:last-child .answer')?.textContent??'').includes('最後一行')`, 'the answer'); await sleep(200); await see('talk'); await p.phone(390, 844);
+      await p.click('#talkRules summary'); await sleep(100); await see('talk, its rules', [[390, 844], [300, 560], [844, 390]]); await p.phone(390, 844); await p.run(`document.querySelector('#talkRules').open=false`);
+      await p.type('#talkText', LONG); await sleep(100); await see('talk with long words', [[390, 844], [360, 640], [844, 390]]); await p.phone(390, 844); await p.run(`document.querySelector('#talkText').focus()`); await see('talk with the keyboard', [[390, 510], [360, 380], [844, 200]]);
+    });
     assert.deepEqual(bad, []);
   },
   async phone() {
