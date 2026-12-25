@@ -101,7 +101,7 @@ async def ensure(session):
 async def _ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if not ours():
-        if await health(session):
+        if await health(session, .5):  # A closed port says nothing for two seconds.
             raise Away(TAKEN)  # Neither the question nor the key is for that one.
     elif file.read_text('utf-8') == wanted and await ready(session):
         return await learn(session)

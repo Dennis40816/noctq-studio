@@ -900,6 +900,13 @@ class LeftForTheNext(unittest.TestCase):
                     asyncio.run(stopped(engine.chat('', '', model='big', keep=True)))
                     self.assertEqual(getattr(engine, name).await_count, said == says[0])
 
+    def test_a_free_port_does_not_cost_two_seconds(self):
+        """Nobody answers there before the engine is started for the first time."""
+        with mock.patch.multiple(noctq_basalt, settings=dict, ours=lambda: None, health=mock.AsyncMock(return_value=None), CONFIG=mock.Mock(basalt_exe=None)):
+            with self.assertRaises(noctq_basalt.Away):
+                asyncio.run(noctq_basalt.ensure(None))
+            noctq_basalt.health.assert_awaited_once_with(None, .5)
+
     def test_words_for_a_picture_wait_a_moment_for_the_descriptions(self):
         for state, kept, seconds, ours in (('free', None, 0, True), ('warm', 'image', 0, True), ('warm', 'vision', 5, False), ('warm', 'vision', 25, True), ('warm', 'chat', 99, False), ('warm', None, 99, False), ('busy', None, 99, False)):
             with self.subTest(state=state, kept=kept, seconds=seconds), mock.patch.object(noctq_ahead, 'LEASE', mock.Mock(describe=lambda: {'state': state, 'seconds': seconds, 'waiting': []}, kept=lambda: kept)):
