@@ -157,11 +157,16 @@ def detect(data, base):
 def write_settings(path, data, force):
     settings.Config(data, base=path.parent)
     slim = {k: v for k, v in data.items() if k.startswith('_') or v != settings.DEFAULTS[k]}
+    if path.exists() and not force:
+        raise SetupError(f'{path.name} 已存在，沒有覆蓋。確定要改寫請加 --force，舊檔會先備份。')
+    return replace_file(path, json.dumps(slim, ensure_ascii=False, indent=2) + '\n')
+
+
+def replace_file(path, text, newline=None):
+    """Write all of it or nothing. Returns where the file from before is kept."""
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = None
     if path.exists():
-        if not force:
-            raise SetupError(f'{path.name} 已存在，沒有覆蓋。確定要改寫請加 --force，舊檔會先備份。')
         stamp = time.strftime('%Y%m%d-%H%M%S')
         backup = path.with_name(f'{path.name}.{stamp}.bak')
         count = 1
@@ -171,11 +176,60 @@ def write_settings(path, data, force):
         shutil.copy2(path, backup)
     fresh = path.with_name(path.name + f'.{os.getpid()}.tmp')
     try:
-        fresh.write_text(json.dumps(slim, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        fresh.write_text(text, encoding='utf-8', newline=newline)
         os.replace(fresh, path)
     finally:
         fresh.unlink(missing_ok=True)
     return backup
+
+
+def with_key(text, key, value):
+    """The same JSON object with this value for one key, or without the key when the value is None. Every other letter of the text stays."""
+    between, read = re.compile(r'[\s,:]*'), json.JSONDecoder().raw_decode
+    first = text.index('{') + 1
+    entries, at = [], between.match(text, first).end()
+    while text[at] != '}':
+        name, end = read(text, at)
+        _, end = read(text, between.match(text, end).end())
+        entries.append((name, at, end))
+        at = between.match(text, end).end()
+    n = max((n for n, entry in enumerate(entries) if entry[0] == key), default=None)  # The last one counts in JSON.
+    if value is None:
+        if n is None:
+            return text
+        # Its comma goes with it.
+        start, end = (entries[n - 1][2], entries[n][2]) if n else (entries[0][1], entries[1][1] if len(entries) > 1 else entries[0][2])
+        return text[:start] + text[end:]
+    fresh = '\n  '.join(f'{json.dumps(key)}: {json.dumps(value, ensure_ascii=False, indent=2)}'.split('\n'))
+    if n is not None:
+        start, end = entries[n][1:]
+    elif entries:
+        start = end = entries[-1][2]
+        fresh = ',\n  ' + fresh
+    else:
+        start = end = first
+        fresh = '\n  ' + fresh + '\n'
+    return text[:start] + fresh.replace('\n', '\r\n' if '\r\n' in text else '\n') + text[end:]
+
+
+def change_start_with(path, action, command):
+    """Add a command to start_with, or take it out. Nothing else in the file changes. Returns what happened, for the person who asked."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        now = settings.Config(data, base=path.parent).start_with
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    command = command.strip()
+    left = [known for known in now if known.casefold() != command.casefold()]
+    if action == 'add':
+        if left != now:
+            return f'已經有這個指令：{command}'
+        left.append(command)
+    elif left == now:
+        raise SetupError(f'沒有這個指令：{command}\n' + ('現在有：\n' + '\n'.join(now) if now else '現在一個都沒有。'))
+    backup = replace_file(path, with_key(text, 'start_with', left or None), newline='')
+    return ('已加入：' if action == 'add' else '已拿掉：') + f'{command}\n下次執行 Start-NoctQ.ps1 時生效。原來的設定檔備份為 {backup.name}'
 
 
 # ------------------------------------------------------------------ checks
@@ -603,6 +657,7 @@ def parse(argv):
     parser.add_argument('--force', action='store_true', help='搭配 --write，備份後改寫現有設定檔')
     parser.add_argument('--verify-hash', action='store_true', help='核對模型的 SHA-256，需要較長時間')
     parser.add_argument('--download', action='store_true', help='下載缺少的模型，可續傳')
+    parser.add_argument('--start-with', choices=('add', 'remove'), help='給 Start-NoctQ.ps1 的 -With 和 -Without 用。指令放在環境變數 NOCTQ_COMMAND')
     args = parser.parse_args(argv)
     if args.force and not args.write:
         parser.error('--force 要和 --write 一起使用')
@@ -615,6 +670,13 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8', errors='replace')
     args = parse(argv)
     path = settings.settings_path()
+    if args.start_with:
+        try:
+            print(change_start_with(path, args.start_with, os.environ['NOCTQ_COMMAND']))
+        except (SetupError, OSError) as exc:
+            note(str(exc))
+            return 1
+        return 0
     existed = path.is_file()
     checks, written, backup = [], False, None
     try:

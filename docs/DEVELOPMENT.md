@@ -9,7 +9,7 @@
 | `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
 | `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
 | `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
-| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度、手機的測試頁 |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
 | `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
@@ -121,6 +121,31 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 `sandbox` 能防止程式誤用日常環境的資料，但不是安全邊界。需要強制隔離時，請用另一個 Windows 帳號或虛擬機。
 
+### 手機的測試頁
+
+```powershell
+.\Start-Test.ps1 -Preview
+```
+
+它只啟動兩樣東西：測試環境的 ComfyUI，和 `tools/preview.py`。後者用另一份程式和另一份資料開一個工作台，結束了就再開。已經在執行的會保留，所以可以重複執行。
+
+| 選項 | 預設 | 內容 |
+| --- | --- | --- |
+| `--code` | `cache/live` | 要執行的程式，通常是一個工作樹 |
+| `--data` | `cache/live-data` | 它的圖片、歷史、設定和記錄 |
+| `--port` | `18213` | 測試頁的埠 |
+| `--label` | `測試版` | 顯示在網頁上的名稱 |
+
+選項寫在 `-Preview` 後面，例如 `.\Start-Test.ps1 -Preview --port 18214`。
+
+- 設定從測試環境的 `noctq.local.json` 來，每次啟動都重寫成資料夾裡的 `settings.json`。
+- 換了程式之後，結束那個工作台的程序就好。約 2 秒後它會用新的程式再開。
+- 要停掉，就在資料的資料夾放一個叫 `stop` 的檔案。刪掉它之前都不會再開。
+- 連續三次都在 20 秒內結束，它就放棄，並寫出最後一行錯誤。
+- 記錄在兩個地方：`logs/preview.out.log` 和 `preview.err.log` 是開關的經過，資料夾裡的 `board.log` 是工作台自己的記錄。
+- 它不用日常環境的埠。設定裡有任何一個是 18188 到 18191 或 18886，就不會啟動。
+- 重啟日常環境不會動到它。重啟測試環境時，它的 ComfyUI 會跟著重啟。
+
 ## 主要機制
 
 下面的 `noctq_` 檔案都在 `app/`。
@@ -148,6 +173,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
+| 一起啟動的指令 | `noctq_start_with.py`、`Start-NoctQ.ps1` | `start_with` 的每一句都由 PowerShell 執行。`Start-NoctQ.ps1` 只負責叫起這個程式，不等它。輸出先經過管線才寫進記錄，因為指令啟動的服務會一直握著拿到的檔案。`-With` 和 `-Without` 由 `noctq_setup.with_key()` 只改 JSON 裡的那一段文字 |
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
 | 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。備份只新增檔案，不佔住 `Maintenance` |
