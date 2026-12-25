@@ -42,7 +42,7 @@
 /* What can be done with this picture. */
 .canvas-tools,#canvasActions{display:flex;align-items:center;gap:2px}
 #canvasToolbar .ghost{min-width:44px;height:44px;border-radius:14px}
-.canvas-tools>.pop>.sheet{left:auto;right:0;bottom:calc(100% + 8px);width:min(380px,calc(100vw - 32px));max-height:min(620px,max(320px,var(--top) + var(--pic-h) - 16px))}
+.canvas-tools>.pop>.sheet{left:auto;right:0;bottom:calc(100% + 8px);width:min(380px,calc(100vw - 32px));max-height:min(var(--menu),max(320px,var(--top) + var(--pic-h) - 16px))}
 :is(#deeds,#intoMenu,#dropMenu)>summary::after{display:none}
 #deeds{margin-left:auto}
 :is(#canvasDrop,#dropMenu){margin-left:16px} /* What throws away stands by itself. */
@@ -383,7 +383,7 @@ button.cell{cursor:pointer}
 #setBox>.pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
 #setBox>.pop>summary:hover{background:var(--hover)}
 #setBox>.pop>summary>span{overflow:hidden;text-overflow:ellipsis}
-#setBox>.pop>.sheet{position:absolute;inset:auto 10px 62px;width:auto;max-height:min(640px,calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
+#setBox>.pop>.sheet{position:absolute;inset:auto 10px 62px;width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:40px;height:40px;margin:-8px 0 -8px -10px;border-radius:12px}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:22px}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--hue)}
@@ -436,7 +436,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 .column #canvasToolbar{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;place-self:stretch;width:var(--col);height:var(--row);padding:0;gap:0;align-items:center;justify-content:space-between}
 .column .canvas-tools{flex:1;gap:0}
 .column .canvas-tools>.pop{position:static}
-.column .canvas-tools>.pop>.sheet{width:100%;max-height:calc(100dvh - var(--foot) - var(--row) - 32px)}
+.column .canvas-tools>.pop>.sheet{width:100%;max-height:min(var(--menu),calc(100dvh - var(--foot) - var(--row) - 32px))}
 .column>.composer{inset:auto var(--edge) 0 auto;width:var(--col);padding:0 0 24px}
 .column:not(.making)>.composer::before{height:calc(var(--foot) + var(--row) + 16px);background:linear-gradient(transparent,var(--night) 16px)}
 .column:not(.making)>.composer>.said{margin-bottom:var(--row)}
@@ -451,7 +451,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 /* The column is as narrow as a phone. */
 /* What opens in the box is as wide as the box, and the button to start stays below it. */
 .column #refGrid .pop{position:static}
-.column #refGrid .pop>.sheet{inset:auto 8px 62px;width:auto;max-width:none;max-height:calc(100dvh - 130px)}
+.column #refGrid .pop>.sheet{inset:auto 8px 62px;width:auto;max-width:none;max-height:min(var(--menu),calc(100dvh - 130px))}
 .column #modeSwitch>button{padding:0 11px}
 .column #setBox #preset{margin-left:-11px}
 .column #panelHead{gap:0}
@@ -502,7 +502,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  .batch-strip{grid-area:5/2;place-self:stretch;flex-wrap:wrap;gap:0 18px;height:auto;min-height:44px;margin:0;padding:0 16px}
  #aboutWords{--lines:4;font-size:17px;line-height:1.6}
  #desktop:not(.wall){touch-action:pan-y pinch-zoom}
- .canvas-tools>.pop>.sheet{inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-height:max(320px,min(620px,100dvh - var(--top) - var(--pic-h) - 16px));border-radius:24px;padding:14px 10px 10px}
+ .canvas-tools>.pop>.sheet{inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;max-height:min(var(--menu),max(320px,100dvh - var(--top) - var(--pic-h) - 16px));border-radius:24px;padding:14px 10px 10px}
  .wall#desktop{--side:0px;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
  .wall #canvasSurface{grid-area:1/2}
  .wall #canvasFrame{border-radius:0}
@@ -543,7 +543,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #setBox #preset{margin-left:-13px}
  #shapeBox>:has(>#shapeTitle),#shapeBox>#shapeTitle{align-self:start;margin-top:17px} /* beside the first row of the shapes */
  #setBox>.pop>summary{grid-template-columns:72px minmax(0,1fr) 18px;gap:6px}
- #setBox>.pop>.sheet{inset:auto 8px 58px;max-height:calc(100dvh - 124px)}
+ #setBox>.pop>.sheet{inset:auto 8px 58px;max-height:min(var(--menu),calc(100dvh - 124px))}
  #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
  #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
  .shape{min-width:0;padding-inline:3px}

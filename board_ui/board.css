@@ -5,6 +5,7 @@
  --night:#0c0c0d;--raised:#1a1a1c;--raised2:#262629;--hover:#ffffff12;--press:#ffffff1f;--hair:#ffffff17;
  --text:#f1efea;--dim:#c7c5bf;--faint:#aaa8a1;
  --moon:#f2efe6;--on-moon:#16150f;--hue:#f2b63d;--warn:#f3c37b;--error:#ffa3a3;--good:#8fd6b4;
+ --menu:min(620px,70dvh); /* no menu is higher, and one with more in it scrolls */
  --bar:52px;--reel:92px;--lift:0 18px 60px #000a,0 2px 10px #0006;
  --face:"Segoe UI Variable Text","Segoe UI","Noto Sans TC",sans-serif;
  --display:"Segoe UI Variable Display","Segoe UI","Noto Sans TC",sans-serif;
@@ -104,7 +105,8 @@ option{background:var(--raised2);color:var(--text)}
  .plain-select:hover:not(:disabled),.plain-select:open{background:var(--hover)}
  .plain-select::picker-icon{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
  .plain-select::picker(select){border:0;border-radius:14px;padding:6px;margin:8px 0;background:var(--raised2);box-shadow:var(--lift)}
- .plain-select option{padding:8px 14px;border-radius:9px;background:none;gap:8px}
+ .plain-select::picker(select){max-width:min(420px,calc(100vw - 16px));max-height:var(--menu);overflow:auto;scrollbar-width:thin}
+ .plain-select option{padding:8px 14px;border-radius:9px;background:none;gap:8px;white-space:normal;overflow-wrap:anywhere} /* the whole name: what tells two of them apart is often at the end */
  .plain-select option:is(:hover,:focus-visible){background:var(--hover);outline:0}
  .plain-select option:checked{color:var(--moon);font-weight:600}
  .plain-select option::checkmark{color:var(--hue)}
@@ -114,7 +116,7 @@ option{background:var(--raised2);color:var(--text)}
 .pop{position:relative}
 .pop>summary::marker{content:""}
 .sheet{position:absolute;z-index:30;left:0;bottom:calc(100% + 12px);display:grid;gap:12px;width:min(360px,calc(100vw - 32px));max-height:min(460px,44dvh);overflow:auto;padding:18px;border-radius:18px;background:var(--raised2);box-shadow:var(--lift);scrollbar-width:thin;font-size:14px;color:var(--text)}
-.pop.down>.sheet{left:auto;right:0;bottom:auto;top:calc(100% + 8px);max-height:70dvh}
+.pop.down>.sheet{left:auto;right:0;bottom:auto;top:calc(100% + 8px);max-height:var(--menu)}
 .sheet section{display:grid;gap:8px}
 .extras{width:min(440px,calc(100vw - 32px));gap:20px}
 .extras input:not([type=checkbox]){width:150px}
@@ -214,7 +216,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #varyRow .opt{gap:8px}
 #varyRow input{width:17px;min-width:17px;flex:none}
 #artLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.arts{width:min(660px,calc(100vw - 32px));max-height:min(620px,62dvh)}
+.arts{width:min(660px,calc(100vw - 32px));max-height:min(var(--menu),62dvh)}
 .art-head #artNote{flex:1;margin:0}
 .arts h3{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
 #artBroken{margin:0;font-size:14px;overflow-wrap:anywhere}
@@ -230,7 +232,11 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .look input:checked~span:last-child{color:var(--moon)}
 .look input:focus-visible~.look-picture{outline:2px solid var(--hue);outline-offset:5px}
 .own img{object-position:50% 20%} /* a face is in the upper part of a picture */
-.look>span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.look>span:last-child{overflow-wrap:anywhere} /* the whole name, however long */
+.ends{display:inline-flex;min-width:0;max-width:100%}
+.ends>bdi{white-space:pre}
+.ends>bdi:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ends>bdi:last-child{flex:none}
 #artFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #artFields[hidden]{display:none}
 /* It stays in view below the looks. The numbers are the padding of the sheet. */
@@ -466,7 +472,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talk{width:min(var(--talk),calc(100vw - 24px))}
 #desktop:has(>:is(#info,#styleAnswer):not([hidden]))>#talk{visibility:hidden}
 #talkTitle{white-space:nowrap}
-#talkModel{flex:0 1 auto;min-width:0;max-width:15em;overflow:hidden;text-overflow:ellipsis}
+#talkModel{flex:0 1 auto;min-width:0;max-width:17em;overflow:hidden;text-overflow:ellipsis}
+#talkModel::picker-icon{flex:none}
 /* The words fade out below the head and above the line about the card. */
 #talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
 #talk>.side-head{box-shadow:0 4px 8px var(--raised)}
@@ -1375,7 +1382,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .attach-tools .pop>summary{padding-inline:8px}
  #basePin,#baseUse{height:40px} /* with the note above them they are as high as the picture beside them */
  .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}
- .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:70dvh}
+ .sheet{position:fixed;inset:auto 8px 8px;width:auto;max-height:var(--menu)}
  .pop.down>.sheet{position:fixed;inset:var(--bar) 8px auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px;gap:18px 10px}
  .job .actions{gap:4px}
@@ -1497,7 +1504,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #previewDeeds>.button{padding:0 10px}
  #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
- #artMenu>.arts{max-height:calc(100dvh - var(--bar) - 12px);padding-top:12px}
+ #artMenu>.arts{max-height:var(--menu);padding-top:12px}
  .recipe-footer{flex-wrap:nowrap}
  .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
  .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}

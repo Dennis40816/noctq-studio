@@ -666,7 +666,7 @@ function createTalk(){
   el('talkCard').classList.toggle('warn',!!line.warn);b.hidden=!line.button;if(b.textContent!==(line.button??''))b.textContent=line.button;b.disabled=releasing||freeing;
   press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
  }
- model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));model.hidden=LARGE.length<2;
+ model.replaceChildren(...LARGE.map(([id])=>nameOption(HELPERS[id],id,20)));model.hidden=LARGE.length<2;
  {const kept=helperNamed(read(localStorage,'noctq.talkModel'));if(LARGE.some(([id])=>id===kept))model.value=kept;}
  model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();count();drawEfforts();};
  addEventListener('storage',e=>{const v=e.key==='noctq.talkModel'&&read(localStorage,e.key);if(LARGE.some(([id])=>id===v)){model.value=v;model.dispatchEvent(new Event('change'));}});
