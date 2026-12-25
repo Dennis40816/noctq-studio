@@ -1423,6 +1423,7 @@ class Followed(unittest.TestCase):
 
     def setUp(self):
         self.main.control(mode='ok', steps_delay=.01, writer='', pointer='')
+        self.looking(lambda now: not now or not (now['now'] or now['waiting']))  # The last picture of the test before would take the answer that is meant for this one.
         self.sees(('一隻狐狸', '一隻狐狸', 'yes'))
 
     def sees(self, *points):
@@ -1549,14 +1550,16 @@ class Followed(unittest.TestCase):
         self.assertEqual((data['jobs'][0]['id'], data['active'], data['redrawing']), (again['id'], None, None))
 
     def test_the_second_picture_keeps_the_text_of_the_first(self):
+        written = lambda: len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')])
         self.sees(self.MISSED, self.THERE)
+        before = written()  # Other tests ask for the same words.
         first = self.main.submit(prompt='小孩放風箏', expand=True, follow='builtin', redraw=True)
         again = self.repeated(first)
         old = self.main.job(first)
         self.assertEqual((again['prompt'], again['options']['typed']), (old['prompt'], '小孩放風箏'))
         self.assertEqual(again['options']['sent'], old['prompt'] + '\n畫面中必須清楚看到：風箏。')
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
-        self.assertEqual(len([t for t in self.main.control()['asked'] if t.startswith('小孩放風箏\nFrame:')]), 1, 'nothing is written twice')
+        self.assertEqual(written() - before, 1, 'nothing is written twice')
 
     WHERE = '風箏飛在小孩頭頂右上方的空曠天空，約有小孩身體一半大，紅色菱形布面，白線一路連到他手中的線軸。'
 
