@@ -159,7 +159,7 @@ class Fast(unittest.TestCase):
         self.main.control(steps_delay=.3)
         self.addCleanup(self.main.control, steps_delay=.01)
         jid = self.main.submit(prompt='a boat')
-        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+        self.main.wait(jid, ('running',), where=lambda j: j['step'] >= 2)  # The second step tells when the load was over, so it brings the whole list once.
         _, whole, tag, _ = self.listing()
         shown, seen, short = {j['id']: j for j in whole['jobs']}, [], {'X-NoctQ-Steps': '1'}
         for _ in range(4):
@@ -172,7 +172,9 @@ class Fast(unittest.TestCase):
             seen.append(shown[jid]['step'])
             _, now, same, _ = self.listing()
             if same == tag:  # No step came between the two questions, so both have to say the same.
-                self.assertEqual(shown, {j['id']: j for j in now['jobs']})
+                now = {j['id']: j for j in now['jobs']}
+                shown[jid]['way']['now'] = now[jid]['way']['now']  # Its clock goes on between any two answers. The page counts on by itself.
+                self.assertEqual(shown, now)
         self.assertEqual(seen, sorted(seen))
         self.assertGreater(seen[-1], seen[0])  # The same step may come twice, because its preview is news as well.
         self.assertIn('jobs', self.listing(tag.replace('-', '-9'))[1], 'a page that does not ask for the step alone gets everything')

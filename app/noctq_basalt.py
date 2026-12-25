@@ -116,7 +116,7 @@ async def ensure(session):
 async def _ensure(session):
     wanted, file = json.dumps(settings(), ensure_ascii=False, indent=1), HOME / 'config.json'
     if not ours():
-        if await health(session):
+        if await health(session, .5):  # A closed port says nothing for two seconds.
             raise Away(TAKEN)  # Neither the question nor the key is for that one.
     elif file.read_text('utf-8') == wanted and await ready(session):
         return await learn(session)
@@ -366,7 +366,7 @@ def messages(system, text, pictures, first):
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': [*shown, {'type': 'text', 'text': text}] if shown else text}]
 
 
-async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None):
+async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None, begun=None):
     """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat().
 
     seat: a number for a row of questions about the same pictures, when others are asked at the same time. The engine keeps what it has read for every seat, so none of them pushes out the pictures of another.
@@ -404,6 +404,8 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                     part = json.loads(line[5:])
                     if part.get('error'):
                         raise RuntimeError(UNFINISHED)
+                    if begun and not said:
+                        begun()
                     for choice in part.get('choices') or ():
                         said.append((choice.get('delta') or {}).get('content') or '')
                         weights += (choice.get('logprobs') or {}).get('content') or ()
@@ -422,7 +424,7 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                 await unload(session, model)
     before, mark, after = ''.join(said).rpartition(THOUGHT)
     if think and ended == 'length' and not (before + after).strip():
-        raise RuntimeError(noctq_effort.TOO_LONG)
+        raise noctq_effort.TooLong()
     weights, skip = [*whole(weights)], len(before + mark) if after.strip() else 0  # Now and then it thinks although it should not, and then writes all of it once more.
     while weights and skip > 0:
         skip -= len(weights.pop(0)['token'])

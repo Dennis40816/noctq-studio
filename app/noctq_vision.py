@@ -1,5 +1,6 @@
 import asyncio, io, json, time
 from PIL import Image, ImageOps
+import noctq_script
 import noctq_sizes as sizes
 from noctq_helper import ask,chosen
 from noctq_reference import flatten
@@ -104,6 +105,7 @@ async def analyze(raw,progress=lambda stage:None,focus='',*,bilingual=False,orig
     response={'prompt':answer if original else answer[:4000],'seconds':round(time.monotonic()-start,1)}
     if pair:
         texts=parse_style_pair(answer,maximum=50000 if original else 1200,allow_transcription=original)
+        texts['zh']=noctq_script.traditional(texts['zh'])
         if original:response.update(source_size=dimensions,source_format='PNG',original=True)
         response.update(prompt=texts['en'],prompt_pair=texts)
     return response

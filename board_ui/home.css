@@ -1,0 +1,243 @@
+/* Home: the page where a new picture begins. One question, one box, one button, and one low row of the last pictures.
+   Everything is counted from the lower edge, so the button, the row and the round button stay where they are whatever is written or drawn. Only the words grow, upwards into the empty room.
+   The box is the one of the panel (#form), and wall.css has the look of its parts.
+   --edge: from the side. --floor: from the lower edge. --room: between the box and the row. --tile: one square. */
+#desktop:not([data-view=home]) :is(#homeWays,#homeTitle,#homeLow,#homeArt,#setTitle,#setEnd),#form:has(#setBox[hidden])>#setShade,#desktop:not([data-view=home]) #setShade{display:none}
+/* Nothing is shown before it is known which page it is. */
+#desktop[data-view=""],#desktop.coming>:not(.composer),.coming .bar{visibility:hidden}
+#firstWait{visibility:visible}
+[data-view=home]>#firstWait{display:none}
+
+#desktop[data-view=home]{--edge:16px;--floor:max(12px,env(safe-area-inset-bottom));--room:clamp(8px,min(16dvh - 20px,100dvh - 556px),180px);--head:60px;--gap:6px;--tile:54px;--width:min(720px,100vw - var(--right) - 2*var(--edge));display:block;padding:0;overflow:hidden}
+[data-view=home]>:is(#stage,#about,#reel,#reelMore,#reelAll,#folderRow,#toWall){display:none!important}
+[data-view=home]>.composer{inset:0 var(--right) 0 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;padding:var(--head) var(--edge) var(--floor)}
+[data-view=home]>.composer::before{content:none}
+[data-view=home]>.composer>:is(.said,#homeLow){flex:none;width:var(--width)}
+/* What has to be known now stands above the title, and nothing below it moves. */
+[data-view=home]>.composer>.said{order:-1;margin-bottom:8px;min-height:0;flex:0 .001 auto;overflow:auto;scrollbar-width:none}
+body:has(>#toast:not([hidden])) [data-view=home]>.composer{padding-top:calc(var(--head) + 52px)}
+body:has([data-view=home])>#toast{box-shadow:none} /* It would lie on the title. */
+/* The round button is where it is on every other page. */
+[data-view=home] #nextRow{position:absolute;right:var(--edge);bottom:var(--floor);width:min(640px,100% - 2*var(--edge));pointer-events:none}
+[data-view=home] #nextRow>.bar{visibility:hidden}
+[data-view=home] #nextRow>:is(.round,.drawer){pointer-events:auto}
+[data-view=home] #moreOpen:not(:hover,[aria-expanded=true]){background:#ffffff0d;box-shadow:none}
+
+/* The ways that are used most: signs at the upper left, in the line of the island. The sign itself stands on the edge of the page, and the room for a finger goes beyond it.
+   The upper right is left free, for there the way home is on every other page. What is opened lies over them. */
+#homeWays{position:fixed;z-index:19;top:calc(env(safe-area-inset-top,0px) + 6px);left:calc(max(var(--edge),env(safe-area-inset-left,0px)) - 11px);display:flex}
+#homeWays>button{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);cursor:pointer;touch-action:manipulation}
+#homeWays>[hidden]{display:none}
+#homeWays>button:is(:hover,:active,[aria-expanded=true]){background:var(--raised2);color:var(--text)}
+#homeWays svg{width:22px;height:22px;stroke-width:1.6}
+#homeWays>.calls::after{content:"";position:absolute;right:8px;top:10px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
+:is(.typing,.wide)>#homeWays{display:none}
+
+/* ---- the box */
+[data-view=home]>.composer>#form{display:flex;flex:0 1 auto;min-height:0;max-height:none;width:var(--width);justify-content:flex-end;gap:8px;margin:0 0 var(--room);padding:0 10px 10px;border-radius:26px;background:none;box-shadow:none;animation:none;cursor:text}
+[data-view=home] #form::before{content:"";position:absolute;z-index:-1;inset:56px 0 0;border-radius:26px;background:var(--raised);transition:box-shadow .2s}
+[data-view=home] #form:has(#prompt:focus)::before{box-shadow:0 0 0 1px #ffffff26}
+[data-view=home] #form>:is(#panelHead,#wideBar,.tools){cursor:default}
+[data-view=home] #panelHead{gap:2px;height:44px;margin:0 -10px 14px;padding-left:4px}
+[data-view=home] #homeTitle{flex:1;min-width:0;font:600 30px/44px var(--display);letter-spacing:.01em;white-space:nowrap}
+[data-view=home] :is(#modeSwitch,#backToLook,#refGrid,#takeRow,#circleOpen,#editHint){display:none!important}
+[data-view=home] #panelHead .ghost{flex:none;width:44px;min-width:44px;padding:0;color:var(--dim)}
+[data-view=home] #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
+[data-view=home] #form>#prompt{max-height:none;min-height:calc(2lh + 16px);margin:0;padding:8px 10px;font-size:20px;line-height:1.5;scrollbar-width:none;overscroll-behavior:contain}
+[data-view=home] #form>#prompt.long{font-size:17px;line-height:1.6}
+body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=home]>.composer>.said:has(>:not([hidden],#wayOn))~#form>#prompt.long{min-height:calc(1lh + 16px)} /* A long text makes room for a message. */
+[data-view=home] #prompt::placeholder{color:var(--faint)}
+[data-view=home] #adoptedStyle{flex:0 1 auto;min-height:0;overflow:auto}
+[data-view=home] .tools{flex-wrap:wrap;gap:10px 6px}
+[data-view=home] #chips{flex:1 1 100%;min-width:0;display:flex;gap:6px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+[data-view=home] #chips>*{flex:none;min-width:44px;height:44px;margin:0;border-radius:14px;outline-offset:-2px;font-size:15px}
+[data-view=home] #chips>:not(#addImage,:hover,[aria-expanded=true]){background:#ffffff0a}
+[data-view=home] #setOpen{gap:8px;padding:0 12px;font-variant-numeric:tabular-nums}
+[data-view=home] #homeArt{flex:0 1 auto;gap:8px;padding:0 12px;color:var(--dim);overflow:hidden}
+#homeArt:is(.changed,[aria-expanded=true]){color:var(--text)}
+#homeArt>span{overflow:hidden;text-overflow:ellipsis}
+#homeArt>img{width:30px;height:30px;border-radius:9px;object-fit:cover}
+[data-view=home] #homeArt:has(>img){padding-left:7px}
+[data-view=home] .tools>#submit{flex:1 0 100%;min-height:52px;font-size:16px}
+
+/* ---- the low row. It has always the same form: a name at the left, all of them at the right, and equal squares. */
+#homeLow{pointer-events:auto}
+#homeLow>header{display:flex;align-items:center;justify-content:space-between;gap:8px;height:44px;margin-bottom:2px}
+#homeLow .ghost{height:44px;border-radius:14px;font-size:14px;gap:7px}
+#homeLow svg{width:18px;height:18px;stroke-width:1.6}
+#homeTry{padding-left:4px;color:var(--dim);font-size:14px}
+#homeOn{flex:0 1 auto;min-width:44px;margin-left:-6px;padding:0 10px 0 6px}
+#homeOn>span{overflow:hidden;text-overflow:ellipsis}
+#homeOn>b{flex:none}
+#homeOn>b:not([hidden])+span{color:var(--dim)}
+#homeAll{flex:none;margin-right:-6px;padding:0 6px 0 10px}
+#homeRow{display:grid;grid-template-columns:repeat(5,var(--tile));gap:var(--gap);align-items:center;min-height:56px}
+.sq{position:relative;display:block;width:100%;aspect-ratio:1;padding:0;border:0;border-radius:13px;overflow:hidden;background:var(--raised2);touch-action:manipulation}
+.sq:nth-child(n+6){display:none}
+.sq>img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
+span.sq{background:#ffffff08}
+#homeLow.unknown>*{visibility:hidden}
+.sq.run>img{opacity:.35}
+.sq.run::before{content:"";position:absolute;z-index:1;inset:auto auto 0 0;width:calc(100%*var(--done,0));height:4px;background:var(--hue)}
+.sq.run>span{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.sq.new::after{content:"";position:absolute;right:6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px #0c0c0dcc}
+@media(hover:hover){button.sq:hover>img{filter:brightness(1.1)}}
+
+/* ---- the settings: a sheet from below. The heading and the button stay in sight, and what does not fit scrolls between them. */
+[data-view=home] #setBox:not([hidden]){position:fixed;z-index:41;inset:auto 0 0;max-height:calc(100dvh - 48px);margin:0;padding:0 14px;border-radius:26px 26px 0 0;background:var(--raised2);box-shadow:var(--lift);cursor:default;scrollbar-width:none;overscroll-behavior:contain}
+[data-view=home] #form:has(#setBox:not([hidden]))>#setShade{position:fixed;z-index:40;inset:0;border-radius:0;background:#0000007a;cursor:default}
+[data-view=home] #form:has(#setBox:not([hidden]))>#prompt{max-height:none}
+[data-view=home] #setBox>:is(#setTitle,#setEnd){position:sticky;z-index:2;display:block;margin:0 -14px;background:var(--raised2)}
+[data-view=home] #setBox>#setTitle{top:0;padding:32px 18px 8px;font:600 14px/1.4 var(--face);color:var(--dim)}
+#setTitle::before{content:"";position:absolute;top:14px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:#ffffff40}
+[data-view=home] #setBox>#setEnd{bottom:0;padding:8px 14px var(--floor)}
+#setGo{width:100%;min-height:52px;font-size:16px}
+[data-view=home] #setBox>:is(section,details,.foot){margin:0;padding:4px}
+[data-view=home] #setBox>section{grid-template-columns:72px minmax(0,1fr);gap:0 6px;min-height:52px}
+[data-view=home] #setBox .pop{padding:0}
+[data-view=home] #setBox .pop>summary{grid-template-columns:72px minmax(0,1fr) 12px;gap:6px;min-height:52px;padding:0 8px 0 4px}
+[data-view=home] #setBox>.foot{padding:10px 4px 4px}
+[data-view=home] #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-view=home] #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))} /* One more on a phone, and still two rows. */
+[data-view=home] .shape{min-width:0;padding-inline:3px}
+[data-view=home] #countMenu .switch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-column:2;justify-self:stretch;padding:0;background:none}
+[data-view=home] #countMenu .switch>button{min-width:44px;min-height:44px;border-radius:12px}
+[data-view=home] #countMenu>label:has(#candidateCount){grid-area:1/2;justify-self:end;width:calc((100% - 8px)/5)}
+[data-view=home] #countMenu>label>span{position:absolute;clip-path:inset(50%)}
+[data-view=home] #countMenu>label #candidateCount{width:100%;height:44px;padding-inline:2px;text-align:center}
+[data-view=home] #countMenu>label:has(#candidateCount)::after{width:100%!important}
+/* A page behind a row has the same place, and may be higher. The rows are away meanwhile. */
+[data-view=home] #setBox:has(.pop[open]),[data-view=home] #form.direct>#setBox{visibility:hidden}
+[data-view=home] #setBox .pop[open]>.sheet{visibility:visible;position:fixed;z-index:42;inset:auto 0 0;width:auto;max-height:calc(100dvh - 48px);padding:28px 18px calc(var(--floor) + 6px);border-radius:26px 26px 0 0;background:var(--raised2);box-shadow:var(--lift);cursor:default;overscroll-behavior:contain}
+
+/* ---- the examples of the first visit, all of them */
+#samples:not([hidden]){position:fixed;z-index:22;inset:auto 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:calc(100dvh - 48px);padding:28px 14px max(14px,env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:var(--raised2);box-shadow:0 0 0 100vmax #0000007a;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain;outline:0}
+#samples>p{grid-column:1/-1;padding:0 4px 10px;font-size:16px;color:var(--dim);text-wrap:balance}
+.example{position:relative;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--raised);aspect-ratio:3/2;cursor:pointer}
+.example img{width:100%;height:100%;object-fit:cover;display:block}
+.example span{position:absolute;left:0;right:0;bottom:0;padding:20px 10px 7px;background:linear-gradient(transparent,#000a);color:#fff;font-size:14px;text-align:left}
+
+/* ---- sizes */
+@media(max-width:399px){#desktop[data-view=home]{--tile:calc((100vw - 2*var(--edge) - 64px - 4*var(--gap))/5)}}
+@media(max-width:374px){#homeArt>img{display:none}[data-view=home] #homeArt:has(>img){padding-left:12px}}
+@media(max-width:345px){
+ #desktop[data-view=home]{--edge:12px;--tile:calc((100vw - 2*var(--edge) - 64px - 3*var(--gap))/4)}
+ [data-view=home] #homeTitle{font-size:26px}
+ [data-view=home]>.composer>#form{padding:0 8px 8px}
+ [data-view=home] #panelHead{margin:0 -8px 12px}
+ [data-view=home] :is(#setOpen,#homeArt,#homeArt:has(>img)){padding:0 10px}
+ .sq:nth-child(n+5){display:none}
+ #homeRow{grid-template-columns:repeat(4,var(--tile))}
+ [data-view=home] #setBox>section{grid-template-columns:60px minmax(0,1fr);gap:0 4px;padding-inline:0} /* Each number is still as wide as a finger. */
+ [data-view=home] #setBox .pop>summary{grid-template-columns:60px minmax(0,1fr) 12px;gap:4px;padding:0 4px 0 0}
+}
+@media(max-width:599px) and (max-height:600px){ /* The line of the steps stands above the button that starts, on the smallest phone too. */
+ [data-view=home] #setBox>#setTitle{height:24px;padding:0;font-size:0}
+ [data-view=home] #setBox>.pop>summary{min-height:44px}
+ [data-view=home] #setBox>.foot{padding-top:4px}
+ [data-view=home] #setBox>#setEnd{padding-top:4px}
+}
+@media(min-width:600px){
+ #desktop[data-view=home]{--gap:8px;--tile:min(83px,(var(--width) - 64px - 7*var(--gap))/8)}
+ [data-view=home] #homeTitle{font-size:34px}
+ [data-view=home]>.composer>#form{gap:10px;padding:0 12px 12px}
+ [data-view=home] #panelHead{margin:0 -12px 14px}
+ [data-view=home] #form>#prompt{padding:8px 12px}
+ [data-view=home] .tools{flex-wrap:nowrap}
+ [data-view=home] #chips{flex:1 1 auto}
+ [data-view=home] .tools>#submit{flex:none;min-width:108px;min-height:46px;font-size:15px}
+ #homeRow{grid-template-columns:repeat(8,var(--tile))}
+ .sq:nth-child(n){display:block}
+ #samples:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:600px) and (min-height:501px){
+ #desktop[data-view=home]{--room:17dvh}
+ [data-view=home] #form>#prompt{font-size:21px;min-height:calc(3lh + 16px)}
+}
+/* A computer: the settings stand below the box, and the row behind them is dim. */
+@media(min-width:960px) and (min-height:501px){
+ #desktop[data-view=home]{--edge:24px;--floor:24px;--tile:min(83px,(min(var(--width),(100vw - var(--right) + var(--width))/2 - 88px) - 7*var(--gap))/8)}
+ [data-view=home]>.composer>#homeLow{margin-bottom:4px;transition:opacity .15s}
+ [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
+ [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
+ [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt,.tools){position:relative;z-index:41} /* The box is still there to be used. */
+ [data-view=home] #setBox:not([hidden]){--under:calc(17dvh + 133px);position:absolute;inset:calc(100% + 8px) 0 auto;max-height:var(--under);padding:8px 14px;border-radius:22px}
+ [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}
+ [data-view=home] #setBox:has(.pop[open]){overflow:visible}
+ [data-view=home] #setBox .pop[open]>.sheet{position:absolute;inset:0 0 auto;max-height:var(--under);padding:14px 18px 18px;border-radius:22px}
+ #samples:not([hidden]){inset:0;width:min(960px,100vw - 48px);height:fit-content;max-height:calc(100dvh - 96px);margin:auto;padding:20px;border-radius:22px}
+}
+@media(min-width:600px) and (max-height:500px),(min-width:960px){
+ [data-view=home] #setBox:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px}
+ [data-view=home] #setBox>:is(#setTitle,#setEnd,#shapeBox){grid-column:1/-1}
+ [data-view=home] #setBox>section,[data-view=home] #setBox .pop>summary{min-height:48px}
+ [data-view=home] #setBox>.foot{align-self:center}
+ [data-view=home] #shapes{grid-template-columns:repeat(8,minmax(0,1fr))}
+ [data-view=home] #shapes.nine{grid-template-columns:repeat(9,minmax(0,1fr))}
+}
+/* A turned phone, and an upright one whose keyboard is open: nothing changes its place, only the empty room goes. */
+@media(max-height:500px){
+ #desktop[data-view=home]{--room:6px;--head:54px;--tile:52px}
+ [data-view=home] #homeTitle{font-size:24px}
+ [data-view=home] #form::before{inset:48px 0 0}
+ [data-view=home] #panelHead{margin-bottom:6px}
+ [data-view=home] #form>#prompt{min-height:calc(1lh + 16px);font-size:20px}
+ #homeLow>header{margin:0}
+ [data-view=home]>.composer>.said{margin-bottom:2px}
+ [data-view=home] .said>#notice{padding-block:0!important}
+ [data-view=home] #setBox>#setTitle{height:24px;padding:0;font-size:0}
+ body:has(>#toast:not([hidden])) [data-view=home]>.composer{padding-top:calc(var(--head) + 44px)}
+}
+@media(max-height:500px) and (min-width:600px){[data-view=home] #panelHead{margin-bottom:4px}}
+/* The keyboard of a phone is open: the title and the box stay, directly above it. */
+.typing[data-view=home]#desktop{--room:0px;--head:54px;--floor:8px}
+.typing[data-view=home]>.composer>:is(#homeLow,#nextRow){display:none}
+.typing[data-view=home] #homeTitle{font-size:22px}
+@media(max-width:599px){
+ .typing[data-view=home]#desktop{--edge:8px}
+}
+/* An upright phone has no room beside the island, so the signs have the line below it. */
+@media(max-width:699px) and (min-height:501px){
+ #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + 50px)}
+ #homeWays{top:calc(var(--isle-room) + 3px)}
+}
+@media(max-width:699px) and (max-height:500px),(max-height:300px){#homeWays{display:none}} /* All of them are behind the round button too. */
+@media(max-height:345px){ /* The island and the signs keep their line above the title. */
+ #desktop[data-view=home]{--room:2px;--floor:max(8px,env(safe-area-inset-bottom))}
+ [data-view=home]>.composer>#form{padding-bottom:7px}
+ [data-view=home] #panelHead{margin-bottom:1px!important}
+ [data-view=home] #form>#prompt{min-height:calc(1lh + 8px)!important;padding-block:4px;line-height:1.35}
+}
+@media(max-height:345px) and (min-width:700px){ /* No line is left for a message above the title, so it stands at the right of the signs. */
+ body:has([data-view=home])>#toast{top:calc(env(safe-area-inset-top,0px) + 2px);bottom:auto;left:auto;right:12px;width:max-content;max-width:calc(100vw - 212px);min-height:40px}
+ body:has(>#toast:not([hidden])) [data-view=home]>.composer{padding-top:var(--head)}
+}
+@media(min-width:1000px){#homeWays{top:14px}} /* in one line with the way home */
+/* Not even the title has room, or the row has none and nobody types. */
+@media(max-width:599px) and (max-height:410px){
+ [data-view=home]:not(.typing)>.composer>#homeLow{display:none}
+ #desktop[data-view=home]:not(.typing){--room:64px}
+}
+@media(max-height:300px){
+ #desktop[data-view=home]{--head:8px!important;--room:0px}
+ [data-view=home]>.composer>#homeLow,[data-view=home] #panelHead{display:none!important}
+ [data-view=home]>.composer>#form{padding-top:12px}
+ [data-view=home] #form::before{inset:0}
+ #desktop[data-view=home]:not(.typing){--width:min(720px,100vw - var(--right) - 2*var(--edge) - 116px)} /* The round button stands beside the box. */
+}
+/* A long text on the whole screen */
+.wide[data-view=home]#desktop{--head:10px;--edge:10px;--floor:10px;--room:0px}
+.wide[data-view=home]>.composer>:is(#homeLow,#nextRow){display:none}
+.wide[data-view=home]>.composer>#form{flex:1 1 0;height:auto;padding-top:10px}
+.wide[data-view=home] #form::before{inset:0}
+
+@media(pointer:coarse){
+ [data-view=home] #setBox :is(.tip,#preset){min-width:44px;min-height:44px}
+ [data-view=home] #setBox .tip{margin-left:-6px}
+ [data-view=home] #varyRow{margin-top:6px} /* The numbers above it answer a little below themselves. */
+ [data-view=home] .art-head .text-action{min-width:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.motion-off) [data-view=home] #setBox:not(:has(.pop[open])){animation:rise .2s var(--ease)}
+}
+@media(forced-colors:active){.sq,#chips>*{border:1px solid ButtonText}}

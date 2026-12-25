@@ -7,14 +7,18 @@ In the last case the job is cancelled, so no orphan keeps using the graphics car
 import hashlib
 import json
 import logging
+import os
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
 from contextvars import ContextVar
+from weakref import WeakValueDictionary
 
+import noctq_steps
 import noctq_stop
-from noctq_canvas import canvas
+from noctq_canvas import canvas, slot_names
 from noctq_config import CONFIG
 from noctq_gpu import used_vram_mib
 
@@ -24,6 +28,11 @@ UNREACHABLE_LIMIT = 90  # A restarted ComfyUI needs up to a minute to answer aga
 # Windows may define a system proxy. Local traffic must never leave through it.
 log = logging.getLogger('noctq-board')
 sending = ContextVar('noctq_sending', default=None)  # Called with the exact words the image model gets.
+# Whether a text and a check name the loaders of the last picture too, so that ComfyUI keeps its models. See beside(). It was never measured on a
+# real card, so it is off: every graph names only what it needs itself. This line alone decides. NOCTQ_KEEPS_LAST=1 turns it on for one start, to measure it. The plan of the steps goes by it too.
+KEEPS_LAST = os.environ.get('NOCTQ_KEEPS_LAST') == '1'
+LOADERS = 'UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'
+_drawn = {}, []  # The loaders of the last picture and what dated() said of them, see beside().
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
@@ -33,6 +42,10 @@ class ComfyError(RuntimeError):
 
 class ComfyUnavailable(ComfyError):
     """HTTP 5xx. ComfyUI has a problem of its own, so the same question may work a moment later."""
+
+
+class Refused(ComfyError):
+    """ComfyUI has no such model file or node, so it says the same about every other picture of a batch."""
 
 
 class JobLost(ComfyError):
@@ -56,9 +69,9 @@ def _explain_http(code, body):
     text = '；'.join(details) or str((reply.get('error') or {}).get('message', '') if isinstance(reply.get('error'), dict)
                                     else reply.get('error') or body)
     if 'not in [' in text or 'not in list' in text:
-        return ComfyError('ComfyUI 找不到指定的模型檔。請執行 Setup-NoctQ.ps1 檢查模型。（' + text.split(' not in')[0][:160] + '）')
+        return Refused('ComfyUI 找不到指定的模型檔。請執行 Setup-NoctQ.ps1 檢查模型。（' + text.split(' not in')[0][:160] + '）')
     if 'does not exist' in text and 'ode' in text:
-        return ComfyError('ComfyUI 缺少需要的節點，請確認 ComfyUI 版本。（' + text[:160] + '）')
+        return Refused('ComfyUI 缺少需要的節點，請確認 ComfyUI 版本。（' + text[:160] + '）')
     return ComfyError(f'ComfyUI 不接受這次請求（HTTP {code}）：' + text[:300])
 
 
@@ -100,7 +113,7 @@ def staged_name(uid, slot):
 
 def clear_staged(uid):
     """Delete the pictures of one job from ComfyUI's input folder. No other file can match."""
-    for slot in range(1, 5):
+    for slot in range(1, 65):  # 3 and 4 belong to a pose, see edit() in noctq_reference.py.
         try:
             (CONFIG.comfy_input / staged_name(uid, slot)).unlink(missing_ok=True)
         except OSError as exc:
@@ -128,11 +141,39 @@ def queued(pid):
     return any(len(row) > 1 and row[1] == pid for key in ('queue_running', 'queue_pending') for row in queue.get(key, []))
 
 
+_about = {}  # What ComfyUI told about each kind of node, and when.
+ABOUT_LASTS = 600  # Seconds. Another ComfyUI may be there after that.
+
+
+def about(kinds):
+    """What ComfyUI tells about these kinds of nodes. Only a restart can change that, so it is not asked for every picture."""
+    now = time.monotonic()
+    for kind in kinds:
+        if kind not in _about or now - _about[kind][0] > ABOUT_LASTS:
+            _about[kind] = now, api('/object_info/' + kind, timeout=3)[kind]
+    return {kind: _about[kind][1] for kind in kinds}
+
+
+def picture_room():
+    """How many pictures one job can have, by the inputs that the node of the installed ComfyUI names: image_1, image_2 and so on. None when nobody says.
+
+    Asked anew each time and not kept as in about(): a job is refused by it, and ComfyUI may have been updated a minute ago."""
+    kind = 'TextEncodeMingImageEdit'
+    try:
+        inputs = api('/object_info/' + kind, timeout=3)[kind]['input']
+        names = slot_names({**inputs.get('optional', {}), **inputs.get('required', {})}['images'][1]['template'])
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ComfyError):
+        return None
+    room = 0
+    while f'image_{room + 1}' in names:
+        room += 1
+    return room or None
+
+
 def shown(graph, pid):
     """What the ComfyUI page needs to open this job from its queue. ComfyUI also writes it into the PNG."""
     try:
-        about = {kind: api('/object_info/' + kind, timeout=3)[kind] for kind in {n['class_type'] for n in graph.values()}}
-        return {'extra_pnginfo': {'workflow': canvas(graph, about, pid)}} if graph else {}
+        return {'extra_pnginfo': {'workflow': canvas(graph, about({n['class_type'] for n in graph.values()}), pid)}} if graph else {}
     except Exception as exc:  # The picture matters more than a look at its nodes.
         log.warning('This job cannot be opened in the ComfyUI page: %r', exc)
         return {}
@@ -151,7 +192,7 @@ def drawing(jid):
 def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
     """Send the job once and return its id. Without a clear answer, look for the job. Never send it twice."""
     pid = str(uuid.uuid4())
-    extra = {'preview_method': 'latent2rgb', **shown(graph, pid)}
+    extra = {'preview_method': 'latent2rgb', noctq_steps.MARK: True, **shown(graph, pid)}
     try:
         # ComfyUI sends a small picture after every step. It costs no model time.
         return api('/prompt', {'prompt': graph, 'client_id': noctq_stop.job_id(), 'prompt_id': pid,
@@ -181,8 +222,18 @@ def submit(graph, *, clock=time.monotonic, sleep=time.sleep):
     raise ComfyError('ComfyUI 沒有收到這張圖，佇列與歷史裡都找不到。請重新送出。')
 
 
-def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=time.sleep):
+_bells = WeakValueDictionary()  # One for every graph that somebody waits for.
+
+
+def over(pid):
+    """ComfyUI said that this graph is over, so the next look need not wait for POLL. Nothing depends on this message."""
+    if bell := _bells.get(pid):
+        bell.set()
+
+
+def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=None):
     """Return (history record, peak MiB). Raise only when the job can no longer finish."""
+    bell = _bells[pid] = threading.Event()
     started = last_contact = clock()
     next_queue_check, missing, peak = started + 2, 0, 0
     next_sample = started
@@ -213,7 +264,37 @@ def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=time.sleep):
             except (OSError, ValueError, ComfyError):
                 pass
             raise ComfyError(f'這次生圖超過 {limit // 60} 分鐘，已要求 ComfyUI 停止。')
-        sleep(POLL)
+        (sleep or bell.wait)(POLL)
+        bell.clear()  # When it rang too early, the look after this one comes after POLL again.
+
+
+def loaders(graph):
+    """The nodes of a picture graph that load its models, under numbers that no graph for a text has."""
+    names = {key: f'1{key:0>2}' for key, n in graph.items() if n['class_type'] in LOADERS}
+    return {name: node(graph[key]['class_type'], **{k: [names[v[0]], v[1]] if isinstance(v, list) else v for k, v in graph[key]['inputs'].items()}) for key, name in names.items()}
+
+
+def dated(nodes):
+    """When the files of the trained styles in these loaders were written."""
+    found = []
+    for n in nodes.values():
+        if name := n['inputs'].get('lora_name'):
+            try:
+                found.append((CONFIG.comfy_output / 'loras' / name).stat().st_mtime_ns)
+            except OSError:  # The one for fewer steps lies somewhere else, and nobody writes it anew.
+                found.append(None)
+    return found
+
+
+def beside(graph):
+    """A graph that only writes or looks, together with the loaders of the last picture.
+
+    Nothing asks for them, so ComfyUI does not run them. But it forgets every result that the running graph does not name, and the next picture would load its models again.
+    That is right when a trained style has another file under the same name now, because ComfyUI goes by the name alone."""
+    if not KEEPS_LAST:
+        return graph
+    nodes, dates = _drawn
+    return {**{key: n for key, n in nodes.items() if n not in graph.values()}, **graph} if dated(nodes) == dates else graph
 
 
 def finished(graph, complete=bool):
@@ -223,11 +304,14 @@ def finished(graph, complete=bool):
     noctq_stop.check()
     started, again = time.monotonic(), False
     while True:
-        pid = submit(graph)
+        pid = noctq_steps.LOADED.through(graph, submit, api)
         try:
             record, peak = wait_for(pid)
             break
         except JobLost:
+            _about.clear()
+            noctq_steps.LOADED.emptied()
+            noctq_steps.told.get()('failed')
             if again:
                 raise
             again = True
@@ -236,15 +320,20 @@ def finished(graph, complete=bool):
         # A stop request that raced with the end of the job is reported as a stop.
         if not status.get('completed'):
             noctq_stop.check(api, pid)
+        noctq_steps.told.get()('failed')
         raise explain_status(status)
     return record, round(time.monotonic() - started, 1), peak, again
 
 
 def execute(graph, save_node):
     """Return (output record, seconds, peak MiB, submitted again) of the picture that save_node wrote."""
+    global _drawn
+
     def pictures(outputs):
         return outputs.get(save_node, {}).get('images', [])
     if tell := sending.get():
         tell(next(n['inputs']['prompt'] for n in graph.values() if n['class_type'] in ('TextEncodeQwenImage21', 'TextEncodeMingImageEdit')))
+    drawn = (nodes := loaders(graph)), dated(nodes)
     record, *numbers = finished(graph, pictures)
+    _drawn = drawn
     return pictures(record['outputs'])[0], *numbers

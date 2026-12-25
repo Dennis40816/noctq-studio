@@ -55,9 +55,16 @@ const talkRoom=(()=>{
  const free=(id,level)=>{const {context,ratio}=of(id);return Math.max(context*.4,context-ANSWER_ROOM-(thinks(id,level)?THOUGHT_ROOM:0))/ratio;};
  const most=id=>Object.hasOwn(known,id)?Infinity:2116;
  async function blobTokens(blob,id){
-  if(!sizes.has(blob))sizes.set(blob,createImageBitmap(blob).then(b=>{const size=[b.width,b.height];b.close();return size;},()=>[1536,1024]));
-  return pictureTokens(...await sizes.get(blob),most(id));
+  return pictureTokens(...await sizeOf(blob),most(id));
  }
+ // A picture that is only on the workbench tells its size itself, {name,w,h}.
+ async function sizeOf(blob){
+  if(!(blob instanceof Blob))return [blob.w||1536,blob.h||1024];
+  if(!sizes.has(blob))sizes.set(blob,createImageBitmap(blob).then(b=>{const size=[b.width,b.height];b.close();return size;},()=>[1536,1024]));
+  return sizes.get(blob);
+ }
+ // The workbench brings a picture that it has. So a phone does not send all of them again with every question.
+ function named(blob){const {pictures}=noctqShared,name=blob instanceof Blob?pictures.now(blob):blob.name;return name&&(pictures.here(name)||!(blob instanceof Blob))?name:'';}
  // A picture of the history that the server makes, see diagnose.js.
  const shotTokens=({area,size},id)=>Math.min(area,size?pictureTokens(size[0],size[1]*17/16,most(id)):area);
  const sum=(all,of)=>all.reduce((n,t)=>n+of(t),0),held=(all,ids)=>all.some(t=>ids?.includes(t.id));
@@ -76,11 +83,14 @@ const talkRoom=(()=>{
   const {rows,left,share,total,fit}=await plan(turns.slice(0,turns.indexOf(turn)+1),turn.model,turn.think,{whole:turn.whole,tight}),messages=[];
   for(const [i,all] of rows.entries()){
    const {bare,out}=left[i],end=all.at(-1);if(out)continue;
-   const images=(await Promise.all(all.map(t=>t.shots?t.shots.map(({id,of,tag,area})=>({id,of,tag,area:Math.max(16,Math.round(area*share))})):bare?[]:Promise.all(t.pictures.map(async b=>bytes(share<.97?await smaller(b,await blobTokens(b,turn.model)*share):b)))))).flat();
+   const images=(await Promise.all(all.map(t=>t.shots?t.shots.map(({id,of,tag,area})=>({id,of,tag,area:Math.max(16,Math.round(area*share))})):bare?[]:Promise.all(t.pictures.map(async b=>{
+    const id=named(b),area=share<.97?await blobTokens(b,turn.model)*share:0;
+    return id?{id,of:'shared',tag:'',area:area?Math.max(16,Math.round(area*17/16)):1e6}:bytes(area?await smaller(b,area):b);
+   }))))).flat();
    messages.push({role:'user',content:all.flatMap(t=>[t.question,bare&&t.pictures.length?toldOf(t.pictures.length,t.told):'']).filter(Boolean).join('\n\n'),...(images.length?{images}:{})});
    if(end!==turn)messages.push({role:'assistant',content:end.answer});
   }
   return {messages,fit,total};
  }
- return {of,free,learn,plan,compose,shotTokens};
+ return {of,free,learn,plan,compose,shotTokens,sizeOf};
 })();

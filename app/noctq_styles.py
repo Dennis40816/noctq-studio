@@ -92,8 +92,8 @@ def scene(prompt, style):
 
 
 def compose_like(prompt, style, examples):
-    """The words for a new picture in the manner of one or two pictures, which the model gets as pic1 and pic2."""
-    return LIKE.format(' pic1 和 pic2 ' if examples > 1 else ' pic1 ', scene(prompt, style))
+    """The words for a new picture in the manner of the pictures with these numbers. Without a style, they alone say how it is drawn."""
+    return LIKE.format(' ' + ' 和 '.join(f'pic{n}' for n in examples) + ' ', scene(prompt, style) if style else prompt)
 
 
 def compose(prompt, style, editing, details='', part=False, kept=False):
