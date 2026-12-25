@@ -83,6 +83,58 @@ async function phones(where) {
   await p.touch(false); await p.size(w, h); await sleep(60);
   assert.deepEqual(bad, [], where + ' on phones');
 }
+// With a finger every list comes to its end, and what stands there is on the screen. Nothing that has to be read or pressed is cut off below.
+const LONG = '一位成年女子坐在窗邊的木椅上，午後的陽光從左邊照進來。'.repeat(28);
+const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
+  const over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1,out=[];window.lists=[];
+  for(const e of [root,...root.querySelectorAll('*')]){
+    if(!over(e)||e.clientHeight<30||!e.checkVisibility({visibilityProperty:true}))continue;
+    const r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(h,r.bottom),right=Math.min(w,r.right);let at=null;
+    for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>t+14&&!at;y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);while(q&&!over(q))q=q.parentElement;if(q===e)at=[x,y,t+12];}
+    if(at){window.lists.push(e);out.push([e.id||e.className||e.tagName,...at]);}
+  }return out})()`;
+const FINGER = n => `(()=>{const e=window.lists[${n}],r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(innerHeight,r.bottom),right=Math.min(innerWidth,r.right),over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1;
+  for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>t+14;y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);while(q&&!over(q))q=q.parentElement;if(q===e)return [x,y,t+12];}return null})()`;
+const LEFT = n => `(()=>{const e=window.lists[${n}],w=innerWidth,h=innerHeight,r=e.getBoundingClientRect(),out=[],rest=Math.round(e.scrollHeight-e.clientHeight-e.scrollTop);
+  if(rest>2)out.push('stops '+rest+' px before its end');if(r.bottom>h+1)out.push('ends '+Math.round(r.bottom-h)+' px below the screen');
+  if(e.tagName!=='TEXTAREA'){const last=[...e.querySelectorAll('button,a,summary,select,input,textarea,p,span,h2,h3,small,li,label,img')].filter(q=>q.checkVisibility({visibilityProperty:true,opacityProperty:true})&&q.getBoundingClientRect().height>6&&q.getBoundingClientRect().width>6&&!q.closest('.visually-hidden'))
+    .map(q=>[q,q.getBoundingClientRect()]).filter(([,b])=>b.right>0&&b.left<w).sort((a,b)=>b[1].bottom-a[1].bottom)[0];
+    if(last){const [q,b]=last,name=(q.id||q.className||q.tagName)+' "'+(q.textContent||q.ariaLabel||'').trim().slice(0,14)+'"';if(b.bottom>Math.min(h,r.bottom)+1)out.push(name+' ends '+Math.round(b.bottom-Math.min(h,r.bottom))+' px too low');
+      else{const hit=document.elementFromPoint(b.left+b.width/2,b.bottom-Math.min(6,b.height/2));if(hit&&!q.contains(hit)&&!hit.contains(q)&&!e.contains(hit))out.push(name+' is behind '+(hit.id||hit.className||hit.tagName));}}}
+  return out})()`;
+const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,out=[];
+  for(const e of root.querySelectorAll('button,a,summary,select,input:not([type=file]),textarea,p,h2,h3,small,li,label,img')){
+    if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true})||e.closest('.visually-hidden,#glow,#canvasFrame,.image-preview-frame,.compare-track'))continue;
+    const r=e.getBoundingClientRect(),name=(e.id||e.className.baseVal||e.className||e.tagName)+' "'+(e.textContent||e.ariaLabel||'').trim().slice(0,14)+'"';if(r.width<6||r.height<6)continue;
+    let b=r.bottom,right=r.right,lost='';
+    for(let q=e.parentElement;q;q=q.parentElement){const s=getComputedStyle(q),c=q.getBoundingClientRect();
+      if(/auto|scroll/.test(s.overflowY)&&/auto|scroll/.test(s.overflowX)){lost='';b=right=-1e9;break;}
+      if(/auto|scroll/.test(s.overflowY)){b=-1e9;}else if(/hidden|clip/.test(s.overflowY)&&b>c.bottom+4&&b>0)lost='is cut '+Math.round(b-c.bottom)+' px below by '+(q.id||q.className||q.tagName);
+      if(/auto|scroll/.test(s.overflowX)){right=-1e9;}else if(/hidden|clip/.test(s.overflowX)&&right>c.right+4&&right>0)lost='is cut '+Math.round(right-c.right)+' px on the right by '+(q.id||q.className||q.tagName);
+      if(lost)break;if(s.position==='fixed'||q===root)break;}
+    if(!lost&&b>h+2)lost='ends '+Math.round(b-h)+' px below the screen and nothing scrolls';if(!lost&&(right>w+2||right>-1e8&&r.left<-2&&r.right>0))lost='leaves the screen at the side';
+    if(lost&&getComputedStyle(e).webkitLineClamp==='none')out.push(name+' '+lost);
+  }return [...new Set(out)].slice(0,12)})()`;
+async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 560]]) {
+  const bad = [], [w, h] = await p.run('[innerWidth,innerHeight]'), hand = fingersOf(p);
+  for (const [width, height] of sizes) {
+    await p.phone(width, height); await sleep(150);
+    const said = x => bad.push(`${where} ${width}x${height}: ${x}`), lists = await p.run(SCROLLS);
+    for (const x of await p.run(LOST)) said(x);
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `ends-${where.replaceAll(' ', '-')}-${width}x${height}-0.png`));
+    for (const [n, [name]] of lists.entries()) {
+      await p.run(`window.lists[${n}].scrollTop=0`); await hand.frame();
+      let was = -1, still = 0;
+      for (let i = 0; i < 70 && still < 3; i++) {
+        const at = await p.run(FINGER(n)); if (!at) { said(name + ' cannot be reached with a finger'); break; }
+        const [x, y, top] = at; await hand.push([x, y], [x, Math.max(top, y - 520)]); const now = await p.run(`window.lists[${n}].isConnected?window.lists[${n}].scrollTop:-9`); if (now === -9) { said(name + ' was built anew under the finger'); break; } still = now === was ? still + 1 : 0; was = now; }
+      await sleep(80); for (const l of await p.run(LEFT(n))) said(name + ' ' + l);
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `ends-${where.replaceAll(' ', '-')}-${width}x${height}-${n + 1}.png`));
+    }
+  }
+  await p.touch(false); await p.size(w, h); await sleep(60);
+  return bad;
+}
 // Three weights: 400 explains, 450 is read or pressed, 600 names something. Every letter on the screen has one of them, and none comes from the font without them.
 async function weights(where) {
   const all = `[...(document.querySelector('dialog[open]')??document).querySelectorAll('*')].filter(e=>e.checkVisibility()).map(e=>getComputedStyle(e))`;
@@ -3749,6 +3801,29 @@ const flows = {
       assert.ok(light.length > 2); for (const v of light) assert.ok(await contrast(dim, `rgb(${v},${v},${v})`) >= 4.5, `the words over a white picture at ${w}: ${light}`);
     }
     await p.run(`clearInterval(white)`); await p.size(1366, 768); await p.click('#emergencyStop'); await p.until(`!data.active`);
+  },
+  async reach() {
+    const bad = [], see = async (where, sizes) => bad.push(...await ends(where, sizes)), step = async (name, f) => { try { await f(); } catch (e) { bad.push(name + ' could not be opened: ' + e.message.slice(0, 200)); await p.key('Escape', 27); } };
+    await p.phone(390, 844); await sleep(200);
+    await see('home');
+    await step('library', async () => { await p.click('#historyToggle'); await p.until(shown('#history')); await sleep(300); await see('library'); await p.click('#historyClose'); });
+    await step('settings', async () => {
+      await p.click('#settingsOpen'); await see('settings');
+      for (const id of await p.run(`[...document.querySelectorAll('#settingsDialog [aria-controls]')].filter(e=>e.checkVisibility()).map(e=>e.getAttribute('aria-controls'))`)) await step('settings ' + id, async () => { await p.phone(390, 844); await p.run(`document.querySelector('#settingsDialog').open||document.querySelector('#settingsOpen').click()`); await p.run(`document.querySelector('[aria-controls=${id}]').click()`); await sleep(250); await see('settings ' + id, [[390, 844], [360, 640]]); await p.run(`document.querySelector('#settingsDialog').close()`); });
+      await p.run(`document.querySelector('#settingsDialog').close()`);
+    });
+    await p.phone(390, 844);
+    await step('arts', async () => { await p.click('#artMenu summary'); await see('arts'); await p.phone(390, 844); await p.click('#styleOpen'); await see('style window'); await p.run(`document.querySelector('#styleDialog').close()`); });
+    await p.phone(390, 844);
+    await step('looking', async () => { await p.click('#reel .tile'); await p.until(shown('#canvasPhoto')); await sleep(300); await see('looking');
+      await p.phone(390, 844); await p.run(`document.querySelector('.looking .told .text-action, #about .text-action')?.click()`); await sleep(200); await see('all its words'); await p.phone(390, 844); await p.click('#deeds summary'); await see('deeds'); await p.phone(390, 844); await p.click('#deedInfo'); await sleep(300); await see('info'); await p.run(`document.querySelector('#infoClose').click()`); });
+    await p.phone(390, 844);
+    await step('changing', async () => { await p.run(`studio.make(true)`); await p.run(`document.querySelector('#canvasEdit').click()`); await p.until(shown('#thumb1')); await sleep(300); await see('changing'); await p.phone(390, 844);
+      await p.type('#prompt', LONG); await sleep(200); await see('changing with long words'); await p.phone(390, 844); await p.run(`document.querySelector('#prompt').focus()`); await see('with the keyboard', [[390, 510], [360, 380]]); });
+    await p.phone(390, 844);
+    await step('talk', async () => { await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('#talk')); await sleep(300); await see('talk'); });
+    console.log(JSON.stringify(bad, null, 1));
+    assert.deepEqual(bad, []);
   },
   async phone() {
     await p.size(390, 844);
