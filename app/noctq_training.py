@@ -1041,7 +1041,9 @@ async def ask_levels(model):
     async with ClientSession() as session:
         if model not in CONFIG.basalt_models:
             return await noctq_ollama.learn(session, model)
-        async with LEASE.hold_async('vision', wait=HELPER_WAIT, uses=noctq_names.asked(model)):  # Else two could start it at once, or this one could end it while somebody uses it.
+        async with LEASE.hold_async('vision', wait=HELPER_WAIT, uses=noctq_names.asked(model)) as held:  # Else two could start it at once, or this one could end it while somebody uses it.
+            if held.model:  # The question before left it for a while. It still leaves then, and nobody else looks after it.
+                held.keep(max(1, held.left), lambda: noctq_ollama.unload(held.model), held.model)
             await noctq_ollama.learn(session, model)
 
 

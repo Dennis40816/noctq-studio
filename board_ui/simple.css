@@ -132,3 +132,20 @@
 .style-adopted summary{display:flex;align-items:center;min-height:44px}
 .style-adopted .text-action{min-height:44px}
 #takeSecond>button{padding-inline:9px}
+
+/* The rest of 補寫 stands in the same row. What it holds is named only when it is chosen. */
+#setBox .picks>#writeMenu:not(.chosen)>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
+/* With two columns the steps and the way back to the usual stand side by side: on a turned phone and on a computer. */
+@media(min-width:600px) and (max-height:500px),(min-width:960px){
+ [data-view=home] #setBox>#wayBox{grid-column:1;min-width:0}
+ [data-view=home] #setBox>.foot{order:1;grid-column:2;align-self:center;padding:0 4px}
+ [data-view=home] #setBox>#setEnd{order:2}
+}
+/* A low page: what was learnt takes one row, and the hint has said its word. */
+@media(max-height:500px){
+ #intentHint:has(~#adoptedStyle:not([hidden])){display:none}
+ .style-adopted:not([hidden]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:12px}
+ .style-adopted:has(details[open]){display:block}
+ .style-adopted>.row>span{display:none}
+}
+@media(max-height:330px){#desktop:not([data-view=home]):has(#prompt:focus) #adoptedStyle{display:none!important}} /* It is back when the keyboard goes. */

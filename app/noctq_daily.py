@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its own folder does not look beside the program.
+import noctq_brothers as brothers
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
@@ -915,9 +916,12 @@ class Return:
             ended = "status IN ('done','failed')"
             values = [{'status': f"CASE WHEN {ended} THEN status ELSE 'failed' END", 'error': f"CASE WHEN {ended} THEN error ELSE '備份的時候還沒畫完。' END"}.get(n, n) for n in names]
             with c:
+                new = [jid for jid, in c.execute('SELECT id FROM old.jobs WHERE id NOT IN (SELECT id FROM main.jobs)')]
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
+                if 'batch' in has[0]:
+                    brothers.came_back(c, new)  # Nor which were drawn from the same sentence.
                 if 'folder' in has[0]:
                     self.places += bring_back(c)
 

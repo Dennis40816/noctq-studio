@@ -32,7 +32,7 @@ const noctqTake=(()=>{
  function took(slot,text){
   if(asked!==slot)return false;
   asked=null;if(wants!==slot||intent!=='style'||slots[0]!==slot)return true; // Something else was chosen meanwhile.
-  wants=null;touchComposer();adoptedStyle=text;controls(true);count();save();toast('已採用這張的畫風，圖片不會送去生圖。');return true;
+  wants=null;touchComposer();adoptedStyle=text;controls(true);count();save();return true; // The row below the picture says it.
  }
  const failed=()=>{if(!asked)return;wants=asked=null;renderIntent();};
  function wire(){

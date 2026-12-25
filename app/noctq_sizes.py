@@ -26,6 +26,8 @@ TEXT_SAMPLING = {
 }
 # The encoder resizes every reference to about side x side pixels, and that is also the output size.
 # The side follows the base picture between least and side, so an edit keeps its size and small ones cost no extra time.
+# Pictures that help change nothing about that. pair_side is the smaller and faster size that a person can choose for such an edit:
+# 24 s instead of 38 s for 1920 x 1080 with one of them. It is also the size at which the model sees the pictures for a new one.
 EDIT = {
     'draft': {'least': 768, 'side': 1024, 'pair_side': 896, 'steps': 16},
     'quality': {'least': 1024, 'side': 1440, 'pair_side': 1152, 'steps': 25, 'reuse': .1},
@@ -97,10 +99,22 @@ def lead_steps(steps):
     return max(1, round(steps * LEAD))
 
 
-def edit_side(preset, pictures):
-    """pictures: the (width, height) of every reference. The output follows the first one."""
+HELPED = ('original', 'small')  # The sizes of an edit with pictures that help. The first one is the usual one.
+
+
+def edit_side(preset, pictures, helped='original'):
+    """pictures: the (width, height) of every reference. The output follows the first one, however many help. The page knows the same rule.
+
+    helped: one of HELPED, which only counts when pictures help. small is never larger than the usual size. None is for a job of an
+    older release, where the shape came from the first one and the size from pair_side alone."""
     row, (width, height) = EDIT[preset], pictures[0]
-    return row['pair_side'] if len(pictures) == 2 else min(row['side'], max(row['least'], round(math.sqrt(width * height))))
+    side = min(row['side'], max(row['least'], round(math.sqrt(width * height))))
+    if len(pictures) == 1:
+        return side
+    if helped is None:
+        return row['pair_side']
+    side = min(row['side'], max(min(row['least'], row['pair_side']), round(math.sqrt(width * height))))
+    return min(side, row['pair_side']) if helped == 'small' else side
 
 
 def encoded_size(size, side):

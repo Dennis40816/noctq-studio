@@ -46,9 +46,11 @@ node --check board_ui/room.js
 node --check board_ui/diagnose.js
 node --check board_ui/talk.js
 node --check board_ui/models.js
+node --check board_ui/steps.js
 node --check board_ui/backup.js
 node --check board_ui/phone.js
 node --check board_ui/island.js
+node --check board_ui/four.js
 ```
 
 ```powershell
@@ -163,7 +165,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | --- | --- | --- |
 | 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
 | 模型的清單 | `noctq_needs.py`、`board_ui/models.js` | `every()` 列出設定檔裡的每個模型，和訓練前的檢查用同一套判斷。只讀檔頭和大小，不載入模型。`GET /api/models` 另外附上每個訓練選了哪些。用在哪裡、有沒有占著顯示卡，由網頁照現在的選擇和 `/api/gpu-status` 算出來 |
-| 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取 |
+| 每一步和它的模型 | `noctq_steps.py`、`board_ui/steps.js`、`steps.css` | 見下面的[步驟和模型](#步驟和模型) |
+| 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取。改圖加了別的圖時，`options.helper_size` 決定成品多大：`original` 跟著底圖，是預設。`small` 比較小也比較快，是以前的尺寸。沒有這一欄的是舊工作，重畫時照舊的尺寸 |
 | 短句補寫 | `noctq_expand.py` | 給文字模型的指示、過濾與拒絕語的判斷都在這裡 |
 | 助手 | `noctq_helper.py` | 內建文字模型與大模型用同一個介面，`noctq_ollama.py` 只負責連線。Basalt 的模型由它轉給 `noctq_basalt.py`，別的程式不用知道是哪一個引擎 |
 | 同時處理多張訓練圖 | `tools/train_style.py` 的 `prepare()`、`Desk`、`Work` | `prepare()` 只在主執行緒挑下一張、記錄結果。每張圖有自己的執行緒和 `Work`，提示、警告、時間都放在裡面，不放模組的全域變數。執行緒裡用 `in_work` 找到自己的 `Work`，要告訴網頁的話一律用 `show()`，不要直接 `training.note(text=…)`。寫進共用檔案的函式要加 `training.guarded`。只有 `noctq_helper.at_once()` 大於 1 的模型才會走這條路，其他的都在主執行緒一張一張做 |
@@ -175,12 +178,17 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 沒有排隊的程式 | `noctq_live_status.py` | 向 `other_ollama_url` 查詢已載入的模型。其他程式沒有名稱，只在租約空著而且顯存仍超過 `gpu_admission_mib` 時算數。只提醒，不擋工作 |
 | 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
 | 送進模型的文字 | `noctq_comfy.py` | 送出前回報節點裡的文字，存成該筆工作的 `options.sent` |
-| 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張成功才會送下一張 |
+| 伺服器端批次 | `noctq_board.py` | 送出時帶 `count`。每張圖是一筆獨立的工作，前一張結束後才送下一張。有一張失敗時，後面的照樣畫，`last_batch` 的 `failed` 是失敗的張數，`reason` 是最後一次失敗的原因。只有人按停止、工作台關閉，或 ComfyUI 缺模型檔或節點（`noctq_comfy.Refused`），才會提早結束。`done` 是畫好的張數，檢查成品時才按停止的那張也算。`group` 是這批圖的 `batch` 欄，通常和 `id` 一樣。還沒開始就拿掉的一批再補畫時，張數和固定的種子都會保留，這時 `group` 和 `id` 不同。第二張起，如果 ComfyUI 沒有回應，就等到它連上再畫（`comfy_back`） |
 | 動態島 | `board_ui/island.js`、`board_ui/island.css` | 最上面的小島和它的詳細頁。`isleView` 是純函式：吃 `/api/jobs` 與訓練的回覆，決定誰先、寫什麼、有哪些按鈕，由 `tests/island.test.cjs` 測試。`createIsland()` 只負責畫、找位置和開關。`board.js` 用 `look()`、`ended()`、`again()`、`series()` 告訴它有新的事。標了 `data-keep` 的元素，它不會蓋住。`data-keep="soft"` 的元素只有沒工作時的小標會避開 |
 | 顯卡的小標 | `board_ui/island.js`、`board_ui/board.js`、`board_ui/island.css` | 沒有工作時，`isleView` 回傳 `rest`，小島變成安靜的小標。最上面一行的高度是 `--isle-room`，整頁從它下面開始，所以工作開始和結束都不會移動畫面。顯卡的數字在 `board.js`：`cardNumbers()` 是純函式，沒有回報的寫「未回報」、不畫長條。`showRuntime()` 把它寫進詳細頁的 `#isleCard`，再用 `look({card})` 告訴小島。一次讀不到不算數，上一次的答案用到 25 秒為止。詳細頁的 `layout()` 會量顯卡那一塊的高度，剩下的才給圖，所以正在跑的那一步一直看得到。詳細頁打開時每秒讀一次 `/api/gpu-status`，收起來時照舊 10 秒一次，分頁在背景時不讀。由流程 `card` 測試 |
+| 一批圖的四格 | `board_ui/four.js`、`board_ui/four.css` | 一次畫好幾張時，單張畫面、圖片牆的大圖和動態島的詳細頁都用同一個 `noctqFour`。`fourOf()` 和 `fourFit()` 是純函式，由 `tests/ui-logic.test.cjs` 測試。`fourOf()` 決定哪幾張有格子：四張以內全部都有。超過時前三格固定，只有第四格跟著正在畫的那張換，所以其他格不會動。`fourFit()` 依圖的比例挑出最大的排法，不裁切。換排法要明顯比較大才會換，視窗稍微改變時才不會跳來跳去。格子只讀 640 像素的縮圖。正在畫的那格用同一個 `/api/preview/<id>?n=` 網址，所以不會多問伺服器。「還有 N 張」打開 `board.js` 原本的全部並排。圖片牆的格子由 `gather()` 和 `pick()` 打開。由流程 `four`（橫式）和 `four2`（直式、主頁、圖片牆、失敗、停止、改照片）測試 |
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
-| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
+| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖現在仍然各自一組，因為現在的網頁會把一組當成同一張圖的版本，垃圾桶也會丟掉整組。新網頁能並排顯示時，把 `TOGETHER` 改成 `True`，第一次啟動會把以前的也合起來。測試用環境變數 `NOCTQ_TOGETHER=1` 先打開。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
+| 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下：`batch`、`nth`，還有那一張的編號 `id`，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。`under` 以資料庫裡的為準，正在畫的工作寫回 `options` 時不會蓋掉它（`still_under`）。一個位置只會看到一張圖：從垃圾桶或備份回來的圖，如果位置已經有別張，就排到下一個空位（`own_place`）。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶。工作台重新啟動後，要先向 ComfyUI 問清楚那張到底有沒有畫好，才會補畫 |
+| 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
+| 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip`。它等的那張被永久刪除時，`options.before` 會記著再前一張（`keep_ways`）。兩個都沒有時，`ways` 是空的，只能把它拿掉 |
 | 自己的資料夾 | `noctq_folders.py`、`board_ui/folders.js`、`folders.css` | `folders` 表是資料夾，每筆工作的 `folder` 欄是它在哪一個，空的就是成品。檔案不搬動。`GET /api/jobs` 的第一頁只有成品，另外回傳 `folders`、`spread`（分在幾個地方的組）和 `placed`（移動過幾次）。網頁用 `X-NoctQ-Folders` 要打開的資料夾，用 `X-NoctQ-Also` 要可能在資料夾裡的底圖。`placed` 變了，網頁就問 `/api/folders/where`：手上的圖現在在哪裡，已載入的清單又缺了哪些圖。一次最多補 500 張，其餘按「載入更早的記錄」會接著載。問題沒有送到時，3 秒後再問一次。刪除的資料夾先標記，下次啟動才清掉，所以可以復原 |
+| 從電腦選資料夾 | `noctq_pick.py`、`board_ui/pick.js`、`pick.css` | 訓練頁用它走過電腦的資料夾。只讀和複製，不寫入那些資料夾。路徑一律放在 POST 的內容裡，不放網址。`POST /api/pick/folder` 列出一層，帶 `deep` 時連下面每一層的圖，頁面不等了就停。`/count` 數看得到的那幾個資料夾，`/preview` 給一張小圖。`POST /api/training/<名稱>/copy` 一次複製一張，檢查用上傳的 `add()`，所以 `board.js` 的 `add()` 不分圖從哪裡來。讀磁碟用自己的執行緒，連不上的網路磁碟才不會卡住整個工作台。路徑前面加 `\\?\`，超過 260 個字也讀得到。常用資料夾和磁碟由 `noctq_places.py` 找。由 `tests/test_pick.py` 和流程 `pick` 測試 |
 | 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。先捲動、再關閉：標題那一條隨時能拉，會捲動的內容要停在最上面一下，再慢慢長拉才算。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 接著改 | `board_ui/chain.js`、`board.js` 的 `followBase()` | `noctqChain.grew(j)` 判斷一張圖是不是從輸入框裡的底圖長出來的，自己的檔案也算。只有這種圖會在寫到一半時接手當底圖，也只有它會放掉用過的選區。上次的選區、「從原圖改」和借來的種子也在這裡。頁面流程是 `chain` |
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
@@ -215,6 +223,32 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
   - 選了思考強度時只送 `reasoning_effort`。引擎的 `answer-room` 會留下回答的長度。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
+
+## 步驟和模型
+
+開始前的計畫、正在畫的進度、畫完的紀錄，用的是同一組步驟代號（`noctq_steps.KEYS`）。名稱和圖示只寫在 `steps.js` 的 `STEPS`。
+
+| 部分 | 做什麼 |
+| --- | --- |
+| `foretell()` | 從顯示卡現在的狀態，一步一步推算哪裡要載入模型。只計算，不碰顯示卡，也不問引擎 |
+| `Loaded` | 記下 ComfyUI 有哪些模型檔。每一張送出的圖（graph）都經過 `through()`，所以改了 graph 不用改這裡 |
+| `Card` | 計畫用的顯示卡：保留哪一種工作的模型、有哪些檔案、哪一個大模型 |
+| `Times` | 每一步平常幾秒，取最近五次的中位數。啟動時從歷史讀最近 200 張。沒有紀錄時用 `SECONDS`。每個大模型有自己的載入時間，因為大小差很多 |
+| `Way` | 一筆工作實際做了什麼。每次載入自成一步。執行中在工作的 `way`，畫完存在 `result.way` |
+
+- `POST /api/steps` 回傳一張新圖的步驟。傳 `uses` 時，回傳每件事用哪個模型和多花幾秒。
+- 列的欄位：`key` 是步驟，`id` 是模型，`usual` 是平常幾秒。載入另外有 `what`（檔案的代號，見 `letter()`）、`leaves`（誰要離開）和 `how`（`back` 是載回來）。`later` 是圖畫好後才做的。`sure: false` 是不能確定。`bad` 是那一步沒有成功，但工作繼續做，例如 Ollama 沒有那個模型。這種載入不算換模型，也不拿來估時間。
+- 正在畫的時候，下一張圖之前可能還有對話或別的工作台，見 `noctq_board.comes_between()`。它們用過後顯示卡是空的。
+- 沒有人會通知網頁 ComfyUI 重新啟動過，或有人在它自己的頁面畫圖。所以保留模型時，回覆裡有 `until`，網頁過那麼多秒會再問一次。
+- ComfyUI 預設只留下這張 graph 提到的模型。`KEEPS_LAST` 打開時，補寫和看圖的 graph 也提到上一張圖的載入節點，但不接到任何地方：在的會留著，不在的不會載入。見 `noctq_comfy.beside()`。`Loaded.through()` 和 `Card.before()` 照同一條規則算。
+- 要不要這樣做，只看 `noctq_comfy.KEEPS_LAST`。它還沒有在真的顯示卡上量過，所以現在是關的：graph 和原來一樣，計畫也照原來的規則算。想比較一次時，用環境變數 `NOCTQ_KEEPS_LAST=1` 啟動。測試也只在需要的那一個測試裡打開。
+- `comfy_args` 有 `--cache-ram` 而且記憶體夠時，沒有提到的模型也會留著，見 `keeps()`。
+- 大模型寫字時，會連排隊中的新圖一起寫。哪些可以先寫由 `early()` 決定，工作台的 `write_waiting()` 和計畫的 `in_line()` 都用它。
+- 網頁上的秒數只有一個來源。「怎麼畫」最下面那一行、整批的時間和「畫質」的提示，都用 `/api/steps` 的計畫。正在畫的倒數（動態島）用同一張清單，見 `taskSteps.remains()`。補寫那一頁會蓋住那一行，所以它自己寫大約多幾秒。
+- 新增一種步驟時，改 `KEYS`、`STEPS` 和那件事的函式（例如 `picture()`、`words()`）。會載入模型的程式碼用 `noctq_steps.told.get()(…)` 說出它正在做什麼，沒有成功時說 `'failed'`。
+- `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。
+- 別的地方要畫同一張清單，呼叫 `taskSteps.show(節點, 工作)`。它自己會更新，並回傳每一列。`taskSteps.present(列)` 給只放得下一步的地方，`taskSteps.remains(列)` 是還要幾秒，不知道時是 `null`。
+- 樣式不能寫在 HTML 裡，所以長度放在 `data-v`，由 `dress()` 套上。用 `listHTML()` 自己組畫面時，要經過 `put()`。
 
 ## 對話能讀多少
 

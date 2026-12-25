@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['board.js', 'wall.js', 'home.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'batchSeconds', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
+const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -19,6 +19,31 @@ test('a model thinks as much as was chosen, as long as it can', () => {
   // [the levels, what was chosen, what the page shows, what it sends]
   for (const [levels, chosen, now, sent] of [[some, undefined, 'off', undefined], [some, 'high', 'high', 'high'], [some, 'off', 'off', undefined], [some, 'max', 'off', undefined], [always, undefined, 'low', undefined], [always, 'low', 'low', 'low'], [always, 'off', 'low', undefined], [[], 'high', '', undefined], [null, 'high', '', undefined], [undefined, undefined, '', undefined]])
     assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
+});
+
+test('of a series at most four have a cell, and only the last cell changes', () => {
+  for (const total of [1, 2, 3, 4]) for (let at = 0; at < total; at++) assert.deepEqual(plain(ui.fourOf(total, at)), [0, 1, 2, 3].slice(0, total), `${total} have a cell each`);
+  for (const total of [5, 6, 12, 99]) for (let at = 0; at < total; at++) {
+    const shown = plain(ui.fourOf(total, at)), about = `${total}, number ${at + 1} is drawn`; assert.deepEqual(shown.slice(0, 3), [0, 1, 2], about); assert.equal(shown.length, 4, about);
+    assert.ok(shown.includes(at), about + ': it has a cell'); assert.ok(shown[3] > 2 && shown[3] < total, about);
+  }
+  assert.deepEqual([[6, 0], [6, 3], [6, 4], [6, 5], [6, -1]].map(x => plain(ui.fourOf(...x))[3]), [3, 3, 4, 5, 3]);
+});
+
+test('the cells are as large as the room lets them be, and none is cut', () => {
+  const rooms = [[390, 580, 4], [412, 496, 4], [286, 320, 4], [380, 72, 4], [820, 620, 8], [1400, 700, 8]], shapes = [16 / 9, 9 / 16, 1, .75, 3, 1 / 3];
+  for (const [w, h, gap] of rooms) for (const shape of shapes) for (const n of [1, 2, 3, 4]) {
+    const lay = ui.fourFit(n, shape, w, h, gap), about = `${n} of ${shape.toFixed(2)} in ${w}x${h}`, b = plain(lay.boxes); assert.equal(b.length, n, about);
+    assert.ok(lay.width <= w && lay.height <= h && b.every(c => c.x >= 0 && c.y >= 0 && c.x + lay.w <= lay.width + 1 && c.y + lay.h <= lay.height), about + ': inside');
+    assert.ok(Math.abs(lay.w - lay.h * shape) <= Math.max(1, shape) + .01, `${about}: ${lay.w}x${lay.h} has the shape`);
+    b.forEach((c, i) => b.slice(i + 1).forEach(d => assert.ok(d.y >= c.y + lay.h + gap || d.x >= c.x + lay.w + gap && d.y === c.y, about + ': in their order, with a gap')));
+    for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), most = Math.min((w - gap * (cols - 1)) / cols, (h - gap * (rows - 1)) / rows * shape); assert.ok(lay.w >= Math.floor(most / 1.13), `${about}: ${cols} beside each other would be ${most} wide, and not ${lay.w}`); }
+  }
+  const cols = (...x) => ui.fourFit(...x).cols; // On an upright phone two wide ones stand one above the other, and two upright ones beside each other.
+  assert.deepEqual([cols(2, 16 / 9, 390, 580, 4), cols(2, 9 / 16, 390, 580, 4), cols(4, 9 / 16, 390, 580, 4), cols(4, 1, 390, 580, 4), cols(4, 16 / 9, 1400, 700, 8), cols(3, 9 / 16, 1400, 700, 8)], [1, 2, 2, 2, 2, 3]);
+  // The third one of two rows stands in the middle. And a little less room moves nothing.
+  const three = ui.fourFit(3, 9 / 16, 390, 580, 4); assert.equal(three.cols, 2); assert.equal(three.boxes[2].x, Math.round((three.width - three.w) / 2));
+  const line = [...Array(60).keys()].map(i => cols(4, 16 / 9, 390, 580 - i, 4, 1)); assert.deepEqual([...new Set(line)], [1], 'it stays while the room changes a little');
 });
 
 test('the wall shows every picture in its order and in its shape', () => {
@@ -187,10 +212,15 @@ test('the shown edit size matches the encoder', () => {
   assert.deepEqual(plain(ui.encodedSize(1600, 900, 1024)), [1376, 768]);
   assert.deepEqual(plain(ui.encodedSize(1000, 1000, 896)), [896, 896]);
   assert.deepEqual(plain(ui.encodedSize(1280, 720, 960)), [1280, 704], 'a half goes to the even number, as in Python');
-  const quality = {edit_least: 1024, edit_side: 1440, edit_pair_side: 896};
-  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [4000, 3000], [0, 0]].map(([w, h]) => ui.editSide(quality, w, h, false)), [1440, 1028, 1024, 1440, 1024]);
-  assert.equal(ui.editSide(quality, 1920, 1080, true), 896);
-  assert.equal(ui.editSide(undefined, 10, 10, false), 0);
+  const quality = {edit_least: 1024, edit_side: 1440, edit_pair_side: 1152}, ultra = {edit_least: 1536, edit_side: 2080, edit_pair_side: 1440};
+  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [4000, 3000], [0, 0]].map(([w, h]) => ui.editSide(quality, w, h, '')), [1440, 1028, 1024, 1440, 1024]);
+  // The same numbers as in test_graphs.py.
+  assert.deepEqual([[1920, 1080], [1376, 768], [512, 512], [2752, 1536]].map(([w, h]) => ['original', 'small'].map(helped => ui.editSide(quality, w, h, helped))), [[1440, 1152], [1028, 1028], [1024, 1024], [1440, 1152]], 'a picture that helps makes it no smaller, unless that is wanted');
+  assert.deepEqual([[1920, 1080], [1024, 1024], [2752, 1536]].map(([w, h]) => ['original', 'small'].map(helped => ui.editSide(ultra, w, h, helped))), [[1440, 1440], [1440, 1440], [2056, 1440]]);
+  assert.equal(ui.editSide(undefined, 10, 10, 'original'), 0);
+  const pair = [[896, 14], [1152, 24], [1440, 38]];
+  assert.deepEqual([768, 896, 1024, 1152, 1296, 1440, 2056].map(s => ui.measuredPair(pair, s)), [14, 14, 19, 24, 31, 38, null], 'nothing is told about a size that is larger than what was measured');
+  assert.deepEqual([768, 896, 1024].map(s => ui.measuredPair([[896, 19]], s)), [19, 19, null]);
   assert.deepEqual([1024, 1232, 1440, 2000].map(s => ui.measuredEdit([[1024, 33], [1440, 85]], s)), [33, 59, 85, 85]);
   assert.match(ui.seedNote({asked_seed: 42, seed: 43}), /42.*43/);
   assert.equal(ui.seedNote({seed: 43}), '');
@@ -247,11 +277,11 @@ test('the numbers of the card are the ones that were reported, and nothing else'
   assert.deepEqual(show(null, true)[1], ['讀取中', null], 'the first answer is on its way');
 });
 
-test('stage times tolerate missing keys and never print undefined', () => {
+test('the notes of a picture tolerate missing keys and never print undefined', () => {
   assert.equal(ui.timingText({size: [1, 1]}), '');
   const text = ui.timingText({timing: {wait: 0, sample: 40.25, total: 52}, warm_start: true, size: [1920, 1080], render_size: [1536, 864]});
-  assert.equal(text, '取樣 40.3 秒 · 全程 52.0 秒\n以 1536 × 864 生成，再調整為 1920 × 1080；沿用已載入的模型');
-  assert.equal(ui.timingText({timing: {write: 60, texts: 4, total: 70}}), '補寫細節 60.0 秒（4 份） · 全程 70.0 秒');
+  assert.equal(text, '以 1536 × 864 生成，再調整為 1920 × 1080；沿用已載入的模型');
+  assert.equal(ui.timingText({timing: {total: 52}, warm_start: true, way: []}), '', 'the steps say it already');
   assert.match(ui.timingText({recovered: true}), /重新啟動後接回/);
   assert.match(ui.timingText({region_grown: .083}), /比選區多 8%/);
   assert.equal(ui.timingText({region_grown: 0}), '');
@@ -432,27 +462,29 @@ test('earlier jobs of a kind say how long the whole job, one step and the end ta
 
 test('the time of a batch counts every text, and loading a large model once', () => {
   const job = (total, more = {}) => ({result: {seconds: 9, timing: {total, ...more}}}), all = jobs => ui.jobPace(jobs.slice(0, 5), jobs);
+  // From the first moment of its first picture. Before the start the server says it, see steps.js.
+  const batch = (pace, pictures, vary, large, text) => pace.total + ui.restSeconds(pace, {left: pictures - 1, vary, texts: vary ? pictures - 1 : 0}, large, true, text);
   // A large model: 30 seconds for loading and the first text, 4 for each of the next three. Then four pictures.
   const own = [job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(12, {words: 'ready'}), job(58, {write: 42, more: 12, texts: 4})];
   const shared = [job(8, {words: 'same'}), job(8, {words: 'same'}), job(8, {words: 'same'}), job(46, {write: 30})];
   for (const jobs of [own, [...own, ...shared], [...shared, ...own]]) {
     const pace = all(jobs);
-    assert.deepEqual([pace.first, pace.next, pace.total, ui.batchSeconds(pace, 4, true, true, 6)], [30, 4, 46, 94], 'what else was drawn changes nothing');
+    assert.deepEqual([pace.first, pace.next, pace.total, batch(pace, 4, true, true, 6)], [30, 4, 46, 94], 'what else was drawn changes nothing');
   }
-  assert.equal(ui.batchSeconds(all([...own, ...shared]), 4, false, true, 6), 70);
-  assert.equal(ui.batchSeconds(all(shared), 4, true, true, 6), 46 + 3 * (16 + 6), 'nobody has measured one more text yet');
-  assert.equal(ui.batchSeconds(all(own), 9, true, true, 6), 2 * 46 + 7 * 16, 'it is loaded again after eight texts');
+  assert.equal(batch(all([...own, ...shared]), 4, false, true, 6), 70);
+  assert.equal(batch(all(shared), 4, true, true, 6), 46 + 3 * (16 + 6), 'nobody has measured one more text yet');
+  assert.equal(batch(all(own), 9, true, true, 6), 2 * 46 + 7 * 16, 'it is loaded again after eight texts');
   // The built-in model writes one before each picture. With the same words, only the first picture waits for it.
   const each = [job(16, {write: 6}), job(16, {write: 6})], one = [job(7, {words: 'same'}), job(16, {write: 6})];
-  assert.deepEqual([ui.batchSeconds(all([...each, ...one]), 4, true, false, 6), ui.batchSeconds(all([...one, ...each]), 4, false, false, 6)], [64, 37]);
-  assert.equal(ui.batchSeconds(all([job(10)]), 4, false, false, 6), 40, 'nothing was written');
+  assert.deepEqual([batch(all([...each, ...one]), 4, true, false, 6), batch(all([...one, ...each]), 4, false, false, 6)], [64, 37]);
+  assert.equal(batch(all([job(10)]), 4, false, false, 6), 40, 'nothing was written');
   // What is left after the picture of the moment.
   const pace = all([...own, ...shared]), left = (b, further) => ui.restSeconds(pace, {left: 3, ...b}, true, further, 6);
   assert.deepEqual([left({vary: false, texts: 0}), left({vary: true, texts: 0}), left({vary: true, texts: 2}, true), left({vary: true, texts: 1}, false)], [24, 36, 44, 24 + 46]);
-  assert.equal(pace.total + left({vary: true, texts: 3}, true), ui.batchSeconds(pace, 4, true, true, 6), 'the countdown begins where the plan was');
+  assert.equal(ui.restSeconds(pace, {left: 3, vary: true, texts: 3}, true, true, 6, true), 36, 'the plan of the running picture holds the other texts already');
   assert.equal(left({left: 11, vary: true, texts: 9}, true), 2 * 12 + 5 * 16 + 46 + 3 * 16, 'eight texts at most before this picture, and the others later');
   const small = all([...each, ...one]);
-  assert.equal(small.total + ui.restSeconds(small, {left: 3, vary: true, texts: 3}, false, true, 6), ui.batchSeconds(small, 4, true, false, 6), 'the built-in model writes for one picture');
+  assert.equal(ui.restSeconds(small, {left: 3, vary: true, texts: 3}, false, true, 6), 48, 'the built-in model writes for one picture');
 });
 
 test('the countdown never goes up for a small correction, and it ends with the job', () => {
@@ -781,6 +813,128 @@ test('a long conversation makes room for itself, the oldest pictures first', () 
   assert.deepEqual([{pictures: 5}, {questions: 3, middle: true}, {pictures: 2, share: .5, questions: 1}, {}].map(ui.fitWords), ['較早的 5 張圖只附文字', '不附中間的 3 題', '較早的 2 張圖只附文字，圖縮小一些，不附最早的 1 題', '']);
   assert.equal(ui.toldOf(2, ['一隻狐狸', '']), '（這一題附過 2 張圖，現在放不下，所以沒有附上。第 1 張的提示詞：一隻狐狸）');
   assert.deepEqual([ui.wordTokens('畫風'.repeat(50)), ui.wordTokens('a'.repeat(100)), ui.wordTokens(null), ui.pictureTokens(2048, 1152), ui.pictureTokens(2048, 2048, 2116), ui.pictureTokens(8, 8)], [80, 32, 0, 2306, 2116, 3]);
+});
+
+// The steps of a task, see steps.js. The rows are those that the server sends, with the name of the model.
+const steps = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../board_ui/steps.js'), 'utf8').replace(/\r\n/g, '\n').match(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/m)[1] + '\n;({STEPS, STATES, SIGNS, follow, kept, present, remains, total, answer, planned, used, timeOf, spoken, about, brief, span, lineHTML, listHTML, beforeHTML, usesHTML})');
+const LARGE_PLAN = [{key: 'load', id: 'ollama', model: 'Qwen4', usual: 28, leaves: 'image'}, {key: 'write', id: 'ollama', model: 'Qwen4', usual: 6}, {key: 'load', id: 'image', model: '生圖模型', how: 'back', usual: 12, leaves: 'ollama'}, {key: 'draw', id: 'image', model: '生圖模型', usual: 12}, {key: 'end', id: 'image', model: '生圖模型', usual: 3}, {key: 'look', id: 'builtin', model: '內建', usual: 3, later: true}];
+const OWN_PLAN = [{key: 'write', id: 'builtin', usual: 6}, {key: 'load', id: 'image', how: 'back', what: 'UV', usual: 3}, {key: 'draw', id: 'image', usual: 12}, {key: 'end', id: 'image', usual: 3}];
+const states = rows => rows.map(r => r.key + (r.state ? ':' + r.state : '')).join(' ');
+
+test('one sentence says whether a model has to be loaded', () => {
+  assert.deepEqual([steps.answer(LARGE_PLAN), steps.answer(LARGE_PLAN, true), steps.total(LARGE_PLAN)], ['換 2 次模型，共 40 秒', '換 2 次', 61], 'the check comes after the picture and does not count');
+  assert.deepEqual([steps.answer(OWN_PLAN), steps.answer(OWN_PLAN, true)], ['不用換模型，只多載 3 秒', '不用換'], 'a short load is in the list, so the sentence above it names it too');
+  const unsure = [{key: 'load', id: 'builtin', usual: 4.5, sure: false}, {key: 'write', id: 'builtin', usual: 6}, {key: 'load', id: 'image', usual: 3.4}];
+  assert.deepEqual([steps.answer(unsure), steps.answer(unsure, true)], ['可能要先載入模型，約 8 秒', '可能先載入'], 'also when every load alone is short');
+  assert.equal(steps.answer([{key: 'load', id: 'builtin', usual: 4}, {key: 'write', id: 'builtin', usual: 6}, {key: 'load', id: 'image', usual: 3.4}]), '先載入模型，7 秒', 'on an empty card the small ones add up');
+  assert.equal(steps.answer([{key: 'load', id: 'image', usual: 8}, {key: 'draw', id: 'image', usual: 12}]), '先載入模型，8 秒', 'on an empty card nothing is changed');
+  assert.equal(steps.answer([{key: 'load', id: 'image', usual: 8, sure: false}]), '可能要先載入模型，約 8 秒', 'nobody knows what ComfyUI has');
+  assert.equal(steps.answer([{key: 'load', id: 'ollama', took: 3, state: 'done'}, {key: 'load', id: 'image', leaves: 'ollama', took: 1, state: 'done'}]), '換 2 次模型，共 4 秒', 'a large model counts also when the card was empty and it came at once');
+  assert.equal(steps.answer([{key: 'load', id: 'ollama', usual: 56, times: 2, leaves: 'image'}, {key: 'load', id: 'image', usual: 24, times: 2, leaves: 'ollama'}]), '換 4 次模型，共 1:20');
+  assert.deepEqual([steps.planned(LARGE_PLAN), steps.planned([{key: 'wait', id: ''}, ...LARGE_PLAN]), steps.planned([{key: 'draw', id: 'image', usual: null}])], ['約 60 秒畫好', '約 60 秒畫好，從輪到算起', '第一次畫這種圖，還不知道多久']);
+  assert.deepEqual([steps.about(21.4), steps.about(125), steps.about(0), steps.brief(59), steps.brief(125), steps.brief(120), steps.span(125), steps.span(4000)], ['約 21 秒', '約 2 分', '約 1 秒', '59 秒', '2:05', '2:00', '2 分 5 秒', '1 小時 6 分']);
+});
+
+test('the plan and what really happens become one list', () => {
+  const seen = [{key: 'load', id: 'ollama', from: 0, to: null}], at = (more, now) => steps.follow(LARGE_PLAN, more, {now});
+  let rows = at(seen, 14000);
+  assert.equal(states(rows), 'load:now write:next load:next draw:next end:next look:next');
+  assert.deepEqual([rows[0].share, steps.remains(rows), steps.present(rows).words], [.5, 47, '載入 Qwen4']);
+  assert.equal(at(seen, 60000)[0].slow, true);
+  // Counted steps know better than the plan how long it still takes.
+  rows = steps.follow(OWN_PLAN, [{key: 'write', id: 'builtin', from: 0, to: 6000}, {key: 'load', id: 'image', from: 6000, to: 8000}, {key: 'draw', id: 'image', from: 8000, to: null}], {now: 16000, step: 5, steps: 10});
+  assert.deepEqual([rows[2].count, rows[2].percent, steps.remains(rows)], ['5 / 10 步', '50%', 11]);
+  // A load that fell away is good news, and one that nobody planned gets a row too.
+  rows = at([{key: 'write', id: 'ollama', from: 0, to: null}], 1000);
+  assert.deepEqual([states(rows).split(' ')[0], rows[0].note, steps.timeOf(rows[0])], ['load:skip', '還在顯示卡上', '不用做']);
+  rows = steps.follow([OWN_PLAN[2]], [{key: 'load', id: 'image', from: 0, to: 9000}, {key: 'draw', id: 'image', from: 9000, to: null}], {now: 9500});
+  assert.equal(states(rows), 'load:done draw:now');
+  assert.equal(steps.remains(steps.follow([], [{key: 'draw', id: 'image', from: 0, to: null}], {now: 1000})), null, 'without a usual time nothing is promised');
+});
+
+test('a job that did not end well says where, and what was not reached', () => {
+  for (const over of ['bad', 'halt']) {
+    const rows = steps.follow(OWN_PLAN, [{key: 'write', id: 'builtin', from: 0, to: 6000}, {key: 'load', id: 'image', from: 6000, to: null}], {now: 9000, over});
+    assert.equal(states(rows), `write:done load:${over} draw:none end:none`);
+    assert.deepEqual([rows[1].took, steps.timeOf(rows[2]), steps.present(rows).state], [3, '沒做到', over]);
+  }
+});
+
+test('a model that could not be loaded was not loaded', () => {
+  // Ollama does not have it any more. The picture is drawn all the same, with the words as they were typed.
+  const lost = {key: 'load', id: 'ollama', from: 0, to: 2000, bad: true}, reload = {key: 'load', id: 'image', what: 'BUV', from: 2000, to: 14000};
+  let rows = steps.follow(LARGE_PLAN, [lost, reload, {key: 'draw', id: 'image', from: 14000, to: null}], {now: 15000});
+  assert.equal(states(rows), 'load:bad write:none load:done draw:now end:next look:next');
+  assert.deepEqual([rows[0].note, steps.present(rows).words], ['沒有載入成功', '畫圖']);
+  assert.equal(states(steps.follow(LARGE_PLAN, [lost], {now: 2100})), 'load:bad write:none load:next draw:next end:next look:next', 'it does not wait to be loaded any more');
+  rows = steps.kept({way: [{key: 'load', id: 'ollama', bad: true, s: 2}, {key: 'write', id: 'ollama', state: 'none'}, {key: 'load', id: 'image', s: 12}, {key: 'draw', id: 'image', s: 12}, {key: 'end', id: 'image', s: 2}]});
+  assert.equal(states(rows), 'load:bad write:none load:done draw:done end:done');
+  assert.deepEqual([steps.used(rows), steps.present(rows)], ['用了 28 秒，先載入模型，12 秒', null], 'one model was loaded, and the picture did not fail');
+  // ComfyUI fell over while it drew. The first drawing is lost, and the second one has its place in the plan.
+  rows = steps.follow(OWN_PLAN.slice(2), [{key: 'draw', id: 'image', from: 0, to: 8000, bad: true}, {key: 'load', id: 'image', from: 8000, to: null}], {now: 9000});
+  assert.deepEqual([states(rows), rows[0].note], ['draw:bad load:now draw:next end:next', '途中當掉，重畫一次']);
+  rows = steps.kept({way: [{key: 'draw', id: 'image', bad: true, s: 8}, {key: 'load', id: 'image', s: 6}, {key: 'draw', id: 'image', s: 10}]});
+  assert.equal(states(rows), 'draw:bad load:done draw:done');
+});
+
+test('a batch that is stopped says how many texts there are', () => {
+  const plan = [{key: 'write', id: 'ollama', usual: 24, times: 4}, ...LARGE_PLAN.slice(2)], seen = more => [{key: 'write', id: 'ollama', from: 0, to: null, ...more}];
+  let [row] = steps.follow(plan, seen({made: 1}), {now: 9000});
+  assert.deepEqual([row.times, row.note], [4, '寫好 1 份，共 4 份']);
+  [row] = steps.follow(plan, seen({made: 1}), {now: 9000, over: 'halt'});
+  assert.deepEqual([row.note, /補寫 4 份/.test(steps.listHTML([row]))], ['寫好 1 份，共 4 份', false], 'the planned number is not what was written');
+  [row] = steps.follow(plan, seen(), {now: 900, over: 'halt'});
+  assert.equal(row.note, '寫好 0 份，共 4 份');
+});
+
+test('a finished picture says how long it took and whether a model was loaded', () => {
+  const way = [{key: 'load', id: 'ollama', s: 31.2}, {key: 'write', id: 'ollama', model: 'Qwen4', s: 5.6, times: 4}, {key: 'load', id: 'image', leaves: 'ollama', s: 12}, {key: 'draw', id: 'image', s: 11}, {key: 'end', id: 'image', s: 2}];
+  assert.equal(steps.used(steps.kept({way: way.map((s, n) => n ? s : {...s, leaves: 'image'})})), '用了 1 分 2 秒，換 2 次模型，共 43 秒');
+  const ready = steps.kept({way: [{key: 'write', id: 'builtin', state: 'skip'}, ...way.slice(3)]});
+  assert.deepEqual([states(ready), ready[0].note, steps.used(ready)], ['write:skip draw:done end:done', '已經先寫好了', '用了 13 秒，不用換模型']);
+  // Before the steps were kept there were only sums.
+  assert.equal(steps.used(steps.kept({timing: {wait: 0, write: 41.2, prepare: 9.4, sample: 12, decode: 1, save: .5, total: 64}})), '用了 1 分 4 秒');
+  // A change of models is one, however short it was.
+  assert.equal(steps.used(steps.kept({way: [{key: 'load', id: 'ollama', leaves: 'image', s: 3}, {key: 'load', id: 'image', leaves: 'ollama', s: 1}, {key: 'load', id: 'image', s: 2}, {key: 'draw', id: 'image', s: 5}]})), '用了 11 秒，換 2 次模型，共 4 秒');
+  assert.deepEqual([steps.kept({}).length, steps.listHTML(steps.kept({timing: {total: 3}})).includes('undefined')], [0, false]);
+});
+
+test('what is drawn of the steps has words for everything, and none that could be code', () => {
+  for (const [name, sign] of Object.values(steps.STEPS)) assert.ok(name && steps.SIGNS[sign], name);
+  const bad = [{...LARGE_PLAN[1], model: '<img src=x>'}, ...LARGE_PLAN.slice(2)], all = [steps.lineHTML(bad), steps.listHTML(bad), steps.beforeHTML(bad, {instead: {helper: 'builtin', saves: 28}, size: '1920 × 1080'})];
+  for (const html of all) { assert.doesNotMatch(html, /<img|undefined|NaN/); assert.doesNotMatch(html, / style=/, 'the page forbids styles in its markup'); }
+  assert.match(all[2], /改用內建模型寫<small>約 5 秒/); assert.ok(all[2].indexOf('way-instead') < all[2].indexOf('way-list'), 'what one could choose stands above the list, where nobody has to look for it');
+  assert.match(steps.lineHTML(LARGE_PLAN), /aria-label="步驟：載入 Qwen4，約 28 秒；補寫，約 6 秒；/);
+  assert.doesNotMatch(steps.beforeHTML(LARGE_PLAN, {instead: {helper: 'builtin', saves: 9}}), /改用/, 'less than ten seconds are not worth a word');
+  // Several pictures: the count stands beside the word, so the name of the model keeps its place below it.
+  const four = LARGE_PLAN.map(r => r.key === 'load' ? r : {...r, times: 4}), short = html => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  assert.match(short(steps.lineHTML(four)), /28 秒 補寫 ×4 Qwen4 12 秒 畫圖 ×4 核對 ×4 約 .+ 換 2 次 模型$/);
+  // While the steps are counted no line is added to a row, or everything below it would move.
+  const parts = rows => steps.listHTML(rows).match(/<\w+/g).join();
+  const drawn = at => steps.follow(OWN_PLAN, [{key: 'write', id: 'builtin', from: 0, to: 6000}, {key: 'load', id: 'image', from: 6000, to: 8000}, {key: 'draw', id: 'image', from: 8000, to: null}], {now: 9000, ...at});
+  assert.equal(parts(drawn({step: 1, steps: 25})), parts(drawn({}))); assert.match(steps.listHTML(drawn({step: 1, steps: 25})), /<small>1 \/ 25 步 · 4%<\/small>/);
+  // A load for the check belongs to the time after the picture, like the check itself.
+  const later = [{key: 'load', id: 'clip', model: '8B', usual: 7, leaves: 'image', later: true}, {key: 'look', id: 'clip', model: '8B', usual: 5, later: true}];
+  assert.equal(steps.listHTML([...LARGE_PLAN.slice(0, 5), ...later]).match(/畫好之後才做/g).length, 2);
+  const uses = ['draw', 'write', 'read', 'tell', 'test', 'train'].map(key => ({key, ids: [['draw', 'train'].includes(key) ? 'image' : 'ollama'], cost: ['draw', 'train'].includes(key) ? 0 : 40, back: true})), table = steps.usesHTML({uses, on: 'image'}, {name: id => ({image: '生圖模型', ollama: 'Qwen4'})[id], keep: 300});
+  assert.match(table, /現在在顯示卡上/); assert.match(table, /畫完會留 5 分鐘/); assert.match(table, /data-set="helper:builtin"/); assert.doesNotMatch(table, /undefined|NaN/);
+});
+
+test('the table of the tasks does not contradict itself', () => {
+  const names = {name: id => ({image: '生圖模型', builtin: '官方 8B', clip: '8B', ollama: 'Qwen4'})[id], keep: 300}, row = (one, more = {}) => steps.usesHTML({uses: [{key: 'read', ids: ['builtin'], cost: 0, ...one}], on: ''}, {...names, ...more}).match(/<details[\s\S]*<\/details>/)[0];
+  // The model of the image model is on the card beside it, however long it takes until the picture models are back.
+  let read = row({cost: 7.9, gone: true, back: true}); assert.doesNotMatch(read, /要離開|要換模型/); assert.match(read, /多載入/); assert.match(read, /看完就離開，下一張圖要再載入/);
+  read = row({cost: 3.4, back: true}); assert.match(read, /看完只要把生圖模型載回來/); assert.match(read, /class="far">要載回來</);
+  read = row(); assert.match(read, /不用另外載入/); assert.match(read, /class="near">不用換</); assert.doesNotMatch(read, /載回來/);
+  // Another one needs the card for itself, however quickly it is loaded. On a phone nobody sees the heading, so the words say what happens.
+  for (const id of ['ollama', 'clip']) { read = row({ids: [id], cost: 2, back: true}); assert.match(read, /class="near">要換模型</); assert.match(read, /class="far">要離開</); }
+  // Only a model in Ollama or Basalt writes several texts before the picture models come back.
+  const write = id => row({key: 'write', ids: [id], cost: 19, back: true}); assert.match(write('ollama'), /會先寫好幾份再換回來/); assert.match(write('clip'), /每一張都要換過去，再換回來/); assert.doesNotMatch(write('clip'), /先寫好幾份/);
+  // The other text model leaves the picture models where they are, when a text names them. Then no word says that they go.
+  for (const key of ['read', 'write', 'look', 'again']) { read = row({key, ids: ['clip'], cost: 7, back: false}); assert.match(read, /class="near">多載入</); assert.match(read, /class="far">留著</); assert.doesNotMatch(read, /換|要離開|載回來/); }
+  const seats = back => steps.usesHTML({uses: [{key: 'read', ids: ['clip'], cost: 7, back}], on: ''}, names); assert.match(seats(true), /要自己用整張卡/); assert.doesNotMatch(seats(false), /要自己用整張卡/);
+  // Nothing is kept: every picture loads its models, and the word in the row says the same as the sentence.
+  const none = row({key: 'draw', ids: ['image'], cost: 7.9}, {keep: 0}); assert.match(none, /每次載入/); assert.match(none, /約 8 秒/); assert.match(none, /畫完就離開/); assert.doesNotMatch(none, /不用換|留著/);
 });
 
 test('no function has the name of another one beside it, for the later one would take its place', () => {
