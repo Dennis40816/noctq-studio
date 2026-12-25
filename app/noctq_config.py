@@ -157,12 +157,14 @@ class Config:
             raise ConfigError('vision_models must hold Ollama model tags, each with the name to show or an empty text.')
         self.basalt_exe = _path(merged['basalt_exe'], base) if merged['basalt_exe'] else None
         self.basalt_options = merged['basalt_options']
-        self.basalt_models, called = {}, {}  # The name of the file without its ending is the name of the model.
-        for file, name in merged['basalt_models'].items():
+        self.basalt_models, self.basalt_own, called = {}, {}, {}  # The name of the file without its ending is the name of the model.
+        for file, said in merged['basalt_models'].items():
             path = _path(file, base)
-            if path.suffix != '.basalt' or not _TAG.fullmatch(path.stem) or path.stem in self.basalt_models or not isinstance(name, str):
-                raise ConfigError('basalt_models must hold .basalt files, each with the name to show or an empty text.')
-            self.basalt_models[path.stem], called['basalt:' + path.stem] = path, name.strip()
+            said = {'name': said} if isinstance(said, str) else said if isinstance(said, dict) and not set(said) - {'name', 'options'} else {'name': None}
+            name, own = said.get('name', ''), said.get('options', {})
+            if path.suffix != '.basalt' or not _TAG.fullmatch(path.stem) or path.stem in self.basalt_models or not isinstance(name, str) or not isinstance(own, dict):
+                raise ConfigError('basalt_models must hold .basalt files, each with the name to show, an empty text, or {"name": ..., "options": {...}}.')
+            self.basalt_models[path.stem], self.basalt_own[path.stem], called['basalt:' + path.stem] = path, own, name.strip()
         self.training_model = merged['training_model'].strip()
         if self.training_model and not _TAG.fullmatch(self.training_model):
             raise ConfigError('training_model must be an Ollama model tag, or the name of a file in basalt_models.')

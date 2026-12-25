@@ -165,6 +165,22 @@
 
 `basalt_options` 可以加上 Basalt 自己的設定。Qwen4-35B 建議加 `--set basalt_options.kv=int8`，對話用的記憶體會少一半。螢幕也接在同一張顯示卡時，加 `--set basalt_options.vram-reserve-mib=1000`，畫面比較不會卡。工作台預設一次最多讀 32768 個 token（`max-context`），並替電腦留下 4096 MiB 的記憶體（`ram-reserve-mib`），兩個都可以改。寫訓練圖的描述時，預設同時處理 4 張圖（`max-running`），填 1 就是一次一張，見[訓練說明](docs/TRAIN-STYLE.md#basalt-會同時處理-4-張圖)。
 
+已經有設定檔，只想再加一個模型時，用這一行。它只改 `basalt_models`，別的設定一個字都不動，舊檔會先備份：
+
+```powershell
+.\Setup-NoctQ.ps1 --basalt-model D:/Basalt/models/模型檔.basalt --name 顯示的名字 --option spec=0 --option kv=int8
+```
+
+`--option` 是只給這個模型的 Basalt 設定，可以寫很多個，也可以不寫。它比 `basalt_options` 優先，別的模型不受影響。對同一個檔案再執行一次，會改它的名字或設定。
+
+每個檔案要的設定不一樣，同一個模型的不同檔案也是。例如 Muse Glimmer 1.5 30B 的 3.00 bpw 檔案，在 16 GB 的顯示卡上要這些設定才載得進去：
+
+```powershell
+.\Setup-NoctQ.ps1 --basalt-model D:/Basalt/models/Muse-Glimmer模型檔.basalt --name Glimmer --option spec=0 --option kv=int8 --option max-context=32768 --option vram-reserve-mib=600 --option reasoning-wrap-up=bare
+```
+
+最後一項是給一定會先思考的模型用的。沒有選思考強度時，工作台會讓它馬上停止思考，直接回答。
+
 重新啟動工作台，選單就會多出這個模型。你不用自己開 Basalt，第一次提問時工作台會啟動它，載入約 30 到 40 秒。要生圖或訓練時，工作台會先把它卸下。
 
 工作台設定和訓練頁的選單都會列出來。沒有選別的時候，仍然使用 `vision_model` 那一個。

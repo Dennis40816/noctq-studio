@@ -65,7 +65,8 @@ def is_large(helper):
 
 def at_once(helper):
     """How many questions this helper answers at the same time. Only Basalt has room for several."""
-    return noctq_basalt.at_once() if is_large(helper) and noctq_ollama.MODELS.get(current(helper)) in noctq_basalt.MODELS else 1
+    model = noctq_ollama.MODELS.get(current(helper)) if is_large(helper) else None
+    return noctq_basalt.at_once(model) if model in noctq_basalt.MODELS else 1
 
 
 def text_graph(system, text, seed, *, helper=BUILT_IN, pictures=(), temperature, tokens, look):
