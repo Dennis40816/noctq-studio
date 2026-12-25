@@ -9,6 +9,7 @@ import json
 import math
 import re
 import sys
+import time
 
 from aiohttp import web
 
@@ -20,7 +21,7 @@ assert set(config['server']) <= {'host', 'port', 'lazy', 'totals-file'}
 assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vision', 'vision-cache-mib', 'vram-reserve-mib', 'ram-reserve-mib', 'idle-unload', 'fit-max-tokens'}
 EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
 state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
-         'most': 0, 'seats': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
+         'most': 0, 'seats': [], 'loaded_at': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
 
 
 def tokens(text):
@@ -68,6 +69,8 @@ async def chat(request):
         return web.json_response({'error': {'message': 'unknown reasoning effort'}}, status=400)
     if state['fail']:
         return web.json_response({'error': {'message': 'D:/a/private/path does not fit'}}, status=state['fail'])
+    if state['loaded'] != body['model']:
+        state['loaded_at'].append(time.time())
     state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
     state.update(most=max(state['most'], state['busy']), seats=[*state['seats'], (request.headers.get('x-session-id'), request.headers.get('x-session-conversations'))])
     try:

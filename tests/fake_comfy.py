@@ -4,6 +4,7 @@ Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
 code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
 one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+It answers with "loaded_at", a list of [when, the files of the models that a graph had to load]. loading is how many seconds that takes.
 """
 import asyncio
 import contextlib
@@ -15,6 +16,7 @@ import random
 import re
 import struct
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -30,13 +32,23 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
 counts = {'free': 0, 'prompt': 0}
 cancelled = set()
+there = set()  # The models in the memory. Like ComfyUI by default, it only keeps those that the running graph names.
 NODES = json.loads(Path(__file__).with_name('node_info.json').read_text(encoding='utf-8'))
+
+
+async def load(graph):
+    named = {value for n in graph.values() if n['class_type'] in ('UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly', 'ModelPatchLoader', 'CheckpointLoaderSimple') for key, value in n['inputs'].items() if key.endswith('name')}
+    if missing := named - there:
+        state['loaded_at'].append([time.time(), sorted(missing)])
+        await asyncio.sleep(state['loading'])
+    there.intersection_update(named)
+    there.update(named)
 
 
 async def tell(client, kind, data):
@@ -127,6 +139,7 @@ async def work():
         client = extra.get('client_id')
         status = {'status_str': 'success', 'completed': True, 'messages': []}
         outputs = {}
+        await load(graph)
         await tell(client, 'execution_start', {'prompt_id': pid})
         if any(n['class_type'] == 'SDPoseKeypointExtractor' for n in graph.values()):
             state['last_pose'] = graph
@@ -269,6 +282,7 @@ async def cancel(request):
 
 async def free(request):
     counts['free'] += 1
+    there.clear()
     return web.Response()
 
 

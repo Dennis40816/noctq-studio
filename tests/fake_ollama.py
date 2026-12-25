@@ -6,18 +6,19 @@ For an answer that comes letter by letter in /api/chat there are also "pace" (se
 of an error behind the answer), "refuse" (the text of an error with status 400), "falls" (how often the model ends while it is loaded) and "num_ctx" (of the model file). "vram" is the
 memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
 Ollama from before 0.34.3}, and "thought" is what a model that shall think writes before its answer.
-"leaving" is how many seconds a model takes to leave the card.
+"leaving" is how many seconds a model takes to leave the card. "loaded_at" is when a question had to load its model.
 """
 import asyncio
 import json
 import re
 import sys
+import time
 
 from aiohttp import web
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
-         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': '', 'falls': 0}
+         'pace': .01, 'error_line': '', 'refuse': '', 'num_ctx': 0, 'vram': 0, 'there': None, 'levels': {}, 'thought': '', 'falls': 0, 'loaded_at': []}
 
 
 def began(body):
@@ -25,6 +26,8 @@ def began(body):
     there = [body['model'], (body.get('options') or {}).get('num_ctx', state['num_ctx'])]
     new = not state['loaded'] or state['there'] != there
     state.update(asked=body, loaded=True, chats=state['chats'] + 1, loads=state['loads'] + new, there=there)
+    if new:
+        state['loaded_at'].append(time.time())
     return new
 
 

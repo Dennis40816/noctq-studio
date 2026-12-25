@@ -41,6 +41,11 @@ def letters(files):
     return ''.join(sorted(map(letter, files), key='BCPULSKVOQ'.index))
 
 
+def engine_letter(helper):
+    """The same for a large model: O in Ollama, Q in Basalt."""
+    return 'Q' if helper.startswith('basalt') else 'O'
+
+
 def files_of(graph):
     """The files of the models that a graph names."""
     return frozenset(value for node in graph.values() if 'Loader' in node['class_type'] for key, value in node['inputs'].items()
@@ -218,7 +223,7 @@ class Card:
             if self.large == step['large']:
                 return None
             self.empty()
-            what, self.large = 'Q' if name.startswith('basalt') else 'O', step['large']
+            what, self.large = engine_letter(name), step['large']
         else:
             if self.large:
                 self.empty()
@@ -397,7 +402,7 @@ class Way:
     def __init__(self, plan=lambda card: [], card=None, changed=lambda: None, clock=time.monotonic):
         self._plan, self._changed, self._clock, self._began, self._lock = plan, changed, clock, clock(), threading.RLock()
         self._sampled = None  # (the first step that was counted, when) as long as the second one is not there.
-        self.seen, self.over, self.rows = [], '', []
+        self.seen, self.over, self.rows, self._ended = [], '', [], 0
         self._left = card.who() if card else ''
         self.ready(card or Card())
 
@@ -425,7 +430,7 @@ class Way:
                     self.seen.pop()
             if key == 'load':
                 planned = next((r for r in self.rows if r['key'] == 'load' and r['id'] == name), {})
-                more = {**{k: planned[k] for k in ('leaves', 'how') if k in planned}, **more}
+                more = {**{k: planned[k] for k in ('leaves', 'how') if k in planned}, **({'what': engine_letter(name)} if name in CONFIG.large else {}), **more}
             self.seen.append({'key': key, 'id': name, 'from': now, 'to': None, **{k: v for k, v in more.items() if v}})
         self._changed()
 
@@ -480,11 +485,11 @@ class Way:
                     self.seen[-2]['to'] = self.seen[-1]['from'] = begun
 
     def close(self, over='done'):
-        """The job is over: done, bad or halt."""
+        """The job is over: done, bad or halt. The step where it did not go on stays open, so the page can tell which one it was."""
         with self._lock:
-            self.over = over
-            if self.seen and self.seen[-1]['to'] is None:
-                self.seen[-1]['to'] = self.now()
+            self.over, self._ended = over, self.now()
+            if self.seen and (over != 'done' or self.seen[-1]['to'] is None):
+                self.seen[-1]['to'] = self._ended if over == 'done' else None
             if over == 'done' and not any(s['key'] in ('draw', 'edit') for s in self.seen):  # No step was counted, so nobody knows when the load was over.
                 if load := next((s for s in reversed(self.seen) if s['key'] == 'load' and s['id'] == IMAGE), None):
                     load.update(key=next((r['key'] for r in self.rows if r['key'] in ('draw', 'edit')), 'draw'))
@@ -493,7 +498,7 @@ class Way:
     def view(self):
         """For the page, while it runs and after it failed."""
         with self._lock:
-            return {'now': self.now() if not self.over else max((s['to'] or 0 for s in self.seen), default=0), 'plan': self.rows, 'seen': [dict(s) for s in self.seen], **({'over': self.over} if self.over else {})}
+            return {'now': self._ended if self.over else self.now(), 'plan': self.rows, 'seen': [dict(s) for s in self.seen], **({'over': self.over} if self.over else {})}
 
     def kept(self):
         """For the result of the picture: the seconds of every step, and what was planned and fell away."""
