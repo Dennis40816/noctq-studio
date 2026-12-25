@@ -1470,6 +1470,10 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* Two lines of it instead of one that has to be pushed aside. */
  .advice{height:100%;flex-wrap:wrap;align-content:safe center;gap:0 12px;line-height:20px;white-space:normal;overflow:hidden auto}
  .advice>*{flex:0 1 auto;min-width:0}
+ #saidPoints{flex-wrap:wrap;gap:0 12px}
+ #saidPoints li{flex:0 1 auto;min-width:0}
+ #infoPrompt{max-height:none} /* the panel scrolls, not a box inside of it */
+ #desktop:has(#prompt:focus)>#notice{display:none} /* it waits until the words are written */
  #canvasChecks{display:block}
  #canvasChecks>*{display:inline;margin-right:8px}
  #canvasChecks>small{display:none} /* the panel about the picture has the share too */
@@ -1609,11 +1613,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(max-width:340px){#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:0}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:3px;font-size:13px}}
 /* A phone on its side with the keyboard open has five lines of height. They belong to the words and to the button that sends them. */
 @media(max-width:960px) and (max-height:300px){
- body:has(#prompt:focus) .topbar,#desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:not(#submit,#counter,#promptBar){display:none!important}
+ body:has(#prompt:focus) .topbar,#desktop:has(#prompt:focus) :is(.hello,#refGrid,#wayOn,#maskAdvice,#reel,#canvasToolbar,.foot),#desktop:has(#prompt:focus) .tools>:not(#submit,#counter){display:none!important}
  #desktop:has(#prompt:focus) #form>:is(#intentHint,#editHint,#shortText,#promptHelp,#adoptedStyle){display:none}
- #desktop:has(#prompt:focus) .tools{flex-wrap:nowrap}
- #desktop:has(#prompt:focus) .tools>#promptBar:not([hidden]){flex:0 1 auto;order:0}
- #desktop:has(#prompt:focus) .tools>#submit{order:1;flex:1 1 0;margin:0;min-height:40px;padding-inline:10px;white-space:nowrap}
+ #desktop:has(#prompt:focus) .tools>#submit{margin:0;min-height:40px}
  #desktop:has(#prompt:focus),#desktop:has(#prompt:focus) .composer{scroll-padding-bottom:56px}
 }
 /* The keyboard takes half of the page. While somebody types, only the picture and what is typed need the rest. */

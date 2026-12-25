@@ -412,12 +412,15 @@ function reason(e,offline){
  if(e instanceof TypeError)return '連不上工作台。'+offline;
  return e?.message||offline;
 }
-function hideNotice(){el('notice').hidden=true;el('noticeText').textContent='';el('noticeAction').onclick=null;}
+let noticeEnds=0;
+function hideNotice(){clearTimeout(noticeEnds);el('notice').hidden=true;el('noticeText').textContent='';el('noticeAction').onclick=null;}
 function showNotice(text,label='',action=null,failed=false){
  el('notice').classList.toggle('failed',failed);el('noticeText').textContent=text;
  el('noticeAction').hidden=!action;el('noticeAction').textContent=label;
  el('noticeAction').onclick=action?()=>{hideNotice();action();}:null;
  el('notice').hidden=false;
+ // On a phone it lies on the picture. What only tells something goes by itself.
+ clearTimeout(noticeEnds);if(!failed&&matchMedia(PHONE).matches)noticeEnds=setTimeout(hideNotice,8000);
 }
 el('noticeClose').onclick=hideNotice;
 function save(){keepOnce();try{localStorage.setItem(storage,JSON.stringify({prompt:prompt.value,preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,art,artPicked,artBefore,previous:restoredDraft||slots[0]?previous?.id??null:load().previous??null,pin,images:slots.filter(s=>s?.file).length+(regionFile?1:0),intent,adoptedStyle,negative:wantedNegative,promptEnabled,written,lengths,writes}));}catch{}}
@@ -662,6 +665,8 @@ for(const box of [writeFew,writeMost])box.onchange=()=>{
  // The other number follows when they would cross.
  lengths[writeKind()]=box===writeFew?n+'-'+Math.max(n,most):Math.min(few,n)+'-'+n;box.blur();lengthChanged();
 };
+// The key at the end of a number confirms it. It must not start the picture.
+writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;e.preventDefault();if(e.target===writeFew){writeMost.focus();writeMost.select();}else writeMost.blur();};
 // On a phone all of this waits behind one tile. The tile says what is chosen.
 function showWriting(short,own,writing){
  const now=lengthNow(),span=spanOf(now),told=!short?'補寫':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
@@ -692,7 +697,7 @@ const wantsDetails=()=>canWrite()&&!reviewed();
 // A new picture and a new look get more words. An edit is sent as it was typed: the model knows the picture, and every sentence more can say something wrong about it.
 // Each of the three keeps its own choice. An earlier job that is brought back has its own choice too, as long as its picture stays.
 let writes={new:true,look:true,edit:false},wroteAs=null;
-const writeKind=()=>usesText()?'new':prompt.value.trim()?'edit':'look';
+const writeKind=()=>usesText()?'new':prompt.value.trim()&&!isLook()?'edit':'look';
 const writesNow=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()];
 const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(),file:slots[0].file,on};};
 const writesDetails=()=>writesNow()&&wantsDetails();
@@ -1559,7 +1564,7 @@ function fillParts(j,same){
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
- el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});
+ el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>{replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});if(narrow.matches){studio.info(false);studio.make(true);}}; // The panel lies over the box there.
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
@@ -2406,7 +2411,7 @@ el('form').onsubmit=async e=>{
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    // The style stays: the next edit keeps it, and so does the next new picture.
    artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
-   prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold);
+   el('wideDone').click();prompt.value='';controls(true);save();if(!waits)studio?.show(j,true,hold); // The whole screen for the words has nothing more to show.
   }
   el('search').value='';el('filter').value='all';draw();
   if(newerDraft)toast('上一筆已送出，目前草稿已保留。');else if(waits)linedUp();
@@ -3627,13 +3632,14 @@ function createStudio(){
   if(place){const {id,library}=place,j=next.jobs.find(j=>j.id===id&&!j.archived_at&&!j.missing);place=null;if(j&&!job)show(j);if(library)openHistory(true);}
   if(!job){
    // Nothing on the canvas: follow the running job, so the finished picture lands here.
-   const now=!slots[0]&&next.active!==next.redrawing&&next.jobs.find(j=>j.id===next.active);
+   const now=!slots[0]&&(restoredDraft||!load().previous)&&next.active!==next.redrawing&&next.jobs.find(j=>j.id===next.active);
    if(now)follow(now);else if(desktop.dataset.view!==(slots[0]||occupied()?'stage':'home'))paint(false);
    return;
   }
   const updated=next.jobs.find(j=>j.id===job.id);
   if(!updated||updated.archived_at||updated.missing){leaveBase();source();return}
   const finished=!job.result&&!!updated.result;
+  if(finished&&(document.activeElement===prompt||prompt.value.trim()))making=true; // Somebody writes the next words. The box stays.
   job=updated;paint(finished||resultView);if(!info.hidden)fillInfo(job);
   if(finished)landed=job.id;
   if(landed&&!candidates){if(landed===job.id)followBase(job);landed=null;} // A series goes on from its last picture, not from each one that passes.
