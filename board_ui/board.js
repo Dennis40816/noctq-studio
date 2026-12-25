@@ -3008,7 +3008,8 @@ async function describe(i,original=false){
   el('styleText').textContent=styleText;el('styleAnswer').hidden=later;studio.refreshReport();
   el('styleZh').scrollTop=el('styleText').scrollTop=0;
   if(!later&&!matchMedia('(min-width: 1000px)').matches)el('styleAnswer').scrollIntoView({block:'nearest'});
-  toast((chinese?'中英分析已完成，':'英文分析完成，中文未取得，')+(later?'按「中英分析」查看。':'尚未加入提示詞。'));
+  if(later)toast(chinese?'中英分析已完成。':'英文分析完成，中文未取得。',()=>el('viewReport').click(),'查看');
+  else toast((chinese?'中英分析已完成，':'英文分析完成，中文未取得，')+'尚未加入提示詞。');
  }catch(e){err(reason(e,'讀圖沒有完成，提示詞未變更。'));}
  finally{finishVisionRequest();}
 }
@@ -3775,7 +3776,7 @@ function createStudio(){
  dock(false);
  el('expandReport').onclick=()=>dock(!reader.open);
  reader.oncancel=e=>{e.preventDefault();dock(false)};
- toggle.onclick=()=>{report.hidden=!report.hidden};
+ toggle.onclick=()=>{el('insight').open=false;report.hidden=!report.hidden};
  function refreshReport(){
   toggle.hidden=!styleText;toggle.setAttribute('aria-pressed',String(!report.hidden));
   if(!report.hidden){history.hidden=info.hidden=true;reveal.setAttribute('aria-expanded','false');el('historyToggle').setAttribute('aria-expanded','false');}
@@ -3897,6 +3898,7 @@ function createStudio(){
  function make(on){
   if(making===on)return;making=on;if(!on){openSet(false);refsOpen=false;el('wideDone').click();}else{about.close();openMore(false);if(desktop.classList.contains('column'))openInfo(false);} // It would lie on the box.
   if(!on&&!job&&!slots[0]){wall=true;job=newest();}
+  (on?el('insight').querySelector('.sheet'):el('deedRow')).append(toggle); // The last analysis is found where the next one is asked for, and else among the ways of the picture.
   paint(resultView||!!job?.result&&!slots[0]);foldRefs();if(!on)settle();
  }
  // With a mouse the cursor waits in the box, also while nobody sees it. The first key, or the first stroke of a Chinese keyboard, opens the panel and is not lost.

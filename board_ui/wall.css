@@ -212,6 +212,9 @@ button.cell{cursor:pointer}
 .fresh#desktop{--shape:var(--fresh)}
 .fresh :is(#canvasFrame,.blank,#stepCorner,#growLine){visibility:hidden}
 .fresh #canvasSurface{background-image:none!important}
+.fresh.column>:is(#about,#said,.batch-strip){visibility:hidden} /* they tell about a picture that is not there now */
+#insight #viewReport{display:flex;align-items:center;justify-content:start;width:100%;min-height:44px;margin-top:4px;padding:0 10px;gap:10px;font-size:14px}
+#insight #viewReport[hidden]{display:none}
 
 /* ---- the bar. Its shape never changes: this picture, a new one, everything else. */
 .composer{position:fixed;z-index:20;inset:auto var(--right) 0 0;display:grid;justify-items:center;gap:8px;padding:0 12px max(12px,env(safe-area-inset-bottom));pointer-events:none}
@@ -402,7 +405,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
 .column:not(.making)>.composer::before{height:calc(var(--foot) + var(--row) + 16px);background:linear-gradient(transparent,var(--night) 16px)}
 .column:not(.making)>.composer>.said{margin-bottom:var(--row)}
 .column #form{max-height:calc(100dvh - 48px)}
-.column.making>#about{visibility:visible}
+.column.making:not(.fresh)>#about{visibility:visible}
 .column.making>.composer::before{height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
 .column>#about.open{inset:64px var(--edge) calc(var(--foot) + var(--row) + 4px) auto;width:var(--col);max-height:none;margin:0;padding:16px 16px 8px}
 .column.abreast .batch-strip{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;width:var(--col);height:var(--row)}
@@ -556,6 +559,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #modeSwitch>button{padding:0 8px;gap:5px;font-size:14px}
  #modeSwitch img{width:26px;height:26px}
  #countMenu>label input{width:46px;padding-inline:6px;text-align:center}
+ .places>.place .folder-cover{display:none} /* its name needs the room */
 }
 @media(max-width:345px){#modeSwitch img{display:none}}
 @media(pointer:coarse){#setBox .sheet-back{width:44px;height:44px}#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}

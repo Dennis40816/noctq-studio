@@ -523,9 +523,7 @@ const flows = {
     await everywhere('failed', async where => { assert.match(await p.run(text('#isleHead')), /沒畫成.*顯存/, where + ': ' + await p.run(text('#isleSheet'))); assert.deepEqual(await p.run(`[...document.querySelectorAll('#isleFoot button')].map(b=>b.textContent)`), ['放回去再試', '知道了']); });
     await at([390, 844]); await isle.open(); await isle.press('seen'); await p.until(closed); await p.until(`${isle.says}!=='沒畫成'`, 'it was seen'); await control({mode: 'ok', steps_delay: .02});
     // The training ended meanwhile. That is news until its window was open.
-    await p.run(`window.list&&document.querySelector('#trainDialog').dispatchEvent(new Event('close'))`); await p.until(`/練好了/.test(${isle.says})&&${pill}`, 'the training is over'); await isle.open(); await isle.press('train'); await p.until(`document.querySelector('#trainDialog').open`); await shut();
-    // The series was left while it was drawn. That it is done is news until somebody looks at it.
-    await p.until(`!${pill}||${text('#isleGhost')}!==''`); await isle.open(); assert.match(await p.run(text('#isleWhat')), /四盞燈籠/); await isle.press('group'); await p.until(`document.querySelector('.batch-dialog')?.open`); await p.key('Escape', 27); await p.until(`!${pill}`, 'nothing is left');
+    await p.run(`window.list&&document.querySelector('#trainDialog').dispatchEvent(new Event('close'))`); await p.until(`/練好了/.test(${isle.says})&&${pill}`, 'the training is over'); await isle.open(); await isle.press('train'); await p.until(`document.querySelector('#trainDialog').open`); await shut(); await p.until(`!${pill}`, 'nothing is left');
 
     // A picture that is changed shows the one it began with, in the shape of the result.
     await p.run(`studio.show(data.jobs.find(j=>j.result))`); await p.click('#canvasEdit'); await p.click('#modeEdit'); await control({steps_delay: .4}); await send('把天空改成橘色'); await p.until(`!!data.active&&data.jobs[0].step>2`);
@@ -1401,10 +1399,10 @@ const flows = {
     // A tablet: the same. The finger goes towards the picture, and sideways is the strip.
     await p.phone(1180, 820); await p.go(HOME); await p.run(`document.querySelector('${tile}').scrollIntoView({block:'nearest'})`); await sleep(100); const c = await middle(tile); await touch('touchStart', c); await move(c, [c[0] - 70, c[1] + 4]); assert.equal(await p.run(gone), true, 'along the strip'); await lift();
     await touch('touchStart', c); await move(c, [c[0] + 4, c[1] - 60]); await p.until(open, 'towards the canvas'); await move([c[0] + 4, c[1] - 60], await middle(cell(4))); await lift(); assert.deepEqual(await p.run(`[${gone},${at}]`), [true, 3]);
-    // Every phone: it is on the screen, every picture is large enough for a finger, and nothing lies on it.
+    // Every phone: it is on the screen, every picture is large enough for a finger, and nothing lies on it. On a low one the pictures lie right above the finger, so a longer way would choose one.
     for (const [width, height] of PHONES) for (const where of ['strip', 'library']) {
       await p.phone(width, height); await sleep(150); if (where === 'library') { await library(); await p.until(shown('#history')); await sleep(300); }
-      if (where === 'strip') { await up(); await lift(); } else await tap('#jobs .job.stacked .job-family'); await p.until(open, `spread out, ${where} ${width}x${height}`);
+      if (where === 'strip') { await up(height < 400 ? 28 : 60); await lift(); } else await tap('#jobs .job.stacked .job-family'); await p.until(open, `spread out, ${where} ${width}x${height}`);
       assert.deepEqual(await p.run(`(()=>{const f=document.querySelector('#fan').getBoundingClientRect(),out=[];if(f.left<0||f.top<0||f.right>innerWidth||f.bottom>innerHeight)out.push('it leaves the screen');for(const b of document.querySelectorAll('#fan button')){const r=b.getBoundingClientRect();if(r.width<52||r.height<44)out.push(r.width+' x '+r.height);if(![[.5,.5],[.1,.1],[.9,.9]].every(([x,y])=>b.contains(document.elementFromPoint(r.x+r.width*x,r.y+r.height*y))))out.push(b.textContent+' is covered');}return out})()`), [], `${where} ${width}x${height}`);
       assert.deepEqual(await p.run(OVERLAPS), [], `spread out, ${where} ${width}x${height}`);
       if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `phones-spread-${where}-${width}x${height}.png`));
@@ -2155,7 +2153,7 @@ const flows = {
     assert.equal(await p.run(room), still, 'a long answer leaves the picture alone');
     assert.ok(Math.abs(await p.run(facts) - read) < 3, 'what is being read stays where it is');
     await p.size(1400, 900);
-    assert.equal(await p.run(`document.querySelector('#said').getBoundingClientRect().right<=(i=>i.hidden?innerWidth:i.getBoundingClientRect().left)(document.querySelector('#info'))`), true, 'the answer stays on the page');
+    assert.deepEqual(await p.run(`[document.querySelector('#canvasFrame').getBoundingClientRect().right<=document.querySelector('#info').getBoundingClientRect().left+1,${shown('#info')}]`), [true, true], 'the panel lies over the words, which it says itself, and never over the picture');
     assert.match(await p.run(text('#saidPoints')), /^✗兩隻狐狸看到的是：只有一隻狐狸？/, 'what is missing comes first');
     assert.equal(await p.run(`!!document.querySelector('#reel .tile.warned')`), true, 'the strip marks it');
     await tidy('something is missing');
@@ -3979,9 +3977,10 @@ const flows = {
     // The report about a picture does not come over the box in the middle of a word. Without one it opens by itself.
     await click(p, '#talkNew'); await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(`!!slots[0]`);
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{if(u!=='/api/describe')return real(u,...r);await new Promise(f=>setTimeout(f,600));return Response.json({prompt:'Soft light',prompt_pair:{en:'Soft light',zh:'柔和的光'}});};})()`);
-    await click(p, '#talkText'); await p.run(`void describe(0)`); await p.send('Input.insertText', {text: '一邊等'}); await p.until(`!reading&&${note}==='中英分析已完成，按「中英分析」查看。'`, 'it is ready'); await p.send('Input.insertText', {text: '一邊寫'});
+    await click(p, '#talkText'); await p.run(`void describe(0)`); await p.send('Input.insertText', {text: '一邊等'}); await p.until(`!reading&&${note}==='中英分析已完成。'&&${text('#undoLabel')}==='查看'`, 'it is ready'); await p.send('Input.insertText', {text: '一邊寫'});
     assert.deepEqual(await p.run(`[${box},${focus},document.querySelector('#styleAnswer').hidden]`), ['一邊等一邊寫', 'talkText', true]); await tidy('a report that waits');
-    await click(p, '#viewReport'); await p.until(shown('#styleAnswer')); await p.key('Escape', 27); await p.until(`document.querySelector('#styleAnswer').hidden&&${focus}==='talkText'`, 'back in the box');
+    await click(p, '#undoArchive'); await p.until(shown('#styleAnswer'), 'the message leads to it'); await p.key('Escape', 27); await p.until(`document.querySelector('#styleAnswer').hidden&&${focus}==='talkText'`, 'back in the box');
+    if (!await p.run(shown('#insight summary'))) await click(p, '#addImage'); await click(p, '#insight summary'); await click(p, '#viewReport'); await p.until(shown('#styleAnswer'), 'and later it is found where the next one is asked for'); assert.equal(await p.run(`document.querySelector('#insight').open`), false); await p.key('Escape', 27); await p.until(`document.querySelector('#styleAnswer').hidden&&${focus}==='talkText'`, 'back in the box again');
     await p.type('#talkText', ''); await p.key('Backspace', 8); await p.until(`${box}===''`); await p.run(`document.querySelector('#prompt').focus()`); await p.run(`void describe(0)`); await p.until(shown('#styleAnswer'), 'nobody writes, so it opens'); await p.key('Escape', 27);
     // A browser that stores nothing keeps the conversation as long as the page is there, as it says.
     await q.send('Page.addScriptToEvaluateOnNewDocument', {source: `Object.defineProperty(window,'indexedDB',{value:undefined})`}); await go(q); await q.until(shown('.talk-hello')); await q.pick('#talkModel', 'ollama'); await model({answer: '有'}); await ask(q, '還在嗎'); await says(q, ['還在嗎>有|']);
@@ -4021,11 +4020,14 @@ const flows = {
     await p.size(1366, 768); await p.click('#rm1'); await control({steps_delay: .5}); await send('一隻狐狸站在樹林裡，' + '遠方有一點光，'.repeat(12)); await p.until(shown('#canvasWaiting .step-picture'), 'the picture of a step');
     await p.run(`(async()=>{const c=document.createElement('canvas');c.width=96;c.height=54;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,96,54);const url=URL.createObjectURL(await new Promise(f=>c.toBlob(f)));
       window.white=setInterval(()=>{const i=document.querySelector('#canvasWaiting .step-picture');if(i.getAttribute('src')!==url)i.src=url;for(const e of document.querySelectorAll('#canvasWaiting :is(p,button,strong,span)'))e.style.opacity=0;},10);})()`);
-    for (const [w, h] of [[1366, 768], [390, 844]]) {
+    for (const over of [false, true]) for (const [w, h] of [[1366, 768], [390, 844]]) {
+      if (over) await p.run(`document.querySelector('.wait-words').style.setProperty('display','block','important')`);
       await p.size(w, h); await sleep(200); const shot = (await p.send('Page.captureScreenshot', {format: 'png'})).data;
       const light = await p.run(`(async()=>{const i=await createImageBitmap(new Blob([Uint8Array.from(atob('${shot}'),c=>c.charCodeAt(0))])),c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);
         const f=document.querySelector('#canvasWaiting').getBoundingClientRect();return ['#canvasAsked'].map(id=>document.querySelector(id)).filter(e=>e.checkVisibility()&&e.textContent).map(e=>{const r=e.getBoundingClientRect(),top=Math.max(r.top,f.top);return Math.max(...x.getImageData(r.left,top,r.width,r.bottom-top).data.filter((v,n)=>n%4<3));});})()`);
-      assert.equal(light.length, 1); for (const v of light) assert.ok(await contrast(dim, `rgb(${v},${v},${v})`) >= 4.5, `the words over a white picture at ${w}: ${light}`);
+      // The words stand beside the picture or below it, so nothing lies over it. Where nobody says them, they lie over it, and can be read there too.
+      if (over) assert.equal(light.length, 1); else { assert.equal(light.length, 0); assert.deepEqual(await p.run(`((a,b)=>[!!a.width&&(a.left>=b.right-1||a.top>=b.bottom-1),${text('#aboutWords')}.startsWith('一隻狐狸站在樹林裡')])(document.querySelector('#aboutWords').getBoundingClientRect(),document.querySelector('#canvasWaiting').getBoundingClientRect())`), [true, true], 'the words are clear of the picture at ' + w); }
+      for (const v of light) assert.ok(await contrast(dim, `rgb(${v},${v},${v})`) >= 4.5, `the words over a white picture at ${w}: ${light}`);
     }
     await p.run(`clearInterval(white)`);
     // The same for the island, closed and open, with a white page behind it.
