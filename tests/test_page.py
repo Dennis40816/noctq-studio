@@ -92,7 +92,7 @@ class PageTest(unittest.TestCase):
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
                 if name in ('trash', 'shelves', 'returned'):
                     env.fill_trash(230)
-                if name in ('reach', 'reach2', 'reach3'):
+                if name in ('reach', 'reach2', 'reach3', 'reach4'):
                     fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
                 if name == 'beside':
                     moving_pictures(env.folder)
@@ -119,7 +119,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('wall', 'column', 'create', 'reach', 'reach2', 'reach3', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs'):
+for _name in ('wall', 'column', 'create', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'stop', 'edit', 'base', 'keep', 'thumb', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'import', 'backup', 'live', 'trials', 'fingers', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':
