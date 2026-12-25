@@ -467,6 +467,9 @@ function createTalk(){
 
  // ---------- pictures ----------
  async function smaller(source){
+  if(typeof source==='string'){ // the address of a picture that the page shows with fewer pixels
+   const r=await fetch(source,{cache:'no-store'});if(!r.ok)throw Error();source=await r.blob();
+  }
   const picture=source instanceof Blob?await createImageBitmap(source):source,w=picture.naturalWidth??picture.width,h=picture.naturalHeight??picture.height,scale=Math.min(1,2048/Math.max(w,h)),cv=make('canvas');
   cv.width=Math.max(1,Math.round(w*scale));cv.height=Math.max(1,Math.round(h*scale));
   const ctx=cv.getContext('2d');ctx.imageSmoothingQuality='high';ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(picture,0,0,cv.width,cv.height);picture.close?.();
@@ -489,7 +492,7 @@ function createTalk(){
  function letGo(){for(const x of pictures)URL.revokeObjectURL(x.tile.querySelector('img').src);pictures=[];el('talkPictures').replaceChildren();showTiles();keepPictures();}
  const shownPicture=()=>{const photo=el('canvasPhoto');return !photo.hidden&&photo.complete&&photo.naturalWidth?photo:null;},add=el('talkAdd');
  add.addEventListener('toggle',()=>{if(add.open)el('talkCanvas').disabled=!shownPicture();});
- el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo]);};
+ el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo.getAttribute('src')===photo.dataset.of?photo:photo.dataset.of]);};
  // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
  function bring(ids){
   const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();

@@ -2666,6 +2666,21 @@ function initCompare(){
 }
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
+// A phone gets a finished picture with as many pixels as its screen has. All of it would be megabytes, and it comes as soon as somebody enlarges it.
+// url stays the picture itself: for the download, for 對照, for the area that is drawn and for whatever goes on from here.
+const viewOf=({url,thumb_url,size,alpha})=>{
+ if(!narrow.matches||!thumb_url||!size||alpha)return url;
+ const need=Math.min(screen.width,screen.height*size[0]/size[1])*devicePixelRatio;
+ return thumb_url+'?w='+Math.min(2048,Math.ceil(need/200)*200);
+};
+// Those that were shown last and those beside them stay in the memory of the page, for the browser itself keeps none.
+const views=new Map();
+function holdView(src,later=false){
+ const image=views.get(src)??new Image();views.delete(src);views.set(src,image);
+ if(!image.src){if(later)image.fetchPriority='low';image.onerror=()=>views.delete(src);image.src=src;}
+ if(views.size>(narrow.matches?8:4))views.delete(views.keys().next().value);
+}
+function keepBeside(beside){if(narrow.matches)for(const by of [1,-1]){const r=beside(by)?.result;if(r&&viewOf(r)!==r.url)holdView(viewOf(r),true);}}
 // Shows a picture as well as it is known, and better as soon as more of it has come. sources go from the smallest to the largest. Only when the largest cannot be read is the picture missing.
 function bringIn(photo,sources,shown=-1){
  const turn=photo.turn=(photo.turn??0)+1,all=[...new Set(sources.filter(Boolean))],coming=[];
@@ -2678,8 +2693,9 @@ function bringIn(photo,sources,shown=-1){
   image.decode().then(()=>show(src,n),()=>{if(image.naturalWidth)show(src,n);else if(photo.turn===turn&&n===all.length-1)photo.onerror?.();});
  });
 }
-const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('previewZoom'),[],{size:()=>previewJob?.result.size,grown:n=>{ // A picture of a training comes smaller than it is.
- const {whole,size}=previewJob?.result??{};if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
+const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('previewZoom'),[],{size:()=>previewJob?.result.size,grown:n=>{ // On a phone, and in a training, a picture comes smaller than it is.
+ const {whole,size,url}=previewJob?.result??{};if(url&&viewOf(previewJob.result)!==url&&previewPhoto.dataset.whole!==url){previewPhoto.dataset.whole=url;bringIn(previewPhoto,[previewPhoto.currentSrc,viewOf(previewJob.result),url]);}
+ if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
 }});
 let previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewLeads=true;
 // list: the pictures one can go on to from here, in their order. leads: the canvas goes along. The library stays as it is instead.
@@ -2705,13 +2721,14 @@ function fillPreview(job,open=()=>{},here=''){
  previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
  if(result.size)showClear(previewPhoto,result);else previewPhoto.classList.remove('clear');
- previewWiped(result.url);previewZoom.reset();bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',result.url]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
+ previewWiped(result.url);previewZoom.reset();delete previewPhoto.dataset.whole;bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',viewOf(result)]);open();previewTold.show(job.id?job:null); // The large one takes a while on a phone. All of it is in place before it opens, so the page is laid out once.
 }
 function turnPreview(by){
  const all=previewList(),at=previewAt(all),next=at<0?null:all[at+by];if(!next)return;
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
-const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;}});
+const previewBeside=by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;};
+const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:previewBeside});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -2727,8 +2744,10 @@ el('previewDrop').onclick=e=>{
 el('previewInfo').onclick=()=>{const job=previewJob;imagePreview.close();studio.show(job);studio.info(true);};
 setIcon(el('previewInfo'),'這張圖的提示詞與設定','M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18m0-10v6m0-9.5v.5');
 setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
-previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
-previewPhoto.onerror=()=>{if(imagePreview.open){previewPhoto.hidden=true;previewState.hidden=false;previewState.textContent='無法載入原圖，檔案可能已移動。';}};
+previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){if(previewPhoto.last&&!previewPhoto.dataset.whole){holdView(previewPhoto.getAttribute('src'));keepBeside(previewBeside);}previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
+previewPhoto.onerror=()=>{if(imagePreview.open){
+ const missing='無法載入原圖，檔案可能已移動。';if(previewPhoto.dataset.whole&&previewPhoto.naturalWidth){delete previewPhoto.dataset.whole;return toast(missing);} // The smaller one stays, and it is tried again when somebody enlarges it once more.
+ previewPhoto.hidden=true;previewState.hidden=false;previewState.textContent=missing;}};
 imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePreview;});
 imagePreview.addEventListener('click',e=>{if(backdropDown&&e.target===imagePreview)imagePreview.close();backdropDown=false;});
 imagePreview.addEventListener('close',()=>{
@@ -3285,7 +3304,7 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
   halt();boxes.clear();const g=geometry(pane),b=boxOf(pane[0]);
   if(Math.abs(ratio/g.fit-1)<.00001||(g.ratio/g.fit-1)*(ratio/g.fit-1)<-1e-12)ratio=g.fit; // It stops at all of it. A scale that only differs in its last digit is all of it too.
   const px=at.x-b.x-(at.x-b.x-x*g.dw)*ratio/g.ratio,py=at.y-b.y-(at.y-b.y-y*g.dh)*ratio/g.ratio;
-  put(pane,ratio/g.lead,px,py);if(ratio===g.fit)times=null;tell(times);refresh(pane);
+  put(pane,ratio/g.lead,px,py);if(ratio===g.fit)times=null;tell(times);refresh(pane);settled(pane);
  }
  // Two presses: all of it, or large around the place that was pressed. For a finger that is its own size too, unless that is hardly larger or very much. spot: the place on the picture, when the first press was elsewhere.
  function toggle(pane,at,touch,spot){
@@ -3339,7 +3358,7 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
   taken={times:at.w/g.nw/g.lead,px:at.x-b.x,py:at.y-b.y,leave};
   put(panes[0],taken.times,taken.px,taken.py);for(const p of points)down(p.id,{x:p.x,y:p.y,pane:panes[0]});
  }
- select.addEventListener('change',()=>{halt();select.querySelector('[data-wheel]')?.remove();times=null;boxes.clear();const g=geometry(panes[0]);if(g)tell(select.value==='fit'?null:g.ratio/g.lead,select.value);refresh();});
+ select.addEventListener('change',()=>{halt();select.querySelector('[data-wheel]')?.remove();times=null;boxes.clear();const g=geometry(panes[0]);if(g)tell(select.value==='fit'?null:g.ratio/g.lead,select.value);refresh();settled(panes[0]);});
  const observer=new ResizeObserver(()=>refresh());
  // idle: something that lies on the picture and has a use of its own. A second finger makes the two of them hold the picture.
  function listen(node,pane,idle=false){
@@ -3475,7 +3494,16 @@ async function compareVisible(base,output,stillSelected){
 }
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),info=el('info'),glow=el('glowImage');
- const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'),[],{away:()=>narrow.matches});
+ const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'),[],{away:()=>narrow.matches,size:()=>reduced()?shownOne()?.size:null,grown:()=>void whole()});
+ // of: the picture that stands on the canvas. A phone may show it with fewer pixels, see viewOf().
+ const shownOne=()=>resultView?job?.result:job?null:slots[0]?.result,reduced=()=>!!photo.dataset.of&&photo.getAttribute('src')!==photo.dataset.of,trueSize=()=>reduced()&&shownOne()?.size||[photo.naturalWidth,photo.naturalHeight];
+ // Enlarged it is the picture itself. The smaller one stays until all of that has come.
+ let coming='';
+ async function whole(){
+  const src=photo.dataset.of,image=new Image();if(!reduced()||coming===src)return;
+  coming=src;image.src=src;await image.decode().catch(()=>{});if(coming===src)coming='';
+  if(image.naturalWidth&&reduced()&&photo.dataset.of===src)photo.src=src;
+ }
  const report=el('styleAnswer'),reader=el('reader'),toggle=el('viewReport'),reveal=el('canvasInfo');
  let job=null,resultView=false,checkedPair=null,landed=null;
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
@@ -3608,19 +3636,20 @@ function createStudio(){
    el('canvasSave').download=job.result.image_path?.split(/[\\/]/).pop()||'noct-q.png';
   }
   wiped(src);
-  if(src&&photo.getAttribute('src')===src&&!photo.hidden)return;
+  const view=src&&shownOne()?viewOf(shownOne()):src;
+  if(src&&photo.dataset.of===src&&!photo.hidden){if(reduced()&&photo.getAttribute('src')!==view)photo.src=view;return;}
   el('canvasSize').textContent='';photo.hidden=true;
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
   const quick=src&&narrow.matches&&resultView&&!job.result.alpha&&job.result.thumb_url&&el('canvasZoom').value==='fit'; // The small picture is there at once, also far from the computer.
   el('canvasSurface').style.backgroundImage=quick?'url("'+job.result.thumb_url+'?w=640")':'';
   if(!src){
-   photo.removeAttribute('src');if(data.active)showRuntime();message(!job||job.id===data.active?'':job.status==='failed'?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(job.error&&!wasStopped(job)?'\n'+job.error:''):'排隊中，輪到後會自動開始。');return;
+   photo.removeAttribute('src');delete photo.dataset.of;if(data.active)showRuntime();message(!job||job.id===data.active?'':job.status==='failed'?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(job.error&&!wasStopped(job)?'\n'+job.error:''):'排隊中，輪到後會自動開始。');return;
   }
-  photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.src=src;if(!el('canvasWaiting').hidden)showRuntime();
+  photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.dataset.of=src;photo.src=view;if(!el('canvasWaiting').hidden)showRuntime();
  }
  photo.onload=()=>{
   photo.hidden=false;message('');zoom.refresh();el('canvasSurface').style.backgroundImage='';
-  el('canvasSize').textContent=photo.naturalWidth+' × '+photo.naturalHeight;renderDeeds();
+  el('canvasSize').textContent=trueSize().join(' × ');renderDeeds();holdView(photo.getAttribute('src'));if(resultView)keepBeside(beside);
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
   if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
  };
@@ -3634,7 +3663,7 @@ function createStudio(){
  // What can be done with this picture without writing a word.
  const subject=()=>resultView?{previous:job.id}:previous?.id?{previous:previous.id}:{file:slots[0].file};
  function renderDeeds(){
-  const w=photo.naturalWidth,h=photo.naturalHeight,larger=refineSize(limits.refine,w,h),p=presets[preset.value];
+  const [w,h]=trueSize(),larger=refineSize(limits.refine,w,h),p=presets[preset.value];
   el('refineNow').hidden=!larger;el('refineNote').textContent=larger?'構圖不變，細節重新畫過，放大到 '+larger.join(' × ')+(PAGE.turboLora&&!allSteps?'。約 20 秒。':'。約 1 分鐘。'):'';
   el('extendRatios').replaceChildren(...Object.keys(ASPECT_NAMES).filter(ratio=>extendSize(p,w,h,ratio)).map(ratio=>btn(ratio,()=>act({extend:ratio}),'button direct')));
   el('extendRatios').parentElement.hidden=!el('extendRatios').children.length;setButton();
@@ -3651,6 +3680,7 @@ function createStudio(){
  
  setIcon(el('backToLook'),'看圖和提示詞','M15 5l-7 7 7 7').append('看圖');el('backToLook').onclick=()=>{prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
+ for(const turned of [narrow,screen.orientation])turned?.addEventListener('change',()=>{if(reduced())paint(resultView);if(imagePreview.open&&previewJob&&!previewJob.wide&&!previewPhoto.dataset.whole)bringIn(previewPhoto,[previewPhoto.currentSrc,viewOf(previewJob.result)]);}); // Held the other way it needs other pixels.
  // The way on from a finished picture. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
   const on=resultView&&!job.archived_at,phone=narrow.matches&&on,look=phone&&!making,write=phone&&making;
@@ -3716,7 +3746,7 @@ function createStudio(){
  el('canvasCompare').onclick=()=>openCompare(job,el('canvasCompare'));
  el('canvasVersions').onclick=()=>window.noctqBatchView.openVersions(job.id,el('canvasVersions'));el('canvasStar').onclick=()=>void toggleStar(job);
  // What the large view needs to show the same as the canvas.
- const large=()=>[resultView?job:{result:{url:photo.src,size:[photo.naturalWidth,photo.naturalHeight]}},el('canvasLarge'),pictures,true,photo];
+ const large=()=>[resultView?job:{result:{...shownOne(),url:new URL(photo.dataset.of,location.href).href,size:trueSize()}},el('canvasLarge'),pictures,true,photo];
  el('canvasLarge').onclick=()=>openImagePreview(...large());
  el('canvasEdit').onclick=()=>{if(slots[0]&&intent==='edit'&&previous?.id===job.id)scrollCompose();else asPrevious(job,narrow.matches);};el('baseUse').onclick=()=>asPrevious(job,true);
  el('basePin').onclick=()=>{pin=!pinned();if(resultView)followBase(job);renderNext();save();};
