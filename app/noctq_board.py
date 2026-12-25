@@ -60,7 +60,7 @@ from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, draw_like, edit, fit, flatten, refine, stored, transparent
+from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
@@ -285,6 +285,11 @@ def encode_reference(data, dest, edge=sizes.STAGE_EDGE, own=False):
                 raise ValueError('請選 1 億像素以下的圖片。')
             if getattr(im, 'is_animated', False):
                 raise ValueError('請選靜態圖片，不支援動畫。')
+            if own and as_it_is(im, edge):
+                im.load()  # A damaged file fails here.
+                with dest.open('xb') as dst:
+                    dst.write(owned_png.without_text(data))
+                return []
             notes = []
             before = im.size
             im.draft('RGB', (edge, edge))

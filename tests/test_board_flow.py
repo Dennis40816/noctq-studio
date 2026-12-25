@@ -1,5 +1,6 @@
 """The whole path from the HTTP request to the finished PNG, with a synthetic ComfyUI."""
 import base64
+import hashlib
 import html
 import io
 import json
@@ -27,6 +28,7 @@ import alone  # noqa: E402, F401
 import noctq_styles
 from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import process_key
+from noctq_owned_png import without_text
 from noctq_supervise import keep
 
 
@@ -91,6 +93,23 @@ class BoardFlow(unittest.TestCase):
         self.assertEqual(job['status'], 'done', job)
         code, body = self.main.call('/image/' + job['id'], raw=True)
         self.assertEqual((code, body[:4]), (200, b'\x89PNG'))
+
+    def test_an_edit_of_a_drawn_picture_does_not_pack_it_again(self):
+        first = self.main.wait(self.main.submit())
+        drawn = (self.main.folder / 'comfy/output' / Path(first['result']['image_path']).name).read_bytes()
+        job = self.main.wait(self.main.submit(prompt='make it blue', previous=first['id']))
+        self.assertEqual(job['status'], 'done', job)
+        kept = (self.main.folder / 'data/references' / f"board-{job['id']}.png").read_bytes()
+        self.assertEqual(kept, without_text(drawn))
+        graph = json.loads(Image.open(io.BytesIO(self.main.call('/image/' + job['id'], raw=True)[1])).text['prompt'])
+        self.assertEqual([n['is_changed'] for n in graph.values() if n['class_type'] == 'LoadImage'], [[hashlib.sha256(kept).hexdigest()]], 'ComfyUI got the same file')
+        with Image.open(io.BytesIO(kept)) as a, Image.open(io.BytesIO(drawn)) as b:
+            self.assertEqual((a.text, a.tobytes()), ({}, b.tobytes()))
+        # A file from outside is packed anew.
+        job = self.main.wait(self.main.submit(prompt='make it blue', upload=base64.b64encode(drawn).decode()))
+        kept = (self.main.folder / 'data/references' / f"board-{job['id']}.png").read_bytes()
+        self.assertNotEqual(kept, without_text(drawn))
+        self.assertEqual(Image.open(io.BytesIO(kept)).tobytes(), Image.open(io.BytesIO(drawn)).tobytes())
 
     def finished(self, job):
         self.assertEqual(job['status'], 'done', job.get('error'))

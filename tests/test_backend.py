@@ -648,6 +648,30 @@ class Memory(unittest.TestCase):
 
 
 class Pictures(unittest.TestCase):
+    def test_a_stored_picture_goes_to_comfyui_as_it_is_and_shows_the_same(self):
+        """Every other kind of file is packed anew, as RGB, upright, on white and not larger than ComfyUI needs it."""
+        small, turned = picture((320, 200)), Image.Exif()
+        turned[0x0112] = 6
+        clear, solid, buffer = small.convert('RGBA'), small.convert('RGBA'), io.BytesIO()
+        clear.putalpha(100)
+        solid.putalpha(251)
+        kinds = {'rgb': (small, {}, True), 'solid': (solid, {}, False), 'clear': (clear, {}, False), 'turned': (small, {'exif': turned}, False), 'palette': (small.convert('P'), {}, False), 'grey': (small.convert('L'), {}, False),
+                 'one colour is clear': (small, {'transparency': small.getpixel((0, 0))}, False), 'large': (picture((reference.sizes.STAGE_EDGE + 40, 90)), {}, False)}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(reference, 'INBOX', Path(folder)):
+            for kind, (image, how, as_it_is) in kinds.items():
+                with self.subTest(kind):
+                    file = Path(folder) / 'a.png'
+                    image.save(file, 'PNG', **how)
+                    kept = reference.stored('a.png')
+                    with Image.open(file) as source:
+                        made = reference.flatten(reference.ImageOps.exif_transpose(source))
+                    made.thumbnail((reference.sizes.STAGE_EDGE,) * 2, Image.Resampling.LANCZOS)
+                    with mock.patch.object(reference.extension, 'png', side_effect=reference.extension.png) as pack:
+                        sent = Image.open(io.BytesIO(reference.packed(kept)))
+                    self.assertEqual((sent.mode, sent.size, sent.tobytes() == made.tobytes() == kept.tobytes()), ('RGB', made.size, True))
+                    self.assertEqual(pack.called, not as_it_is)
+                    self.assertEqual(Image.open(io.BytesIO(reference.packed(kept.crop((0, 0, 9, 9))))).size, (9, 9), 'what was made from it is not the file')
+
     def test_the_quick_way_to_shrink_a_mask_gives_the_same_mask(self):
         mask = Image.new('L', (211, 160), 0)
         pen = ImageDraw.Draw(mask)
