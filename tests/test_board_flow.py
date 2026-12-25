@@ -1822,6 +1822,7 @@ class Followed(unittest.TestCase):
         code, made = self.main.call('/api/redraw', {'id': jid})
         self.assertEqual((code, made['options']['missed']), (202, ['風箏']), made)
         self.assertEqual(self.repeated(jid)['id'], made['id'])
+        self.compared(made['id'])  # This check would take the answer that is meant for the next test.
 
     def test_new_work_ends_a_picture_that_nobody_asked_for(self):
         self.sees(self.MISSED)
