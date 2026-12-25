@@ -3627,7 +3627,8 @@ function createStudio(){
  el('deedCompare').onclick=()=>{el('deeds').open=false;el('canvasCompare').click();};el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};el('deedInfo').onclick=()=>{el('deeds').open=false;reveal.click();};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
- function show(j,output=true,hold=false){openHistory(false);making=false;follow(j,output,hold);}
+ let writing=false;for(const kind of ['focus','pointerdown','input'])prompt.addEventListener(kind,()=>{writing=true;}); // The cursor may still stand there from the words that were sent.
+ function show(j,output=true,hold=false){openHistory(false);making=writing=false;follow(j,output,hold);}
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
@@ -3647,7 +3648,7 @@ function createStudio(){
   const updated=next.jobs.find(j=>j.id===job.id);
   if(!updated||updated.archived_at||updated.missing){leaveBase();source();return}
   const finished=!job.result&&!!updated.result;
-  if(finished&&(document.activeElement===prompt||prompt.value.trim()))making=true; // Somebody writes the next words. The box stays.
+  if(finished&&(writing&&document.activeElement===prompt||prompt.value.trim()))making=true; // Somebody writes the next words. The box stays.
   job=updated;paint(finished||resultView);if(!info.hidden)fillInfo(job);
   if(finished)landed=job.id;
   if(landed&&!candidates){if(landed===job.id)followBase(job);landed=null;} // A series goes on from its last picture, not from each one that passes.
