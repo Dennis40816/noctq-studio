@@ -547,3 +547,17 @@ test('the place of the answer says what it waits for, and how it ended', () => {
   assert.equal(note({end: 'error', error: '這個模型不能看圖。', answer: ''}), '這個模型不能看圖。');
   assert.match(note({full: .85}), /^這段對話快滿了/); assert.equal(note({full: .85}, false), '', 'only under the last answer');
 });
+
+test('no function has the name of another one beside it, for the later one would take its place', () => {
+  const folder = path.join(__dirname, '..', 'board_ui');
+  for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.js'))) {
+    const above = [], seen = new Set();
+    fs.readFileSync(path.join(folder, file), 'utf8').split('\n').forEach((line, n) => {
+      if (!line.trim()) return;
+      const deep = line.search(/\S/), name = /^\s*(?:async )?function\*? +(\w+)/.exec(line)?.[1];
+      while (above.length && above.at(-1).deep >= deep) above.pop();
+      if (name) { const key = `${above.at(-1)?.n ?? -1} ${name}`; assert.ok(!seen.has(key), `${file}:${n + 1} ${name}`); seen.add(key); }
+      above.push({deep, n});
+    });
+  }
+});
