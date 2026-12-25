@@ -1562,7 +1562,7 @@ function showFollowed(j){
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing);
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>other?studio.show(other):void drawAgain(j);
 }
-setIcon(el('infoCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');
+setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
 function fillInfo(j){
  const key=JSON.stringify([j.id,noctqFolders.says(j),j.status,j.stage,j.error,j.missing,j.archived_at,j.result,j.prompt,j.options,lookState(j.id),otherOf(j)?.id,data.redrawing]);
  if(key===infoKey)return;
@@ -1570,14 +1570,13 @@ function fillInfo(j){
  holdPlace(body,same?[...body.children]:[],()=>fillParts(j,same));
 }
 function fillParts(j,same){
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;el('infoTypedCopy').onclick=()=>copy(said,'已複製你寫的文字。');
+ const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
  {const words=el('infoTyped'),more=el('infoTypedMore'),clip=open=>{words.classList.toggle('open',open);more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));};
  clip(false);requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});more.onclick=()=>clip(!words.classList.contains('open'));}
 
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
- el('infoCopy').onclick=()=>copy(sentText(j),'已複製提示詞。');
- el('infoRewrite').hidden=!said||!!j.archived_at;el('infoRewrite').onclick=()=>{replacePrompt(j.prompt,'已放進輸入區，可以修改後再送出。',{text:j.prompt});if(narrow.matches){studio.info(false);studio.make(true);}}; // The panel lies over the box there.
+ el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
@@ -3645,7 +3644,7 @@ function createStudio(){
  let making=false;
  const told=wireTold(el('aboutWords'),el('aboutFacts'),el('aboutMore'));
  function make(on){if(making===on)return;making=on;renderNext();}
- setIcon(el('aboutCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');el('aboutCopy').onclick=()=>void copy(asked(job),'已複製提示詞。');
+ 
  setIcon(el('backToLook'),'看圖和提示詞','M15 5l-7 7 7 7').append('看圖');el('backToLook').onclick=()=>{prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
  // The way on from a finished picture. While a picture is edited, the box itself says when it would change another one.
@@ -5064,7 +5063,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   finally{if(turn===fetching){fetching=null;showFile();}}
  };
  place.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();fetchFile.click();}};
- let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false;
+ let entries=[],selected='preset',before='',deleteArmed='',shots=[],shotsChanged=false,cover=null,coverChanged=false,unsaved=null,done=false,outdated=false;
  const shipped=key=>key==='preset'?GAME_LOOK:looks.find(x=>'s:'+x.id===key);
  const chosen=()=>shipped(selected)??entries[Number(selected)];
  const memory=new Map(),memoryKey=()=>entries[Number(selected)]?.name??selected;
@@ -5074,7 +5073,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  // Nothing in the window changes while a look is on its way to its folder.
  async function storing(work){
   const at=document.activeElement;dialog.inert=true;
-  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed)void readOwnLooks().catch(()=>{});}
+  try{await work();}catch(e){notify(reason(e,'請再試一次。'),true);if(e.changed){outdated=true;void readOwnLooks().catch(()=>{});}}
   finally{dialog.inert=false;at?.focus({preventScroll:true});}
  }
  const shotBox=el('recipeShots'),shotAdd=el('shotAdd'),shotFile=el('shotFile');
@@ -5282,14 +5281,15 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  };
  el('styleClose').onclick=()=>dialog.close();
  // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
+ // After another tab saved the same one, the window was asked to be opened anew, and then shows what that tab saved.
  const changed=()=>!!source.value.trim()&&(coverChanged||!asSaved());
  function bringBack({item,filled,files,newFiles,face,newFace}){
   open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
   refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
  }
  dialog.onclose=()=>{
-  if(!done&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
-  done=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
+  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){

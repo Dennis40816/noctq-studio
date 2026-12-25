@@ -515,6 +515,23 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #infoSent{position:relative}
 #infoCopy{position:absolute;top:-10px;right:-8px}
 #infoCopy svg{width:18px;height:18px}
+/* The words of a picture, to copy or to put into the box. */
+#wordsDialog{width:min(600px,calc(100vw - 28px))}
+#wordsDialog[open]{display:grid;gap:14px;align-content:start}
+.words-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.words-top h2{margin:0}
+.words-top .icon{margin-right:-8px}
+#wordsList,#wordsBefore{display:grid;gap:12px}
+#wordsList>section,#wordsBefore>section{display:grid;gap:8px;justify-items:start;padding:14px 16px;border-radius:14px;background:var(--hover)}
+.words-head{display:flex;align-items:center;gap:8px;width:100%}
+.words-head h3{margin:0;font-size:15px}
+.words-head .quiet{flex:1;min-width:0;overflow:hidden;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.words-head .button{flex:none}
+.words-text{margin:0;width:100%;font-size:15px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.words-text:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.words-text.quiet{font-size:14px}
+#wordsSteps>summary{padding:6px 0}
+#infoWords{justify-self:start}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 /* What was found in a list, point by point: in a picture, or before a training begins. */
 :is(#infoPoints,#trainNeeds ul,#modelList){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:6px;line-height:1.5}
