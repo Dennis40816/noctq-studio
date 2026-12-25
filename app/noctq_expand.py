@@ -510,7 +510,9 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
         added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
-    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{way}{reminder}', seed, helper, temperature=.6)
+    # After the long way a small model forgets which kind of dog it was. The request at the end keeps that.
+    again = f'\nThe request again: {text}' if way else ''
+    answer = _write(text, system, f'{text}\nFrame: {shape}{note}{way}{again}{reminder}', seed, helper, temperature=.6)
     answer = _unstyled(traditional(answer, text), text, style)
     return _full(_behind(text, answer), detail, further, text)
 

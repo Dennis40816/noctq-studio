@@ -286,14 +286,15 @@ class ShortPrompts(unittest.TestCase):
 
     def test_every_picture_of_a_batch_goes_another_way(self):
         lines = [[line for line in vary.direction(n, '一碗拉麵').splitlines() if line.startswith('- ')] for n in range(1, 101)]
-        self.assertEqual({len(found) for found in lines}, {5})
+        self.assertEqual({len(found) for found in lines}, {6})
+        self.assertEqual({found.pop() for found in lines}, {f'- {vary.KNOWN}.'}, 'the subject is the same in all of them')
         self.assertEqual(len({tuple(found) for found in lines}), 100)
         self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
         self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
 
     def test_what_the_request_says_is_never_changed(self):
         said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
-                                      'colours': 'The large colours:'}[name] in vary.direction(2, request, *how)]
+                                      'colours': 'these colours:'}[name] in vary.direction(2, request, *how)]
         everything = ['camera', 'light', 'surroundings', 'colours']
         for request, missing in (('一碗拉麵', []), ('夜晚的老街', ['light']), ('雨中的車站', ['light']), ('貓的特寫', ['camera']), ('一隻狗，白底', ['surroundings']), ('水墨畫，山谷', ['colours']),
                                  ('a fox at sunset, wide shot', ['camera', 'light']), ('穿紅色大衣的女子', [])):
@@ -302,6 +303,12 @@ class ShortPrompts(unittest.TestCase):
         self.assertEqual(said('一位旅人', None, ''), ['camera', 'light', 'surroundings'])
         self.assertIn('The motifs:', vary.direction(1, '海浪紋', 'tile'))
         self.assertEqual(said('海浪紋', 'tile') + said('一隻狗', 'none'), ['colours'] * 2, 'no place and no camera')
+        for n in range(1, 61):  # A colour, a pose or a material without an owner ended up on the subject.
+            told = vary.direction(n, '海邊的一隻柴犬')
+            self.assertIn('- The background, and clothes that the request does not describe, have these colours:', told)
+            self.assertIn(vary.KNOWN, told)
+            self.assertNotIn(vary.KNOWN, vary.direction(n, '海邊的一隻柴犬', 'none') + vary.direction(n, '海浪紋', 'tile'))
+            self.assertNotRegex(told, r'(?i)\bpose|material|everything else|\brare\b|empty')
 
     def test_only_the_first_answer_gets_the_direction(self):
         for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
@@ -314,6 +321,7 @@ class ShortPrompts(unittest.TestCase):
                 expand.expand(text, '16:9', 7, detail=detail, number=3)
             self.assertGreater(len(asked), 1)
             self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
+            self.assertEqual([f'The request again: {text}' in request for request in asked], [len(text) < 9] + [False] * (len(asked) - 1), 'a short one stands at the end as well')
 
     def test_a_length_in_numbers(self):
         for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
