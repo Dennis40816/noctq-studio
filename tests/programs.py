@@ -114,9 +114,12 @@ class Together:
             return subprocess.CompletedProcess(command, process.returncode, out, error)
 
 
-def room():
-    """How many browsers may run at once. A flow keeps nearly one core busy, and the computer has other work too."""
-    return max(1, int(os.environ.get('NOCTQ_TEST_BROWSERS') or max(4, (os.cpu_count() or 4) // 4)))
+def room(folder=PLACES):
+    """How many browsers may run at once. A flow keeps nearly one core busy, and the computer has other work too. The file "room" changes it for everyone, also for those who wait already."""
+    said = os.environ.get('NOCTQ_TEST_BROWSERS')
+    with contextlib.suppress(OSError):
+        said = said or (folder / 'room').read_text('ascii').strip()
+    return max(1, int(said) if (said or '').isdecimal() else max(4, (os.cpu_count() or 4) // 4))
 
 
 def _lock(path):
@@ -134,10 +137,13 @@ def _lock(path):
 @contextlib.contextmanager
 def place(browsers=1, folder=PLACES):
     """Waits until so many more browsers may run, and keeps their places. Gives the seconds that it waited."""
-    started, held, turn, count = time.monotonic(), {}, None, room()
+    if os.environ.get('NOCTQ_TEST_PLACED'):  # Whoever started this test keeps its place already.
+        yield 0
+        return
+    started, held, turn = time.monotonic(), {}, None
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        while len(held) < min(browsers, count):
+        while len(held) < min(browsers, count := room(folder)):
             # One at a time collects places. So two that need more than one never wait for each other.
             turn = turn or _lock(folder / 'turn')
             for n in range(count) if turn else ():
@@ -145,7 +151,8 @@ def place(browsers=1, folder=PLACES):
                     held[n] = file
             if len(held) < min(browsers, count):
                 time.sleep(.1)
-        turn.close()
+        if turn:
+            turn.close()
         yield time.monotonic() - started
     finally:
         for file in (turn, *held.values()):
