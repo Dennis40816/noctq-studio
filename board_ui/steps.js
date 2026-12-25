@@ -103,7 +103,7 @@ function lineHTML(rows,{tag='button',size=''}={}){
   if(r.key==='load'){out.push(`<span class="swap ${kind}"><span class="w">${sign('swap')}</span><span class="u">${r.sure===false?'可能':brief(spent(r))}</span></span>`);return;}
   if(i&&shown[i-1].key!=='load')out.push(`<span class="to${i>drawn&&drawn>=0?' after':''}">${sign('to')}</span>`);
   const under=r.state==='skip'?'寫好了':alone(r)?shortName(r.model):'';
-  out.push(`<span class="${kind}"><span class="w">${sign(STEPS[r.key][1])}<b>${STEPS[r.key][0]}${times(r)>1?' ×'+times(r):''}</b></span><span class="u${alone(r)?' who':''}">${safe(under)}</span></span>`);
+  out.push(`<span class="${kind}"><span class="w">${sign(STEPS[r.key][1])}<b>${STEPS[r.key][0]}${times(r)>1?`<i> ×${times(r)}</i>`:''}</b></span><span class="u${alone(r)?' who':''}">${safe(under)}</span></span>`);
  });
  const short=answer(rows,true)+'<i>模型</i>',waits=rows.some(r=>r.key==='wait'),say=rows.filter(r=>r.key!=='end').map(spoken).join('；')+'。'+planned(rows)+'，'+answer(rows)+'。';
  return `<${tag} class="way-line${out.some(x=>/class="u[^>]*>[^<]/.test(x))?'':' plain'}"${tag==='button'?' type="button" aria-haspopup="dialog"':''} aria-label="${safe('步驟：'+say)}">${out.join('')}${tag==='button'?`<span class="sum"><span class="w">${s==null?short:about(s)}</span><span class="u">${s==null?'時間未知':waits?'輪到起算':short}</span></span><span class="go">${sign('right')}</span>`:''}</${tag}>`;
@@ -179,11 +179,11 @@ function put(node,html){
  const fresh=document.createElement('template');fresh.innerHTML=html;const parts=[...fresh.content.childNodes],old=[...node.childNodes];
  parts.forEach((n,i)=>old[i]?take(old[i],n):node.append(n));old.slice(parts.length).forEach(n=>n.remove());dress(node);return true;
 }
-// It gives something up before anything is cut off: some room, the words of the wait and of what comes after the picture, their arrow, the names of the models, and at last all words. The signs stay.
+// It gives something up before anything is cut off: 1 some room, 2 the words of the wait and of what comes after the picture, 3 their arrow, 4 how many there are, 5 the names of the models, and at last 6 all words. The signs stay.
 function fit(line){
  if(!line?.clientWidth)return;
  const right=e=>e.getBoundingClientRect().right,edge=parseFloat(getComputedStyle(line).paddingRight)-1;
- for(const tight of '012345'){line.dataset.tight=tight;if(right(line.lastElementChild)<=right(line)-edge)return;} // On a computer the line is as wide as its words, so both are measured every time.
+ for(let n=0;n<7;n++){line.dataset.tight='1 2 3 4 5 6'.slice(0,n*2);if(right(line.lastElementChild)<=right(line)-edge)return;} // On a computer the line is as wide as its words, so both are measured every time.
 }
 
 // The steps of a job, whatever its state. [] when nobody knows them.

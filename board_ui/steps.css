@@ -25,14 +25,15 @@ button.way-line:focus-visible{outline-offset:-2px}
 .way-line .swap .u{color:var(--text)}
 .way-line .sum{margin-left:auto;padding-left:10px;text-align:right;justify-items:end}
 .way-line .sum .w{font-size:15px}
-.way-line .sum i{font-style:normal}
+.way-line i{font-style:normal}
 .way-line .go .way-i{width:14px;height:14px;color:var(--dim)}
 .way-line .later{opacity:.75}
-.way-line:not([data-tight="0"]){gap:4px}
-.way-line:not([data-tight="0"])>.swap:not(:first-child){margin-left:6px}
-.way-line:not([data-tight="0"])>.to{margin:0}
-.way-line:not([data-tight="0"]) .sum i,.way-line:is([data-tight="2"],[data-tight="3"],[data-tight="4"],[data-tight="5"]) :is(.wait,.after:not(.swap)) .w>b,
-.way-line:is([data-tight="3"],[data-tight="4"],[data-tight="5"])>.to.after,.way-line:is([data-tight="4"],[data-tight="5"]) .who,.way-line[data-tight="5"] .w>b{display:none}
+/* What it gives up when there is less room, see fit(). */
+.way-line[data-tight~="1"]{gap:4px}
+.way-line[data-tight~="1"]>.swap:not(:first-child){margin-left:6px}
+.way-line[data-tight~="1"]>.to{margin:0}
+.way-line[data-tight~="1"] .sum{padding-left:6px}
+.way-line[data-tight~="1"] .sum i,.way-line[data-tight~="2"] :is(.wait,.after:not(.swap)) .w>b,.way-line[data-tight~="3"]>.to.after,.way-line[data-tight~="4"] .w i,.way-line[data-tight~="5"] .who,.way-line[data-tight~="6"] .w>b{display:none}
 
 /* ---- The list. With room every step has its place on one line of time: where the bar is long, the time went. */
 .way-list{container-type:inline-size;color:var(--text)}
@@ -148,7 +149,7 @@ button.way-line:focus-visible{outline-offset:-2px}
 /* ---- A phone. The room for the line comes from the gaps above it. The size stands in the sheet that the line opens, except while somebody types one. */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  .foot{display:grid;justify-content:stretch;gap:0;margin:0 0 -8px}
- #wayBox{order:-1}
+ #wayBox{display:block;order:-1} /* Its room stays also while it is empty, so nothing jumps. */
  .way-line{width:100%;padding-inline:8px}
  .foot>span:not(#wayBox){justify-self:center;line-height:18px;padding-bottom:4px}
  #form:not(:has(#ownRow:not([hidden])))~.foot>#sizenote{display:none}

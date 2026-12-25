@@ -172,13 +172,15 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | `foretell()` | 從顯示卡現在的狀態，一步一步推算哪裡要載入模型。只計算，不碰顯示卡，也不問引擎 |
 | `Loaded` | 記下 ComfyUI 有哪些模型檔。每一張送出的圖（graph）都經過 `through()`，所以改了 graph 不用改這裡 |
 | `Card` | 計畫用的顯示卡：保留哪一種工作的模型、有哪些檔案、哪一個大模型 |
-| `Times` | 每一步平常幾秒，取最近五次的中位數。啟動時從歷史讀最近 200 張。沒有紀錄時用 `SECONDS` |
+| `Times` | 每一步平常幾秒，取最近五次的中位數。啟動時從歷史讀最近 200 張。沒有紀錄時用 `SECONDS`。每個大模型有自己的載入時間，因為大小差很多 |
 | `Way` | 一筆工作實際做了什麼。每次載入自成一步。執行中在工作的 `way`，畫完存在 `result.way` |
 
 - `POST /api/steps` 回傳一張新圖的步驟。傳 `uses` 時，回傳每件事用哪個模型和多花幾秒。
-- 列的欄位：`key` 是步驟，`id` 是模型，`usual` 是平常幾秒。載入另外有 `what`（檔案的代號，見 `letter()`）、`leaves`（誰要離開）和 `how`（`back` 是載回來）。`later` 是圖畫好後才做的。`sure: false` 是不能確定。
+- 列的欄位：`key` 是步驟，`id` 是模型，`usual` 是平常幾秒。載入另外有 `what`（檔案的代號，見 `letter()`）、`leaves`（誰要離開）和 `how`（`back` 是載回來）。`later` 是圖畫好後才做的。`sure: false` 是不能確定。`bad` 是那一步沒有成功，但工作繼續做，例如 Ollama 沒有那個模型。這種載入不算換模型，也不拿來估時間。
+- 正在畫的時候，下一張圖之前可能還有對話或別的工作台，見 `noctq_board.comes_between()`。它們用過後顯示卡是空的。
+- 沒有人會通知網頁 ComfyUI 重新啟動過，或有人在它自己的頁面畫圖。所以保留模型時，回覆裡有 `until`，網頁過那麼多秒會再問一次。
 - ComfyUI 預設只留下這張 graph 用到的模型，所以內建模型寫完字，生圖模型要再讀一次。`comfy_args` 有 `--cache-ram` 而且記憶體夠時不會，見 `keeps()`。
-- 新增一種步驟時，改 `KEYS`、`STEPS` 和那件事的函式（例如 `picture()`、`words()`）。會載入模型的程式碼用 `noctq_steps.told.get()(…)` 說出它正在做什麼。
+- 新增一種步驟時，改 `KEYS`、`STEPS` 和那件事的函式（例如 `picture()`、`words()`）。會載入模型的程式碼用 `noctq_steps.told.get()(…)` 說出它正在做什麼，沒有成功時說 `'failed'`。
 - `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。
 - 別的地方要畫同一張清單，呼叫 `taskSteps.show(節點, 工作)`。它自己會更新，並回傳每一列。`taskSteps.present(列)` 給只放得下一步的地方，`taskSteps.remains(列)` 是還要幾秒，不知道時是 `null`。
 - 樣式不能寫在 HTML 裡，所以長度放在 `data-v`，由 `dress()` 套上。用 `listHTML()` 自己組畫面時，要經過 `put()`。
