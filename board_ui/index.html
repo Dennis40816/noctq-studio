@@ -25,10 +25,12 @@
 <link rel="stylesheet" href="/static/four.css?v={{assets}}">
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
 <script defer src="/static/pick.js?v={{assets}}"></script>
+<script defer src="/static/shared.js?v={{assets}}"></script>
 <script defer src="/static/plan.js?v={{assets}}"></script>
 <script defer src="/static/take.js?v={{assets}}"></script>
 <script defer src="/static/howto.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
+<script defer src="/static/draft.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/room.js?v={{assets}}"></script>
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
@@ -201,6 +203,7 @@
    <div id="promptBar" hidden><button type="button" id="promptBack" class="ghost" title="復原" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.500 11.500 9 16M5 11.500h9.500a5 5 0 0 1 0 10H11"/></svg><span>復原</span></button><button type="button" id="promptClear" class="ghost" title="清空提示詞"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.500h11v13H9L3.500 12zM12 9.500l5 5M17 9.500l-5 5"/></svg><span>清空</span></button><button type="button" id="writeWide" class="ghost" hidden></button></div>
    <button type="button" id="backToLook" class="ghost" hidden></button>
   </div>
+  <p id="draftSay" class="shared-say" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <div class="attach" id="refGrid" hidden>
    <div class="ref" id="drop1"><button type="button" id="pick1" title="加入底圖" aria-label="加入底圖"><img id="thumb1" alt="底圖" hidden><span>底圖</span></button><button type="button" id="rm1" class="ref-remove" aria-label="移除底圖" hidden>×</button><span class="visually-hidden" id="name1"></span><input id="file1" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
@@ -344,6 +347,7 @@
  <button type="button" id="talkDown" class="button" hidden>往下看 ↓</button>
  <p id="talkCard"><span id="talkCardText" role="status"></span><button type="button" id="talkFree" class="text-action" hidden></button></p>
  <form id="talkForm" class="box">
+  <p id="talkSay" class="shared-say" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <p id="talkRoom" hidden><span role="status"></span><button type="button" class="text-action"></button></p>
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
@@ -563,6 +567,11 @@
  <p id="queueNote" class="quiet" role="status"></p>
  <ol id="queueList"></ol>
  <div class="actions"><button type="button" id="queueAll" class="text-action danger-outline" hidden>取消全部排隊</button></div>
+</dialog>
+<dialog id="draftsDialog" aria-labelledby="draftsTitle">
+ <div class="queue-head"><h2 id="draftsTitle">沒送出的</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉沒送出的" title="關閉（Esc）" autofocus>×</button></form></div>
+ <p id="draftsNote" class="quiet" role="status"></p>
+ <ol id="draftsList"></ol>
 </dialog>
 <dialog id="importDialog" aria-labelledby="importTitle"><form id="importForm" novalidate>
  <div class="answer-head"><h2 id="importTitle">匯入畫風</h2><button type="button" class="image-preview-close" id="importClose" aria-label="關閉匯入" title="關閉（Esc）">×</button></div>

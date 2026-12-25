@@ -81,7 +81,7 @@ const noctqHome=(()=>{
   first=known&&!now&&!done&&!(data.folders??[]).length;by('homeLow').classList.toggle('unknown',!known);
   const head=JSON.stringify([first,!!done,waits]);
   if(head!==heads){
-   heads=head;by('homeOn').hidden=first;by('homeTry').hidden=!first;by('homeOn').disabled=!done&&!waits;
+   heads=head;by('homeOn').hidden=first&&!waits;by('homeTry').hidden=!first||!!waits;by('homeOn').disabled=!done&&!waits;
    by('homeOn').querySelector('b').hidden=!waits;by('homeOn').lastChild.textContent=waits||'接著改';by('homeOn').title=waits?'接著寫：'+waits:'改最後畫好的那張';
    by('homeAll').replaceChildren();named(by('homeAll'),first?'全部範例':'全部圖片',first?'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z':'M4 5h9v14H4zM16 5h4v6h-4zM16 14h4v5h-4z',first?'全部範例':'全部圖片');
   }

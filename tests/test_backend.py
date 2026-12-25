@@ -953,14 +953,20 @@ class LeftForTheNext(unittest.TestCase):
 
     def test_a_stop_before_the_first_word_does_not_leave_the_model_behind(self):
         """It was there before the question, and nobody else looks after it any more."""
-        async def stopped(work):
+        begun = threading.Event()
+
+        async def stopped(work, begins=False):
             task = asyncio.ensure_future(work)
-            await asyncio.sleep(.1)
+            if begins:  # On a busy computer the thread that looks can start late.
+                self.assertTrue(await asyncio.to_thread(begun.wait, 20))
+            else:
+                await asyncio.sleep(.1)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             self.assertTrue(task.cancelled())
 
         def slow(model):
+            begun.set()
             time.sleep(.3)
             return True
 
@@ -968,7 +974,7 @@ class LeftForTheNext(unittest.TestCase):
             await asyncio.sleep(9)
         with self.subTest('while it is looked for'), tempfile.TemporaryDirectory() as folder, mock.patch.object(helper, 'LEASE', Lease(folder, 'test')) as lease, \
                 mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=slow, unload=mock.DEFAULT, chat=mock.DEFAULT) as engine:
-            asyncio.run(stopped(helper.ask('', '', helper='ollama', keep=60)))
+            asyncio.run(stopped(helper.ask('', '', helper='ollama', keep=60), begins=True))
             engine['unload'].assert_called_once_with('big:35b')
             self.assertFalse(engine['chat'].called)
             self.assertEqual(lease.describe()['state'], 'free')

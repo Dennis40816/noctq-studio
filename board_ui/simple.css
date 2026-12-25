@@ -149,3 +149,4 @@
  .style-adopted>.row>span{display:none}
 }
 @media(max-height:330px){#desktop:not([data-view=home]):has(#prompt:focus) #adoptedStyle{display:none!important}} /* It is back when the keyboard goes. */
+@media(max-height:700px){[data-view=home] #prompt.long~#addsRow:not([hidden]){display:none}} /* Long words need the room more. */

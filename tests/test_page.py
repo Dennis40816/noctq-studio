@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -51,9 +52,31 @@ def trial_pictures(folder):
             image.save(folder / f'{steps}-{scene}.jpg', quality=88)
 
 
+@contextlib.contextmanager
+def restarts(env, folder):
+    """A flow stops the workbench and starts it again with an empty file of that name, which goes away when it is done."""
+    over = threading.Event()
+
+    def look():
+        while not over.wait(.05):
+            for name, do in ('stop', env.board.kill), ('start', env.board.start):
+                note = Path(folder) / name
+                if note.exists():
+                    do()
+                    note.unlink()
+    watch = threading.Thread(target=look, daemon=True)
+    watch.start()
+    try:
+        yield
+    finally:
+        over.set()
+        watch.join(40)
+
+
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
+    TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2', 'twice')  # The phone and the computer at the same time.
 
     def flow(self, name):
         family = Together()
@@ -68,6 +91,8 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True, 'helper_clip': '', 'other_ollama_url': f'http://127.0.0.1:{port}'}
             if name == 'tabs':
                 more = {'ollama': True, 'basalt': True, 'helper_clip': ''}
+            if name in self.TWO:
+                more = {'tailscale': {}, **({'ollama': True, 'helper_clip': ''} if name in ('chat', 'carry', 'asks') else {})}
             if name in ('connect', 'away'):
                 more = {'tailscale': {'state': 'NeedsLogin'} if name == 'connect' else {}}
             if name == 'way':
@@ -76,8 +101,8 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('settings', 'models', 'effort', 'bring', 'endings'):
                 more = {'ollama': True, 'basalt': True}
-            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. These two begin there, because they turn the switch.
-            away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away')
+            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
+            away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
                               **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}),
                               **({'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M'} if name == 'phone' else {}),
@@ -90,7 +115,7 @@ class PageTest(unittest.TestCase):
                 if guest:
                     guest.start()
                 env.start()
-                if away:
+                if away or name in self.TWO:
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
                 if name in ('trash', 'shelves', 'returned', 'older'):
                     env.fill_trash(230)
@@ -100,6 +125,7 @@ class PageTest(unittest.TestCase):
                     moving_pictures(env.folder)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
+                picture((640, 480)).save(Path(folder) / 'third.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
                 if name in ('trials', 'fingers', 'closer'):
                     trial_pictures(Path(folder) / 'trials')
@@ -112,8 +138,9 @@ class PageTest(unittest.TestCase):
                 picture((1500, 520)).save(whole / 'more' / 'tall.png')
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
-                done = family.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                  timeout=240, among=OURS, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
+                with restarts(env, folder):
+                    done = family.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
+                                      timeout=240, among=OURS, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
@@ -121,7 +148,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in ('home', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'apart', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'pick', 'import', 'backup', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in ('home', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'pick', 'import', 'backup', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload', 'both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2', 'twice'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

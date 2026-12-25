@@ -49,8 +49,9 @@ export async function launch(folder, turn = 1, more = []) {
   // While a finger scrolled a long list, a browser drew nothing for up to 18 seconds. Its page still answered.
   const raw = (method, params = {}, sessionId) => new Promise((ok, bad) => { waiting.set(++last, {ok, bad}); setTimeout(() => bad(Error('no answer to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 60000).unref(); socket.send(JSON.stringify({id: last, method, params, sessionId})); });
 
-  async function page(width, height) {
-    const {targetId} = await raw('Target.createTarget', {url: 'about:blank'});
+  // beside: in a window of its own, so that it is looked at while the first page is, too.
+  async function page(width, height, beside = false) {
+    const {targetId} = await raw('Target.createTarget', {url: 'about:blank', ...(beside ? {newWindow: true} : {})});
     const {sessionId} = await raw('Target.attachToTarget', {targetId, flatten: true});
     const send = (method, params) => raw(method, params, sessionId), problems = [];
     listeners.push(m => {
@@ -60,6 +61,7 @@ export async function launch(folder, turn = 1, more = []) {
       if (m.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', {accept: true});
     });
     for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(domain + '.enable');
+    if (beside) await send('Emulation.setFocusEmulationEnabled', {enabled: true});
     if (process.env.NOCTQ_PAGE_SLOW) await send('Emulation.setCPUThrottlingRate', {rate: +process.env.NOCTQ_PAGE_SLOW}); // As on a slow computer, for this page alone.
     const p = {send, problems};
     p.size = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false});

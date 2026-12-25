@@ -31,6 +31,7 @@ import noctq_looks as looks
 import noctq_places as places
 import noctq_private as private
 import noctq_secret as secret
+import noctq_shared as shared
 import noctq_training as training
 from lab import Environment, picture, png
 
@@ -78,7 +79,7 @@ class Bench(unittest.TestCase):
         self.enterContext(mock.patch.multiple(private, HOME=self.home, STYLES=self.styles))
         self.enterContext(mock.patch.object(looks, 'STYLES', self.styles))
         self.enterContext(mock.patch.multiple(daily, HOME=self.home, LORAS=self.loras, STYLES=self.styles, DB=self.db, PLACE=base / 'backup', OUT=self.out, INBOX=self.inbox, CONFIG=config,
-                                              FILES={daily.WEIGHTS: self.loras, daily.REFERENCES: self.inbox, daily.PICTURES: self.out}))
+                                              FILES={daily.WEIGHTS: self.loras, daily.REFERENCES: self.inbox, daily.SHARED: base / 'shared', daily.PICTURES: self.out}))
         self.enterContext(mock.patch.multiple(auto, HOME=self.home, PLACE=base / 'backup', STATE=base / 'backup' / 'settings.json'))
         with contextlib.closing(sqlite3.connect(self.db)) as c:
             c.execute('PRAGMA journal_mode=WAL')
@@ -851,6 +852,64 @@ class Locked(Bench):
         self.assertFalse(out['failed'], out)
         self.assertEqual(self.everything(), want)
         self.assertIn('圖片 12 個', out['text'])
+
+    def table(self, *writes, look=lambda c: None):
+        """Write (id, n, body or None, key) as a page does, and read something."""
+        with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+            c.row_factory = sqlite3.Row
+            shared.prepare(c)
+            for id, n, body, key in writes:
+                shared.take(c, 'turn' if key == 'talk' else 'draft', id, 'phone', n, 0, body, key)
+            return look(c)
+
+    def words(self):
+        return self.table(look=lambda c: {row['id']: json.loads(row['body']) if row['body'] else row['how'] for row in c.execute("SELECT * FROM shared WHERE kind<>'store'")})
+
+    def test_drafts_and_conversations(self):
+        self.enterContext(mock.patch.object(shared, 'FOLDER', self.root / 'note'))  # Only the workbench writes there.
+        photos, folder = {'a' * 64 + '.png': b'one photo', 'b' * 64 + '.jpg': b'two photos', 'c' * 64 + '.webp': b'three photos'}, self.base / 'shared'
+        self.filled()
+        folder.mkdir()
+        for name, data in {**photos, shared.NOTE: b'x', '.half.tmp': b'y'}.items():
+            (folder / name).write_bytes(data)
+        self.table(('draft', 1, {'prompt': SEEN, 'pictures': [*photos]}, 'new'), ('sent later', 1, {'prompt': '會送出'}, 'new'), ('turn', 1, {'question': SEEN + '？'}, 'talk'))
+        # Nothing of them goes out without a password.
+        out = self.back_up(password=None, lock=None)
+        self.assertEqual((out['problem'], [name for name in self.names() if name.startswith(('私人', daily.SHARED))]), ('', []))
+        self.assertEqual(self.back_up()['missed'], [])
+        self.assertEqual(self.held(daily.SHARED), sorted(f'{daily.SHARED}/{name}' for name in photos), 'and no half')
+        for name, data in tree(self.there).items():
+            self.assertFalse([word for word in (*photos, *photos.values(), SEEN) if (word if isinstance(word, bytes) else word.encode()) in name.encode() + data], name)
+        self.assertIn((daily.SHARED, 3), [(g['kind'], g['files']) for g in daily.inside(self.there, daily.dates(self.there)[0])['kinds']])
+        self.assertEqual(daily.exposed(self.there, private.Marks(auto.state())), [])
+        # Meanwhile one is sent, one is changed, and one photo and the conversation are lost.
+        self.table(('sent later', 2, None, 'new'), ('draft', 2, {'prompt': '現在的'}, 'new'))
+        self.table(look=lambda c: c.execute("DELETE FROM shared WHERE kind='turn'"))
+        (folder / ('b' * 64 + '.jpg')).unlink()
+        want = daily.ITEMS['history']
+        text = self.restore(want)
+        self.assertEqual(text, {'text': '補回了草稿和對話的圖 1 個、對話 1 段。', 'failed': False})
+        self.assertEqual(self.words(), {'draft': {'prompt': '現在的'}, 'sent later': 'cleared', 'turn': {'question': SEEN + '？'}})
+        # On a new computer, whose workbench has made its own table, and on one whose release had none.
+        for place in ('two', 'three'):
+            self.move_to(place)
+            if place == 'two':
+                self.table(('own', 1, {'prompt': '新電腦上的'}, 'new'))
+            out = self.restore()
+            self.assertEqual((out['failed'], '沒送出的草稿 2 句、對話 1 段' in out['text']), (False, True), out['text'])
+            self.assertEqual({name: data for name, data in tree(self.base / 'shared').items()}, photos)
+            self.assertEqual({id: words.get('prompt') for id, words in self.words().items() if id != 'turn'}, {'draft': SEEN, 'sent later': '會送出', **({'own': '新電腦上的'} if place == 'two' else {})})
+            self.assertEqual(self.table(look=lambda c: c.execute("SELECT COUNT(*) FROM shared WHERE kind='store'").fetchone()[0]), 1, 'the table has the name of this computer')
+            self.assertIn('沒有缺少的東西', self.restore(want)['text'])
+
+    def test_a_backup_from_before_there_were_drafts(self):
+        self.enterContext(mock.patch.object(shared, 'FOLDER', self.root / 'note'))
+        self.filled()
+        self.back_up()
+        self.move_to('two')
+        self.table(('draft', 1, {'prompt': 'x'}, 'new'))
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual((self.words(), self.jobs()), ({'draft': {'prompt': 'x'}}, {'一隻狐狸': 'done'}))
 
     def test_a_date_brings_back_what_was_there_then(self):
         self.filled()
