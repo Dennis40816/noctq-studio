@@ -545,6 +545,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  #setOpen{gap:7px}
  :is(#circleOpen,#artOpen){padding:0 8px;gap:6px}
  #desktop:is(.few,[data-view=home]):not(.making)>#folderRow:not([hidden]){grid-row:7;margin:6px 6px 0}
+ #desktop[data-view=home]:not(.making)>#folderRow:not([hidden]){grid-row:1;margin:max(8px,env(safe-area-inset-top)) 6px 0} /* whoever keeps everything in folders sees them first */
  #desktop.few:not(.making)>#reel:not([hidden]){grid-row:6;padding:12px 14px 4px;gap:8px}
  #samples:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
  #samples>p{padding:max(20px,env(safe-area-inset-top)) 16px 14px}
