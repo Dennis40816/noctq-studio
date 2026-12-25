@@ -1,5 +1,5 @@
 /* The island: one pill near the top, and the page that grows out of it.
-   It is the only thing here that is half transparent. Nothing in it moves without end, or the blur would be painted anew all the time while the graphics card is busy.
+   It is the only thing here that is half transparent. Only the light of the card moves without end, in small steps and without the page being laid out or painted for it: each step is one more blur while the graphics card is busy.
    --isle-air: how much higher the place to press is than what can be seen of the pill, above and below.
    --isle-room: the line at the top of the page that the page leaves for it, always, so nothing moves when work begins or ends. */
 :root{--isle-size:40px;--isle-air:0px;--isle-room:calc(env(safe-area-inset-top,0px) + 52px);--isle-top:calc(var(--isle-room) - 46px)}
@@ -75,6 +75,12 @@
 .i-ring.need{color:#241a08}
 .i-ring.need::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--warn)}
 #isle .i-ring.need .i-svg{position:relative;stroke-width:3}
+/* The card answers: a light behind its sign breathes, in yellow while it works, slowly and in green while it rests. It goes out when nobody hears from the card any more. */
+.i-ring.live{--light:var(--hue);--breath:1.7s}.i-ring.live.calm{--light:var(--good);--breath:3s}
+.i-ring.live::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--light) 62%,transparent),color-mix(in srgb,var(--light) 22%,transparent) 70%);box-shadow:0 0 7px 1px color-mix(in srgb,var(--light) 60%,transparent);opacity:.7}
+#isle .i-ring.live .i-svg{position:relative;color:var(--text)}
+@media(prefers-reduced-motion:no-preference){html:not(.motion-off) .i-ring.live::before{animation:breathe var(--breath) steps(24) infinite alternate;will-change:opacity}}
+@keyframes breathe{from{opacity:.12}to{opacity:1}}
 .i-ring>img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
 
 /* ---- open ---- */

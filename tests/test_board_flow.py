@@ -577,6 +577,19 @@ class BoardFlow(unittest.TestCase):
         self.assertTrue(self.main.call('/api/write-preview', {'prompt': '一座燈塔'})[1]['text'].startswith('一座燈塔'))
         self.assertEqual(asked(), count + 3)
 
+    def test_words_to_avoid_reach_the_writer_and_the_image_model(self):
+        def told():
+            return json.dumps(self.main.control()['last_writer'], ensure_ascii=False)
+        words = {'prompt': '一隻狐狸走在雨中的街上', 'expand': True}
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
+        self.assertNotIn('does not want to see', told())
+        count = len(self.main.control()['asked'])
+        job = self.main.wait(self.main.submit(**words, negative='雨傘'))  # Not the words that were written without it.
+        self.assertEqual((job['status'], len(self.main.control()['asked']), job['result']['negative']), ('done', count + 1, '雨傘'), job)
+        self.assertIn('does not want to see this in the picture: 雨傘', told())
+        self.assertEqual(self.main.call('/api/write-preview', {'prompt': '一座燈塔', 'negative': '海鷗'})[0], 200)
+        self.assertIn('picture: 海鷗', told())
+
     def test_the_same_words_twice_are_two_pictures(self):
         words = {'prompt': '一隻貓坐在窗邊', 'expand': True}
         self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
@@ -2296,6 +2309,79 @@ class Basalt(unittest.TestCase):
         self.assertEqual(self.main.end_basalt(), '', 'it was ended already')
         self.assertEqual(self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True, helper=self.HELPER))['status'], 'done')
         self.assertEqual(self.main.end_basalt(), 'Stopped Basalt', 'and it starts again with the next question')
+
+
+class TwoModelsOfBasalt(unittest.TestCase):
+    """One engine with two models. The second always thinks, and needs settings of its own."""
+    FAST, MUSE = 'Fast-35B-Uncensored', 'Muse-30B-Attn3.50'
+    OWN = {'spec': 0, 'kv': 'int8', 'max-running': 2, 'max-context': 65536, 'reasoning-wrap-up': 'bare'}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, basalt={f'models/{cls.MUSE}.basalt': {'name': 'Muse', 'options': cls.OWN}}).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.call('/api/gpu-release', {})
+        self.ask(self.FAST)  # The engine runs from here on.
+        self.main.call('/api/gpu-release', {})
+        self.fast(answer='一艘小船', thought='', loaded=None, asked=None, unloads=0, loads=0, chats=0)
+
+    def fast(self, **values):
+        return self.main.control('basalt_url', **values)
+
+    def ask(self, name, think=None, **message):
+        """(answer, last line)"""
+        with put_question(self.main, [{'role': 'user', 'content': '這是什麼', **message}], 'basalt:' + name, think=think) as reply:
+            parts = [json.loads(line) for line in reply]
+        self.states = [p['state'] for p in parts if 'state' in p]
+        return ''.join(p['text'] for p in parts if 'text' in p and 'state' not in p), parts[-1]
+
+    def said(self):
+        return {key: value for key, value in self.fast()['asked'].items() if 'reasoning' in key or 'think' in key}
+
+    def test_each_has_its_name_its_levels_and_its_own_settings(self):
+        page = html.unescape(self.main.call('/', raw=True)[1].decode())
+        self.assertIn(f'["basalt:{self.FAST}", "{self.FAST}", "Fast", ["off", "low", "high", "xhigh"]], ["basalt:{self.MUSE}", "{self.MUSE}", "Muse", ["off", "low", "medium", "high", "xhigh"]]]', page, 'the second one has the level "off" from us, because it can be stopped')
+        self.assertIn(f'{{"basalt:{self.FAST}": 32768, "basalt:{self.MUSE}": 65536}}', page, 'the page knows how much each of them can read')
+        fast, muse = self.fast()['config']['models']
+        self.assertEqual(set(fast), {'alias', 'model'}, 'the first one has what it always had')
+        self.assertEqual({key: value for key, value in muse.items() if key not in ('alias', 'model')}, self.OWN)
+        self.assertEqual(self.main.run(f"import noctq_basalt as b, noctq_helper as h; print(b.at_once({self.FAST!r}), h.at_once('basalt:{self.MUSE}'), b.at_once())"), '4 2 4')
+
+    def test_the_conversation_goes_from_one_to_the_other_and_back(self):
+        note = self.main.folder / 'data/basalt/running.json'
+        before = note.read_text('utf-8')
+        for n, (name, context) in enumerate(((self.MUSE, 65536), (self.FAST, 32768), (self.MUSE, 65536)), 1):
+            for picture in ({}, {'images': ['aGk=']}):
+                answer, end = self.ask(name, **picture)
+                self.assertEqual((answer, end['done'], end['context']), ('一艘小船', 'stop', context))
+            seen = self.fast()
+            self.assertEqual((seen['loaded'], seen['loads'], seen['unloads']), (name, n, n - 1), 'the other one left first, and each was loaded once')
+        self.assertEqual(note.read_text('utf-8'), before, 'it is the same engine all the time')
+
+    def test_a_model_that_always_thinks_answers_at_once_without_a_level(self):
+        thought = '先看看這張圖裡有什麼' * 5
+        self.fast(thought=thought)
+        self.assertEqual((self.ask(self.MUSE)[0], self.said()), ('一艘小船', {'enable_thinking': False, 'reasoning_budget_tokens': 1}))
+        for level in ('low', 'medium', 'high', 'xhigh'):
+            self.assertEqual((self.ask(self.MUSE, level)[0], self.said()), ('一艘小船', {'reasoning_effort': level}), 'the engine keeps room for the answer by itself')
+        self.assertEqual((self.ask(self.FAST)[0], self.said()), ('一艘小船', {'enable_thinking': False}), 'the other one is asked as before')
+        self.assertEqual((self.ask(self.FAST, 'medium')[0], self.said()), ('一艘小船', {'enable_thinking': False}), 'it has no such level')
+        # A long thought is seen as one, so nobody takes the wait for a standstill.
+        self.fast(pace=.03)
+        self.assertEqual((self.ask(self.MUSE, 'high')[0], self.states[-1]), ('一艘小船', 'think'))
+        self.fast(pace=0)
+        # The short questions of the workbench have few tokens. The end of a thought is not taken from them.
+        code = "import asyncio, noctq_basalt as b\nprint(asyncio.run(b.chat('s', 't', model=%r, tokens=4))[::2])"
+        for name, tokens in ((self.MUSE, 36), (self.FAST, 4)):
+            self.assertEqual(self.main.run(code % name), "('一艘小船', True)")
+            self.assertEqual(self.fast()['asked']['max_tokens'], tokens)
 
 
 class Gateway(unittest.TestCase):

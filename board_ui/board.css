@@ -347,7 +347,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .told.steps p{--lines:2}
 .told b{margin-right:8px;font-size:13px;color:var(--dim)}
 .told.open{overflow:auto;scrollbar-width:thin}
-.told.open p{display:block}
+.told.open p{display:block;overflow:visible} /* else each one shrinks to the height that is left, and nothing is there to scroll */
 .told.open b{display:block;margin:0}
 .told-row{display:flex;align-items:center;gap:6px;min-height:36px;font-size:13px;color:var(--dim)}
 .told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}

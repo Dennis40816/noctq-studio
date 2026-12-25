@@ -246,6 +246,8 @@ const withSteps=(body,fast)=>fast?{...body,turbo:true}:body;
 const backdropNow=()=>usesText()?backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
 const wordless=()=>!!extendTo()||!usesText()&&backdropNow()==='none'||artAlone();
 const aspectNow=()=>isOwn(wantedAspect)&&ownLimits?wantedAspect:aspect.value,ownNow=()=>ownSize(aspectNow(),ownLimits);
+// One press for a phone that is held upright. For the server it is a typed size like any other.
+const PHONE_SIZE='820x1200';
 const textSize=()=>ownNow()??presets[preset.value]?.text[aspect.value]??[1920,1080];
 const ownRange=()=>'自訂尺寸的寬和高要在 '+ownLimits.least+' 到 '+ownLimits.most+' 之間，長邊不超過短邊的 '+ownLimits.shape+' 倍。';
 // With the fast model a new picture is as quick in the larger size, so the small one is offered where it saves time, or while it is chosen.
@@ -257,14 +259,14 @@ function renderChoices(){
  setTip('presetTip',...list.map(([,p])=>p.label+(p.note?'：'+p.note+'。':'')));
  const sizes=presets[key].text;
  aspect.replaceChildren(...Object.keys(sizes).map(ratioOption));
- if(ownLimits)aspect.add(new Option('自訂尺寸','own'));
- aspect.value=isOwn(wantedAspect)&&ownLimits?'own':Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';renderOwn();
+ if(ownLimits){aspect.add(new Option('手機 '+PHONE_SIZE.replace('x',' × '),'phone'));aspect.add(new Option('自訂尺寸','own'));}
+ aspect.value=isOwn(wantedAspect)&&ownLimits?wantedAspect===PHONE_SIZE?'phone':'own':Object.hasOwn(sizes,wantedAspect)?wantedAspect:'16:9';renderOwn();
  aspect.disabled=aspect.options.length<2;
 }
 function renderOwn(){
  const on=!!ownLimits&&isOwn(wantedAspect),bad=on&&!ownNow(),typed=wantedAspect.split('x');
  // A field that nobody sees must not keep the form from being sent.
- el('ownRow').hidden=el('ownWidth').disabled=el('ownHeight').disabled=!on||!usesText();
+ el('ownRow').hidden=el('ownWidth').disabled=el('ownHeight').disabled=!on||!usesText()||aspect.value==='phone';
  // The browser shows this beside the field when the form is sent.
  el('ownWidth').setCustomValidity(bad&&usesText()?ownRange():'');if(!on)return;
  for(const [n,id] of ['ownWidth','ownHeight'].entries()){const x=el(id);x.setAttribute('aria-invalid',bad);if(document.activeElement!==x)x.value=typed[n];}
@@ -290,8 +292,8 @@ function renderNegative(){
  el('negativeState').textContent=!changed?'':wantedNegative.trim()?' · 已修改':' · 不使用';
  el('negativeReset').hidden=!changed;renderSteps();markExtras();
 }
-el('negativeText').oninput=()=>{touchComposer();wantedNegative=el('negativeText').value;renderNegative();save();};
-el('negativeReset').onclick=()=>{touchComposer();wantedNegative=null;renderNegative();save();};
+el('negativeText').oninput=()=>{touchComposer();wantedNegative=el('negativeText').value;renderNegative();save();planAhead();};
+el('negativeReset').onclick=()=>{touchComposer();wantedNegative=null;renderNegative();save();planAhead();};
 const keepWarm=el('keepWarm');
 try{const v=localStorage.getItem('noctq.keepWarm');if([...keepWarm.options].some(o=>o.value===v))keepWarm.value=v;}catch{}
 keepWarm.onchange=()=>{try{localStorage.setItem('noctq.keepWarm',keepWarm.value)}catch{}};
@@ -551,11 +553,11 @@ const queue=(()=>{
  return {draw,join:rowsOf=>{more.push(rowsOf);}};
 })();
 // One line says how the next picture will be drawn, with the real values. Behind it are all the ways to change them.
-const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16'];
+const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16','phone'];
 let shapesDrawn='';
 function nameSettings(){
  const news=usesText(),own=news&&ownNow(),many=quantity.value||'?',style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖';
- const usual=wantedPreset==='quality',rest=[!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''],told=[wide,many+' 張',style?.name,...rest].filter(Boolean).join(' · '),seen=[wide,many+' 張',!news&&style?.name,...rest].filter(Boolean).join(' · ');
+ const usual=wantedPreset==='quality',rest=[!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''],told=[wide,many+' 張',style?.name,...rest].filter(Boolean).join(' · '),seen=[news&&aspect.value==='phone'?'手機':wide,many+' 張',!news&&style?.name,...rest].filter(Boolean).join(' · ');
  const words=el('setWords'),button=el('setOpen');if(words.textContent!==seen)words.textContent=seen;
  {const b=el('artOpen'),name=style?.name||'畫風';b.hidden=!news;b.classList.toggle('on',!!style);if(b.lastChild.textContent!==name)b.lastChild.textContent=name;b.title=style?'畫風：'+name:'選畫風';b.setAttribute('aria-label',b.title);}
  button.title='怎麼畫：'+told;button.classList.toggle('changed',!!style||!usual||many!=='1'||(news?aspect.value!=='16:9':!!size.value));
@@ -563,11 +565,11 @@ function nameSettings(){
  // The shapes stand there as shapes. The two lists stay what holds the choice.
  const list=news?aspect:size,offers=[...list.options].map(o=>[o.value,o.disabled]),key=JSON.stringify([news,offers,list.disabled]);
  if(key!==shapesDrawn){
-  shapesDrawn=key;const box=el('shapes'),order=x=>(n=>n<0?99:n)(['',...SHAPES].indexOf(x[0]));
+  shapesDrawn=key;const box=el('shapes'),order=x=>(n=>n<0?99:n)(['',...SHAPES].indexOf(x[0]));box.classList.toggle('nine',offers.length>8);
   box.replaceChildren(...offers.sort((a,b)=>order(a)-order(b)).map(([value,off])=>{
-   const b=btn('',()=>{list.value=value;list.dispatchEvent(new Event('change'));},'shape'),mark=document.createElement('i'),[w,h]=/^\d+:\d+$/.test(value)?value.split(':').map(Number):value?[1,1]:[4,3],k=20/Math.max(w,h);
+   const b=btn('',()=>{list.value=value;list.dispatchEvent(new Event('change'));},'shape'),mark=document.createElement('i'),[w,h]=/^\d+:\d+$/.test(value)?value.split(':').map(Number):value==='phone'?PHONE_SIZE.split('x').map(Number):value?[1,1]:[4,3],k=20/Math.max(w,h);
    mark.style.width=Math.round(w*k)+'px';mark.style.height=Math.round(h*k)+'px';if(value==='own'||!value)mark.style.borderStyle='dashed';
-   b.dataset.shape=value;b.disabled=off||list.disabled;b.append(mark,value==='own'?'自訂':value||'同原圖');b.setAttribute('aria-label',(news?'':'延伸到 ')+(value==='own'?'自訂尺寸':value?value+' '+(ASPECT_NAMES[value]??''):'和原圖一樣'));return b;
+   b.dataset.shape=value;b.disabled=off||list.disabled;b.append(mark,value==='own'?'自訂':value==='phone'?'手機':value||'同原圖');b.setAttribute('aria-label',(news?'':'延伸到 ')+(value==='own'?'自訂尺寸':value==='phone'?'直拿的手機，'+PHONE_SIZE.replace('x',' × '):value?value+' '+(ASPECT_NAMES[value]??''):'和原圖一樣'));return b;
   }));
   el('shapeTitle').textContent=news?'比例':'範圍';for(const x of [aspect,size])x.tabIndex=-1;
  }
@@ -798,7 +800,7 @@ prompt.onkeydown=e=>{
 };
 prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();planAhead();};
-aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
+aspect.onchange=()=>{touchComposer();const own=aspect.value==='own';wantedAspect=own?(ownNow()??presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value==='phone'?PHONE_SIZE:aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
 for(const id of ['ownWidth','ownHeight'])el(id).oninput=()=>{touchComposer();wantedAspect=el('ownWidth').value+'x'+el('ownHeight').value;controls(true);save();planAhead();};
 // Enter goes on to the next field. It must not send a picture whose height is still the old one.
 for(const [id,next] of [['ownWidth',el('ownHeight')],['ownHeight',prompt]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();next.focus();if(next!==prompt)next.select();}};
@@ -2652,7 +2654,6 @@ el('form').onsubmit=async e=>{
   if(details)body=withLength(withHelper({...body,expand:true}));
   else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
-  if((mode==='style'||!used.slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim();
   if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
   body=withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow());
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
@@ -3221,6 +3222,7 @@ async function draftBody(text,drawn=true){
  if(!look&&slots[0]?.look)body.plain=true; // the person took the style off
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
+ if((mode==='style'||!slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim(); // The writer hears of it too.
  if(seed!=='')body.seed=Number(seed);
  return body;
 }
@@ -3940,6 +3942,7 @@ function createStudio(){
  }
  el('bigOpen').onclick=()=>open(job);
  // The large picture of the wall goes away like every other one there: with its group, and it can come back.
+ el('bigCount').onclick=e=>{if(!samePress(e)&&job)window.noctqBatchView.openVersions(job.id,el('bigCount'));};
  el('bigDrop').onclick=e=>{if(!samePress(e)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
@@ -4039,7 +4042,7 @@ function createStudio(){
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
   el('canvasActions').hidden=!resultView;renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
-  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=everywhere<2;if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
+  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;if(el('bigCount').textContent!==String(everywhere)){el('bigCount').textContent=everywhere;el('bigCount').setAttribute('aria-label','這組 '+everywhere+' 張，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');noctqFolders.canvas(own?job:null);
   el('canvasStar').hidden=!resultView||!!job.archived_at;if(resultView)showStar(el('canvasStar'),job);
   el('canvasRedraw').hidden=!resultView||!missedPoints(job).length||!!job.archived_at||!!otherOf(job)||!!data.redrawing;
   // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
