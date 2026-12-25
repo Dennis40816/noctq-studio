@@ -524,7 +524,7 @@ const flows = {
     await clear(); await tile(1); await paint('#drawApply');
     await p.type('#prompt', 'only here'); await tile(0); await differs(1, '有選區，先不換'); assert.deepEqual(await p.run(`[!!regionFile,${shown('#canvasVeil')}]`), [true, false]); assert.deepEqual(await pin(), free);
     await p.run('hideToast()'); for (const [width, height] of sizes) {
-      await p.size(width, height); await sleep(60);
+      await p.size(width, height); await p.run('studio.make(true)'); await sleep(60);
       if (width > 360) await tidy('an area on another picture, ' + width); // With words and an area, the box leaves a screen of 360 × 740 no room for the picture and its tools.
       assert.deepEqual(await p.run(`['basePin','baseUse'].map(id=>{const b=document.querySelector('#'+id),r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&b.contains(document.elementFromPoint(r.x+4,r.y+r.height/2))&&b.contains(document.elementFromPoint(r.right-4,r.y+r.height/2))})`), [true, true], 'both can be pressed at ' + width);
     }
@@ -591,6 +591,84 @@ const flows = {
     assert.deepEqual(await p.run(`Promise.all(${JSON.stringify(app[1].icons)}.map(async i=>{const x=new Image();x.src=new URL(i.src,document.querySelector('link[rel=manifest]').href);await x.decode();return i.sizes==='any'||x.naturalWidth+'x'+x.naturalHeight===i.sizes;}))`), app[1].icons.map(() => true), 'every sign is there in its size');
   },
   // The same with a thumb on two phones. Nothing is pointed at, so what says which picture is changed can be seen, read and pressed as it is.
+  // A phone that only looks: the picture, what it was asked for, and what can be done with it. The box to write in comes with a press.
+  async look() {
+    const touch = (type, ...points) => p.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))});
+    const middle = e => p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector(${JSON.stringify(e)}).getBoundingClientRect())`), tap = async e => { const spot = Array.isArray(e) ? e : await middle(e); await Promise.all([touch('touchStart', spot), touch('touchEnd')]); await sleep(150); };
+    const drag = async (from, to, end = true) => { await touch('touchStart', from); for (let i = 1; i <= 8; i++) await touch('touchMove', from.map((v, k) => v + (to[k] - v) * i / 8)); if (end) await touch('touchEnd'); };
+    const now = `data.jobs.findIndex(j=>j.id===studio.current())`, long = '清晨的老街剛下過雨，石板路面映著兩側木造店家的暖黃燈光。一位穿深藍色風衣的女子撐著透明雨傘走在畫面右側。'.repeat(6);
+    await p.phone(390, 844); await p.go(HOME); await p.run(`document.querySelector('#writeDetails').checked&&document.querySelector('#writeDetails').click()`);
+    for (const words of ['a red fox', 'a green teapot', long]) await make(words);
+    // The words of the picture, a few lines of them, and all of them after a press.
+    await p.until(shown('#about')); assert.deepEqual(await p.run(`[${shown('#prompt')},${shown('#nextRow')},${text('#aboutMore')}]`), [false, true, '全文']); assert.ok((await p.run(text('#aboutWords'))).startsWith(long.slice(0, 40)));
+    const few = await p.run(`document.querySelector('#aboutWords').clientHeight`); await tap('#aboutMore'); assert.equal(await p.run(text('#aboutMore')), '收起'); assert.ok(await p.run(`document.querySelector('#aboutWords').clientHeight`) > few, 'more of the words'); await tidy('all the words of a picture'); await phones('all the words of a picture'); await p.phone(390, 844);
+    // Another picture shows its own words, short again. It moves with the finger, and slides in.
+    const [x, y] = await middle('#canvasFrame'); await p.run(`window.slid=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.classList?.contains('slide'))slid++;}).observe(document.querySelector('#canvasFrame'),{childList:true,subtree:true})`);
+    await drag([x + 90, y], [x - 60, y], false); assert.ok(await p.run('slid') > 0, 'the next picture comes along'); await touch('touchEnd'); await p.until(`${now}===1`, 'the next picture'); await p.until(`!document.querySelector('#canvasFrame .slide')`, 'and stands still');
+    assert.deepEqual(await p.run(`[${text('#aboutWords')},${shown('#aboutMore')}]`), ['a green teapot', false]);
+    // To write, and back. The words that were typed stay.
+    await tap('#canvasEdit'); await p.until(shown('#prompt')); assert.equal(await p.run(shown('#about')), false); await p.type('#prompt', 'make it blue'); await p.run('prompt.blur()'); await tap('#backToLook'); assert.deepEqual(await p.run(`[${shown('#about')},${shown('#prompt')},prompt.value]`), [true, false, 'make it blue']);
+    // Away with one press, and back again. The note goes on its own, and does not stand in the way of the next touch.
+    await tap('#canvasDrop'); await p.until(`data.jobs.length===2`, 'one picture less'); assert.equal(await p.run(shown('#undoArchive')), true); await tap('#undoArchive'); await p.until(`data.jobs.length===3`, 'and here again');
+    await p.run(`toast('一句說明')`); const began = Date.now(); await p.until(`document.querySelector('#toast').hidden`, 'a note goes'); assert.ok(Date.now() - began < 3000, 'after ' + (Date.now() - began) + ' ms');
+    await p.run(`toast('一句說明')`); await sleep(800); await tap([195, 120]); assert.equal(await p.run(`document.querySelector('#toast').hidden`), true, 'a touch beside it puts it away'); if (await p.run(`document.querySelector('#imagePreview').open`)) await p.key('Escape', 27);
+    // A picture of a group: this one alone, or the whole group.
+    await p.run(`studio.show(data.jobs[0])`); await tap('#canvasEdit'); await p.type('#prompt', 'at night'); await p.run(`document.querySelector('#submit').click()`); await p.until(`data.jobs.length===4&&data.jobs[0].status==='done'`); await p.until(shown('#dropMenu')); await tap('#dropMenu summary'); assert.deepEqual(await p.run(`[${shown('#dropOne')},${shown('#dropAll')}]`), [true, true]); await tidy('one or all'); await tap('#dropAll'); await p.until(`data.jobs.length===2`, 'the group is gone');
+    // A pull from the top loads the page again, and everything is where it was. A short pull does nothing.
+    await p.run(`studio.show(data.jobs[1]);window.before=1`); await drag([195, 90], [195, 150]); await sleep(200); assert.deepEqual(await p.run(`[window.before,document.querySelector('#pullSign').hidden]`), [1, true], 'a short pull');
+    await drag([195, 90], [195, 300], false); assert.equal(await p.run(text('#pullSign')), '放開就重新載入'); await touch('touchEnd'); await p.until(`window.before===undefined&&typeof studio!=='undefined'&&data.jobs.length===2`, 'the page loads again'); await p.until(`${now}===1`, 'the same picture'); assert.equal(await p.run('prompt.value.length>=0'), true);
+  },
+  // Writing on a phone: every button stays on the screen, and what was wiped comes back.
+  async desk() {
+    const value = `document.querySelector('#prompt').value`, long = '清晨的老街剛下過雨，石板路面映著兩側木造店家的暖黃燈光。一位穿深藍色風衣的女子撐著透明雨傘走在畫面右側。'.repeat(14);
+    const whole = async where => {
+      for (const [width, height] of [[390, 844], [360, 640], [844, 390], [320, 640]]) {
+        await p.phone(width, height); await sleep(150);
+        assert.deepEqual(await p.run(`(()=>{const out=[],s=document.querySelector('#submit').getBoundingClientRect();if(document.documentElement.scrollWidth>innerWidth)out.push('the page scrolls sideways');
+          for(const e of document.querySelectorAll('#form button,#form summary,#form select')){if(!e.checkVisibility()||e.closest('.sheet'))continue;const r=e.getBoundingClientRect();if(r.width&&(r.left<0||r.right>innerWidth))out.push((e.id||e.textContent)+' leaves the screen');}
+          if(s.width<44||s.top<0||s.bottom>innerHeight)out.push('the button to start: '+[s.top,s.bottom,s.width]);return out})()`), [], `${where}, ${width}x${height}`);
+      }
+      await p.phone(390, 844); await sleep(100);
+    };
+    await p.phone(390, 844); await p.go(HOME); await whole('empty');
+    // Wiped with its button, and back, and forward again.
+    await p.type('#prompt', 'a lantern on a wet street'); assert.equal(await p.run(text('#promptSize')), '25 字'); await p.click('#promptClear'); assert.deepEqual(await p.run(`[${value},${shown('#promptBack')},${text('#promptBack')}]`), ['', true, '復原']);
+    await p.click('#promptBack'); assert.deepEqual(await p.run(`[${value},${shown('#promptBack')}]`), ['a lantern on a wet street', false], 'the button beside it wipes it again');
+    // Wiped with the keyboard. A small change is no reason for a button.
+    await p.run(`prompt.focus();prompt.select()`); await p.key('Backspace', 8); assert.deepEqual(await p.run(`[${value},${shown('#promptBack')}]`), ['', true]); await p.click('#promptBack'); assert.equal(await p.run(value), 'a lantern on a wet street'); await p.run('prompt.focus()'); await p.send('Input.insertText', {text: '!'}); assert.deepEqual(await p.run(`[${value}.length,${shown('#promptBack')}]`), [26, false]);
+    // A long text has the whole screen, and says when it is too long.
+    await p.run(`prompt.select()`); await p.type('#prompt', long); await whole('a long text'); await p.click('#writeWide'); await p.until(shown('#wideBar')); assert.equal(await p.run(text('#wideCount')), long.length.toLocaleString('en') + ' 字'); await tidy('the whole screen to write'); await phones('the whole screen to write'); await p.phone(390, 844);
+    await p.click('#wideClear'); await p.click('#wideBack'); assert.equal(await p.run(value + '.length'), long.length); await p.click('#wideDone'); assert.equal(await p.run(shown('#wideBar')), false);
+    // The length in numbers goes along, and is kept.
+    await p.run(`prompt.select()`); await p.type('#prompt', 'a lantern'); await p.click('#writeMenu summary'); await tidy('how it is written'); await p.pick('#writeLength', '800-1000'); assert.match(await p.run(text('#writeLabel')), /800/); await whole('with a length'); await p.click('#writeMenu summary');
+    await p.run(`document.querySelector('#submit').click()`); await p.until(`data.jobs[0]?.status==='done'`, 'drawn', 40000); assert.equal(await p.run(`data.jobs[0].options.detail`), '800-1000');
+    await p.click('#canvasEdit'); await whole('an edit without words'); await p.type('#prompt', 'make it blue'); await whole('an edit');
+    await p.phone(390, 420); await p.run('prompt.focus()'); await sleep(200); assert.ok(await p.run(`(r=>r.bottom<=innerHeight&&r.top>=0)(document.querySelector('#submit').getBoundingClientRect())&&document.querySelector('#prompt').clientHeight>=40`), 'with the keyboard');
+  },
+  // The area to change, with a finger: a ring round it, and the picture as large as somebody needs it.
+  async loop() {
+    const touch = (type, ...points) => p.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], id) => ({x, y, id}))}), part = async () => Number((await p.run(text('#maskStats'))).match(/([\d.]+) ?%/)?.[1] ?? 0);
+    const box = () => p.run(`(r=>[r.left,r.top,r.width,r.height])(document.querySelector('#drawCanvas').getBoundingClientRect())`), draw = async points => { await touch('touchStart', points[0]); for (const q of points.slice(1)) await touch('touchMove', q); await touch('touchEnd'); await sleep(120); }, pressed = id => p.run(`document.querySelector('${id}').getAttribute('aria-pressed')`);
+    const large = async () => (await box())[2];
+    await p.phone(390, 844); await p.go(HOME); await make('a harbour'); await p.click('#canvasEdit');
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await p.phone(width, height); await sleep(150); await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen');
+      await p.until(`document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawApply').disabled`); await sleep(200); await tidy('the area on a phone');
+      if (width === 390) assert.equal(await pressed('#drawLoop'), 'true', 'a finger goes round it'); await p.click('#drawLoop');
+      let b = await box(); const at = (x, y) => [b[0] + b[2] * x, b[1] + b[3] * y], first = b[2];
+      await p.click('#maskMore'); await p.run(`(e=>{if(!e.disabled)e.click()})(document.querySelector('#drawClear'))`); await p.click('#maskMore'); await sleep(100); assert.equal(await part(), 0);
+      // Round it: what lies inside is chosen as well.
+      await draw(Array.from({length: 25}, (_, i) => at(.5 + .15 * Math.cos(i * Math.PI / 12), .5 + .2 * Math.sin(i * Math.PI / 12)))); const ring = await part(); assert.ok(ring > 7 && ring < 13, `a ring of .15 and .2 is about 9.4 %, it is ${ring}`);
+      // Two fingers enlarge it, and nothing is chosen with them. One press shows all of it.
+      const c = at(.5, .5); await touch('touchStart', [c[0] - 30, c[1]], [c[0] + 30, c[1]]); for (let i = 1; i <= 6; i++) await touch('touchMove', [c[0] - 30 - i * 12, c[1]], [c[0] + 30 + i * 12, c[1]]); await touch('touchEnd'); await sleep(150); assert.ok(await large() > first * 1.6, 'larger'); assert.equal(await part(), ring);
+      await tidy('the area enlarged'); await p.click('#maskWhole'); await sleep(150); assert.ok(Math.abs(await large() - first) < 2, 'all of it'); await p.click('#maskNear'); await sleep(200); assert.ok(await large() > first * 1.3, 'the chosen part'); await p.click('#maskWhole'); await sleep(150);
+      // The eraser, back, and a frame.
+      b = await box(); await p.click('#drawErase'); await draw([at(.45, .5), at(.5, .5), at(.55, .5)]); const less = await part(); assert.ok(less < ring, 'a part of it is gone'); await p.click('#maskUndo'); await sleep(100); assert.equal(await part(), ring); b = await box();
+      await p.click('#drawFrame'); await draw([at(.1, .1), at(.15, .2), at(.3, .3)]); assert.ok(Math.abs(await part() - ring - 4) < 1.2, `a frame of .2 and .2 more than ${ring}, it is ${await part()}`);
+      await p.click('#drawMove'); const was = await part(); await draw([at(.5, .5), at(.4, .4)]); assert.equal(await part(), was, 'moving chooses nothing');
+      await p.click('#drawApply'); await p.until(`!document.querySelector('#drawDialog').open&&!!regionFile`); await tidy('the area is chosen');
+    }
+  },
   async thumb() {
     await p.touch(true); await p.size(390, 844);
     const tap = async selector => {
@@ -1332,7 +1410,7 @@ const flows = {
     await control({steps_delay: .01}); way.lose('POST /api/jobs'); await send('a quiet harbour'); await p.until(`/^連不上工作台。無法確認是否已送出，請先看歷史/.test(${text('#error')})`, 'it is not sure'); await look('unsure'); assert.equal(await p.run(`prompt.value`), 'a quiet harbour');
     await done(3, 'it had arrived'); await p.until(`data.jobs.length===3&&data.jobs[0].status==='done'`, 'and is found in the list', 8000);
     // A photo as the camera of a phone stores it: lying on its side, with a note that says so.
-    await p.file('#file1', [path.join(folder, 'camera.jpg')]); await p.until(shown('#thumb1'), 'the photo of the phone'); await p.type('#prompt', 'make it an evening'); await make('', 1); await tidy('an edited photo'); await look('photo');
+    await p.file('#file1', [path.join(folder, 'camera.jpg')]); await p.until(shown('#thumb1'), 'the photo of the phone'); await p.type('#prompt', 'make it an evening'); await make('', 1); await p.hover('#home'); await tidy('an edited photo'); await look('photo');
     assert.equal(await p.run(`document.querySelector('#canvasPhoto').naturalHeight>document.querySelector('#canvasPhoto').naturalWidth`), true, 'it stands as it was taken');
     // A conversation: what has come stays and says that it is not all. One press asks again.
     const turn = part => `(document.querySelector('.turn:last-child ${part}')?.textContent??'')`; await model({answer: '第一句。' + '然後還有下一句。'.repeat(60), pace: .02, delay: 0}); await p.click('#talkOpen'); await p.until(shown('.talk-hello'));
@@ -2499,7 +2577,7 @@ const flows = {
     await p.run(`workflowInspector.show(data.jobs[0])`); await p.until(shown('#graphFields'), 'the workflow with a trained style can be read');
     assert.match(await p.run(text('#graphFields')), /畫風 LoRA厚塗人物-v1-350\.safetensors · 強度 1加速 LoRA沒有使用/); await tidy('a workflow with a trained style'); await look('workflow');
     await p.key('Escape', 27);
-    await p.size(390, 844); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
+    await p.size(390, 844); await p.run('studio.make(true)'); await open(); await p.until(shown('#trainUse')); await tidy('training on a phone'); await look('phone');
     // A copy of all of it, then the pictures are deleted, and the copy brings them back.
     await p.click('#trainKeep summary'); await tidy('keep and delete on a phone'); await look('keep-phone');
     await p.size(1400, 900); await tidy('keep and delete'); await look('keep');
@@ -3000,7 +3078,7 @@ const flows = {
       await sleep(400); await press(there); await sleep(60); await press(there); await sleep(100); assert.equal(await p.run(scale), 'fit');
       // Smaller than all of it does not stay. Then the side of the screen turns it again, and a finger that goes down closes it.
       await pinch([w / 2 - 120, h / 2], [w / 2 + 120, h / 2], [w / 2 - 40, h / 2], [w / 2 + 40, h / 2]); near(await lie(big), a, .5, at('all of it again')); assert.equal(await p.run(scale), 'fit');
-      await push([w * .75, h / 2], [w * .25, h / 2 + 5]); await p.until(`studio.current()!==${JSON.stringify(shows)}`, at('a finger to the side turns it')); await push([w * .25, h / 2], [w * .75, h / 2 + 5]); await p.until(`studio.current()===${JSON.stringify(shows)}`); await push([w / 2, h * .3], [w / 2 + 5, h * .8]); await p.until(`!imagePreview.open`, at('and down closes it'));
+      const side = await p.run(`document.querySelector('.image-preview-frame').getBoundingClientRect().right`); await push([side * .8, h / 2], [side * .25, h / 2 + 5]); await p.until(`studio.current()!==${JSON.stringify(shows)}`, at('a finger to the side turns it')); await push([side * .25, h / 2], [side * .8, h / 2 + 5]); await p.until(`studio.current()===${JSON.stringify(shows)}`); await push([w / 2, h * .3], [w / 2 + 5, h * .8]); await p.until(`!imagePreview.open`, at('and down closes it'));
     }
     await p.phone(390, 844); await sleep(200);
     // A push goes on for a while. Past its edge the picture comes back.
@@ -3012,7 +3090,7 @@ const flows = {
       const now = `JSON.stringify([studio.current(),slots[0]?.name??'',document.querySelectorAll('dialog[open]').length,!document.querySelector('#history').hidden,!document.querySelector('#info').hidden])`, before = await p.run(now); await p.run(`document.querySelector(${JSON.stringify(e)}).scrollIntoView({block:'nearest'})`); c = await box(e); await pinch([c[0] - 12, c[1]], [c[0] + 12, c[1]], [c[0] + by[0], c[1] - 20], [c[0] + by[1], c[1] + 20]); assert.deepEqual(await p.run(`[imagePreview.open,visualViewport.scale]`), [true, 1], what);
       await p.until(`${big_}.naturalWidth>1000`, what + ' comes as large as it is'); await tidy(what); await p.key('Escape', 27); await p.until('!imagePreview.open'); await sleep(350); assert.equal(await p.run(now), before, what + ': all else is as it was'); if (still) assert.equal(await p.run(still), true, what);
     }, big_ = `document.querySelector('${big}')`;
-    await small('a picture of the row', '#reel .tile-slot:nth-child(2) .tile'); await p.until(shown('#thumb1')); await small('the base picture', '#thumb1');
+    await small('a picture of the row', '#reel .tile-slot:nth-child(2) .tile'); await p.run('studio.make(true)'); await p.until(shown('#thumb1')); await small('the base picture', '#thumb1');
     // A group: one of the two fingers may go up as if to spread it out, or may have done so already. Those that are spread out can be enlarged too.
     const fan = `document.querySelector('#fan').hidden`, stack = '#reel .tile-slot.stacked .tile', pair = async (what, count) => { await p.until(`imagePreview.open&&${text('#imagePreviewSize')}.endsWith('${count}')`, what); assert.deepEqual(await p.run(`[${fan},visualViewport.scale]`), [true, 1], what); await p.key('Escape', 27); await p.until('!imagePreview.open'); await sleep(350); assert.equal(await p.run(`${fan}&&!document.querySelector('dialog[open]:not(.batch-dialog)')`), true, what); };
     await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 2, y: 2}); // The mouse of the first presses still rests on it, and a phone has none.

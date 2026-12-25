@@ -1487,7 +1487,7 @@ function wireTold(box,facts,more){
  }
  const turn=()=>{open=!open;draw();};
  more.onclick=turn;box.onclick=()=>{if(!more.hidden&&!String(getSelection()))turn();};
- addEventListener('resize',fit);
+ new ResizeObserver(fit).observe(box); // also when it comes into view
  return {show(j){if(j?.id!==id){id=j?.id;open=false;}job=j;if(j)draw();else key='';},fit};
 }
 el('saidWords').onclick=()=>sayAgain(data.jobs.find(j=>j.id===studio?.current()));
@@ -2308,7 +2308,7 @@ async function poll(hold=0){
    maxRows=PAGE_ROWS;
    if(finished.status==='done')toast('已完成，已切到成品。');
   }
-  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j);art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
+  if(!restoredDraft){restoredDraft=true;const d=load();const j=d.previous?data.jobs.find(y=>y.id===d.previous&&y.result):null;if(j&&!slots[0]){const kept=art;setBase(j,!!studio.current());art=kept;controls(true);}else if(!slots[0]&&artBefore){takeOffLook();controls(true);}welcome();}
   draw();
  }catch(e){if(seq===requestNumber&&!pollingError){pollingError=true;setButton();}}
  finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
@@ -3557,7 +3557,7 @@ function createStudio(){
  // A phone shows either the picture with what it was asked for, or the box to write in. The person goes from one to the other. A picture that lands shows itself, unless somebody writes.
  let making=false;
  const told=wireTold(el('aboutWords'),el('aboutFacts'),el('aboutMore'));
- function make(on){if(making===on)return;making=on;renderNext();if(!on)told.fit();}
+ function make(on){if(making===on)return;making=on;renderNext();}
  setIcon(el('aboutCopy'),'複製提示詞','M9 9h11v11H9zM5 15H4V4h11v1');el('aboutCopy').onclick=()=>void copy(asked(job),'已複製提示詞。');
  setIcon(el('backToLook'),'看圖和提示詞','M15 5l-7 7 7 7').append('看圖');el('backToLook').onclick=()=>{prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
@@ -3589,7 +3589,7 @@ function createStudio(){
  el('deedCompare').onclick=()=>{el('deeds').open=false;el('canvasCompare').click();};el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};el('deedInfo').onclick=()=>{el('deeds').open=false;reveal.click();};
  el('canvasAgain').onclick=()=>void drawAgain(job,'/api/again');
  function source(){job=null;openInfo(false);zoom.reset();paint(false)}
- function show(j,output=true,hold=false){openHistory(false);making=false;follow(j,output,hold);told.fit();}
+ function show(j,output=true,hold=false){openHistory(false);making=false;follow(j,output,hold);}
  // The canvas moves on by itself. Somebody who looks through the library stays there.
  function follow(j,output=true,hold=false){
   if(!hold&&job?.id!==j.id)zoom.reset();
@@ -4068,7 +4068,7 @@ const importStyle=(()=>{
   catch(e){if(mine!==turn)return;if(again&&at)return look('',false,said??['上次的資料夾現在讀不到，先打開「下載」。']);return say(reason(e,'請再試一次。'),true);}
   if(mine!==turn)return;
   if(out.file)return read(out.file);
-  above=out.up;place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
+  above=out.up;if(!again)place.value='';el('importUp').disabled=out.path===null;el('importAt').textContent=out.path??'這台電腦';
   if(out.path!==null)try{localStorage.setItem(KEPT,out.path)}catch{}
   list.replaceChildren(...out.files.map(f=>row(f.name,FILE,weight(f.bytes)+' · '+when(f.time)+(f.away?' · 還在雲端':''),()=>{place.value='';void read(f.path);})),...out.folders.map(f=>row(f.name,FOLDER,'',()=>look(f.path))));
   list.scrollTop=0;say(...said??[out.files.length||out.path===null?'':'這個資料夾裡沒有 .zip 或 .safetensors。']);
