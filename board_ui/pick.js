@@ -7,42 +7,43 @@ const noctqPick=(()=>{
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;};
  const button=(cls,press,text='')=>{const b=make('button',cls,text);b.type='button';b.onclick=press;return b;};
  const sign=path=>{const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',path);s.append(p);return s;};
- const dialog=make('dialog'),up=button('ghost',()=>void go(here.trail.at(-2)?.path??null)),trail=make('nav','pick-trail'),body=make('div','pick-body'),shots=make('div','pick-shots'),told=make('p','quiet'),list=make('ul','pick-list'),note=make('p'),use=button('primary',take);
+ const dialog=make('dialog'),up=button('ghost',()=>void go(here.trail.at(-2)?.path??null)),trail=make('nav','pick-trail'),body=make('div','pick-body'),shots=make('div','pick-shots'),told=make('p','quiet'),list=make('ul','pick-list'),note=make('p'),below=make('label','pick-below'),deep=make('input'),use=button('primary',take);
  {
   const head=make('div','queue-head'),title=make('h2','','從電腦選資料夾'),close=button('image-preview-close',()=>dialog.close(),'×'),way=make('div','pick-way'),foot=make('div','pick-foot');
   dialog.id='pickDialog';title.id='pickTitle';use.id='pickUse';dialog.setAttribute('aria-labelledby',title.id);note.setAttribute('role','status');
   close.title='關閉（Esc）';close.setAttribute('aria-label','關閉從電腦選資料夾');up.append(sign(UP));up.title='上一層';up.setAttribute('aria-label','上一層');trail.setAttribute('aria-label','現在的位置');
-  head.append(title,close);way.append(up,trail);body.append(shots,told,list);foot.append(note,use);dialog.append(head,way,body,foot);document.body.append(dialog);
+  head.append(title,close);way.append(up,trail);body.append(shots,told,list);deep.type='checkbox';deep.id='pickDeep';deep.onchange=()=>void go(here.path,false,'',deep.checked);below.append(deep,'連子資料夾一起加入');foot.append(below,note,use);dialog.append(head,way,body,foot);document.body.append(dialog);
  }
- let here=null,done=null,turn=0,quit=new AbortController(),slow=0;
+ let here=null,done=null,turn=0,quit=new AbortController(),walk=new AbortController(),slow=0;
  const join=(folder,name)=>{const mark=folder.includes('\\')?'\\':'/';return folder+(folder.endsWith(mark)?'':mark)+name;};
  const say=(text,failed=false)=>{clearTimeout(slow);note.textContent=text;note.className=failed?'error':'quiet';note.hidden=!text;};
- async function ask(what,sent,signal){
-  const r=await fetch('/api/pick/'+what,{method:'POST',cache:'no-store',signal:AbortSignal.any([AbortSignal.timeout(90000),...(signal?[signal]:[])]),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
+ async function ask(what,sent,signal,wait=90000){
+  const r=await fetch('/api/pick/'+what,{method:'POST',cache:'no-store',signal:AbortSignal.any([AbortSignal.timeout(wait),...(signal?[signal]:[])]),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
   if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'請再試一次。');
   return what==='preview'?r.blob():r.json();
  }
  const kept=()=>{try{return localStorage.getItem(KEPT);}catch{return null;}};
  const keep=path=>{try{if(path===null)localStorage.removeItem(KEPT);else localStorage.setItem(KEPT,path);}catch{}};
  const kinds={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'};
- const asFile=p=>({name:p.name,size:p.size,type:kinds[p.name.split('.').pop().toLowerCase()],place:p.name,at:join(here.path,p.name)});
+ const asFile=p=>({name:p.name.split(/[\\/]/).pop(),size:p.size,type:kinds[p.name.split('.').pop().toLowerCase()],place:p.name,at:join(here.path,p.name)});
  // Which of them come in is the rule of an upload, see valid() in board.js.
  const fitting=()=>here?.path?here.pictures.map(asFile).filter(valid).length:0;
  function ready(on=true){const n=fitting();use.disabled=!on||!n;use.textContent=here?.path?'用這個資料夾（'+n+' 張）':'用這個資料夾';}
  function take(){const files=here.pictures.map(asFile),give=done;dialog.close();give(files);}
 
  // ---- one folder
- // path: null for the computer itself. first: the place of the last time, which may be gone.
- async function go(path,first=false,said=''){
-  const mine=++turn;say(said);if(!said)slow=setTimeout(()=>say('正在讀資料夾…'),400);ready(false);
-  let out;try{out=await ask('folder',{path});}
+ // path: null for the computer itself. first: the place of the last time, which may be gone. all: with what lies in the folders below, for this folder only.
+ async function go(path,first=false,said='',all=false){
+  const mine=++turn;walk.abort();walk=new AbortController();say(said);if(!said)slow=setTimeout(()=>say(all?'正在找子資料夾裡的圖…':'正在讀資料夾…'),400);ready(false);
+  let out;try{out=await ask('folder',{path,...(all?{deep:true}:{})},walk.signal,all?3600000:undefined);}
   catch(e){
    if(mine!==turn)return;
+   deep.checked=here?.shut!==undefined; // as it is in what is still shown
    if(first&&path!==null)return go(null,true,'上次的資料夾現在讀不到。');
    if(!here)way([]);say(reason(e,'請再試一次。'),true);ready();return;
   }
   if(mine!==turn)return;
-  quit.abort();quit=new AbortController();here=out;say(said);keep(out.path);
+  quit.abort();quit=new AbortController();here=out;say(said);keep(out.path);deep.checked=all;below.hidden=!out.path||!out.folders.length;
   const by=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}),focused=body.contains(document.activeElement)||trail.contains(document.activeElement);
   out.pictures.sort(by);if(out.path)out.folders.sort((a,b)=>!!a.hidden-!!b.hidden||by(a,b)); // What Windows hides comes last.
   way(out.trail);strip();told.textContent=about();told.hidden=!told.textContent;
@@ -61,8 +62,8 @@ const noctqPick=(()=>{
  // What the number on the button does not say.
  function about(){
   if(!here.path)return '這些是工作台那台電腦上的資料夾。選一個放圖片的。';
-  const {pictures,folders,words,others}=here,n=pictures.length,away=pictures.filter(p=>p.away).length,big=pictures.filter(p=>p.size>limits.upload_mib*1048576).length;
-  return [n?'':'這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',n&&folders.length?'只加入這一層的圖，下面資料夾裡的不會。':'',words?words+' 張有描述，會一起加入。':'',
+  const {pictures,folders,words,others,shut}=here,n=pictures.length,away=pictures.filter(p=>p.away).length,big=pictures.filter(p=>p.size>limits.upload_mib*1048576).length;
+  return [n?'':'這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',!n&&folders.length&&shut===undefined?'圖在下面的資料夾裡時，可以點進去，或勾選「連子資料夾一起加入」。':'',shut?shut+' 個子資料夾打不開，裡面的圖不會加入。':'',words?words+' 張有描述，會一起加入。':'',
    away?away+' 張還在雲端，加入時才下載。':'',big?big+' 張超過 '+limits.upload_mib+' MiB，不會加入。':'',n&&others?others+' 個不是圖片或格式不合，不會加入。':''].join('');
  }
 
@@ -101,9 +102,9 @@ const noctqPick=(()=>{
   }
   counting=false;
  }
- dialog.addEventListener('close',()=>{turn++;quit.abort();clearTimeout(slow);});
+ dialog.addEventListener('close',()=>{turn++;quit.abort();walk.abort();clearTimeout(slow);});
  return give=>{
-  done=give;here=null;for(const part of [trail,shots,list])part.replaceChildren();shots.hidden=told.hidden=true;up.disabled=true;
+  done=give;here=null;for(const part of [trail,shots,list])part.replaceChildren();shots.hidden=told.hidden=below.hidden=true;up.disabled=true;
   dialog.showModal();void go(kept(),true);
  };
 })();

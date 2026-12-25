@@ -9,6 +9,7 @@ import io
 import os
 import re
 import stat
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -98,6 +99,29 @@ def look(path):
             'words': sum(os.path.splitext(p['name'])[0].lower() in texts for p in pictures)}
 
 
+def all_below(path, stop):
+    """The same, with the pictures of the folders below. Their names say where they lie: summer\\1.png. shut: folders that nobody may read.
+
+    Folders that Windows hides stay out, as the bin of a drive does. A link to a folder is not followed, for it can lead back up. stop ends it early."""
+    found, shut = look(path), 0
+    rest = [f['name'] for f in reversed(found['folders']) if not f.get('hidden')]
+    while rest and not stop.is_set():
+        below = rest.pop()
+        place = os.path.join(path, below)
+        if os.path.islink(far(place)) or os.path.isjunction(far(place)):
+            continue
+        try:
+            inside = look(place)
+        except ValueError:
+            shut += 1
+            continue
+        found['pictures'] += [{**p, 'name': os.path.join(below, p['name'])} for p in inside['pictures']]
+        found['words'] += inside['words']
+        found['others'] += inside['others']
+        rest += [os.path.join(below, f['name']) for f in reversed(inside['folders']) if not f.get('hidden')]
+    return {**found, 'shut': shut}
+
+
 def count(path):
     """How many pictures lie directly in this folder, or None when Windows does not let anybody look."""
     try:
@@ -159,8 +183,16 @@ def mount_pick(app, board):
                 return board.error(400, str(exc) or '內容不完整。')
         return answer
 
-    async def folder(_req, b):
-        found = await (on_disk(starts) if b.get('path') is None else on_disk(look, b['path']))
+    async def folder(req, b):
+        if b.get('path') is not None and b.get('deep') is True:
+            stop = threading.Event()
+            work = asyncio.ensure_future(on_disk(all_below, b['path'], stop))
+            while not (await asyncio.wait({work}, timeout=.5))[0]:  # A whole drive takes long. It ends when the page does not wait any more.
+                if req.transport is None or req.transport.is_closing():
+                    stop.set()
+            found = work.result()
+        else:
+            found = await (on_disk(starts) if b.get('path') is None else on_disk(look, b['path']))
         return web.json_response(found)  # Not board.reply(): a name on the disk may hold half a letter, which only goes through escaped.
 
     async def counts(_req, b):

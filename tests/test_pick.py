@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -49,6 +50,24 @@ class Reading(unittest.TestCase):
         self.assertEqual((found['words'], found['others'], found['path']), (2, 1, str(self.root)))
         self.assertEqual(pick.count(str(self.root)), 4, 'the number beside a folder is the one inside it')
         self.assertEqual((found['trail'][-1], len(found['trail'])), ({'name': self.root.name, 'path': str(self.root)}, len(self.root.parts)))
+
+    def test_the_folders_below_come_along_when_asked(self):
+        for name in ('1.png', 'a/1.png', 'a/b/2.jpg', 'c/3.webp', '.git/4.png'):
+            self.draw(name)
+        (self.root / 'a' / 'b' / '2.txt').write_text('窗邊的人', 'utf-8')
+        (self.root / 'c' / 'notes.pdf').write_bytes(b'x')
+        if os.name == 'nt':  # It leads back up, and nobody walks in a circle.
+            import _winapi
+            _winapi.CreateJunction(str(self.root), str(self.root / 'c' / 'round'))
+        real = pick.look
+        with mock.patch.object(pick, 'look', side_effect=lambda path: (_ for _ in ()).throw(ValueError('打不開')) if path.endswith('shut') else real(path)):
+            (self.root / 'shut').mkdir()
+            found = pick.all_below(str(self.root), threading.Event())
+        self.assertEqual(sorted(p['name'] for p in found['pictures']), sorted(os.path.join(*n.split('/')) for n in ('1.png', 'a/1.png', 'a/b/2.jpg', 'c/3.webp')))
+        self.assertEqual((found['words'], found['others'], found['shut'], sorted(f['name'] for f in found['folders'])), (1, 1, 1, ['.git', 'a', 'c', 'shut']))
+        ended = threading.Event()
+        ended.set()
+        self.assertEqual([p['name'] for p in pick.all_below(str(self.root), ended)['pictures']], ['1.png'])
 
     def test_a_name_may_be_almost_anything(self):
         deep = self.root

@@ -25,10 +25,13 @@
 .pick-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
 .pick-foot>p{flex:1 1 200px;font-size:14px}
 .pick-foot>.primary{min-height:44px}
+.pick-below{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-height:44px}
+.pick-below[hidden]{display:none}
 @media(pointer:coarse){#pickDialog .image-preview-close{flex:none;width:44px;height:44px}}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  #pickDialog[open]{margin:auto auto 8px;width:min(620px,calc(100vw - 16px));height:calc(100dvh - 60px);max-height:none;padding:16px 16px 14px}
  .pick-foot>.primary{flex:1 1 auto}
+ .pick-foot>.pick-below{flex:1 1 100%;margin-bottom:-4px}
 }
 /* Turned on its side: where one is and the button on the left, what is there on the right. */
 @media(max-width:960px) and (max-height:500px){
