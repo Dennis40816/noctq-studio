@@ -66,17 +66,17 @@ async def letters(request, body, new, answer):
 
     async def line(**part):
         await reply.write(json.dumps({'model': body['model'], **part}).encode() + b'\n')
-    thought = state['thought'] if body.get('think') else ''
+    thought, short = state['thought'] if body.get('think') else '', 'num_predict' in body.get('options', {})  # short: a text for a picture. Only a conversation is read while it is written, so only there the pace matters.
     for letter in thought:
         await line(message={'role': 'assistant', 'content': '', 'thinking': letter}, done=False)
         await asyncio.sleep(state['pace'])
-    for letter in answer:
+    for letter in [answer] * bool(answer) if short else answer:
         await line(message={'role': 'assistant', 'content': letter}, done=False)
         await asyncio.sleep(state['pace'])
     if state['error_line']:
         await line(error=state['error_line'])
     else:
-        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop' if answer or 'num_predict' not in body.get('options', {}) else 'length', load_duration=31_200_000_000 if new else 0,
+        await line(message={'role': 'assistant', 'content': ''}, done=True, done_reason='stop' if answer or not short else 'length', load_duration=31_200_000_000 if new else 0,
                    prompt_eval_count=sum(len(m['content']) for m in body['messages']), eval_count=len(thought + answer))
     return reply
 
