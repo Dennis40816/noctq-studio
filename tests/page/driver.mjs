@@ -23,7 +23,7 @@ const stop = browser => process.platform === 'win32' ? spawnSync('taskkill', ['/
 // more: further flags for the browser.
 export async function launch(folder, turn = 1, more = []) {
   const profile = path.join(folder, 'browser' + (turn > 1 ? turn : ''));
-  const browser = spawn(browserPath(), ['--headless=new', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
+  const browser = spawn(browserPath(), ['--headless=new', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
     '--disable-gpu', '--disable-breakpad', '--force-prefers-reduced-motion', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', ...more, 'about:blank'], {stdio: 'ignore'});
   const ready = path.join(profile, 'DevToolsActivePort');

@@ -8,12 +8,15 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/app.webmanifest">
 <link rel="stylesheet" href="/static/board.css?v={{assets}}">
+<link rel="stylesheet" href="/static/folders.css?v={{assets}}">
+<script defer src="/static/folders.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 <script defer src="/static/phone.js?v={{assets}}"></script>
+<script defer src="/static/words.js?v={{assets}}"></script>
 <script defer src="/static/windows.js?v={{assets}}"></script>
 </head>
 <body>
@@ -101,6 +104,7 @@
      <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
      <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
      <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
+     <button type="button" id="deedTalk" class="deed" hidden><strong>加入對話</strong><small>拿這張圖問模型，或請它幫你寫下一句。</small></button>
     </div>
    </details>
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
@@ -230,8 +234,9 @@
   <p id="infoFailure" class="error" hidden></p>
   <div id="infoChecks" class="checks" hidden></div>
   <section id="infoFollowed" hidden><div class="row between"><div class="with-tip"><h3>有沒有照指令做</h3><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。&#10;這是模型看圖判斷的，可能看錯。"></button></div><button type="button" id="infoLook" class="text-action">看圖核對</button></div><ul id="infoPoints" hidden></ul><p id="infoLookNote" class="quiet" role="status"></p><button type="button" id="infoRedraw" class="text-action" hidden></button></section>
-  <section id="infoSaid" hidden><h3>你寫的</h3><p id="infoTyped"></p><div class="row"><button type="button" id="infoTypedMore" class="text-action" aria-expanded="false" hidden>全文</button><button type="button" id="infoTypedCopy" class="text-action">複製</button></div></section>
-  <details id="infoSent" class="more"><summary id="infoPromptLabel">提示詞</summary><p id="infoPrompt" tabindex="0" role="region" aria-label="完整提示詞"></p><div class="row"><button type="button" id="infoRewrite" class="text-action" hidden>改寫這段再畫</button><button type="button" id="infoCopy" class="icon"></button></div></details>
+  <section id="infoSaid" hidden><h3>你寫的</h3><p id="infoTyped"></p><div class="row"><button type="button" id="infoTypedMore" class="text-action" aria-expanded="false" hidden>全文</button></div></section>
+  <details id="infoSent" class="more"><summary id="infoPromptLabel">提示詞</summary><p id="infoPrompt" tabindex="0" role="region" aria-label="完整提示詞"></p><div class="row"><button type="button" id="infoCopy" class="icon"></button></div></details>
+  <button type="button" id="infoWords" class="button">複製或再用這些字</button>
   <div id="infoRefs" class="small-refs" hidden></div>
   <dl id="infoFacts" class="facts"></dl>
   <p id="infoNotes" class="quiet" hidden></p>
@@ -249,7 +254,7 @@
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
-   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
+   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkLibrary" class="button">從圖庫選</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
    <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="submit" id="talkSend" class="button">送出</button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
@@ -262,7 +267,7 @@
  </div>
  <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="starred">收藏</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
  <div id="trashHint" class="trash-tools" hidden><p class="quiet">可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。</p><button type="button" class="button danger-outline" id="purgeAll" disabled>清空垃圾桶</button></div>
- <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button><button type="button" id="purgeSelected" class="button danger-outline" hidden disabled>刪除所選</button></div>
+ <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkTalk" class="button" hidden disabled>加入對話</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button><button type="button" id="purgeSelected" class="button danger-outline" hidden disabled>刪除所選</button></div>
  <div id="jobs"></div>
  <p id="moreNote" class="quiet" hidden></p><button id="more" class="button" type="button" hidden>顯示更多</button>
 </section>
@@ -295,11 +300,11 @@
 </dialog>
 <dialog id="imagePreview" aria-labelledby="imagePreviewTitle">
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
- <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>前後對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></details>
+ <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>前後對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden></div>
  <div id="previewChecks" class="checks" hidden></div>
- <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button></div></section>
+ <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button><button type="button" id="previewCopy" class="ghost"></button></div></section>
  <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewInfo" class="ghost"></button><button type="button" id="previewEdit" class="button">續改</button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
 </dialog>
 <dialog id="picDialog" aria-labelledby="picTitle">
@@ -598,6 +603,12 @@
  </section>
  <div class="actions"><button type="button" class="button layer-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>全部設定</button><button class="primary">完成</button></div>
 </form></dialog>
+<dialog id="wordsDialog" aria-labelledby="wordsTitle">
+ <form method="dialog" class="words-top"><h2 id="wordsTitle">這張圖的文字</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
+ <label id="wordsAfterRow" class="check" hidden><input type="checkbox" id="wordsAfter"><span>接在輸入框現有的字後面</span></label>
+ <div id="wordsList"></div><p id="wordsNone" class="quiet" hidden>這張圖沒有你寫的文字。</p>
+ <details id="wordsSteps" class="more"><summary>之前幾步的文字</summary><div id="wordsBefore"></div></details>
+</dialog>
 <dialog id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveText"><form method="dialog"><h2 id="archiveTitle"></h2><p id="archiveText" class="quiet"></p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button class="primary" id="archiveConfirm" value="apply">移到垃圾桶</button></div></form></dialog><dialog id="purgeDialog" aria-labelledby="purgeTitle" aria-describedby="purgeText"><form method="dialog"><h2 id="purgeTitle"></h2><p id="purgeText" class="quiet">永久刪除無法復原。</p><div class="actions"><button class="button" value="cancel" autofocus>取消</button><button id="purgeConfirm" class="primary danger-solid" value="purge">永久刪除記錄</button></div></form></dialog><dialog id="keysDialog" aria-labelledby="keysTitle"><form method="dialog"><h2 id="keysTitle">快捷鍵</h2><dl class="shortcut-list"><dt><kbd>Ctrl</kbd>＋<kbd>Enter</kbd></dt><dd>在提示詞欄送出</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在最近的成品之間移動，按 <kbd>Enter</kbd> 打開</dd><dt><kbd>←</kbd></dt><dd>在最近的成品上，展開這組最近幾張</dd><dt><kbd>Esc</kbd></dt><dd>關閉側邊面板</dd></dl><p class="quiet">以下在圖庫裡使用，輸入文字時不會攔截。</p><dl class="shortcut-list"><dt><kbd>Delete</kbd></dt><dd>移到垃圾桶（先確認）</dd><dt><kbd>Ctrl</kbd>＋<kbd>A</kbd></dt><dd>多選時選取目前顯示的記錄</dd><dt><kbd>Esc</kbd></dt><dd>取消選取或關閉視窗</dd><dt><kbd>Ctrl</kbd>＋<kbd>Z</kbd></dt><dd>撤銷最近一次移到垃圾桶</dd><dt><kbd>?</kbd></dt><dd>查看快捷鍵</dd></dl><div class="actions"><button class="button" autofocus>關閉</button></div></form></dialog>
 <dialog id="drawDialog" aria-labelledby="drawTitle" aria-describedby="drawHelp">
 <div class="draw-head"><h2 id="drawTitle">選要修改的區域</h2><p id="maskStats" class="quiet"></p><button id="maskNear" type="button" class="button" hidden>放大選區</button><button id="maskWhole" type="button" class="button" hidden><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/></svg></button><button id="drawClose" type="button" class="button">取消</button></div>

@@ -89,6 +89,10 @@ class FirstRelease(unittest.TestCase):
                 self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': True})[0], 200)
                 self.assertEqual([j['id'] for j in workbench.call('/api/jobs?starred=1')[1]['jobs']], [DRAWN])
                 self.assertEqual(workbench.call('/api/star', {'id': DRAWN, 'on': 'yes'})[0], 400)
+                made = workbench.call('/api/folders', {'name': '海邊', 'ids': [DRAWN]})[1]
+                now = workbench.call('/api/jobs')[1]
+                self.assertEqual((made['moved'], DRAWN in {j['id'] for j in now['jobs']}), ({DRAWN: None}, False))
+                self.assertEqual([(f['name'], f['count'], f['cover']) for f in now['folders']], [('海邊', 1, DRAWN)])
             finally:
                 workbench.stop()
 

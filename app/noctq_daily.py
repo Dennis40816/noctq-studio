@@ -35,6 +35,7 @@ import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
 from noctq_family import name_families
+from noctq_folders import bring_back
 from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
@@ -806,7 +807,7 @@ class Return:
 
     def __init__(self, say, stop, keep):
         self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK
-        self.added, self.same, self.lines, self.called = dict.fromkeys(KINDS, 0), 0, [], {}
+        self.added, self.same, self.lines, self.called, self.places = dict.fromkeys(KINDS, 0), 0, [], {}, 0
         self.mine = {key: (e.get('stamp'), e.get('same') if e['at'].startswith(SEALED + '/') else e['sha256']) for key, e in known(PLACE / BOOK).get('entries', {}).items()}
 
     def tick(self, count=0):
@@ -915,6 +916,8 @@ class Return:
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
                     name_families(c)  # An older backup does not say which pictures belong together.
+                if 'folder' in has[0]:
+                    self.places += bring_back(c)
 
     def settings(self, path, _name, _private, date):
         """Settings belong to one computer. So they are laid beside the ones that are in use."""
@@ -1053,11 +1056,32 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     finally:
         shutil.rmtree(back.work, ignore_errors=True)
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份'}
-    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in back.added.items() if n)
+    came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places)] if n)
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
     text += back.lines
     text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
     return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
+
+
+@contextlib.contextmanager
+def alone(stop):
+    """One backup or restore at a time. A workbench that ends at once leaves its own behind for a while, and that one still tidies up the files that the next one uses."""
+    PLACE.mkdir(parents=True, exist_ok=True)
+    with (PLACE / 'busy').open('a+b') as file:  # The system lets go of it when the process ends, however it ends.
+        while True:
+            file.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if stop.wait(.2):
+                    raise Stopped from None
+        yield
 
 
 def main():
@@ -1082,7 +1106,10 @@ def main():
     threading.Thread(target=wait, daemon=True).start()
     try:
         job['password'] = job.get('password') or secret.revealed(PLACE / PASSWORD)
-        out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+        with alone(stop):
+            out = restore(job, say, stop, keep) if job['do'] == 'restore' else backup(job, say, stop)
+    except Stopped:
+        out = {'text': '已停止。', 'stopped': True, 'changed': True}
     except Trouble as exc:
         out = {'problem': str(exc)}
     except Exception as exc:

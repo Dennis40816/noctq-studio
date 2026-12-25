@@ -5,13 +5,13 @@
  'use strict';
  const MOST=5,REST=350,GAP=10,EDGE=8;
  const fan=document.createElement('div'),grid=document.createElement('div'),words=document.createElement('p'),foot=document.createElement('div');
- const bin=btn('',()=>{const {id,trigger}=from;close();void trashFamily(id,trigger);},'button fan-bin');foot.className='fan-foot';
+ const bin=btn('',()=>{const {id,trigger,where}=from;close();void trashFamily(id,trigger,null,where);},'button fan-bin');foot.className='fan-foot';
  fan.id='fan';fan.popover='manual';fan.hidden=true;fan.setAttribute('role','group');grid.className='fan-grid';words.className='fan-words';foot.append(words,setIcon(bin,'整組移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));bin.append('刪整組');bin.tabIndex=-1;fan.append(grid,foot);document.body.append(fan);
- // from: what is spread out now. slide: the finger that opened it is still down. hover: it goes when the mouse leaves.
+ // from: what is spread out now, and where: only those that lie together, see folders.js. slide: the finger that opened it is still down. hover: it goes when the mouse leaves.
  let from=null,filled='',leaving=0,resting=null,rest=0,swallow=0;
  const holder=trigger=>trigger.closest('[data-family]'),inLibrary=trigger=>!!trigger.closest('#history');
- const sizeOf=id=>data.families?.[id]??1,going=j=>['waiting','queued','running'].includes(j.status);
- const members=id=>data.jobs.filter(j=>familyOf(j)===id),pictures=id=>members(id).filter(j=>j.result&&!j.missing);
+ const sizeOf=(id,where=from?.where)=>groupAt(id,where),going=j=>['waiting','queued','running'].includes(j.status);
+ const members=(id,where=from?.where??'')=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where),pictures=(id,where)=>members(id,where).filter(j=>j.result&&!j.missing);
  const buttons=()=>[...grid.children],short=j=>asked(j).replace(/\s+/g,' ').trim()||kindName(j);
 
  function fill(){
@@ -64,14 +64,14 @@
   fan.style.left=Math.round(left)+'px';fan.style.top=Math.round(top)+'px';
  }
  function open(trigger,{focus=false,hover=false,at=null}={}){
-  const id=holder(trigger)?.dataset.family;if(!id||sizeOf(id)<2||document.querySelector('dialog[open]'))return false;
+  const id=holder(trigger)?.dataset.family,where=holder(trigger)?.dataset.place??'';if(!id||sizeOf(id,where)<2||document.querySelector('dialog[open]'))return false;
   if(from)close();
-  clearTimeout(rest);from={trigger,id,hover,at,slide:false};filled='';
+  clearTimeout(rest);from={trigger,id,where,hover,at,slide:false};filled='';
   (trigger.closest('#history')??document.body).append(fan); // A press on it is then a press in the library, which stays open.
   fill();fan.hidden=false;fan.showPopover();place();trigger.setAttribute('aria-expanded','true');
   if(focus)grid.firstChild.focus({preventScroll:true});
   // Not all of the newest ones may be loaded yet.
-  if(members(id).length<Math.min(sizeOf(id),MOST))void wholeFamily(id).then(()=>{if(from?.id===id){fill();place();}},()=>{});
+  if(members(id).length<Math.min(sizeOf(id),MOST))void wholeFamily(id,where).then(()=>{if(from?.id===id){fill();place();}},()=>{});
   return true;
  }
  function close(back=false){
@@ -81,14 +81,14 @@
   if((back||inside)&&trigger.isConnected)trigger.focus({preventScroll:true});
  }
  function pick(id){
-  const {trigger,id:group}=from,job=data.jobs.find(j=>j.id===id),library=inLibrary(trigger);close();
-  if(id==='all'){const any=members(group)[0];if(any)window.noctqBatchView.openVersions(any.id,trigger);return;}
+  const {trigger,id:group,where}=from,job=data.jobs.find(j=>j.id===id),library=inLibrary(trigger);close();
+  if(id==='all'){const any=members(group,where)[0];if(any)window.noctqBatchView.openVersions(any.id,trigger);return;}
   if(!job)return;
   // As a tap in the library does on a phone: the picture alone, and a swipe turns to the next one of its group.
-  if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group),false);else{studio.show(job);if(!job.result)studio.info(true);} // Why there is no picture, and the way to try again.
+  if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group,where),false);else{studio.show(job);if(!job.result)studio.info(true);} // Why there is no picture, and the way to try again.
  }
  // Two fingers on one of them, see bringLarge: it goes to the whole screen, and these are put away.
- function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>pictures(familyOf(job)),false,img];}
+ function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>pictures(familyOf(job),placeOf(job)),false,img];}
  // The number on a card or in the strip: it opens, and it closes again.
  function press(trigger,e){
   if(from?.trigger===trigger&&!from.hover)return close();
@@ -97,7 +97,7 @@
  }
  function sync(){
   if(!from)return;
-  if(!from.trigger.isConnected||holder(from.trigger)?.dataset.family!==from.id||sizeOf(from.id)<2)return close();
+  if(!from.trigger.isConnected||holder(from.trigger)?.dataset.family!==from.id||(holder(from.trigger).dataset.place??'')!==from.where||sizeOf(from.id)<2)return close();
   fill();if(!from.slide)place();
  }
 

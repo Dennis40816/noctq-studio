@@ -77,5 +77,5 @@ def gather_added(db, folder, stop=lambda: False):
 
 
 def sizes(c):
-    """{family: how many} for every group of two or more. What is in the trash does not count."""
-    return dict(c.execute('SELECT family, COUNT(*) FROM jobs WHERE archived_at IS NULL AND family IS NOT NULL GROUP BY family HAVING COUNT(*) > 1').fetchall())
+    """{family: how many} for every group of two or more. What is in the trash or in a folder does not count, see noctq_folders.py."""
+    return dict(c.execute('SELECT family, COUNT(*) FROM jobs INDEXED BY jobs_places WHERE archived_at IS NULL AND folder IS NULL AND family IS NOT NULL GROUP BY family HAVING COUNT(*) > 1').fetchall())
