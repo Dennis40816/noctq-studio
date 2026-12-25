@@ -3,7 +3,7 @@
 Run: python fake_comfy.py PORT FOLDER
 POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_reply", "writer"}. exit ends the process with that
 code. history_errors answers that many history requests with HTTP 500. seen is the answer about a finished picture, or a list with
-one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
+one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info refuses to describe its nodes. shaped sends step pictures in the shape of the picture. Modes: ok, oom, missing-model, same, tint, cast, black, noise, cut.
 """
 import asyncio
 import contextlib
@@ -30,7 +30,7 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
+state = {'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -46,12 +46,18 @@ async def tell(client, kind, data):
             await ws.send_json({'type': kind, 'data': data})
 
 
-async def show(client, step):
-    """The small picture that ComfyUI sends after a step, with its header."""
+async def show(client, step, graph=None):
+    """The small picture that ComfyUI sends after a step, with its header. shaped: in the shape of the picture and in a colour of its own, with a bar that grows."""
     ws = sockets.get(client)
     if ws and not ws.closed:
         buffer = io.BytesIO()
-        Image.new('RGB', (96, 54), (step * 9 % 255, 90, 130)).save(buffer, 'JPEG')
+        image = Image.new('RGB', (96, 54), (step * 9 % 255, 90, 130))
+        latent = next((n['inputs'] for n in (graph or {}).values() if n['class_type'] == 'EmptyLatentImage'), None)
+        if state['shaped'] and latent:
+            size = latent['width'] // 16, latent['height'] // 16
+            image = Image.new('RGB', size, random.Random(json.dumps(graph, sort_keys=True)).choice([(120, 70, 60), (60, 110, 80), (90, 70, 130), (130, 110, 50)]))
+            ImageDraw.Draw(image).rectangle((4, 4, 4 + (size[0] - 9) * min(step, 25) // 25, size[1] - 5), outline=(240, 230, 200), width=2)
+        image.save(buffer, 'JPEG')
         with contextlib.suppress(ConnectionError):
             await ws.send_bytes(struct.pack('>II', 1, 1) + buffer.getvalue())
 
@@ -181,7 +187,7 @@ async def work():
                               'messages': [['execution_interrupted', {'node_type': 'KSampler'}]]}
                     break
                 if extra.get('preview_method'):
-                    await show(client, step)
+                    await show(client, step, graph)
                 await tell(client, 'progress', {'node': sampler, 'value': done, 'max': share, 'prompt_id': pid})
             else:
                 await tell(client, 'executing', {'node': '7', 'prompt_id': pid})
