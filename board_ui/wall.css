@@ -23,7 +23,7 @@
 #canvasToolbar{grid-area:2/2;justify-self:end;align-self:start;z-index:2;display:flex;align-items:center;gap:2px;padding-top:8px}
 #about{grid-area:2/2;min-width:0;padding:12px 290px 0 0}
 #said{grid-area:3/2;min-width:0}
-.batch-strip{grid-area:4/2;display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:44px;font-size:14px;color:var(--dim)}
+.batch-strip{grid-area:2/2;place-self:start end;display:flex;align-items:center;gap:0 14px;height:44px;margin-top:58px;white-space:nowrap;font-size:14px;color:var(--dim)} /* in one line with the pictures of the series */
 .batch-strip .text-action{min-height:40px}
 #reel,#reelMore,#samples{grid-column:2}
 #desktop[data-view=home]>#about,#desktop[data-view=home] :is(#canvasToolbar,#said){display:none}
@@ -244,9 +244,9 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 .said>#starTo:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:8px 8px 8px 18px;border-radius:22px;background:var(--raised2);box-shadow:var(--lift)}
 #starTo>div{display:flex;gap:6px;min-width:0}
 #starTo .button{min-height:44px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#wayOn{display:flex;flex-wrap:wrap;gap:4px 16px;padding:0 8px}
+#wayOn{display:flex;flex-wrap:wrap;gap:6px}
 #wayOn:not(:has(>:not([hidden]))){display:none}
-:is(#candidateNote,#lineNote){min-width:0;min-height:40px;white-space:nowrap}
+:is(#candidateNote,#lineNote){min-width:0;min-height:44px;padding:0 16px;border-radius:22px;background:var(--raised2);box-shadow:var(--lift);white-space:nowrap}
 :is(#candidateNote,#lineNote)>button{flex:none}
 :is(#candidateState,#lineState){min-width:0;overflow:hidden;text-overflow:ellipsis}
 #candidateNote:has(#stopCandidates[hidden]){display:none} /* the button that starts says the number, and the settings say the rest */
@@ -364,7 +364,7 @@ body>#toast .text-action{min-height:36px;padding:0 10px;font-weight:600;color:in
  .canvas-tools{margin-left:auto}
  #said{padding:2px 16px 0}
  #about{grid-area:4/2;padding:6px 16px 0}
- .batch-strip{grid-area:5/2;padding:0 16px}
+ .batch-strip{grid-area:5/2;place-self:stretch;flex-wrap:wrap;gap:0 18px;height:auto;min-height:44px;margin:0;padding:0 16px}
  #aboutWords{--lines:4;font-size:17px;line-height:1.6}
  #desktop:not(.wall){touch-action:pan-y pinch-zoom}
  .canvas-tools>.pop>.sheet{inset:auto 8px calc(8px + env(safe-area-inset-bottom));width:auto;border-radius:24px;padding:14px 10px 10px}

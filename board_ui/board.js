@@ -1594,7 +1594,7 @@ const about=(()=>{
    const b=btn('',()=>studio.show(x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','第 '+(i+1)+' 張');if(x===j)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setPicture(img,x);b.append(img);}else b.classList.add('drawn');return b;
   }),...Array.from({length:Math.max(0,(series?.total??0)-mates.length)},()=>{const i=document.createElement('i');i.className='mate';return i;}));
-  if(row)el('aboutMates').querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(row)bringAside(el('aboutMates'),el('aboutMates').querySelector('[aria-current]'));
   picture.hidden=!many||beside||row||!j.result;if(!picture.hidden)setPicture(picture,j);
   // The first and the last two, and the one that is shown. The rest is one press away.
   const at=group.indexOf(j),keep=x=>{const i=group.indexOf(x);return all||size<5||i<2||i===group.length-1&&size===group.length||i===at;},rest=group.filter(x=>beside&&!row?true:!row?x!==j:!like(x)),left=size-group.length+rest.filter(x=>!keep(x)).length;
@@ -1701,6 +1701,8 @@ reel.onkeydown=e=>{
  if(at<0||to===undefined||e.ctrlKey||e.altKey||e.metaKey)return;
  e.preventDefault();const next=all[Math.max(0,Math.min(all.length-1,to))];next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});
 };
+// Brings one of a row into the middle of it. The page itself stays where it is, which scrollIntoView() does not promise.
+function bringAside(row,one){if(!one?.isConnected||row.hidden)return;const a=row.getBoundingClientRect(),b=one.getBoundingClientRect();row.scrollLeft+=b.left+b.width/2-a.left-a.width/2;}
 let shelfKey='';
 function renderShelf(){
  const row=el('folderRow'),list=data.folders??[],key=JSON.stringify(list.map(f=>[f.id,f.name]));if(key===shelfKey)return;shelfKey=key;
@@ -3635,7 +3637,7 @@ function createStudio(){
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
  function turnTo(by){
   const next=beside(by);if(!next)return;
-  wall=false;follow(next);if(desktop.classList.contains('few'))tiles.get(familyOf(next))?.scrollIntoView({block:'nearest',inline:'center'});
+  wall=false;follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
  }
  const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
  let peeked=false; // The picture before was looked at: this touch does nothing else.
