@@ -1826,7 +1826,7 @@ function draw(){
  renderMore(jobs.length,source.length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
-renderReel();window.noctqBatchView?.sync();window.noctqGroup?.sync();
+markFound();renderReel();window.noctqBatchView?.sync();window.noctqGroup?.sync();
  if(imagePreview.open)previewPlace(); // one more or one less
 }
 // BEGIN PURE
@@ -1836,6 +1836,16 @@ function foundIn(words,sent){
  const wanted=el('search').value.toLowerCase().split(/\s+/).filter(Boolean);if(!wanted.length)return words;
  for(const text of [words,sent??'']){const at=text.toLowerCase().indexOf(wanted[0]);if(at>=0)return at>16?'…'+text.slice(at-8):text;}
  return words;
+}
+// The words of the search, in colour. The text itself stays as it is.
+function markFound(){
+ if(!globalThis.CSS?.highlights)return;
+ const wanted=el('search').value.toLowerCase().split(/\s+/).filter(Boolean).slice(0,8),found=[];
+ if(wanted.length)for(const e of document.querySelectorAll('#jobs .prompt-preview')){
+  const text=e.firstChild,low=e.textContent.toLowerCase();if(!text||low.length!==text.data.length)continue;
+  for(const w of wanted)for(let at=low.indexOf(w);at>=0;at=low.indexOf(w,at+w.length)){const r=new Range();r.setStart(text,at);r.setEnd(text,at+w.length);found.push(r);}
+ }
+ if(found.length)CSS.highlights.set('found',new Highlight(...found));else CSS.highlights.delete('found');
 }
 function matches(texts,path,query){
  const file=String(path??'').split(/[\\/]/).at(-1).toLowerCase();
@@ -2969,6 +2979,8 @@ const narrow=matchMedia(PHONE);
   el('wideCount').classList.toggle('over',n>limits.prompt);el('wideClear').disabled=el('wideCopy').disabled=!n;
  };
  button.onclick=()=>wide(true);el('wideDone').onclick=()=>wide(false);
+ // While somebody writes, the rest of a phone folds away. A press takes the focus, all of it comes back, and the button is somewhere else when it is let go.
+ for(const e of [button,el('promptClear'),el('promptBack'),el('submit')])e.addEventListener('mousedown',x=>{if(document.activeElement===prompt)x.preventDefault();});
  el('wideCopy').onclick=()=>void copy(prompt.value,'已複製提示詞。');
  el('wideClear').onclick=el('promptClear').onclick=()=>{putWords('',null);prompt.focus({preventScroll:true});};
  el('wideBack').onclick=el('promptBack').onclick=goBack;

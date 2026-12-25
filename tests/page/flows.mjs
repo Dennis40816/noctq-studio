@@ -646,6 +646,9 @@ const flows = {
     await p.run(`document.querySelector('#submit').click()`); await p.until(`data.jobs[0]?.status==='done'`, 'drawn', 40000); assert.equal(await p.run(`data.jobs[0].options.detail`), '800-1000');
     await p.click('#canvasEdit'); await whole('an edit without words'); await p.type('#prompt', 'make it blue'); await whole('an edit');
     await p.phone(390, 420); await p.run('prompt.focus()'); await sleep(200); assert.ok(await p.run(`(r=>r.bottom<=innerHeight&&r.top>=0)(document.querySelector('#submit').getBoundingClientRect())&&document.querySelector('#prompt').clientHeight>=40`), 'with the keyboard');
+    // With the keyboard open: the button stays where it is pressed.
+    await p.phone(390, 844); await p.run('prompt.select()'); await p.type('#prompt', long);
+    for (const [width, height] of [[390, 420], [360, 330]]) { await p.phone(width, height); await p.run('prompt.focus()'); await sleep(200); await p.click('#writeWide'); await p.until(shown('#wideBar'), 'the whole screen for the words'); assert.ok(await p.run(`document.querySelector('#prompt').clientHeight>=${height}*.5`)); await p.click('#wideDone'); await p.run('prompt.focus()'); await sleep(150); await p.click('#promptClear'); assert.equal(await p.run(value), ''); await p.click('#promptBack'); assert.equal(await p.run(value + '.length'), long.length); }
   },
   // The area to change, with a finger: a ring round it, and the picture as large as somebody needs it.
   async loop() {
@@ -1114,7 +1117,7 @@ const flows = {
     await p.click('#historyToggle');
     await p.until(`document.querySelectorAll('#jobs .job').length===3`);
     await tidy('library');
-    await p.type('#search', 'lighthouse');
+    await p.type('#search', 'lighthouse'); await p.until(`CSS.highlights.get('found')?.size>0`, 'the word that was found has a colour');
     await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'the search narrows the list');
     await p.click('#jobs .job .preview');
     await p.until(`studio.current()===data.jobs.find(j=>/lighthouse/.test(j.prompt)).id`);

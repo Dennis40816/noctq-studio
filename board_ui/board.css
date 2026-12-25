@@ -637,6 +637,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .job-blank{display:block;padding:14px;font-size:14px}
 .job.selected .preview{box-shadow:0 0 0 3px var(--hue)}
 .job .prompt-preview{margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+::highlight(found){color:var(--hue)}
 .job-meta{display:flex;gap:8px;font-size:13px;color:var(--dim)}
 .job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
