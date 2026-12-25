@@ -1,10 +1,13 @@
 """The way in from a phone: which addresses the workbench takes, and what it asks of Tailscale. A stand-in answers, never the real program."""
+import hashlib
+import io
 import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -311,6 +314,33 @@ class Workbench(unittest.TestCase):
         self.assertEqual(self.main.call('/api/jobs', job)[0], 202, 'the computer itself goes on as before')
         self.turn(False)
         self.assertEqual((self.through('/')[0], self.through('/api/jobs', job)[0], self.tailscale.serves), (400, 400, {}))
+
+    def test_drafts_and_conversations(self):
+        """The phone reads and writes the same as the computer. Nobody else gets a word of it, and no browser keeps a copy."""
+        self.turn(True)
+        photo = io.BytesIO()
+        picture((40, 30)).save(photo, 'JPEG')
+        origin, name = f'http://127.0.0.1:{self.main.board_port}', hashlib.sha256(photo.getvalue()).hexdigest() + '.jpg'
+        row = {'id': 'from the phone', 'kind': 'draft', 'key': 'new', 'n': 1, 'body': {'prompt': '在外面想到的', 'pictures': [{'name': name}]}}
+        written = {'writer': 'p', 'device': 'phone', 'rows': [row, {'id': 't', 'kind': 'turn', 'key': 'talk', 'n': 1, 'body': {'question': '?'}}]}
+        wrong = ({'origin': 'https://evil.example'}, {'origin': origin}, {'host': 'evil.example'}, {'host': NAME.upper()}, {'X-NoctQ-Board': '0'}, {FUNNEL: '?1'})
+        for more in wrong:
+            for path, data in (('/api/shared', written), ('/api/shared/talk/talk', {'forever': True}), ('/api/shared/picture', {})):
+                self.assertIn(self.through(path, data, **more)[0], (400, 403), (path, more))
+        self.assertEqual(self.main.call('/api/shared')[1]['drafts'], [])
+        self.assertEqual(self.through('/api/shared', written)[0], 200)
+        self.assertEqual([r['body'] for r in self.main.call('/api/shared')[1]['drafts']], [row['body']], 'the computer has it')
+        request = urllib.request.Request(origin + '/api/shared/picture', data=photo.getvalue(), headers={'Host': NAME, 'Origin': f'https://{NAME}', 'X-NoctQ-Board': '1', 'Content-Type': 'image/jpeg'})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as reply:
+            self.assertEqual((json.load(reply), reply.headers['Cache-Control']), ({'name': name, 'lacked': True}, 'no-store'))
+        reads = ('/api/shared', '/api/shared/talk/talk', '/api/shared/picture/' + name)
+        self.assertEqual([self.through(path, raw=True)[0] for path in reads], [200] * 3)
+        for more in ({'host': 'evil.example'}, {FUNNEL: '?1'}):
+            self.assertEqual([self.through(path, raw=True, **more)[0] for path in reads], [400] * 3)
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(origin + reads[2], headers={'Host': NAME})) as reply:
+            self.assertEqual((reply.headers['Cache-Control'], reply.headers['Content-Type']), ('no-store', 'image/jpeg'))
+        self.turn(False)
+        self.assertEqual([self.through(path, raw=True)[0] for path in reads], [400] * 3)
 
     def test_what_checks_the_address_by_itself(self):
         """The mask of a region and the replay package are asked for by the page only, on the phone as well."""

@@ -47,6 +47,7 @@ import noctq_ollama
 import noctq_owned_png as owned_png
 import noctq_pose as posing
 import noctq_redraw as redraw
+import noctq_shared as shared
 import noctq_sizes as sizes
 import noctq_stop
 import noctq_styles as styles
@@ -150,10 +151,12 @@ def boot():
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
         family.name_families(c)
         folders.prepare(c)
+        known = shared.prepare(c)
         interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
         c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
                   WHERE status IN ('queued','running')""")
         waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
+    shared.tell(known[1], known[0])
     line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
     return interrupted
 
@@ -1119,6 +1122,8 @@ async def guard(req, handler):
             maintenance.writes -= 1
     if req.method == 'GET' and req.path == '/api/jobs' and res.status in (200, 304):
         res.headers['X-NoctQ-Style-Fill'] = '1'
+    if shared.HEADER in req.headers:  # A page of an older release does not say it, and hears nothing of it.
+        res.headers[shared.HEADER] = shared.mark()
     # Pictures are private, so the browser never writes them to its own disk cache. Only those of a style may stay there, because the menu shows them every time.
     res.headers['Cache-Control'] = 'no-cache' if req.path.startswith('/static/') else res.headers.get('Cache-Control', 'no-store')
     res.headers['X-Content-Type-Options'] = 'nosniff'
@@ -1357,7 +1362,7 @@ async def listing(req):
     # A page that already has this answer may wait here for the next change, so it shows at once.
     until = time.monotonic() + held(req)
     while req.headers.get('If-None-Match') == (tag := mark(now := around())):
-        if time.monotonic() >= until:
+        if time.monotonic() >= until or req.headers.get(shared.HEADER, shared.mark()) != shared.mark():  # Another device wrote something. The page asks for it at /api/shared.
             return web.Response(status=304, headers={'ETag': tag})
         await asyncio.sleep(.05)
     turn = f'{started}-{placings}'
@@ -1769,11 +1774,14 @@ async def write_ahead(req):
     return reply({'ready': ready})
 
 
-def insert(token, prompt, reference, opts, waits=False):
+def insert(token, prompt, reference, opts, waits=False, draft=None):
+    """draft: the sentence that this job was made from. It ends together with this, so whatever happens to the answer, it does not wait any more on another device."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         c.execute('INSERT INTO jobs(id,created,prompt,reference,options,status,stage,family) VALUES (?,?,?,?,?,?,?,?)',
                   (token, stamp(), prompt, reference, json.dumps(opts, ensure_ascii=False), *(('waiting', '排隊中') if waits else ('queued', '已送出')), family.family_of(c, token, opts)))
+        rev = shared.end(c, draft) if draft else 0
+    shared.tell(rev)
     bump()
 
 
@@ -2052,6 +2060,7 @@ async def add(req):
     try:
         b = await body(req)
         prompt, count, fixed, opts = check_request(b)
+        draft = shared.end_of(b)
         if not OUT.is_dir():
             return error(503, f'找不到 ComfyUI 的輸出資料夾：{OUT}。請檢查設定檔的 comfy_dir 或 comfy_output。')
         key = written_key(prompt, opts, fixed)
@@ -2068,7 +2077,7 @@ async def add(req):
             opts['staged'] = token
         if waits:
             opts['line'] = {'count': count, 'fixed': fixed}
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits)
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, draft)
         made = []
         # Answer before the first await inside process() can change the row.
         answer = reply(state(get(token)), 202)
@@ -2195,6 +2204,7 @@ def create_app():
         if interrupted or line:
             launch(resume(interrupted))
         launch(put_together())
+        launch(asyncio.to_thread(shared.tidy, db))
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -2223,6 +2233,7 @@ def create_app():
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])
+    shared.mount_shared(app, sys.modules[__name__])
     return app
 
 
