@@ -122,7 +122,7 @@ class PageTest(unittest.TestCase):
                 more = {'pictures_at_once': 2}
             if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
                 more = {'ollama': True, 'helper_clip': ''}
-            if name == 'film':
+            if name in ('film', 'backup'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
                 more = {'ollama': True, 'basalt': True}

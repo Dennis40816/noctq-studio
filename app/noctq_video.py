@@ -202,10 +202,16 @@ class Videos:
         self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
         self.load()
 
-    def load(self):
+    def load(self, restored=False):
         for about in self.folder.glob('*/about.json'):
+            if restored and about.parent.name in self.items:
+                continue  # A live task still owns this video.
             try:
                 item = json.loads(about.read_text('utf-8'))
+                if restored:
+                    if item['state'] == 'done' and item['id'] == about.parent.name:
+                        self.items.setdefault(item['id'], item)
+                    continue
                 self.items[item['id']] = item
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 log.warning('A video cannot be read: %s', exc)

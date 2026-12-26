@@ -6,8 +6,8 @@ async function askBackup(path='',body){
  return out;
 }
 const backups=(()=>{
- const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',settings:'工作台設定',results:'沒選用的 LoRA'};
- const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
+ const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',videos:'影片',settings:'工作台設定',results:'沒選用的 LoRA'};
+ const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片','影片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false,latest;
  const count=n=>n.toLocaleString();
@@ -36,13 +36,13 @@ const backups=(()=>{
  // What there is, but does not go anywhere without a password.
  function unlocked(){
   const there=id=>all.items?.some(x=>x.id===id&&x.on&&x.files),waits=all.waits??now.done?.waits;
-  return [there('history')&&'歷史紀錄、參考圖、草稿和對話',there('pictures')&&'畫好的圖',waits&&waits+' 份私人的畫風或訓練'].filter(Boolean).join('、');
+  return [...['history','pictures','videos'].filter(there).map(id=>ITEMS[id]),waits&&waits+' 份私人的畫風或訓練'].filter(Boolean).join('、');
  }
  // The same in a few words, beside the name of the group and of what is folded away.
  function how(){
   const left=all.exposed??now.done?.exposed,bare=Array.isArray(left)?left.length:left; // An older version kept the names.
   const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
-   :now.warning&&now.warning.id!=='bare'?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:now.bare?['圖和歷史還沒備份，要設密碼',true]:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
+   :now.warning&&now.warning.id!=='bare'?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:now.bare?[now.bareVideos?'還有內容沒備份，要設密碼':'圖和歷史還沒備份，要設密碼',true]:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
   settingsWindow.tell('backupBox',text,bad);
   const fold=(id,said,failed=false)=>{el(id+'Now').textContent=said;el(id).classList.toggle('warned',failed);};
   fold('backupMore',(!now.folder?'選好位置就會做':now.daily?'每天 '+now.at:'不會自動做')+(all.items?' · '+all.items.filter(x=>x.on).length+' 項':''));
@@ -61,12 +61,14 @@ const backups=(()=>{
  }
  function showAll(){
   const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:!now.folder?'':at?at.path:OWN;
+  setTip('backupTip','把畫風、訓練、歷史'+(all.videos?'、影片':'')+'和畫好的圖複製到另一個地方，每天一次。','只有你確認刪除時，工作台才會刪掉備份。','用不到顯示卡，畫圖不會變慢。');
+  el('backupVideoItem').textContent=el('backupVideoPrivate').textContent=all.videos?'、做好的影片':'';
   place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),new Option('自己填路徑…',OWN));
   place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=folder.title=now.folder;
   say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。沒有加密的檔案，'+(now.where==='google'?'Google':'Microsoft')+' 讀得到。'+(now.done||!all.names.length?'':'私人的畫風請先在下面勾起來。')
    :at?'檔案放在 '+now.folder+'。'+(at.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':''):'');
   el('backupItems').replaceChildren(...all.items.map(item=>{
-   const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+' 個 · '+weight(item.bytes):'沒有'});
+   const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+(item.id==='videos'?' 支':' 個')+' · '+weight(item.bytes):'沒有'});
    box.onchange=()=>void change({skip:all.items.filter(x=>x===item?!box.checked:!x.on).map(x=>x.id)});return label;}));
   names.replaceChildren(...all.names.map(name=>{
    const {label,box}=row(name.called,{on:name.private,note:(name.what.join('、')||'現在沒有')+(name.called===name.name?'':' · 資料夾「'+name.name+'」')});
@@ -140,14 +142,16 @@ const backups=(()=>{
   latest=dates[0]||'';
   date.replaceChildren(...dates.map(d=>new Option(when(d),d)));if(dates.includes(was))date.value=was;
   el('backupDateTrash').hidden=!dates.length;
+  if(!dates.length)el('backupVideoSkip').textContent='';
   if(!dates.length){pick.replaceChildren();say('backupGone','');el('backupOpenRow').hidden=true;if(!now.restored)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
   show();
  }
  async function listItems(){
   const chosen=date.value,out=await askBackup('/dates/'+encodeURIComponent(chosen));if(date.value!==chosen)return;
+  el('backupVideoSkip').textContent=out.kinds.some(g=>g.kind==='影片')?'已有的影片會略過。其他項目':'';
   const rows=[],add=(value,...told)=>{const {label,box}=row(...told);box.dataset.wanted=JSON.stringify(value);rows.push(label);return box;};
   for(const g of out.kinds){
-   const top=add(g.names.length?[]:[g.kind],KINDS[g.kind]??g.kind,{on:true,note:(g.locked?'加密 · ':'')+(g.kind==='歷史紀錄'?'':count(g.files)+' 個 · ')+weight(g.bytes)});
+   const top=add(g.names.length?[]:[g.kind],KINDS[g.kind]??g.kind,{on:true,note:(g.locked?'加密 · ':'')+(g.kind==='歷史紀錄'?'':count(g.files)+(g.kind==='影片'?' 支':' 個')+' · ')+weight(g.bytes)});
    const under=g.names.map(name=>add([g.kind+'/'+name],name,{on:true,under:true}));
    top.onchange=()=>under.forEach(box=>{box.checked=top.checked;});for(const box of under)box.onchange=()=>{top.checked=under.some(x=>x.checked);};
   }
