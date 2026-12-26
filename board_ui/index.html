@@ -24,11 +24,13 @@
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <link rel="stylesheet" href="/static/four.css?v={{assets}}">
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
+<link rel="stylesheet" href="/static/places.css?v={{assets}}">
 <script defer src="/static/pick.js?v={{assets}}"></script>
 <script defer src="/static/shared.js?v={{assets}}"></script>
 <script defer src="/static/plan.js?v={{assets}}"></script>
 <script defer src="/static/take.js?v={{assets}}"></script>
 <script defer src="/static/howto.js?v={{assets}}"></script>
+<script defer src="/static/places.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/draft.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
@@ -274,6 +276,7 @@
    <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><b>其他</b><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
    <h3 class="set-group this-time">只有這次</h3>
+   <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
      <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
      <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫的句子和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
@@ -712,6 +715,15 @@
  </section>
  <div class="actions"><button type="button" class="button layer-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>全部設定</button><button class="primary">完成</button></div>
 </form></dialog>
+<dialog id="placesDialog" aria-labelledby="placesTitle">
+ <form method="dialog" class="words-top"><h2 id="placesTitle">誰在前面</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
+ <p id="placesHint" class="quiet"></p>
+ <ol id="placesList"></ol>
+ <p id="placesState" class="quiet" role="status"></p>
+ <div class="places-more"><button type="button" id="placesFind" class="button">從句子找</button><button type="button" id="placesAdd" class="button">自己加一處</button><button type="button" id="placesClear" class="text-action" hidden>全部拿掉</button></div>
+ <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
+ <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
+</dialog>
 <dialog id="wordsDialog" aria-labelledby="wordsTitle">
  <form method="dialog" class="words-top"><h2 id="wordsTitle">這張圖的文字</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
  <label id="wordsAfterRow" class="check" hidden><input type="checkbox" id="wordsAfter"><span>接在輸入框現有的字後面</span></label>

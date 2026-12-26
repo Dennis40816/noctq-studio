@@ -1,0 +1,36 @@
+/* Who is in front: one card for each place where two things overlap. Distances are 4, 8, 16 and 24 pixels. */
+#placesRow>.picks{display:grid}
+#placesOpen{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 10px;border-radius:12px;font-size:14px;text-align:left;color:var(--dim)}
+#placesOpen::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:1.5px 1.5px 0 0;rotate:45deg}
+#placesOpen.chosen{color:var(--text)}
+#placesDialog{width:min(520px,calc(100vw - 28px))}
+#placesDialog[open]{display:grid;gap:16px;align-content:start}
+#placesDialog p{margin:0}
+#placesDialog>#toast{top:12px;bottom:auto} /* not on the buttons */
+#placesDialog p:empty,#placesList:empty{display:none}
+#placesList{display:grid;gap:16px;margin:0;padding:0;list-style:none}
+#placesList>li{display:grid;gap:16px;padding:16px;border-radius:16px;background:var(--hover)}
+.place-head{display:flex;align-items:center;justify-content:space-between;margin:-8px -8px -8px 0}
+.place-head>b{font-size:20px;font-weight:500;line-height:1;color:var(--hue)}
+.place-head>.icon{width:44px;height:44px}
+.place-things{display:grid;gap:16px;margin:0;padding:0;list-style:none}
+.place-things>li{display:grid;grid-template-columns:1.5em minmax(0,1fr) 44px;align-items:center;gap:8px}
+.place-where{color:var(--dim)}
+.place-things>li>input{width:100%;min-width:0;min-height:44px;margin:0}
+@media(max-width:640px){.place-things>li>:is(select,select~input){grid-column:2/-1}}
+.place-things>li:first-child>input{grid-column:2/-1}
+.place-things>li>select{width:100%;min-width:0;min-height:44px}
+.place-up{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:12px}
+.place-more{justify-self:start;min-height:44px;margin:-8px 0}
+.places-more{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.places-more>.button{min-height:44px;padding:0 16px}
+.places-more>#placesClear{min-height:44px;margin-left:auto}
+#placesText{line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.places-foot>.primary{width:100%;min-height:48px}
+@media(min-width:641px){
+ #placesDialog{width:min(720px,calc(100vw - 28px))}
+ .place-things>li{grid-template-columns:1.5em minmax(0,1fr) 9em minmax(0,1fr) 44px}
+ .place-things>li>select{grid-column:3;grid-row:1}
+ .place-things>li>select~input{grid-column:4;grid-row:1}
+ .place-things>li>.place-up{grid-column:5;grid-row:1}
+}

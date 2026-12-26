@@ -1242,6 +1242,17 @@ class Helpers(unittest.TestCase):
             code, out = self.main.call('/api/describe', {'upload': png(picture()), 'helper': helper})
             self.assertEqual((code, out['prompt'][:18]), (200, 'Warm evening light'), out)
 
+    def test_who_is_in_front_is_found_and_kept_with_the_picture(self):
+        thing = lambda name, how='part', seen='': {'name': name, 'how': how, 'seen': seen}
+        rows = [{'things': [thing('花瓶'), thing('檸檬', seen='半顆')]}]
+        self.answers({'places': rows + rows})
+        for helper in ('builtin', 'ollama'):
+            self.assertEqual(self.main.call('/api/places', {'text': '花瓶後面有一顆檸檬', 'helper': helper}), (200, {'places': rows}))
+        self.assertEqual(self.main.call('/api/places', {'text': ' '})[0], 400)
+        job = self.main.wait(self.main.submit(prompt='花瓶後面有一顆檸檬。花瓶在檸檬的前面。', typed='花瓶後面有一顆檸檬', places=rows + [{'things': [thing('桌子')]}]))
+        self.assertEqual((job['status'], job['options']['places']), ('done', rows))
+        self.assertNotIn('places', self.main.wait(self.main.submit(prompt='一顆檸檬', places='x'))['options'])
+
     def test_both_helpers_translate_and_fill_in(self):
         self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
         for helper in ('builtin', 'clip', 'ollama'):

@@ -3158,6 +3158,40 @@ const flows = {
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainWriter').value==='basalt:Fast-35B-Uncensored'&&document.querySelector('#trainChecker').value==='clip'`, 'the window of the training agrees');
   },
   // How much each model thinks: chosen for the helper, for the conversation and for a training, at each place, and kept.
+  async places() {
+    // Who is in front: a model finds where things overlap, the person puts them in order, and the page writes the sentences.
+    const say = text('#placesSay'), cards = `document.querySelectorAll('#placesList>li').length`, opened = `document.querySelector('#placesDialog').open`, state = text('#placesState'), last = 'data.jobs[0]';
+    const fields = `[...document.querySelectorAll('#placesList input')].map(x=>x.value)`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `places-${name}.png`)); } };
+    const thing = (name, how = 'part', seen = '') => ({name, how, seen}), found = [{things: [thing('藍色花瓶'), thing('黃色檸檬', 'part', '露出來的半顆')]}, {things: [thing('木桌'), thing('黑貓', 'all')]}];
+    await p.pick('#helper', 'ollama'); await control({answer: JSON.stringify({places: found})}, ollama);
+    await p.phone(390, 844); await p.go(HOME); await p.type('#prompt', '藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面'); await p.run('prompt.blur()');
+    await p.click('#setOpen'); await p.until(shown('#placesRow')); assert.equal(await p.run(say), '誰在前面，沒有排'); await look('row');
+    await p.click('#placesOpen'); await p.until(opened); assert.equal(await p.run(cards), 0); await tidy('places, empty'); await look('empty');
+    await p.click('#placesFind'); await p.until(`${cards}===2`, 'both places are there');
+    assert.deepEqual(await p.run(fields), ['藍色花瓶', '黃色檸檬', '露出來的半顆', '木桌', '黑貓']); assert.match(await p.run(state), /找到 2 處/); await tidy('places'); await phones('places'); await look('found');
+    // Once more finds nothing new, and leaves alone what the person turned round.
+    await p.click('#placesList>li:nth-child(2) .place-up'); assert.deepEqual((await p.run(fields)).slice(3), ['黑貓', '木桌']);
+    await p.click('#placesFind'); await p.until(`${state}==='沒有找到別的。'`); assert.equal(await p.run(cards), 2);
+    await p.click('#placesList>li:nth-child(2) .place-up');
+    // A third thing at the same place, brought between the other two.
+    const third = '#placesList>li:nth-child(1) .place-things>li:nth-child(3)'; await p.click('#placesList>li:nth-child(1) .place-more'); await p.type(third + '>input', '白色盤子'); await tidy('three things'); await phones('three things'); await look('three');
+    await p.click(third + ' .place-up'); assert.deepEqual((await p.run(fields)).slice(0, 5), ['藍色花瓶', '白色盤子', '', '黃色檸檬', '']); assert.match(await p.run(`noctqPlaces.lines(noctqPlaces.now())`), /^藍色花瓶在白色盤子的前面。白色盤子在黃色檸檬的前面。/);
+    await p.type('#placesList>li:nth-child(1) .place-things>li:nth-child(2)>input', ''); await p.type('#placesList>li:nth-child(1) .place-things>li:nth-child(3)>select~input', '露出來的半顆');
+    // One of one's own. What is not complete does not count, and is gone when the window closes.
+    await p.click('#placesAdd'); assert.equal(await p.run(cards), 3); assert.equal(await p.run(`noctqPlaces.count()`), 2);
+    const lines = '最靠近觀看者的是', whole = await p.run(`noctqPlaces.lines(noctqPlaces.now())`);
+    assert.equal(whole, '藍色花瓶在黃色檸檬的前面。黃色檸檬有一部分被藍色花瓶擋住，只看得到露出來的半顆，被擋住的部分不畫出來。木桌在黑貓的前面。黑貓被木桌整個擋住，不畫出來。', 'two are in front of all, so none of them is called the nearest'); assert.ok(!whole.includes(lines));
+    await p.click('.places-foot .primary'); await p.until(`!${opened}`); assert.equal(await p.run(say), '排好 2 處'); await look('chosen');
+    // It is kept with the sentence.
+    await p.go(HOME); assert.deepEqual(await p.run(`[prompt.value,noctqPlaces.count()]`), ['藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面', 2]);
+    await control({answer: '桌上有柔和的光。'}, ollama); if (await p.run('writeDetails.checked')) await p.run('writeDetails.click()');
+    await p.click('#submit'); await p.until(`${last}?.status==='done'`, 'the picture');
+    assert.deepEqual(await p.run(`[${last}.options.typed,${last}.prompt,${last}.options.places.length,noctqPlaces.count(),prompt.value]`), ['藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面', '藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面。\n' + whole, 2, 0, ''], 'the picture has them, and the box is empty');
+    // Whoever takes the settings back gets them too, without the sentences in the box.
+    await p.run(`restore(${last})`); await p.until(`prompt.value!==''`); assert.deepEqual(await p.run(`[prompt.value,noctqPlaces.count()]`), ['藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面', 2]);
+    await p.run(`noctqPlaces.open()`); await p.click('#placesClear'); assert.equal(await p.run(cards), 0); await p.click('#undoArchive'); assert.equal(await p.run(cards), 2);
+  },
+
   async effort() {
     const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `effort-${name}.png`)); } };
     const beside = (id, page = p) => page.run(`(e=>[...e.children].filter(x=>x.checkVisibility()).map(x=>x.localName==='select'?x.value:x.textContent).join())(document.querySelector('#${id}').parentElement)`), value = id => `document.querySelector('#${id}').value`;
