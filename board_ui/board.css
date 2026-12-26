@@ -1209,6 +1209,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainShots{display:flex;flex-wrap:wrap} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
  #trainShots>#trainGrid,#trainCutRow>:is(.train-tally,#trainSlide){flex:0 0 100%}
  #trainPick>span{position:absolute;clip-path:inset(50%)}
+ #trainPick{min-width:var(--control);justify-content:center}
+ .train-tools .button{padding-inline:var(--s2)}
  #trainCutRow{display:contents}
  #trainSlide:not([hidden]){position:sticky;top:calc(-1*var(--s1));z-index:3;padding:var(--s2) 0;background:var(--raised)}
  #trainAll>.sheet{inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto} /* at the thumb, like every other menu */

@@ -1264,7 +1264,7 @@ function styleField(key,value=''){
 let menuTurn=0;
 artMenu.addEventListener('toggle',async()=>{
  const turn=++menuTurn;if(!artMenu.open)return;
- artOrder=artUsed();renderArt();void readOwnLooks().catch(()=>{});
+ artOrder=artUsed();renderArt();artMenu.querySelector('.sheet').scrollTop=el('artFields').scrollTop=0;void readOwnLooks().catch(()=>{});
  while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
 });
 // A picture that has this shape already cannot grow to it.
@@ -1701,7 +1701,7 @@ const about=(()=>{
   box.classList.toggle('open',open);
   place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j));place.onclick=()=>noctqFolders.show(placeOf(j));}
   words.replaceChildren(text(j));if(open&&written){const p=document.createElement('p'),b=document.createElement('b');b.textContent='補寫後送出的全文，共 '+written.length.toLocaleString()+' 字';p.append(b,written);words.append(p);}words.classList.toggle('open',open);if(open)words.scrollTop=0;
-  el('aboutFacts').textContent=[j.result?'':j.status==='failed'?'沒畫成':j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
+  el('aboutFacts').textContent=[j.result?'':j.status==='failed'?noPicture(j):j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
   const many=group.length>1&&!j.archived_at,series=j.archived_at?null:seriesOf(j),like=x=>saysOf(x)===saysOf(j)&&(x.options?.previous??'')===(j.options?.previous??'');
   // Several pictures from one sentence stand side by side, and the sentence is told once.
   const mates=series?.jobs??(many?group.filter(like).reverse():[]),row=mates.length>1||series?.total>1;
@@ -3490,6 +3490,8 @@ prompt.addEventListener('focus',()=>{if(finger.matches)openSet(false);});
 // The line that is written in stays in sight when the keyboard comes up.
 addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.selectionEnd===prompt.value.length)prompt.scrollTop=prompt.scrollHeight;});
 {
+ // The drawer stands before its button in the page. So the Tab key is led into it, and back from its first way.
+ el('moreOpen').addEventListener('keydown',e=>{const first=e.key==='Tab'&&!e.shiftKey&&[...el('moreBox').querySelectorAll('button:not([disabled]),a[href],summary')].find(x=>x.checkVisibility());if(first){e.preventDefault();first.focus();}});
  // Whatever is chosen in the drawer takes its place.
  el('moreBox').addEventListener('click',e=>{const way=e.target.closest('.way');if(way&&way.localName!=='summary')openMore(false);});
  el('wayPick').onclick=()=>{studio.browse();if(!managing)el('manage').click();};
@@ -4250,6 +4252,11 @@ function createStudio(){
  el('bigDrop').onclick=e=>{if(!samePress(e)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!e.target.closest('[data-way=historyToggle]')&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
+ });
+ // On a phone the talk and the panel of a picture lie over the page like every other sheet, so a press on the free strip above them closes them too.
+ document.addEventListener('click',e=>{
+  if(!narrow.matches||!ofPage(e)||e.target.closest('button,a,summary,img,input,textarea,select,label')||document.querySelector('dialog[open]'))return;
+  if(!info.hidden)el('infoClose').click();else if(!el('talk').hidden&&history.hidden)el('talkClose').click();
  });
  document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.isComposing||e.key!=='Escape'||document.querySelector('dialog[open]')||!home&&pops.some(p=>p.open))return;
@@ -6678,7 +6685,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function sync(){
   const here=studio?.current();follow();bar.hidden=!batch||!!data.batch||!!here&&!batch.ids.includes(here)||batch.ids.filter(id=>find(id)&&!find(id).archived_at).length<2; // While it runs, the island counts. Another picture has nothing to do with it, and where one is left there is nothing to choose.
-  if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
+  if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!!find(here)&&!find(here).result||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
   render();
  }
  // The island opens the series that it tells of. That one stays on the sheet, although another may have begun meanwhile.
