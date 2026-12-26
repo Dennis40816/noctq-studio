@@ -110,7 +110,7 @@ draftBox=(()=>{
  const onceOf=m=>[m.art,m.artBefore?.art].map(a=>a?.once).find(once=>once?.pictures||once?.waits);
  function chosen(){
   const style=artPicked&&!!art.key||art.key==='once'||artBefore?.art.key==='once';
-  return style||quantity.value!=='1'?{style,art,artPicked,artBefore,count:quantity.value,stays:true}:null;
+  return style||quantity.value!==usualCount()?{style,art,artPicked,artBefore,count:quantity.value,usual:usualCount(),stays:true}:null;
  }
  // Its pictures get a place of their own, for the ones of the sentence take the usual one.
  function putAway(){
@@ -120,7 +120,7 @@ draftBox=(()=>{
  if(mine&&!mine.stays){const once=onceOf(mine);if(once?.waits)void lookPictures.read(MINE).catch(()=>[]).then(files=>{once.pictures=files;delete once.waits;});}
  // The sentence is over.
  function giveBack(count){
-  const m=mine;mine=null;if(!m)return;if(count||!m.stays)quantity.value=m.count;
+  const m=mine;mine=null;if(!m)return;if(count||!m.stays)quantity.value=countOf(m);
   if(m.stays)return;void lookPictures.put(MINE,[]).catch(()=>{});if(!m.style)return;
   if(slots[0]&&!m.artPicked)artBefore={art:m.artBefore?.art??m.art};else{art=m.art;artPicked=m.artPicked;artBefore=m.artBefore;}
  }
@@ -154,7 +154,7 @@ draftBox=(()=>{
  }
  // What the page keeps only here.
  function more(s={}){
-  if(typeof s.seed==='string')testSeed.value=s.seed;if(typeof s.count==='string'&&s.count)quantity.value=s.count;if(typeof s.reach==='boolean')el('regionReach').checked=s.reach;
+  if(typeof s.seed==='string')testSeed.value=s.seed;if(typeof s.count==='string'&&s.count)quantity.value=countOf(s);if(typeof s.reach==='boolean')el('regionReach').checked=s.reach;
   if(typeof s.role==='string'&&window.noctqRole){window.noctqRole.value=s.role;window.noctqRefreshRoles?.();}
  }
  const drawn=()=>{controls(true);count();save();if(restoredDraft)studio.refresh();};
@@ -169,16 +169,16 @@ draftBox=(()=>{
   art=same(was[0],b.art)?was[0]:lookFrom(b.art);artPicked=s.artPicked===true;artBefore=!s.artBefore?null:same(was[1]?.art,s.artBefore.art)?was[1]:{art:lookFrom(s.artBefore.art)};
   choices(s);if(mine?.stays)goesOn(s);drawn();
  }
- function goesOn(s){if(mine.style)({art,artPicked,artBefore}=mine);if(!(s.count>1))quantity.value=mine.count;}
+ function goesOn(s){if(mine.style)({art,artPicked,artBefore}=mine);if(countOf(s)===usualCount())quantity.value=countOf(mine);}
  // The first thing that is written here takes the choice along.
  function add(body,now){
   if(!mine?.stays)return;
   if(mine.style){body.art=now.art;body.settings={...body.settings,artPicked:now.settings.artPicked,artBefore:now.settings.artBefore};}
-  body.settings={...body.settings,count:now.settings.count};mine=null;
+  body.settings={...body.settings,count:now.settings.count,usual:now.settings.usual};mine=null;
  }
  // Sent or cleared elsewhere. A finished base picture stays, and the next one is a single picture again, as after 送出.
  function clear(){
-  setWords('');wordsBack=null;rest=null;setSlot2();if(regionFile||regionWaits)clearRegion();size.value='';quantity.value='1';
+  setWords('');wordsBack=null;rest=null;setSlot2();if(regionFile||regionWaits)clearRegion();size.value='';quantity.value=usualCount();
   if(awayBase||slots[0]?.file||slots[0]?.waits){previous=pin=null;setSlot(0,null,null,null,true);}
   adoptedStyle='';intent='edit';giveBack(true);drawn();
  }
@@ -189,7 +189,7 @@ draftBox=(()=>{
   if(kind==='new'){} // It has no pictures.
   else if(key==='photo'&&b.pictures?.[0]&&!slots[0]){photo(0,b.pictures[0]);parts(b);}
   else if(isId(key)&&!slots[0])awayBase={...(awayBase?.id===key?awayBase:{}),id:key,parts:b};
-  more(b.settings);if(mine?.stays&&!(b.settings?.count>1))quantity.value=mine.count;drawn();
+  more(b.settings);if(mine?.stays&&countOf(b.settings)===usualCount())quantity.value=countOf(mine);drawn();
  }
  // The list of pictures is here for the first time, and the base picture is in it.
  const first=()=>studio.inBox(kind,()=>{
@@ -214,7 +214,7 @@ draftBox=(()=>{
   read,add,over(){if(mine)studio.inBox(kind,()=>{giveBack(false);controls(true);save();});},composing:()=>composing,words:b=>({prompt:b?.prompt??'',adoptedStyle:b?.adoptedStyle??''}),
   put:(...x)=>studio.inBox(kind,()=>put(...x),{came:true}),clear:()=>studio.inBox(kind,clear,{over:true}),restore(row){
    studio.inBox(kind,()=>restore(row));if(noctqHome.start||live()||sentence().keeps||now().held())return;
-   const {seed,count}=row.body.settings??{};more({seed,count});renderSeed();controls(true); // What is chosen for every picture was there for the box on the screen as well. A page that is loaded again has it from its place, see home.js.
+   const {seed,count,usual}=row.body.settings??{};more({seed,count,usual});renderSeed();controls(true); // What is chosen for every picture was there for the box on the screen as well. A page that is loaded again has it from its place, see home.js.
   },
   // Somebody takes a sentence of the other kind. Its box is on another page.
   enter:()=>studio.goFor(kind),entered(){if(kind==='new')return;studio.toBase();studio.make(true);},

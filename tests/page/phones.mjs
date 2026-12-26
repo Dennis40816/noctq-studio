@@ -41,8 +41,12 @@ export const SMALL = `(()=>{
     if(e.disabled||e.closest(MEANT)||!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const own=e.closest('label')??e,r=own.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,mine=(a,b)=>{const hit=a>=0&&b>=0&&a<w&&b<h&&document.elementFromPoint(a,b);return !!hit&&own.contains(hit);};
     if(r.width<2||getComputedStyle(own).clipPath==='inset(50%)'||!mine(x,y)||over&&!e.closest('#history,.sheet')&&r.bottom>over.top&&r.top<over.bottom&&r.right>over.left&&r.left<over.right)continue; // Half under the open library or an open menu it is no target: a press beside them only closes them.
-    const far=(dx,dy)=>{let n=0;while(n<24&&mine(x+dx*(n+1),y+dy*(n+1)))n++;return n;};
-    const wide=far(-1,0)+far(1,0)+1,high=far(0,-1)+far(0,1)+1;
+    const reach=()=>{const r=own.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,far=(dx,dy)=>{let n=0;while(n<24&&mine(x+dx*(n+1),y+dy*(n+1)))n++;return n;};return [far(-1,0)+far(1,0)+1,far(0,-1)+far(0,1)+1];};
+    let [wide,high]=reach();
+    if(high<36||wide<28){ // A button that stays in place can lie over a part of a scrolled list. Its reader scrolls on, so it is measured in the middle.
+      const boxes=[];for(let q=own.parentElement;q;q=q.parentElement)if(q.scrollHeight>q.clientHeight+1&&/auto|scroll/.test(getComputedStyle(q).overflowY))boxes.push([q,q.scrollTop]);
+      if(boxes.length){own.scrollIntoView({block:'center',behavior:'instant'});[wide,high]=reach();for(const [q,top] of boxes)q.scrollTo({top,behavior:'instant'});}
+    }
     let cut=false;for(let q=own.parentElement;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q),c=q.getBoundingClientRect();if(s.overflowY!=='visible'&&(r.top-4<c.top||r.bottom+4>c.bottom)||s.overflowX!=='visible'&&(r.left<c.left||r.right>c.right))cut=true;}
     if(!cut&&(high<36||wide<28))out.push((e.id?'#'+e.id:e.className||e.tagName.toLowerCase())+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,12)+'" answers on '+wide+' x '+high);
   }

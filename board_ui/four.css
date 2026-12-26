@@ -37,7 +37,11 @@
 #isle .i-held>.four-more{background:#1a1a1cee;padding:0 var(--s2);font-size:13px}
 /* On a small tile the number and the count fit in opposite corners. */
 #isle .i-frame:has(+.four-more.tight:not([hidden])) .cell-number{left:var(--s1);right:auto}
-#isle .i-held>.four-more.tight{padding-inline:var(--s1);translate:calc(-100% - var(--s1)) calc(-100% - var(--s1))}
+#isle .i-held>.four-more.short{height:24px}
+.four-more.short::before{inset:calc(-1*var(--s2)) calc(-1*var(--s1))}
+#isle .i-frame:has(+.four-more.tight:not([hidden]))>.cell.waits.waits{padding-inline:0 var(--s4)}
+#isle .i-frame:has(+.four-more.slim:not([hidden]))>.cell.waits.waits{padding:0;align-items:center} /* A high one has room between the number and the button. */
+#isle .i-held>.four-more:is(.tight,.short){padding-inline:var(--s1);translate:calc(-100% - var(--s1)) calc(-100% - var(--s1))}
 /* The picture that they begin with stands below them, for on them it would hide one. */
 .i-held:has(>.four)+.i-cap{align-items:center}
 #isle .i-cap>.i-base{position:relative;left:auto;bottom:auto;flex:none}

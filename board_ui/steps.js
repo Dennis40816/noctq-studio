@@ -222,9 +222,9 @@ const post=async body=>{
 };
 // What stands in the composer, as the server keeps it with a job.
 function draft(){
- const job=plannedJob(),writes=willWrite()&&!longEnough(),many=countNow()||1,look=artNow();
+ const job=plannedJob(),many=countNow()||1,again=many>1&&varyWords.checked&&rewords(),writes=again||willWrite()&&!longEnough(),look=artNow();
  return {reference:!!job.reference_url,count:many,ready:writes&&!otherHelper()&&aheadReady(),draw:measuredSeconds()||undefined,
-  options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:many>1&&usesText()&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
+  options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:many>1&&(usesText()||again)&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
 }
 // Anything that may change the answer calls this. It asks once the page is quiet, and only when the question or the card is a different one. While models are kept it asks again after some seconds, see until in noctq_steps.answer().
 function changed(){

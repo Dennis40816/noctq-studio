@@ -235,11 +235,26 @@ class BoardFlow(unittest.TestCase):
         self.batch_end()
         self.assertEqual(len(set(self.words_of('一碗烏龍麵', 2))), 2)
 
-    def test_an_edit_and_one_picture_need_no_words_of_their_own(self):
+    def test_every_picture_of_an_edit_says_the_same_change_in_other_words(self):
         self.main.control(writer=self.ANOTHER)
-        self.main.submit(prompt='換成藍色', upload=png(picture()), expand=True, count=2, vary=True)
+        # As the page sends it: the first one is drawn from the words as they were typed.
+        self.main.submit(prompt='換成藍色', first='換成藍色', upload=png(picture()), expand=True, count=3, vary=True)
         self.batch_end()
-        self.assertEqual(len(set(self.words_of('換成藍色', 2))), 1, 'both show the same change')
+        words = self.words_of('換成藍色', 3)
+        self.assertEqual(words, ['換成藍色', *(self.ANOTHER.replace('<number>', n) for n in '23')])
+        asked = [a for a in self.main.control()['asked'] if 'This is number' in a][-2:]
+        for told in asked:
+            self.assertIn('Ask for exactly the same change', told)
+            self.assertNotIn('The camera is', told, 'nothing else is left open')
+        jobs = [j['options'] for j in self.main.call('/api/jobs')[1]['jobs'][:3]]
+        self.assertEqual([bool(o.get('expanded')) for o in jobs], [True, True, False])
+        self.assertFalse(any(k in o for o in jobs for k in ('vary', 'expand', 'first')))
+        self.main.submit(prompt='換成紅色', upload=png(picture()), expand=True, count=2)
+        self.batch_end()
+        self.assertEqual(len(set(self.words_of('換成紅色', 2))), 1, 'without the choice both have the same words')
+
+    def test_one_picture_needs_no_words_of_its_own(self):
+        self.main.control(writer=self.ANOTHER)
         self.assertNotIn('vary', self.main.wait(self.main.submit(prompt='一碗冷麵', expand=True, vary=True))['options'])
 
     def test_a_text_that_fails_costs_no_picture_of_the_batch(self):
