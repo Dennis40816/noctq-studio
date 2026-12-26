@@ -746,7 +746,7 @@ def follow_steps(jid, opts, reference, prompt=''):
     writes = opts.get('expand') and is_large(opts.get('helper'))
     run = batch if writes and batch and batch['current'] == jid and opts.get('vary') else None
     texts = min(WRITTEN_AT_ONCE, 1 + run['left']) if run else 1
-    ready = bool(writes) and ahead.has(key_for(prompt, opts), [(opts['seed'] + n) % 2**32 for n in range(texts)])
+    ready = bool(writes and 'seed' in opts) and ahead.has(key_for(prompt, opts), [(opts['seed'] + n) % 2**32 for n in range(texts)])
 
     def plan(card):
         task = noctq_steps.task_of(opts, bool(reference), texts=texts, ready=ready)
