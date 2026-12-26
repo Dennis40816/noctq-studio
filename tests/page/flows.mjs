@@ -1563,7 +1563,7 @@ const flows = {
     await tidy('failed');
     assert.equal(await p.run(shown('#notice')), false, 'one failure, one message'); await p.until(`${isle.says}==='沒畫成'`);
     assert.deepEqual(await p.run(`[studio.box('new').text,document.querySelector('#newPicture').classList.contains('waits')]`), ['a quiet harbour at dawn', true], 'the words are back after a failure too, and the way home says that they wait there');
-    await p.until(`/提示詞已放回輸入框/.test(${text('#toastText')})`, 'the page says so');
+    await p.until(`/你寫的字留在主畫面/.test(${text('#toastText')})`, 'the page says so');
     await control({mode: 'ok'});
     await p.click('#canvasRetry');
     await p.until(`document.querySelector('#prompt').value==='a quiet harbour at dawn'`, 'the canvas gives the settings back');

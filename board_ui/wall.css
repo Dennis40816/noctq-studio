@@ -63,6 +63,7 @@
 .deeds>.deed.way{display:flex;justify-content:start;min-height:48px;gap:var(--s1);padding:0 var(--s4);font-size:15px}
 #canvasToolbar:has(>.canvas-tools>.pop[open]){z-index:22} /* its sheet lies over the bar */
 #desktop:has(#moreBox:not([hidden]))>#stage>#canvasToolbar{z-index:19!important} /* and it lies below the sheet of the bar */
+#desktop:has(#moreBox:not([hidden])) .batch-strip{z-index:19!important}
 
 /* ---- what it was asked for, and the others of its group. The newest comes first. */
 #aboutPlace{height:32px;padding:0;gap:var(--s1);font-size:13px;color:var(--dim)}
