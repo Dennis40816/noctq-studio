@@ -55,7 +55,7 @@ export function inspect({all, overlaps}) {
   const sheet = x => ancestor(x, /^#(?:history|talk|info|setBox|isleSheet|moreBox)$|\.sheet\b/);
   const wallTile = x => x.name === '#bigOpen' || /^button\.tile\b(?!-)/.test(x.name);
   const primary = x => x.primary || /^(#submit|#talkSend|#trainGo|#recipeSave|#pickUse|#drawApply|#setGo|#diagnoseGo|button\.primary)$/.test(x.name);
-  const joined = p => /\.switch\b|\.mosaic\b|^#(?:seedLasts|backdropLasts|modeSwitch|takeSecond|diagnoseWay|trainTabs|trainParts)$/.test(p.name);
+  const joined = p => /\.switch\b|\.mosaic\b|^#(?:seedLasts|backdropLasts|modeSwitch|waySwitch|takeSecond|diagnoseWay|trainTabs|trainParts)$/.test(p.name);
   const groups = new Map();
   for (const e of visible.filter(x => !x.floating && x.parent >= 0)) {
     if (!groups.has(e.parent)) groups.set(e.parent, []);

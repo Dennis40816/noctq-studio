@@ -47,14 +47,14 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  :is(#addImage,#homeArt,#circleOpen){min-width:var(--control)!important;width:var(--control);padding:0!important}
  :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
  [data-view=home] #homeArt.changed:not(:has(img)){color:var(--hue)}
- [data-view=home] #setWords>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
+ [data-sheet] #setWords>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
 }
 #addImage>svg{flex:none}
 #chips>:is(#homeArt,#circleOpen){font-size:15px}
 
 /* ---- the sheet: five rows, and one more for the rest */
 #setBox>.set-group{display:block;font:600 13px/1.4 var(--face);color:var(--dim)}
-#desktop:not([data-view=home]) #setBox>.set-group{display:none}
+#desktop:not([data-sheet]) #setBox>.set-group{display:none}
 #setBox>section>.with-tip{align-self:center}
 #setBox #shapeQuick{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(32px,2em),1fr));justify-self:stretch}
 #shapeQuick,#writeQuick{display:flex;flex-wrap:wrap;gap:var(--s2);min-width:0;padding:0;background:none}
@@ -67,8 +67,14 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox .picks>.pop{flex:none;max-width:100%}
 #setBox .picks>.pop>summary{display:flex;gap:var(--s1);width:auto;min-height:var(--control);padding:0 var(--s2);font-size:14px;color:var(--dim)}
 #setBox .picks>.pop>summary>b{font-weight:450}
-#exampleMenu .extras>:is(#qualityBox,#stepsBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
-#exampleMenu .extras>#backdropBox>.lasts{flex:1 1 100%}
+#exampleMenu .extras>:is(#qualityBox,#stepsBox,#samplingBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
+#exampleMenu .extras>#backdropBox>.lasts,#samplingBox>:is(#waySays,#wayOwn){flex:1 1 100%}
+#stepsHint:empty{display:none} /* An empty one would push the choice away from the edge. */
+#wayOwn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
+#wayOwn[hidden]{display:none}
+#waySays{white-space:pre-line}
+#wayOwn>label{display:grid;gap:var(--s1);min-width:0;font-size:14px;color:var(--dim)}
+#wayOwn select{width:100%;min-width:0;min-height:44px}
 #findSetting{width:100%;min-height:44px;margin:0}
 #findSaid{display:grid;gap:var(--s2)}
 #findSaid[hidden]{display:none}
@@ -86,14 +92,14 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 
 /* ---- on home */
 @media(min-width:600px) and (max-height:500px),(min-width:960px){
- [data-view=home] #setBox>.set-group{grid-column:1/-1}
- [data-view=home] #setBox>.foot{grid-column:1/-1}
+ [data-sheet] #setBox>.set-group{grid-column:1/-1}
+ [data-sheet] #setBox>.foot{grid-column:1/-1}
 }
 @media(max-width:960px) and (max-height:300px){#desktop:not([data-view=home]):has(#prompt:focus) #setRow{display:none}}
 #setBox>section>.with-tip>strong{white-space:nowrap}
 /* A turned phone: the line stands at the left of the buttons, for there is width and no height. */
 @media(min-width:600px) and (max-height:500px){
- [data-view=home] #setBox>.set-group{display:none}
+ [data-sheet] #setBox>.set-group{display:none}
 }
 @media(max-width:345px){
  #writeQuick>button{min-width:36px;padding-inline:0}
@@ -212,9 +218,9 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  #writeQuick>button,#setBox .picks>.pop>summary{min-width:36px;padding-inline:var(--s1)}
 }
 @media(min-width:600px) and (max-height:500px){
- [data-view=home] #setBox>#wayBox{grid-column:1;min-width:0}
- [data-view=home] #setBox>.foot{order:1;grid-column:2;align-self:center}
- [data-view=home] #setBox>#setEnd{order:2}
+ [data-sheet] #setBox>#wayBox{grid-column:1;min-width:0}
+ [data-sheet] #setBox>.foot{order:1;grid-column:2;align-self:center}
+ [data-sheet] #setBox>#setEnd{order:2}
 }
 /* A low page: what was learnt takes one row, and the hint has said its word. */
 @media(max-height:700px){
@@ -236,32 +242,32 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #writeBox>#writeQuick>button{flex:1 1 0}
 /* On a narrow window the two groups are two cards: what stays, and what counts once. */
 @media(max-width:959px),(max-height:500px){
- [data-view=home] #setBox:not([hidden]){row-gap:0}
- [data-view=home] #setBox>.set-group{margin:var(--s2) 0 var(--s1);padding-inline:var(--s2);font-size:14px;color:var(--text)}
- [data-view=home] #setBox>:is(section,details.pop){padding:var(--s1) var(--s2);background:#ffffff0d}
- [data-view=home] #setBox>:is(#shapeBox,#placesRow),[data-view=home] #setBox>#placesRow[hidden]+#countMenu{border-radius:14px 14px 0 0}
- [data-view=home] #setBox>:is(#writeRow,#exampleMenu){border-radius:0 0 14px 14px}
- [data-view=home] #setBox>.foot{margin-top:var(--s1)}
- [data-view=home] #setBox>#wayBox{margin-top:var(--s2)}
- [data-view=home] #setBox>#setEnd{padding-top:var(--s4)}
- [data-view=home] #setBox>#setEnd::before{height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none} /* What goes on below the button fades, instead of ending in the middle of a line. */
+ [data-sheet] #setBox:not([hidden]){row-gap:0}
+ [data-sheet] #setBox>.set-group{margin:var(--s2) 0 var(--s1);padding-inline:var(--s2);font-size:14px;color:var(--text)}
+ [data-sheet] #setBox>:is(section,details.pop){padding:var(--s1) var(--s2);background:#ffffff0d}
+ [data-sheet] #setBox>:is(#shapeBox,#placesRow),[data-sheet] #setBox>#placesRow[hidden]+#countMenu{border-radius:14px 14px 0 0}
+ [data-sheet] #setBox>:is(#writeRow,#exampleMenu){border-radius:0 0 14px 14px}
+ [data-sheet] #setBox>.foot{margin-top:var(--s1)}
+ [data-sheet] #setBox>#wayBox{margin-top:var(--s2)}
+ [data-sheet] #setBox>#setEnd{padding-top:var(--s4)}
+ [data-sheet] #setBox>#setEnd::before{height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none} /* What goes on below the button fades, instead of ending in the middle of a line. */
 }
-@media(max-width:959px) and (max-height:700px){[data-view=home] #setBox>.set-group{margin:var(--s1) 0 0}}
+@media(max-width:959px) and (max-height:700px){[data-sheet] #setBox>.set-group{margin:var(--s1) 0 0}}
 /* A phone that stands: the way back to the usual shares the line of the title, so the last row of the settings needs no place of its own. */
 @media(max-width:959px) and (min-height:601px){
- [data-view=home] #setBox>#setTitle{order:-3;box-sizing:border-box;flex:none;min-height:calc(var(--s2) + var(--control));font-size:17px;color:var(--text)}
- [data-view=home] #setBox>.foot{order:-2;position:sticky;top:var(--s2);z-index:3;justify-self:end;flex-wrap:nowrap;max-width:calc(100% - 5.5em);height:var(--control);margin-top:calc(-1*var(--control))}
- [data-view=home] #setBox #setUsual{order:1;margin:0}
+ [data-sheet] #setBox>#setTitle{order:-3;box-sizing:border-box;flex:none;min-height:calc(var(--s2) + var(--control));font-size:17px;color:var(--text)}
+ [data-sheet] #setBox>.foot{order:-2;position:sticky;top:var(--s2);z-index:3;justify-self:end;flex-wrap:nowrap;max-width:calc(100% - 5.5em);height:var(--control);margin-top:calc(-1*var(--control))}
+ [data-sheet] #setBox #setUsual{order:1;margin:0}
  [data-view=home] #sizenote{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- [data-view=home] #setBox>#shapeBox{grid-template-columns:max-content minmax(0,1fr)} /* All five shapes are one row. */
+ [data-sheet] #setBox>#shapeBox{grid-template-columns:max-content minmax(0,1fr)} /* All five shapes are one row. */
  [data-view=home] #draftNote{display:none} /* The seed stands in the line below the words. */
 }
 /* A turned phone has two columns and little height: one plain list without cards, and the button that closes it stands beside the last line. */
 @media(min-width:600px) and (max-width:959px) and (max-height:500px){
- [data-view=home] #setBox>:is(section,details.pop){border-radius:0!important;background:none}
- [data-view=home] #setBox>#wayBox{order:1;grid-column:auto;align-self:center;margin-top:0}
- [data-view=home] #setBox>.foot{order:2;grid-column:auto;align-self:start;margin-top:var(--s4);padding-inline:var(--s2)}
- [data-view=home] #setBox>#setEnd{order:3;grid-column:2}
+ [data-sheet] #setBox>:is(section,details.pop){border-radius:0!important;background:none}
+ [data-sheet] #setBox>#wayBox{order:1;grid-column:auto;align-self:center;margin-top:0}
+ [data-sheet] #setBox>.foot{order:2;grid-column:auto;align-self:start;margin-top:var(--s4);padding-inline:var(--s2)}
+ [data-sheet] #setBox>#setEnd{order:3;grid-column:2}
 }
 
 /* ---- a change: its pictures, and what is done with them, are one line. They unfold behind the plus, and the question what the picture is for comes with them. */

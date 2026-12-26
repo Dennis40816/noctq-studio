@@ -12,7 +12,7 @@ const noctqHow=(()=>{
   return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'改這張'],d.style&&['style',d.style],(d.news||d.count!=='1')&&['count',d.count+' 張']].filter(Boolean);
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
- const oddParts=d=>[d.quality&&['quality',d.quality],d.seed&&['seed','種子 '+d.seed],d.negative!==null&&['negative',d.negative?'不要出現：'+d.negative:'不排除東西']].filter(Boolean);
+ const oddParts=d=>[d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed],d.negative!==null&&['negative',d.negative?'不要出現：'+d.negative:'不排除東西']].filter(Boolean);
  // Old names and new ones lead to the same place.
  const finds=(list,text)=>{const words=text.trim().toLowerCase().split(/\s+/).filter(Boolean);return words.length?list.filter(x=>words.every(w=>(x.name+' '+x.also).toLowerCase().includes(w))):[];};
  // END PURE
@@ -21,7 +21,7 @@ const noctqHow=(()=>{
  let drawn='';
  function draw(){
   const news=usesText(),own=news&&ownNow(),style=artNow(),quality=wantedPreset==='quality'?'':preset.selectedOptions[0]?.textContent??'',negative=ownWords();
-  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,seed:testSeed.value,negative},key=JSON.stringify(now);
+  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value,negative},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
    by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
@@ -53,6 +53,7 @@ const noctqHow=(()=>{
  const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
+  way(){noctqWays.reset();},
   seed(){by('seedClear').click();},
   negative(){by('negativeReset').click();},
  };
@@ -96,7 +97,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';testSeed.value='';quantity.value=usualCount();art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=usualCount();art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }
@@ -106,7 +107,7 @@ const noctqHow=(()=>{
  const sheet=(id,open)=>()=>{by('exampleMenu').open=false;openSet(true);if(open)by(open).open=true;by(id).scrollIntoView({block:'nearest'});};
  const away=go=>()=>{by('exampleMenu').open=false;openSet(false);go();};
  const PLACES=[
-  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',page('negativeBox'),'這一頁'],
+  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['畫法','取樣器 排程 sampler scheduler euler er_sde beta karras 雜訊',page('samplingBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',page('negativeBox'),'這一頁'],
   ['種子','seed 固定 隨機 42 用多久',page('seedBox'),'這一頁'],['背景','透明 去背 無縫圖樣 平鋪 PNG 用多久',page('backdropBox'),'這一頁'],['範例','寫實範例 帶入 試試看',page('exampleBox'),'這一頁'],
   ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 每張補寫不同內容 幾張',sheet('countMenu'),'怎麼畫'],
   ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 先看補寫 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],

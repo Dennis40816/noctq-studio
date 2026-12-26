@@ -91,7 +91,7 @@ const noctqPlan=(()=>{
   const line=busy?'正在寫，還不會開始畫…':[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、'),ready?(anew?'會改寫成：':'會補上：')+shownWords(added).replace(/\s+/g,' '):writes&&(ahead.going?'正在想要寫什麼…':'會補上細節，輪到時才寫'),done&&!writes&&'不滿意？告訴它怎麼改'].filter(Boolean).join(' · ');
   const can=writes||done,page=by('addsDialog');box.hidden=!line;
   // What was written is there to be checked: it stands in the box as a card with its first lines, also while the keyboard is open and on a low screen.
-  box.classList.toggle('ready',ready&&!busy);by('addsHead').hidden=!ready||busy;by('addsFirst').hidden=!writes||ready||busy||ahead.going||by('writePreview').disabled;
+  box.classList.toggle('ready',ready&&!busy);by('addsHead').hidden=!ready||busy;by('writeFirst').hidden=by('addsFirst').hidden=!writes||ready||busy||ahead.going||by('writePreview').disabled;
   if(by('addsSays').textContent!==line)by('addsSays').textContent=line;by('addsOpen').disabled=!can;by('addsOpen').setAttribute('aria-expanded',String(page.open));if(!can&&page.open)page.close();
   // The whole text has a page of its own. Below a sentence there is no room to read it on a phone.
   const put=(id,text)=>{if(by(id).textContent!==text)by(id).textContent=text;by(id).hidden=!text;};
@@ -104,7 +104,8 @@ const noctqPlan=(()=>{
  }
  function wire(){
   const page=by('addsDialog');by('addsOpen').onclick=()=>{adds();page.showModal();adds();by('addsMore').scrollTop=0;};page.addEventListener('close',adds);
-  by('addsFirst').onclick=()=>by('writePreview').click();by('addsGo').onclick=()=>{page.close();by('submit').click();};
+  by('addsFirst').onclick=()=>by('writePreview').click();by('writeFirst').onmousedown=e=>e.preventDefault();by('writeFirst').onclick=()=>{prompt.blur();by('writePreview').click();}; // The keyboard goes, and what is written has the room. Not before the press is over: the button goes with it.
+  by('addsGo').onclick=()=>{page.close();by('submit').click();};
   by('addsPut').onclick=()=>{
    if(!added){by('writePreview').click();return;}
    const own=ahead.anew?'':prompt.value.trim(),full=own+added;page.close();replacePrompt(full,'寫好的字放進來了，可以改。會照這段畫。',{text:full,look:false,own:own.length,from:prompt.value.trim()});caret();
