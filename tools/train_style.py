@@ -171,7 +171,7 @@ AT_ONCE, OLLAMA_AT_ONCE = 25, 120  # Phrases in one question of the check. In a 
 
 
 BEHIND = .1  # How much the background counts when only the subject is learned. With nothing at all it would forget how to draw one.
-SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 1))  # Only for comparing: how much noise the steps of a training have.
+SHIFT = float(os.environ.get('NOCTQ_TRAIN_SHIFT', 0))  # Only for comparing: how much noise the steps of a training have, instead of what 「偏重」 says.
 SEED = int(os.environ.get('NOCTQ_TRAIN_SEED', 7))  # Only for comparing too: the same settings trained twice show how much is luck.
 
 
@@ -2592,8 +2592,8 @@ def recipe(name, number, folder, chosen, find):
     found, scene = taught(folder, chosen), chosen['試畫'][0]
     return {
         '畫風': name, '版本': number, '開始時間': time.strftime('%Y-%m-%d %H:%M:%S'),
-        '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
-                 '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': SHIFT},
+        '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '偏重', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
+                 '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': shift_of(chosen)},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
         '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, **{k: chosen[k] for k in training.THOUGHTS if chosen[k]}, '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
@@ -2602,6 +2602,10 @@ def recipe(name, number, folder, chosen, find):
         '環境': {'ComfyUI': __version__, 'PyTorch': torch.__version__, '顯示卡': torch.cuda.get_device_name() if torch.cuda.is_available() else 'CPU'},
         '試畫的 ComfyUI 工作流': scene_graph(scene, chosen['look'], f"{name}-v{number}-{chosen['steps']}.safetensors"),
     }
+
+
+def shift_of(chosen):
+    return SHIFT or training.FOCUS[chosen['偏重']]
 
 
 def shifted(share, shift):
@@ -2643,6 +2647,7 @@ def learn(name, folder, chosen, onward=False, card=None):
         model.requires_grad_(False)
         memory.load_models_gpu([patcher], memory_required=0, force_full_load=True)
     rank, steps, rate = int(chosen['容量']), chosen['steps'], float(chosen['學習速度'])
+    shift = shift_of(chosen)
     dice = torch.Generator(device).manual_seed(SEED)
     random.seed(SEED)
     pairs = adapted(model.diffusion_model, rank, dice, device)
@@ -2799,7 +2804,7 @@ def learn(name, folder, chosen, onward=False, card=None):
             latent, words, counts = rows[order.pop()]
             clean = model.process_latent_in(latent.to(device).float())
             noise = torch.randn(clean.shape, device=device, generator=dice)
-            sigma = shifted(torch.sigmoid(torch.randn((), device=device, generator=dice)), SHIFT)  # Most steps in the middle, where the way of drawing forms.
+            sigma = shifted(torch.sigmoid(torch.randn((), device=device, generator=dice)), shift)  # Balanced: most steps in the middle, where the way of drawing forms.
             mixed = ((1 - sigma) * clean + sigma * noise).to(dtype)
             # Without autocast: it turned every norm into float32, which cost a third of the time and made the gradient no better.
             guess = model.diffusion_model(mixed, sigma[None].float(), words.to(device, dtype), transformer_options={})
