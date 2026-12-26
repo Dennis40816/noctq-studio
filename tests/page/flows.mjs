@@ -1614,7 +1614,7 @@ const flows = {
     await tidy('style only');
     // The hint names the buttons as they are written, in the place where they are.
     const steps = await p.run(`(()=>{const hint=document.querySelector('#intentHint'),summary=document.querySelector('#insight>summary');return [hint.textContent,summary.textContent,document.querySelector('#describe1').textContent,document.querySelector('#applyStyle').textContent,summary.getBoundingClientRect().bottom<=hint.getBoundingClientRect().top]})()`);
-    assert.deepEqual([steps[0].match(/「[^」]+」/g), steps[4]], [steps.slice(1, 4).map(x => '「' + x + '」'), true], 'above the hint'); assert.match(steps[0], /上面/);
+    assert.deepEqual([steps[0].match(/「[^」]+」/g), steps[4]], [steps.slice(2, 4).map(x => '「' + x + '」'), true], 'above the hint'); assert.ok(steps[0].includes('放大鏡（' + steps[1] + '）'), 'the sign and its name'); assert.match(steps[0], /上面/);
     await p.click('#rm1'); await p.until(`/先加入一張圖/.test(${text('#intentHint')})`, 'without a picture it asks for one'); await tidy('style only, no picture');
     await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
     await p.click('#takeFirst label:has(#intentEdit)');
