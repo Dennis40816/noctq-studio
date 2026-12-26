@@ -5334,6 +5334,11 @@ const flows = {
     assert.match(files(), /私人.[0-9a-f]{32}\.zip/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_/);
     // Windows does not give the password back, as after a new installation. The page says so, once beside the picture and in the settings, and the same password goes on.
     await p.key('Escape', 27); // Before the file is broken: the page looks by itself after 8 seconds, and this key would close what it says.
+    // What is only advice is not red, and a phone lets it go. What is broken stays until somebody closes it.
+    for (const [id, red] of [['bare', false], ['failed 1', true]]) {
+      await p.run(`(async()=>{hideNotice();const real=window.fetch;window.fetch=async(u,...r)=>{if(!String(u).endsWith('/api/backup'))return real(u,...r);window.fetch=real;return Response.json({...await(await real(u,...r)).json(),warning:{id:${JSON.stringify(id)},text:'a word about it'}});};await backups.watch();})()`);
+      assert.deepEqual(await p.run(`[${text('#noticeText')},document.querySelector('#notice').classList.contains('failed')]`), ['a word about it', red]); await p.run('hideNotice()');
+    }
     const kept = path.join(folder, 'main', 'data', 'backup', 'password.bin'), was = fs.readFileSync(kept); fs.writeFileSync(kept, 'of another account');
     // The page asks by itself now and then. An answer from before, that comes late, does not hide what is known since.
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{if(!String(u).endsWith('/api/backup'))return real(u,...r);window.fetch=real;const old=await real(u,...r),said={...await old.json(),lost:false};await new Promise(go=>window.lateBackup=go);return Response.json(said);};window.first=backups.watch();})()`);
