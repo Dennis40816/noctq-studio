@@ -25,12 +25,14 @@
 #oddRow{display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:calc(var(--control) + 2*var(--s2));box-sizing:border-box;max-width:100%;padding:var(--s2);overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
 #oddRow:not(:has(.chip:not([hidden]))){display:none}
 #setRow .chip{flex:none;min-height:var(--control);max-width:min(100%,240px);margin:0;overflow:hidden;white-space:nowrap}
-#setRow .chip>span{overflow:hidden;text-overflow:ellipsis}
+#setRow .chip:not([hidden]){display:inline-flex;align-items:center;gap:var(--s1)}
+#setRow .chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis} /* The words give way, never the cross behind them. */
+#setRow .chip[data-odd=negative]{max-width:144px} /* A list as long as somebody likes. It is read whole in the settings, and the others keep their room beside it. */
 /* No room for all of it, see fitBox() in howto.js: first the signs become a number, then the line of the details goes, then the row of pictures. The words stay. */
 [data-low] #oddRow,[data-low]:not([data-low="1"]) #form>#addsRow:not(.ready),:is([data-low="3"],[data-low="4"]) #homeRow,[data-low="4"]>.composer>:is(#homeLow,#nextRow){display:none}
 [data-low="3"] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
 #oddCount{flex:none;color:var(--dim);font-variant-numeric:tabular-nums}
-#desktop:not([data-low],.typing) #oddCount{display:none}
+#desktop:not([data-low],.typing,[data-odd-more]) #oddCount{display:none}
 .tools #addImage{padding:0 var(--in);font-size:15px}
 /* The button that starts is a sign, as everywhere where words are sent. */
 .go-sign{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--control);min-width:var(--control);height:var(--control);min-height:var(--control);padding:0!important;border-radius:50%}
@@ -59,7 +61,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox #shapeQuick[hidden]{display:none}
 #shapeQuick>button,#writeQuick>button{flex:0 1 auto;min-width:44px;max-width:100%;min-height:var(--control);padding:0 var(--s2);border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #shapeQuick>button{min-width:0;padding:0}
-#shapeBox>#shapes{grid-column:2}
+#shapeBox>:is(#shapes,#shapeFixed){grid-column:2}
 #shapes[hidden]{display:none!important}
 .picks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0}
 #setBox .picks>.pop{flex:none;max-width:100%}
@@ -240,7 +242,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  [data-view=home] #setBox>.foot{margin-top:var(--s1)}
  [data-view=home] #setBox>#wayBox{margin-top:var(--s2)}
  [data-view=home] #setBox>#setEnd{padding-top:var(--s4)}
- [data-view=home] #setBox>#setEnd::before{display:none} /* It would lie on the line above, now that nothing is between them. */
+ [data-view=home] #setBox>#setEnd::before{height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none} /* What goes on below the button fades, instead of ending in the middle of a line. */
 }
 @media(max-width:959px) and (max-height:700px){[data-view=home] #setBox>.set-group{margin:var(--s1) 0 0}}
 /* A phone that stands: the way back to the usual shares the line of the title, so the last row of the settings needs no place of its own. */
@@ -262,21 +264,21 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 
 /* ---- a change: its pictures, and what is done with them, are one line. They unfold behind the plus, and the question what the picture is for comes with them. */
 #refGrid.folded~#takeRow{display:none}
-#refGrid{row-gap:var(--s1)}
+#refGrid{row-gap:var(--s2)}
 #baseBox{min-width:0;gap:0}
 #baseBox:has(:is(#baseUse,#backToDraft):not([hidden]),#baseNote:not(:empty)){order:2;flex:1 0 100%}
 :is(#basePin,#regionPanel>summary,#insight>summary)>svg{flex:none;width:20px;height:20px}
 #regionPanel>summary.on{color:var(--hue)}
 /* Signs on every screen, so that the line is the same everywhere. Each says its name under the finger or the pointer. */
 .attach{gap:var(--s2)}
-.attach-tools{gap:var(--s1);overflow:visible}
+.attach-tools{gap:var(--s2);overflow:visible}
 #form :is(#basePin,#regionPanel>summary,#insight>summary){position:relative;width:44px;min-width:44px;height:44px;padding:0}
 #form :is(#basePin,#regionPanel>summary,#insight>summary)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 #form :is(#regionPanel,#insight)>summary::after{content:none}
 #basePin[aria-pressed=true]{color:var(--hue)}
 @media(max-height:500px){
- .attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s1))}
- .ref-remove{right:-2px}
+ .attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s4))}
+ .ref-remove{right:0}
 }
 /* The number is seen as a whole or not at all: without room for it, it falls to a second line that nobody sees. */
 #panelHead>#counter:not([hidden]){display:flex;flex-wrap:wrap;justify-content:end;height:1lh}
@@ -292,7 +294,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 .column :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 .column #takeAsks{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 /* The five ways to go on with a picture's edges are one line. */
-#extendRatios{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:var(--s1)}
+#extendRatios{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:var(--s2)}
 #extendRatios>.button{padding:0;min-width:0}
 #deedRow{grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}
 /* The words on the whole screen: the ways to change them and the button that starts are one line. */
@@ -309,7 +311,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  .batch-strip{justify-content:flex-end}
  .batch-strip>span{margin-right:auto}
 }
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){#imagePreview>#previewDeeds:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:0;padding-inline:var(--s2)}#imagePreview>#previewDeeds>*{min-width:0;width:auto;padding:0}}
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){#imagePreview>#previewDeeds:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:var(--s2);padding-inline:var(--s2)}#imagePreview>#previewDeeds>*{min-width:0;width:auto;padding:0}}
 /* Small screens and large letters. A long name or a full list never takes the room of a picture, a text or the button that starts: names shrink or wrap, lists scroll in their own row. */
 @media (max-width:520px){
   #trainDialog[open],.train-body{grid-template-columns:minmax(0,1fr)}
@@ -350,11 +352,11 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
   #talk .pop[open]>.sheet{position:fixed;inset:auto var(--side) calc(2 * var(--side) + var(--control)) auto}
 }
 @media(max-width:380px) and (min-height:501px){
- #previewDeeds:not([hidden]){gap:0;padding-inline:var(--s2)}
- #previewDeeds:not([hidden])>*{flex:1 1 0;min-width:40px}
- #desktop:not(.wall,[data-view=home]) #canvasToolbar{padding-inline:var(--s2);gap:var(--s1)}
- #desktop:not(.wall) #canvasToolbar .ghost{min-width:40px}
- .canvas-tools{gap:var(--s1)}
+ #previewDeeds:not([hidden]){gap:var(--s2);padding-inline:var(--s2)}
+ #previewDeeds:not([hidden])>*{flex:1 1 0;min-width:36px}
+ #desktop:not(.wall,[data-view=home]) #canvasToolbar{padding-inline:var(--s2);gap:var(--s2)}
+ #desktop:not(.wall) #canvasToolbar .ghost{min-width:36px}
+ .canvas-tools{gap:var(--s2)}
 }
 .batch-places{flex:none;max-width:100%;flex-wrap:nowrap;overflow-x:auto} /* Many folders are one line that a finger moves. */
 @media(max-width:345px){.batch-actions{flex-wrap:wrap;justify-content:start}}

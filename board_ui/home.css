@@ -77,8 +77,8 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #setOpen>#oddCount:not([hidden])~svg{display:none} /* The number says as well that there is more. */
 #desktop:not([data-low],.typing) #setOpen>#oddCount:not([hidden])~svg{display:block}
 @container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}}
-:is([data-view=home],.making) .tools>#submit{order:5;grid-column:4}
-:is([data-view=home],.making) .tools>#submit.says{grid-column:1/-1}
+:is([data-view=home],.making) .tools>#submit{order:5;grid-column:4;margin-left:var(--s2)}
+:is([data-view=home],.making) .tools>#submit.says{grid-column:1/-1;margin-left:0}
 .making #form>:is(#setBox,#setShade){order:1}
 [data-view=home] #form>:is(#setBox,#setShade){grid-column:auto}
 
@@ -107,7 +107,7 @@ span.sq{background:#ffffff08}
  [data-shelf=fold] #homeRow{display:none}
  [data-shelf=fold] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
  #desktop[data-view=home][data-shelf=fold]{--room:var(--s4);--rest:410px}
- [data-shelf=open] #homeRow{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;align-content:start;width:calc(100% - var(--round-size) - var(--s2));max-height:max(120px,min(52dvh,100dvh - 390px));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+ [data-shelf=open] #homeRow{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;align-items:start;align-content:start;width:calc(100% - var(--round-size) - var(--s2));max-height:max(120px,min(52dvh,100dvh - 390px));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
  #desktop[data-view=home][data-shelf=open]{--room:var(--s4);--rest:100dvh}
  [data-shelf=open] .sq:nth-child(n){display:block}
  [data-shelf=open] span.sq:nth-child(n+4){display:none}
@@ -149,7 +149,6 @@ span.sq{background:#ffffff08}
  [data-view=home]>.composer>#form{padding-inline:var(--s2)}
  [data-view=home]:not(.wide)>.composer>#form{column-gap:var(--s2)}
  [data-view=home] #panelHead{margin-inline:calc(-1*var(--s2))}
- [data-view=home] .tools>#submit{margin-left:var(--s2)}
  #desktop[data-view=home]{--tile:calc((var(--width) - var(--round-size) - 4*var(--s2))/4)}
  [data-view=home] #homeTitle{font-size:26px}
  .sq:nth-child(n+5){display:none}
@@ -258,7 +257,7 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home]:not(.typing){--width:min(720px,100vw - var(--right) - 2*var(--side) - 116px)} /* The round button stands beside the box. */
 }
 /* A long text on the whole screen */
-.wide[data-view=home]#desktop{--head:var(--side)}
+.wide[data-view=home]#desktop{--head:var(--isle-room)} /* The island lies on the first line. */
 .wide[data-view=home]>.composer>:is(#homeLow,#nextRow){display:none}
 .wide[data-view=home]>.composer>#form{flex:1 1 0;height:auto;padding-top:var(--s4)}
 .wide[data-view=home] #form::before{inset:0}

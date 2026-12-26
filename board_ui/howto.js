@@ -36,7 +36,8 @@ const noctqHow=(()=>{
  function fitBox(){
   const page=by('desktop'),many=[...by('oddRow').querySelectorAll('.chip')].filter(e=>!e.hidden).length;
   by('oddCount').hidden=!many;if(many)by('oddCount').textContent='＋'+many;by('oddCount').title='另外有 '+many+' 項設定';
-  delete page.dataset.low;delete page.dataset.tight;const home=page.dataset.view==='home';if(!home&&!page.classList.contains('making')||page.classList.contains('wide'))return;
+  delete page.dataset.low;delete page.dataset.tight;delete page.dataset.oddMore;const row=by('oddRow');if(row.scrollWidth>row.clientWidth+1)page.dataset.oddMore=''; // Some of them are out of sight at the side.
+  const home=page.dataset.view==='home';if(!home&&!page.classList.contains('making')||page.classList.contains('wide'))return;
   if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
   for(let n=1;n<=(home?4:2)&&over();n++)page.dataset.low=n;
  }
@@ -49,7 +50,7 @@ const noctqHow=(()=>{
  }
  document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' ').slice(0,24):null;
+ const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
   seed(){by('seedClear').click();},

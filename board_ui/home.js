@@ -34,7 +34,7 @@ const noctqHome=(()=>{
  // Whatever is shown when a press is dealt with, the history follows. A way of several changes is one step.
  function note(){if(due)return;due=true;queueMicrotask(()=>{due=false;settle();});}
  function settle(){
-  const to=studio?.place(),was=state(),step=!walking&&to&&placeStep(was,to);if(!step)return;
+  soon();const to=studio?.place(),was=state(),step=!walking&&to&&placeStep(was,to);if(!step)return;
   if(step.go){walking=setTimeout(()=>{walking=0;settle();},1500);history.go(step.go);return;}
   if(step.put)return put(step.put);
   if(was.at==='wall')put({...was,top:studio.top()});
@@ -49,8 +49,9 @@ const noctqHome=(()=>{
  function back(){if(state().n>0)history.back();else studio.goTo({at:'home'});}
  // What belongs to the place goes into the history, for the case that the page is loaded again.
  function keep(){
-  clearTimeout(later);later=0;const to=studio?.place(),was=state();if(!to||walking||placeStep(was,to))return;
-  put({...was,top:studio.top(),library:!by('history').hidden,set:studio.whole(),folder:noctqFolders.open(),seed:testSeed.value,lent:noctqChain.lentNow(),count:quantity.value,usual:usualCount()});
+  clearTimeout(later);later=0;const to=studio?.place(),was=state();if(!to)return;if(walking)return soon();
+  const chosen={seed:testSeed.value,lent:noctqChain.lentNow(),count:quantity.value,usual:usualCount()}; // It belongs to the box, wherever the page is, and an older step must not bring an older choice back.
+  put(placeStep(was,to)?{...was,...chosen}:{...was,...chosen,top:studio.top(),library:!by('history').hidden,set:studio.whole(),folder:noctqFolders.open()});
  }
  const soon=()=>{clearTimeout(later);later=setTimeout(keep,250);}; // Not only when the page goes: what is written then may come too late.
  // The wall comes back to where it was scrolled. Older pictures are fetched for it, until somebody scrolls.

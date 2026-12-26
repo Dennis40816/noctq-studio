@@ -259,7 +259,7 @@
   <div id="setBox" class="drawer" role="group" aria-label="怎麼畫" hidden>
    <h2 id="setTitle">怎麼畫</h2>
    <h3 class="set-group always">一直用</h3>
-   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">形狀</strong></div><div id="shapeQuick" class="switch" role="group" aria-labelledby="shapeTitle"></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div>
+   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">形狀</strong></div><div id="shapeQuick" class="switch" role="group" aria-labelledby="shapeTitle"></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div><p id="shapeFixed" class="quiet" hidden>有參考圖或圈了一塊時，畫面大小和底圖一樣。</p>
    <label class="opt" id="aspectRow"><span class="visually-hidden">比例</span><select id="aspect" class="plain-select"><option value="16:9">16:9</option></select></label>
    <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
@@ -410,7 +410,7 @@
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><button type="button" id="previewTurn" title="看整組" hidden></button></div>
  <div id="previewChecks" class="checks" hidden></div>
  <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button><button type="button" id="previewCopy" class="ghost"></button></div></section>
- <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewRefine" class="ghost direct" hidden></button><button type="button" id="previewRedo" class="ghost direct" hidden></button><button type="button" id="previewEdit" class="button"></button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
+ <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewRefine" class="ghost direct" hidden></button><button type="button" id="previewRedo" class="ghost direct" hidden></button><button type="button" id="previewEdit" class="button"></button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button><button type="button" id="previewBack" class="button" hidden>還原</button></div>
 </dialog>
 <dialog id="picDialog" aria-labelledby="picTitle">
  <div class="image-preview-head"><div><h2 id="picTitle"></h2><p id="picAt" class="quiet"></p></div>

@@ -39,6 +39,7 @@ POSE = ('你只描述圖中人物的姿勢，用繁體中文，二到四句，�
 WORN = '你只列出圖中人物身上穿的衣服、褲子或裙子和鞋子，用繁體中文，一句，每件寫顏色和長短。不要寫姿勢、長相、頭髮或背景。看不到的不要寫。'
 WORDS = '讓他改成這個姿勢：{}長相、髮型、衣服和背景都不變。'
 KEEP = '他還是穿著{}。'
+TOLD = '讓他改成這個姿勢：{}其他沒有提到的都不變。'  # The person has written what else changes, so nothing here may say that it stays.
 
 
 def ready():
@@ -156,7 +157,7 @@ def figure(size, person):
     return picture
 
 
-def _take(base, photo, picked):
+def _take(base, photo, picked, told=False):
     uid = uuid.uuid4().hex
     try:
         with image_slot(api, uses=noctq_names.helper(look=True)):
@@ -173,18 +174,19 @@ def _take(base, photo, picked):
     finally:
         clear_staged(uid)
     goal = onto(wanted, person)
-    words = WORDS.format(pose) + (KEEP.format(worn) if worn else '')
+    words = TOLD.format(pose) if told else WORDS.format(pose) + (KEEP.format(worn) if worn else '')
     return {'mask': base64.b64encode(_png(area(base.size, person, goal))).decode(), 'figure': base64.b64encode(_png(figure(base.size, goal))).decode(), 'words': words}
 
 
-async def from_photo(base, photo, picked=None):
+async def from_photo(base, photo, picked=None, told=False):
     """base and photo are RGB pictures. picked: a mask around the person to change, for a picture with more than one.
+    told: the person's own sentence stands before these words.
 
     Cancelling the call frees the card."""
     handle = noctq_stop.Generation(uuid.uuid4().hex)
     token = noctq_stop.current.set(handle)
     try:
-        return await asyncio.to_thread(_take, base, photo, picked)
+        return await asyncio.to_thread(_take, base, photo, picked, told)
     except asyncio.CancelledError:
         handle.request()
         raise

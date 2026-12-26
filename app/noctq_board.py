@@ -2974,7 +2974,7 @@ async def pose_from_photo(req):
         return *pictures, mask
 
     async def work():
-        return await posing.from_photo(*await asyncio.to_thread(prepare))
+        return await posing.from_photo(*await asyncio.to_thread(prepare), told=b.get('told') is True)
     return await assist(work(), 180, {'stage': 'analyze'}, '讀取姿勢逾時，你的提示詞沒有變更。')
 
 

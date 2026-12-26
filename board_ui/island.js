@@ -131,7 +131,7 @@ const isleView=(()=>{
   const {now,phone}=w,{word,stage,started,usual,picture}=w.reading,at=READ.findIndex(s=>s[0]===stage),gone=Math.max(0,(now-started)/1000),left=usual&&usual>gone?usual-gone:null,share=usual?Math.min(.97,gone/usual):0,stop=w.data.stop,asks=!!stop?.requested||!!stop&&w.pressed;
   Object.assign(v,{kind:'read',icon:'eye',share,say:asks?'停止中':left?(phone?'':word+'，')+'剩 '+shortLeft(left):word,big:asks?'停止中':left?'剩 '+longLeft(left):word+'中',
    sub:[(left||asks)&&word+'中',started&&'已用 '+span(gone)],stop:!!stop&&!asks,stopping:asks,
-   way:at<0?[]:READ.map(([key,name],i)=>({key,name,state:i<at?'done':i===at?'now':'next',time:''})),
+   way:at<0?[]:READ.map(([key,name],i)=>({key,name:word==='讀圖'?name:key==='loading'?'啟動模型':key==='analyze'?word:name,state:i<at?'done':i===at?'now':'next',time:''})),
    foot:[...(stop?[{do:'stop',icon:'stop',word:asks?'停止中':'停止',off:asks}]:[]),{do:'box',icon:'go',word:'回到輸入框'}]});
   if(picture)v.shape=framed({w:picture.w,h:picture.h,exact:true},{src:picture.src,sharp:true,under:'',base:'',share});
   return v;
@@ -575,8 +575,8 @@ function createIsland(){
  const WORDS={write:'補寫細節',style:'補寫畫風',translate:'翻譯'};
  function readingNow(){
   if(!data.analyzing&&!reading&&!assisting)return null;
-  const s=data.vision,helps=s?.stage==='prompt',thumb=reading&&el('thumb'+readingSlot),started=reading?visionStart:Date.parse(s?.started??'')||0;
-  return {word:translatingStyle?'整理對照':helps?WORDS[s.task]??'整理提示詞':'讀圖',stage:s?.stage??'',started,usual:reading?visionTypical:null,picture:thumb?.naturalWidth?{w:thumb.naturalWidth,h:thumb.naturalHeight,src:thumb.src}:null};
+  const s=data.vision,helps=!reading&&(writingWords||s?.stage==='prompt'),thumb=reading&&el('thumb'+readingSlot),started=reading?visionStart:Date.parse(s?.started??'')||0;
+  return {word:translatingStyle?'整理對照':helps?writingWords?WORDS.write:WORDS[s.task]??'整理提示詞':'讀圖',stage:s?.stage??'',started,usual:reading?visionTypical:null,picture:thumb?.naturalWidth?{w:thumb.naturalWidth,h:thumb.naturalHeight,src:thumb.src}:null};
  }
  let gap=0,card={share:null,busy:false,kept:false,known:false,soon:true,warned:false},heardAt=Date.now(); // card: what showRuntime() has found out. heardAt: the last answer of the workbench.
  function facts(){

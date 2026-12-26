@@ -1453,8 +1453,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* One line of signs. With the finger on one it says its name. */
  .batch-line{flex-wrap:wrap}
  .batch-line>.quiet{flex:1 0 100%}
- .batch-actions{flex:1 1 100%;flex-wrap:nowrap;gap:var(--s1);justify-content:space-between}
- .batch-actions>.button{flex:0 1 48px;min-width:40px;height:44px;padding:0;background:none}
+ .batch-actions{flex:1 1 100%;flex-wrap:nowrap;gap:var(--s2);justify-content:space-between}
+ .batch-actions>.button{flex:0 1 48px;min-width:36px;height:44px;padding:0;background:none}
  .batch-actions>.button>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
  .history .side-head{flex-wrap:nowrap}
  /* The box takes four tenths of the page at most, and the button to send stays in its corner. */
@@ -1674,5 +1674,5 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}
 /* Where there is height for it, the pictures stand a little lower, so that the cross ends above the middle of its picture, which stays free to press. */
-@media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)}}
+@media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s4)}}
 @media(max-height:500px){.attach:has(.ref-remove:not([hidden]))>.attach-tools{align-self:stretch}.attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s1) + var(--s2))}} /* and where there is none, the cross stands beside the picture */
