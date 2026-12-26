@@ -18,7 +18,7 @@
  // Below that, what scrolls is scrolled. How sure we are depends on when the list scrolled last: just now, and the finger still scrolls; a moment ago, and the pull
  // has to be longer and slow; not for a while, or never, and it closes as easily as what does not scroll. So a quick finger that wants back to the top never closes what it reads.
  // What counts is where the finger would come to rest: a short flick is enough, and a finger that turns back keeps the panel.
- const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut,#fan';
+ const OWN='input[type=range],canvas,.curve,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut';
  const layers=new Map(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;

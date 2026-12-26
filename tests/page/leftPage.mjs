@@ -29,10 +29,10 @@ export async function leftPage({p, control, shown, text, circle, send}) {
   await p.click('#setOpen'); await p.click('[data-count="4"]'); await p.click('#setGo');
   await p.until(`data.batch?.ids.length===2&&data.jobs[0].step>0&&${shown('#emergencyStop')}`, 'the second picture starts');
   await p.click('#emergencyStop'); await p.until(`!data.active&&wasStopped(data.jobs[0])`);
-  await p.run('studio.gather(data.jobs[0])'); await p.until(shown('#canvasSet .lost'));
+  await p.until(`!${shown('#canvasSet')}&&${shown('#aboutMates .whole')}`); await p.click('#aboutMates .whole'); await p.until(shown('.batch-dialog[open] .batch-open .lack'));
   await look('stopped-412x836');
-  check(/已停止/.test(await p.run(text('#canvasSet .lost'))) && /已停止/.test(await p.run(text('#aboutFacts'))), 'the caption agrees with the stopped picture');
-  await p.click('#canvasSet .ready'); await p.until(`imagePreview.open&&${shown('#previewEdit')}`);
+  check(/已停止/.test(await p.run(text('.batch-open .lack'))) && /已停止/.test(await p.run(text('#aboutFacts'))), 'the caption agrees with the stopped picture');
+  await p.click('.batch-card:first-child .batch-open'); await p.until(`imagePreview.open&&${shown('#previewEdit')}`);
   await p.click('#previewEdit'); await p.until(`!imagePreview.open&&${shown('#prompt')}`);
   await control({mode: 'ok', steps_delay: .01, writer: JSON.stringify({zh: '左側的柔光，低彩度，細細的顆粒。', en: 'Soft light from the left, a muted palette, fine film grain and calm, even contrast.'})});
   await p.run('hideToast()');

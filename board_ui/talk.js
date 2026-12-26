@@ -481,10 +481,11 @@ function createTalk(){
  // The new prompt of a diagnosis, when its button lies below.
  const lastCard=()=>[...views.get(now.turns.at(-1))?.answer.querySelectorAll('.next-step')??[]].at(-1),cardBelow=()=>{const c=lastCard();return c&&c.querySelector('[data-do=next]').getBoundingClientRect().bottom>log.getBoundingClientRect().bottom+2?c:null;};
  let tall=0,atEnd=false; // atEnd: how it was at the height `tall`. The look at the button can come before the change of the height is told.
- function seeEnd(){due||=requestAnimationFrame(()=>{due=0;if(panel.hidden)return;const card=lastCard(),below=cardBelow(),words=below?'看新提示詞 ↓':'往下看 ↓';down.hidden=lowest()<=8||!!card&&!below&&!card.nextElementSibling;if(log.clientHeight===tall)atEnd=down.hidden;if(down.textContent!==words)down.textContent=words;});}
+ function seeEnd(){due||=requestAnimationFrame(()=>{due=0;if(panel.hidden)return;const card=lastCard(),below=cardBelow(),words=below?'看新提示詞 ↓':'到最下面 ↓';down.hidden=lowest()<=8||!!card&&!below&&!card.nextElementSibling;if(log.clientHeight===tall)atEnd=down.hidden;if(down.textContent!==words)down.textContent=words;});}
  const move=top=>log.scrollTo({top,behavior:calm()?'instant':'smooth'});
  function toTop(turn,at=move){const v=views.get(turn);if(v)at(v.node.offsetTop-parseFloat(getComputedStyle(log).paddingTop));}
- down.onclick=()=>{const space=spacing('s4'),card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>spacing('s5')?card.top-box.top-space:Infinity,card.bottom-box.bottom+space):Math.min(log.clientHeight-72,lowest()+space)));log.focus({preventScroll:true});};
+ // All the way in one press. A page at a time stopped halfway once a long question was unfolded.
+ down.onclick=()=>{const space=spacing('s4'),card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>spacing('s5')?card.top-box.top-space:Infinity,card.bottom-box.bottom+space):lowest()+space));log.focus({preventScroll:true});};
  log.onscroll=seeEnd;
  // The field below grows with a picture or more words, and a keyboard takes room too. Whoever was at the end stays there.
  // With new words at the end it is their card that stays, as far as its button allows: a phone that is turned would cut the button off at the top.
@@ -497,6 +498,7 @@ function createTalk(){
   tall=height;seeEnd();
  }).observe(log);
  log.onclick=e=>{
+  seeEnd(); // Something may have been unfolded.
   const b=e.target.closest('[data-do]');if(!b)return;
   const words=(b.closest('.code')?.querySelector('pre')??b.closest('.next-step').querySelector('p')).textContent;
   if(b.dataset.do==='copy')void copy(words,'已複製。');else if(b.dataset.do==='ask')caret(box);

@@ -117,7 +117,7 @@ test('a series: which one of how many, all of them small, and the time of all', 
   const v = view(drawn({batchLeft: 150}, {jobs: [job(), first], batch}));
   assert.deepEqual([v.of, v.series.title, v.series.time], ['2/4', '第 2 張，共 4 張', '全部剩 2 分 30 秒，約 14:02']);
   assert.deepEqual(v.series.frames.map(f => [f.n, f.state, f.src, f.share]), [[1, 'done', '/thumb/b', 0], [2, 'now', '/api/preview/a', .4], [3, 'next', '', 0], [4, 'next', '', 0]]);
-  assert.deepEqual(v.foot.map(b => [b.do, b.word]), [['stop', '停止整組'], ['rest', '畫完這張就停'], ['show', '到畫面上看']]);
+  assert.deepEqual(v.foot.map(b => [b.do, b.word]), [['stop', '停止整組'], ['rest', '畫完這張就停'], ['group', '看這一組']]);
   // It ended early: what is there, and the way to the rest of it.
   const cut = {...batch, left: undefined, reason: '已停止'}, stopped = {id: 'a', kind: 'halt', age: 1, at: 0, batch: cut, job: job({status: 'failed', stage: '已停止', error: 'x'})}, over = view(world({news: [stopped]}, {jobs: [stopped.job, first]}));
   assert.deepEqual([over.big, over.sub, over.foot.map(b => b.word), over.series.frames.map(f => f.state)], ['停了', ['畫好 1 張，共 4 張'], ['帶回設定，準備剩下 3 張', '看這一組'], ['done', 'halt', 'none', 'none']]);
@@ -136,6 +136,15 @@ test('a stop is one press, and it is told until it is sure', () => {
   const pressed = view(drawn({pressed: true})); assert.deepEqual([pressed.say, pressed.stop, pressed.stopping, pressed.foot[0]], ['停止中', false, true, {do: 'stop', icon: 'stop', word: '停止中', off: true}]);
   const stuck = view(drawn({}, {stop: {key: 'a', problem: 'ComfyUI 沒有回答。'}})); assert.deepEqual([stuck.say, stuck.told, stuck.tone, stuck.stop, deeds(stuck)], ['還沒停下來', 'ComfyUI 沒有回答。', 'need', true, ['stop']]);
   assert.deepEqual(deeds(view(drawn({}, {stop: null}))), ['show'], 'what cannot be stopped has no button for it');
+});
+
+test('a new result after a stopped group survives the last poll that still calls it active', () => {
+  const result = {id: 'new', kind: 'done', on: true, age: 0};
+  assert.equal(ui.keepResult(result, 'new', 'new'), true, 'done while still active');
+  assert.equal(ui.keepResult({...result, age: .3}, 'new', null), true, 'the idle poll can still tell it');
+  assert.equal(ui.keepResult(result, 'new', 'next'), false, 'another picture has begun');
+  assert.equal(ui.keepResult({...result, age: 2}, 'new', null), false, 'the picture is on the canvas');
+  assert.equal(ui.keepResult({...result, age: 2, batch: {warned: 1}}, 'new', null), true, 'a warning stays');
 });
 
 test('what is over stays until it was seen, and never takes the place of work', () => {
