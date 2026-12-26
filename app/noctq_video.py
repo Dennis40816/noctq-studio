@@ -22,6 +22,7 @@ import uuid
 from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps
 
+import noctq_act
 import noctq_basalt
 import noctq_comfy
 import noctq_dummy
@@ -394,16 +395,46 @@ def asked(data):
             'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}, raw
 
 
-def keep_picture(raw, place):
-    """Returns its size. A photo of a phone is turned as it was held."""
+def opened(raw):
+    """A photo of a phone is turned as it was held."""
     try:
         with Image.open(io.BytesIO(raw), formats=['PNG', 'JPEG', 'WEBP']) as source:
-            picture = flatten(ImageOps.exif_transpose(source))
+            return flatten(ImageOps.exif_transpose(source))
     except (OSError, ValueError, SyntaxError) as exc:
         raise ValueError('這張圖片讀不出來，請換成 PNG、JPG 或 WebP。') from exc
+
+
+def keep_picture(raw, place):
+    """Returns its size."""
+    picture = opened(raw)
     place.mkdir(parents=True, exist_ok=True)
     picture.save(place / 'first.png', compress_level=1)
     return picture.size
+
+
+async def posed(data):
+    """The helper poses the dummy from a sentence. data: words, seconds, ratio (width by height), and if there are any picture, helper and the poses until now."""
+    words, seconds, ratio = data.get('words'), data.get('seconds', 5), data.get('ratio')
+    if not isinstance(words, str) or not words.strip():
+        raise ValueError('請先說要做什麼動作。')
+    if seconds not in SECONDS or type(ratio) not in (int, float) or not 0 < ratio < 100:
+        raise ValueError('影片的設定不完整，請重新整理頁面再試。')
+    rows = [{**row, 'said': {**row['said'], 't': row['time']}} for row in noctq_dummy.poses(data.get('poses'), seconds) if 'said' in row]
+    png = None
+    if data.get('picture') and not rows:
+        try:
+            raw = base64.b64decode(data['picture'], validate=True)
+        except (ValueError, TypeError):
+            raise ValueError('這張圖片讀不出來，請換一張。') from None
+
+        def seen():  # Cut as the video cuts it, so the heights are those of the video.
+            whole, out = opened(raw), io.BytesIO()
+            ImageOps.fit(whole, (max(1, round(768 * min(1, ratio))), max(1, round(768 / max(1, ratio))))).save(out, 'PNG')
+            return out.getvalue()
+        png = await asyncio.to_thread(seen)
+    system_words, wish = noctq_act.request(words.strip(), seconds, picture=bool(png), rows=rows)
+    said, _ = await noctq_helper.ask(system_words, wish, helper=reader(data.get('helper')), png=png, tokens=2500)
+    return noctq_act.keys(said, seconds, ratio, rows)
 
 
 def render():
@@ -445,6 +476,23 @@ def mount_video(app, board):
         videos.start(item, videos.draw if item['way'] == 'lively' else videos.write)
         await asyncio.sleep(0)
         return board.reply(videos.shown(item))
+
+    async def pose(req):
+        try:
+            asking = asyncio.ensure_future(posed(await board.body(req)))
+        except (ValueError, TypeError):
+            return board.error(400, '內容不完整。')
+        try:
+            while not asking.done():
+                await asyncio.wait([asking], timeout=.5)
+                if req.transport is None or req.transport.is_closing():  # The page took it back, so the card is free again.
+                    asking.cancel()
+            return board.reply({'poses': asking.result()})
+        except asyncio.CancelledError:
+            asking.cancel()
+            raise
+        except Exception as exc:
+            return board.error(400 if isinstance(exc, ValueError) else 503, str(exc) if isinstance(exc, ValueError) else board.plain_error(exc))
 
     async def change(req):
         """what: write (again), make (with the text of the page), plain (with the own sentence), again (another seed), larger (a draft in full size)."""
@@ -510,6 +558,6 @@ def mount_video(app, board):
             task.cancel()
 
     app.on_shutdown.append(end)
-    app.add_routes([web.get('/video', page), web.get('/video/{name:video(?:_pose|_dummy)?\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add),
+    app.add_routes([web.get('/video', page), web.get('/video/{name:video(?:_pose|_dummy)?\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add), web.post('/api/dummy', pose),
                     web.post('/api/videos/{id}', change), web.post('/api/videos/{id}/stop', stop), web.post('/api/videos/{id}/delete', delete),
                     web.get('/api/videos/{id}/{file:first\\.png|video\\.mp4}', file)])

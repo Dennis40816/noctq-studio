@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import alone  # noqa: E402, F401
 import noctq_config
 import noctq_louder
 import noctq_video as video
+import noctq_act as act  # noqa: E402
 import noctq_dummy as dummy
 from lab import Environment
 
@@ -83,6 +85,70 @@ class Dummy(unittest.TestCase):
             sheet = Image.open(io.BytesIO(dummy.sheet(poses(), 5, (480, 832), first)))
             self.assertEqual(sheet.getpixel((0, 0)), (255, 0, 0))
             self.assertGreater(sheet.width, sheet.height)
+
+
+SAID = {'poses': [{'t': 0, 'view': 'front', 'x': .5, 'jump': 0, 'body': 'stand', 'lean': 0, 'right_hand': 'down', 'left_hand': 'down', 'right_foot': 'ground', 'left_foot': 'ground'},
+                  {'t': 2, 'view': 'front', 'x': .5, 'jump': 0, 'body': 'stand', 'lean': 0, 'right_hand': 'up out', 'left_hand': 'down', 'right_foot': 'ground', 'left_foot': 'ground'}]}
+
+
+class Told(unittest.TestCase):
+    """A sentence becomes poses: the helper names the places, and the joints are worked out."""
+    RATIO = 480 / 832
+
+    def at(self, **more):
+        return act.joints({'view': 'front', 'body': 'stand', **more}, self.RATIO)
+
+    def test_hands_and_feet_are_where_their_names_say(self):
+        up, out, hip, both = (self.at(right_hand=name, left_hand=name) for name in ('up', 'out', 'hip', 'above head'))
+        self.assertLess(up[4][1], up[0][1])
+        self.assertLess(out[4][0], out[2][0] - .2)
+        self.assertGreater(out[7][0], out[5][0] + .2)
+        self.assertAlmostEqual(hip[4][1], hip[8][1], delta=.03)
+        self.assertLess(abs(both[4][0] - both[7][0]), .05)
+        self.assertLess(both[4][1], both[0][1])
+        for view, way in (('right', 1), ('left', -1)):
+            ahead = self.at(view=view, right_hand='forward', left_hand='back', body='sit')
+            self.assertGreater((ahead[4][0] - ahead[2][0]) * way, .3)
+            self.assertLess((ahead[7][0] - ahead[5][0]) * way, 0)
+            self.assertGreater((ahead[9][0] - ahead[8][0]) * way, .2)
+
+    def test_every_pose_stands_on_the_ground_and_keeps_its_bones(self):
+        for view in ('front', 'left', 'right'):
+            for body in act.HEIGHTS:
+                for foot in ('ground', 'step forward', 'step back', 'wide', 'knee up', 'kick forward', 'kick back', 'kick out'):
+                    points = self.at(view=view, body=body, right_foot=foot, lean=20)
+                    self.assertAlmostEqual(max(p[1] for p in points), act.FLOOR, places=4)
+                    for a, b, long in ((2, 3, act.ARM), (3, 4, act.FORE)):
+                        self.assertAlmostEqual(math.hypot((points[a][0] - points[b][0]) * self.RATIO, points[a][1] - points[b][1]), long, places=3)
+        self.assertAlmostEqual(max(p[1] for p in self.at(jump=.2)), act.FLOOR - .1, places=4)
+
+    def test_words_that_nobody_knows_and_missing_fields_still_make_a_pose(self):
+        strange = act.keys(json.dumps({'poses': [{'t': 'x', 'body': 'flying', 'right_hand': ['a'], 'lean': None}, 'no', {'t': 9}]}), 5, self.RATIO)
+        self.assertEqual([row['time'] for row in strange], [0, 5.0])
+        dummy.poses(strange, 5)
+        for text in ('I cannot help with that.', '{"poses": []}', '{"poses": 3}', '[]', ''):
+            with self.assertRaisesRegex(ValueError, '動作沒有擺出來'):
+                act.keys(text, 5, self.RATIO)
+
+    def test_the_dummy_is_as_large_as_the_person_in_the_picture(self):
+        rows = act.keys(json.dumps({'person': {'top': .5, 'feet': .82}, **SAID}), 5, self.RATIO)
+        points = rows[0]['joints']
+        self.assertAlmostEqual(max(p[1] for p in points), .82, places=4)
+        self.assertAlmostEqual(points[8][1] - points[1][1], act.SPINE / 2, places=4)
+
+    def test_a_change_keeps_what_was_done_by_hand(self):
+        rows = act.keys(json.dumps(SAID), 5, self.RATIO)
+        rows = [{**row, 'joints': [[.1 + .5 * x, .2 + .5 * y] for x, y in row['joints']]} for row in rows]  # Placed with two fingers.
+        rows[0]['joints'][4] = [.4, .3]  # And one hand was dragged.
+        wish = {'poses': [SAID['poses'][0], {**SAID['poses'][1], 'left_hand': 'up out'}]}
+        after = act.keys(json.dumps(wish), 5, self.RATIO, rows)
+        self.assertEqual(after[0], rows[0])
+        for n in (0, 1, 2, 3, 4, 8, 13):
+            for k in (0, 1):
+                self.assertAlmostEqual(after[1]['joints'][n][k], rows[1]['joints'][n][k], places=3)
+        self.assertLess(after[1]['joints'][7][1], rows[1]['joints'][7][1])
+        self.assertIn('The poses now', act.request('手舉高', 5, rows=rows)[1])
+        self.assertNotIn('The poses now', act.request('手舉高', 5)[1])
 
 
 class Loud(unittest.TestCase):
@@ -341,6 +407,26 @@ class Page(unittest.TestCase):
         self.lab.board.kill()
         self.lab.board.start()
         self.assertEqual(self.until(jid, 'done')['poses'], poses())
+
+    def test_the_helper_poses_the_dummy(self):
+        def pose(**more):
+            return self.lab.call('/api/dummy', {'words': '揮手', 'seconds': 5, 'ratio': .577, **more})
+        self.engine(dummy=json.dumps(SAID))
+        code, got = pose(picture=png())
+        self.assertEqual(code, 200, got)
+        self.assertEqual([row['time'] for row in got['poses']], [0, 2])
+        writer = self.lab.control()['last_writer']
+        self.assertIn('揮手', json.dumps(writer, ensure_ascii=False))
+        self.assertIn('The attached picture', writer['29']['inputs']['value'])
+        self.assertEqual(pose(poses=got['poses'], picture=png())[1], got)
+        self.assertIn('The poses now', json.dumps(self.lab.control()['last_writer']))
+        self.engine(film=TOLD)
+        found = self.until(self.ask(poses=got['poses']), 'written', 'failed')
+        self.assertEqual((found['state'], found['poses']), ('written', got['poses']), found)
+        self.engine(dummy='I cannot help with that.')
+        self.assertEqual((pose()[0], pose()[1]['error'][:6]), (400, '動作沒有擺出'))
+        for wrong in ({'words': ' '}, {'ratio': 0}, {'ratio': 'a'}, {'seconds': 7}, {'picture': 'x'}, {'poses': [{'time': 1}]}):
+            self.assertEqual(pose(**wrong)[0], 400, wrong)
 
     def test_control_without_a_picture_uses_the_own_sentence(self):
         jid = self.ask(way='lively', picture=None, poses=poses())

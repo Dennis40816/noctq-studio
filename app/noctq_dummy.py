@@ -29,7 +29,8 @@ def poses(value, seconds):
             raise ValueError()
     except (KeyError, TypeError, IndexError, ValueError):
         raise ValueError('動作讀不出來，請再擺一次。') from None
-    return [{'time': row['time'], 'joints': [list(p) for p in row['joints']]} for row in value]
+    # What the helper said about a pose stays with it, so a later wish can change it.
+    return [{'time': row['time'], 'joints': [list(p) for p in row['joints']], **({'said': row['said']} if isinstance(row.get('said'), dict) else {})} for row in value]
 
 
 def between(keys, seconds):

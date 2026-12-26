@@ -50,7 +50,7 @@
 #dummyTitle{flex:1}
 #dummyBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(256px,320px);gap:var(--s4);min-height:0;min-width:0}
 #dummyWorkspace{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:var(--s2);min-width:0;min-height:0}
-#dummyStage{display:grid;place-items:center;container-type:size;min-width:0;min-height:0;overflow:hidden;background:var(--night);border-radius:10px}
+#dummyStage{position:relative;display:grid;place-items:center;container-type:size;min-width:0;min-height:0;overflow:hidden;background:var(--night);border-radius:10px}
 #dummyCanvas{display:block;width:min(100cqw,calc(100cqh * var(--shape,.5769)));height:auto;aspect-ratio:var(--shape,.5769);touch-action:none;cursor:grab}
 #dummyCanvas:active{cursor:grabbing}
 #dummyPlayback{flex-wrap:nowrap}
@@ -65,7 +65,11 @@
 #dummyPoseTools{flex-wrap:wrap}
 #dummyTimeLabel{display:flex;align-items:center;gap:var(--s2);flex:1;min-width:100px}
 #dummyTime{width:100%;min-height:var(--tap)}
-#dummyTime,#dummyPreset{padding:var(--s2)}
+#dummyTime{padding:var(--s2)}
+#dummyState{position:absolute;left:var(--s2);right:var(--s2);bottom:var(--s2);margin:0;padding:var(--s2);border-radius:10px;background:var(--raised);text-align:center;font-size:var(--caption-size)}
+#dummyAsk{flex-wrap:nowrap;flex:none}
+#dummyWish{flex:1;width:0;min-width:0;min-height:var(--tap);padding:var(--s2)}
+#dummyAsk .icon{flex:none}
 #dummyPresets .button{min-height:var(--tap);white-space:normal}
 #dummyStart{display:none}
 #dummy footer{display:flex;align-items:center;justify-content:space-between;gap:var(--s4)}
@@ -77,8 +81,9 @@
 }
 @media(max-width:960px){
  #dummyPresets{display:none}
- #dummyStart{display:flex;align-items:center;gap:var(--s2);flex:none}
- #dummyPreset{flex:1;width:0;min-width:0;min-height:var(--tap)}
+ #dummyStart{display:grid;place-items:center;position:relative}
+ #dummyStart:focus-within{outline:2px solid var(--hue)}
+ #dummyPreset{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 }
 @media(max-height:500px){
  #dummyBody{grid-template-columns:minmax(0,1fr) minmax(240px,42%)}

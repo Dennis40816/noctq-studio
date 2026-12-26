@@ -34,7 +34,7 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'film': 'I cannot help with that.', 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
+state = {'film': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -190,7 +190,7 @@ async def work():
                 seen = state['seen']
                 if isinstance(seen, list) and system.startswith('You check whether'):
                     seen = seen.pop(0) if len(seen) > 1 else seen[0]
-                usual = state['film'] if system.startswith('You turn one short wish') else seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith(('You compare a description', '你要比對描述和圖片')) else state['instead'] if system.startswith(('Each numbered phrase', '每一句有編號的短句')) else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                usual = state['film'] if system.startswith('You turn one short wish') else state['dummy'] if system.startswith('You set the poses of a dummy') else seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith(('You compare a description', '你要比對描述和圖片')) else state['instead'] if system.startswith(('Each numbered phrase', '每一句有編號的短句')) else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
                 if isinstance(usual, str):  # which picture of a batch the words are for
                     usual = usual.replace('<number>', (re.search(r'This is number ([0-9]+)', graph[writer]['inputs']['prompt']) or [0, '1'])[1])
                 outputs = {k: {'text': [usual]}

@@ -9,8 +9,8 @@
  let first=null,timer=0;
  const cards=new Map();
 
- async function call(path,body){
-  const reply=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
+ async function call(path,body,signal){
+  const reply=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body),signal});
   const said=await reply.json().catch(()=>({}));
   if(!reply.ok)throw new Error(said.error||'工作台沒有正常回應（'+reply.status+'）。');
   return said;
@@ -122,7 +122,7 @@
   }finally{timer=setTimeout(()=>look().catch(()=>{}),busy?1500:8000);}
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look().catch(()=>{});});
- videoDummy.init();
+ videoDummy.init({call,picture:()=>first});
  look().catch(e=>problem(e.message));
  const from=new URLSearchParams(location.search).get('from');if(from)run(by('mine'),()=>fromBoard(from));
 })();

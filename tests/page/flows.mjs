@@ -1913,6 +1913,21 @@ const flows = {
     const first = await poses(); await drag(4, -24, -32); const moved = await poses();
     assert.notDeepEqual(moved[0].joints[4], first[0].joints[4], 'the hand was dragged');
     const [handX,handY]=await joint(4);await p.send('Input.dispatchMouseEvent',{type:'mousePressed',x:handX,y:handY,button:'left',clickCount:1});await shot('grab');await p.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handX,y:handY,button:'left',clickCount:1});
+    // A sentence is posed by the helper, played at once, and changed by the next one. A press while it works takes it back.
+    const calm=await poses(),pose=(t,hand)=>({t,view:'front',x:.5,body:'stand',right_hand:hand,left_hand:'down'}),error=text('#dummyError');
+    await p.click('#dummyPut');await p.until(`!document.querySelector('#dummyError').hidden`);assert.match(await get(error),/先寫想要的動作/);
+    await p.type('#dummyWish','揮手');await p.click('#dummyPut');await p.until(`/動作沒有擺出來/.test(${error})`);assert.deepEqual(await poses(),calm);assert.equal(await get(`document.querySelector('#dummyWish').value`),'揮手','the sentence stays for another try');
+    p.problems.splice(0,p.problems.length,...p.problems.filter(x=>!/status of 400/.test(x))); // The helper that would not pose.
+    await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'beside head')]})});
+    await p.click('#dummyPut');await p.until(`videoDummy.get().length===3`);assert.equal(await get(`document.querySelector('#dummyPlay').title`),'停止','it plays at once');
+    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/要改哪裡/);
+    const posed=await poses();await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'up')]})});
+    await p.type('#dummyWish','最後手舉直');await p.click('#dummyPut');await p.until(`videoDummy.get()[2].said.right_hand==='up'`);const changed=await poses();assert.deepEqual(changed.slice(0,2),posed.slice(0,2));assert.notDeepEqual(changed[2].joints,posed[2].joints);await shot('posed');
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),posed);
+    const [px,py]=await get(`(()=>{const r=document.querySelector('#dummyCanvas').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`),touch=(type,...at)=>p.send('Input.dispatchTouchEvent',{type,touchPoints:at.map((x,id)=>({x,y:py,id}))});
+    await touch('touchStart',px-30,px+30);await touch('touchMove',px-15,px+15);await touch('touchEnd');
+    const smaller=await poses(),tall=row=>row.joints[8][1]-row.joints[1][1];smaller.forEach((row,i)=>assert.ok(Math.abs(tall(row)/tall(posed[i])-.5)<.01,'two fingers place every pose'));
+    await p.click('#dummyUndo');await p.click('#dummyUndo');assert.deepEqual(await poses(),calm);
     const beforePinch=await poses(),[cx,cy]=await get(`(()=>{const r=document.querySelector('#dummyCanvas').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
     await p.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx-30,y:cy,id:0},{x:cx+30,y:cy,id:1}]});
     await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx-45,y:cy,id:0},{x:cx+45,y:cy,id:1}]});

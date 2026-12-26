@@ -48,15 +48,15 @@
  <header><h2 id="dummyTitle">擺動作</h2><button type="button" class="icon" id="dummyHelp" title="怎麼擺" aria-label="怎麼擺" aria-expanded="false" aria-controls="dummyHint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v.1"/></svg></button><button type="button" class="icon" id="dummyClose" title="關閉" aria-label="關閉" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
  <div id="dummyBody">
   <div id="dummyWorkspace">
-   <div id="dummyStage"><canvas id="dummyCanvas" width="480" height="832" aria-label="拖動手腳擺動作，兩指縮放" role="img"></canvas></div>
+   <div id="dummyStage"><canvas id="dummyCanvas" width="480" height="832" aria-label="拖動手腳擺動作，兩指縮放" role="img"></canvas><p id="dummyState" role="status" hidden></p></div>
    <div id="dummyPlayback" class="row"><button type="button" class="icon" id="dummyPlay" title="播放" aria-label="播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button><output id="dummyClock">0 秒</output><input id="dummySeek" type="range" min="0" max="5" step="0.01" value="0" aria-label="預覽時間" title="預覽時間"></div>
   </div>
   <div id="dummyTools">
-   <p class="quiet" id="dummyHint" hidden>拖手腳、腰或頭。空白處可移動，兩指可縮放。</p>
+   <p class="quiet" id="dummyHint" hidden>寫一句話，Qwen4 先擺好，你再拖手腳、腰或頭微調。拖空白處只移動這個姿勢，兩指會一起移動、縮放全部姿勢。</p>
    <div id="dummyPoses" role="group" aria-label="姿勢"></div>
    <div class="row" id="dummyPoseTools"><button type="button" class="icon" id="dummyAdd" title="加一個姿勢" aria-label="加一個姿勢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" class="icon" id="dummyDelete" title="刪除姿勢" aria-label="刪除姿勢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button><label id="dummyTimeLabel">秒 <input id="dummyTime" type="number" min="0" max="5" step="any" value="0" aria-label="姿勢時間" title="姿勢時間"></label></div>
    <p id="dummyError" class="error" role="alert" hidden></p>
-   <label id="dummyStart">先選動作 <select id="dummyPreset" aria-label="起始動作" title="起始動作"><option value="">選一個</option><option value="stand">站著</option><option value="wave">揮手</option><option value="squat">蹲下再站起</option><option value="walk">走路</option><option value="jump">跳起來</option><option value="sit">坐下</option></select></label>
+   <form id="dummyAsk" class="row"><input id="dummyWish" type="text" enterkeyhint="go" autocomplete="off" aria-label="想要的動作"><button type="submit" class="icon" id="dummyPut" title="讓 Qwen4 擺" aria-label="讓 Qwen4 擺"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 19.500 14 10M14 3.500v4M12 5.500h4M19 10v4M17 12h4M8 4v3M6.500 5.500h3"/></svg></button><label id="dummyStart" class="icon" title="現成的動作"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="5" r="2"/><path d="M8 7v6m-4-4 4 1 4-1M8 13l-3 6m3-6 3 6M16 8h5M16 12h5M16 16h5"/></svg><select id="dummyPreset" aria-label="現成的動作"><option value="">現成的動作</option><option value="stand">站著</option><option value="wave">揮手</option><option value="squat">蹲下再站起</option><option value="walk">走路</option><option value="jump">跳起來</option><option value="sit">坐下</option></select></label></form>
    <div id="dummyPresets" class="row" role="group" aria-label="起始動作"><button type="button" class="button" data-move="stand">站著</button><button type="button" class="button" data-move="wave">揮手</button><button type="button" class="button" data-move="squat">蹲下再站起</button><button type="button" class="button" data-move="walk">走路</button><button type="button" class="button" data-move="jump">跳起來</button><button type="button" class="button" data-move="sit">坐下</button></div>
   </div>
  </div>
