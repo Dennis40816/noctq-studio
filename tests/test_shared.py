@@ -121,11 +121,11 @@ class Rule(unittest.TestCase):
         self.assertEqual(put('d', 'phone', 2), 'd', 'the end has overtaken the words')
         put('d', 'phone', 1, body={'prompt': 'a'})
         self.assertEqual(words(), {'d': 'cleared'})
-        put('e', 'phone', 5, body={'prompt': 'a'})
+        put('e', 'phone', 5, body={'prompt': '早上的海'})
         put('e', 'phone', 7, how='sent')
-        put('e', 'phone', 6, body={'prompt': 'ab'})
+        put('e', 'phone', 6, body={'prompt': '早上的海邊'})
         self.assertEqual((words()['e'], self.t.rows()['e']['pictures']), ('sent', None))
-        self.assertNotIn('ab', str([tuple(row) for row in self.t.c.execute('SELECT * FROM shared')]), 'its words are erased')
+        self.assertNotIn('早上', str([tuple(row) for row in self.t.c.execute('SELECT * FROM shared')]), 'its words are erased')
 
     def test_what_is_a_difference(self):
         put, words, one = self.t.put, self.t.words, name_of(b'1')
