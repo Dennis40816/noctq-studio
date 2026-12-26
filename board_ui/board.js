@@ -4124,10 +4124,12 @@ function createStudio(){
  // Where the picture lies on the screen, without the empty room beside it.
  function lying(){const r=el('canvasSurface').getBoundingClientRect(),s=Number(desktop.style.getPropertyValue('--shape'))||1.5,w=Math.min(r.width,r.height*s),h=w/s;return {left:r.left+(r.width-w)/2,top:r.top+(r.height-h)/2,width:w,height:h};}
  // One of three screens: the wall, one picture, or the examples of the first visit. The place in the list is kept.
+ const sheetNow=()=>desktop.toggleAttribute('data-sheet',desktop.dataset.view==='home'||narrow.matches&&making); // The settings are a sheet from below: on home, and on a phone for a change too.
+ narrow.addEventListener('change',sheetNow);
  function arrange(){
   const was=onWall(),now=staysOnWall();
   if(was&&!now)mark=desktop.scrollTop;
-  desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);
+  desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);sheetNow();
   // A wide window gives the words, what can be done, and the box a column beside the picture. So nothing lies on it, however much is written. Else there may be room at its right for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
   desktop.classList.toggle('roomy',!now&&!column&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
@@ -4353,7 +4355,7 @@ function createStudio(){
   resultView=!!output&&(useResult||!base);
   const src=resultView?output:base;
   const pair=resultView&&base?job.id:null;
-  desktop.dataset.view=home?'home':'stage';el('home').hidden=el('canvasEdit').parentElement.inert=home;if(resultView&&!wall&&seenId!==job.id){seenId=job.id;noctqWall.open(job);}
+  desktop.dataset.view=home?'home':'stage';sheetNow();el('home').hidden=el('canvasEdit').parentElement.inert=home;if(resultView&&!wall&&seenId!==job.id){seenId=job.id;noctqWall.open(job);}
   if(onWall()&&!staysOnWall())arrange(); // First of all, or the wall is laid out without the picture that was pressed, and its place is lost.
   const own_=job?.result?.size;shaped(resultView&&own_?own_[0]/own_[1]:src&&photo.dataset.of===src&&photo.naturalWidth?photo.naturalWidth/photo.naturalHeight:own_?own_[0]/own_[1]:job?waitShape(job):0);
   arrange();el('canvasToolbar').hidden=!src&&!job;reveal.hidden=!job;

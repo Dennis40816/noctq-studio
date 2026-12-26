@@ -159,8 +159,8 @@ const noctqHome=(()=>{
  // ---- what lies on home. A press beside it puts it away and does nothing else. A page of the settings goes first.
  let beside=null,stylesOpen=false;
  function pressed(e){
-  beside=null;stylesOpen=by('form').classList.contains('direct')&&by('homeArt').contains(e.target);if(!studio.home()||document.querySelector('dialog[open]'))return;
-  if(!by('samples').hidden&&!by('samples').contains(e.target)&&!e.target.closest('#isle,#toast'))beside=()=>samples(false);
+  beside=null;stylesOpen=by('form').classList.contains('direct')&&by('homeArt').contains(e.target);if(document.querySelector('dialog[open]'))return;
+  if(studio.home()&&!by('samples').hidden&&!by('samples').contains(e.target)&&!e.target.closest('#isle,#toast'))beside=()=>samples(false);
   else if(e.target===by('setShade')){const page=pops.some(p=>p.open)&&!by('form').classList.contains('direct');beside=()=>{if(!page)openSet(false);};}
  }
  // The keyboard: only the title and the box stay, directly above it.

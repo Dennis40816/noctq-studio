@@ -701,6 +701,30 @@ const flows = {
     await pull(-60); assert.equal(await p.run(now), 'row'); await pull(-60); assert.equal(await p.run(now), 'open'); await pull(60); assert.equal(await p.run(now), 'row');
     assert.deepEqual(wrong, []);
   },
+  // The settings of a change are the sheet from below that a new picture has: all of it in sight or in reach, with the button that starts at its foot.
+  async sheet() {
+    const wrong = [], hand = fingersOf(p), shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `sheet-${name}.png`)); };
+    await p.phone(412, 836); await p.go(HOME); await make('一座紅色的石橋'); await p.click('#canvasEdit'); await p.type('#prompt', '把橋換成藍色');
+    const open = shown('#setBox'), look = `(()=>{const bad=[],box=e=>e.getBoundingClientRect(),q=s=>document.querySelector(s),b=box(q('#setBox')),go=box(q('#setGo')),isle=box(q('#islePill'));
+      if(b.left>1||b.right<innerWidth-1||b.bottom<innerHeight-1)bad.push('it does not reach the edges');if(b.top<isle.bottom-1&&innerWidth<700)bad.push('it is under the island');
+      if(go.height<44||go.bottom>innerHeight||go.top<b.top)bad.push('the button that starts is not in sight');if(q('#setBox').scrollWidth>q('#setBox').clientWidth+1)bad.push('it scrolls to the side');
+      q('#setBox').scrollTop=1e5;const more=box(q('#exampleMenu>summary'));if(more.bottom>box(q('#setGo')).top+1)bad.push('the last row stays under the button');q('#setBox').scrollTop=0;return bad;})()`;
+    for (const [w, h] of [[412, 836], [390, 664], [360, 640], [320, 568], [844, 390]]) {
+      const at = `${w}x${h}`; await p.phone(w, h); await sleep(150); await p.click('#setOpen'); await p.until(open); await sleep(350); await shot(at);
+      for (const x of [...await p.run(look), ...await p.run(OVERLAPS), ...await p.run(SMALL)]) wrong.push(at + ': ' + x);
+      await p.run(`document.querySelector('#exampleMenu>summary').scrollIntoView({block:'center'})`); await p.click('#exampleMenu>summary'); await sleep(350); await shot(at + '-more');
+      for (const x of await p.run(OVERLAPS)) wrong.push(at + ' more: ' + x);
+      for (const x of await p.run(`(()=>{const s=document.querySelector('#exampleMenu>.sheet'),b=s.getBoundingClientRect();return [...s.children].filter(e=>e.checkVisibility()).map(e=>[e.id||e.className,e.getBoundingClientRect()]).filter(([,r])=>r.left<b.left+15.5||r.right>b.right-15.5).map(([name])=>name+' touches the edge');})()`)) wrong.push(at + ' more: ' + x);
+      if (await p.run(`innerHeight-document.querySelector('#setGo').getBoundingClientRect().bottom<15.5`)) wrong.push(at + ': the button that starts touches the lower edge');
+      await p.click('#exampleMenu .sheet-back'); await sleep(150); assert.equal(await p.run(open), true, 'the way back leads to the settings');
+      await hand.press([10, 8]); await sleep(400); if (await p.run(open)) { wrong.push(at + ': a press beside it does not close it'); await p.run('openSet(false)'); }
+    }
+    assert.deepEqual(wrong, []);
+    // It starts the change, and it closes with a pull downwards as every other sheet.
+    await p.phone(412, 836); await p.click('#setOpen'); await p.until(open); await sleep(350); const [x, y] = await hand.box('#setTitle'); await hand.push([x, y], [x, y + 260]); await p.until('!' + open, 'a pull closes it');
+    assert.equal(await p.run('studio.making()'), true, 'and the page of the change stays'); const before = await p.run('data.jobs.length');
+    await p.click('#setOpen'); await p.until(open); await p.click('#setGo'); await p.until(`data.jobs.length===${before + 1}&&!!data.jobs[0].reference_url`, 'the change begins');
+  },
   async combos() {
     // Changing a picture, with everything that can be on that page at once: an area, a second picture, a style, unusual settings, and few or many words. No combination pushes something away.
     const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [], shots = process.env.NOCTQ_PAGE_SHOTS;
