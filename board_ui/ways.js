@@ -6,7 +6,7 @@ const noctqWays=(()=>{
  // PURE
  // value: 'sampler/schedule'. '' is the usual way, which is another one for the fast steps than for all of them.
  const WAYS={
-  new:[['','標準','平常用這個，最穩定。'],['er_sde/beta','活潑','動作和構圖變化較多。'],['dpmpp_2m/beta','細膩','細節較多，比較銳利。']],
+  new:[['','標準','平常用這個，比較快。'],['er_sde/simple','難動作','跳躍、樂器這類難畫的比較不會畫歪，時間約多一半。']],
   edit:[['','標準','平常用這個。'],['er_sde/simple','敢改','完整步數時，動作比較改得動。']],
  };
  const OFTEN={samplers:['euler','er_sde','dpmpp_2m','res_multistep','uni_pc','euler_ancestral'],schedules:['simple','beta','sgm_uniform','karras']};
