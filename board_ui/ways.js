@@ -10,6 +10,10 @@ const noctqWays=(()=>{
   edit:[['','標準','平常用這個。'],['er_sde/simple','敢改','完整步數時，動作比較改得動。']],
  };
  const OFTEN={samplers:['euler','er_sde','dpmpp_2m','res_multistep','uni_pc','euler_ancestral'],schedules:['simple','beta','sgm_uniform','karras']};
+ // What the usual ones do, for whoever does not know the name.
+ const DOES={euler:'每一步照算好的方向走，最穩定',er_sde:'每一步補一點新雜訊再修正，變化較多',dpmpp_2m:'會參考前一步，細節較銳利',res_multistep:'會參考前幾步，步數少時也穩',uni_pc:'先預測再修正，步數少時常用',euler_ancestral:'每一步加入新雜訊，變化最多',
+  simple:'步數平均分配',beta:'開頭和結尾分到較多步，中間較少',sgm_uniform:'和平均分配相近，結尾的一步較大',karras:'較多步用在細節'};
+ const does=(sampler,schedule)=>[sampler,schedule].filter(n=>DOES[n]).map(n=>n+'：'+DOES[n]+'。').join('\n');
  const parted=value=>{const [sampler,schedule]=String(value).split('/');return {sampler,schedule};};
  const known=value=>value===''||typeof value==='string'&&/^\w{1,60}\/\w{1,60}$/.test(value);
  const clean=kept=>({new:known(kept?.new)?kept.new:'',edit:known(kept?.edit)?kept.edit:''});
@@ -38,8 +42,8 @@ const noctqWays=(()=>{
   const now=value(),mine=own(),key=JSON.stringify([kind(),now,mine,turboNow(),all.samplers.length]);if(key===drawn)return;drawn=key;
   const box=by('waySwitch'),list=[...WAYS[kind()],['own','自己選']];
   box.replaceChildren(...list.map(([v,name])=>{const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');i.type='radio';i.name='sampling';i.value=v;i.checked=mine?v==='own':v===now;i.onchange=()=>{pick(v);[...by('waySwitch').querySelectorAll('input')].find(x=>x.checked)?.focus();};s.textContent=name;l.append(i,s);return l;}));
-  by('waySays').textContent=mine?'':WAYS[kind()].find(w=>w[0]===now)?.[2]??'';by('waySays').hidden=mine;by('wayOwn').hidden=!mine;
-  if(mine){ask();const {sampler,schedule}=now?parted(now):usual(turboNow());fill('waySampler',OFTEN.samplers,all.samplers,sampler);fill('waySchedule',OFTEN.schedules,all.schedules,schedule);}
+  const {sampler,schedule}=now?parted(now):usual(turboNow()),says=mine?does(sampler,schedule):WAYS[kind()].find(w=>w[0]===now)?.[2]??'';by('waySays').textContent=says;by('waySays').hidden=!says;by('wayOwn').hidden=!mine;
+  if(mine){ask();fill('waySampler',OFTEN.samplers,all.samplers,sampler);fill('waySchedule',OFTEN.schedules,all.schedules,schedule);}
  }
  document.addEventListener('DOMContentLoaded',()=>{for(const id of ['waySampler','waySchedule'])by(id).onchange=()=>set(by('waySampler').value+'/'+by('waySchedule').value);},{once:true});
  return {draw,
