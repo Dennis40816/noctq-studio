@@ -148,9 +148,9 @@ class Config:
         if any(not isinstance(command, str) or not command.strip() for command in merged['start_with']):
             raise ConfigError('start_with must be a list of commands, each a text as you would type it in PowerShell.')
         self.video_models = merged['video_models']
-        if self.video_models and (set(self.video_models) - {'unet', 'clip', 'clip_free', 'vae', 'sound', 'lora', 'grow'} or not {'unet', 'clip', 'vae', 'sound'} <= set(self.video_models)
+        if self.video_models and (set(self.video_models) - {'unet', 'clip', 'clip_free', 'vae', 'sound', 'lora', 'grow', 'control'} or not {'unet', 'clip', 'vae', 'sound'} <= set(self.video_models)
                                   or any(not isinstance(name, str) or not name.strip() for name in self.video_models.values())):
-            raise ConfigError('video_models needs unet, clip, vae and sound, and may have lora, grow and clip_free. Each is the name of a file.')
+            raise ConfigError('video_models needs unet, clip, vae and sound, and may have lora, grow, clip_free and control. Each is the name of a file.')
         self.video_dir = _path(merged['video_dir'], base) if merged['video_dir'] else None
         self.start_with = [command.strip() for command in merged['start_with']]
         self.tailscale_exe = _path(merged['tailscale_exe'], base) if merged['tailscale_exe'] else None

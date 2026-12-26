@@ -36,3 +36,52 @@
 #pickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:var(--s2);padding-top:var(--s2)}
 #pickGrid button{padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--hover);aspect-ratio:1;cursor:pointer}
 #pickGrid img{display:block;width:100%;height:100%;object-fit:cover}
+/* A plain stage, with the same tools and spacing as the video form. */
+#first:has(#dummyOpen:not([hidden])){flex-wrap:wrap}
+#first:has(#dummyOpen:not([hidden])) .row{flex-wrap:wrap}
+#first:has(#dummyOpen:not([hidden])) #firstShown{max-width:100%}
+#dummyChosen{display:flex;align-items:center;gap:var(--s4)}
+#dummyChosen[hidden]{display:none}
+#dummyMini{display:block;width:auto;height:100px;max-width:40%;background:#000;border-radius:10px}
+#dummy{position:fixed;inset:var(--s2);margin:auto;width:calc(100% - 2*var(--s2));height:calc(100% - 2*var(--s2));max-width:none;max-height:none;padding:var(--s4);border-radius:var(--card-radius);background:var(--raised);color:var(--text);overflow:hidden}
+#dummy[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:var(--s4)}
+#dummy header{justify-content:space-between;min-width:0}
+#dummy h2{margin:0;font:600 19px/1.3 var(--display)}
+#dummyTitle{flex:1}
+#dummyBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(256px,320px);gap:var(--s4);min-height:0;min-width:0}
+#dummyWorkspace{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:var(--s2);min-width:0;min-height:0}
+#dummyStage{display:grid;place-items:center;container-type:size;min-width:0;min-height:0;overflow:hidden;background:var(--night);border-radius:10px}
+#dummyCanvas{display:block;width:min(100cqw,calc(100cqh * var(--shape,.5769)));height:auto;aspect-ratio:var(--shape,.5769);touch-action:none;cursor:grab}
+#dummyCanvas:active{cursor:grabbing}
+#dummyPlayback{flex-wrap:nowrap}
+#dummyClock{color:var(--dim);white-space:nowrap;min-width:4em;font-variant-numeric:tabular-nums}
+#dummySeek{flex:1;min-width:0;width:0;min-height:var(--tap);margin:0}
+#dummyTools{display:flex;flex-direction:column;gap:var(--s4);min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 var(--s1)}
+#dummyTools p{margin:0}
+#dummyPoses{display:flex;gap:var(--s2);overflow:auto;flex:none;padding:var(--s1);scrollbar-width:thin}
+#dummyPoses button{flex:none;display:grid;gap:var(--s1);padding:var(--s1);border:2px solid transparent;border-radius:10px;background:var(--night);color:var(--dim);min-width:56px;min-height:var(--tap);cursor:pointer;font-variant-numeric:tabular-nums}
+#dummyPoses button[aria-pressed=true]{border-color:var(--hue);color:var(--text)}
+#dummyPoses canvas{display:block;height:64px;width:auto;margin:auto;max-width:120px}
+#dummyPoseTools{flex-wrap:wrap}
+#dummyTimeLabel{display:flex;align-items:center;gap:var(--s2);flex:1;min-width:100px}
+#dummyTime{width:100%;min-height:var(--tap)}
+#dummyTime,#dummyPreset{padding:var(--s2)}
+#dummyPresets .button{min-height:var(--tap);white-space:normal}
+#dummyStart{display:none}
+#dummy footer{display:flex;align-items:center;justify-content:space-between;gap:var(--s4)}
+#dummyDone{min-width:128px}
+@media(max-width:600px) and (min-height:501px){
+ #dummyBody{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(140px,1fr) auto}
+ #dummyTools{gap:var(--s2)}
+ #dummyPoses canvas{height:48px}
+}
+@media(max-width:960px){
+ #dummyPresets{display:none}
+ #dummyStart{display:flex;align-items:center;gap:var(--s2);flex:none}
+ #dummyPreset{flex:1;width:0;min-width:0;min-height:var(--tap)}
+}
+@media(max-height:500px){
+ #dummyBody{grid-template-columns:minmax(0,1fr) minmax(240px,42%)}
+ #dummyTools{gap:var(--s2)}
+ #dummyPoses canvas{height:40px}
+}

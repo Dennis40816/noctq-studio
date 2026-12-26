@@ -1,5 +1,5 @@
 'use strict';
-// The page /video: one picture and one sentence become a short video with sound. It asks the server how far everything is, and keeps nothing itself but the choices.
+// The page /video: one picture and one sentence become a short video with sound. The browser keeps the sentence, choices and pose draft.
 (()=>{
  const by=id=>document.getElementById(id),BUSY=['writing','line','drawing'],LONG=1920;
  const make=(kind,name,text)=>{const e=document.createElement(kind);if(name)e.className=name;if(text!==undefined)e.textContent=text;return e;};
@@ -32,6 +32,7 @@
   if(NOTES[name])by(name+'Note').textContent=NOTES[name][value];
   if(name==='way')by('go').textContent=value==='told'?'先寫描述':'做影片';
   localStorage.setItem('noctq.video.'+name,value);
+  if(name==='size')videoDummy.refresh();
  }
  for(const name of ['way','size','readBy']){choose(name,kept(name));by(name).onclick=e=>{const b=e.target.closest('button');if(b)choose(name,b.dataset.is);};}
  by('readerBox').hidden=!document.documentElement.dataset.free;
@@ -45,9 +46,9 @@
   const pen=canvas.getContext('2d');pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);pen.drawImage(picture,0,0,canvas.width,canvas.height);
   const small=await new Promise(done=>canvas.toBlob(done,'image/jpeg',.95)),data=await new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsDataURL(small);});
   first=data.slice(data.indexOf(',')+1);if(by('firstShown').src)URL.revokeObjectURL(by('firstShown').src);
-  by('firstShown').src=URL.createObjectURL(small);shown(true);
+  by('firstShown').src=URL.createObjectURL(small);await by('firstShown').decode();shown(true);
  }
- function shown(on){by('firstShown').hidden=by('firstOff').hidden=!on;by('firstNone').hidden=on;if(!on)first=null;}
+ function shown(on){by('firstShown').hidden=by('firstOff').hidden=!on;by('firstNone').hidden=on;if(!on)first=null;videoDummy.refresh();}
  const fromBoard=async id=>{const reply=await fetch('/image/'+id);if(!reply.ok)throw new Error('這張圖拿不到，請換一張。');await take(await reply.blob());};
  by('upload').onclick=()=>by('file').click();
  by('file').onchange=()=>{const f=by('file').files[0];by('file').value='';if(f)run(by('upload'),()=>take(f));};
@@ -65,11 +66,11 @@
  async function back(v){
   const picture=v.picture?await fetch('/api/videos/'+v.id+'/first.png').then(r=>{if(!r.ok)throw new Error('這張圖拿不到，請換一張。');return r.blob();}):null;
   if(picture)await take(picture);else shown(false);
-  by('words').value=v.words;by('words').oninput();choose('way',v.way);by('ask').scrollIntoView({behavior:'smooth',block:'start'});
+  by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('size',v.size);videoDummy.restore(v.poses,v.seconds);by('ask').scrollIntoView({behavior:'smooth',block:'start'});
  }
 
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
-  const got=await call('/api/videos',{words:by('words').value,picture:first,way:chosen.way,size:chosen.size,seconds:5,reader:document.documentElement.dataset.free?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
+  const poses=videoDummy.get(),got=await call('/api/videos',{words:by('words').value,picture:first,way:chosen.way,size:chosen.size,seconds:videoDummy.seconds(),...(poses.length?{poses}:{}),reader:document.documentElement.dataset.free?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
   await look();document.activeElement.blur();cards.get(got.id)?.box.scrollIntoView({behavior:'smooth',block:'start'});
  });};
 
@@ -102,7 +103,7 @@
   else{
    if(v.state==='done'){const save=make('a','icon');save.href=at+'/video.mp4?save=1';save.title='下載影片';save.setAttribute('aria-label','下載影片');if(v.size==='draft')tools.append(word('做成大的',act('larger'),true));save.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS.save+'"/></svg>';tools.append(save,sign('again','換一個種子再做一支',act('again')));}
    if(['failed','stopped'].includes(v.state))tools.append(v.text?word('再做一次',act('make'),true):word('重寫',act('write'),true),...(v.text?[]:[word('直接用我的句子',act('plain'))]));
-   let sure=false;const bin=sign('bin','刪除這支影片',async()=>{if(!sure){sure=true;told.textContent='再按一次就永久刪除，不能復原。';setTimeout(()=>{sure=false;},4000);throw new Error('');}await call(at+'/delete',{});});const ends=make('div','row');ends.append(sign('edit','把句子和圖放回上面，改了再做',()=>back(v)),bin);head.append(ends);
+   let sure=false;const bin=sign('bin','刪除這支影片',async()=>{if(!sure){sure=true;told.textContent='再按一次就永久刪除，不能復原。';setTimeout(()=>{sure=false;},4000);throw new Error('');}await call(at+'/delete',{});});const ends=make('div','row');ends.append(sign('edit',v.poses?.length?'放回表單':'把句子和圖放回上面，改了再做',()=>back(v)),bin);head.append(ends);
   }
   if(tools.children.length)box.append(tools);
   return {box,told,bar};
@@ -121,6 +122,7 @@
   }finally{timer=setTimeout(()=>look().catch(()=>{}),busy?1500:8000);}
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look().catch(()=>{});});
+ videoDummy.init();
  look().catch(e=>problem(e.message));
  const from=new URLSearchParams(location.search).get('from');if(from)run(by('mine'),()=>fromBoard(from));
 })();

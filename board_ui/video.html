@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" class="video-page" data-free="{{free}}">
+<html lang="zh-Hant" class="video-page" data-free="{{free}}" data-control="{{control}}" data-grow="{{grow}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,interactive-widget=resizes-content">
@@ -8,7 +8,10 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/board.css?t={{assets}}">
 <link rel="stylesheet" href="/video/video.css?t={{assets}}">
+<script defer src="/video/video_pose.js?t={{assets}}"></script>
+<script defer src="/video/video_dummy.js?t={{assets}}"></script>
 <script defer src="/video/video.js?t={{assets}}"></script>
+<script defer src="/static/windows.js?t={{assets}}"></script>
 </head>
 <body>
 <header>
@@ -24,19 +27,40 @@
     <button type="button" class="icon" id="mine" title="從畫好的圖選" aria-label="從畫好的圖選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></svg></button>
     <button type="button" class="icon" id="upload" title="上傳照片" aria-label="上傳照片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 15v2.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V15"/></svg></button>
     <button type="button" class="icon" id="firstOff" title="拿掉這張圖" aria-label="拿掉這張圖" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <button type="button" class="icon" id="dummyOpen" title="擺動作" aria-label="擺動作" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v7m-6-5 6 2 6-3M12 14l-4 6m4-6 4 6"/></svg></button>
     <input id="file" type="file" accept="image/*" hidden>
    </div>
   </div>
+  <div id="dummyChosen" hidden><canvas id="dummyMini" width="120" height="180" aria-label="動作預覽" role="img"></canvas><div class="row"><button type="button" class="button" id="dummyChange">改動作</button><button type="button" class="icon" id="dummyOff" aria-label="拿掉動作" title="拿掉動作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
   <label class="block"><strong>影片裡發生什麼</strong><textarea id="words" rows="3" placeholder="例如：她抬頭看煙火，慢慢笑起來，風吹動頭髮。"></textarea></label>
   <div class="line"><strong id="wayTitle">怎麼做</strong><div class="switch" id="way" role="group" aria-labelledby="wayTitle"><button type="button" data-is="told" aria-pressed="true">照描述</button><button type="button" data-is="lively" aria-pressed="false">活潑</button></div></div>
   <div class="line"><strong id="sizeTitle">大小</strong><div class="switch" id="size" role="group" aria-labelledby="sizeTitle"><button type="button" data-is="draft" aria-pressed="true">試看</button><button type="button" data-is="fast" aria-pressed="false">中</button><button type="button" data-is="tall" aria-pressed="false">800 × 1200</button><button type="button" data-is="large" aria-pressed="false">大</button></div></div>
   <div class="line" id="readerBox" hidden><strong id="readerTitle">讀描述</strong><div class="switch" id="readBy" role="group" aria-labelledby="readerTitle"><button type="button" data-is="usual" aria-pressed="true">官方版</button><button type="button" data-is="free" aria-pressed="false">去審查版</button></div></div>
   <p class="quiet"><span id="wayNote"></span><br><span id="sizeNote"></span></p>
+  <p class="quiet" id="dummyNote" hidden>句子要和動作一樣。</p>
   <p id="problem" class="error" role="alert" hidden></p>
   <button class="primary" id="go" type="submit">先寫描述</button>
  </form>
  <section id="list" aria-label="做過的影片"></section>
 </main>
 <dialog id="pick" aria-labelledby="pickTitle"><header><h2 id="pickTitle">從畫好的圖選</h2><button type="button" class="icon" id="pickClose" title="關閉" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div id="pickGrid"></div><p id="pickNone" class="quiet" hidden>還沒有畫好的圖。</p></dialog>
+<dialog id="dummy" aria-labelledby="dummyTitle">
+ <header><h2 id="dummyTitle">擺動作</h2><button type="button" class="icon" id="dummyHelp" title="怎麼擺" aria-label="怎麼擺" aria-expanded="false" aria-controls="dummyHint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v.1"/></svg></button><button type="button" class="icon" id="dummyClose" title="關閉" aria-label="關閉" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+ <div id="dummyBody">
+  <div id="dummyWorkspace">
+   <div id="dummyStage"><canvas id="dummyCanvas" width="480" height="832" aria-label="拖動手腳擺動作，兩指縮放" role="img"></canvas></div>
+   <div id="dummyPlayback" class="row"><button type="button" class="icon" id="dummyPlay" title="播放" aria-label="播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg></button><output id="dummyClock">0 秒</output><input id="dummySeek" type="range" min="0" max="5" step="0.01" value="0" aria-label="預覽時間" title="預覽時間"></div>
+  </div>
+  <div id="dummyTools">
+   <p class="quiet" id="dummyHint" hidden>拖手腳、腰或頭。空白處可移動，兩指可縮放。</p>
+   <div id="dummyPoses" role="group" aria-label="姿勢"></div>
+   <div class="row" id="dummyPoseTools"><button type="button" class="icon" id="dummyAdd" title="加一個姿勢" aria-label="加一個姿勢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" class="icon" id="dummyDelete" title="刪除姿勢" aria-label="刪除姿勢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button><label id="dummyTimeLabel">秒 <input id="dummyTime" type="number" min="0" max="5" step="any" value="0" aria-label="姿勢時間" title="姿勢時間"></label></div>
+   <p id="dummyError" class="error" role="alert" hidden></p>
+   <label id="dummyStart">先選動作 <select id="dummyPreset" aria-label="起始動作" title="起始動作"><option value="">選一個</option><option value="stand">站著</option><option value="wave">揮手</option><option value="squat">蹲下再站起</option><option value="walk">走路</option><option value="jump">跳起來</option><option value="sit">坐下</option></select></label>
+   <div id="dummyPresets" class="row" role="group" aria-label="起始動作"><button type="button" class="button" data-move="stand">站著</button><button type="button" class="button" data-move="wave">揮手</button><button type="button" class="button" data-move="squat">蹲下再站起</button><button type="button" class="button" data-move="walk">走路</button><button type="button" class="button" data-move="jump">跳起來</button><button type="button" class="button" data-move="sit">坐下</button></div>
+  </div>
+ </div>
+ <footer><button type="button" class="icon" id="dummyUndo" title="復原" aria-label="復原"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12"/></svg></button><button type="button" class="primary" id="dummyDone">完成</button></footer>
+</dialog>
 </body>
 </html>

@@ -1898,6 +1898,83 @@ const flows = {
     await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // One line, one sheet with five rows, and the rest on one page. Whatever the program could do before is still there: each control is reached with real presses, and its old name leads to it.
+  async dummy() {
+    const get = expression => p.run(expression), poses = () => get('videoDummy.get()');
+    const shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `dummy-${name}.png`)); } };
+    const joint = j => get(`(()=>{const c=document.querySelector('#dummyCanvas'),r=c.getBoundingClientRect(),p=VideoPose.between(videoDummy.get(),Number(document.querySelector('#dummySeek').value))[${j}];return [r.left+p[0]*r.width,r.top+p[1]*r.height]})()`);
+    const drag = async (j, dx, dy) => { const a = await joint(j); await p.drag(a, [a[0]+dx,a[1]+dy]); };
+    await p.phone(412, 836); await p.click('#homeWays [data-way=video]');
+    await p.until(`location.pathname==='/video'&&!!document.querySelector('#wayNote').textContent`);
+    assert.equal(await get(`document.querySelector('#dummyOpen').hidden`), false);
+    await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.click('#dummyOpen'); await p.until(`document.querySelector('#dummy').open`);
+    assert.equal(await get('document.activeElement.id'), 'dummyClose', 'opening never calls the keyboard');
+    await p.pick('#dummyPreset','wave');assert.equal((await poses()).length,7);await p.pick('#dummyPreset','stand');
+    const first = await poses(); await drag(4, -24, -32); const moved = await poses();
+    assert.notDeepEqual(moved[0].joints[4], first[0].joints[4], 'the hand was dragged');
+    const [handX,handY]=await joint(4);await p.send('Input.dispatchMouseEvent',{type:'mousePressed',x:handX,y:handY,button:'left',clickCount:1});await shot('grab');await p.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handX,y:handY,button:'left',clickCount:1});
+    const beforePinch=await poses(),[cx,cy]=await get(`(()=>{const r=document.querySelector('#dummyCanvas').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx-30,y:cy,id:0},{x:cx+30,y:cy,id:1}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx-45,y:cy,id:0},{x:cx+45,y:cy,id:1}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const scaled=await poses();assert.ok(Math.abs((scaled[0].joints[8][1]-scaled[0].joints[1][1])/(beforePinch[0].joints[8][1]-beforePinch[0].joints[1][1])-1.5)<.01);
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),beforePinch);
+    await p.click('#dummyAdd'); assert.equal((await poses()).length, 2); await drag(4, 32, -24);
+    await p.type('#dummyTime', '3'); await p.key('Tab', 9); assert.equal((await poses())[1].time, 3);
+    const saved = await poses();
+    await p.type('#dummyTime','5');await p.key('Tab',9);await p.click('#dummyAdd');assert.equal((await poses())[2].time,5);
+    await p.click('#dummyUndo');await p.click('#dummyUndo');assert.deepEqual(await poses(),saved,'a pose at the end still allows another pose');
+    await p.click('#dummyDelete'); assert.equal((await poses()).length, 1);
+    await p.click('#dummyUndo'); assert.deepEqual(await poses(), saved);
+    const still = await get(`document.querySelector('#dummyCanvas').toDataURL()`);
+    await p.click('#dummyPlay'); await sleep(300);
+    assert.ok(parseFloat(await get(`document.querySelector('#dummyClock').textContent`)) > .1);
+    assert.notEqual(await get(`document.querySelector('#dummyCanvas').toDataURL()`), still);
+    await p.click('#dummyPlay');
+    await get(`document.querySelector('#dummySeek').value=1;document.querySelector('#dummySeek').dispatchEvent(new Event('input'))`);
+    await drag(4,-8,-8);assert.equal((await poses()).length,3);assert.equal((await poses())[1].time,1);
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),saved,'editing a preview moment can be undone');
+    for (const [w,h] of [[412,836],[360,640],[844,390],[1440,900]]) for (const large of [false,true]) {
+      if(w>1000){await p.touch(false);await p.size(w,h);}else await p.phone(w,h);
+      await get(`document.documentElement.style.setProperty('text-size-adjust','${large?'130%':'100%'}');document.documentElement.style.fontSize='${large&&w>1000?'19.5px':''}';document.querySelector('#dummyTools').scrollTop=0`); await sleep(120);
+      assert.deepEqual(await get(OVERLAPS), [], `${w}x${h} text ${large?130:100}`);
+      assert.deepEqual(await get(SMALL), [], `${w}x${h} has reachable controls`);
+      const layout = await get(`(()=>{const box=q=>document.querySelector(q).getBoundingClientRect(),d=box('#dummy'),c=box('#dummyCanvas'),f=box('#dummy footer');return [document.documentElement.scrollWidth<=innerWidth,d.left>=0&&d.right<=innerWidth,d.top>=0&&d.bottom<=innerHeight,c.height>80&&c.width>40,c.bottom<=f.top-8,f.bottom<=d.bottom-15]})()`);
+      assert.ok(layout.every(Boolean), `${w}x${h} layout: ${layout}`);
+      await shot(`${w}x${h}${large?'-130':''}`);
+    }
+    await p.phone(412,836); await get(`document.documentElement.style.removeProperty('text-size-adjust');document.documentElement.style.removeProperty('font-size')`);
+    await p.click('#dummyDone'); await p.until(`!document.querySelector('#dummy').open`);
+    assert.equal(await get(`document.querySelector('#dummyChosen').hidden`), false);
+    assert.equal(await get(`document.querySelector('#dummyNote').textContent`), '句子要和動作一樣。');
+    await get('location.reload()'); await p.until(`document.readyState==='complete'&&typeof videoDummy==='object'&&!!document.querySelector('#wayNote').textContent`);
+    assert.deepEqual(await poses(), saved, 'the browser kept the draft');
+    await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.click('#dummyChange'); await p.key('Escape',27); await p.until(`!document.querySelector('#dummy').open`);
+    await p.click('#dummyChange'); await p.press(1,200); await p.until(`!document.querySelector('#dummy').open`, 'a tap outside closes');
+    await p.click('#dummyChange');
+    const [x,y]=await get(`(()=>{const r=document.querySelector('#dummyTitle').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+40,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+140,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await p.until(`!document.querySelector('#dummy').open`, 'pulling down closes');
+    await control({film:'integrated_multimodal_description: [Shot 1] A person raises a hand from 0 to 3 seconds.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A'});
+    await p.type('#words','她慢慢抬手。'); await p.click('#go'); await p.until(`!!document.querySelector('.state.written')`);
+    let videos = await get(`fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`);
+    assert.deepEqual(videos[0].poses,saved,'the server received the numbered joints and times');
+    const writer = await (await control({})).json(); assert.match(writer.last_writer['29'].inputs.value,/movement of the person in time order/);
+    await p.click('text=做影片'); await p.until(`!!document.querySelector('.state.done')`);
+    const state = await (await control({})).json(); assert.equal(state.last_film.held.inputs.strength,1); assert.deepEqual(state.last_film.guide.inputs.model,['held',0]);
+    await p.click('text=做成大的'); await p.until(`document.querySelectorAll('.state.done').length===2`);
+    videos = await get(`fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`);assert.deepEqual(videos[0].poses,saved);
+    const grown=await (await control({})).json();assert.deepEqual(grown.last_film.guide2.inputs.model,['lora',0]);
+    await p.click('#dummyOff'); assert.deepEqual(await poses(),[]);
+    await p.click('#list article:first-child button[aria-label="放回表單"]'); await p.until(`!document.querySelector('#dummyChosen').hidden`);
+    assert.deepEqual(await poses(),saved,'the card restores the movement');
+    await p.click('#firstOff'); await p.click('#dummyChange'); await shot('floor'); await p.key('Escape',27);
+    await p.click('#dummyChange');await p.click('#dummyDelete');await p.click('#dummyDelete');assert.deepEqual(await poses(),[]);assert.equal(await get(`document.querySelector('#dummy').open`),false);
+  },
   async film() {
     // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };

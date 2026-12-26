@@ -2,6 +2,8 @@
 import base64
 import io
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +18,7 @@ import alone  # noqa: E402, F401
 import noctq_config
 import noctq_louder
 import noctq_video as video
+import noctq_dummy as dummy
 from lab import Environment
 
 MODELS = {'unet': 'h3.safetensors', 'clip': 'reader.safetensors', 'clip_free': 'free.safetensors', 'vae': 'pictures.safetensors', 'sound': 'sound.safetensors', 'lora': 'fast.safetensors', 'grow': 'grow.safetensors'}
@@ -31,6 +34,55 @@ def png(size=(400, 600)):
 
 def item(**more):
     return {'id': 'a' * 32, 'words': '蒸氣上升', 'text': TOLD, 'picture': True, 'size': 'fast', 'seconds': 5, 'reader': 'usual', 'seed': 4, 'drawn': [544, 800], 'shown': [544, 800], **more}
+
+
+def poses():
+    return [{'time': 0, 'joints': [[.1 + i * .02, .2 + i * .03] for i in range(18)]},
+            {'time': 2, 'joints': [[.2 + i * .02, .3 + i * .03] for i in range(18)]}]
+
+
+class Dummy(unittest.TestCase):
+    def test_numbers_and_times(self):
+        self.assertEqual(dummy.poses(poses(), 5), poses())
+        for wrong in ({}, 3, [{'time': 1, 'joints': poses()[0]['joints']}], [*poses(), poses()[1]],
+                      [{**poses()[0], 'joints': [[float('nan'), 0]] * 18}], [{**poses()[0], 'joints': [[True, 0]] * 18}]):
+            with self.assertRaises(ValueError):
+                dummy.poses(wrong, 5)
+        self.assertIn(.12, dummy.moments([poses()[0], {**poses()[1], 'time': .12}], 5))
+        self.assertEqual(dummy.moments(poses(), 5)[-1], 5)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed to compare the browser math')
+    def test_browser_and_server_give_the_same_joints(self):
+        keys, times = poses(), [-1, 0, .13, .5, 1, 1.7, 2, 5]
+        code = "const P=require('./board_ui/video_pose.js');const [p,t]=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify(t.map(s=>P.between(p,s))))"
+        got = subprocess.check_output(['node', '-e', code, json.dumps([keys, times])], cwd=Path(__file__).resolve().parents[1], text=True)
+        for seconds, browser in zip(times, json.loads(got)):
+            for a, b in zip(dummy.between(keys, seconds), browser):
+                for x, y in zip(a, b):
+                    self.assertAlmostEqual(x, y, places=14)
+
+    def test_colours_strokes_and_real_video(self):
+        import av
+        p = [[.9, .9] for _ in range(18)]
+        p[1], p[2] = [.2, .2], [.4, .2]
+        im = dummy.draw(p, (480, 832))
+        self.assertEqual(im.getpixel((96, 166)), dummy.COLOURS[1])
+        self.assertEqual(im.getpixel((144, 166)), (153, 0, 0))
+        self.assertEqual(im.getpixel((144, 160)), (0, 0, 0))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'dummy.mp4'
+            dummy.film(poses(), path, (96, 160), 12, 24)
+            with av.open(str(path)) as film:
+                frames = list(film.decode(video=0))
+                self.assertEqual(len(frames), 12)
+                self.assertEqual((frames[0].width, frames[0].height), (96, 160))
+                self.assertAlmostEqual(float(frames[-1].time), 11 / 24)
+                self.assertFalse(film.streams.audio)
+            first = Path(folder) / 'first.png'
+            Image.new('RGB', (96, 160), 'red').save(first)
+            sheet = Image.open(io.BytesIO(dummy.sheet(poses(), 5, (480, 832), first)))
+            self.assertEqual(sheet.getpixel((0, 0)), (255, 0, 0))
+            self.assertGreater(sheet.width, sheet.height)
 
 
 class Loud(unittest.TestCase):
@@ -131,6 +183,33 @@ class Making(unittest.TestCase):
             plain = video.graph(item(size='large', drawn=[1344, 768], shown=[1344, 768]), ['1.png'])
             self.assertEqual((plain['steps']['inputs']['steps'], 'lora' in plain, 'draw2' in plain), (20, False, False))
 
+    def test_control_is_after_the_lora_and_only_in_the_first_pass(self):
+        with mock.patch.object(video, 'control_model', return_value='control.safetensors'):
+            for picture in (True, False):
+                made = video.graph(item(picture=picture, size='large', poses=poses()), ['1.png', '2.png'] if picture else [], 'dummy.mp4')
+                held = made['held']['inputs']
+                self.assertEqual((held['model'], held['strength'], held['start_percent'], held['end_percent']), (['lora', 0], 1 if picture else .7, 0, 1))
+                self.assertEqual(made['guide']['inputs']['model'], ['held', 0])
+                self.assertEqual(made['steps']['inputs']['model'], ['held', 0])
+                self.assertEqual(made['guide2']['inputs']['model'], ['lora', 0])
+                self.assertEqual(made['patch']['inputs']['name'], 'control.safetensors')
+                self.assertEqual(made['moves']['inputs']['video'], ['move', 0])
+                self.assertEqual(held['control_video'], ['moves', 0])
+                self.assertEqual('first_frame' in made['start']['inputs'], picture)
+        self.assertNotIn('held', video.graph(item(poses=poses())))
+
+    def test_the_button_needs_a_file_in_the_video_model_folder(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(video.CONFIG, 'video_dir', Path(folder)):
+            self.assertEqual(video.control_model(), '')
+            home = Path(folder) / 'model_patches'
+            home.mkdir()
+            patch = home / 'minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors'
+            patch.touch()
+            self.assertEqual(video.control_model(), patch.name)
+            self.assertIn('data-control="1"', video.render())
+            patch.unlink()
+            self.assertIn('data-control=""', video.render())
+
     def test_the_words(self):
         self.assertEqual(video.joined(video.parts('```\n' + TOLD.replace('[Shot 1] ', '') + '\n```')), TOLD)
         self.assertIsNone(video.parts('I cannot help with that.'))
@@ -153,7 +232,10 @@ class Making(unittest.TestCase):
 class Page(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.lab = Environment(cls.enterClassContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)), video_models=MODELS)
+        cls.lab = Environment(cls.enterClassContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)), video_models=MODELS, video_dir='video-models')
+        patches = cls.lab.folder / 'video-models/model_patches'
+        patches.mkdir(parents=True)
+        (patches / 'minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors').touch()
         cls.addClassCleanup(cls.lab.stop)
         cls.lab.start()
 
@@ -228,6 +310,45 @@ class Page(unittest.TestCase):
         for jid in (two, one):
             self.lab.call(f'/api/videos/{jid}/stop', {})
             self.assertEqual(self.until(jid, 'stopped', 'done', 'failed')['state'], 'stopped')
+
+    def test_poses_reach_the_writer_and_survive_large_and_restart(self):
+        import av
+        self.engine(film=TOLD)
+        jid = self.ask(poses=poses())
+        found = self.until(jid, 'written', 'failed')
+        self.assertEqual((found['state'], found['poses']), ('written', poses()), found)
+        writer = self.lab.control()['last_writer']
+        self.assertIn('movement of the person in time order', writer['29']['inputs']['value'])
+        self.assertTrue(any('images.image1' in n['inputs'] for n in writer.values()))
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual(found['state'], 'done', found)
+        graph = self.lab.control()['last_film']
+        self.assertEqual(graph['guide']['inputs']['model'], ['held', 0])
+        path = self.lab.folder / 'data/videos' / jid
+        self.assertEqual(json.loads((path / 'about.json').read_text('utf-8'))['poses'], poses())
+        with av.open(str(path / 'dummy.mp4')) as film:
+            self.assertEqual((film.streams.video[0].width, film.streams.video[0].height), tuple(found['drawn']))
+            self.assertEqual(len(list(film.decode(video=0))), video.length(5))
+        code, larger = self.lab.call('/api/videos/' + jid, {'what': 'larger'})
+        self.assertEqual((code, larger['poses']), (200, poses()))
+        large = self.until(larger['id'], 'done', 'failed')
+        self.assertEqual(large['state'], 'done', large)
+        graph = self.lab.control()['last_film']
+        self.assertEqual(graph['guide2']['inputs']['model'], ['lora', 0])
+        with av.open(str(self.lab.folder / 'data/videos' / large['id'] / 'dummy.mp4')) as film:
+            self.assertEqual((film.streams.video[0].width, film.streams.video[0].height), tuple(video.half(large['drawn'])))
+        self.lab.board.kill()
+        self.lab.board.start()
+        self.assertEqual(self.until(jid, 'done')['poses'], poses())
+
+    def test_control_without_a_picture_uses_the_own_sentence(self):
+        jid = self.ask(way='lively', picture=None, poses=poses())
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['sent']), ('done', '蒸氣上升'), found)
+        graph = self.lab.control()['last_film']
+        self.assertEqual(graph['held']['inputs']['strength'], .7)
+        self.assertNotIn('first_frame', graph['start']['inputs'])
 
     def test_wrong_requests(self):
         for more in ({'words': ' '}, {'size': 'x'}, {'seconds': 99}, {'way': 'x'}, {'seed': -1}, {'picture': '!'}, {'picture': base64.b64encode(b'no').decode()}):

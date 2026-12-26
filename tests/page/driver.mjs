@@ -17,7 +17,8 @@ export function browserPath() {
 }
 
 // Node refuses to connect to these ports, as browsers do. The browser takes any free port, so once in a while it is one of them.
-const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const REFUSED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+  18188, 18189, 18190, 18191, 18886, 18222, 18223, 18225]); // Leave the workbench and GPU service ports alone.
 
 const over = browser => browser.exitCode !== null || browser.signalCode !== null;
 // It ends hard when nobody can ask it any more. It also gets a high priority, see end() in programs.py, which ends what is left of it.

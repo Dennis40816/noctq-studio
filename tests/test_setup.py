@@ -267,7 +267,8 @@ class Settings(Case):
         (comfy / 'comfy_extras').mkdir(parents=True)
         (comfy / 'comfy_extras/nodes_minimax_h3.py').write_text('')
         names = {'unet': 'diffusion_models/minimax_h3_fl2va_a', 'vae': 'vae/minimax_h3_video_vae', 'sound': 'vae/minimax_h3_audio_vae', 'clip': 'text_encoders/qwen_minimax_h3',
-                 'clip_free': 'text_encoders/qwen_heretic_minimax_h3', 'lora': 'loras/minimax_h3_fl2v_turbo', 'grow': 'latent_upscale_models/minimax_h3_up'}
+                 'clip_free': 'text_encoders/qwen_heretic_minimax_h3', 'lora': 'loras/minimax_h3_fl2v_turbo', 'grow': 'latent_upscale_models/minimax_h3_up',
+                 'control': 'model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot'}
         for name in (*names.values(), 'diffusion_models/minimax_h3_ref2va_a'):
             self.assertEqual(json.loads(path.read_text(encoding='utf-8')), before)
             (home / name).parent.mkdir(parents=True, exist_ok=True)
@@ -278,6 +279,7 @@ class Settings(Case):
         self.assertEqual(command.count('--extra-model-paths-config'), 2)
         self.assertIn(str(home / 'paths.yaml'), command)
         self.assertIn('  latent_upscale_models: latent_upscale_models\n', (home / 'paths.yaml').read_text())
+        self.assertIn('  model_patches: model_patches\n', (home / 'paths.yaml').read_text())
         (home / 'vae/minimax_h3_audio_vae.safetensors').unlink()
         self.assertIn('h3_audio_vae', use(home, 1)[0])
         self.assertEqual(use('none')[1], before)

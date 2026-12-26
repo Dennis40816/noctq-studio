@@ -6,6 +6,7 @@ that H3 was trained on. The person sees it, may change it, and then the video is
 
 H3 itself never answers with words, so it cannot say that it refuses. Only the first step can, and then the page shows what came back.
 Everything of a video lies in its own folder: videos/<id>/about.json, first.png and video.mp4.
+The poses stay in about.json. The silent dummy.mp4 can be drawn again from them.
 """
 import asyncio
 import base64
@@ -23,6 +24,7 @@ from PIL import Image, ImageOps
 
 import noctq_basalt
 import noctq_comfy
+import noctq_dummy
 import noctq_helper
 import noctq_louder
 import noctq_stop
@@ -33,7 +35,7 @@ from noctq_reference import flatten
 
 log = logging.getLogger('noctq-board')
 WEB = ROOT / 'board_ui'
-FILES = ('video.css', 'video.js')
+FILES = ('video.css', 'video.js', 'video_pose.js', 'video_dummy.js')
 NEEDED = ('unet', 'clip', 'vae', 'sound')
 LIMIT = 3600  # seconds for one video
 RATE = 24  # pictures a second, as the model was trained
@@ -135,7 +137,15 @@ def in_two(item):
     return bool(item['size'] in ('tall', 'large') and CONFIG.video_models.get('grow') and CONFIG.video_models.get('lora'))
 
 
-def graph(item, images=()):
+def control_model():
+    """Only the optional patch in the video model folder opens the editor."""
+    home = CONFIG.video_dir or CONFIG.comfy_dir / 'models'
+    found = sorted((home / 'model_patches').glob('*controlnet_union_2.0*.safetensors'))
+    name = CONFIG.video_models.get('control')
+    return next((p.name for p in found if p.is_file() and (not name or p.name == name)), '')
+
+
+def graph(item, images=(), control=None):
     """The workflow of ComfyUI for this video. images: the first picture in the input folder, in every size that is drawn."""
     models = CONFIG.video_models
     (width, height), show, two = item['drawn'], item['shown'], in_two(item)
@@ -166,6 +176,14 @@ def graph(item, images=()):
         made[f'image{number}'] = node('LoadImage', image=image)
     if fast:
         made['lora'] = node('LoraLoaderModelOnly', model=['unet', 0], lora_name=models['lora'], strength_model=1)
+    if control:
+        made.update({
+            'patch': node('ModelPatchLoader', name=control_model()),
+            'move': node('LoadVideo', file=str(control)),
+            'moves': node('GetVideoComponents', video=['move', 0]),
+            'held': node('MiniMaxH3FunControlNetApply', model=model, model_patch=['patch', 0], vae=['vae', 0],
+                         strength=1.0 if item['picture'] else .7, start_percent=0, end_percent=1, control_video=['moves', 0])})
+        made['guide']['inputs']['model'] = made['steps']['inputs']['model'] = ['held', 0]
     if two:  # The sound stays that of the first pass.
         made.update({
             'grow': node('LatentUpscaleModelLoader', model_name=models['grow']),
@@ -263,10 +281,22 @@ class Videos:
 
     async def write(self, item):
         self.say(item, state='writing', error='', note='', began=time.time())
-        png = await asyncio.to_thread(noctq_helper.smaller, self.place(item) / 'first.png', 1) if item['picture'] else None
+        picture = self.place(item) / 'first.png' if item['picture'] else None
+        png = await asyncio.to_thread(noctq_helper.smaller, picture, 1) if picture else None
         wish = f"The wish: {item['words']}\nThe video lasts {item['seconds']:g} seconds."
+        instructions = system(item['seconds'], bool(picture))
+        if item.get('poses'):
+            size = half(item['drawn']) if in_two(item) else item['drawn']
+            sheet = await asyncio.to_thread(noctq_dummy.sheet, item['poses'], item['seconds'], size, picture)
+            png = sheet
+            instructions += ('\nThe attached sheet shows the movement of the person in time order. Each frame has its time in seconds.'
+                             ' The first picture, when present, is beside these frames and gives the appearance and place.'
+                             ' Tell the movement shown in the frames in your own words, with the matching times, through the whole video.'
+                             ' Refer to the person and their body movements in natural words; the coloured guide is a movement plan, not part of the scene.'
+                             ' Use the wish for the look, sound and other details, and the sheet for the movement of the person.')
+            wish += '\nDescribe the person performing the timed movement on the sheet. The coloured skeleton, lines and dummy are not visible objects in the scene.'
         began = time.monotonic()
-        said, whole = await noctq_helper.ask(system(item['seconds'], bool(png)), wish, helper=reader(item['helper']), png=png, tokens=1200, keep=1)
+        said, whole = await noctq_helper.ask(instructions, wish, helper=reader(item['helper']), png=png, tokens=1200, keep=1)
         got = parts(said) if whole else None
         self.say(item, state='written' if got else 'odd', text=joined(got) if got else said, wrote=round(time.monotonic() - began))
 
@@ -285,6 +315,12 @@ class Videos:
         """In a thread. The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first."""
         kept = keep_warm.set(lambda: KEEP)
         try:
+            control = None
+            if item.get('poses') and control_model():
+                control = self.place(item) / 'dummy.mp4'
+                small = half(item['drawn']) if in_two(item) else item['drawn']
+                noctq_dummy.film(item['poses'], control, tuple(small), length(item['seconds']), RATE)
+                noctq_stop.check()
             with image_slot(noctq_comfy.api, 'image', USES) as (held, _):
                 if not held.warm or self.after != (noctq_comfy._drawn,):
                     release_memory(noctq_comfy.api)
@@ -297,7 +333,7 @@ class Videos:
                             data = io.BytesIO()
                             ImageOps.fit(first.convert('RGB'), tuple(size), Image.Resampling.LANCZOS).save(data, 'PNG', compress_level=1)
                             images.append(noctq_comfy.upload(data.getvalue(), item['id'], len(images) + 1))
-                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images), files, limit=LIMIT)
+                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images, control), files, limit=LIMIT)
                 self.after = (noctq_comfy._drawn,)
             row = files(record['outputs'])[0]
             made = CONFIG.comfy_output / row.get('subfolder', '') / row['filename']
@@ -353,7 +389,8 @@ def asked(data):
         raise ValueError('這張圖片讀不出來，請換一張。') from None
     helper = data.get('helper')
     noctq_helper.chosen(helper)
-    return {'id': uuid.uuid4().hex, 'at': time.time(), 'words': words.strip(), 'text': words.strip() if way == 'lively' else '', 'way': way, 'size': size, 'seconds': seconds, 'reader': reads,
+    motion = noctq_dummy.poses(data.get('poses'), seconds)
+    return {'id': uuid.uuid4().hex, 'at': time.time(), 'words': words.strip(), 'text': words.strip() if way == 'lively' else '', 'way': way, 'size': size, 'seconds': seconds, 'reader': reads, **({'poses': motion} if motion else {}),
             'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}, raw
 
 
@@ -372,7 +409,8 @@ def keep_picture(raw, place):
 def render():
     source = (WEB / 'video.html').read_text('utf-8')
     tag = str(max(int((WEB / name).stat().st_mtime) for name in FILES))
-    return source.replace('{{assets}}', tag).replace('{{free}}', '1' if CONFIG.video_models.get('clip_free') else '')
+    return (source.replace('{{assets}}', tag).replace('{{free}}', '1' if CONFIG.video_models.get('clip_free') else '')
+            .replace('{{control}}', '1' if control_model() else '').replace('{{grow}}', '1' if CONFIG.video_models.get('grow') and CONFIG.video_models.get('lora') else ''))
 
 
 def mount_video(app, board):
@@ -472,6 +510,6 @@ def mount_video(app, board):
             task.cancel()
 
     app.on_shutdown.append(end)
-    app.add_routes([web.get('/video', page), web.get('/video/{name:video\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add),
+    app.add_routes([web.get('/video', page), web.get('/video/{name:video(?:_pose|_dummy)?\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add),
                     web.post('/api/videos/{id}', change), web.post('/api/videos/{id}/stop', stop), web.post('/api/videos/{id}/delete', delete),
                     web.get('/api/videos/{id}/{file:first\\.png|video\\.mp4}', file)])
