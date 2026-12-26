@@ -80,6 +80,7 @@ from noctq_autobackup import mount_autobackup
 from noctq_backup import mount_backup
 from noctq_pick import mount_pick
 from noctq_training import mount_training
+from noctq_video import mount_video
 from noctq_vision import analyze as analyze_style
 from noctq_wide import run, view_url
 
@@ -3096,6 +3097,7 @@ def create_app():
     mount_autobackup(app, sys.modules[__name__])
     mount_phone(app, sys.modules[__name__])
     mount_start_with(app, sys.modules[__name__])
+    mount_video(app, sys.modules[__name__])
     noctq_talk.mount_talk(app, sys.modules[__name__])
     noctq_looks.mount_looks(app, sys.modules[__name__])
     folders.mount_folders(app, sys.modules[__name__])

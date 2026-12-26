@@ -154,6 +154,10 @@ const noctqHome=(()=>{
    const same=()=>{b.hidden=own.hidden;b.classList.toggle('calls',own.matches('.news,.warned'));if(own.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded',own.getAttribute('aria-expanded'));};
    new MutationObserver(same).observe(own,{attributes:true,attributeFilter:['hidden','class','aria-expanded']});same();by('homeWays').append(b);
   }
+  if(document.documentElement.dataset.video){ // A page of its own, and only where the model for it is.
+   const b=document.createElement('button');b.type='button';b.dataset.way='video';b.title='影片';b.setAttribute('aria-label','影片');
+   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5.500" width="17" height="13" rx="3"/><path d="M10.500 9.500v5l4-2.500z"/></svg>';b.onclick=()=>location.assign('/video');by('homeWays').append(b);
+  }
  }
 
  // ---- what lies on home. A press beside it puts it away and does nothing else. A page of the settings goes first.

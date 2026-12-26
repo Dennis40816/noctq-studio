@@ -1898,6 +1898,44 @@ const flows = {
     await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // One line, one sheet with five rows, and the rest on one page. Whatever the program could do before is still there: each control is reached with real presses, and its old name leads to it.
+  async film() {
+    // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };
+    const tidy = where => p.run(`(()=>{const w=innerWidth,page=document.querySelector('dialog[open]')||document,bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>e.tagName+'#'+e.id+'.'+e.className));
+      const all=[...page.querySelectorAll('button,a,summary,textarea')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect();
+      all.forEach((a,i)=>{const r=box(a);if(w<1000&&r.height<43.5&&!a.closest('.switch'))bad.push('small '+(a.id||a.textContent));all.slice(i+1).forEach(b=>{const s=box(b);if(a.contains(b)||b.contains(a)||a.parentElement===b.parentElement&&a.closest('.switch'))return;const x=Math.max(s.left-r.right,r.left-s.right),y=Math.max(s.top-r.bottom,r.top-s.bottom);if(Math.max(x,y)<7.5)bad.push('close '+(a.id||a.textContent)+' / '+(b.id||b.textContent));});if(a.scrollWidth>a.clientWidth+1&&a.tagName!=='TEXTAREA')bad.push('cut '+(a.id||a.textContent));});
+      for(const card of document.querySelectorAll('.card')){const c=box(card),in16=e=>{const r=box(e);return r.width&&(r.left<c.left+15.5||r.right>c.right-15.5);};bad.push(...[...card.querySelectorAll('*')].filter(e=>e.checkVisibility()&&!e.closest('svg')&&in16(e)).map(e=>'edge '+e.tagName+'#'+e.id+'.'+e.className));}
+      return bad;})()`).then(bad => assert.deepEqual(bad, [], where));
+    const sizes = [[390, 844], [412, 836, '130%'], [360, 640], [320, 568], [844, 390], [1366, 768]];
+    await p.phone(390, 844); await p.until(`!!document.querySelector('#homeWays [data-way=video]')`); assert.deepEqual(await p.run(OVERLAPS), []); await look('way');
+    await p.click('#homeWays [data-way=video]'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#wayNote').textContent`);
+    assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA', 'no keyboard by itself');
+    const every = async (name, first) => { for (const [w, h, letters] of sizes) { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');${first ?? 'scrollTo(0,0)'}`); await sleep(120); await tidy(name + ' at ' + w + (letters ? ' large' : '')); await look(`${name}-${w}`); } await p.phone(390, 844); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); };
+    await every('empty');
+    // Without a word nothing begins, and the page says why.
+    await p.click('#go'); await p.until(`!document.querySelector('#problem').hidden`); assert.match(await p.run(text('#problem')), /請先寫一句話/);
+    await p.file('#file', [path.join(folder, 'base.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.type('#words', '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('ready');
+    for (const [w, h, letters] of [[390, 844], [412, 836, '130%'], [360, 740]]) { await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');scrollTo(0,0)`); await sleep(120); assert.ok(await p.run(`document.querySelector('#go').getBoundingClientRect().bottom<=innerHeight`), `everything of the form is on one screen at ${w}`); } await p.phone(390, 844);
+    // The model answers with something else: it is shown, and there are two ways on.
+    await p.click('#go'); await p.until(`!!document.querySelector('.state.odd')`); assert.match(await p.run(text('.card .sent')), /I cannot help/); await every('odd', `document.querySelector('#list').scrollIntoView()`);
+    await p.click('text=直接用我的句子'); await p.until(`!!document.querySelector('.state.done')`); assert.equal(await p.run(`document.querySelector('#list .sent').textContent`), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。');
+    await every('done', `document.querySelector('#list').scrollIntoView()`);
+    await p.click('text=做成大的'); await p.until(`document.querySelectorAll('.state.done').length===2`);
+    // The words are written as they should be. What the person changes is what is sent.
+    await control({film: 'integrated_multimodal_description: [Shot 1] Watercolor style, a girl looks up.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A'});
+    await p.click('#go'); await p.until(`!!document.querySelector('#list textarea')`); await every('written', `document.querySelector('#list').scrollIntoView()`);
+    await p.run(`(()=>{const f=document.querySelector('#list textarea');f.value=f.value.replace('Wind','A soft wind');})()`); await p.click('#list .primary'); await p.until(`document.querySelectorAll('.state.done').length===3`);
+    assert.match(await p.run(`document.querySelector('#list .sent').textContent`), /A soft wind/);
+    // Its sentence and its picture go back into the form, and no keyboard comes.
+    await p.type('#words', ''); await p.click('#firstOff'); await p.click('#list [aria-label="把句子和圖放回上面，改了再做"]'); await p.until(`document.querySelector('#words').value.startsWith('她抬頭')&&!document.querySelector('#firstShown').hidden`); assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA'); await sleep(900);
+    // Two presses throw one away.
+    await p.click('#list [aria-label="刪除這支影片"]'); await sleep(300); assert.equal(await p.run(`document.querySelectorAll('#list .card').length`), 3); await p.click('#list [aria-label="刪除這支影片"]'); await p.until(`document.querySelectorAll('#list .card').length===2`);
+    // The choices are there the next time.
+    await p.click('#way [data-is=lively]'); assert.equal(await p.run(text('#go')), '做影片'); await p.run('location.reload()'); await p.until(`document.readyState==='complete'&&document.querySelector('#way [data-is=lively]').getAttribute('aria-pressed')==='true'`);
+    await p.click('#mine'); await p.until(`document.querySelector('#pick').open`); await tidy('the pictures'); await look('pick'); await p.click('#pickClose');
+    p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/status of 400/.test(x))); // The press without a word.
+  },
   async homes() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `homes-${name}.png`)); } }, words = text('#setWords'), odd = `[...document.querySelectorAll('#setRow .chip')].filter(e=>e.checkVisibility()).map(e=>e.textContent)`;
     // Nothing touches the button that starts, and everything in the box begins at one line.
@@ -3588,7 +3626,7 @@ const flows = {
     // Every picture has a star after one was marked here. The older star still counts when the window comes back.
     for (const n of [1, 2, 3]) await p.run(`setStars(['${[v1, v2, v3][n - 1]}'],true)`); await leave(); await on(v3); await p.click('#diagnoseWay button:nth-child(1)'); await p.until(`${flag('liked')}.length===3`); await p.click(tile(4, 'picture')); await p.until(`!!data.jobs.find(j=>j.id==='${v4}').starred`); await leave(); await on(v3); assert.deepEqual(await p.run(flag('liked')), ['版本 1', '版本 2', '版本 3', '版本 4']); await leave(); await p.run(`setStars(['${v1}','${v2}','${v3}','${v4}'],false)`);
     // The older versions are not loaded yet. The numbers are right all the same, and nothing goes out before all are there. When they do not come, the page says so.
-    const lose = `far=true;past.jobs.rows=[];data={...data,jobs:data.jobs.slice(0,2),recent:2,has_more:true}`; await p.run(`slow['/api/families/']=1200;${lose}`); await on(v3); assert.deepEqual(await p.run(names), ['版本 3 的底圖', '版本 3 · 目前', '版本 4 的底圖', '版本 4']); const before = (await model({})).chats;
+    const lose = `far=true;past.jobs.rows=[];data={...data,jobs:data.jobs.slice(0,2),recent:2,has_more:true}`; await p.run(`slow['/api/families/']=4000;${lose}`); await on(v3); assert.deepEqual(await p.run(names), ['版本 3 的底圖', '版本 3 · 目前', '版本 4 的底圖', '版本 4']); const before = (await model({})).chats;
     await p.click('#diagnoseGo'); assert.deepEqual(await p.run(`[${open},${text('#diagnoseGo')},${hint}.split('\\n')[0],${title}]`), [true, '等圖載入…', '較早的圖載入後，就會自己送出。', '診斷這組圖']); await tidy('it waits for the older ones'); await look('loading'); assert.equal((await model({})).chats, before); await answered(); sent = await asked(); assert.equal(sent.images.length, 4); assert.match(sent.content, /由舊到新共 4 個版本，附上 4 張圖。/);
     await p.run(`slow['/api/families/']=-1;${lose}`); await on(v3); await p.until(`${hint}.startsWith('較早的 2 張沒有載入。現在送出，就只看這裡的。')`); await tidy('the older ones did not come'); await go(); assert.match((await asked()).content, /這組有 4 個版本，這裡是其中 2 個/); assert.match(await p.run(`${turn('.asked-card p')}.textContent`), /較早的 2 張沒有載入，所以沒有一起看。/); await p.run(`slow={};far=false;wholeFamily(familyOf(data.jobs[0]))`); await p.until('data.jobs.length===4');
     // Only the way to one picture went out, and that picture is thrown away. Again means the rest of the group then.
@@ -5303,6 +5341,82 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#trainFocus').value`), '平衡'); await change(`document.querySelector('#trainFocus')`, '保留內容'); await p.until(`${edge.replace('圖片邊長', '偏重')}.then(x=>x==='保留內容')`, 'what it leans to is kept');
     await p.phone(390, 844); await p.click('#trainParts [value=learn]'); await p.until(shown('#trainFocus'), 'the choice is on the side of the training'); await p.run(`document.querySelector('#trainFocus').scrollIntoView({block:'center'})`); await phones('how it is trained'); assert.equal(await p.run(shown('#trainFocus')), true, 'turning the phone stays on the same side');
   },
+  // Browse two dates in a temporary folder. Both need the same files except for one.
+  async lying() {
+    const there = path.join(folder, 'copies'), files = () => fs.readdirSync(path.join(there, 'LoRA')).sort();
+    const entry = '#backupList .backup-entry', rows = `document.querySelectorAll('${entry}')`, question = `document.querySelector('#purgeDialog').open`;
+    const folders = async () => p.until(`${text('#backupList')}.includes('LoRA')&&!${shown('#backupUp')}`, 'the folders');
+    const enter = async kind => {
+      const index = await p.run(`[...document.querySelector('#backupList').children].findIndex(e=>e.textContent.includes('${kind}'))`);
+      assert.ok(index >= 0, kind); await p.click(`#backupList>:nth-child(${index + 1})`);
+      await p.until(`${shown('#backupUp')}&&${shown(entry + ' input')}`, 'files in ' + kind);
+    };
+    const look = async (name, phone = true) => {
+      await p.until("document.querySelector('#toast').hidden", 'previous message is gone');
+      await sleep(180); await tidy(name);
+      assert.equal(await p.run(`document.activeElement.matches('input:not([type=checkbox]),textarea,select')`), false, name + ' leaves the keyboard down');
+      assert.deepEqual([...await p.run(OVERLAPS), ...(phone ? await p.run(SMALL) : [])], [], name);
+      if (phone) assert.deepEqual(await p.run(`(()=>{
+        const bad=[],items=[...document.querySelectorAll(${question}?'#purgeDialog button':'#backupUp,#backupAll,#backupTrash,${entry}')].filter(e=>e.checkVisibility());
+        let bottom;
+        for(const item of items){
+          const r=(item.closest('label')||item).getBoundingClientRect();
+          if(r.height<44)bad.push([item.id||item.className,r.height]);
+          if(!item.matches('.backup-entry'))continue;
+          if(r.top-bottom<8)bad.push(['row gap',r.top-bottom]);
+          bottom=r.bottom;
+        }
+        return bad;
+      })()`), [], name + ' has room for a finger');
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `lying-${name}.png`));
+    };
+    assert.equal(await posts('/api/backup', {folder: there, daily: false}), 200);
+    await p.phone(390, 844); await p.click('#settingsOpen'); await group('backupBox');
+    await p.until(`document.querySelector('#backupFolder').value===${JSON.stringify(there)}`);
+    assert.equal(await p.run(`performance.getEntriesByType('resource').some(r=>r.name.includes('/api/backup/files'))`), false, 'closed folders cost no request');
+    await p.click('#backupFiles summary'); await folders();
+    assert.match(await p.run(text('#backupFilesNow')), /\d+.*[KM]B/);
+    await p.run(`document.querySelector('#backupFiles').scrollIntoView()`); await look('folders');
+    await enter('圖片'); await p.click(entry + ' button');
+    await p.until(`imagePreview.open&&document.querySelector('#imagePreviewPhoto').naturalWidth===800`, 'the picture opens');
+    await look('picture'); await closeViewer();
+    await p.click('#backupUp'); await folders();
+    await enter('LoRA');
+    assert.ok(await p.run(`${rows}.length<160`), 'only the first rows are drawn');
+    await p.click('#backupAll'); await p.click('#backupTrash'); await p.until(question);
+    assert.match(await p.run(text('#purgeDialog')), /160\s*個/); assert.match(await p.run(text('#purgeDialog')), /480 KB/);
+    await look('all');
+    await p.click('#purgeDialog [value=cancel]'); await p.until('!' + question);
+    assert.equal(files().length, 160, 'cancel keeps all files');
+    await p.until(`(e=>{e.scrollTop=e.scrollHeight;return e.textContent.includes('夜景-001-')})(document.querySelector('#backupList'))`, 'scroll to the last file');
+    assert.equal(await p.run(`${rows}[${rows}.length-1].querySelector('input').checked`), true, 'select all includes files loaded later');
+    await p.click('#backupAll'); await p.click('#backupUp'); await folders();
+    for (const [w, h] of [[390, 844], [412, 836], [360, 640], [320, 568], [844, 390], [1366, 768]]) {
+      if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+      await p.run(`document.documentElement.style.setProperty('text-size-adjust','${w === 412 ? '130%' : ''}')`); await sleep(150);
+      const name = `${w}x${h}`, before = files(), latest = before.at(-1);
+      await enter('LoRA');
+      assert.ok((await p.run(text(entry))).includes(latest), 'newest first');
+      await p.click(entry + ' input'); await p.run(`document.querySelector('#backupFiles').scrollIntoView()`);
+      await look(name, w < 1000); await p.click('#backupTrash'); await p.until(question);
+      const words = await p.run(text('#purgeDialog'));
+      for (const part of ['工作台裡已經沒有', '2026-11-22', '2026-11-21', '3 KB', '要備份什麼']) assert.ok(words.includes(part), part + ' in ' + words);
+      assert.match(words, /無法復原|不能復原|沒辦法復原|救不回來/); await look(name + '-question', w < 1000);
+      await p.click('#purgeConfirm'); await p.until('!' + question);
+      await p.until(`document.querySelector('${entry}')?.textContent.includes('${before.at(-2)}')`, 'the file list is up to date');
+      assert.deepEqual(files(), before.slice(0, -1), 'only the chosen file is removed at ' + name);
+      await p.click('#backupUp'); await folders();
+    }
+    await p.click('#backupBack summary'); await p.until(`${text('#backupGone')}.includes('夜景-160-')`, 'restore names a missing file');
+    await p.phone(412, 836); await p.run("document.documentElement.style.setProperty('text-size-adjust','130%');document.querySelector('#backupBack').scrollIntoView()");
+    await look('missing');
+    await p.click('#backupDateTrash'); await p.until(question); await look('date');
+    assert.match(await p.run(text('#purgeDialog')), /2026-11-22/);
+    await p.click('#purgeConfirm'); await p.until(`document.querySelector('#backupDate').value==='2026-11-21 040000'||document.querySelector('#backupDone').classList.contains('error')`, 'the surviving date');
+    assert.equal(await p.run("document.querySelector('#backupDate').value"), '2026-11-21 040000', await p.run(text('#backupDone')));
+    assert.deepEqual(fs.readdirSync(path.join(there, '備份清單')), ['2026-11-21 040000.zip']);
+    assert.equal(files().length, 153); assert.match(files()[0], /夜景-002-/, 'the first shared file survived');
+  },
   // From the finished files to a look that draws, and a copy that brings everything back.
   // Backups from the settings: where to, what of it is private, now, and back again.
   async backup() {
@@ -5365,12 +5479,14 @@ const flows = {
     // So does everything that an older version put there.
     const reopen = async () => { await p.key('Escape', 27); await open(); };
     for (const [kind, name] of [['圖片', 'NoctQ_Wide_1.png'], ['圖片', 'NoctQ_Wide_2.png'], ['歷史紀錄', '2026-01-01 040000.zip']]) { fs.mkdirSync(path.join(there, kind), {recursive: true}); fs.writeFileSync(path.join(there, kind, name), 'x'); }
-    await reopen(); await p.until(`!document.querySelector('#backupExposed').hidden`, 'it is told in red'); const bare = await p.run(text('#backupExposed')); assert.match(bare, /^備份的資料夾裡有 3 個私人的檔案沒有加密：\s「歷史紀錄」資料夾裡的 1 個檔案\s「圖片」資料夾裡的 2 個檔案\s.*舊版放的.*自己到那個資料夾刪除/); assert.equal(await p.run(`document.querySelector('#backupExposed').className`), 'error');
+    await reopen(); await p.until(`!document.querySelector('#backupExposed').hidden`, 'it is told in red'); const bare = await p.run(text('#backupExposed')); assert.match(bare, /^備份的資料夾裡有 3 個私人的檔案沒有加密：\s「歷史紀錄」資料夾裡的 1 個檔案\s「圖片」資料夾裡的 2 個檔案\s.*舊版放的.*備份裡的檔案/); assert.equal(await p.run(`document.querySelector('#backupExposed').className`), 'error');
     await tidy('files of an older version'); await look('older'); await p.size(390, 844); await tidy('and on a phone'); await look('older-phone'); await p.size(1400, 900);
     for (const kind of ['圖片', '歷史紀錄']) { assert.notEqual(fs.readdirSync(path.join(there, kind)).length, 0); fs.rmSync(path.join(there, kind), {recursive: true}); }
     await reopen(); await p.until(`document.querySelector('#backupExposed').hidden`, 'they are gone');
     const before = files(), told = text('#backupExposed'); assert.equal(await p.run(`document.querySelector('#backupExposed').hidden`), true);
-    await p.run(`${box('水彩')}.click()`); await p.until(`/^備份的資料夾裡有 1 個私人的檔案沒有加密.*訓練.水彩 20.*自己到那個資料夾刪除/s.test(${told})`, 'it is told at once'); await tidy('a file without a password'); await look('exposed');
+    await p.run(`${box('水彩')}.click()`); await p.until(`/^備份的資料夾裡有 1 個私人的檔案沒有加密.*訓練.水彩 20.*備份裡的檔案/s.test(${told})`, 'it is told at once'); await tidy('a file without a password'); await look('exposed');
+    await p.click('#backupBare'); await p.until(`document.querySelector('#backupFiles').open&&${text('#backupList')}.includes('水彩')`, 'the shortcut leads to the exposed file');
+    await p.click('#backupFiles summary');
     assert.equal(files(), before); await p.run(`${box('水彩')}.click()`); await p.until(`document.querySelector('#backupExposed').hidden`); await p.key('Escape', 27);
     // Backups that stop working are told once, beside the picture.
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/backup'?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,warning:{id:'x',text:'已經 4 天沒有備份。'}})):real(u,...r);return backups.watch()})()`);

@@ -16,6 +16,7 @@ import threading
 import time
 import types
 import unittest
+import urllib.parse
 import zipfile
 import zlib
 from datetime import datetime
@@ -139,6 +140,118 @@ class Bench(unittest.TestCase):
     def restore(self, wanted=KINDS, date=None, **more):
         more = {**{k: v for k, v in self.PASS.items() if k == 'password'}, **more}
         return daily.restore({'folder': str(self.there), 'date': date or daily.dates(self.there)[0], 'wanted': wanted, **more}, keep=auto.keep_private)
+
+
+class BackupFiles(Bench):
+    def test_only_files_in_the_backup_can_be_listed_and_removed(self):
+        folder = self.there / daily.REFERENCES
+        (folder / 'nested').mkdir(parents=True)
+        (self.there / daily.LOOKS).mkdir()
+        (self.there / 'else').mkdir()
+        for at in ('else/private.png', 'notes.txt', '參考圖/nested/inside.png', '參考圖/desktop.ini'):
+            (self.there / at).write_bytes(b'other')
+        outside = self.there.parent / 'outside.png'
+        outside.write_bytes(b'outside')
+        os.link(outside, folder / 'linked.png')
+        for name, when in (('a.png', 1.6e9), ('b.png', 1.7e9)):
+            (folder / name).write_bytes(b'pic')
+            os.utime(folder / name, (when, when))
+        out = daily.inventory(self.there)
+        self.assertEqual((out['files'], out['bytes'], len(out['folders'])), (3, 13, 1))
+        group = out['folders'][0]
+        self.assertEqual((group['kind'], group['files'], group['bytes']), ('參考圖', 3, 13))
+        self.assertEqual([(x['name'], x['picture']) for x in group['rows']], [('linked.png', True), ('b.png', True), ('a.png', True)])
+        before = tree(self.there)
+        for at in ('../outside.png', '參考圖/../../outside.png', '..\\outside.png', str(outside),
+                   'notes.txt', 'else/private.png', '參考圖/desktop.ini', '參考圖/nested', '參考圖/nested/inside.png'):
+            with self.subTest(at=at), self.assertRaises((ValueError, daily.Trouble)):
+                daily.removal(self.there, {'files': ['參考圖/a.png', at]})
+        self.assertEqual((tree(self.there), outside.read_bytes()), (before, b'outside'))
+
+    def test_deleting_a_file_warns_about_both_dates_and_restores_the_rest(self):
+        self.style('水彩', 'blue.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        at = 'LoRA/blue.safetensors'
+        request = {'files': [at]}
+        first = daily.removal(self.there, request)
+        self.assertEqual(first['gone'], [], 'the original is here')
+        self.style('墨線', 'ink.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        dates = daily.dates(self.there)
+        self.assertEqual(len(dates), 2)
+        with self.assertRaises((ValueError, daily.Trouble)):
+            daily.removal(self.there, {**request, 'confirm': first['confirm']})
+        (self.loras / 'blue.safetensors').unlink()
+        before = tree(self.there)
+        plan = daily.removal(self.there, request)
+        self.assertEqual((plan['files'], plan['bytes'], sorted(plan['dates'])), (1, len(before[at]), sorted(dates)))
+        self.assertIn('blue.safetensors', ' '.join(plan['gone']))
+        self.assertEqual(tree(self.there), before, 'the question changes nothing')
+        daily.removal(self.there, {**request, 'confirm': plan['confirm']})
+        before.pop(at)
+        self.assertEqual(tree(self.there), before, 'the lists stay as they were')
+        for date in dates:
+            inside = daily.inside(self.there, date)
+            self.assertEqual(inside['missing'], 1)
+            self.assertIn('blue.safetensors', ' '.join(inside['gone']))
+        self.move_to('two')
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(tree(self.loras), {'ink.safetensors': before['LoRA/ink.safetensors']})
+
+    def test_deleting_a_date_keeps_shared_files_and_the_next_backup_replaces_the_rest(self):
+        self.style('水彩', 'blue.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        self.style('墨線', 'ink.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        latest, older = daily.dates(self.there)
+        before = tree(self.there)
+        removed = [f'備份清單/{latest}.zip', 'LoRA/ink.safetensors']
+        plan = daily.removal(self.there, {'date': latest})
+        self.assertEqual((plan['files'], plan['bytes']), (2, sum(len(before[name]) for name in removed)))
+        daily.removal(self.there, {'date': latest, 'confirm': plan['confirm']})
+        self.assertEqual(daily.dates(self.there), [older])
+        self.assertEqual(tree(self.there), {k: v for k, v in before.items() if k not in removed})
+        self.assertEqual(self.back_up(kinds=[daily.WEIGHTS])['files'], 2, 'the missing file and a new list')
+        self.assertEqual(tree(self.there / daily.WEIGHTS), tree(self.loras))
+
+    def test_a_changed_list_cannot_delete_files_beside_the_backup(self):
+        self.style('水彩', 'blue.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        date = daily.dates(self.there)[0]
+        outside = self.there.parent / 'blue.safetensors'
+        outside.write_bytes((self.there / 'LoRA/blue.safetensors').read_bytes())
+        told = daily.list_of(self.there, date)
+        told['files'].append({**told['files'][0], 'at': 'LoRA/../../blue.safetensors'})
+        with zipfile.ZipFile(self.there / daily.LISTS / f'{date}.zip', 'w') as z:
+            z.writestr('備份清單.json', json.dumps(told))
+        plan = daily.removal(self.there, {'date': date})
+        self.assertEqual(plan['files'], 2, 'only the list and the file in the backup')
+        daily.removal(self.there, {'date': date, 'confirm': plan['confirm']})
+        self.assertEqual(outside.read_bytes(), (self.loras / outside.name).read_bytes())
+        self.assertEqual(self.names(), [daily.README])
+
+    def test_an_unreadable_list_may_need_the_same_files(self):
+        self.style('水彩', 'blue.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        date = daily.dates(self.there)[0]
+        older = '2025-12-27 040000'
+        (self.there / daily.LISTS / f'{older}.zip').write_bytes(b'incomplete')
+        plan = daily.removal(self.there, {'date': date})
+        self.assertEqual((plan['unreadable'], plan['files']), ([older], 1))
+        daily.removal(self.there, {'date': date, 'confirm': plan['confirm']})
+        self.assertEqual(daily.dates(self.there), [older])
+        self.assertEqual(tree(self.there / daily.WEIGHTS), tree(self.loras))
+
+    def test_a_replacement_after_the_question_is_not_deleted(self):
+        self.style('水彩', 'blue.safetensors')
+        self.back_up(kinds=[daily.WEIGHTS])
+        request = {'files': ['LoRA/blue.safetensors']}
+        plan = daily.removal(self.there, request)
+        file = self.there / request['files'][0]
+        file.write_bytes(b'different')
+        with self.assertRaises(daily.Trouble):
+            daily.removal(self.there, {**request, 'confirm': plan['confirm']})
+        self.assertEqual(file.read_bytes(), b'different')
 
 
 @unittest.skipIf(secret.available(), 'needs Windows')
@@ -773,6 +886,45 @@ class Locked(Bench):
 
     def picture(self, n):
         return self.out / f'NoctQ_Wide_{n:032x}_00001_.png'
+
+    def test_deleting_a_package_distinguishes_known_and_unknown_contents(self):
+        for n in (1, 2):
+            self.job(n, str(n))
+        self.back_up(kinds=[daily.PICTURES])
+        date = daily.dates(self.there)[0]
+        at = daily.list_of(self.there, date)['files'][0]['at']
+
+        def label():
+            return next(row['name'] for group in daily.inventory(self.there)['folders'] for row in group['rows'] if row['at'] == at)
+        self.assertEqual(label(), '畫好的圖 2 張')
+        self.picture(1).unlink()
+        plan = daily.removal(self.there, {'files': [at]})
+        self.assertTrue(plan['gone'], 'one of the two pictures has no original')
+        daily.removal(self.there, {'files': [at], 'confirm': plan['confirm']})
+        self.assertFalse(daily.needs_password(self.there, date, [daily.PICTURES]))
+        self.assertFalse(self.restore(password='')['failed'])
+        self.back_up(kinds=[daily.PICTURES])
+        self.assertEqual(self.held('圖片'), [f'圖片/{self.picture(2).name}'])
+        at = daily.list_of(self.there, daily.dates(self.there)[0])['files'][0]['at']
+        self.move_to('two')
+        self.assertEqual(label(), '加密的內容')
+
+    def test_removing_the_index_keeps_the_package_and_a_new_backup_rebuilds_the_index(self):
+        self.job(1, '1')
+        self.back_up(kinds=[daily.PICTURES])
+        date = daily.dates(self.there)[0]
+        at = daily.list_of(self.there, date)['index']['at']
+        plan = daily.removal(self.there, {'files': [at]})
+        self.assertEqual(plan['dates'], [date])
+        daily.removal(self.there, {'files': [at], 'confirm': plan['confirm']})
+        self.assertIn('加密的目錄', daily.inside(self.there, date)['gone'])
+        self.picture(1).unlink()
+        out = self.restore()
+        self.assertFalse(out['failed'])
+        self.assertIn('加密的目錄讀不到', out['text'])
+        self.assertEqual(self.picture(1).read_bytes(), b'picture 1')
+        self.assertEqual(self.back_up(kinds=[daily.PICTURES])['files'], 2, 'a new index and list')
+        self.assertEqual(daily.inside(self.there, daily.dates(self.there)[0])['gone'], [])
 
     def everything(self):
         return tree(self.out), tree(self.inbox), self.jobs()
@@ -1466,6 +1618,37 @@ class Served(unittest.TestCase):
 
     def rest(self):
         return self.until(lambda told: not told['running'] and (told['done'] or told['failed']))
+
+    def test_preview_a_picture_and_delete_only_when_idle(self):
+        at = '參考圖/100% #1.png'
+        file = self.there / at
+        file.parent.mkdir(parents=True)
+        picture((64, 64)).save(file)
+        self.env.start()
+        call = self.env.call
+        call('/api/backup', {'folder': str(self.there), 'daily': False})
+        self.assertEqual(call('/api/backup/files')[1]['files'], 1)
+        url = '/api/backup/picture?at='
+        self.assertEqual(call(url + urllib.parse.quote(at), raw=True), (200, file.read_bytes()))
+        self.assertIn(call(url + '../outside.png', raw=True)[0], (400, 404))
+        request = {'files': [at]}
+        path = '/api/backup/delete'
+        self.assertEqual(call(path, {**request, 'folder': str(self.root / 'old')})[0], 400)
+        request['confirm'] = call(path, request)[1]['confirm']
+        with mock.patch.object(daily, 'PLACE', self.place), daily.alone(threading.Event()):  # Hold the worker until the request arrives.
+            self.assertEqual(call('/api/backup/now', {})[1]['running']['do'], 'backup')
+            self.assertEqual(call(path, request)[0], 409)
+            self.assertTrue(file.is_file())
+        self.rest()
+        date = call('/api/backup/dates')[1]['dates'][0]
+        with mock.patch.object(daily, 'PLACE', self.place), daily.alone(threading.Event()):
+            self.assertEqual(call('/api/backup/restore', {'date': date, 'wanted': [daily.SETTINGS]})[1]['running']['do'], 'restore')
+            self.assertEqual(call(path, request)[0], 409)
+        self.until(lambda now: now['restored'] and not now['running'])
+        plan = call(path, {'files': [at]})[1]
+        self.assertEqual(call(path, {'files': [at], 'confirm': plan['confirm']})[0], 200)
+        self.assertFalse(file.exists())
+        self.assertEqual(call('/api/backup?all=1')[1]['exposed'], [])
 
     def test_what_was_missed_is_made_up_after_the_start(self):
         self.training('水彩')

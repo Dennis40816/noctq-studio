@@ -251,6 +251,37 @@ class Settings(Case):
         self.assertIn('沒有改動', add('not a tag', code=1)[0])
         self.assertEqual(path.read_bytes(), kept)
 
+    def test_the_page_of_the_videos_is_opened_and_closed(self):
+        path, home, comfy = self.dir / 'noctq.local.json', self.dir / 'h3', self.dir / 'comfy'
+        path.write_text(json.dumps({'label': 'secret', 'comfy_dir': str(comfy)}), encoding='utf-8')
+
+        def use(folder, code=0):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'NOCTQ_CONFIG': str(path)}), contextlib.redirect_stdout(out), mock.patch.object(setup, 'note', out.write):
+                self.assertEqual(setup.main(['--video-models', str(folder)]), code)
+            self.assertNotIn('secret', out.getvalue())
+            return out.getvalue(), json.loads(path.read_text(encoding='utf-8'))
+        before = {'label': 'secret', 'comfy_dir': str(comfy)}
+        said, now = use(home, 1)
+        self.assertIn('更新 ComfyUI', said)
+        (comfy / 'comfy_extras').mkdir(parents=True)
+        (comfy / 'comfy_extras/nodes_minimax_h3.py').write_text('')
+        names = {'unet': 'diffusion_models/minimax_h3_fl2va_a', 'vae': 'vae/minimax_h3_video_vae', 'sound': 'vae/minimax_h3_audio_vae', 'clip': 'text_encoders/qwen_minimax_h3',
+                 'clip_free': 'text_encoders/qwen_heretic_minimax_h3', 'lora': 'loras/minimax_h3_fl2v_turbo', 'grow': 'latent_upscale_models/minimax_h3_up'}
+        for name in (*names.values(), 'diffusion_models/minimax_h3_ref2va_a'):
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8')), before)
+            (home / name).parent.mkdir(parents=True, exist_ok=True)
+            (home / (name + '.safetensors')).write_text('')
+        said, now = use(home)
+        self.assertEqual(now, {**before, 'video_models': {key: name.split('/')[1] + '.safetensors' for key, name in names.items()}, 'video_dir': str(home)})
+        command = setup.settings.Config(now, base=self.dir).comfy_command()
+        self.assertEqual(command.count('--extra-model-paths-config'), 2)
+        self.assertIn(str(home / 'paths.yaml'), command)
+        self.assertIn('  latent_upscale_models: latent_upscale_models\n', (home / 'paths.yaml').read_text())
+        (home / 'vae/minimax_h3_audio_vae.safetensors').unlink()
+        self.assertIn('h3_audio_vae', use(home, 1)[0])
+        self.assertEqual(use('none')[1], before)
+
     def test_a_broken_file_is_not_touched(self):
         path = self.put('noctq.local.json', '{"board_port": 1}')
         for action in ('add', 'remove'):

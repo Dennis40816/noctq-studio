@@ -4,7 +4,7 @@ Besides that, every style that was trained and taken into use is copied there at
 That copy is made here first and then moved over in one piece, because the folder may belong to a cloud drive or to a disk that is
 not there right now. What could not be copied waits for the next time. Pictures and descriptions of the training are not in it.
 
-Nothing in the folder is ever changed or deleted.
+The workbench removes files only when the person confirms a deletion.
 """
 import asyncio
 import contextlib
@@ -377,6 +377,7 @@ def keep_password(password):
 def mount_autobackup(app, board):
     going = {}  # The backup or restore that is running: how far it is, its task, and its process.
     said = {}  # What the last restore did, until the next one.
+    catalog = {}  # One sorted snapshot. A page of rows needs no second scan of a cloud drive.
 
     def soon():
         board.launch(asyncio.to_thread(deliver))
@@ -501,7 +502,7 @@ def mount_autobackup(app, board):
 
     async def stop(req):
         async def act(_):
-            going.update({'stop': True} if going else {})
+            going.update({'stop': True} if going.get('task') else {})
             if going.get('process'):
                 going['process'].stdin.close()
         return await answer(req, act)
@@ -527,6 +528,90 @@ def mount_autobackup(app, board):
             return board.error(503, str(exc))
         return board.error(404, '找不到這次備份。')
 
+    def read_files(folder):
+        found = daily.inventory(folder)
+        groups = {g['kind']: g for g in found['folders']}
+        if folder:
+            bare = set(daily.exposed(folder, Marks(state())))
+            rows = [r for g in groups.values() for r in g['rows'] if r['at'] in bare]
+            if rows:
+                groups['bare'] = {'kind': 'bare', 'files': len(rows), 'bytes': sum(r['bytes'] for r in rows),
+                                  'rows': sorted(rows, key=lambda r: -r['time'])}
+        latest = max((r['name'][:-4] for r in groups.get(daily.LISTS, {}).get('rows', ())), default='')
+        return {'folder': folder, 'groups': groups, 'version': daily.digest([folder, groups]), 'latest': latest,
+                'files': found['files'], 'bytes': found['bytes']}
+
+    def group_of(folder, b):
+        if folder != catalog.get('folder') or b.get('version') != catalog.get('version') or b.get('kind') not in catalog.get('groups', {}):
+            raise ValueError('備份有變動，請重新打開「備份裡的檔案」。')
+        return catalog['groups'][b['kind']]
+
+    async def files(req):
+        nonlocal catalog
+        try:
+            folder = state()['folder']
+            if 'kind' in req.query:
+                rows = group_of(folder, req.query)['rows']
+                start = int(req.query.get('start', 0))
+                return board.reply({'rows': rows[start:start + 40]})
+            catalog = await asyncio.to_thread(read_files, folder)
+            return board.reply({k: catalog[k] for k in ('version', 'files', 'bytes', 'latest')} |
+                               {'folders': [{k: g[k] for k in ('kind', 'files', 'bytes')} for g in catalog['groups'].values()]})
+        except (ValueError, daily.Trouble, OSError) as exc:
+            return board.error(503, daily.reason(exc))
+
+    async def picture(req):
+        folder, at = state()['folder'], req.query.get('at', '')
+        if folder and at.partition('/')[0] in daily.PACKED:
+            try:
+                if path := await asyncio.to_thread(daily.regular, folder, at):
+                    mime = 'image/' + path.suffix[1:].lower().replace('jpg', 'jpeg')
+                    return web.Response(body=await asyncio.to_thread(path.open, 'rb'), content_type=mime,
+                                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+            except OSError:
+                pass
+        return board.error(404, '找不到這張圖。')
+
+    def remove(folder, b):
+        # Share the immediate copy's lock and the workers' disk lock, even across a restart.
+        with _one, daily.alone(threading.Event()), _writing:
+            now = state()
+            if not folder or folder != now['folder'] or b.get('folder', folder) != folder:
+                raise ValueError('請重新選備份的位置。')
+            plan = daily.removal(folder, b)
+            if 'confirm' in b:
+                news = {}
+                if now['done']:
+                    bare = daily.exposed(folder, Marks(now))
+                    news['done'] = {**now['done'], 'used': sum(daily.listed(daily.far(folder)).values()), 'exposed': len(bare), 'which': daily.digest(bare)}
+                if now['last'] and now['last']['file'] in b.get('files', ()):
+                    news['last'] = None
+                if news:
+                    remember(**news)
+            return plan
+
+    async def delete(req):
+        try:
+            b = await board.body(req)
+            if going:
+                return board.error(409, '正在備份、還原或刪除，請等它做完。')
+            folder = state()['folder']
+            if 'kind' in b:
+                group = group_of(folder, b)
+                if not isinstance(b.get('except', []), list) or 'files' in b:
+                    raise ValueError('請重新選取檔案。')
+                skip = set(b.get('except', ()))
+                b['files'] = [r['at'] for r in group['rows'] if r['at'] not in skip]
+            going['deleting'] = True
+            task = asyncio.create_task(asyncio.to_thread(remove, folder, b))
+            # A phone can disconnect while a slow disk is still deleting files.
+            task.add_done_callback(lambda _: going.pop('deleting', None))
+            return board.reply(await asyncio.shield(task))
+        except (ValueError, TypeError) as exc:
+            return board.error(400, str(exc) or '請選備份檔案。')
+        except (daily.Trouble, OSError) as exc:
+            return board.error(503, daily.reason(exc))
+
     async def restore(req):
         async def act(b):
             wanted, own = b.get('wanted'), b.get('password') or ''
@@ -535,7 +620,7 @@ def mount_autobackup(app, board):
             if not own and not await asyncio.to_thread(secret.revealed, PLACE / daily.PASSWORD) and await asyncio.to_thread(daily.needs_password, state()['folder'], b['date'], wanted):
                 raise ValueError('這些內容有加密，請輸入備份時的密碼。')
             if going:
-                raise ValueError('正在備份或還原，請等它做完。')
+                raise ValueError('正在備份、還原或刪除，請等它做完。')
             said.clear()
 
             def after(out):
@@ -583,4 +668,5 @@ def mount_autobackup(app, board):
 
     app.cleanup_ctx.append(watch)
     app.add_routes([web.get('/api/backup', show), web.post('/api/backup', choose), web.post('/api/backup/style', add), web.post('/api/backup/now', now), web.post('/api/backup/stop', stop),
-                    web.post('/api/backup/password', password), web.get('/api/backup/dates', dates), web.get('/api/backup/dates/{date}', dates), web.post('/api/backup/restore', restore)])
+                    web.post('/api/backup/password', password), web.get('/api/backup/dates', dates), web.get('/api/backup/dates/{date}', dates), web.post('/api/backup/restore', restore),
+                    web.get('/api/backup/files', files), web.get('/api/backup/picture', picture), web.post('/api/backup/delete', delete)])
