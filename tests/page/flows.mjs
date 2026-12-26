@@ -714,7 +714,7 @@ const flows = {
     // A change that waits is named at the left, and the row stays.
     await p.click('#homeOn'); await p.until(shown('#prompt')); await p.type('#prompt', '把天空改成傍晚的橘色，雲要再多一點，遠處的山也要有光'); await p.click('#backToLook'); await home(); assert.match(await p.run(text('#homeOn')), /^接著寫把天空改成/); assert.equal(await p.run('prompt.value'), ''); await same('a change waits'); await p.run(`studio.lay({text:''});save()`);
     // Forty of them.
-    await p.run(`quantity.value='37';quantity.oninput()`); await send('一群小鳥'); await p.until(finished(40), 'forty pictures', 120000); await p.run(`quantity.value='1';quantity.oninput()`); await home(); await p.run(`for(const j of data.jobs)noctqWall.open(j);noctqHome.draw()`); assert.deepEqual(await p.run(kinds), Array(8).fill('done')); await same('forty pictures');
+    await p.run(`quantity.value='37';quantity.oninput()`); await send('一群小鳥'); await p.until(finished(40), 'forty pictures', 120000); await p.run(`quantity.value='1';quantity.oninput()`); await home(); await p.run(`for(const j of data.jobs)noctqWall.open(j);noctqHome.draw()`); assert.deepEqual(await p.run(kinds), [...Array(4).fill('done'), ...Array(4).fill('')], 'forty pictures in four groups: the ones of one sentence have one square'); await same('forty pictures');
     // Something to know stands above the title, and a message as well.
     await at([1366, 768]); await p.run(`putWords(${JSON.stringify(long)},null)`);
     for (const say of [`toast('已移到垃圾桶。',true)`, `showNotice('這是一則要知道的事。')`]) { for (const size of SIZES) { await at(size); await p.run(say); await sleep(60); const now = await p.run(places), then = first.get(size.join()); for (const k of ['plus', 'button', 'box', 'row', 'more']) assert.ok(now[k].every((v, i) => Math.abs(v - then[k][i]) <= 1), `${k} with a message at ${size}`); await tidy('a message at ' + size); assert.deepEqual(await p.run(OVERLAPS), [], 'a message at ' + size); await look('message-' + size[0]); await p.run('hideToast();hideNotice()'); } }
@@ -996,7 +996,9 @@ const flows = {
     const twice = await p.run(`(()=>{const n={};for(const [u,size] of loads)if(/^\\/api\\/preview\\//.test(u)&&size>0)n[u]=(n[u]??0)+1;return Object.entries(n).filter(x=>x[1]>1).map(x=>x.join(' '))})()`); assert.deepEqual(twice, [], 'every step picture once');
     if (!second) return;
     // Among all pictures the large place shows them, and home says which one it is.
-    await at([390, 844]); await begin(3, '16:9', 'three boats'); await until(2); await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#toast').hidden||hideToast()`); assert.match(await p.run(text('#homeRow .run')), /^2 \/ 3/); await tidy('home meanwhile'); await look('home-390'); await p.click('#homeAll'); await p.until('studio.onWall()', 'the wall');
+    // The pictures of one sentence are one group, and the wall begins with six groups.
+    await at([390, 844]); for (const words of ['two more', 'and two']) { const before = await p.run(`data.jobs.filter(j=>j.status==='done').length`); await begin(2, '16:9', words); await p.until(finished(before + 2), words, 60000); await done(); }
+    await begin(3, '16:9', 'three boats'); await until(2); await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#toast').hidden||hideToast()`); assert.match(await p.run(text('#homeRow .run')), /^2 \/ 3/); await tidy('home meanwhile'); await look('home-390'); await p.click('#homeAll'); await p.until('studio.onWall()', 'the wall');
     for (const size of PLACES) { await at(size); await sleep(150); const all = await kinds('#canvasSet', ['1 ready', '2 drawing', '3 waits'], '', 'on the wall'); lies(all, 16 / 9, 'on the wall at ' + size, size); await tidy('on the wall at ' + size); await look(`wall-3-${size[0]}`); }
     await at([390, 844]); await p.click('#canvasSet .cell:nth-child(1)'); await p.until(`studio.current()===data.batch.ids[0]&&!studio.onWall()`); await p.click('#toWall'); await p.until(`${shown('#canvasSet')}&&!studio.onWall()`, 'the three first'); await p.click('#toWall'); await p.until('studio.onWall()'); await done();
     // One that failed says so, and so does one that was stopped. A press leads to the reason. With motion too.
@@ -1638,8 +1640,8 @@ const flows = {
     for (const [w, h, letters] of sizes) {
       const at = w + (letters ? ' with large letters' : ''), name = String(w); if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); if (letters) await large(letters); await sleep(150);
       await calm('home at ' + at); assert.equal(await p.run(words), '橫式 · 1 張'); await look('line-' + name);
-      await p.click('#setOpen'); await p.until(shown('#setBox')); await tidy('the five rows at ' + at); assert.deepEqual([...await p.run(OVERLAPS), ...(w > 1000 ? [] : await p.run(SMALL))], [], at); await look('sheet-' + name);
-      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '張數', '進階']);
+      await p.click('#setOpen'); await p.until(shown('#setBox')); await tidy('the rows at ' + at); assert.deepEqual([...await p.run(OVERLAPS), ...(w > 1000 ? [] : await p.run(SMALL))], [], at); await look('sheet-' + name);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '前後', '張數', '進階']);
       await p.click('#exampleMenu>summary'); await p.until(`document.querySelector('#exampleMenu').open`); await tidy('the page of the rest at ' + at); assert.deepEqual(await p.run(OVERLAPS), [], at); assert.notEqual(await p.run('document.activeElement.id'), 'findSetting', 'no keyboard by itself'); await look('rest-' + name);
       await p.key('Escape', 27); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`); if (letters) await large('');
     }
@@ -2402,7 +2404,7 @@ const flows = {
     await p.click(deed('trash')); await p.until(`data.jobs.length===1&&!document.querySelector('.batch-dialog').open`, 'the whole group is in the trash'); await p.click('#undoArchive'); await p.until('data.jobs.length===8', 'and comes back');
     await p.click('#jobs .stacked .preview'); await p.until(sheet(7), 'the picture of a group opens the group'); await p.click('.batch-close'); await p.click('#historyClose');
     // A new picture of the group while it is drawn: the place stays the group's, and says how far it is.
-    await p.click(slot + ' .tile'); await p.until(`previous.id===data.jobs[0].id`); await control({steps_delay: .12}); await send('with a hat'); await p.until(`/%$/.test(${text(slot + ' .tile.running.over span')})`, 'the place says how far it is');
+    await p.click(slot + ' .tile'); await p.until(`previous.id===data.jobs[0].id`); await control({steps_delay: .12}); await send('with a hat'); await p.until(`/%$/.test(${text(slot + ' .tile.running.over>span:not(.mosaic)')})`, 'the place says how far it is');
     assert.deepEqual(await p.run(`[document.querySelectorAll('#reel .tile-slot').length,document.querySelector('${slot} .tile-count').textContent,!!document.querySelector('${slot} .tile img')]`), [2, '8', true]); await p.click(slot + ' .tile-count'); assert.match((await p.run(cells))[0], /%$|…/); await tidy('one of them is drawn');
     await control({steps_delay: .01}); await p.until(finished(9)); await p.until(`${cells}[0]==='8'`, 'and it is there when it is finished'); await p.key('Escape', 27);
     // Only the newest two of the group are in the list so far, as when it is older than the page. One that stands alone came after it.
@@ -3275,6 +3277,10 @@ const flows = {
     await p.go(HOME); await p.click('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===3&&${loaded}`, 'the library');
     assert.deepEqual(await p.run(parts('#jobs .preview')), [4, 2, 0]);
     assert.deepEqual(await p.run(filled), [true, true, true, true], 'the parts fill their tile: library, with the row behind it'); await look('library');
+    // A group that gets one more picture is cut anew, and only once.
+    await p.go(HOME); await p.click('#homeRow button.sq:nth-child(2)'); await p.until(shown('#canvasEdit')); await make2('a green hat');
+    await p.go(HOME); await p.click('#historyToggle'); await p.until(`document.querySelector('#jobs .preview .mosaic.n3')&&${loaded}`, 'the library has the new picture of the group');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#jobs .preview')].map(t=>[t.querySelectorAll('.mosaic').length,t.querySelectorAll('.mosaic>img').length])`), [[1, 3], [1, 4], [0, 0]]);
   },
   async places() {
     // Who is in front: a model finds where things overlap, the person puts them in order, and the page writes the sentences.

@@ -304,7 +304,6 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .mosaic.tall.n2{grid-template-columns:minmax(0,1fr)}
 .mosaic.n3>img:first-child{grid-row:span 2}
 .mosaic.tall.n3>img:first-child{grid-row:auto;grid-column:span 2}
-.preview>.mosaic{pointer-events:none}
 .tile-slot .tile{display:block}
 .tile-slot .tile.running{display:grid}
 .tile-drop{position:absolute;right:3px;bottom:3px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:#1a1a1ce6;color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s}
@@ -316,9 +315,9 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .by-finger .tile-drop{display:none} /* Some phones say that they have a mouse. The bin stands with the tools of the picture. */
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
-.tile.running.over img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);border-radius:11px}
+.tile.running.over>img,.tile.running.over>.mosaic{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);border-radius:11px}
 .tile.running.over::after{background:#0c0c0d99}
-.tile.running span{position:relative;z-index:1;font-size:13px;font-variant-numeric:tabular-nums}
+.tile.running>span:not(.mosaic){position:relative;z-index:1;font-size:13px;font-variant-numeric:tabular-nums}
 .tile.warned::after{content:"";position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px #0008}
 
 /* A place that stands for a group: two more pictures look out behind it, and the number says how many there are. */
@@ -1626,6 +1625,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* Keep the remove target off the next picture and the switch above. */
  .ref:has(>.ref-remove:not([hidden])){padding-right:var(--s4)}
  .ref-remove{width:36px;height:36px;border:6px solid transparent;background-clip:padding-box}
+ .attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)} /* the cross ends above the middle of the picture, which stays free to press */
  .attach:has(#thumb2:not([hidden])) .ref>button:first-child{max-width:60px;max-height:60px}
  #talkPictures{padding-top:var(--s4)}
  #talkPictures .ref-remove{top:calc(-1 * var(--s4))}

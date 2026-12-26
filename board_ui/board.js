@@ -1606,7 +1606,7 @@ function updateRow(t,j,group={}){
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
  const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
  const parts=group?.whole&&size>1&&!showTrash?coverFor(group):[],cut=parts.length>1?parts.map(x=>x.id).join():'';
- if(trigger.dataset.cut!==cut){trigger.dataset.cut=cut;trigger.querySelector('.cover')?.remove();if(cut)trigger.append(cutCover(parts,j.result?.size,result=>result.thumb_url));}
+ if(trigger.dataset.cut!==cut){trigger.dataset.cut=cut;trigger.querySelector('.mosaic')?.remove();if(cut)trigger.append(cutCover(parts,j.result?.size,result=>result.thumb_url));}
  image.hidden=!picture||!!cut;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
