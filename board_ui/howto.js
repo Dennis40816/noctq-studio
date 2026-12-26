@@ -117,11 +117,17 @@ const noctqHow=(()=>{
   ['先補寫','打字停下來 預先',away(()=>openSettings('drawBox')),'設定，自動做的事'],['中英對照','翻譯 英文',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['模型','語言模型 補寫模型 讀圖 保留多久 顯存 思考強度 下載',away(()=>openSettings('modelBox')),'設定'],['備份','還原 自動備份',away(()=>openSettings('backupBox')),'設定'],['從手機連線','Tailscale 手機 網址',away(()=>openSettings('phoneBox')),'設定'],['動畫','開發用 其他設定',away(()=>openSettings('settingsMore')),'設定'],
   ['圈一塊','局部 選區 遮罩 姿勢 照片的姿勢 只改一部分',away(()=>part('regionPanel')),'改圖時'],['參考圖','第二張圖 參考圖用途 只借風格 改原圖 學畫風 學姿勢 加進去 底圖 固定底圖',away(()=>part('drop1')),'改圖時'],['分析圖片','風格分析 描述 中英分析 分析重點 寫成文字',away(()=>part('insight')),'改圖時'],
-  ['放大精修','放大 變大 高解析',away(()=>deed('refineNow')),'圖片的「⋯」'],['去背','透明 只留主體',away(()=>deed('cutoutNow')),'圖片的「⋯」'],['延伸畫面','擴圖 外圍 變寬',away(()=>deed('extendDeed')),'圖片的「⋯」'],['從原圖改','重新改',away(()=>deed('fromRoot')),'圖片的「⋯」'],['診斷','改不好 找原因',away(()=>deed('canvasDiagnose')),'圖片的「⋯」'],
+  ['放大精修','放大 變大 高解析',away(()=>deed('previewRefine')),'圖片下方'],['去背','透明 只留主體',away(()=>deed('previewCut')),'圖片的「⋯」'],['延伸畫面','擴圖 外圍 變寬',away(()=>deed('previewExtend')),'圖片的「⋯」'],['從原圖改','重新改',away(()=>deed('previewRoot')),'圖片的「⋯」'],['診斷','改不好 找原因',away(()=>deed('previewDiagnose')),'圖片的「⋯」'],
  ].map(([name,also,go,where])=>({name,also,go,where}));
  // These need a picture. Without one it says so.
  function part(id){if(!slots[0]){toast('先打開一張圖，或按「加圖片」。');return;}studio.make(true);refsOpen=true;foldRefs();const box=by(id);if(box.localName==='details')box.open=true;}
- function deed(id){const j=data.jobs.find(x=>x.id===studio.current()&&x.result);if(!j||studio.home()){toast('先打開一張圖，再按「⋯」。');return;}studio.make(false);by('deeds').open=true;by(id).scrollIntoView({block:'nearest'});}
+ function deed(id){
+  const j=data.jobs.find(x=>x.id===studio.current()&&x.result);
+  if(!j||studio.home()){toast('先打開一張圖。');return;}
+  openImagePreview(j,by('moreOpen'),()=>studio.pictures(placeOf(j)));
+  if(by('imagePreviewMenu').contains(by(id)))by('imagePreviewMenu').open=true;
+  by(id).scrollIntoView({block:'nearest'});
+ }
  function show(text){
   const box=by('findSaid'),found=finds(PLACES.filter(x=>!x.go.gone?.()),text);if(by('findSetting').value!==text)by('findSetting').value=text;
   box.hidden=!text.trim();box.closest('.sheet').classList.toggle('finding',!box.hidden);

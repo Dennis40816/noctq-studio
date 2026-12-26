@@ -225,7 +225,7 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
   draw();
  }
  const seen=item=>item.job??{title:castName(item.tag),result:{url:'/'+item.of+'/'+item.id}},everything=()=>cast.filter(i=>!i.none).map(seen);
- const large=(item,trigger)=>openImagePreview(seen(item),trigger,everything,false);
+ const large=(item,trigger)=>openImagePreview(seen(item),trigger,everything);
  function tile(item){
   const node=make('article','exhibit'),own=isVersion(item),view=make(item.none?'div':'button','exhibit-picture'),told=make(item.none?'div':'button','exhibit-words'),foot=make('div','exhibit-foot'),drop=btn('',()=>turn(nodes.get(item.key).item),'exhibit-drop');let zoom=null;
   if(item.none)view.append(...lacking(item.job));
@@ -310,10 +310,8 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
  go.onclick=e=>{if(!(e.detail>1))send();};
  // They go on at the canvas or in the conversation, so this window makes way first.
  for(const id of ['previewEdit','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
- const shown=()=>data.jobs.find(j=>j.id===studio.current());
- el('canvasDiagnose').onclick=()=>{el('deeds').open=false;open(shown(),el('deeds').querySelector('summary'));}; // Its button is away with the menu, so the way back leads to the menu.
- el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job);};
- el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewDiagnose').hidden=!data.jobs.some(j=>j.id===previewJob?.id&&!j.archived_at);});
+ el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job,previewTrigger);};
+
 
  // ---------- in the conversation ----------
  // The question of a diagnosis: not the long text, but what was chosen.
@@ -323,7 +321,7 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
   const add=list=>{for(const shot of list){const {id,of,tag}=shot;
    const b=make('button'),img=make('img'),name=castName(tag);b.type='button';b.title=name;b.setAttribute('aria-label','放大看：'+name);img.alt=name;
    setThumb(img,of==='reference2'?'':'/api/thumb/'+id+(of==='result'?'':'?of='+of),'/'+(of==='result'?'image':of)+'/'+id);b.append(img,make('small','',name)); // The answer speaks of these numbers.
-   b.onclick=()=>openImagePreview(shotOf(shot),b,shots,false);row.append(b);
+   b.onclick=()=>openImagePreview(shotOf(shot),b,shots);row.append(b);
   }};
   add(turn.shots.slice(0,most));
   if(turn.shots.length>most){const rest=btn('還有 '+(turn.shots.length-most)+' 張',()=>{rest.remove();add(turn.shots.slice(most));row.children[most].focus({preventScroll:true});},'text-action');row.append(rest);}

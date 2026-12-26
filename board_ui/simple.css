@@ -119,8 +119,8 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #addsOpen>svg{flex:none;width:16px;height:16px;transition:transform .15s}
 #addsOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
 /* ---- what can be made of the picture on the canvas: signs with a name, first in the menu */
-#deedMake{grid-template-columns:repeat(4,minmax(0,1fr))}
-#deedMake:not(:has(>button:not([hidden],.unfit))){display:none}
+#deedMake{grid-template-columns:repeat(2,minmax(0,1fr))}
+#deedMake:not(:has(>button:not([hidden]))),#deedRow:not(:has(>button:not([hidden]))){display:none}
 .deed.sign{position:relative;justify-items:center;align-content:center;min-width:0;min-height:76px;padding:var(--s2) var(--s1);border-radius:14px;font-size:13px;line-height:1.25;text-align:center}
 .deed.sign>svg{width:23px;height:23px;stroke-width:1.5}
 .deed.sign>strong{font-weight:450}
@@ -128,8 +128,14 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 /* ---- the menu of the large picture: the deeds of the canvas, each on a row that a thumb hits */
 #previewMoreList{width:min(312px,calc(100vw - 2*var(--s4)));max-height:calc(100dvh - 88px);grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);padding:var(--s2);overflow:auto;overscroll-behavior:contain;white-space:normal}
 #previewMoreList>:is(button,a):not([hidden]){display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:64px;height:auto;padding:var(--s1) 0;border:0;background:none;color:var(--text);font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
-@media(max-width:699px),(max-width:960px) and (max-height:500px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(56px + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
-@media(min-width:600px) and (max-height:500px){#previewMoreList{width:min(560px,calc(100vw - 2*var(--s4)));grid-template-columns:repeat(7,minmax(0,1fr))}} /* Wide and low: all of it is seen at once. */
+@media(max-width:699px),(max-width:960px) and (max-height:500px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(var(--control) + var(--s4) + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
+@media(max-width:559px){
+ #previewMoreList{max-height:calc(100dvh - 6 * var(--control) - env(safe-area-inset-bottom))}
+}
+/* On a turned phone the menu can use the picture side, leaving the words and controls free. */
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ #previewMoreList{right:calc(min(330px,40vw) + var(--s2));width:calc(100vw - min(330px,40vw) - 2 * var(--s2));grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
+}
 #previewMoreList svg{width:22px;height:22px}
 #previewMoreList>:is(button,a):hover{background:var(--hover)}
 #previewExtend:not([hidden]){grid-column:1/-1;display:grid;gap:var(--s2);padding:var(--s2)}
@@ -137,7 +143,40 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #previewExtend>span{font-size:13px;color:var(--dim)}
 #previewRatios{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:var(--s2)}
 #previewRatios>button{min-width:0;min-height:44px;padding:0}
-#previewDeeds svg{width:20px;height:20px}
+#previewDeeds{position:relative;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--s2);padding:var(--s4) var(--s2) calc(var(--s4) + env(safe-area-inset-bottom))}
+#previewDeeds>:is(button,a){flex:none;padding:0;min-width:var(--control);height:var(--control)}
+#previewDeeds>:is(#previewBack,#previewCancel,#previewRetry){padding-inline:var(--s4)}
+#previewDeeds svg{width:var(--icon-size);height:var(--icon-size)}
+@media(pointer:coarse){
+ #previewDeeds>:is(button,a){min-width:calc(var(--control) - var(--s1))}
+}
+#previewDelete{position:absolute;inset:auto var(--side) 100% auto;width:min(100% - 2 * var(--side), 360px)}
+#info{margin:auto auto 0;inset:auto 0 0;width:min(100%,680px);max-height:calc(100dvh - var(--control) - var(--s4));padding:0;border-bottom-left-radius:0;border-bottom-right-radius:0;overflow:hidden}
+#info[open]{display:flex;flex-direction:column}
+#info .side-body{padding-bottom:calc(var(--side) + env(safe-area-inset-bottom));overscroll-behavior:contain}
+#info :is(summary,.text-action){min-height:var(--control)}
+#info .tip{width:var(--control);height:var(--control);flex:none}
+#infoFacts .text-action{white-space:normal;overflow-wrap:anywhere;text-align:start}
+#infoTyped{cursor:pointer}
+#infoRefs>.ghost{height:auto;padding:0}
+@media(max-width:371px),(min-width:560px) and (max-height:500px) and (max-width:960px){
+ #previewDeeds:has(#previewRefine:not([hidden])){padding-inline:max(var(--side),calc((100% - 4 * var(--control) - 3 * var(--s2)) / 2))}
+}
+@media(min-width:356px) and (max-width:371px) and (orientation:portrait){
+ #previewDeeds:has(#previewRefine:not([hidden])){padding-inline:0}
+}
+#imagePreviewState{padding:var(--s4);overflow:auto;overflow-wrap:anywhere;text-align:center;white-space:pre-line}
+/* Progress or an error can need several lines at large text sizes. */
+.image-preview-frame:has(>#imagePreviewState.over-picture){display:flex;flex-direction:column-reverse}
+#imagePreviewState.over-picture{position:static;flex:none;max-height:50%;background:var(--raised)}
+#imagePreviewState.over-picture+#imagePreviewPhoto{position:relative;flex:1;min-height:0;height:0}
+#previewBefore,#previewPattern{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;background-color:var(--night)}
+#previewPattern{background-position:center;background-size:auto 45%}
+#imagePreview .image-preview-head>div:first-child{min-width:0}
+#imagePreviewSize{overflow-wrap:anywhere}
+#imagePreviewMenu>summary{color:var(--text)}
+#previewWords{cursor:pointer}
+#imagePreview #previewTurn{min-height:var(--control);min-width:var(--control)}
 #previewDeeds>.button{display:grid;place-items:center}
 #previewTurn{border:0;pointer-events:auto;cursor:pointer}
 #previewTurn::before{content:"";position:absolute;inset:-10px} /* A thumb hits it. */
@@ -169,6 +208,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #readDialog .read-foot>.row{flex-wrap:nowrap;gap:var(--s4)}
 #readDialog .ghost{min-width:var(--control);min-height:var(--control);padding:0}
 #readDialog .ghost svg{width:var(--icon-size);height:var(--icon-size)}
+#readMore path{stroke-width:4} /* Round ends give the three dots their size. */
 #readChoices,#readExtras{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;border-top:1px solid var(--hair);padding:var(--s2) var(--side) var(--s4)}
 #readExtras{display:flex;flex-wrap:wrap;gap:var(--s4);justify-content:space-evenly}
 #readExtras .named{gap:var(--s2);padding-inline:var(--in)}
@@ -287,15 +327,14 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  [data-sheet] #setBox>:is(#writeRow,#exampleMenu){border-radius:0 0 14px 14px}
  [data-sheet] #setBox>.foot{margin-top:var(--s1)}
  [data-sheet] #setBox>#wayBox{margin-top:var(--s2)}
- [data-sheet] #setBox>#setEnd{padding-top:var(--s4)}
- [data-sheet] #setBox>#setEnd::before{height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none} /* What goes on below the button fades, instead of ending in the middle of a line. */
+ /* Fade in the space above Start, clear of the last line when the sheet is at the end. */
+ [data-sheet] #setBox>#setEnd{padding-top:var(--s4);background:linear-gradient(transparent,var(--raised2) var(--s4))}
 }
 @media(max-width:959px) and (max-height:700px){[data-sheet] #setBox>.set-group{margin:var(--s1) 0 0}}
 @media(max-width:520px) and (min-height:601px) and (max-height:700px){
  /* Save the outside padding of both cards. Keep the gaps between controls and the full space above Start. */
  [data-sheet] #setBox>:is(#shapeBox,#placesRow),[data-sheet] #setBox>#placesRow[hidden]+#countMenu{padding-top:0}
  [data-sheet] #setBox>:is(#writeRow,#exampleMenu){padding-bottom:0}
- [data-sheet] #setBox>#setEnd::before{height:var(--s1)}
 }
 /* A phone that stands: the way back to the usual shares the line of the title, so the last row of the settings needs no place of its own. */
 @media(max-width:959px) and (min-height:601px){
@@ -364,7 +403,6 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  .batch-strip{justify-content:flex-end}
  .batch-strip>span{margin-right:auto}
 }
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){#imagePreview>#previewDeeds:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:var(--s2);padding-inline:var(--s2)}#imagePreview>#previewDeeds>*{min-width:0;width:auto;padding:0}}
 /* Small screens and large letters. A long name or a full list never takes the room of a picture, a text or the button that starts: names shrink or wrap, lists scroll in their own row. */
 @media (max-width:520px){
   #trainDialog[open],.train-body{grid-template-columns:minmax(0,1fr)}
@@ -397,16 +435,13 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
   #desktop.wall.far{padding-bottom:calc(var(--foot) + var(--s4) + 2*var(--control) + var(--s2))}
   .ref-remove{width:44px;height:44px}
   #imagePreview .image-preview-head>div:first-child{min-width:0}
-  #imagePreview.whole #imagePreviewSize{white-space:normal;overflow-wrap:anywhere}
-  #imagePreview:not(.whole) #previewChecks{max-height:25dvh;min-height:0;overflow:auto;overflow-wrap:anywhere}
+  #imagePreview:not(.bare) #previewChecks{max-height:25dvh;min-height:0;overflow:auto;overflow-wrap:anywhere}
   #talkLog{min-height:calc(var(--control) + var(--s2) + 1lh)}
   #talkCard{flex:none}
   #talkForm{min-height:0;overflow:auto;grid-auto-rows:max-content;scrollbar-width:thin}
   #talk .pop[open]>.sheet{position:fixed;inset:auto var(--side) calc(2 * var(--side) + var(--control)) auto}
 }
 @media(max-width:380px) and (min-height:501px){
- #previewDeeds:not([hidden]){gap:var(--s2);padding-inline:var(--s2)}
- #previewDeeds:not([hidden])>*{flex:1 1 0;min-width:36px}
  #desktop:not(.wall,[data-view=home]) #canvasToolbar{padding-inline:var(--s2);gap:var(--s2)}
  #desktop:not(.wall) #canvasToolbar .ghost{min-width:36px}
  .canvas-tools{gap:var(--s2)}

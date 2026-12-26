@@ -164,8 +164,6 @@ option{background:var(--raised2);color:var(--text)}
 .clear{background:repeating-conic-gradient(#c9c9cf 0 25%,#fff 0 50%) 50%/22px 22px}
 :is(#canvasPhoto,#imagePreviewPhoto,#picPhoto,.slide,.compare-track img).clear{margin:auto;width:min(100cqw,100cqh*var(--shape));height:auto;aspect-ratio:var(--shape)}
 .image-preview-frame,.compare-track{container-type:size}
-#canvasTiles{position:absolute;inset:0;background-position:center;background-size:auto 45%}
-#canvasPhoto.behind{visibility:hidden}
 .blank{position:relative;display:grid;justify-items:center;gap:var(--s4)}
 #canvasNext{justify-content:center}
 /* What follows :has() ends in a name, never in ::first-line or only in :not(). Else every small change makes the browser look at the whole page again. */
@@ -363,8 +361,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .fan-bin[hidden]{display:none}
 .fan-bin svg{width:16px;height:16px}
 
-.unfit{display:none!important}
-#previewDeeds,.when-narrow{display:none} /* for a finger, see the narrower windows */
+.when-narrow{display:none} /* for a finger, see the narrower windows */
 /* Words that are cut short. A tap shows all of them, and a long text scrolls in its place. */
 .unfolds{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
 .unfolds.open{display:block;max-height:38dvh;overflow:auto;white-space:pre-line;scrollbar-width:thin}
@@ -413,7 +410,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #infoCopy{position:absolute;top:0;right:0}
 #infoCopy svg{width:18px;height:18px}
 .words-top h2{margin:0}
-#infoWords{justify-self:start}
+#previewAbout #previewCopy span{display:none}
+#info #previewCopy{justify-self:start;flex-direction:row-reverse;gap:var(--s2)}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 /* What was found in a list, point by point: in a picture, or before a training begins. */
 :is(#infoPoints,#trainNeeds ul,#modelList){list-style:none;margin:0;padding:0;width:100%;display:grid;gap:var(--s2);line-height:1.5}
@@ -434,7 +432,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #infoExtra>.button{justify-content:flex-start;background:none;padding:0}
 #infoExtra>.button:hover{background:var(--hover)}
 .batch-source-line{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;font-size:14px;width:100%}
-.small-refs{display:flex;gap:var(--s2)}
+.small-refs{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .small-refs img{width:88px;height:66px;object-fit:cover;border-radius:10px}
 
 /* Diagnose a group: its pictures, one line about what does not get better, and what will be sent. Only the pictures scroll. */
@@ -488,7 +486,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 
 /* The conversation. The info of a picture and its report lie over it, and it is still there when they close. */
 #talk{width:min(var(--talk),var(--panel-width))}
-#desktop:has(>:is(#info,#styleAnswer):not([hidden]))>#talk{visibility:hidden}
+body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#talk{visibility:hidden}
 #talkTitle{white-space:nowrap}
 #talkModel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkModel::picker-icon{flex:none}
@@ -1348,7 +1346,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 /* Narrower windows */
 @media(max-width:1180px){
  #desktop{--left:0px}
- #desktop:has(>:is(#info,#styleAnswer,#talk):not([hidden])){--right:var(--reel)}
+ #desktop:has(>:is(#styleAnswer,#talk):not([hidden])){--right:var(--reel)}
 }
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  :root{--bar:52px}
@@ -1366,13 +1364,10 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #imagePreview>:is(.image-preview-head,#previewChecks,#previewAbout,#previewDeeds){position:relative;z-index:1;background:color-mix(in srgb,var(--night) 78%,transparent)}
  #imagePreview>.image-preview-head:has(#imagePreviewMenu[open]){z-index:2} /* The menu lies over the words, which stand right below it on a turned phone. */
  #previewChecks{padding:var(--s2) var(--side) 0}
- #previewDeeds:not([hidden]){display:flex;align-items:center;justify-content:center;gap:var(--s2);padding:var(--s2) var(--side) calc(var(--s2) + env(safe-area-inset-bottom))}
- #previewDeeds>*{min-width:0;height:var(--control);flex:1 1 auto}
  /* A message takes no touch, only its button does. */
  #toast{pointer-events:none}
  #toast>button{pointer-events:auto}
  #imagePreview#imagePreview>#toast{top:62px;bottom:auto}
- #previewDeeds>.button{padding:0 var(--s4);flex:2 1 auto}
  /* The selection: the picture has what the tools leave. */
  #drawDialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:var(--side);border-radius:0}
  #drawDialog[open]{display:grid;gap:var(--s2);grid-template:"head head head" auto "view view view" minmax(0,1fr) "say say say" auto "modes modes modes" auto "extra extra extra" auto "undo redo apply" auto/50px 50px minmax(0,1fr)}
@@ -1552,9 +1547,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #imagePreview>.image-preview-head{grid-area:head}
  #previewAbout:not([hidden]){grid-area:about;overflow:hidden auto;scrollbar-width:thin}
  #previewChecks{grid-area:checks}
- #previewDeeds:not([hidden]){grid-area:deeds;flex-wrap:wrap}
- #previewDeeds>*{min-width:0;flex:1 1 auto}
- #previewDeeds>.button{padding:0 var(--in)}
+ #previewDeeds:not([hidden]){grid-area:deeds}
  #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
  #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
  #artMenu>.arts{max-height:var(--menu)}

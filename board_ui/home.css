@@ -129,7 +129,6 @@ span.sq{background:#ffffff08}
 [data-sheet] #setBox>#setTitle{top:0;padding:var(--s4) 0 0;font:600 14px/1.4 var(--face);color:var(--dim)}
 #setTitle::before{content:"";position:absolute;top:var(--s2);left:50%;width:38px;height:4px;translate:-50% 0;border-radius:2px;background:#ffffff40}
 [data-sheet] #setBox>#setEnd{bottom:0;padding-block:calc(var(--s4) - var(--setting-row)) var(--floor)}
-[data-sheet] #setBox>#setEnd::before{content:"";position:absolute;inset:auto 0 100%;height:var(--setting-row);background:inherit}
 #setGo{width:100%;min-height:var(--go-height);font-size:16px}
 [data-sheet] #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 [data-sheet] #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))} /* One more on a phone, and still two rows. */
