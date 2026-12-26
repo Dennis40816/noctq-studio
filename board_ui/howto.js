@@ -79,7 +79,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;testSeed.value='';quantity.value='1';art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;testSeed.value='';quantity.value='1';art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }
@@ -89,10 +89,11 @@ const noctqHow=(()=>{
  const sheet=(id,open)=>()=>{by('exampleMenu').open=false;openSet(true);if(open)by(open).open=true;by(id).scrollIntoView({block:'nearest'});};
  const away=go=>()=>{by('exampleMenu').open=false;openSet(false);go();};
  const PLACES=[
-  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 turbo steps 快',page('stepsBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',page('negativeBox'),'這一頁'],
+  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',page('negativeBox'),'這一頁'],
   ['種子','seed 固定 隨機 42 用多久',page('seedBox'),'這一頁'],['背景','透明 去背 無縫圖樣 平鋪 PNG 用多久',page('backdropBox'),'這一頁'],['範例','寫實範例 帶入 試試看',page('exampleBox'),'這一頁'],
   ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 每張補寫不同內容 幾張',sheet('countMenu'),'怎麼畫'],
   ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 先看補寫 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],
+  ['前後','遮住 遮擋 擋住 重疊 誰在前面 後面 裡面 順序',sheet('placesRow'),'怎麼畫'],
   ['訓練畫風','LoRA 訓練 試畫',away(()=>by('wayTrain').click()),'選單'],['對話','問模型 聊天',away(()=>by('talkOpen').click()),'選單'],['圖庫','歷史 記錄 搜尋 收藏 資料夾 垃圾桶 多選',away(()=>by('historyToggle').click()),'選單'],['排隊清單','佇列 等待 取消',away(()=>by('lineOpen').click()),'選單'],
   ['看圖核對','畫完就檢查 有沒有照做 核對',away(()=>openSettings('drawBox')),'設定，自動做的事'],['沒畫到就再畫一張','自動補畫 幾次 重畫',away(()=>openSettings('drawBox')),'設定，自動做的事'],['壞掉的圖馬上重畫','全黑 雜訊 單色',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['先補寫','打字停下來 預先',away(()=>openSettings('drawBox')),'設定，自動做的事'],['中英對照','翻譯 英文',away(()=>openSettings('drawBox')),'設定，自動做的事'],

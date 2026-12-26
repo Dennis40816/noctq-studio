@@ -79,6 +79,9 @@ class Marks(Workbench):
         drawn = now['jobs'][:4]
         self.assertEqual([(j['batch'], j['nth'], j['family'], j['status']) for j in drawn], [(first, n, first, 'done') for n in (3, 2, 1, 0)])
         self.assertEqual(now['families'][first], 4)
+        covers = now['covers'][f'{first}/']  # What its tile shows: the four of them, in the order of their places.
+        self.assertEqual([(c['nth'], sorted(c)) for c in covers], [(n, ['created', 'id', 'nth', 'result']) for n in (3, 2, 1, 0)])
+        self.assertTrue(all(c['result']['thumb_url'] for c in covers))
         self.assertFalse([j for j in drawn if {'batch', 'nth', 'picked'} & set(j['options'])], 'they are no options, which one more picture would copy')
         one = self.made(prompt='a green teapot')
         self.assertFalse({'batch', 'nth', 'picked', 'under'} & set(one), 'a single picture has no marks')
@@ -663,11 +666,12 @@ class TheOnePlace(History):
         self.assertEqual(self.under(), {'w': ('a', 4)})
 
 
-class PageOfToday(unittest.TestCase):
-    """It shows a group as versions of one picture. So new pictures that were drawn at once stay apart until the page can show them side by side."""
+class Upgrade(unittest.TestCase):
+    """Until the page could show them in one tile, new pictures that were drawn at once were each a group of their own."""
 
     def test_new_pictures_at_once_are_a_tile_each_and_come_together_later(self):
         lab = Environment(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        lab.board.env = {**lab.board.env, 'NOCTQ_TOGETHER': '0'}
         self.addCleanup(lab.stop)
         lab.start()
 

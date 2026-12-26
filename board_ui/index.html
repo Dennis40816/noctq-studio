@@ -24,11 +24,13 @@
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <link rel="stylesheet" href="/static/four.css?v={{assets}}">
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
+<link rel="stylesheet" href="/static/places.css?v={{assets}}">
 <script defer src="/static/pick.js?v={{assets}}"></script>
 <script defer src="/static/shared.js?v={{assets}}"></script>
 <script defer src="/static/plan.js?v={{assets}}"></script>
 <script defer src="/static/take.js?v={{assets}}"></script>
 <script defer src="/static/howto.js?v={{assets}}"></script>
+<script defer src="/static/places.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/draft.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
@@ -274,6 +276,7 @@
    <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><b>其他</b><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
    <h3 class="set-group this-time">只有這次</h3>
+   <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
      <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
      <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫的句子和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
@@ -284,7 +287,7 @@
      <input type="search" id="findSetting" autocomplete="off" placeholder="找設定，舊名字也可以" aria-label="找設定">
      <div id="findSaid" role="status" hidden></div>
      <section id="qualityBox"><div class="with-tip"><strong>畫質</strong><button type="button" class="tip" id="presetTip" aria-label="說明：細節越多，畫得越久。"></button></div><label class="opt"><span class="visually-hidden">畫質</span><select id="preset" class="plain-select"><option value="quality">品質優先</option><option value="draft">較快</option></select></label></section>
-     <section id="stepsBox" hidden><div class="with-tip"><strong id="stepsTitle">步數</strong><button type="button" class="tip" aria-label="說明：完整：姿勢、手和人數比較不會畫錯，一張約 40 秒。&#10;加速：一張約 18 秒，適合先試構圖。&#10;放大精修固定用加速，成品一樣清楚。"></button></div><div class="switch" role="radiogroup" aria-labelledby="stepsTitle" aria-describedby="stepsHint"><label><input type="radio" name="steps" value="turbo"><span>加速</span></label><label><input type="radio" name="steps" value="all" checked><span>完整</span></label></div><small id="stepsHint" class="quiet"></small></section>
+     <section id="stepsBox"><div class="with-tip"><strong id="stepsTitle">步數</strong><button type="button" class="tip" aria-label="說明：完整：姿勢、手和人數比較不會畫錯，一張約 40 秒。&#10;加速：一張約 18 秒，適合先試構圖。&#10;40 步：比完整慢約三成，細節處的雜訊可能較少。&#10;放大精修固定用加速，成品一樣清楚。"></button></div><div class="switch" role="radiogroup" aria-labelledby="stepsTitle" aria-describedby="stepsHint"><label><input type="radio" name="steps" value="turbo"><span>加速</span></label><label><input type="radio" name="steps" value="all" checked><span>完整</span></label><label><input type="radio" name="steps" value="fine"><span>40 步</span></label></div><small id="stepsHint" class="quiet"></small></section>
      <section id="negativeBox" hidden><div class="with-tip"><label for="negativeText"><strong>不要出現</strong><span id="negativeState" class="quiet"></span></label><button type="button" class="tip" id="negativeHint" aria-label="說明：請模型避開這些內容。清空就不使用。&#10;改了之後會用完整步數，比較慢。"></button></div><textarea id="negativeText" rows="3" maxlength="1000" lang="en" aria-describedby="negativeHint"></textarea><div class="row"><button type="button" class="text-action" id="negativeReset" hidden>恢復預設</button></div></section>
      <section id="seedBox"><div class="with-tip"><label for="testSeed"><strong id="seedSummary">種子</strong></label><button type="button" class="tip" aria-label="說明：同一個數字會畫出同樣的構圖。&#10;留白就每次都不同。"></button></div><div class="row"><input type="number" id="testSeed" min="0" max="4294967295" step="1" placeholder="留白隨機"><button id="seed42" type="button" class="text-action">用 42</button><button id="seedClear" type="button" class="text-action">恢復隨機</button></div><div class="lasts"><span>種子用多久</span><div id="seedLasts" class="switch" role="group" aria-label="種子用多久"><button type="button" data-lasts="1">每次都用</button><button type="button" data-lasts="0">只有這次</button></div></div></section>
      <section id="backdropBox"><div class="with-tip"><strong id="backdropTitle">背景</strong><button type="button" class="tip" id="backdropHint" aria-label="說明：透明：只留下主體，存成透明 PNG。&#10;無縫圖樣：上下左右接得起來，適合布料、桌布和材質。"></button></div><div class="switch" role="radiogroup" aria-labelledby="backdropTitle" aria-describedby="backdropHint"><label><input type="radio" name="backdrop" value="" checked><span>一般</span></label><label><input type="radio" name="backdrop" value="none"><span id="backdropNone">透明</span></label><label id="backdropTile"><input type="radio" name="backdrop" value="tile"><span>無縫圖樣</span></label></div><div class="lasts"><span>背景用多久</span><div id="backdropLasts" class="switch" role="group" aria-label="背景用多久"><button type="button" data-lasts="0">只有這次</button><button type="button" data-lasts="1">每次都用</button></div></div></section>
@@ -617,7 +620,7 @@
   <div class="layer-head"><h3 id="modelBoxTitle" class="layer-name">模型</h3><p id="modelState" class="quiet" role="status"></p></div>
   <div class="layer-part" id="helperRow" role="group" aria-labelledby="helperTitle" hidden>
    <div class="with-tip"><h4 id="helperTitle" class="layer-title">用哪一個</h4><button type="button" class="tip" aria-label="說明：思考強度是模型回答之前先想多久。&#10;想得越多，通常越仔細，也越慢。&#10;每個模型能選的不一樣，也各自記住你選的。"></button></div>
-   <div class="choice"><label for="helper">補寫和讀圖</label><select id="helper"><option value="builtin">內建模型</option></select><span class="effort"><select id="helperThink" aria-label="補寫和讀圖的思考強度" hidden></select></span><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
+   <div class="choice"><label for="helper">補寫和讀圖</label><select id="helper"><option value="builtin">Qwen3-VL 8B · ComfyUI</option></select><span class="effort"><select id="helperThink" aria-label="補寫和讀圖的思考強度" hidden></select></span><button type="button" class="tip" id="helperNote" aria-label="說明：補寫、分析圖片和看圖核對都用它。"></button></div>
    <div class="choice" id="modelTalkRow" hidden><label for="modelTalk">對話</label><select id="modelTalk"></select><span class="effort"><select id="modelTalkThink" aria-label="對話的思考強度" hidden></select></span><button type="button" class="tip" aria-label="說明：右邊「對話」用的模型。&#10;在對話裡選的也會顯示在這裡。"></button></div>
    <div id="modelTraining" role="group" aria-labelledby="modelTrainingTitle">
     <div class="choice"><label for="modelStyle" id="modelTrainingTitle">訓練</label><select id="modelStyle" aria-describedby="modelFresh"></select><button type="button" class="tip" aria-label="說明：每個訓練各自記住用哪一個模型。&#10;選「新的訓練」，改的是之後新建的訓練。&#10;在訓練頁選的也會顯示在這裡。"></button></div>
@@ -712,6 +715,15 @@
  </section>
  <div class="actions"><button type="button" class="button layer-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>全部設定</button><button class="primary">完成</button></div>
 </form></dialog>
+<dialog id="placesDialog" aria-labelledby="placesTitle">
+ <form method="dialog" class="words-top"><h2 id="placesTitle">誰在前面</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
+ <p id="placesHint" class="quiet"></p>
+ <ol id="placesList"></ol>
+ <p id="placesState" class="quiet" role="status"></p>
+ <div class="places-more"><button type="button" id="placesFind" class="button">從句子找</button><button type="button" id="placesAdd" class="button">自己加一處</button><button type="button" id="placesClear" class="text-action" hidden>全部拿掉</button></div>
+ <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
+ <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
+</dialog>
 <dialog id="wordsDialog" aria-labelledby="wordsTitle">
  <form method="dialog" class="words-top"><h2 id="wordsTitle">這張圖的文字</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
  <label id="wordsAfterRow" class="check" hidden><input type="checkbox" id="wordsAfter"><span>接在輸入框現有的字後面</span></label>

@@ -1242,6 +1242,17 @@ class Helpers(unittest.TestCase):
             code, out = self.main.call('/api/describe', {'upload': png(picture()), 'helper': helper})
             self.assertEqual((code, out['prompt'][:18]), (200, 'Warm evening light'), out)
 
+    def test_who_is_in_front_is_found_and_kept_with_the_picture(self):
+        thing = lambda name, how='part', seen='': {'name': name, 'how': how, 'seen': seen}
+        rows = [{'things': [thing('花瓶'), thing('檸檬', seen='半顆')]}]
+        self.answers({'places': rows + rows})
+        for helper in ('builtin', 'ollama'):
+            self.assertEqual(self.main.call('/api/places', {'text': '花瓶後面有一顆檸檬', 'helper': helper}), (200, {'places': rows}))
+        self.assertEqual(self.main.call('/api/places', {'text': ' '})[0], 400)
+        job = self.main.wait(self.main.submit(prompt='花瓶後面有一顆檸檬。花瓶在檸檬的前面。', typed='花瓶後面有一顆檸檬', places=rows + [{'things': [thing('桌子')]}]))
+        self.assertEqual((job['status'], job['options']['places']), ('done', rows))
+        self.assertNotIn('places', self.main.wait(self.main.submit(prompt='一顆檸檬', places='x'))['options'])
+
     def test_both_helpers_translate_and_fill_in(self):
         self.answers({'zh': '草地上的狐狸', 'en': 'A fox on the grass'})
         for helper in ('builtin', 'clip', 'ollama'):
@@ -2177,7 +2188,7 @@ class TwoEnvironments(unittest.TestCase):
         self.test.control(steps_delay=.05)
         self.test.control('ollama_url', answer='一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。', delay=1.5)
         # A picture is read by a large model. The name comes with the card, before the engine has loaded anything.
-        for helper, model in (('basalt:Fast-35B-Uncensored', 'Fast'), ('ollama:second:35b', 'Second')):
+        for helper, model in (('basalt:Fast-35B-Uncensored', 'Fast · Basalt'), ('ollama:second:35b', 'Second · Ollama')):
             work = threading.Thread(target=self.test.call, args=('/api/describe', {'upload': png(picture()), 'helper': helper}))
             work.start()
             self.assertEqual(self.seen(self.main, model), ('busy', False, '看圖'))
@@ -2185,7 +2196,7 @@ class TwoEnvironments(unittest.TestCase):
         # A large model writes, then the image model draws with a trained style, and it stays.
         style = {'name': '厚塗', 'text': '厚塗的插畫', 'lora': 'thick-v1-500.safetensors'}
         jid = self.test.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b', style=style, keep_warm=30)
-        self.assertEqual(self.seen(self.main, 'Second'), ('busy', False, '寫文字'))
+        self.assertEqual(self.seen(self.main, 'Second · Ollama'), ('busy', False, '寫文字'))
         self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('busy', False, None))
         self.assertEqual(self.test.wait(jid)['status'], 'done')
         self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('warm', False, None))
@@ -2216,7 +2227,7 @@ class TwoEnvironments(unittest.TestCase):
         until = time.monotonic() + 30
         while time.monotonic() < until and self.main.call('/api/gpu-status')[1]['lease'].get('use') != '留給訓練圖的描述':
             time.sleep(.05)
-        self.assertEqual(self.seen(self.main, 'helper:test'), ('warm', False, '留給訓練圖的描述'), 'it says for whom')
+        self.assertEqual(self.seen(self.main, 'helper:test · Ollama'), ('warm', False, '留給訓練圖的描述'), 'it says for whom')
         self.assertTrue(self.test.control('ollama_url')['loaded'])
         started = time.monotonic()
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
@@ -2529,7 +2540,7 @@ class Basalt(unittest.TestCase):
         asked = self.fast(delay=0)['asked']
         self.assertEqual(([m['role'] for m in asked['messages']], asked['messages'][1]['content'], asked['enable_thinking'], 'max_tokens' in asked), (['system', 'user'], '在嗎', False, False))
         now = self.lease()
-        self.assertEqual((now['state'], now['kept'], now['model'], self.main.call('/api/gpu-status')[1]['loaded']), ('warm', 'talk', 'Fast', [self.NAME]))
+        self.assertEqual((now['state'], now['kept'], now['model'], self.main.call('/api/gpu-status')[1]['loaded']), ('warm', 'talk', 'Fast · Basalt', [self.NAME]))
         states, _, last = self.talk(content='', images=['aGk='])
         self.assertEqual((states, last['load']), (['read'], 0))
         self.assertEqual(self.fast()['asked']['messages'][1]['content'], [{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,aGk='}}])
@@ -2753,7 +2764,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}, {"id": "second:35b"}]}'))
         self.assertEqual(self.lease()['state'], 'free', 'a list needs no card')
         self.assertEqual(self.ask(model='helper:test', stream=True), (200, 'data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'))
-        self.assertEqual([self.lease()[k] for k in ('state', 'model', 'use')], ['warm', 'helper:test', None])
+        self.assertEqual([self.lease()[k] for k in ('state', 'model', 'use')], ['warm', 'helper:test · Ollama', None])
         self.assertEqual(json.loads(self.ask(model='helper:test')[1])['choices'][0]['message']['content'], '好的')
         seen = self.main.control('ollama_url')
         self.assertEqual((seen['chats'], seen['unloads']), (2, 0))
@@ -2799,7 +2810,7 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(answer[0], status, answer)
 
     def test_only_something_like_a_name_is_shown_and_every_question_is_passed_on(self):
-        for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', '去審查 Some-7B'), ('second:35b', 'Second'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):
+        for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', 'Some-7B'), ('second:35b', 'Second · Ollama'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):
             started = time.monotonic()
             self.assertEqual(self.ask(model=model)[0], 200 if model == 'second:35b' else 404, 'the answer is the one of Ollama')
             self.assertLess(time.monotonic() - started, 15)

@@ -85,15 +85,17 @@ const noctqHome=(()=>{
    by('homeOn').querySelector('b').hidden=!waits;by('homeOn').lastChild.textContent=waits||'接著改';by('homeOn').title=waits?'接著寫：'+waits:'改最後畫好的那張';
    by('homeAll').replaceChildren();named(by('homeAll'),first?'全部範例':'全部圖片',first?'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z':'M4 5h9v14H4zM16 5h4v6h-4zM16 14h4v5h-4z',first?'全部範例':'全部圖片');
   }
-  const row=first?[]:homeRow(families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder)),now,data.batch?.ids??[],PLACES);
+  const groups=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder),data.families??{});
+  const row=first?[]:homeRow(groups,now,data.batch?.ids??[],PLACES);
   for(let i=0;i<PLACES;i++){
    if(first&&looks[i]){const x=looks[i];cell(i,'s:'+x.id,'button',b=>{b.title=x.name;b.setAttribute('aria-label','用「'+x.name+'」畫畫看');b.append(picture('/static/style-'+x.id+'.jpg'));b.onclick=()=>borrow(x);});continue;}
    const one=row[i];if(!one){cell(i,'none','span');continue;}
    const {job,now:run}=one,fresh=!run&&noctqWall.fresh(job);
    const many=run&&data.batch?.current===run.id&&data.batch.total>1?data.batch.ids.length+' / '+data.batch.total:''; // Which one of a series it is.
-   const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many]),'button',b=>{
+   const group=groups.find(f=>f.shown.id===one.id),parts=!run&&group?.size>1?coverFor(group):[];
+   const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many,parts.map(x=>x.id)]),'button',b=>{
     b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=words(run??job);b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
-    if(job){const img=picture('');setThumb(img,job.result.thumb_url,job.result.url);showClear(img,job.result);b.append(img);}if(run){if(many){const of=document.createElement('b');of.className='cell-number';of.textContent=many;b.append(of);}b.append(document.createElement('span'));}
+    if(parts.length>1)b.append(cutCover(parts,null,result=>result.thumb_url));else if(job){const img=picture('');setThumb(img,job.result.thumb_url,job.result.url);showClear(img,job.result);b.append(img);}if(run){if(many){const of=document.createElement('b');of.className='cell-number';of.textContent=many;b.append(of);}b.append(document.createElement('span'));}
     b.onclick=()=>{const j=data.jobs.find(x=>x.id===one.id);if(j)studio.open(j,b);};
    });
    if(run){const part=run.total>0?run.step/run.total:0,far=part?Math.round(part*100)+'%':'…';e.style.setProperty('--done',part);if(e.lastChild.textContent!==far)e.lastChild.textContent=far;}

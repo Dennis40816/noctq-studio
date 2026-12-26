@@ -903,7 +903,7 @@ test('what is drawn of the steps has words for everything, and none that could b
   for (const [name, sign] of Object.values(steps.STEPS)) assert.ok(name && steps.SIGNS[sign], name);
   const bad = [{...LARGE_PLAN[1], model: '<img src=x>'}, ...LARGE_PLAN.slice(2)], all = [steps.lineHTML(bad), steps.listHTML(bad), steps.beforeHTML(bad, {instead: {helper: 'builtin', saves: 28}, size: '1920 × 1080'})];
   for (const html of all) { assert.doesNotMatch(html, /<img|undefined|NaN/); assert.doesNotMatch(html, / style=/, 'the page forbids styles in its markup'); }
-  assert.match(all[2], /改用內建模型寫<small>約 5 秒/); assert.ok(all[2].indexOf('way-instead') < all[2].indexOf('way-list'), 'what one could choose stands above the list, where nobody has to look for it');
+  assert.match(all[2], /改用 Qwen3-VL 8B 寫<small>約 5 秒/); assert.ok(all[2].indexOf('way-instead') < all[2].indexOf('way-list'), 'what one could choose stands above the list, where nobody has to look for it');
   assert.match(steps.lineHTML(LARGE_PLAN), /aria-label="步驟：載入 Qwen4，約 28 秒；補寫，約 6 秒；/);
   assert.doesNotMatch(steps.beforeHTML(LARGE_PLAN, {instead: {helper: 'builtin', saves: 9}}), /改用/, 'less than ten seconds are not worth a word');
   // Several pictures: the count stands beside the word, so the name of the model keeps its place below it.

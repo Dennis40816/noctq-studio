@@ -32,6 +32,7 @@ import alone  # noqa: E402, F401
 import noctq_ahead
 import noctq_graph
 import noctq_basalt
+import noctq_front
 import noctq_comfy as comfy
 import noctq_effort as effort
 import noctq_expand as expand
@@ -1010,6 +1011,18 @@ class LeftForTheNext(unittest.TestCase):
             self.assertEqual((helper.LEASE.kept('model'), ollama.unload.call_count), ('big:35b', 2), 'it stays for the next question')
             helper.LEASE.cool()
             self.assertEqual(ollama.unload.call_count, 3)
+
+    def test_places_where_things_overlap(self):
+        def place(*names, **more):
+            return {'things': [{'name': n, 'how': 'part', 'seen': ''} | (more if i else {}) for i, n in enumerate(names)]}
+        for rows in (None, 'x', [None, 'x', {}, {'things': 'x'}, {'things': [None, 3]}], [place('貓')], [place('貓', ' 貓 ')], [place('貓', '')]):
+            self.assertEqual(noctq_front.clean(rows), [])
+        self.assertEqual(noctq_front.clean([place(' 藍色  花瓶', '檸檬', how='all', seen='半顆'), place('檸檬', '藍色 花瓶')]), [place('藍色 花瓶', '檸檬', how='all')], 'the same things once, and nothing can be seen of what is hidden')
+        self.assertEqual(noctq_front.clean([{'things': [{'name': 'a', 'how': 'inside', 'seen': 'x'}, {'name': 'b', 'how': 'over'}]}]), [place('a', 'b')], 'nothing is before the first one')
+        self.assertEqual(noctq_front.clean([place('書', '臉', seen='嘴巴', covered='嘴巴')]), [place('書', '臉')], 'what is covered cannot be seen')
+        self.assertEqual(noctq_front.chained([place('車', '樹'), place('樹', '房子', seen='屋頂')]), [{'things': [*place('車', '樹')['things'], {'name': '房子', 'how': 'part', 'seen': '屋頂'}]}])
+        for apart in ([place('手', '人'), place('書', '人'), place('人', '椅子')], [place('人', '手'), place('手', '人', '牆')], [place('書', '人'), place('人', '手'), place('人', '椅子')]):
+            self.assertEqual(noctq_front.chained(apart), apart, 'two ways to go on, or a circle')
 
     def test_a_free_port_does_not_cost_two_seconds(self):
         """Nobody answers there before the engine is started for the first time."""

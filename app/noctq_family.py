@@ -11,10 +11,10 @@ import os
 # The first try of a repeat, the picture that was drawn once more, and the base picture.
 # A picture that only helped with a change (options.helpers) is no link. One photo of a dress would tie half of the library together.
 LINKS = ('redraw_of', 'again_of', 'previous')
-# Whether new pictures that were drawn at once are one group. They are one sentence, see noctq_brothers.py, and the page is going to show them
-# side by side. Until it can do that, each one is a group of its own as it always was: the tile of today shows a group as versions of one
-# picture, and its bin throws all of them away. At the first start with True, join() brings the older ones together.
-TOGETHER = os.environ.get('NOCTQ_TOGETHER') == '1'
+# New pictures that were drawn at once are one group: they are one sentence, see noctq_brothers.py. The page gives a group one tile that
+# shows up to four of its pictures. At the first start, join() brings the older ones together. NOCTQ_TOGETHER=0 is the earlier behaviour,
+# which the tests of the upgrade start from.
+TOGETHER = os.environ.get('NOCTQ_TOGETHER') != '0'
 
 
 def key_of(data):
@@ -116,3 +116,16 @@ def gather_added(db, folder, stop=lambda: False):
 def sizes(c):
     """{family: how many} for every group of two or more. What is in the trash or in a folder does not count, see noctq_folders.py."""
     return dict(c.execute('SELECT family, COUNT(*) FROM jobs INDEXED BY jobs_places WHERE archived_at IS NULL AND folder IS NULL AND family IS NOT NULL GROUP BY family HAVING COUNT(*) > 1').fetchall())
+
+
+def covers(c, tiles):
+    """{'family/folder': rows} for the tiles that show more than one picture: the newest four that are drawn there.
+
+    tiles: (family, folder) of the rows that a page is given. The folder is None for the finished ones."""
+    out = {}
+    for group, folder in set(tiles):
+        rows = c.execute("SELECT * FROM jobs WHERE family=? AND folder IS ? AND archived_at IS NULL AND status='done' ORDER BY created DESC, id DESC LIMIT 4",
+                         (group, folder)).fetchall()
+        if len(rows) > 1:
+            out[f'{group}/{folder or ""}'] = rows
+    return out

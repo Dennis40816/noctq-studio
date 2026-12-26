@@ -415,10 +415,10 @@ class Checks(Case):
         # The page flow uses the same settings, see the flow "training".
         cfg = self.config(helper_clip='other_uncensored.safetensors', vision_model='hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',
                           vision_models={'mine-qwen4:32k': '去審查 Qwen4', 'other/Qwen3.6-35B-Uncensored:Q8': ''})
-        self.assertEqual([*noctq_names.helpers(cfg).values()], ['官方 8B', '去審查 8B', '去審查 Qwen3.6-35B', '去審查 Qwen4', 'Qwen3.6-35B-Uncensored:Q8'])
+        self.assertEqual([*noctq_names.helpers(cfg).values()], ['Qwen3-VL 8B · ComfyUI', 'Qwen3-VL 8B Uncensored · ComfyUI', 'Qwen3.6-35B · Ollama', 'Qwen4 · Ollama', 'Qwen3.6-35B-Uncensored:Q8 · Ollama'])
         self.assertEqual([noctq_names.file_name(f) for f in ('NoctQ_V4_int8_convrot.safetensors', 'qwen-image-2.1-step90000-FP8-comfy.safetensors', 'folder/my_own.safetensors')],
                          ['NoctQ V4', 'qwen-image-2.1', 'my own'])
-        self.assertEqual(noctq_names.helpers(self.config()), {'builtin': '內建模型'})
+        self.assertEqual(noctq_names.helpers(self.config()), {'builtin': 'Qwen3-VL 8B · ComfyUI'})
         for tag, name in (('qwen3:8b-q4_K_M', 'qwen3:8b'), ('a' * 160, 'a' * 160), ('a' * 161, '其他模型'), ('9' * 10 ** 6, '其他模型'), ('C:\\a\\b c', '其他模型'), ('', '其他模型'), (None, '其他模型'), (['x'], '其他模型')):
             self.assertEqual(noctq_names.asked(tag), {'model': name})
         self.assertEqual(len(noctq_names.short('9' * 10 ** 6)), 160)
