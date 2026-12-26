@@ -897,7 +897,7 @@ const flows = {
     // The styles directly. Whatever closes them leads to home, and not to the settings.
     for (const size of [[390, 844], [1366, 768]]) {
       await at(size); await p.click('#homeArt'); await p.until(`document.querySelector('#artMenu').open`); await tidy('the styles at ' + size); await p.click('#artMenu .sheet-back'); await p.until(`!${shown('#setBox')}&&!document.querySelector('#artMenu').open`, 'its arrow');
-      await p.click('#homeArt'); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`, 'Escape'); await p.click('#homeArt'); if (size[0] > 1000) await p.press(20, 400); else await hand.press([20, 24]); await p.until(`!${shown('#setBox')}`, 'a press beside it'); assert.equal(await p.run(on), true);
+      await p.click('#homeArt'); await sleep(200); assert.equal(await p.run(`!!document.querySelector('#tipBubble')`), false, 'no bubble under a mouse that rests'); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`, 'Escape'); await p.click('#homeArt'); if (size[0] > 1000) await p.press(20, 400); else await hand.press([20, 24]); await p.until(`!${shown('#setBox')}`, 'a press beside it'); assert.equal(await p.run(on), true);
       await p.click('#homeArt'); await p.click('#artLooks .look:nth-child(3)'); await p.until(`!${shown('#setBox')}`, 'a style closes them'); assert.equal(await p.run(`${text('#homeArt')}===artNow().name`), true); await same('a style', []); await p.click('#homeArt'); await p.click(`#artMenu .look:has([value=""])`); await p.until(`!${shown('#setBox')}`); assert.equal(await p.run(text('#homeArt')), '畫風');
     }
     // It joins the line: home stays, and says so.

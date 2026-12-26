@@ -1324,7 +1324,11 @@ for(const p of pops){
    bubble.prepend(row);if(bubble.isConnected)place();else lay();
   });
  };
- document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'){if(at(e))show(at(e));else if(bubble.contains(e.target))clearTimeout(leaving);}});
+ // After a press the page may move an i under a mouse that rests. It opens once the mouse moves, or the next Escape would only close a bubble that nobody asked for.
+ let pressed=null;const rests=e=>!!pressed&&pressed[0]===e.clientX&&pressed[1]===e.clientY;
+ document.addEventListener('pointerdown',e=>{pressed=e.pointerType==='mouse'?[e.clientX,e.clientY]:null;},true);
+ document.addEventListener('pointermove',e=>{if(!pressed||rests(e))return;pressed=null;if(e.pointerType==='mouse'&&at(e))show(at(e));},{capture:true,passive:true});
+ document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'){if(at(e)){if(!rests(e))show(at(e));}else if(bubble.contains(e.target))clearTimeout(leaving);}});
  document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&shown&&(at(e)===shown||bubble.contains(e.target))){clearTimeout(leaving);leaving=setTimeout(hide,150);}});
  document.addEventListener('focusin',e=>{const icon=at(e);if(icon&&e.target.matches(':focus-visible'))show(icon);else if(shown&&!icon)hide();});
  document.addEventListener('click',e=>{const icon=at(e);if(icon&&samples.has(icon)){hide();if(e.pointerType==='touch')show(icon.closest('select')??icon);}else if(icon){e.preventDefault();if(shown===icon&&e.pointerType!=='mouse')hide();else show(icon);}});
