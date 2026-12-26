@@ -136,7 +136,7 @@ function createTalk(){
  const fresh=()=>({id:crypto.randomUUID(),changed:0,turns:[]}); // A turn: id, question, pictures, told, model, think, answer, end, error, full. fit, lost: what stayed out. A diagnosis has shown, topic, about, shots, bare, cast, now and group too.
  let now=fresh(),run=null,pictures=[],views=new Map(),urls=[],ended=null,waits=[],whole=false,place=0,painting=0,due=0,composedAt=0,listing=0,adding=Promise.resolve(),pending=0,misses=0,pressed=null;
  const read=(from,key)=>{try{return JSON.parse(from.getItem(key))}catch{return null}},write=(to,key,value)=>{try{to.setItem(key,JSON.stringify(value))}catch{}};
- const covered=()=>['info','styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
+ const covered=()=>imagePreview.open||['styleAnswer','history'].some(id=>!el(id).hidden),seen=()=>!panel.hidden&&!covered();
  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('motion-off');
  const LOADS='noctq.talkLoad',usual=()=>read(localStorage,LOADS)?.[model.value]||40;
 
@@ -843,10 +843,8 @@ function createTalk(){
  }
  el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
- el('deedTalk').hidden=el('previewTalk').hidden=false;
- el('deedTalk').onclick=()=>{el('deeds').open=false;bring([studio.current()]);};
- el('previewTalk').onclick=()=>{const {id}=previewJob;el('imagePreviewMenu').open=false;imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();bring([id]);};
- el('imagePreviewMenu').addEventListener('toggle',()=>{el('previewTalk').hidden=!previewJob?.id;});
+ el('previewTalk').onclick=()=>{const {id}=previewJob;noctqLarge.leave();bring([id]);};
+
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
  // What the workbench adds to a question by itself. It can be read here, and left out.
@@ -879,7 +877,8 @@ function createTalk(){
  }
  const light=()=>opener.setAttribute('aria-expanded',String(seen()));
  const watch=new MutationObserver(()=>{light();if(seen())opener.classList.remove('news');});
- for(const id of ['info','styleAnswer','history'])watch.observe(el(id),{attributes:true,attributeFilter:['hidden']});
+ watch.observe(imagePreview,{attributes:true,attributeFilter:['open']});
+ for(const id of ['styleAnswer','history'])watch.observe(el(id),{attributes:true,attributeFilter:['hidden']});
  opener.onclick=()=>open();el('talkClose').onclick=()=>close();
  el('talkNew').onclick=()=>{if(now.turns.length){now=fresh();render();}caret(box);};
  let press=null;

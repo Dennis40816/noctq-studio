@@ -65,7 +65,7 @@ const noctqRepair=(()=>{
   often.value=times;if(!often.value)often.value=times='1';mending.checked=mends;state();
   often.onchange=()=>{times=often.value;keep('noctq.redrawTimes',times);};mending.onchange=()=>{mends=mending.checked;keep('noctq.mend',mends?'1':'0');};
   for(const box of [redrawCheck,followCheck])box.addEventListener('change',state);
-  by('sameAgain').onclick=()=>{by('deeds').open=false;const j=data.jobs.find(x=>x.id===studio.current());if(j)void drawAgain(j,'/api/again');};
+
  }
  return Object.freeze({wish,ask,sync,draw,weighs,wire,rootOf});
 })();

@@ -12,7 +12,7 @@
  let from=null,filled='',leaving=0,resting=null,rest=0,swallow=0;
  const holder=trigger=>trigger.closest('[data-family]'),inLibrary=trigger=>!!trigger.closest('#history');
  const sizeOf=(id,where=from?.where)=>groupAt(id,where),going=j=>['waiting','queued','running'].includes(j.status);
- const members=(id,where=from?.where??'')=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where),pictures=(id,where)=>members(id,where).filter(j=>j.result&&!j.missing);
+ const members=(id,where=from?.where??'')=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where);
  const buttons=()=>[...grid.children],short=j=>asked(j).replace(/\s+/g,' ').trim()||kindName(j);
 
  function fill(){
@@ -82,14 +82,13 @@
   if((back||inside)&&trigger.isConnected)trigger.focus({preventScroll:true});
  }
  function pick(id){
-  const {trigger,id:group,where}=from,job=data.jobs.find(j=>j.id===id),library=inLibrary(trigger);close();
+  const {trigger,id:group,where}=from,job=data.jobs.find(j=>j.id===id);close();
   if(id==='all'){const any=members(group,where)[0];if(any)window.noctqBatchView.openVersions(any.id,trigger);return;}
   if(!job)return;
-  // As a tap in the library does on a phone: the picture alone, and a swipe turns to the next one of its group.
-  if(library&&narrow.matches&&job.result)openImagePreview(job,trigger,()=>pictures(group,where),false);else{studio.show(job);if(!job.result)studio.info(true);} // Why there is no picture, and the way to try again.
+  openImagePreview(job,trigger,()=>members(group,where),null);
  }
  // Two fingers on one of them, see bringLarge: it goes to the whole screen, and these are put away.
- function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>pictures(familyOf(job),placeOf(job)),false,img];}
+ function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>members(familyOf(job),placeOf(job)),img];}
  // The number on a card or in the strip: it opens, and it closes again.
  function press(trigger,e){
   if(from?.trigger===trigger&&!from.hover)return close();

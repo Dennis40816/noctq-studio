@@ -28,7 +28,7 @@ const noctqFolders=(()=>{
  // pool: the rows of folders that this page has seen. The finished ones are the business of board.js.
  // side: how far a list goes, in the way of pastRows() there. finds: the same for a search through all folders, by its words.
  const pool=new Map(),groups=Object.create(null),sides=Object.create(null),finds=new Map();
- let open='',ready=false,turn=null,asking=null,job=null,busy=0,moves=0,known=false;
+ let open='',ready=false,turn=null,asking=null,busy=0,moves=0,known=false;
 
  // ---- what is where
  const sideOf=id=>sides[id]??={folder:id,more:'has_more',has:false,query:'',left:null,cursor:Object.create(null),last:null,get all(){return find(id)?.rows??0;}};
@@ -182,7 +182,7 @@ const noctqFolders=(()=>{
  }
  function drawAll(){
   if(!ready)return;
-  drawShelf();seek(open||showTrash?'':wantedRows());drawDeed();
+  drawShelf();seek(open||showTrash?'':wantedRows());
   if(dialog.open&&asked)fill();
  }
  // A card of the library: a way into a folder, and where a picture is when a search has found it somewhere else.
@@ -225,7 +225,7 @@ const noctqFolders=(()=>{
   again();
   if(large&&imagePreview.open){
    if(previewList().some(j=>j.id===previewJob.id)){previewJob=data.jobs.find(j=>j.id===previewJob.id);previewPlace();}
-   else if(next){fillPreview(next);if(previewLeads)studio.show(next);}else imagePreview.close();
+   else if(next){fillPreview(next);}else imagePreview.close();
   }
   void poll();
  }
@@ -297,23 +297,6 @@ const noctqFolders=(()=>{
   toast('已刪除'+words+(changed?'，'+changed+' 張回到「成品」':''),()=>act(async()=>{await post('/delete',{id,back:true});await poll();if(viewed()&&!showTrash)go(id);toast('已復原'+quoted(id)+'。');},'沒有復原。'));el('gallery').focus({preventScroll:true});
  },'沒有刪除。');
 
- // ---- the picture that is looked at
- const deed=make('div','deed');deed.id='folderDeed';const head=make('strong'),where=make('small'),which=make('div','switch'),chips=make('div','row');let whole=false,deedFor=null;
- function canvas(now){if(deedFor!==now?.id)whole=false;deedFor=now?.id;job=now;drawDeed();}
- // Two presses for the usual case: its sign in the row below the picture, and one of the folders that got something last.
- function drawDeed(){
-  if(!ready)return;
-  const j=job&&(data.jobs.find(x=>x.id===job.id)??job),ways=j?waysOf(j):[],at=j?placeOf(j):'',list=all().filter(f=>f.id!==at);deed.hidden=sentFrom.hidden=el('intoMenu').hidden=!j;if(!j)return;
-  sentFrom.hidden=!find(at);if(find(at)&&differs(sentFrom,at+find(at).name)){sentFrom.replaceChildren(sign(FOLDER),nameEnds(make('span'),find(at).name));sentFrom.title='打開資料夾「'+find(at).name+'」';}
-  if(!differs(deed,JSON.stringify([j.id,at,find(at)?.name,ways.map(w=>w[0]),whole,list.map(f=>[f.id,f.name])])))return;
-  const had=deed.contains(document.activeElement)&&[...deed.querySelectorAll('button')].indexOf(document.activeElement);
-  head.textContent=at?'換資料夾':'移到資料夾';where.textContent=at?'現在在'+quoted(at)+'。':'移進去就不在「成品」裡，只在那個資料夾看得到。';
-  which.hidden=ways.length<2;which.replaceChildren(...ways.map(([words],n)=>{const b=btnOf('','','',()=>{whole=!!n;drawDeed();});b.textContent=words;b.setAttribute('aria-pressed',String(!!n===whole));return b;}));
-  const pick=(words,icon,press)=>{const b=btnOf('','button',icon,()=>{el('intoMenu').open=false;press();});b.append(nameEnds(make('span'),words));return b;},ids=()=>ways[whole&&ways[1]?1:0][1];
-  chips.replaceChildren(...(at?[pick('放回成品',GALLERY,()=>void moveTo('',ids()))]:[]),...list.slice(0,at?2:3).map(f=>pick(f.name,FOLDER,()=>void moveTo(f.id,ids()))),pick(all().length?'其他…':'新增資料夾',INTO,()=>one(j,whole)));
-  if(had!==false&&had>=0)deed.querySelectorAll('button')[had]?.focus({preventScroll:true});
- }
- const sentFrom=btnOf('','ghost named','',()=>show(placeOf(data.jobs.find(j=>j.id===job?.id))));sentFrom.id='canvasFolder';sentFrom.hidden=true;
  // The other places of a group, in the window that shows it.
  function places(box,id,place,choose){
   const at=id?data.spread?.[id]:null;box.hidden=!at;if(!at)return;
@@ -328,9 +311,6 @@ const noctqFolders=(()=>{
   trash.className='ghost named';const n=el('trash-count');trash.replaceChildren(sign('M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'),make('span','when-wide','垃圾桶'),n);trash.title='垃圾桶';
   shelf.addEventListener('wheel',e=>{if(!e.shiftKey&&!e.deltaX&&shelf.scrollWidth>shelf.clientWidth){shelf.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
   many.id='bulkFolder';many.append('移到資料夾');el('bulkAction').before(many);
-  // The menu of the canvas, and the large view of a phone.
-  deed.append(head,where,which,chips);which.setAttribute('role','group');which.setAttribute('aria-label','移哪幾張');el('intoMenu').lastElementChild.append(deed);el('canvasSize').after(sentFrom);
-  setIcon(el('canvasInto'),'移到資料夾',INTO);
   const into=btnOf('移到資料夾','ghost',INTO,()=>void one(data.jobs.find(j=>j.id===previewJob.id)??previewJob));into.id='previewFolder';el('previewDrop').before(into);
   // The window.
   dialog.id='folderDialog';title.id='folderTitle';dialog.setAttribute('aria-labelledby','folderTitle');shut.type='button';shut.title='關閉（Esc）';shut.setAttribute('aria-label','關閉');shut.onclick=()=>dialog.close();
@@ -347,5 +327,5 @@ const noctqFolders=(()=>{
  }
  document.addEventListener('DOMContentLoaded',start);
  // at: after a pull the same folder is open again. leave: the finished pictures are, for one of them has just come.
- return Object.freeze({join,keep,loaded,at:id=>{if(find(id))open=id;},leave:()=>{open='';},sizes,side,rows:lying,empty,asks,open:()=>open,draw:drawAll,card,bulk,canvas,places,one,group,several,show,browse,into:(j,to)=>put([j.id],to),says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
+ return Object.freeze({join,keep,loaded,at:id=>{if(find(id))open=id;},leave:()=>{open='';},sizes,side,rows:lying,empty,asks,open:()=>open,draw:drawAll,card,bulk,places,one,group,several,show,browse,into:(j,to)=>put([j.id],to),says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
 })();
