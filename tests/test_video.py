@@ -149,6 +149,14 @@ class Page(unittest.TestCase):
         found = self.until(jid, 'done', 'failed')
         self.assertEqual((found['state'], found['sent']), ('done', '蒸氣上升'), found)
 
+    def test_an_engine_that_is_still_busy_is_waited_for(self):
+        self.engine(film=TOLD, others=True)
+        jid = self.ask()
+        time.sleep(2.5)
+        self.assertIn(self.until(jid, 'line', 'writing', 'failed', 'written')['state'], ('line', 'writing'))
+        self.engine(others=False)
+        self.assertEqual(self.until(jid, 'written', 'odd', 'failed')['state'], 'written')
+
     def test_the_lively_way_asks_nobody_and_needs_no_picture(self):
         found = self.until(self.ask(way='lively', picture=None), 'done', 'failed')
         self.assertEqual((found['state'], found['sent'], found['picture']), ('done', '蒸氣上升', False), found)

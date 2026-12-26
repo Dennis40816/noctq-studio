@@ -27,7 +27,7 @@ import noctq_helper
 import noctq_stop
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
-from noctq_gpu import image_slot, keep_warm, release_memory
+from noctq_gpu import GpuAdmissionError, image_slot, keep_warm, release_memory
 from noctq_reference import flatten
 
 log = logging.getLogger('noctq-board')
@@ -44,6 +44,7 @@ SIZES = {'draft': {'pixels': 1344 * 768}, 'fast': {'pixels': 864 * 480}, 'tall':
 SECONDS = (5, 10)
 WAYS = ('told', 'lively')
 KEEP = 120  # seconds that the models stay for the next video, unless somebody else asks for the card
+PATIENCE = 60  # Seconds to wait for an engine that is still busy with the work of somebody else.
 PARTS = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
 FIRST = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
 SEEN = 'The picture you see is the first frame.'
@@ -233,7 +234,15 @@ class Videos:
             handle = self.handles[item['id']] = noctq_stop.Generation(item['id'])
             noctq_stop.current.set(handle)
             try:
-                await work(item)
+                for left in range(PATIENCE, -1, -1):  # Work that was just stopped may take the engine a moment longer.
+                    try:
+                        await work(item)
+                        break
+                    except GpuAdmissionError:
+                        if not left:
+                            raise
+                        self.say(item, state='line', note='')
+                        await asyncio.sleep(1)
             except (asyncio.CancelledError, noctq_stop.Stopped):
                 if not noctq_stop.closing.is_set():
                     self.say(item, state='stopped', note='')

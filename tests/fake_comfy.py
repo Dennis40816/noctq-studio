@@ -274,7 +274,7 @@ async def prompt(request):
 
 
 async def queue(request):
-    return web.json_response({'queue_running': list(running.values()), 'queue_pending': pending})
+    return web.json_response({'queue_running': [*running.values(), *([[0, 'somebody else']] if state.get('others') else [])], 'queue_pending': pending})
 
 
 async def object_info(request):
