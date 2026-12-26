@@ -88,7 +88,7 @@ const phone=(()=>{
   el('phoneAgain').hidden=!['failed','silent','consent'].includes(now.state);el('phoneAgain').disabled=false;
   el('phoneCard').hidden=!works;if(works){el('phoneUrl').textContent=now.url;drawCode(now.url);}
   // The phone that shows this page needs no code to get here. It can pass the address on.
-  el('phoneCode').toggleAttribute('hidden',onPhone);el('phoneCopy').textContent=onPhone?'分享網址':'複製網址';el('phoneTip').textContent=onPhone?'要像 App 一樣打開，按瀏覽器的選單，選「加到主畫面」。':'這個網址不會變，打開後可以加到手機的主畫面。第一次打開要等一下。';
+  el('phoneCode').toggleAttribute('hidden',onPhone);el('phoneTip').textContent=onPhone?'要像 App 一樣打開，按瀏覽器的選單，選「加到主畫面」。':'這個網址不會變，打開後可以加到手機的主畫面。第一次打開要等一下。';
   el('phoneHere').hidden=!works||!away;
  }
  // One at a time. While somebody looks at it, what changes elsewhere is seen by itself. A press during such a look comes right after it.
@@ -111,6 +111,9 @@ const phone=(()=>{
  }
  power.onchange=()=>void act({on:power.checked});
  el('phoneAgain').onclick=()=>void act({again:true});
+ const address=el('phoneCopy');
+ if(onPhone&&navigator.share)address.textContent='分享網址';
+ else{address.replaceChildren();address.classList.add('inline-icon');setIcon(address,'複製網址',copyPath);}
  el('phoneCopy').onclick=()=>onPhone&&navigator.share?void navigator.share({title:document.title,url:now.url}).catch(()=>{}):void copy(now.url,'已複製網址。'); // Closing the sheet of the phone is no failure.
  // Away from the computer, ComfyUI cannot be reached. The ways to it stay, and say so.
  if(away){el('comfyHome').textContent='ComfyUI 首頁 ↗（只在電腦上打得開）';el('graphAway').hidden=false;}
