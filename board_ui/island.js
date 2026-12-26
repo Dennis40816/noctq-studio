@@ -116,7 +116,7 @@ const isleView=(()=>{
    const many=!!b?.left;
    if(asks)v.foot.push({do:'stop',icon:'stop',word:'停止中',off:true});
    else if(stop){v.foot.push({do:'stop',icon:'stop',word:many?'停止整組':'停止',only:!many});if(many)v.foot.push({do:'rest',icon:'done',word:'畫完這張就停'});}
-   v.foot.push({do:'show',icon:'go',word:'到畫面上看',only:v.foot.length>1});
+   v.foot.push({do:v.series?'group':'show',icon:'go',word:v.series?'看這一組':'到畫面上看',only:v.foot.length>1});
    v.stop=!!stop&&!asks;v.stopping=!!stop&&asks;
    if(stop?.problem&&!w.pressed){v.tone='need';v.say=v.big='還沒停下來';v.sub=[];v.told=stop.problem;v.stop=!stop.requested;v.foot=[{do:'stop',icon:'stop',word:'再停一次',main:true,off:!!stop.requested}];}
   }else if(n){
@@ -217,7 +217,12 @@ const isleView=(()=>{
  }
  // The words that hold the place of the closed island: digits are 0 and seconds take two places, so its width stands still while it counts.
  const ghostOf=t=>t.replace(/(剩 )\d( 秒)/,'$100$2').replace(/\d/g,'0').replace('快好了','剩 00 秒');
- return {viewOf,wayOf,shapeOf,stageKey,ratioName,wayUp,span,longLeft,shortLeft,rowTime,ghostOf,halted};
+ // A finished job can still be active for one poll. Only a different job has taken its place.
+ function keepResult(n,current,active){
+  if(n.batch?.warned||!n.on&&current!==n.id)return true;
+  return n.age<=1.8&&(!active||active===n.id);
+ }
+ return {viewOf,wayOf,shapeOf,stageKey,ratioName,wayUp,span,longLeft,shortLeft,rowTime,ghostOf,halted,keepResult};
 })();
 // END PURE
 
@@ -469,16 +474,15 @@ function createIsland(){
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
   show(b,id){
    const j=jobOf(id);if(!j)return;
-   if(b.closest('#isleFoot')&&data.batch?.ids.includes(id)&&data.batch.total>1){hide();studio.gather(j);read(id);return;}
    openImagePreview(j,b,()=>data.jobs.filter(x=>placeOf(x)===placeOf(j)&&!x.archived_at),null);
   },
   cell(b,id){
    const ids=view.series.frames.map(f=>f.id),j=jobOf(id);
    if(j)openImagePreview(j,b,()=>ids.map(jobOf).filter(Boolean));else noctqRead.open(ids,id,Number(b.dataset.at));
   },
-  words(b,id){noctqRead.from(jobOf(id));},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
+  words(b,id){noctqRead.from(jobOf(id));},set(b){deeds.group(b,view.id);},
   first(b,id){const j=otherOf(jobOf(id));if(j)deeds.show(b,j.id);},
-  group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
+  group(b,id){const of=news.find(n=>n.id===id)?.batch??(data.batch?.ids.includes(id)?data.batch:null);hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;openImagePreview(j,b,()=>data.jobs);showDetails();},
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
@@ -486,7 +490,7 @@ function createIsland(){
   box(b,id){const j=jobOf(id);hide();studio.toBox(j&&{...j,reference_url:studio.box('change').text.trim()&&j.reference_url?j.reference_url:''});caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
   line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
  };
- sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(['show','cell','set'].includes(b.dataset.act)&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
+ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(['show','group','cell','set'].includes(b.dataset.act)&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 
  // ---- what is over, until it was seen ----
  // {id, job, kind: done, bad or halt, at, on: it lay on the canvas, batch, again, first, missed, back: its words are in the box again, last: the last step picture}
@@ -522,7 +526,7 @@ function createIsland(){
    if(n.kind==='halt')return n.batch?n.batch.done<n.batch.total:n.age<4;
    if(n.kind==='bad')return !(failureRead(n.id)&&n.age>1.5); // Its reason was on the screen.
    if(n.again)return n.age<60;
-   return !((n.on||now2===n.id)&&!n.batch?.warned&&(n.age>1.8||!!data.active)); // It lies on the canvas.
+   return isleView.keepResult(n,now2,data.active);
   });
   for(const n of before)if(n.last&&!news.includes(n))URL.revokeObjectURL(n.last);
   if(trained&&el('trainDialog').open){trained=null;keep(sessionStorage,TRAINED,null);}

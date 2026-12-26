@@ -1,4 +1,4 @@
-/* The pictures of one press side by side, see four.js. wall.css has the look of a cell in the grid of all of them. */
+/* Live cells on the canvas and island. See four.js. */
 .four>.cell{position:absolute}
 #canvasSet.four{overflow:hidden;pointer-events:none}
 #canvasSet.four>.cell{pointer-events:auto}

@@ -38,14 +38,14 @@ const noctqFour=(()=>{
   }else if(state==='lost')cell.append(...lacking(j));
   cell.append(number);cell.dataset.id=j?.id??'';cell.dataset.at=i;return cell;
  }
- // One cell for each of all: {i: its place, job, state}. Only what changed is built anew. wire(cell, one) says what a press does. lay: where they stand, or none for a grid that the page lays out itself.
- function fill(box,all,wire,lay=null,left=0,top=0){
-  box.classList.toggle('four',!!lay);box.classList.toggle('tiny',!!lay&&(lay.h<48)); // On the smallest phones a cell of the island has room for its number only.
+ // Only replace cells that changed. The canvas and the island use the same positions.
+ function fill(box,all,wire,lay,left,top){
+  box.classList.toggle('tiny',lay.h<48); // A small cell has room for its number only.
   while(box.children.length>all.length)box.lastChild.remove();
   all.forEach((one,k)=>{
    const {job:j}=one,state=one.state??=stateOf(j),key=[state,j?.id,one.i].join(),old=box.children[k];let cell=old;
    if(old?.dataset.key!==key){cell=cellOf(one,old);cell.dataset.key=key;wire(cell,one);if(old){const had=old===document.activeElement;old.replaceWith(cell);if(had)cell.focus({preventScroll:true});}else box.append(cell);}
-   const at=lay?.boxes[k];for(const [name,v] of [['left',at&&left+at.x],['top',at&&top+at.y],['width',at&&lay.w],['height',at&&lay.h]]){const to=at?v+'px':'';if(cell.style[name]!==to)cell.style[name]=to;}
+   const at=lay.boxes[k];for(const [name,v] of [['left',left+at.x],['top',top+at.y],['width',lay.w],['height',lay.h]]){const to=v+'px';if(cell.style[name]!==to)cell.style[name]=to;}
    if(state!=='now')return;
    const img=cell.querySelector('img'),src=j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';if(src&&img.getAttribute('src')!==src)img.src=src;cell.style.setProperty('--done',j.total>0?j.step/j.total:0);
   });
@@ -53,9 +53,9 @@ const noctqFour=(()=>{
  // The button on the fourth cell: how many have no cell. It leads to all of them.
  // short: that cell has words of its own, and a long name would lie on them.
  function rest(b,total,lay,left=0,top=0,short=false){
-  b.hidden=!lay||total<5;if(b.hidden)return;
+  b.hidden=total<5;if(b.hidden)return;
   const at=lay.boxes[3],small=lay.h<76||lay.w<84,words=small||short?'+'+(total-4):'還有 '+(total-4)+' 張';if(b.textContent!==words)b.textContent=words;b.classList.toggle('tight',small);b.classList.toggle('short',short&&!small);b.classList.toggle('slim',small&&lay.h>=76);
-  b.setAttribute('aria-label','還有 '+(total-4)+' 張，全部一起看');
+  b.title='還有 '+(total-4)+' 張，全部一起看';b.setAttribute('aria-label',b.title);
   b.style.left=left+at.x+lay.w+'px';b.style.top=top+at.y+lay.h+'px';
  }
  // Where the work is in a series: the picture that is drawn, else the last one that there is.
