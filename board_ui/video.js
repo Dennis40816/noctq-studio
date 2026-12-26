@@ -24,7 +24,7 @@
  // ---- the choices
  const NOTES={
   way:{told:'Qwen4 先看圖，把你的話寫成完整描述。你看過、改過，再做影片。動作比較準。',lively:'直接用你的句子，不經過 Qwen4。動作比較大，鏡頭可能自己動。'},
-  size:{draft:'約 1 分半，畫質低。先看動作對不對，滿意再按「做成大的」，動作會一樣。',fast:'約 2 分半。跟著圖片的比例，約 864 × 480。',tall:'約 3 分半。直式，圖片比例不同時會裁掉邊緣。',large:'約 4 分半。跟著圖片的比例，約 1344 × 768。'}};
+  size:{draft:'約 1 分半，畫質低。先看動作對不對，滿意再按「做成大的」，動作會一樣。',fast:'約 2 分半。跟著圖片的比例，約 864 × 480。',tall:'約 3 分半。直式，圖片比例不同時會裁掉邊緣。',large:'約 4 分。跟著圖片的比例，約 1344 × 768。'}};
  const kept=name=>localStorage.getItem('noctq.video.'+name),chosen={};
  function choose(name,value){
   const box=by(name),all=[...box.children];if(!all.some(b=>b.dataset.is===value))value=all[0].dataset.is;
