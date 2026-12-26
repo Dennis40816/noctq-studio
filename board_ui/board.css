@@ -25,6 +25,8 @@
 [hidden]{display:none!important}
 /* A stroke sideways belongs to the page. Else the browser takes it for its own way back, and the page is gone. */
 html,body{height:100%;overscroll-behavior-x:none}
+/* Two fingers never enlarge the page: its lower edge would be out of sight then. Pictures have their own way to grow. A browser that is told to enlarge every page still can, and then two fingers make it small again. */
+html:not(.page-large){touch-action:pan-x pan-y}
 /* Every box that scrolls down needs it by itself. A row that scrolls sideways is a box of its own, so it still does. */
 body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#addsMore,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
 html{scrollbar-color:#ffffff30 transparent}
@@ -825,7 +827,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
  .zoom-sign:not([hidden]){position:absolute;z-index:3;left:50%;bottom:var(--s4);translate:-50%;display:flex;align-items:center;justify-content:center;gap:var(--s1);width:104px;height:40px;padding:0;border:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;contain:strict}
  .zoom-sign svg{width:18px;height:18px}
  #trialStage .zoom-sign{left:auto;right:var(--s4);translate:none} /* the knob of the line is in the middle */
- img{touch-action:pan-x pan-y} /* Two fingers on a picture make the picture large, see pair in board.js. On the page around it they make the page large. */
+ img{touch-action:pan-x pan-y} /* Two fingers on a picture make the picture large, see pair in board.js. */
  :is(.image-preview-frame,.compare-track,#canvasFrame) img{touch-action:none}
  .page-large img{touch-action:pan-x pan-y pinch-zoom} /* The page itself is large. Two fingers make it small again, also on a picture. */
  .page-large :is(#canvasFrame,.image-preview-frame,.compare-track,#drawCanvas,#trialCut,.pic-turn,:is(.image-preview-frame,.compare-track,#canvasFrame) img){touch-action:pinch-zoom}
