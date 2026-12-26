@@ -708,7 +708,7 @@ const flows = {
     await p.run(`window.kept={area:regionFile};fetch(slots[0].url).then(r=>r.blob()).then(b=>{kept.second=new File([b],'參考圖.png',{type:b.type});})`); await p.until('!!kept.second');
     const put = ([area, second, style, odd, words]) => `(()=>{const put=(id,v)=>{const e=document.getElementById(id);e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));};hideToast();hideNotice();
       if(${second}!==!!slots[1])${second}?setSlot(1,kept.second,'參考圖',URL.createObjectURL(kept.second)):setSlot(1);
-      regionFile=${area}?kept.area:null;document.querySelector('#regionClear').hidden=!regionFile;setArt(${style}?{key:'s:'+looks[1].id,values:{}}:{...NO_ART});put('testSeed',${odd}?'123456789':'');quantity.value=${odd}?'4':'1';quantity.oninput();setSteps(${odd}?'fine':'full');
+      regionFile=${area}?kept.area:null;document.querySelector('#regionClear').hidden=!regionFile;setArt(${style}?{key:'s:'+looks[1].id,values:{}}:{...NO_ART});put('testSeed',${odd}?'123456789':'');quantity.value=${odd}?'4':'1';quantity.oninput();setSteps(${odd}?'fine':'all');
       putWords(${JSON.stringify(line)}.repeat(${words}),null);studio.make(true);studio.refresh();})()`;
     const look = `(()=>{const bad=[],seen=e=>!!e&&e.checkVisibility({visibilityProperty:true,opacityProperty:true}),box=e=>e.getBoundingClientRect(),q=s=>document.querySelector(s),name=e=>'#'+(e.id||e.closest('[id]')?.id)+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,12)+'"';
       const s=getComputedStyle(prompt),r=box(prompt),lines=Math.floor((Math.min(innerHeight,r.bottom)-Math.max(0,r.top)-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)+2)/parseFloat(s.lineHeight));
