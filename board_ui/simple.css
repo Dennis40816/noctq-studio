@@ -1,7 +1,7 @@
 /* The short way: one sentence, one button, one line that says what was decided. Read after home.css. */
 
 /* ---- a sentence that waits for another picture, offered in the panel while the box is empty */
-#apartRow:not([hidden]),#afterRow:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-width:0;padding:0 10px;font-size:14px;color:var(--dim)}
+#apartRow:not([hidden]),#afterRow:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;padding:0 var(--s2);font-size:14px;color:var(--dim)}
 #apartSays{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #apartRow>.text-action,#afterRow>.text-action{flex:none;min-height:44px;padding:0}
 /* ---- one line below the picture: the worst of it, and one button */
@@ -10,87 +10,81 @@
 #repairSays{color:var(--dim)}
 
 [data-view=home] :is(#apartRow,#afterRow){display:none}
-#modeNew.waits::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--hue);vertical-align:2px}
+#modeNew.waits::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--hue);vertical-align:2px}
 
 /* ---- the line that says what was decided. It is as wide as the box, and opens the sheet. What is unusual hangs on it with a × of its own. */
-#form{--in:12px} /* from the edge of the line to its sign: the words above it and the signs below begin there too */
-#setRow{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;min-width:0;border-radius:14px;background:#ffffff0a}
-#setRow>#setOpen{flex:1 1 auto;min-width:min(100%,180px);min-height:44px;height:auto;gap:10px;padding:6px 12px 6px var(--in);border-radius:14px;font-size:15px;text-align:left}
+#setRow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;border-radius:14px;background:#ffffff0a}
+#setRow>#setOpen{flex:1 1 auto;min-width:min(100%,180px);min-height:var(--control);height:auto;gap:var(--s1);padding:var(--s1) var(--in);border-radius:14px;font-size:15px;text-align:left}
 #setRow>#setOpen>#setWords{flex:0 1 auto;min-width:0;color:var(--text)}
 #setRow #setTime{flex:none;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #setRow #setTime:empty{display:none}
 #setOpen>svg{flex:none;width:16px;height:16px;margin-left:auto;color:var(--dim);transition:transform .15s}
 #setOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
 #oddThings{display:contents}
-#oddRow{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;padding:4px 6px 6px}
+#oddRow{display:flex;flex-wrap:wrap;gap:var(--s2);min-width:0;max-width:100%;padding:var(--s2)}
 #oddRow:not(:has(.chip:not([hidden]))){display:none}
-#setRow .chip{min-height:36px;max-width:100%;margin:0;overflow:hidden;white-space:nowrap}
+#setRow .chip{min-height:var(--control);max-width:100%;margin:0;overflow:hidden;white-space:nowrap}
 #setRow .chip>span{overflow:hidden;text-overflow:ellipsis}
-.tools{flex-wrap:wrap;row-gap:12px}
-.tools>#submit{flex:0 0 auto}
-#form>.tools{margin-top:2px}
-#desktop:not([data-view=home]) #form>.tools{margin-top:6px}
-.tools #addImage{gap:7px;padding:0 12px 0 calc(var(--in) - 5px);font-size:15px}
+.tools #addImage{padding:0 var(--in);font-size:15px}
 #addImage>svg{flex:none}
 #chips>:is(#homeArt,#circleOpen){font-size:15px}
 
 /* ---- the sheet: five rows, and one more for the rest */
-#setBox>.set-group{display:block;margin:0;padding:12px 4px 2px;font:600 13px/1.4 var(--face);color:var(--dim)}
-#setBox>.set-group.always{padding-top:6px}
+#setBox>.set-group{display:block;font:600 13px/1.4 var(--face);color:var(--dim)}
 #desktop:not([data-view=home]) #setBox>.set-group{display:none}
 #setBox>section>.with-tip{align-self:center}
-#setBox #shapeQuick{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));justify-self:stretch}
-#shapeQuick,#artQuick,#writeQuick{display:flex;flex-wrap:wrap;gap:2px;min-width:0;padding:0;background:none}
+#setBox #shapeQuick{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(32px,2em),1fr));justify-self:stretch}
+#shapeQuick,#artQuick,#writeQuick{display:flex;flex-wrap:wrap;gap:var(--s2);min-width:0;padding:0;background:none}
 #setBox #shapeQuick[hidden]{display:none}
-#shapeQuick>button,#artQuick>button,#writeQuick>button{flex:0 1 auto;min-width:44px;max-width:100%;min-height:44px;padding:0 10px;border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#shapeQuick>button{padding:0 2px}
+#shapeQuick>button,#artQuick>button,#writeQuick>button{flex:0 1 auto;min-width:44px;max-width:100%;min-height:var(--control);padding:0 var(--s2);border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shapeQuick>button{min-width:0;padding:0}
 #shapeBox>#shapes{grid-column:2}
 #shapes[hidden]{display:none!important}
-.picks{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
+.picks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0}
 #setBox .picks>.pop{flex:none;max-width:100%}
-#setBox .picks>.pop>summary,[data-view=home] #setBox .picks>.pop>summary,.column #setBox .picks>.pop>summary{display:flex;gap:8px;width:auto;min-height:44px;padding:0 10px;font-size:14px;color:var(--dim)}
+#setBox .picks>.pop>summary{display:flex;gap:var(--s1);width:auto;min-height:var(--control);padding:0 var(--s2);font-size:14px;color:var(--dim)}
 #setBox .picks>.pop>summary>b{font-weight:450}
 #setBox .picks>#writeMenu:not(.chosen)>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
 #setBox .picks>#writeMenu.chosen>summary{color:var(--text)}
-#exampleMenu .extras>:is(#qualityBox,#stepsBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+#exampleMenu .extras>:is(#qualityBox,#stepsBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
 #exampleMenu .extras>#backdropBox>.lasts{flex:1 1 100%}
 #findSetting{width:100%;min-height:44px;margin:0}
-#findSaid{display:grid;gap:2px}
+#findSaid{display:grid;gap:var(--s2)}
 #findSaid[hidden]{display:none}
 .finding>section{display:none!important}
-.found-way{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0 12px;border:0;border-radius:12px;background:#ffffff0a;color:var(--text);text-align:left;cursor:pointer}
+.found-way{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:48px;padding:0 var(--s4);border:0;border-radius:12px;background:#ffffff0a;color:var(--text);text-align:left;cursor:pointer}
 .found-way:hover{background:var(--hover)}
 .found-way>strong{font-weight:500}
 .found-way>small{color:var(--dim);text-align:right}
 .extras>.found{box-shadow:0 0 0 2px var(--hue);border-radius:12px}
-.lasts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;font-size:14px;color:var(--dim)}
+.lasts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);font-size:14px;color:var(--dim)}
 #setBox .lasts .switch>button{min-height:40px}
 #setUsual{flex:none;min-height:44px;margin-right:auto;padding:0;white-space:nowrap}
 #setUsual::after,#addsMore .text-action::after{inset:0} /* It is large enough itself. */
 #setBox>.foot{align-items:center}
 
 /* ---- on home */
-[data-view=home] .tools{gap:12px 6px}
-[data-view=home] #setRow>#setOpen{padding:6px 12px 6px var(--in)}
-@media(max-width:599px){#form{--in:10px}}
-@media(max-width:345px){[data-view=home] #form{--in:12px}}
 @media(min-width:960px) and (min-height:501px){[data-view=home] #form:has(#setBox:not([hidden]))>#setRow{position:relative;z-index:41}}
 @media(min-width:600px) and (max-height:500px),(min-width:960px){
- [data-view=home] #setBox>.set-group{grid-column:1/-1;padding:4px 4px 0}
- [data-view=home] #setBox>.foot{grid-column:1/-1;padding:0 4px}
+ [data-view=home] #setBox>.set-group{grid-column:1/-1}
+ [data-view=home] #setBox>.foot{grid-column:1/-1}
 }
 @media(max-width:960px) and (max-height:300px){#desktop:not([data-view=home]):has(#prompt:focus) #setRow{display:none}}
 #setBox>section>.with-tip>strong{white-space:nowrap}
 /* A turned phone: the line stands at the left of the buttons, for there is width and no height. */
 @media(min-width:600px) and (max-height:500px){
- [data-view=home] #setRow{width:calc(100% - 350px)}
- [data-view=home] #form>.tools{align-self:flex-end;width:344px;margin-top:-54px}
+ [data-view=home]:not(.wide)>.composer>#form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,344px);align-content:end}
+ [data-view=home] #form>*{grid-column:1/-1}
+ [data-view=home] #form>#setRow{grid-column:1;align-self:end}
+ [data-view=home] #form>.tools{grid-column:2}
  [data-view=home] #setBox>.set-group{display:none}
 }
+@media(max-width:389px){
+ #artQuick>button{min-width:40px;padding-inline:var(--s1)}
+}
 @media(max-width:345px){
- .picks,#artQuick,#writeQuick,#setBox #shapeQuick{gap:0}
- #artQuick>button,#writeQuick>button,#setBox .picks>.pop>summary,[data-view=home] #setBox .picks>.pop>summary{padding:0 6px}
- [data-view=home] #setBox>.pop>summary{padding-left:4px}
+ #writeQuick>button,#artQuick>button{min-width:36px;padding-inline:0}
+ #setBox .picks>.pop>summary{padding-inline:var(--s1)}
  #setBox .picks>#writeMenu>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
  #setBox .picks>#writeMenu.chosen>summary{box-shadow:inset 0 0 0 1.5px var(--text)}
 }
@@ -99,61 +93,75 @@
 
 /* ---- what the sentence says itself, and what will be added to it */
 #setWords .said-so{text-decoration:underline;text-decoration-color:var(--hue);text-decoration-thickness:2px;text-underline-offset:4px}
-#addsRow:not([hidden]){display:grid;min-width:0;margin-bottom:-4px}
-#addsOpen{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;padding:0 12px 0 var(--in);border:0;border-radius:12px;background:none;color:var(--dim);font-size:14px;text-align:left;cursor:pointer}
+#addsRow:not([hidden]){display:grid;min-width:0;gap:var(--s2)}
+#addsOpen{display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:44px;padding:0 var(--in);border:0;border-radius:12px;background:none;color:var(--dim);font-size:14px;text-align:left;cursor:pointer}
 #addsOpen:not(:disabled):hover{color:var(--text)}
 #addsOpen:disabled{cursor:default;opacity:1}
 #addsOpen:disabled>svg{display:none}
 #addsSays{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #addsOpen>svg{flex:none;width:16px;height:16px;transition:transform .15s}
 #addsOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
-#addsMore{padding:0 var(--in) 8px}
-#addsText{scrollbar-width:thin;max-height:min(7lh,24dvh);margin:0 0 4px;overflow:auto;white-space:pre-wrap;font-size:15px;line-height:1.6;color:var(--text)}
+#addsMore:not([hidden]){display:grid;gap:var(--s4);padding:0 var(--in)}
+#addsText{scrollbar-width:thin;max-height:min(7lh,24dvh);overflow:auto;white-space:pre-wrap;font-size:15px;line-height:1.6;color:var(--text)}
 /* On home the words give way for it, and the button stays where it is, or nearly. */
 [data-view=home] #form:has(#addsMore:not([hidden]))>#prompt:not(#x){min-height:calc(1lh + 16px)}
 [data-view=home] #addsText{max-height:clamp(3lh,100dvh - 700px,7lh)}
 @media(min-width:821px){[data-view=home] #addsText{max-height:3lh}}
-@media(max-width:820px){#desktop[data-view=home]:not(.typing,.wide):has(#addsMore:not([hidden])){--room:clamp(8px,100dvh - 790px,180px)}}
-#addsMore>.row{gap:4px 18px;flex-wrap:wrap}
+@media(max-width:820px){#desktop[data-view=home]:not(.typing,.wide):has(#addsMore:not([hidden])){--room:var(--s2)}}
 #addsMore .text-action{min-height:44px;padding:0}
 /* Where the page is low, the words and the button come first. So does a message. */
 @media(max-height:620px){#addsRow:not([hidden]){display:none}}
 @media(max-height:760px){:is(body:has(>#toast:not([hidden])),body:has(#notice:not([hidden]))) #addsRow:not([hidden]){display:none}}
 
 /* ---- what a picture that came along is for */
-#takeRow{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;padding:0 var(--in);font-size:14px;color:var(--dim)}
+#takeRow{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;font-size:14px;color:var(--dim)}
 #takeRow[hidden],#refGrid.folded~#takeRow,.v154-roles.aside{display:none}
-#takeFirst:not([hidden]){display:flex;align-items:center;gap:4px;min-width:0}
+#takeFirst:not([hidden]){display:flex;align-items:center;gap:var(--s2);min-width:0}
 #takeRow :is(button,label){min-height:44px}
+#takeFirst>#takeWords{min-height:calc(44px + 2*var(--join))}
 #takeSecond:not([hidden]){display:flex;flex-wrap:wrap;min-width:0}
-@media(max-width:820px){#takeRow .switch>button,#takeRow .switch>label>span,#takeWords{padding-inline:9px}#takeFirst>.tip{display:none}}
+@media(max-width:820px){#takeRow .switch>button,#takeRow .switch>label>span,#takeWords{padding-inline:var(--s2)}#takeFirst>.tip{display:none}}
 #takeRow .switch>label{display:flex}
 #takeRow .switch>label>span{display:flex;align-items:center}
 .style-adopted summary{display:flex;align-items:center;min-height:44px}
 .style-adopted .text-action{min-height:44px}
-#takeSecond>button{padding-inline:9px}
+#takeRow #takeSecond>button{padding-inline:var(--s2);min-height:40px}
+/* Keep the second picture’s purpose on one line beside its label when space permits. */
+@media(max-width:380px),(max-height:500px){#takeRow #takeSecond>button{padding-inline:var(--s1)}}
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ /* Two pictures use the last line for both the settings and the button. */
+ .making:not(.wide) #form:has(#takeSecond:not([hidden])):has(#circleOpen[hidden]):has(#setBox[hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);overflow:auto;scrollbar-width:none}
+ .making #form:has(#takeSecond:not([hidden])) #prompt:not(:focus){max-height:1lh}
+ .making #form>*{grid-column:1/-1}
+ .making #form>#setRow{grid-column:1;align-self:end}
+ .making #form>.tools{grid-column:2}
+ .making #chips:has(#addImage[hidden]):has(#circleOpen[hidden]){display:none}
+}
 
 /* The rest of 補寫 stands in the same row. What it holds is named only when it is chosen. */
 #setBox .picks>#writeMenu:not(.chosen)>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
 /* A computer: the steps have the whole width, for every word. The way back to the usual stands at the right of the first heading. */
 @media(min-width:960px) and (min-height:501px){
- [data-view=home] #setBox>.set-group.always{order:-2;grid-column:1;align-self:center}
- [data-view=home] #setBox>.foot{order:-1;grid-column:2;align-self:center;padding:0 4px}
+ [data-view=home] #setBox>.set-group.always{order:-2;grid-column:1;align-self:stretch;align-content:center}
+ [data-view=home] #setBox>.foot{order:-1;grid-column:2;align-self:center}
  [data-view=home] #setUsual{min-height:32px}
  [data-view=home] #setBox>#wayBox{grid-column:1/-1}
  #setBox .picks>#writeMenu>summary>#writeLabel{position:absolute;clip-path:inset(50%)}
  #setBox .picks>#writeMenu.chosen>summary{box-shadow:inset 0 0 0 1.5px var(--text)}
 }
 /* A turned phone has two columns, so the steps and the way back stand side by side. */
+@media(min-width:600px) and (max-height:500px),(min-width:960px){
+ #writeQuick>button,#setBox .picks>.pop>summary{min-width:36px;padding-inline:var(--s1)}
+}
 @media(min-width:600px) and (max-height:500px){
  [data-view=home] #setBox>#wayBox{grid-column:1;min-width:0}
- [data-view=home] #setBox>.foot{order:1;grid-column:2;align-self:center;padding:0 4px}
+ [data-view=home] #setBox>.foot{order:1;grid-column:2;align-self:center}
  [data-view=home] #setBox>#setEnd{order:2}
 }
 /* A low page: what was learnt takes one row, and the hint has said its word. */
 @media(max-height:500px){
  #intentHint:has(~#adoptedStyle:not([hidden])){display:none}
- .style-adopted:not([hidden]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:12px}
+ .style-adopted:not([hidden]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:var(--s2)}
  .style-adopted:has(details[open]){display:block}
  .style-adopted>.row>span{display:none}
 }

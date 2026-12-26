@@ -4,7 +4,7 @@
    The mouse waits a moment on the row or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
 (() => {
  'use strict';
- const MOST=5,REST=350,GAP=10,EDGE=8;
+ const MOST=5,REST=350;
  const fan=document.createElement('div'),grid=document.createElement('div'),words=document.createElement('p'),foot=document.createElement('div');
  const bin=btn('',()=>{const {id,trigger,where}=from;close();void trashFamily(id,trigger,null,where);},'button fan-bin');foot.className='fan-foot';
  fan.id='fan';fan.popover='manual';fan.hidden=true;fan.setAttribute('role','group');grid.className='fan-grid';words.className='fan-words';foot.append(words,setIcon(bin,'整組移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));bin.append('刪整組');bin.tabIndex=-1;fan.append(grid,foot);document.body.append(fan);
@@ -21,7 +21,8 @@
   const had=document.activeElement?.closest?.('#fan')&&document.activeElement.dataset.id;
   // The cells stand in the shape of the cover, and as large as six of them find room.
   const cells=shown.length+1,low=innerHeight<500,columns=low?cells:cells===4?2:Math.min(3,cells),cover=shown.find(j=>j.result)?.result.size,shape=Math.max(.8,Math.min(1.5,cover?.[1]?cover[0]/cover[1]:4/3));
-  const wide=Math.min(finger.matches?132:150,(innerWidth-2*EDGE-20-8*(columns-1))/columns,((innerHeight-90)/Math.ceil(cells/columns)-8)*shape);
+  const space=spacing('s2'),frame=2*(space+spacing('side'));
+  const wide=Math.min(finger.matches?132:150,(innerWidth-frame-space*(columns-1))/columns,((innerHeight-frame-spacing('control'))/Math.ceil(cells/columns)-space)*shape);
   grid.style.gridTemplateColumns='repeat('+columns+','+Math.floor(wide)+'px)';grid.style.setProperty('--shape',String(shape));
   const old=new Map(buttons().map(b=>[b.dataset.id,b]));
   grid.replaceChildren(...shown.map(j=>{
@@ -51,15 +52,16 @@
  }
  function place(){
   const {trigger,at}=from,a=(inLibrary(trigger)&&trigger.matches('.job-family')?holder(trigger).querySelector('.preview'):trigger).getBoundingClientRect(),b=fan.getBoundingClientRect();
-  const inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE)),under=Math.max(EDGE,document.querySelector('#islePill').getBoundingClientRect().bottom+4); // The island stays free where it can.
+  const space=spacing('s2');
+  const inside=(v,size,room)=>Math.max(space,Math.min(v,room-size-space)),under=Math.max(space,document.querySelector('#islePill').getBoundingClientRect().bottom+space); // The island stays free where it can.
   let left=inside(a.left+a.width/2-b.width/2,b.width,innerWidth),top;
   if(at){ // Never under the finger that opened it.
-   const above=Math.min(a.top-GAP,at.y-28)-b.height,over=at.y-28-b.height;
+   const above=Math.min(a.top-space,at.y-28)-b.height,over=at.y-28-b.height;
    if(above>=under)top=above;else if(over>=under)top=under;
-   else if(at.y+36+b.height<=innerHeight-EDGE)top=at.y+36;
-   else if(over>=EDGE)top=EDGE;
+   else if(at.y+36+b.height<=innerHeight-space)top=at.y+36;
+   else if(over>=space)top=space;
    else{top=inside(at.y-b.height/2,b.height,innerHeight);const side=at.x>innerWidth/2?at.x-40-b.width:at.x+40;left=inside(side,b.width,innerWidth);}
-  }else top=a.top-GAP-b.height>=under?a.top-GAP-b.height:a.bottom+GAP+b.height<=innerHeight-EDGE?a.bottom+GAP:inside(Math.max(under,a.top),b.height,innerHeight);
+  }else top=a.top-space-b.height>=under?a.top-space-b.height:a.bottom+space+b.height<=innerHeight-space?a.bottom+space:inside(Math.max(under,a.top),b.height,innerHeight);
   fan.style.left=Math.round(left)+'px';fan.style.top=Math.round(top)+'px';
  }
  function open(trigger,{focus=false,hover=false,at=null}={}){

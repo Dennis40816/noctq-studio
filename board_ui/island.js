@@ -277,9 +277,9 @@ function createIsland(){
   if(open||moves.length)return;
   const top=parseFloat(getComputedStyle(pill).top),wide=innerWidth,typing=keyed(),lone=!!v.lone||typing,tiny=!!v.small||lone,soft=document.querySelector('[data-keep=soft]');
   const free=keep=>{
-   const gaps=[];let from=8;
+   const gaps=[],gap=spacing('s2');let from=gap;
    const taken=[...document.querySelectorAll(keep+',.side,.history,#styleAnswer')].filter(x=>x.checkVisibility()).map(x=>x.getBoundingClientRect()).filter(r=>r.width&&r.top<top+48&&r.bottom>top-4).sort((a,b)=>a.left-b.left);
-   for(const r of taken){if(r.left-6>from)gaps.push([from,r.left-6]);from=Math.max(from,r.right+6);}if(wide-8>from)gaps.push([from,wide-8]);
+   for(const r of taken){if(r.left-gap>from)gaps.push([from,r.left-gap]);from=Math.max(from,r.right+gap);}if(wide-gap>from)gaps.push([from,wide-gap]);
    return gaps;
   };
   const rooms=[free('[data-keep]'),...(soft&&!v.rest?[free('[data-keep]:not([data-keep=soft])')]:[])];
@@ -302,18 +302,20 @@ function createIsland(){
  let kind='',holding=false;
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
-  const vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,w=two?Math.min(vw-16,880):Math.min(vw-16,560),h=Math.min(vh-16,two&&!low?820:9999),inner=w-32;
+  const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,w=two?Math.min(vw-2*gap,880):Math.min(vw-2*gap,560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
   const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;
   // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
-  const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+10));
-  const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,4);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
-  const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+14:0; // two lines of the sentence
+  const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+gap));
+  const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,gap);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
+  const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+spacing('s4'):0; // two lines of the sentence
   let next='stack',size=[inner,0],lw=0,first=false,tight=false; // first: the card stands before everything else. tight: the finished stages stand below the others.
   if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
   else if(form){
-   const room=h-149,end=v.way.findIndex(x=>x.key==='end'),way=(end<0?Math.max(0,v.way.length-1):end)*34+65,above=room-68-tall-says-way,whole=fit(form,inner,vh*.34); // 149: the head and the foot. 34: a row of the way. 65: the one that runs.
+   // Reserve the heading, footer and the space used by the current step even before its bar appears.
+   const section=spacing('s4'),row=22+gap,active=44+2*gap,room=h-(52+44+1+4*section);
+   const end=v.way.findIndex(x=>x.key==='end'),way=(end<0?Math.max(0,v.way.length-1):end)*row+active,above=room-(20+gap+2*section)-tall-says-way,whole=fit(form,inner,vh*.34);
    if(r>1.1&&above>=Math.min(120,whole[1]))size=fit(form,inner,Math.min(vh*.34,above));
-   else{size=fit(form,Math.min(inner*.54,inner-152),Math.min(420,vh*.44));next='side';first=Math.max(size[1]+48,v.way.length*34+49)+20+says+tall>room;tight=first&&tall+way-14>room;}
+   else{size=fit(form,Math.min(inner*.54,inner-128-section),Math.min(420,vh*.44));next='side';first=Math.max(size[1]+48,v.way.length*row+active-row)+section+says+tall>room;tight=first&&tall+way+section>room;}
   }
   for(const [k,x] of Object.entries({'--w':w,'--h':h,'--pw':size[0],'--ph':size[1],'--lw':lw}))if(isle.style.getPropertyValue(k)!==x+'px')isle.style.setProperty(k,x+'px');
   isle.toggleAttribute('data-low',low);isle.toggleAttribute('data-bare',bare);isle.toggleAttribute('data-tight',tight);
@@ -348,7 +350,7 @@ function createIsland(){
   const s=v.shape,all=v.series.frames.map(f=>data.jobs.find(j=>j.id===f.id)),n=all.length,[bw,bh]=fit(s,44,44);
   part(el('islePic'),['set',v.series.frames[0].id,s.name,s.up,s.exact,s.base].join(),()=>'<div class="i-held"><div class="i-frame four" role="group" aria-label="這一批的圖"></div><button type="button" class="four-more" data-act="set" data-id="'+(v.id??'')+'"></button>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span>'
    +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</p>',q=>{
-   const frame=q('.i-frame'),lay=noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,4),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
+   const frame=q('.i-frame'),lay=noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,spacing('s2')),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
    noctqFour.fill(frame,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
    noctqFour.rest(q('.four-more'),n,lay,left,top);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
    if(s.base){q('.i-before').hidden=!holding;mark(q('.i-base'),'aria-pressed',String(!!holding));}

@@ -26,6 +26,55 @@
 4. 提交並推送。
 5. 看 CI 結果。失敗時，下一個提交就修好它，或還原造成失敗的提交。
 
+## Page spacing
+
+Choose the distance by how closely the two things belong together. The scale
+is in `:root` in `board_ui/board.css`. Use the same values in every window.
+
+| Token | CSS px | Where to use it |
+| --- | ---: | --- |
+| `--s1` | 4 | An icon and its word inside a control, or a title and its short explanation |
+| `--s2` | 8 | Buttons, chips, tabs or thumbnails in a row or grid, a label and its field, or rows in a list |
+| `--s4` | 16 | Between settings, from text to its actions, and around the main action. On a phone, also at the page sides and inside windows, sheets, cards and panels |
+| `--s5` | 24 | Between sections. On a computer, also at the page sides and inside windows |
+| `--s6` | 32 | Only between large parts of an otherwise empty page |
+
+Three exceptions have names and a comment beside the scale.
+
+| Token | CSS px | Why |
+| --- | ---: | --- |
+| `--join` | 2 | A narrow seam keeps the parts of a joined switch together |
+| `--wall-gap` | 2 | A narrow seam keeps the pictures on the wall large |
+| `--in` | 12 | Side padding inside a button or field when 16 px would leave too little room at 360 px |
+
+- Set `gap` on the parent and use its padding for the outside edges. Hiding a
+  child should remove its space too. Use the scale for any remaining margins.
+- Keep separate controls at least 8 px apart. Use one gap for both axes so
+  a wrapped row keeps the same spacing. Center controls on one line and match
+  their heights. `--control` is 48 px for a coarse pointer and 40 px otherwise.
+  A row whose controls already share a height can keep it.
+- Leave at least 16 px on every side of the main action, including the space
+  to the edge of its bar. Check the row above it when it wraps.
+- On short screens the new picture sheet uses 8 px list rows. Use the same
+  compact list when extra batch choices need another row. Keep 16 px free
+  above the action by adding the missing space inside its footer.
+- Align the title and close button, fields, lists, tabs and footer to the
+  same two edges. Reuse their shared rules in `board.css`. For page and window
+  padding, `--side` is 16 px for a coarse pointer or a width up to 820 px,
+  and 24 px otherwise. Add the safe area to the spacing, for example
+  `padding-bottom: calc(var(--side) + env(safe-area-inset-bottom))`.
+- When JavaScript places pictures or controls, read the token from the
+  computed style. If a distance needs to change, update the shared rule and
+  explain why.
+
+Run `node --test tests/spacing.test.cjs` to catch pixel values written directly
+in gap, margin or padding declarations, including in calculations. Run
+`python -s -B tests/test_page.py PageTest.test_gaps` to check visible neighbours
+at 412×836, 360×740, 412×836 with 130% text, 844×390 and 1440×900.
+Set `NOCTQ_PAGE_SHOTS` to an output folder for a screenshot and a JSON file
+of measurements per screen. Look at the pictures too. The space around a
+letter or icon can make equal boxes look uneven.
+
 ## 測試
 
 以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。

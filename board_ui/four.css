@@ -6,40 +6,42 @@
 .cell>span{position:relative}
 /* On an upright phone the place is as high as they need, also with the row of the other pictures below it. */
 @media(max-width:820px) and (min-height:501px){#desktop#desktop#desktop#desktop.abreast{--pic-h:var(--set-h)}}
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){#desktop#desktop.abreast>#about:not(.open){padding-left:10px}}
 /* The number has the look of the one on a group. */
 .cell-number,.four-more{border:0;background:#1a1a1cee;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap;box-shadow:0 0 0 1px #ffffff2e}
-.cell-number{position:absolute;z-index:1;right:6px;top:6px;display:flex;align-items:center;justify-content:center;gap:5px;min-width:26px;height:26px;padding:0 7px;border-radius:8px;font-size:14px}
+.cell-number{position:absolute;z-index:1;right:var(--s2);top:var(--s2);display:flex;align-items:center;justify-content:center;gap:var(--s1);min-width:26px;height:26px;padding:0 var(--s2);border-radius:8px;font-size:14px}
 /* This one is drawn: a dot beside its number, and the line at its lower edge. */
 .cell.drawing>.cell-number::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--hue)}
 .cell.waits{box-shadow:inset 0 0 0 1px var(--hair)}
 .cell.waits>.cell-number{background:none;color:var(--dim)}
 /* How many have no cell. It stands in the lower right corner of the fourth one. */
-.four-more:not([hidden]){position:absolute;z-index:6;translate:-100% -100%;margin:-6px 0 0 -6px;display:grid;place-items:center;height:28px;padding:0 10px;border-radius:9px;font-size:14px;cursor:pointer}
-.four-more::before{content:"";position:absolute;inset:-8px -8px -6px}
-.four-more.tight{height:24px;padding:0 7px;font-size:13px}
-.four-more.tight::before{inset:-6px -4px -6px}
+.four-more:not([hidden]){position:absolute;z-index:6;translate:calc(-100% - var(--s2)) calc(-100% - var(--s2));display:grid;place-items:center;height:28px;padding:0 var(--s2);border-radius:9px;font-size:14px;cursor:pointer}
+.four-more::before{content:"";position:absolute;inset:calc(-1*var(--s2))}
+.four-more.tight{height:24px;padding:0 var(--s2);font-size:13px}
+.four-more.tight::before{inset:calc(-1*var(--s2)) calc(-1*var(--s1))}
 @media(hover:hover){.four-more:hover{background:var(--moon);color:var(--on-moon)}}
 /* The wall: the cells lie in the large place, and one press on them is enough. */
 #canvasSurface:has(>#canvasSet:not([hidden]))>:is(#canvasFrame,#canvasWaiting,#stepCorner,#growLine,.blank,#bigOpen,#bigCount,#bigDrop){visibility:hidden!important}
 
 /* The page of the island. */
-#isle .i-frame.four{border-radius:10px;background:none}
+#isle .i-frame.four{--number-size:22px;border-radius:10px;background:none}
 #isle .i-frame.four::after{display:none}
 #isle .i-frame.four>.cell{border-radius:6px;background:#ffffff12 center/contain no-repeat;color:var(--dim);font-size:13px}
 #isle .i-frame.four>.cell.waits{box-shadow:inset 0 0 0 1px #ffffff2e}
+#isle .i-frame.four:not(.tiny)>.cell.waits{padding-inline-end:calc(var(--number-size) + var(--s2))}
 #isle .i-frame.four.dim>.cell>img{opacity:.4}
-#isle .i-frame.four .cell-number{right:4px;top:4px;min-width:22px;height:22px;padding:0 6px;border-radius:7px;font-size:13px}
-#isle .four.tiny .cell-number{left:3px;right:auto;top:3px;min-width:18px;height:18px;padding:0 5px;border-radius:6px;font-size:12px}
+#isle .i-frame.four .cell-number{right:var(--s1);top:var(--s1);min-width:var(--number-size);height:var(--number-size);padding:0 var(--s1);border-radius:7px;font-size:13px}
+#isle .four.tiny .cell-number{left:var(--s1);right:auto;top:var(--s1);min-width:18px;height:18px;padding:0 var(--s1);border-radius:6px;font-size:12px}
 .four.tiny .cell-number::before{display:none}
 .four.tiny>.cell>span{opacity:0}
 #isle .i-held>.i-before{position:absolute;inset:0;z-index:7;width:100%;height:100%;border-radius:10px;background:#0c0d12;object-fit:contain;pointer-events:none}
-#isle .i-held>.four-more{background:#1a1a1cee;padding:0 9px;font-size:13px}
-#isle .i-held>.four-more.tight{padding:0 7px}
+#isle .i-held>.four-more{background:#1a1a1cee;padding:0 var(--s2);font-size:13px}
+/* On a small tile the number and the count fit in opposite corners. */
+#isle .i-frame:has(+.four-more.tight:not([hidden])) .cell-number{left:var(--s1);right:auto}
+#isle .i-held>.four-more.tight{padding-inline:var(--s1);translate:calc(-100% - var(--s1)) calc(-100% - var(--s1))}
 /* The picture that they begin with stands below them, for on them it would hide one. */
 .i-held:has(>.four)+.i-cap{align-items:center}
 #isle .i-cap>.i-base{position:relative;left:auto;bottom:auto;flex:none}
 /* On home the square of what is drawn says which one of the series it is, above how far it is. */
-.sq.run>.cell-number{inset:0 0 50%;align-items:end;height:auto;padding:0 0 1px;background:none;box-shadow:none;font-size:13px;line-height:1.2}
-.sq.run>.cell-number~span{inset:50% 0 0;place-items:start center;padding-top:1px;line-height:1.2;font-weight:450;color:var(--dim)}
+.sq.run>.cell-number{inset:0 0 50%;align-items:end;height:auto;padding:0;background:none;box-shadow:none;font-size:13px;line-height:1.2}
+.sq.run>.cell-number~span{inset:50% 0 0;place-items:start center;line-height:1.2;font-weight:450;color:var(--dim)}
 @media(forced-colors:active){.cell,.cell-number,.four-more{border:1px solid}}
