@@ -371,7 +371,7 @@ function createIsland(){
  function drawSeries(v){
   const s=v.series,node=el('isleSeries');if(!s)return part(node,'',()=>'');
   const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
-  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="show" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
+  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="cell" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
    q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];if(!tile)return;picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }
@@ -467,11 +467,19 @@ function createIsland(){
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
-  show(b,id){if(b.matches('.i-tile'))return deeds.cell(b,id);const j=jobOf(id);if(!j)return;hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
-  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id,Number(b.dataset.at));},words(b,id){noctqRead.from(jobOf(id));},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
-  first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
+  show(b,id){
+   const j=jobOf(id);if(!j)return;
+   if(b.closest('#isleFoot')&&data.batch?.ids.includes(id)&&data.batch.total>1){hide();studio.gather(j);read(id);return;}
+   openImagePreview(j,b,()=>data.jobs.filter(x=>placeOf(x)===placeOf(j)&&!x.archived_at),null);
+  },
+  cell(b,id){
+   const ids=view.series.frames.map(f=>f.id),j=jobOf(id);
+   if(j)openImagePreview(j,b,()=>ids.map(jobOf).filter(Boolean));else noctqRead.open(ids,id,Number(b.dataset.at));
+  },
+  words(b,id){noctqRead.from(jobOf(id));},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
+  first(b,id){const j=otherOf(jobOf(id));if(j)deeds.show(b,j.id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
-  info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},
+  info(b,id){const j=jobOf(id);if(!j)return;openImagePreview(j,b,()=>data.jobs);showDetails();},
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},

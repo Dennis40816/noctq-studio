@@ -40,7 +40,6 @@ const noctqChain=(()=>{
 
  // ---- from the first picture on
  const rootOf=j=>stepsTo(j)[0],hasRoot=j=>{const first=rootOf(j);return first!==j||!!first.reference_url;};
- const show=j=>{by('fromRoot').hidden=!j||!hasRoot(j);};
  async function fromRoot(j){
   let first=rootOf(j);
   try{
@@ -68,9 +67,8 @@ const noctqChain=(()=>{
  function spent(){if(!lent)return;lent=false;testSeed.value='';renderSeed();}
  function wire(){
   by('afterFlip').onclick=()=>{const id=awaited();split=split===id?null:id;touchComposer();drawAfter();};
-  by('fromRoot').onclick=()=>{by('deeds').open=false;const j=data.jobs.find(x=>x.id===studio.current());if(j)void fromRoot(j);};
   by('regionAgain').onclick=()=>{by('regionPanel').open=false;sameSpot();};
   by('regionPanel').addEventListener('toggle',offer);
  }
- return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,show,hasRoot,borrow,lentNow,spent,after,drawAfter,wire});
+ return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,hasRoot,fromRoot,borrow,lentNow,spent,after,drawAfter,wire});
 })();
