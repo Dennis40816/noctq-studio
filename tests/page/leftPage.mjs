@@ -32,8 +32,8 @@ export async function leftPage({p, control, shown, text, circle, send}) {
   await p.run('studio.gather(data.jobs[0])'); await p.until(shown('#canvasSet .lost'));
   await look('stopped-412x836');
   check(/已停止/.test(await p.run(text('#canvasSet .lost'))) && /已停止/.test(await p.run(text('#aboutFacts'))), 'the caption agrees with the stopped picture');
-  await p.click('#canvasSet .ready'); await p.until(shown('#canvasEdit'));
-  await p.click('#canvasEdit');
+  await p.click('#canvasSet .ready'); await p.until(`imagePreview.open&&${shown('#previewEdit')}`);
+  await p.click('#previewEdit'); await p.until(`!imagePreview.open&&${shown('#prompt')}`);
   await control({mode: 'ok', steps_delay: .01, writer: JSON.stringify({zh: '左側的柔光，低彩度，細細的顆粒。', en: 'Soft light from the left, a muted palette, fine film grain and calm, even contrast.'})});
   await p.run('hideToast()');
   await p.type('#prompt', '夜晚的港口，船上有燈');

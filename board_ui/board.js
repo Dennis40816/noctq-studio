@@ -3220,6 +3220,7 @@ imagePreview.addEventListener('close',()=>{
  if(returnToDetails){const back=returnToDetails;returnToDetails=null;back();return;}
  el('imageCompare').onclick=null;
  if(studio.making()||el('compareDialog').open||el('readDialog').open&&!el('readDialog').contains(trigger))return;
+ if(document.activeElement?.closest('#fan'))return; // Somebody went on already.
  (trigger?.isConnected&&trigger.checkVisibility()?trigger:restingPlace()).focus({preventScroll:true});
 });
 // Two fingers on any picture of the page take it from there to the whole screen, whatever a press on it does. It never leaves the fingers.

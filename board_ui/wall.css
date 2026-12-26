@@ -39,11 +39,11 @@
 #reel,#reelMore{grid-column:2}
 
 /* What can be done with this picture. */
-.canvas-tools{display:flex;align-items:center;gap:var(--s2)}
+.canvas-tools{display:flex;align-items:center;justify-content:end;gap:var(--s2)}
 #canvasToolbar .ghost{min-width:var(--tool-size);height:var(--tool-size);padding-inline:0;gap:var(--s1);border-radius:14px}
 .canvas-tools>.pop>.sheet{left:auto;right:0;bottom:calc(100% + var(--s2));width:min(380px,calc(100vw - 32px));max-height:min(var(--menu),max(320px,var(--top) + var(--pic-h) - 16px))}
 #deeds>summary::after{display:none}
-.canvas-tools>:is(.ghost,.pop){flex:1 0 auto}
+.canvas-tools>:is(.ghost,.pop){flex:none}
 .canvas-tools>.pop>summary{width:100%}
 #toWall :is(b,i){font:inherit}
 #toWall{position:fixed;z-index:21;left:var(--side);top:var(--s2)}
