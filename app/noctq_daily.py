@@ -3,8 +3,9 @@
 The work is done by a process of its own with low priority, so no picture and no page waits for it. It gets one job as a line on its
 standard input, tells in lines how far it is, and stops when that input is closed, also because the workbench is gone.
 
-Files are only ever added. What never changes is copied once, under its own name. What changes is kept as a zip with the time in its
-name, when it is not the same as the last one. Each backup leaves a list of its files with their SHA-256, and a restore goes by that.
+Backups add files. The workbench deletes them only at the person's request. What never changes is copied once, under its own name.
+What changes is kept as a dated zip when it differs from the last one. Each backup leaves a list of its files with their SHA-256.
+A restore uses that list and skips files that are gone.
 
 The history, the reference pictures, the pictures of drafts and conversations and the finished pictures only go there locked with the
 password, as do the styles that are marked as private. Many pictures share one package. A picture that is in a package already is not locked again, so every backup makes a package
@@ -20,6 +21,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import struct
 import sys
 import threading
@@ -66,7 +68,7 @@ LARGE = 1 << 18  # From here on a file is read and written only when nothing els
 SAVE, TELL = 10, .5  # Seconds between two notes on the disk, and between two lines for the page.
 ABOUT_FILES = f'''NoctQ 工作台的備份
 
-這裡的檔案只會增加。工作台不會改掉或刪除任何一個。
+工作台只在你要求時才會刪除這裡的檔案。刪掉後，用到這些檔案的備份就無法還原這些內容。
 
 畫風、訓練、設定、重新安裝清單：有變動時才多一個 .zip，檔名後面是備份的日期和時間。
 LoRA、沒選用的 LoRA：內容不會變，所以每個檔案只放一次。
@@ -396,21 +398,59 @@ def contents(path):
         return digest(sorted((i.filename, i.file_size, i.CRC) for i in z.infolist()))
 
 
+def stored_name(kind, name):
+    """Files directly in a backup folder, including the styles copied to its top level."""
+    if not fair(name):
+        return False
+    if kind == LISTS:
+        return name.endswith('.zip') and DATE.fullmatch(name[:-4])
+    if kind in TWIN:
+        return name.lower().endswith('.safetensors')
+    if kind in PACKED:
+        return Path(name).suffix.lower() in SUFFIXES
+    return kind in ('', *KINDS, SEALED) and name.endswith('.zip')
+
+
+def plain_file(path):
+    """What is known of a file, or None. The person may keep the folder behind a link, and a cloud drive may use links of its own.
+    Taking a link away leaves what it points at."""
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        info = path.stat()
+        if stat.S_ISREG(info.st_mode):
+            return info
+
+
+def regular(folder, at):
+    """A file at a place that listed knows. Check the words before asking the disk."""
+    path = folder and within(folder, at)
+    if not path:
+        return None
+    kind, _, name = at.rpartition('/')
+    if stored_name(kind, name) and plain_file(path):
+        return path
+
+
+def stored(folder, kinds=(*KINDS, SEALED, '', LISTS)):
+    """One scan for the browser and for the backup. Never descend into a subfolder."""
+    for kind in kinds:
+        if not (folder / kind).is_dir():
+            continue
+        with os.scandir(folder / kind) as files:
+            for file in files:
+                if stored_name(kind, file.name) and (info := plain_file(Path(file.path))):
+                    yield f'{kind}/{file.name}' if kind else file.name, info
+
+
 def listed(folder):
     """{path in small letters: size} of everything that a backup put there."""
-    found = {}
-    for kind in ('', *KINDS, SEALED, LISTS):
-        with contextlib.suppress(FileNotFoundError), os.scandir(folder / kind) as files:
-            found |= {f'{kind}/{file.name}'.lstrip('/').lower(): file.stat().st_size for file in files if file.is_file() and (kind or file.name.endswith('.zip'))}
-    return found
+    return {at.lower(): info.st_size for at, info in stored(folder)}
 
 
 def dates(folder):
     """The backups that are there, the newest first."""
-    if far(folder).is_dir() and not (far(folder) / LISTS).is_dir():
-        return []
-    with os.scandir(far(folder) / LISTS) as files:
-        return sorted((file.name[:-4] for file in files if file.name.endswith('.zip') and DATE.fullmatch(file.name[:-4])), reverse=True)
+    if not far(folder).is_dir():
+        raise FileNotFoundError('找不到備份的資料夾。')
+    return sorted((Path(at).stem for at, _ in stored(far(folder), (LISTS,))), reverse=True)
 
 
 def within(folder, at):
@@ -423,9 +463,16 @@ def within(folder, at):
 def list_of(folder, date):
     """The list of one backup. Trouble when it cannot be read."""
     try:
-        with zipfile.ZipFile(far(folder) / LISTS / f'{date}.zip') as z:
-            return json.loads(z.read(LISTS + '.json'))
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile) as exc:
+        if not (path := regular(folder, f'{LISTS}/{date}.zip')):
+            raise ValueError
+        with zipfile.ZipFile(path) as z:
+            told = json.loads(z.read(LISTS + '.json'))
+        if not isinstance(told['files'], list) or not all(isinstance(e['at'], str) for e in told['files']):
+            raise ValueError
+        if 'index' in told and not isinstance(told['index']['at'], str):
+            raise ValueError
+        return told
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         raise Trouble(f'讀不到 {date} 的備份清單。') from exc
 
 
@@ -436,8 +483,147 @@ def book(folder):
         return kept['entries']
     try:
         return {f"{e['kind']}/{e['name']}": e for e in list_of(folder, dates(folder)[0])['files'] if not e.get('private')}
-    except (OSError, IndexError, Trouble):
+    except (OSError, IndexError, KeyError, Trouble):
         return {}
+
+
+def descriptions(folder):
+    """The local book can name several pictures in the same file."""
+    found = {}
+    for entry in book(folder).values():
+        found.setdefault(entry['at'].lower(), []).append((entry['kind'], entry['name']))
+    return found
+
+
+def label_of(parts):
+    if not parts:
+        return '加密的內容'
+    kind, name = parts[0]
+    if kind in PACKED:
+        return f"{'畫好的圖' if kind == PICTURES else kind} {len(parts):,} 張"
+    return f'{kind}「{name}」' if name else kind
+
+
+def inventory(folder):
+    """The physical files, once each. Opening this list never opens a locked file."""
+    if not folder:
+        return {'folders': [], 'files': 0, 'bytes': 0}
+    if not far(folder).is_dir():
+        raise Trouble('找不到備份的資料夾。')
+    own, groups = descriptions(folder), {}
+    for at, info in stored(far(folder)):
+        kind, _, name = at.rpartition('/')
+        group = groups.setdefault(kind, {'kind': kind, 'files': 0, 'bytes': 0, 'rows': []})
+        group['files'] += 1
+        group['bytes'] += info.st_size
+        group['rows'].append({'at': at, 'name': label_of(own.get(at.lower())) if kind == SEALED else name,
+                              'bytes': info.st_size, 'time': info.st_mtime, 'picture': kind in PACKED})
+    for group in groups.values():
+        group['rows'].sort(key=lambda row: (-row['time'], row['at']))
+    return {'folders': list(groups.values()), **{key: sum(g[key] for g in groups.values()) for key in ('files', 'bytes')}}
+
+
+def absent(at, parts):
+    """What is no longer here, as far as names on this computer can tell. Never open a picture or a model to find out."""
+    kind, _, name = at.rpartition('/')
+    if not parts and kind in FILES:
+        parts = [(kind, name)]
+    if not parts and kind in (LOOKS, TRAININGS) and (match := re.fullmatch(rf'(.+) {DATE.pattern}\.zip', name)):
+        parts = [(kind, match[1])]
+    missing = []
+    for kind, name in parts:
+        if kind == SETTINGS:
+            path = CONFIG.source
+        elif kind == HISTORY:
+            path = DB
+        elif not fair(name):
+            continue
+        elif kind == LOOKS:
+            path = STYLES / name / ABOUT
+        elif kind == TRAININGS:
+            path = HOME / name
+        elif kind in FILES:
+            path = FILES[kind] / name
+        else:
+            continue
+        try:
+            if path:
+                path.stat()
+                continue
+        except FileNotFoundError:
+            pass
+        except OSError:
+            continue  # A disk that cannot be read tells us nothing.
+        missing.append((kind, name))
+    if missing:
+        return label_of(missing) if at.startswith(SEALED + '/') else at
+
+
+def removal(folder, request):
+    """First tell what would be lost. Rebuild the same answer before unlinking anything."""
+    chosen, date = request.get('files'), request.get('date')
+    if not folder or ('date' in request) == ('files' in request):
+        raise ValueError('請選備份檔案或日期。')
+    there = dict(stored(far(folder)))
+    by_name = {at.lower(): at for at in there}
+    if 'date' in request:
+        if not isinstance(date, str) or not DATE.fullmatch(date) or f'{LISTS}/{date}.zip' not in there:
+            raise ValueError('找不到這次備份。')
+        targets = {f'{LISTS}/{date}.zip'}
+    else:
+        if not isinstance(chosen, list) or not chosen or not all(isinstance(at, str) and at in there and within(folder, at) for at in chosen):
+            raise ValueError('找不到選取的備份檔案。')
+        targets = set(chosen)
+
+    # Keep one set of paths instead of a copy of every old list. A file can occur on hundreds of dates.
+    own, shared, unreadable, indexes = descriptions(folder), set(), [], set()
+    affected = {Path(at).stem for at in targets if at.startswith(LISTS + '/')}
+    specific = set()
+    for when in dates(folder):
+        try:
+            told = list_of(folder, when)
+        except Trouble:
+            unreadable.append(when)
+            continue
+        needed = set()
+        for entry in told['files']:
+            key = entry['at'].lower()
+            if (at := by_name.get(key)) and at.partition('/')[0] != LISTS:
+                needed.add(at)
+                if (date == when or at in targets) and not entry.get('private') and entry.get('kind') in KINDS:
+                    own.setdefault(key, [(entry['kind'], entry.get('name', ''))])
+        if 'index' in told and (at := by_name.get(told['index']['at'].lower())) and at.startswith(SEALED + '/'):
+            needed.add(at)
+            indexes.add(at)
+        if date == when:
+            specific = needed
+        elif date:
+            shared.update(needed)
+        elif not targets.isdisjoint(needed):
+            affected.add(when)
+    if date and not unreadable:  # A list we cannot read might still need any of these files.
+        targets.update(specific - shared)
+    gone = [what for at in sorted(targets) if (what := absent(at, own.get(at.lower(), [])))]
+    plan = {'files': len(targets), 'bytes': sum(there[at].st_size for at in targets), 'dates': sorted(affected, reverse=True),
+            'gone': gone, 'unreadable': unreadable, 'index': bool(indexes & targets), 'lists': all(at.startswith(LISTS + '/') for at in targets)}
+    # Delete the list last. If the drive disappears partway through, the remaining files can still be restored.
+    order = sorted(targets, key=lambda at: (at.startswith(LISTS + '/'), at))
+
+    def identity(info):
+        # Reading the list may change its access time.
+        return info.st_dev, info.st_ino, version(info)
+
+    plan['confirm'] = digest([str(folder), date, plan, [(at, identity(there[at])) for at in order]])
+    if 'confirm' in request:
+        changed = Trouble('備份有變動，請重新確認要刪除的檔案。')
+        if request['confirm'] != plan['confirm']:
+            raise changed
+        for at in order:
+            path = regular(folder, at)
+            if not path or identity(path.lstat()) != identity(there[at]):
+                raise changed
+            path.unlink()
+    return plan
 
 
 def opened(source, entry, goal, password, tick=lambda count: None):
@@ -455,7 +641,7 @@ def index_of(folder, told, password, work, tick=lambda count: None):
     """{its place: {'size', 'sha256', 'files': [[kind, name, what tells its content]]}} of what is locked in the backup with this list. {} with another password."""
     goal = work / 'index.zip'
     try:
-        if not (source := within(folder, told['index']['at'])):
+        if not (source := regular(folder, told['index']['at'])):
             raise ValueError('不在備份的資料夾裡')
         if not opened(source, told['index'], goal, password, tick):
             return {}
@@ -519,7 +705,7 @@ class Shelf:
         for date in dates(self.name):
             try:
                 told = list_of(self.name, date)
-                if 'index' in told and (source := within(self.name, told['index']['at'])) and secret.fits(source, self.password):
+                if 'index' in told and (source := regular(self.name, told['index']['at'])) and secret.fits(source, self.password):
                     return {f'{kind}/{name}': {'kind': kind, 'name': name, 'same': same, 'stamp': '', 'at': at, 'size': about['size'], 'sha256': about['sha256'], 'lock': self.lock}
                             for at, about in index_of(self.name, told, self.password, self.work).items() for kind, name, same in about['files']}
             except (Trouble, Unreadable, OSError, KeyError, ValueError, zipfile.BadZipFile):  # An older one may be whole.
@@ -531,7 +717,8 @@ class Shelf:
         at = entry['at'].lower()
         if self.there.get(at, entry['size']) != entry['size']:
             with contextlib.suppress(OSError):
-                self.there[at] = (self.path / entry['at']).stat().st_size
+                if source := regular(self.name, entry['at']):
+                    self.there[at] = source.stat().st_size
         return self.there.get(at) == entry['size']
 
     def kept(self, piece, key=None):
@@ -678,7 +865,8 @@ class Shelf:
         if found:
             with contextlib.suppress(Trouble):
                 last = list_of(self.name, max(found)[len(LISTS) + 1:-4])
-        if files and {k: last.get(k) for k in now} != now:
+        lost_index = index and last.get('index', {}).get('at', '').lower() not in self.there
+        if files and (lost_index or {k: last.get(k) for k in now} != now):
             self.stop = threading.Event()  # It is small, and without it the files that did get there cannot be restored.
             if index:
                 names = json.dumps(index, ensure_ascii=False, separators=(',', ':'))
@@ -759,11 +947,27 @@ def reason(exc):
     return getattr(exc, 'strerror', None) or str(exc) or '讀不到'
 
 
+def missing_name(entry, own):
+    """Describe the lost contents without showing a random zip name."""
+    kind = entry.get('kind')
+    if not entry.get('private'):
+        return f"{kind}「{entry['name']}」" if entry.get('name') else kind
+    if kind in PACKED:
+        return f"{'畫好的圖' if kind == PICTURES else kind} {entry['files']:,} 張"
+    return kind or own.get(entry['at'], '加密的內容')
+
+
 def inside(folder, date):
     """What one backup holds, for the page. What is locked has a name only on the computer that put it there."""
-    told, kinds, private = list_of(folder, date), {}, []
-    own = {e['at']: key for key, e in known(PLACE / BOOK).get('entries', {}).items()}
+    told, kinds, private, gone = list_of(folder, date), {}, [], []
+    there, kept = listed(far(folder)), known(PLACE / BOOK)
+    own = {e['at']: key for key, e in kept['entries'].items()} if kept.get('folder') == str(folder) else {}
+    if 'index' in told and told['index']['at'].lower() not in there:
+        gone.append('加密的目錄')
     for e in told['files']:
+        if e['at'].lower() not in there:
+            gone.append(missing_name(e, own))
+            continue
         if e.get('private') and 'kind' in e:
             group = kinds.setdefault(e['kind'], {'kind': e['kind'], 'files': 0, 'bytes': 0, 'names': [], 'locked': True})
             group['files'] += e['files']
@@ -776,22 +980,23 @@ def inside(folder, date):
             group['bytes'] += e['size']
             if e['kind'] in (LOOKS, TRAININGS):
                 group['names'].append(e['name'])
-    return {'date': date, 'missing': told['missing'], 'kinds': [kinds[kind] for kind in KINDS if kind in kinds], 'private': private}
+    return {'date': date, 'missing': told['missing'] + len(gone), 'gone': gone, 'kinds': [kinds[kind] for kind in KINDS if kind in kinds], 'private': private}
 
 
 def exposed(folder, marks):
     """What lies in the folder without a password although it is private now, or is of a kind that an older version did not lock.
-    Nothing there is ever deleted by the workbench, so the person has to know."""
+    The workbench deletes these files only when the person asks."""
     names, found = {family(plain(name)) for name in marks.listed()}, []
     for kind in LOCKED:
-        with contextlib.suppress(OSError), os.scandir(far(folder) / kind) as files:
-            found += [f'{kind}/{file.name}' for file in files if file.name.endswith(ENDINGS.get(kind, '.zip')) and file.is_file()]
+        with contextlib.suppress(OSError):
+            found += [at for at, _ in stored(far(folder), (kind,))]
 
     def own(base):
         return base.casefold() not in marks.open and family(base) in names
     for kind in ('', LOOKS, TRAININGS, *TWIN) if names else ():
-        with contextlib.suppress(OSError), os.scandir(far(folder) / kind) as files:
-            for name in (file.name for file in files if file.is_file()):
+        with contextlib.suppress(OSError):
+            for at, _ in stored(far(folder), (kind,)):
+                name = at.rpartition('/')[2]
                 base, suffix = os.path.splitext(name)
                 dated = re.fullmatch(rf'(.+) {DATE.pattern}', base)
                 if (marks.lora(name) if kind in TWIN else suffix == '.zip' and (own(dated[1]) if kind and dated else own(base) or bool(marks.why(base + '.safetensors')))):
@@ -805,7 +1010,8 @@ def picked(entry, wanted):
 
 
 def needs_password(folder, date, wanted):
-    return any(e.get('private') and picked(e, wanted) for e in list_of(folder, date)['files'])
+    there = listed(far(folder))
+    return any(e.get('private') and picked(e, wanted) and e['at'].lower() in there for e in list_of(folder, date)['files'])
 
 
 def sums(parts):
@@ -959,11 +1165,20 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     keep(names, owners) writes down that these are private. It comes back when that is on the disk, and only then is anything of them put into its place."""
     back, told, password = Return(say, stop or threading.Event(), keep), list_of(job['folder'], job['date']), job.get('password') or ''
     chosen = [e for e in told['files'] if picked(e, job['wanted']) and e.get('kind') != MODELS]
-    places = {e['at']: place for e in chosen if (place := within(job['folder'], e['at']))}
-    files = [e for e in chosen if e['at'] in places]
+    there = listed(far(job['folder']))
+    gone, places, files, broken = 0, {}, [], []
+    for entry in chosen:
+        at = entry['at']
+        if within(job['folder'], at) and at.lower() not in there:
+            gone += 1
+        elif source := regular(job['folder'], at):
+            places[at] = source
+            files.append(entry)
+        else:
+            broken.append('清單上的位置不在備份的資料夾裡')
     shutil.rmtree(back.work, ignore_errors=True)
     back.work.mkdir(parents=True)
-    broken, halted, ready = ['清單上的位置不在備份的資料夾裡'] * (len(chosen) - len(files)), False, []
+    halted, ready = False, []
 
     def progress(n, total, text):
         back.tick()
@@ -1026,12 +1241,14 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
             look(entry)
         packs, locked = [e for e in locked if e.get('kind') in PACKED], [e for e in locked if e.get('kind') not in PACKED]
         if packs:
-            try:
-                index = index_of(job['folder'], told, password, back.work, back.tick) or None
-            except (Unreadable, OSError):
-                pass
+            at = told.get('index', {}).get('at')
+            lost_index = within(job['folder'], at) and at.lower() not in there
+            if not lost_index:
+                with contextlib.suppress(Unreadable, OSError):
+                    index = index_of(job['folder'], told, password, back.work, back.tick) or None
             if not index:
-                broken.append('加密的目錄讀不到，所以後來刪掉的圖也可能一起回來')
+                warnings = back.lines if lost_index else broken
+                warnings.append('加密的目錄讀不到，所以後來刪掉的圖也可能一起回來。')
         for n, entry in enumerate(locked):
             progress(n, len(locked), '加密的內容')
             try:
@@ -1076,9 +1293,12 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
         shutil.rmtree(back.work, ignore_errors=True)
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份', '沒送出的草稿': '句', '對話': '段'}
     came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places), ('沒送出的草稿', back.drafts), ('對話', back.talks)] if n)
-    text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not halted else '')]
+    text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not gone and not halted else '')]
     text += back.lines
-    text += [f'有 {len(broken)} 個沒有還原：' + '；'.join(broken[:5])] if broken else []
+    if gone:
+        text.append(f'備份裡少了 {gone} 個檔案，已略過。')
+    if broken:
+        text.append(f'有 {len(broken) + gone} 個沒有還原：' + '；'.join(broken[:5]))
     return {'text': '\n'.join(filter(None, text)), 'failed': bool(broken)}
 
 
