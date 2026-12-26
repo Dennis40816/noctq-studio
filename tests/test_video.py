@@ -81,7 +81,11 @@ class Loud(unittest.TestCase):
             self.assertEqual((path.read_bytes(), len(list(Path(folder).iterdir()))), (b'no video', 1))
 
     def test_how_much_is_added(self):
-        self.assertEqual([noctq_louder.gain(*now) for now in ((-50, -30), (-60, -40), (-30, -3), (-10, -1), (-float('inf'), -float('inf')))], [28.5, 30, 1.5, 0, 0])
+        self.assertEqual([noctq_louder.gain(*now) for now in ((-50, -30), (-60, -40), (-40, -3), (-10, -1), (-float('inf'), -float('inf')))], [30, 36, 13, 0, 0])
+        import numpy as np
+        out = noctq_louder.rounded(np.array([0, .5, -.5, 1, -3]))
+        self.assertEqual(out[:3].tolist(), [0, .5, -.5])
+        self.assertTrue(.6 < out[3] < .9 and -.9 <= out[4] < -.89)
 
 
 class Making(unittest.TestCase):
