@@ -80,7 +80,7 @@ export function inspect({all, overlaps}) {
       const spread = axis === 'x' && (group.align.startsWith('space-') || b.auto || a.autoEnd);
       const across = axis === 'y' && row && groups.get(a.parent).some(x => x !== a && x.t < a.b && x.b > a.b + .5 && x.b <= b.t + .5);
       if (!scale && gap > .5 && gap < 32.5 && (row || axis === 'y') && !spread && !across) pair.off = true;
-      if (row && axis === 'x' && !spread) {
+      if (row && axis === 'x' && !spread && !primary(a) && !primary(b)) { // The button that starts keeps more room than its neighbours do.
         const key = group.id + ':' + Math.round(middle(a));
         if (!rows.has(key)) rows.set(key, []);
         rows.get(key).push(pair);

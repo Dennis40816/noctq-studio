@@ -224,8 +224,8 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
   else{mine.out.add(item.key);mine.only?.delete(item.key);mine.put.delete(item.key);}
   draw();
  }
- const versions=()=>cast.filter(i=>isVersion(i)&&!i.none).map(i=>i.job);
- const large=(item,trigger)=>openImagePreview(item.job??{title:castName(item.tag),result:{url:'/'+item.of+'/'+item.id}},trigger,item.job?versions:()=>[],false);
+ const seen=item=>item.job??{title:castName(item.tag),result:{url:'/'+item.of+'/'+item.id}},everything=()=>cast.filter(i=>!i.none).map(seen);
+ const large=(item,trigger)=>openImagePreview(seen(item),trigger,everything,false);
  function tile(item){
   const node=make('article','exhibit'),own=isVersion(item),view=make(item.none?'div':'button','exhibit-picture'),told=make(item.none?'div':'button','exhibit-words'),foot=make('div','exhibit-foot'),drop=btn('',()=>turn(nodes.get(item.key).item),'exhibit-drop');let zoom=null;
   if(item.none)view.append(...lacking(item.job));
@@ -319,10 +319,11 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
  // The question of a diagnosis: not the long text, but what was chosen.
  function card(turn){
   const node=make('div','asked-card'),row=make('div','asked-pictures'),text=make('div','asked-text'),most=8;text.hidden=true;text.append(make('p','',turn.question));
-  const add=list=>{for(const {id,of,tag} of list){
+  const shotOf=({id,of,tag})=>everyJob().find(j=>of==='result'&&j.id===id&&j.result)??{title:castName(tag),result:{url:'/'+(of==='result'?'image':of)+'/'+id}},shots=()=>turn.shots.map(shotOf);
+  const add=list=>{for(const shot of list){const {id,of,tag}=shot;
    const b=make('button'),img=make('img'),name=castName(tag);b.type='button';b.title=name;b.setAttribute('aria-label','放大看：'+name);img.alt=name;
    setThumb(img,of==='reference2'?'':'/api/thumb/'+id+(of==='result'?'':'?of='+of),'/'+(of==='result'?'image':of)+'/'+id);b.append(img,make('small','',name)); // The answer speaks of these numbers.
-   b.onclick=()=>openImagePreview(everyJob().find(j=>of==='result'&&j.id===id&&j.result)??{title:name,result:{url:'/'+(of==='result'?'image':of)+'/'+id}},b);row.append(b);
+   b.onclick=()=>openImagePreview(shotOf(shot),b,shots,false);row.append(b);
   }};
   add(turn.shots.slice(0,most));
   if(turn.shots.length>most){const rest=btn('還有 '+(turn.shots.length-most)+' 張',()=>{rest.remove();add(turn.shots.slice(most));row.children[most].focus({preventScroll:true});},'text-action');row.append(rest);}

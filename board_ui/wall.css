@@ -63,6 +63,7 @@
 .deeds>.deed.way{display:flex;justify-content:start;min-height:48px;gap:var(--s1);padding:0 var(--s4);font-size:15px}
 #canvasToolbar:has(>.canvas-tools>.pop[open]){z-index:22} /* its sheet lies over the bar */
 #desktop:has(#moreBox:not([hidden]))>#stage>#canvasToolbar{z-index:19!important} /* and it lies below the sheet of the bar */
+#desktop:has(#moreBox:not([hidden])) .batch-strip{z-index:19!important}
 
 /* ---- what it was asked for, and the others of its group. The newest comes first. */
 #aboutPlace{height:32px;padding:0;gap:var(--s1);font-size:13px;color:var(--dim)}
@@ -383,7 +384,7 @@ button.cell{cursor:pointer}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:var(--s1);border-radius:50%;background:var(--hue)}
 #exampleMenu.changed>summary::before{content:none}
-#setBox>.foot{display:flex;flex-wrap:wrap;gap:var(--s2);min-height:0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+#setBox>.foot{display:flex;flex:none;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
 #writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick,#writePreview){grid-column:1/-1}
@@ -472,6 +473,12 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #canvasActions,#canvasSize,#canvasZoom{display:none}
  #said{padding:var(--s1) var(--s4) 0}
  #lost:not([hidden]){padding:var(--s2) var(--s4) 0}
+ /* Why it did not work, and what can be done, come right below the picture. Further down they would lie under the bar. */
+ @media(min-height:501px){
+  #desktop:not(.wall,[data-view=home]):has(>#lost:not([hidden])){--pic-h:min(100vw/var(--shape),46dvh)}
+  #desktop:not(.wall,[data-view=home])>#lost:not([hidden]){grid-area:2/2}
+  #desktop:not(.wall,[data-view=home]):has(>#lost:not([hidden]))>#about:not(.open){grid-area:3/2}
+ }
  /* The island lies on the first line of the screen. */
  #canvasSurface>.blank:has(>:not([hidden])){padding:calc(var(--top) + var(--s2)) var(--side) var(--side)}
  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:max(264px,min(100vw/var(--shape),50dvh))}
@@ -615,6 +622,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 }
 @media(min-width:1000px) and (min-height:501px){
  #newPicture{top:var(--s4)}
+ #desktop:has(>.side:not([hidden]))>#newPicture{top:var(--s2)} /* Beside a panel it stands above the pictures, and not on them. */
  .wall>.composer>:is(#nextRow,.said){width:clamp(352px,25vw,408px)}
 }
 @media(pointer:coarse){#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}
@@ -645,6 +653,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #imagePreview.whole #previewWords.steps:not(.open) p:not(:last-child){display:none}
  #imagePreview.whole #previewWords.steps:not(.open) p{--lines:2}
  #imagePreview.whole #imagePreviewSize{white-space:nowrap}
+ #imagePreview.whole .zoom-sign:not([hidden]){top:calc(72px + env(safe-area-inset-top));bottom:auto} /* The buttons are at the lower edge. */
  #imagePreview.whole.bare>:is(.image-preview-head,#previewChecks,#previewAbout,#previewDeeds){opacity:0;visibility:hidden}
  #imagePreview.whole.bare #previewTurn:not([hidden]){display:block} /* the line above says it while it is there */
 }
@@ -666,3 +675,5 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 }
 @keyframes rise{from{opacity:0;translate:0 14px}}
 @media(forced-colors:active){.bar,.round,.drawer{border:1px solid ButtonText}}
+/* On its side the words stand beside the picture. With one touch they go, and it has the whole screen. */
+@media(max-width:960px) and (max-height:500px) and (orientation:landscape){#imagePreview.whole:not(.bare)>.image-preview-frame{grid-area:pic}}

@@ -11,7 +11,7 @@ from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
 from noctq_reference import PIC
 from noctq_script import traditional
-from noctq_vary import direction
+from noctq_vary import direction, wording
 from noctq_sizes import SHORT
 
 MAX_TOKENS = 640
@@ -547,8 +547,10 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False, number=0):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
+
+    number: which picture of a batch this text is for. From the second one on, the same change is said in another way.
 
     style: another one than the picture has. In its own style the writer sees everything that there is to know."""
     note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
@@ -561,7 +563,7 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
         added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
+    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + wording(number) + reminder, seed, helper, pictures=pictures, temperature=.4)
     answer = _no_trace(text, _one_pose(text, traditional(answer, text)))
     return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 

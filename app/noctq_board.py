@@ -527,7 +527,7 @@ def _details_for(opts, prompt, pictures, number):
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own)
+        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number)
     return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
 
 
@@ -539,6 +539,8 @@ def put_details(opts, prompt, pictures=(), number=0):
     try:
         text = details_for(opts, prompt, pictures, number)
         opts.pop('first', None)
+        if pictures and text == prompt:  # The first picture of an edit is drawn from the words as they were typed.
+            return prompt, None
     except Unchanged as exc:
         opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
         return prompt, None
@@ -569,7 +571,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
             if is_large(opts.get('helper')) and 'write_note' not in opts:
                 noctq_steps.told.get()('made', made=1)
                 began = time.monotonic()
-                write_further(jid, run, number + 1)
+                write_further(jid, run, number + 1, pictures)
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
                     clock.way.enter('write', opts['helper'], times=clock.texts)
@@ -603,7 +605,7 @@ class Further:
             raise Dropped()
 
 
-def write_further(jid, run, number):
+def write_further(jid, run, number, pictures=()):
     """The words for the next pictures of this batch, as long as the large model is there."""
     ready = run.setdefault('words', [])
     until = time.monotonic() + WRITTEN_WITHIN
@@ -617,7 +619,7 @@ def write_further(jid, run, number):
             opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
             progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
             with noctq_steps.for_others():
-                _, name = put_details(opts, run['prompt'], (), number + len(ready))
+                _, name = put_details(opts, run['prompt'], pictures, number + len(ready))
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
@@ -2633,8 +2635,8 @@ def check_request(b):
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
            if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         **({'own_words': True} if b.get('own_words') is True and (writes or wish) else {}),
-        # Edits are left out: every picture of such a batch shows the same change.
-        **({'vary': True, **({'first': first} if first else {})} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
+        # Every picture of an edit shows the same change, each from another wording of it. The look of a style alone has nothing to reword.
+        **({'vary': True, **({'first': first} if first else {})} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not style_only else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
@@ -2972,7 +2974,7 @@ async def pose_from_photo(req):
         return *pictures, mask
 
     async def work():
-        return await posing.from_photo(*await asyncio.to_thread(prepare))
+        return await posing.from_photo(*await asyncio.to_thread(prepare), told=b.get('told') is True)
     return await assist(work(), 180, {'stage': 'analyze'}, '讀取姿勢逾時，你的提示詞沒有變更。')
 
 

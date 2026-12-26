@@ -421,9 +421,9 @@ function createTalk(){
  }
  // done: gets the bytes of a picture that was only a name.
  const thumb=(blob,done)=>{
-  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='';
+  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='附上的圖片';
   if(isBlob(blob))img.src=URL.createObjectURL(blob);else{img.hidden=true;b.classList.add('is-coming');bringLater(blob,got=>{img.src=URL.createObjectURL(got);img.hidden=false;b.classList.remove('is-coming');done?.(got);});}
-  b.onclick=()=>openImagePreview({title:'附上的圖片',result:{url:img.src,size:[img.naturalWidth,img.naturalHeight]}},b);b.append(img);return b;
+  b.onclick=()=>openImagePreview(...largeOf(img));b.append(img);return b; // With the others of the same question, so that a stroke goes from one to the next.
  };
  function build(turn){
   const node=make('article','turn'),asked=make('div','asked'),answer=make('div','answer'),wait=make('div','talk-wait'),more=make('i','dot'),note=make('p','talk-note'),deeds=make('div','talk-deeds'),fit=make('div','talk-fit');
@@ -745,7 +745,7 @@ function createTalk(){
  }
  function again(turn){if(run)return;const {answer,end,error,detail,ask:id,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,detail,ask:id,full,model:by,think}:turn.earlier);toTop(turn);back();}
  function renderForm(){
-  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words)b.textContent=words;
+  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words){b.lastElementChild.textContent=words;b.title=words==='停止'?'停止回答':words;}
   b.disabled=!here&&!filled;el('talkStop').hidden=!here||!filled;
   const hint=here?'可以直接打岔，問下一句':hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';if(box.placeholder!==hint)box.placeholder=hint;
   count();
@@ -827,7 +827,7 @@ function createTalk(){
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
  // What the workbench adds to a question by itself. It can be read here, and left out.
  const rules=el('talkRules'),plain=el('talkPlain');plain.checked=read(localStorage,'noctq.talkPlain')===true;
- const showRules=()=>{const bare=plain.checked;rules.firstElementChild.textContent=bare?'純 prompt':'指示';el('talkRulesNote').textContent=bare?'模型只收到你們的對話，不會多送任何字。':'每次提問，前面都會加上這段：';el('talkRule').hidden=bare;};
+ const showRules=()=>{const bare=plain.checked;{const s=rules.firstElementChild;s.title=bare?'指示：純 prompt':'指示';s.setAttribute('aria-label',s.title);rules.classList.toggle('bare',bare);}el('talkRulesNote').textContent=bare?'模型只收到你們的對話，不會多送任何字。':'每次提問，前面都會加上這段：';el('talkRule').hidden=bare;};
  rules.addEventListener('toggle',async()=>{
   if(!rules.open||el('talkRule').textContent)return;
   try{const r=await fetch('/api/talk');el('talkRule').textContent=(await r.json()).rules;}catch{el('talkRulesNote').textContent='讀不到內容，請再打開一次。';}
@@ -872,7 +872,7 @@ function createTalk(){
   el('talkCard').classList.toggle('warn',!!line.warn);b.hidden=!line.button;if(b.textContent!==(line.button??''))b.textContent=line.button;b.disabled=releasing||freeing;
   press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
  }
- model.replaceChildren(...LARGE.map(([id])=>nameOption(HELPERS[id],id,20)));model.hidden=LARGE.length<2;
+ model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));fitNames(model);model.hidden=LARGE.length<2;
  {const kept=helperNamed(read(localStorage,'noctq.talkModel'));
   if(LARGE.some(([id])=>id===kept))model.value=kept;else if(quickest)model.value=quickest;}
  model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();count();drawEfforts();};
@@ -911,6 +911,8 @@ function createTalk(){
   const {turn,state,since,lost}=run,said=waitWords(lost?{state:'lost'}:state,(Date.now()-since)/1000,usual());
   return {question:turn.shown??turn.question,model:turn.model.split('/').pop(),...(turn.answer&&!lost?{title:'正在回答',detail:''}:said)};
  }
+ // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
+ {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
  return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }

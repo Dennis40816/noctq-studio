@@ -24,13 +24,33 @@ const noctqHow=(()=>{
   const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,seed:testSeed.value,negative},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
-   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}return i?[' · ',e]:[e];}));
+   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常：'+words;return b;}));
   }
   picks();
  }
+ // ---- the room of the page where somebody writes. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
+ const over=()=>{const box=by('form').getBoundingClientRect(),first=[by('panelHead'),prompt].find(e=>e.checkVisibility());if(by('desktop').dataset.view==='home')return !!first&&first.getBoundingClientRect().top<box.top-1;
+  // In the panel the words give way first, down to three lines of them, and the button that starts has to stay in sight.
+  const style=getComputedStyle(prompt),room=prompt.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),line=parseFloat(style.lineHeight);return by('submit').getBoundingClientRect().bottom>box.bottom-1||prompt.scrollHeight>prompt.clientHeight+1&&room<3*line-1;};
+ function fitBox(){
+  const page=by('desktop'),many=[...by('oddRow').querySelectorAll('.chip')].filter(e=>!e.hidden).length;
+  by('oddCount').hidden=!many;if(many)by('oddCount').textContent='＋'+many;by('oddCount').title='另外有 '+many+' 項設定';
+  delete page.dataset.low;delete page.dataset.tight;delete page.dataset.oddMore;const row=by('oddRow');if(row.scrollWidth>row.clientWidth+1)page.dataset.oddMore=''; // Some of them are out of sight at the side.
+  const home=page.dataset.view==='home';if(!home&&!page.classList.contains('making')||page.classList.contains('wide'))return;
+  if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
+  for(let n=1;n<=(home?4:2)&&over();n++)page.dataset.low=n;
+ }
+ let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
+ function watchBox(){
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
+  new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
+  addEventListener('resize',fitSoon);fitSoon();
+ }
+ document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' ').slice(0,24):null;
+ const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
   seed(){by('seedClear').click();},
@@ -76,7 +96,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;testSeed.value='';quantity.value='1';art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;testSeed.value='';quantity.value=usualCount();art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }

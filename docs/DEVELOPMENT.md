@@ -75,6 +75,12 @@ Set `NOCTQ_PAGE_SHOTS` to an output folder for a screenshot and a JSON file
 of measurements per screen. Look at the pictures too. The space around a
 letter or icon can make equal boxes look uneven.
 
+Three more rules keep the main page usable. The page tests check the first two on every phone size and with larger type:
+
+- The box that somebody writes in shows many lines of words: nine at 412 x 836, five at 360 x 640, also while the keyboard is open. Buttons, chips and the shelf of pictures give way first. See `room` in `tests/page/flows.mjs`.
+- Nothing that can be pressed is covered, cut or smaller than 36 px. See `SMALL` and `OVERLAPS` in `tests/page/phones.mjs`.
+- A box that scrolls up and down has `touch-action: pan-y pinch-zoom` when a sideways swipe does something there. Without it the browser takes the swipe and goes back a page.
+
 ## 測試
 
 以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。

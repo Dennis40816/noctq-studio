@@ -73,6 +73,8 @@
   "keep_warm_seconds": 0,
   "_keep_model_seconds": "A large model in Ollama or Basalt that wrote or checked the words of training pictures stays this long for the next press. Whatever else needs the card gets it at once. 0 unloads it right away.",
   "keep_model_seconds": 300,
+  "_pictures_at_once": "How many pictures one press makes while nobody chose another number, for new pictures and for changes. Two leave a choice, and take about twice as long.",
+  "pictures_at_once": 2,
 
   "_sandbox": "For a test copy only. It refuses files in blocked_paths and other ports. use_gpu allows real pictures; allowed_files lists the model files it may read.",
   "sandbox": { "enabled": false, "use_gpu": false, "blocked_paths": [], "allowed_files": [], "extra_ports": [] }

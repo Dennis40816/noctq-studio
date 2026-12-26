@@ -44,6 +44,13 @@ window.noctqLarge=(()=>{
   by('previewGroup').onclick=by('previewTurn').onclick=group;
   menu.addEventListener('toggle',()=>{if(menu.open)draw();});
  }
- return Object.freeze({draw,wire});
+ // The menu of the canvas has the same signs. What a deed does is said when it is held, and to a reader.
+ function tiles(){
+  for(const [id,own] of [['refineNow','previewRefineDeed'],['cutoutNow','previewCut'],['fromRoot','previewRoot'],['deedTalk','previewTalk'],['canvasDiagnose','previewDiagnose'],['sameAgain','previewAgain']]){
+   const b=by(id),holder=document.createElement('span');setIcon(holder,'',SIGNS[own][1]);b.prepend(holder.firstElementChild);
+   const say=()=>{b.title=b.querySelector('small').textContent;};say();new MutationObserver(say).observe(b.querySelector('small'),{childList:true,characterData:true,subtree:true});
+  }
+ }
+ return Object.freeze({draw,wire,tiles});
 })();
-document.addEventListener('DOMContentLoaded',()=>noctqLarge.wire(),{once:true});
+document.addEventListener('DOMContentLoaded',()=>{noctqLarge.wire();noctqLarge.tiles();},{once:true});

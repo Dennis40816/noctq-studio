@@ -21,7 +21,10 @@
 @media(pointer:coarse),(max-width:820px){:root{--side:var(--s4)}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{height:100%}
+/* A stroke sideways belongs to the page. Else the browser takes it for its own way back, and the page is gone. */
+html,body{height:100%;overscroll-behavior-x:none}
+/* Every box that scrolls down needs it by itself. A row that scrolls sideways is a box of its own, so it still does. */
+body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#addsMore,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
 html{scrollbar-color:#ffffff30 transparent}
 body{margin:0;background:var(--night);color:var(--text);overflow:hidden}
 h1,h2,h3,p,dl,dd,figure,fieldset{margin:0;padding:0;border:0}
@@ -502,6 +505,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkTitle{white-space:nowrap}
 #talkModel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkModel::picker-icon{flex:none}
+.name-probe{position:absolute;visibility:hidden;white-space:nowrap}
 /* The words fade out below the head and above the line about the card. */
 #talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
 #talk>.side-head{padding-bottom:0;box-shadow:0 4px 8px var(--raised)}
@@ -600,6 +604,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkCardText{text-wrap:pretty}
 #talkFree{flex:none;align-self:center;padding:0}
 #talkForm{margin:0 var(--side) var(--side);padding:var(--s4);border-radius:18px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair);gap:var(--s4)}
+#talkForm{grid-template-columns:minmax(0,1fr)} /* Without it the longest name decides how wide the form is. */
+#talkRules.bare>summary{color:var(--hue)}
 #talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:0;font-size:16px;line-height:1.6;min-height:1lh;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
 #talkPictures{padding:0}
@@ -608,15 +614,20 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkRules label{display:flex;align-items:center;gap:var(--s2)}
 #talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:var(--s2)}
 #talkRule{margin:0;padding:var(--s4);border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
-#talkSend{min-width:76px}
+/* Signs only, so a long name of a model or of a level never pushes one of them out: only the two lists get shorter. */
+#talkSend{width:var(--control);min-width:var(--control);padding:0;border-radius:50%}
+#talkSend>svg{width:22px;height:22px}
+#talkSend>svg{flex:none}
+#talkSend[title="停止回答"]>.go,#talkSend:not([title="停止回答"])>.halt{display:none}
 #talkForm>.row{flex-wrap:nowrap;gap:var(--s4);justify-content:flex-start}
 #talkSend{min-height:var(--control)}
-#talkRules{flex:1 0 auto}
+#talkRules{flex:none;margin-right:auto}
 #talkForm .effort{flex:0 1 auto;min-width:0}
-@media(max-width:345px){#talkForm>.row{flex-wrap:wrap}} /* So narrow that one row would cut the box. */
+#talkForm .effort>small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #talkForm .effort>select{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkSend{flex:none}
-@media(max-width:400px){:is(#talkForm .ghost.named,#talkThink){padding-inline:var(--s1)}#talkSend{padding-inline:var(--s2)}}
+@media(max-width:400px),(max-height:500px){#talkForm>.row:has(#talkStop:not([hidden]))>.effort{display:none}} /* While an answer is written, its level is chosen already. */
+@media(max-width:400px){#talkThink{padding-inline:var(--s1)}}
 #talkForm .effort:not(:has(>:not([hidden]))){display:none}
 #talkThink{max-width:100%;text-overflow:ellipsis}
 #desktop.drag #talkForm{outline:0}
@@ -1198,6 +1209,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainShots{display:flex;flex-wrap:wrap} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
  #trainShots>#trainGrid,#trainCutRow>:is(.train-tally,#trainSlide){flex:0 0 100%}
  #trainPick>span{position:absolute;clip-path:inset(50%)}
+ #trainPick{min-width:var(--control);justify-content:center}
+ .train-tools .button{padding-inline:var(--s2)}
  #trainCutRow{display:contents}
  #trainSlide:not([hidden]){position:sticky;top:calc(-1*var(--s1));z-index:3;padding:var(--s2) 0;background:var(--raised)}
  #trainAll>.sheet{inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto} /* at the thumb, like every other menu */
@@ -1314,10 +1327,13 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 }
 .batch-thumb img.is-loaded{opacity:1}
 .batch-actions{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
-.batch-actions .button{min-height:32px;font-size:13px}
+.batch-actions .button{position:relative;min-height:36px;font-size:13px}
+.batch-actions svg{flex:none;width:19px;height:19px}
+.batch-places:not([hidden]){align-self:start}
 
 #toast{position:fixed;z-index:80;left:50%;top:calc(var(--bar) + var(--s2));translate:-50%;display:flex;align-items:center;gap:var(--s2);width:max-content;max-width:min(640px,calc(100vw - 2*var(--side)));padding:var(--s2) var(--s4);border-radius:999px;background:var(--moon);color:var(--on-moon);font-size:14px;box-shadow:var(--lift)}
 :is(.batch-dialog,#trainDialog,#picDialog,#draftsDialog) #toast{top:auto;bottom:var(--side)}
+:is(#settingsDialog,#readDialog)>#toast{top:auto;bottom:calc(var(--side) + var(--control) + var(--s4) + env(safe-area-inset-bottom))} /* above the buttons */
 #diagnoseDialog>#toast{top:var(--side);bottom:auto} /* not on the button that sends */
 body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;bottom:calc(var(--side) + env(safe-area-inset-bottom));left:calc(100vw - var(--s4) - min(1000px,100vw - 2*var(--s4))/2);translate:-50%;width:max-content;min-height:44px}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){body:has(#talk:not([hidden])):not(:has(#history:not([hidden])))>#toast{top:calc(var(--bar) + 64px);bottom:auto;min-height:44px}} /* below the head of the conversation */
@@ -1438,12 +1454,15 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .exhibit-large{width:44px;height:44px}.exhibit-large::before{inset:8px}.exhibit-drop{width:44px}
  .next-step>.row>.primary{flex:1 0 100%}
  .next-step>.row>.button{flex:1}
- .batch-actions:has(>[data-batch-focus=more]):not(.all)>[data-batch-focus]:not([data-batch-focus=trash],[data-batch-focus=more],[data-batch-focus=diagnose]),.batch-actions.all>[data-batch-focus=more]{display:none}
+ /* One line of signs. With the finger on one it says its name. */
+ .batch-line{flex-wrap:wrap}
+ .batch-line>.quiet{flex:1 0 100%}
+ .batch-actions{flex:1 1 100%;flex-wrap:nowrap;gap:var(--s2);justify-content:space-between}
+ .batch-actions>.button{flex:0 1 48px;min-width:36px;height:44px;padding:0;background:none}
+ .batch-actions>.button>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
  .history .side-head{flex-wrap:nowrap}
  /* The box takes four tenths of the page at most, and the button to send stays in its corner. */
  #talkText{max-height:calc(40dvh - 66px)}
- #talkForm .ghost.named{padding-inline:var(--s2)}
- #talkSend{min-width:0;padding-inline:var(--in)}
  #talkThink{padding-inline:var(--s1)}
  #talkAdd>summary{min-width:44px}
  #talk .pop>.sheet{position:absolute;inset:auto auto calc(100% + var(--s2)) 0;max-height:44dvh;max-width:calc(100vw - 3*var(--side))} /* at the button that opened it */
@@ -1515,7 +1534,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .train-foot{max-height:34dvh;overflow:auto;scrollbar-width:thin}
  /* Leave the middle of the chart in reach for scrolling and reading a step. */
  .curve{height:22dvh}
- #talk:has(#talkText:focus)>#talkCard:not(.warn){display:none}
+ #talk:has(#talkText:is(:focus,:not(:placeholder-shown)),#talkPictures:not([hidden]))>#talkCard:not(.warn){display:none} /* Not only while the box has the focus: a press on the button takes it, and the button would move away under the finger. */
+ #talkForm>.row{position:sticky;z-index:1;bottom:calc(-1*var(--s4));margin-bottom:calc(-1*var(--s4));padding-bottom:var(--s4);--under:color-mix(in srgb,var(--raised),#000 24%);background:linear-gradient(var(--under),var(--under)) 0 0/100% calc(100% - 1px) no-repeat} /* A long question scrolls under the buttons, and they stay. */
  #styleDialog:has(.style-editor :is(input,textarea):focus)>:is(#recipeUnsaved,.recipe-footer){display:none}
 }
 /* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
@@ -1523,7 +1543,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  :root{--bar:44px}
  /* Keep the words and Send on one line while the keyboard leaves little height. */
  #talk{width:var(--panel-width)}
- #talkForm{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ #talkForm{grid-template-columns:minmax(45%,1fr) minmax(0,auto);align-items:center}
  #talkForm>:is(#talkPictures,#talkSay,#talkRoom){grid-column:1/-1}
  #talkForm>.row{flex-wrap:nowrap}
  #talkText{max-height:min(34dvh,3lh)}
@@ -1659,5 +1679,5 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}
 /* Where there is height for it, the pictures stand a little lower, so that the cross ends above the middle of its picture, which stays free to press. */
-@media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)}}
+@media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s4)}}
 @media(max-height:500px){.attach:has(.ref-remove:not([hidden]))>.attach-tools{align-self:stretch}.attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s1) + var(--s2))}} /* and where there is none, the cross stands beside the picture */

@@ -16,16 +16,39 @@
 #setRow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;border-radius:14px;background:#ffffff0a}
 #setRow>#setOpen{flex:1 1 auto;min-width:min(100%,180px);min-height:var(--control);height:auto;gap:var(--s1);padding:var(--s1) var(--in);border-radius:14px;font-size:15px;text-align:left}
 #setRow>#setOpen>#setWords{flex:0 1 auto;min-width:0;color:var(--text)}
-#setRow #setTime{flex:none;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#setRow #setTime{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #setRow #setTime:empty{display:none}
 #setOpen>svg{flex:none;width:16px;height:16px;margin-left:auto;color:var(--dim);transition:transform .15s}
 #setOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
 #oddThings{display:contents}
-#oddRow{display:flex;flex-wrap:wrap;gap:var(--s2);min-width:0;max-width:100%;padding:var(--s2)}
+/* One line, however many there are: it goes on to the side. A second line would push the words out of the box. */
+#oddRow{display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:calc(var(--control) + 2*var(--s2));box-sizing:border-box;max-width:100%;padding:var(--s2);overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
 #oddRow:not(:has(.chip:not([hidden]))){display:none}
-#setRow .chip{min-height:var(--control);max-width:100%;margin:0;overflow:hidden;white-space:nowrap}
-#setRow .chip>span{overflow:hidden;text-overflow:ellipsis}
+#setRow .chip{flex:none;min-height:var(--control);max-width:min(100%,240px);margin:0;overflow:hidden;white-space:nowrap}
+#setRow .chip:not([hidden]){display:inline-flex;align-items:center;gap:var(--s1)}
+#setRow .chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis} /* The words give way, never the cross behind them. */
+#setRow .chip[data-odd=negative]{max-width:144px} /* A list as long as somebody likes. It is read whole in the settings, and the others keep their room beside it. */
+/* No room for all of it, see fitBox() in howto.js: first the signs become a number, then the line of the details goes, then the row of pictures. The words stay. */
+[data-low] #oddRow,[data-low]:not([data-low="1"]) #form>#addsRow:not(.ready),:is([data-low="3"],[data-low="4"]) #homeRow,[data-low="4"]>.composer>:is(#homeLow,#nextRow){display:none}
+[data-low="3"] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
+#oddCount{flex:none;color:var(--dim);font-variant-numeric:tabular-nums}
+#desktop:not([data-low],.typing,[data-odd-more]) #oddCount{display:none}
 .tools #addImage{padding:0 var(--in);font-size:15px}
+/* The button that starts is a sign, as everywhere where words are sent. */
+.go-sign{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--control);min-width:var(--control);height:var(--control);min-height:var(--control);padding:0!important;border-radius:50%}
+.go-sign>svg{width:22px;height:22px;stroke-width:2.2}
+.go-sign{position:relative}
+.go-sign:not(.says)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.go-sign.says{width:auto;padding:0 var(--s4)!important;border-radius:999px}
+.go-sign.says>svg{display:none}
+html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinite alternate}
+@keyframes sending{to{translate:0 -3px;opacity:.4}}
+@media(max-width:599px),(max-width:960px) and (max-height:500px){
+ :is(#addImage,#homeArt,#circleOpen){min-width:var(--control)!important;width:var(--control);padding:0!important}
+ :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+ [data-view=home] #homeArt.changed:not(:has(img)){color:var(--hue)}
+ [data-view=home] #setWords>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
+}
 #addImage>svg{flex:none}
 #chips>:is(#homeArt,#circleOpen){font-size:15px}
 
@@ -38,7 +61,7 @@
 #setBox #shapeQuick[hidden]{display:none}
 #shapeQuick>button,#writeQuick>button{flex:0 1 auto;min-width:44px;max-width:100%;min-height:var(--control);padding:0 var(--s2);border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #shapeQuick>button{min-width:0;padding:0}
-#shapeBox>#shapes{grid-column:2}
+#shapeBox>:is(#shapes,#shapeFixed){grid-column:2}
 #shapes[hidden]{display:none!important}
 .picks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0}
 #setBox .picks>.pop{flex:none;max-width:100%}
@@ -62,7 +85,6 @@
 #setBox>.foot{align-items:center}
 
 /* ---- on home */
-@media(min-width:960px) and (min-height:501px){[data-view=home] #form:has(#setBox:not([hidden]))>#setRow{position:relative;z-index:41}}
 @media(min-width:600px) and (max-height:500px),(min-width:960px){
  [data-view=home] #setBox>.set-group{grid-column:1/-1}
  [data-view=home] #setBox>.foot{grid-column:1/-1}
@@ -71,10 +93,6 @@
 #setBox>section>.with-tip>strong{white-space:nowrap}
 /* A turned phone: the line stands at the left of the buttons, for there is width and no height. */
 @media(min-width:600px) and (max-height:500px){
- [data-view=home]:not(.wide)>.composer>#form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,344px);align-content:end}
- [data-view=home] #form>*{grid-column:1/-1}
- [data-view=home] #form>#setRow{grid-column:1;align-self:end}
- [data-view=home] #form>.tools{grid-column:2}
  [data-view=home] #setBox>.set-group{display:none}
 }
 @media(max-width:345px){
@@ -94,10 +112,17 @@
 #addsSays{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #addsOpen>svg{flex:none;width:16px;height:16px;transition:transform .15s}
 #addsOpen[aria-expanded=true]>svg{transform:rotate(90deg)}
+/* ---- what can be made of the picture on the canvas: signs with a name, first in the menu */
+#deedMake{grid-template-columns:repeat(4,minmax(0,1fr))}
+#deedMake:not(:has(>button:not([hidden],.unfit))){display:none}
+.deed.sign{position:relative;justify-items:center;align-content:center;min-width:0;min-height:76px;padding:var(--s2) var(--s1);border-radius:14px;font-size:13px;line-height:1.25;text-align:center}
+.deed.sign>svg{width:23px;height:23px;stroke-width:1.5}
+.deed.sign>strong{font-weight:450}
+.deed.sign>small{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 /* ---- the menu of the large picture: the deeds of the canvas, each on a row that a thumb hits */
 #previewMoreList{width:min(312px,calc(100vw - 2*var(--s4)));max-height:calc(100dvh - 88px);grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);padding:var(--s2);overflow:auto;overscroll-behavior:contain;white-space:normal}
 #previewMoreList>:is(button,a):not([hidden]){display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:64px;height:auto;padding:var(--s1) 0;border:0;background:none;color:var(--text);font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
-@media(max-width:699px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(56px + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
+@media(max-width:699px),(max-width:960px) and (max-height:500px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(56px + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
 @media(min-width:600px) and (max-height:500px){#previewMoreList{width:min(560px,calc(100vw - 2*var(--s4)));grid-template-columns:repeat(7,minmax(0,1fr))}} /* Wide and low: all of it is seen at once. */
 #previewMoreList svg{width:22px;height:22px}
 #previewMoreList>:is(button,a):hover{background:var(--hover)}
@@ -119,8 +144,14 @@
 .read-body>p{margin:0 0 var(--s4);overflow-wrap:anywhere}
 .read-body>.read-asked{padding-left:var(--s2);border-left:2px solid #ffffff3d;font-size:14px;line-height:1.6;color:var(--dim)}
 :is(#addsText,#readText){margin-bottom:0;white-space:pre-wrap;font-size:17px;line-height:1.75;color:var(--text);user-select:text;-webkit-user-select:text}
-#readPicture{display:block;max-width:100%;max-height:26dvh;margin:0 0 var(--s4);border-radius:12px}
-#readPicture[hidden]{display:none}
+.read-pictures{display:flex;gap:var(--s2);margin:0 0 var(--s4)}
+.read-pictures[hidden],.read-pictures>figure[hidden]{display:none}
+.read-pictures>figure{min-width:0;margin:0}
+.read-pictures button{display:block;padding:0;border:0;background:none;cursor:zoom-in}
+.read-pictures img{display:block;max-width:100%;max-height:34dvh;min-height:44px;border-radius:12px;background:var(--raised2)}
+.read-pictures>figure:has(img[src^="/api/preview/"]){flex:1 1 0}
+.read-pictures :is(button,img):is([src^="/api/preview/"],:has([src^="/api/preview/"])){width:100%;object-fit:contain;object-position:left top;background:none} /* The steps are drawn small. They get the room of the picture to come. */
+.read-pictures figcaption{margin-top:var(--s1);font-size:13px;color:var(--dim)}
 .read-foot{flex:none;display:grid;gap:var(--s2);padding:var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));border-top:1px solid #ffffff14}
 .read-foot>.row{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);justify-content:space-between}
 .read-foot>.row[hidden]{display:none}
@@ -133,8 +164,24 @@
 /* While somebody writes what should be different, the row of buttons gives way to the text. */
 @media(max-height:560px){.read-foot:has(#addsHint:focus)>.row:not(#addsHintRow){display:none}}
 /* Where the page is low, the words and the button come first. So does a message. */
-@media(max-height:620px){#addsRow:not([hidden]){display:none}}
-@media(max-height:760px){:is(body:has(>#toast:not([hidden])),body:has(#notice:not([hidden]))) #addsRow:not([hidden]){display:none}}
+@media(max-height:620px){#addsRow:not([hidden],.ready){display:none}}
+@media(max-height:760px){:is(body:has(>#toast:not([hidden])),body:has(#notice:not([hidden]))) #addsRow:not([hidden],.ready){display:none}}
+/* The words that were written, as a card in the box. Three lines of them, and one where the room is scarce. */
+#addsRow.ready>#addsOpen{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);padding:var(--s2) var(--in);background:color-mix(in srgb,var(--hue) 13%,transparent);color:var(--text)}
+#addsRow.ready>#addsOpen>svg{display:none}
+#addsHead{display:flex;align-items:center;gap:var(--s1);font-weight:600;font-size:14px;color:var(--hue)}
+#addsHead[hidden]{display:none}
+#addsHead>svg{flex:none;width:17px;height:17px;stroke-width:2.6}
+#addsHead>i{margin-left:auto;font-style:normal;text-decoration:underline;text-underline-offset:4px}
+#addsRow.ready #addsSays{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal;font-size:15px;line-height:1.55}
+#addsRow:has(>#addsFirst:not([hidden])){grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#addsFirst{min-height:40px;padding:0 var(--in);font-size:14px}
+:is([data-low],.typing) #addsRow.ready #addsSays{-webkit-line-clamp:1}
+@media(max-height:620px){#addsRow.ready #addsSays{-webkit-line-clamp:1}}
+@media(max-height:420px){#addsRow.ready #addsSays{display:none}#addsRow.ready>#addsOpen{min-height:40px;padding-block:0;align-content:center}}
+#addsHintRow{order:-1}
+#addsGo{flex:1 0 100%}
+@media(max-height:500px){#addsGo{flex:none}}
 
 /* ---- what a picture that came along is for */
 #takeRow{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;font-size:14px;color:var(--dim)}
@@ -151,15 +198,6 @@
 #takeRow #takeSecond>button{padding-inline:var(--s2);min-height:40px}
 /* Keep the second picture’s purpose on one line beside its label when space permits. */
 @media(max-width:380px),(max-height:500px){#takeRow #takeSecond>button{padding-inline:var(--s1)}}
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){
- /* Two pictures use the last line for both the settings and the button. */
- .making:not(.wide) #form:has(#takeSecond:not([hidden])):has(#circleOpen[hidden]):has(#setBox[hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);overflow:auto;scrollbar-width:none}
- .making #form:has(#takeSecond:not([hidden])) #prompt:not(:focus){max-height:1lh}
- .making #form>*{grid-column:1/-1}
- .making #form>#setRow{grid-column:1;align-self:end}
- .making #form>.tools{grid-column:2}
- .making #chips:has(#addImage[hidden]):has(#circleOpen[hidden]){display:none}
-}
 
 /* The rest of 補寫 stands in the same row. What it holds is named only when it is chosen. */
 /* A computer: the steps have the whole width, for every word. The way back to the usual stands at the right of the first heading. */
@@ -186,11 +224,11 @@
  .style-adopted>.row>span{display:none}
 }
 @media(max-height:330px){#desktop:not([data-view=home]):has(#prompt:focus) #adoptedStyle{display:none!important}} /* It is back when the keyboard goes. */
-@media(max-height:700px){[data-view=home] #prompt.long~#addsRow:not([hidden]){display:none}} /* Long words need the room more. */
+@media(max-height:700px){[data-view=home] #prompt.long~#addsRow:not([hidden],.ready){display:none}} /* Long words need the room more. */
 /* ---- a row of the settings says its name and what is chosen. A press opens the choices. */
 #setBox .picks>.pop{flex:1 1 auto;min-width:0}
 #setBox .picks>.pop>summary,#setBox #placesOpen{width:100%;justify-content:flex-end;color:var(--text);background:none;font-size:14px}
-#setBox #writeLabel{position:absolute;clip-path:inset(50%)}
+#setBox #writeLabel{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 #setBox #artLabel{position:static;clip-path:none;width:auto;height:auto;min-width:0;overflow:hidden;white-space:nowrap}
 #setBox #exampleMenu>summary{flex-wrap:wrap;row-gap:0}
 #setBox #exampleMenu>summary>#moreLabel{margin-left:auto}
@@ -206,14 +244,164 @@
  [data-view=home] #setBox>.foot{margin-top:var(--s1)}
  [data-view=home] #setBox>#wayBox{margin-top:var(--s2)}
  [data-view=home] #setBox>#setEnd{padding-top:var(--s4)}
- [data-view=home] #setBox>#setEnd::before{display:none} /* It would lie on the line above, now that nothing is between them. */
+ [data-view=home] #setBox>#setEnd::before{height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none} /* What goes on below the button fades, instead of ending in the middle of a line. */
 }
 @media(max-width:959px) and (max-height:700px){[data-view=home] #setBox>.set-group{margin:var(--s1) 0 0}}
-@media(max-width:959px) and (min-height:601px){[data-view=home] #setBox>#setTitle{font-size:17px;color:var(--text)}}
+/* A phone that stands: the way back to the usual shares the line of the title, so the last row of the settings needs no place of its own. */
+@media(max-width:959px) and (min-height:601px){
+ [data-view=home] #setBox>#setTitle{order:-3;box-sizing:border-box;flex:none;min-height:calc(var(--s2) + var(--control));font-size:17px;color:var(--text)}
+ [data-view=home] #setBox>.foot{order:-2;position:sticky;top:var(--s2);z-index:3;justify-self:end;flex-wrap:nowrap;max-width:calc(100% - 5.5em);height:var(--control);margin-top:calc(-1*var(--control))}
+ [data-view=home] #setBox #setUsual{order:1;margin:0}
+ [data-view=home] #sizenote{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ [data-view=home] #setBox>#shapeBox{grid-template-columns:max-content minmax(0,1fr)} /* All five shapes are one row. */
+ [data-view=home] #draftNote{display:none} /* The seed stands in the line below the words. */
+}
 /* A turned phone has two columns and little height: one plain list without cards, and the button that closes it stands beside the last line. */
 @media(min-width:600px) and (max-width:959px) and (max-height:500px){
  [data-view=home] #setBox>:is(section,details.pop){border-radius:0!important;background:none}
  [data-view=home] #setBox>#wayBox{order:1;grid-column:auto;align-self:center;margin-top:0}
  [data-view=home] #setBox>.foot{order:2;grid-column:auto;align-self:start;margin-top:var(--s4);padding-inline:var(--s2)}
  [data-view=home] #setBox>#setEnd{order:3;grid-column:2}
+}
+
+/* ---- a change: its pictures, and what is done with them, are one line. They unfold behind the plus, and the question what the picture is for comes with them. */
+#refGrid.folded~#takeRow{display:none}
+#refGrid{row-gap:var(--s2)}
+#baseBox{min-width:0;gap:0}
+#baseBox:has(:is(#baseUse,#backToDraft):not([hidden]),#baseNote:not(:empty)){order:2;flex:1 0 100%}
+:is(#basePin,#regionPanel>summary,#insight>summary)>svg{flex:none;width:20px;height:20px}
+#regionPanel>summary.on{color:var(--hue)}
+/* Signs on every screen, so that the line is the same everywhere. Each says its name under the finger or the pointer. */
+.attach{gap:var(--s2)}
+.attach-tools{gap:var(--s2);overflow:visible}
+#form :is(#basePin,#regionPanel>summary,#insight>summary){position:relative;width:44px;min-width:44px;height:44px;padding:0}
+#form :is(#basePin,#regionPanel>summary,#insight>summary)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+#form :is(#regionPanel,#insight)>summary::after{content:none}
+#basePin[aria-pressed=true]{color:var(--hue)}
+@media(max-height:500px){
+ .attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s4))}
+ .ref-remove{right:0}
+}
+/* The number is seen as a whole or not at all: without room for it, it falls to a second line that nobody sees. */
+#panelHead>#counter:not([hidden]){display:flex;flex-wrap:wrap;justify-content:end;height:1lh}
+#panelHead>#counter::before{content:"";width:1px;height:1lh}
+@media(max-width:345px){#modeSwitch>button{white-space:normal;line-height:1.15}}
+.column #panelHead>#counter{display:none}
+@media(max-width:389px),(min-width:560px) and (max-width:960px) and (max-height:500px){#panelHead>#counter{display:none}} /* Half of a number says something wrong. The page of the words has it. */
+@media(max-width:345px){
+ .attach .ref>button:first-child{width:48px;height:48px}
+ #takeAsks{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+}
+.column :is(#addImage,#homeArt,#circleOpen){min-width:var(--control);width:var(--control);padding:0}
+.column :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+.column #takeAsks{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+/* The five ways to go on with a picture's edges are one line. */
+#extendRatios{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:var(--s2)}
+#extendRatios>.button{padding:0;min-width:0}
+#deedRow{grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}
+/* The words on the whole screen: the ways to change them and the button that starts are one line. */
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
+ #wideBar:not([hidden]){flex-wrap:nowrap;gap:var(--s1)}
+ #wideCount{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #wideBar>:is(#wideClear,#wideCopy,#wideBack){flex:none;min-width:44px}
+}
+@media(max-width:345px){#wideCount{display:none}#wideBar>#wideClear{margin-left:0}#wideDone{margin-left:auto}}
+/* Below a picture of the library: when it was drawn, in one line, also beside a star. */
+@media(max-width:820px),(max-width:960px) and (max-height:500px){
+ .job.ready>.job-meta{flex-wrap:nowrap}
+ .job.ready>.job-meta>time{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+ .batch-strip{justify-content:flex-end}
+ .batch-strip>span{margin-right:auto}
+}
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){#imagePreview>#previewDeeds:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:var(--s2);padding-inline:var(--s2)}#imagePreview>#previewDeeds>*{min-width:0;width:auto;padding:0}}
+/* Small screens and large letters. A long name or a full list never takes the room of a picture, a text or the button that starts: names shrink or wrap, lists scroll in their own row. */
+@media (max-width:520px){
+  #trainDialog[open],.train-body{grid-template-columns:minmax(0,1fr)}
+  #trainTabs,#trainParts{grid-auto-columns:minmax(0,1fr);min-width:0}
+  #trainTabs button,#trainParts button{min-width:0;white-space:normal;flex-wrap:wrap;padding-inline:var(--s1)}
+  .train-say:has(#trainNote.error){max-height:16dvh;overflow:auto;grid-auto-rows:max-content}
+  .train-say:has(#trainNeeds[open]){max-height:max(16dvh,100dvh - 440px);overflow:auto;grid-auto-rows:max-content}
+  .train-say:has(#trainNeeds[open]) ul{max-height:none}
+  #trainLive,#trainPictures,.train-pane,.train-work,.train-side{min-width:0}
+
+  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:auto}
+  #canvasSurface:has(.blank>#canvasNext:not([hidden])){container-type:inline-size}
+  #setBox #shapeQuick{grid-template-columns:repeat(auto-fit,minmax(48px,1fr))}
+  #setBox #shapes{grid-template-columns:repeat(auto-fit,minmax(52px,1fr))}
+  #setBox>#countMenu{grid-template-columns:repeat(4,minmax(40px,1fr)) minmax(60px,1fr)}
+  #countMenu>.with-tip:first-child{grid-column:1/-1}
+  #countMenu .switch{grid-column:1/5}
+  #countMenu>label{grid-column:5}
+  #countMenu>#varyRow{grid-column:1/-1}
+  #bulkbar:has(>#bulkFolder:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #bulkbar button{min-width:0;max-width:100%;white-space:normal;padding-inline:var(--s1)}
+  .job.ready>.job-meta{grid-area:3/1/4/3}
+  .job.ready>.actions{grid-area:4/1/5/3;justify-content:flex-end}
+  .job.ready>.actions>.button{width:40px}
+  #talkForm{grid-template-columns:minmax(0,1fr)}
+  #talkPictures{flex-wrap:nowrap;overflow-x:auto}
+  #talkPictures>.ref{flex:none}
+}
+@media(max-width:960px){
+  #desktop.wall.far{padding-bottom:calc(var(--foot) + var(--s4) + 2*var(--control) + var(--s2))}
+  .ref-remove{width:40px;height:40px}
+  #imagePreview .image-preview-head>div:first-child{min-width:0}
+  #imagePreview.whole #imagePreviewSize{white-space:normal;overflow-wrap:anywhere}
+  #imagePreview:not(.whole) #previewChecks{max-height:25dvh;min-height:0;overflow:auto;overflow-wrap:anywhere}
+  #talkLog{min-height:calc(var(--control) + var(--s2) + 1lh)}
+  #talkCard{flex:none}
+  #talkForm{min-height:0;overflow:auto;grid-auto-rows:max-content;scrollbar-width:thin}
+  #talk .pop[open]>.sheet{position:fixed;inset:auto var(--side) calc(2 * var(--side) + var(--control)) auto}
+}
+@media(max-width:380px) and (min-height:501px){
+ #previewDeeds:not([hidden]){gap:var(--s2);padding-inline:var(--s2)}
+ #previewDeeds:not([hidden])>*{flex:1 1 0;min-width:36px}
+ #desktop:not(.wall,[data-view=home]) #canvasToolbar{padding-inline:var(--s2);gap:var(--s2)}
+ #desktop:not(.wall) #canvasToolbar .ghost{min-width:36px}
+ .canvas-tools{gap:var(--s2)}
+}
+.batch-places{flex:none;max-width:100%;flex-wrap:nowrap;overflow-x:auto} /* Many folders are one line that a finger moves. */
+@media(max-width:345px){.batch-actions{flex-wrap:wrap;justify-content:start}}
+.switch.batch-places>button{display:flex;flex:none}
+@media(pointer:coarse){
+ .batch-actions .button{min-height:40px}
+ .tip{min-width:40px;min-height:40px}
+ .choice{grid-template-columns:minmax(0,1fr) 40px}
+}
+#wordsDialog[open],#wordsList,#wordsBefore,:is(#wordsList,#wordsBefore)>section{grid-template-columns:minmax(0,1fr)}
+.words-head{flex-wrap:wrap}
+.words-head .quiet{flex:1 0 max-content}
+#diagnoseDialog[open]{overflow:auto}
+@media(min-height:560px){#diagnoseDialog>#diagnosePictures,#diagnoseWords:not([hidden]){min-height:28dvh}} /* Not beside a keyboard. */
+@media(max-width:345px){#talkForm .effort>.text-action{white-space:normal;max-width:4.5em;font-size:13px;line-height:1.25}}
+#diagnoseWay{min-width:0;max-width:100%}
+#diagnoseWay button{white-space:normal;min-width:0}
+#drawBox .with-tip.under{flex-wrap:wrap}
+#modelTraining,.fold[open]::details-content{grid-template-columns:minmax(0,1fr)}
+#modelFresh{overflow-wrap:anywhere}
+@container(max-width:400px){.way-uses .c{grid-area:3/1/4/-1;justify-self:start;flex-wrap:wrap}}
+#backupBox .pack-row{flex-wrap:wrap}
+#backupBox .pack-row span{flex:1 1 8em}
+#backupBox .pack-row small{max-width:100%;overflow-wrap:anywhere}
+.arts{grid-template-columns:minmax(0,1fr)}
+#artNote,#artFields label,#recipeFields label{overflow-wrap:anywhere}
+#artFields label,#recipeFields label{min-width:0;grid-template-columns:minmax(0,1fr)}
+#artLoraPick{min-width:0;max-width:100%;flex:1 1 200px}
+#artLora{flex:1 1 0;overflow:hidden;text-overflow:ellipsis}
+.ends>bdi:last-child{max-width:60%;overflow:hidden;text-overflow:ellipsis;direction:rtl}
+@media(max-width:380px){
+ #isleFoot{display:grid;grid-template-columns:minmax(0,1fr) auto}
+ #isleFoot>.i-act:has(+.i-act+.i-act){grid-column:1/-1}
+ #isle .i-act:not(.only){white-space:normal;text-align:center}
+ #isle .i-act.only{width:44px}
+ #trainChoice{order:1;flex:1 0 100%}
+ .train-head>#trainKeep{margin-left:auto}
+}
+.i-num{flex-wrap:wrap;row-gap:0}
+#isle .i-frame.four:not(.tiny)>.cell.waits{padding:0 0 var(--s1);align-items:end}
+#isle .i-frame.four>.cell.waits>span{white-space:nowrap;line-height:1.3}
+@media(min-width:821px) and (min-height:501px){
+ #imagePreview[open]{height:98dvh;display:flex;flex-direction:column}
+ #imagePreview>.image-preview-frame{height:auto;flex:1;min-height:0}
+ #imagePreview>#previewChecks{max-height:25dvh;overflow:auto;flex:none}
 }
