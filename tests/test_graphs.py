@@ -239,6 +239,30 @@ class EightSteps(WithTurbo):
                 sizes.chosen.reset(token)
             self.assertEqual([graph['6']['inputs'][k] for k in ('sampler_name', 'scheduler')], ['er_sde', 'simple'])
             validate_graph(graph, (1920, 1080))
+        # Both of them, in the graph itself, for every kind of picture. A borrowed style has two samplers.
+        both = [c * 32 + '.png' for c in 'bc']
+        for turbo in (False, True):
+            token = sizes.chosen.set(('heun', 'beta'))
+            try:
+                words, change = sizes.text_sampling('quality', turbo), sizes.edit_sampling('quality', turbo)
+            finally:
+                sizes.chosen.reset(token)
+            edit = dict(uploads=both[:1], encoded=[(1376, 768)], side=1024, seed=1, prefix=PREFIX.format('Ref'), **change)
+            for graph in (text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **words), edit_graph('red', **edit),
+                          edit_graph('red', **edit, canvas=(1920, 1088), lead=('a fox', sizes.lead_steps(change['steps'])))):
+                self.assertEqual({(n['inputs']['sampler_name'], n['inputs']['scheduler']) for n in graph.values() if 'sampler_name' in n['inputs']}, {('heun', 'beta')})
+                self.assertEqual('39' in graph, sum('sampler_name' in n['inputs'] for n in graph.values()) == 2)
+        size = sizes.refine_size((1920, 1080))
+        larger = refine_graph('a fox', upload=both[0], render=size, seed=1, prefix=PREFIX.format('Ref'), **larger)
+        validate_graph(larger, size)
+        for bad in ({'sampler_name': 'heun'}, {'scheduler': 'beta'}):
+            changed = json.loads(json.dumps(larger))
+            changed['6']['inputs'].update(bad)
+            with self.assertRaises(ValueError):
+                validate_graph(changed, size)
+        larger['6']['inputs'] = None
+        with self.assertRaises(ValueError):
+            validate_graph(larger, size)
         for bad in ({'sampler': 'a b'}, {'schedule': 7}, {'sampler': '../x'}):
             with self.assertRaises(ValueError):
                 sizes.picked(bad)

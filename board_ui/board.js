@@ -274,6 +274,8 @@ const fineNow=()=>pickedSteps()==='fine';
 const withSteps=(body,kind)=>kind==='turbo'?{...body,turbo:true}:kind==='fine'?{...body,fine:true}:body;
 const STEP_KINDS=['turbo','all','fine'];
 const FINE=1.3; // 40 steps took 54 s where 25 took 41 s.
+// These took 58 and 63 s where the usual one took 39 s, all steps of a new picture: the cache finds no step to leave out.
+const SLOW={er_sde:1.5,euler_ancestral:1.6},longer=(o,edit)=>(o.fine?FINE:1)*(edit||o.turbo?1:SLOW[o.sampler]??1);
 const backdropNow=()=>usesText()?noctqPlan.now('backdrop')??backdrop:plainEdit()&&backdrop==='none'&&!size.value?'none':'';
 const wordless=()=>!!extendTo()||!usesText()&&backdropNow()==='none'||artAlone();
 const aspectNow=()=>noctqPlan.now('shape')??(isOwn(wantedAspect)&&ownLimits?wantedAspect:aspect.value),ownNow=()=>ownSize(aspectNow(),ownLimits);
@@ -820,6 +822,8 @@ const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,tex
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
 const aheadReady=()=>ahead.ready===composerRevision;
+// How the picture is drawn says nothing to the one who writes, so words that are ready stay.
+const touchDrawing=()=>{const ready=aheadReady();touchComposer();if(ready)ahead.ready=composerRevision;};
 const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
 // It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
@@ -888,7 +892,7 @@ function renderSteps(){
  noctqWays.draw();
 }
 // The hint of it depends on the steps, so both are drawn together.
-function setSteps(kind){touchComposer();if(usesText()){allSteps=kind!=='turbo';fineSteps=kind==='fine';}else editSteps=kind;controls(true);save();}
+function setSteps(kind){touchDrawing();if(usesText()){allSteps=kind!=='turbo';fineSteps=kind==='fine';}else editSteps=kind;controls(true);save();planAhead();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value);
 el('stepsChip').onclick=()=>{setSteps(usualSteps());caret();};
 function setBackdrop(value){noctqPlan.tap('backdrop');touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
@@ -1473,9 +1477,9 @@ async function sendNow(body){
  const from={slots:[...slots],region:null};
  sending=true;setButton();err();hideNotice();
  try{
-  const seed=testSeed.value===''?{}:{seed:Number(testSeed.value)};
+  const seed=testSeed.value===''?{}:{seed:Number(testSeed.value)},way=body.refine?{}:noctqWays.add({},'edit'),steps=body.refine&&PAGE.turboLora?'turbo':pickedSteps(true); // Measured: a picture that is made larger is as sharp with the few steps.
   const sent={prompt:'',preset:preset.value,...seed,...body,...(body.file?{file:undefined,upload:await bytes(body.file)}:{})};
-  const j=await postCandidate((sent.refine?x=>x:x=>noctqWays.add(x,'edit'))(withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),sent.refine&&PAGE.turboLora?'turbo':pickedSteps(true)))); // Measured: a picture that is made larger is as sharp with the few steps.
+  const j=await postCandidate({...withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),steps),...way});
   if(j.reference_url&&body.file)noctqChain.sent(from.slots[0],j.id);
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
   if(j.status==='waiting')linedUp();else studio?.show(j);
@@ -1660,9 +1664,9 @@ function wireTold(box,facts,more){
  let key='',id='',open=false,job=null;
  const line=(name,words)=>{const p=document.createElement('p');if(name){const b=document.createElement('b');b.textContent=name;p.append(b);}p.append(words);return p;};
  function draw(){
-  const steps=stepsTo(job),place=placeOf(job),members=data.jobs.filter(x=>familyOf(x)===familyOf(job)&&placeOf(x)===place),size=Math.max(groupAt(familyOf(job),place),members.length),at=members.indexOf(job);
+  const steps=stepsTo(job),place=placeOf(job),members=data.jobs.filter(x=>familyOf(x)===familyOf(job)&&placeOf(x)===place),size=Math.max(groupAt(familyOf(job),place),members.length),at=members.indexOf(job),turn=turnOf(job)??(size>1&&at>=0?[size-at,size]:null);
   const written=job.options?.expanded&&job.prompt!==asked(job)?job.prompt:'';
-  const told=[noctqFolders.says(job),kindName(job),size>1&&at>=0?'版本 '+(size-at)+' / '+size:'',job.options?.style?.name,new Date(job.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
+  const told=[noctqFolders.says(job),kindName(job),turn?'版本 '+turn.join(' / '):'',job.options?.style?.name,new Date(job.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
   if(facts.textContent!==told)facts.textContent=told;
   const now=JSON.stringify([job.id,open,written,steps.map(saysOf)]);if(now===key)return;key=now;
   const name=(n)=>steps.length<2?'':!n?'原圖':n===steps.length-1?'這次改':'第 '+n+' 次改';
@@ -1993,13 +1997,14 @@ function boardGraph(raw,job){
   if(!Array.isArray(link)||link[0]!==from||link[1]!==0)invalid();
   from=id;
  }
+ const asked=refine?{}:job.options??{}; // Somebody may have chosen another sampler or schedule. A picture that is made larger never has one.
  const k=sampledBy(graph),e=graph[words].inputs,lead=graph['39']?.inputs,rest=graph['6'].inputs;
  if(lead&&(lead.model[0]!==(graph['30']?'30':'1')||lead.positive[0]!=='38'||rest.latent_image[0]!=='39'||lead.end_at_step!==rest.start_at_step||
-  lead.steps!==rest.steps||lead.cfg!==rest.cfg||lead.sampler_name!==rest.sampler_name||![k.seed,(k.seed+2**31)%2**32].includes(rest.noise_seed)))invalid();
+  lead.steps!==rest.steps||lead.cfg!==rest.cfg||lead.sampler_name!==rest.sampler_name||lead.scheduler!==rest.scheduler||![k.seed,(k.seed+2**31)%2**32].includes(rest.noise_seed)))invalid();
  if(typeof e.prompt!=='string'||!e.prompt.trim()||!Number.isInteger(k.seed)||k.seed<0||k.seed>4294967295||
   !Number.isInteger(k.steps)||k.steps<1||k.steps>100||!Number.isFinite(k.cfg)||k.cfg<0||k.cfg>20||
-  k.sampler_name!==(graph['29']?'er_sde':'euler')||!!graph['29']!==!!graph['30']||
-  graph['29']&&![PAGE.turboLora,'chatrlabs-omni-turbo-8step-fp32.safetensors'].includes(graph['29'].inputs.lora_name)||once&&k.cfg!==1||k.scheduler!=='simple'||!(refine?k.denoise>0&&k.denoise<1:k.denoise===1)||
+  k.sampler_name!==(asked.sampler||(graph['29']?'er_sde':'euler'))||!!graph['29']!==!!graph['30']||
+  graph['29']&&![PAGE.turboLora,'chatrlabs-omni-turbo-8step-fp32.safetensors'].includes(graph['29'].inputs.lora_name)||once&&k.cfg!==1||k.scheduler!==(asked.schedule||'simple')||!(refine?k.denoise>0&&k.denoise<1:k.denoise===1)||
   ![PAGE.unet,'NoctQ_V4_int8_convrot.safetensors','qwen-image-2.1-step90000-FP8-comfy.safetensors'].includes(graph['1'].inputs.unet_name)||
   graph['2'].inputs.clip_name!==PAGE.clip||graph['2'].inputs.type!=='qwen_image'||
   graph['3'].inputs.vae_name!==PAGE.vae||
@@ -2175,7 +2180,7 @@ function pastPage(rows,page,key){
 // How many of a group are at one place, and at all of them. '' is the place of the finished ones, else it is a folder, see folders.js.
 const groupAt=(id,place='')=>data.spread?.[id]?data.spread[id][place]??0:place?noctqFolders.sizes(place)[id]??1:data.families?.[id]??1;
 // Which one of its group a picture is, counted from the oldest as everywhere, and how many lie there. null for one that stands alone.
-const turnOf=j=>{const size=groupAt(familyOf(j),placeOf(j)),at=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)).findIndex(o=>o.id===j.id):-1;if(at<0||at>=size)return null;const b=data.batch;return [size-at,b?.ids?.includes(j.id)?Math.max(size,b.total):size];}; // While a series is drawn, all that were asked for count, as on the way back.
+const turnOf=j=>{const b=data.batch;if(b?.total>1&&b.ids?.includes(j.id))return [b.ids.indexOf(j.id)+1,b.total];const size=groupAt(familyOf(j),placeOf(j)),at=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)).findIndex(o=>o.id===j.id):-1;return at<0||at>=size?null:[size-at,size];}; // While a series is drawn, all that were asked for count, as on the way back.
 const groupAll=(id,place)=>data.spread?.[id]?Object.values(data.spread[id]).reduce((a,b)=>a+b,0):groupAt(id,place);
 // Rows loaded beyond the newest page of the history and of the trash.
 const pastRows=(key,more,size)=>({key,more,size,rows:[],query:'',left:null,cursor:Object.create(null)});
@@ -2365,12 +2370,12 @@ function recordVision(seconds){
 }
 // expand: the longer text is still to be written. expanded: it is there. Both cost the same time, so a job keeps its kind.
 const wrote=j=>!!(j.options?.expanded||j.options?.expand);
-const kindOf=j=>JSON.stringify([!!j.options?.fine,...(j.options?.sampler?[j.options.sampler]:[]),!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,j.helpers?.length||0,j.options?.helper_size||'',!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
+const kindOf=j=>JSON.stringify([!!j.options?.fine,...(j.options?.sampler||j.options?.schedule?[j.options.sampler??'',j.options.schedule??'']:[]),!!j.options?.refine,!!j.options?.extend,j.options?.backdrop||'',!!j.reference_url,j.helpers?.length||0,j.options?.helper_size||'',!!j.options?.region_mask,!!j.options?.pose,j.options?.preset,j.options?.size||null,isOwn(j.options?.aspect)?'own':j.options?.aspect||'16:9',wrote(j),wrote(j)&&j.options.helper||'',wrote(j)&&j.options.think||'',wrote(j)&&j.options.detail||'',!!j.options?.turbo,!!j.options?.style_ref+!!j.options?.style_ref2]);
 function pairSeconds(times,preset,base,helped){
  const points=times.pair[preset];
  return points&&base?.[0]>0?measuredPair(points,editSide(presets[preset],...base,helped)):null;
 }
-const measuredSeconds=()=>{const s=usualSeconds();return s&&fineNow()?Math.round(s*FINE):s;};
+const measuredSeconds=()=>{const s=usualSeconds();return s&&Math.round(s*longer({fine:fineNow(),turbo:turboNow(),...noctqWays.add({})},!usesText()));};
 function usualSeconds(){
  const times=turboNow()?MEASURED.turbo:MEASURED;
  if(usesText())return times[sentPictures().length?'like':'text'][preset.value];
@@ -2385,7 +2390,7 @@ function usualSeconds(){
 const showPace=()=>{const said=['畫質',presets[preset.value]?.note,taskSteps.pace()].filter(Boolean).join('。');if(preset.title!==said)preset.title=said;const s=taskSteps.expected(),lease=hardware?.lease;noctqHow.pace(lease?.state==='busy'&&(!lease.mine||lease.task==='chat')?'等待顯卡':s?taskSteps.about(s):'');}; // Nobody knows how long the work of another program takes.
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
@@ -2401,7 +2406,7 @@ function drawnFor(job){
  // The size follows the base picture. Where that one is not known, there is no number, as before sending.
  const base=pair&&(sentWords.get(job.id)?.base??data.jobs.find(j=>j.id===o.previous)?.result?.size);
  const row=pair?pairSeconds(times,o.preset,base,o.helper_size||'small'):times[job.reference_url?'edit':helps?'like':'text']?.[o.preset];
- return !row||helps>1||o.refine||o.extend?null:Math.round((o.fine?FINE:1)*(o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row));
+ return !row||helps>1||o.refine||o.extend?null:Math.round(longer(o,!!job.reference_url)*(o.pose?POSED:1)*(Array.isArray(row)?row.at(-1)[1]:row));
 }
 function measuredFor(job){
  const drawn=drawnFor(job),o=job.options??{};
@@ -2765,6 +2770,8 @@ el('form').onsubmit=async e=>{
  sending=true;dropAhead();setButton();err();hideNotice();if(!outdated&&!el('toast').classList.contains('failed'))hideToast(); // What it says was about the words that go now, unless the page is an old one.
  const after=noctqChain.after(),raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;let left=false;
  try{
+  // Reading the pictures takes a while, and the person may go to another page meanwhile. How to draw is what stood here when they pressed.
+  const way=noctqWays.add({}),steps=turboNow()?'turbo':fineNow()?'fine':'all';
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?baseSize():null;
   // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from.
   const each=total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=again&&!writesDetails(),details=!!each||again||writesDetails();
@@ -2776,7 +2783,7 @@ el('form').onsubmit=async e=>{
   if(!each&&typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if(after)body.after=after;
   if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked)body.vary=true;}
-  body=noctqRepair.ask(noctqWays.add(withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow()?'turbo':fineNow()?'fine':'all')));
+  body=noctqRepair.ask({...withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),steps),...way});
   await box.named();const ends=box.box.leave();left=true;if(ends)body.draft=ends; // The job itself ends this sentence on the workbench.
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url){reuse={id:j.id,...used};noctqChain.sent(used.slots[0],j.id);if(used.region)noctqChain.circled(used.region,el('regionReach').checked,spot);}

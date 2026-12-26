@@ -29,7 +29,7 @@ const noctqWays=(()=>{
   if(asked)return;asked=true;
   try{const found=await (await fetch('/api/samplers',{cache:'no-store',signal:AbortSignal.timeout(8000)})).json();if(!found.samplers?.length)throw 0;all=found;drawn='';draw();}catch{asked=false;} // The next look at it asks again.
  }
- function set(next){touchComposer();chosen={...chosen,[kind()]:next};controls(true);save();planAhead();}
+ function set(next){touchDrawing();chosen={...chosen,[kind()]:next};controls(true);save();planAhead();}
  function pick(next){
   if(next!=='own'){open[kind()]=false;set(next);return;}
   open[kind()]=true;ask();if(value())draw();else{const {sampler,schedule}=usual(turboNow());set(sampler+'/'+schedule);}
@@ -45,11 +45,11 @@ const noctqWays=(()=>{
   const {sampler,schedule}=now?parted(now):usual(turboNow()),says=mine?does(sampler,schedule):WAYS[kind()].find(w=>w[0]===now)?.[2]??'';by('waySays').textContent=says;by('waySays').hidden=!says;by('wayOwn').hidden=!mine;
   if(mine){ask();fill('waySampler',OFTEN.samplers,all.samplers,sampler);fill('waySchedule',OFTEN.schedules,all.schedules,schedule);}
  }
- document.addEventListener('DOMContentLoaded',()=>{for(const id of ['waySampler','waySchedule'])by(id).onchange=()=>set(by('waySampler').value+'/'+by('waySchedule').value);},{once:true});
+ document.addEventListener('DOMContentLoaded',()=>{for(const id of ['waySampler','waySchedule'])by(id).onchange=()=>set(by('waySampler').value+'/'+by('waySchedule').value);by('exampleMenu').addEventListener('toggle',()=>{if(by('exampleMenu').open&&own())ask();});},{once:true});
  return {draw,
   add:(body,which=kind())=>chosen[which]?{...body,...parted(chosen[which])}:body,
   odd:()=>value()?named(kind(),value())||value().replace('/',' · '):'',
   now:()=>({...chosen}),put(kept){chosen=clean(kept);open={new:false,edit:false};},
-  take(options,which=kind()){chosen={...chosen,[which]:fromJob(options)};},
+  take(options,which=kind()){open={...open,[which]:false};chosen={...chosen,[which]:fromJob(options)};},
   reset(){open[kind()]=false;set('');}};
 })();

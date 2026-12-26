@@ -4050,6 +4050,16 @@ const flows = {
     await p.click('#canvasEdit'); await p.type('#prompt', 'make it green'); assert.equal(await p.run(`document.querySelectorAll('#oddThings [data-odd=way]').length`), 0, 'a change is drawn in its usual way'); await p.click('#submit'); await p.until(finished(3)); assert.equal(await p.run(`${last}.options.sampler??null`), null);
     // It goes with one press on its word, and comes back with an older picture.
     await p.click('#newPicture'); await p.click('#oddThings [data-odd=way]'); assert.equal(await p.run('noctqWays.now().new'), ''); await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='a red fox'))`); await p.until(`noctqWays.now().new===${JSON.stringify(named)}`, 'the older picture brings its own'); await p.click('#setOpen'); await p.click('#setUsual'); assert.equal(await p.run('noctqWays.now().new'), '', 'all as usual');
+    // By name, and then a picture of the usual way is taken back: nothing says that somebody chooses by name.
+    await p.run(`waySwitch.querySelector('[value=own]').click()`); await p.run(`noctqWays.take({});noctqWays.draw()`); assert.equal(await p.run(on), '');
+    // Words that are ready stay when only the way to draw changes, and the time before sending is that of the way.
+    await p.run(`ahead.ready=composerRevision`); const usual = await p.run('measuredSeconds()'); await p.run(`waySwitch.querySelector('[value="${named}"]').click()`); assert.equal(await p.run('aheadReady()'), true); assert.deepEqual(await p.run(`(o=>[o.sampler,o.schedule].join('/'))(plannedJob().options)`), named); assert.ok(await p.run('measuredSeconds()') >= usual);
+    await p.run(`document.querySelector('[name=steps][value=fine]').click()`); assert.equal(await p.run('aheadReady()'), true); assert.equal(await p.run('plannedJob().options.fine'), true); await p.click('#setUsual'); await p.key('Escape', 27);
+    // The person goes on to a new picture while the picture of a change is still read. The change keeps its own way.
+    await p.run(`(async()=>{noctqWays.put({new:'heun/karras',edit:'er_sde/beta'});const cv=document.createElement('canvas');cv.width=cv.height=600;cv.getContext('2d').fillRect(0,0,300,300);const d=new DataTransfer();d.items.add(new File([await new Promise(f=>cv.toBlob(f))],'x.png',{type:'image/png'}));document.querySelector('#desktop').dispatchEvent(new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}));})()`);
+    await p.until('!usesText()', 'the picture is there to be changed'); await p.type('#prompt', 'a taller fox'); const had = await p.run('data.jobs.length');
+    await p.run(`{const read=bytes;let go;window.letGo=()=>go();const held=new Promise(f=>go=f);bytes=async f=>{await held;return read(f);};}`); await p.click('#submit'); await p.click('#newPicture'); await p.until('usesText()'); await p.run('letGo()');
+    await p.until(finished(had + 1)); assert.deepEqual(await p.run(`[!!${last}.reference_url,${last}.options.sampler,${last}.options.schedule]`), [true, 'er_sde', 'beta']);
   },
   // The same page on a phone.
   // The steps of a task and the model of each one: the line in the settings, what it opens, the list of a picture, and the table in the settings.

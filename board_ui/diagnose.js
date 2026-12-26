@@ -8,7 +8,7 @@ const isVersion=item=>/^[1-9]\d*$/.test(item.tag),after=name=>name+(/\d$/.test(n
 // Two versions with the same one were asked for in the same words and settings. Only the seed can be another one.
 function askedFor(job,base){
  const o=job.options??{};if(o.region_mask||job.reference2_url)return null; // Nobody can tell whether these are the same.
- return JSON.stringify([kindName(job),base,asked(job),o.expanded?job.prompt:'',o.preset,o.aspect,!!o.turbo,o.negative??'',o.style?.name,o.style?.text,o.style?.lora,o.style?.strength]);
+ return JSON.stringify([kindName(job),base,asked(job),o.expanded?job.prompt:'',o.preset,o.aspect,!!o.turbo,!!o.fine,o.sampler??'',o.schedule??'',o.negative??'',o.style?.name,o.style?.text,o.style?.lora,o.style?.strength]);
 }
 // Everything that belongs to the story of a group, oldest first. The numbers are those of the group window. now: the id of the picture that is looked at. older: so many versions are not loaded yet.
 function castOf(jobs,now,older=0){
@@ -42,7 +42,7 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
  const twin=item.ask&&cast.find(x=>x.ask===item.ask&&Number(x.tag)<Number(tag)&&!x.job.options?.missed?.length),added=addedTo(job,twin?.job),other=twin&&Number.isInteger(seed)&&seed!==(twin.job.result?.seed??twin.job.options?.seed);
  const kind=kindName(job),steps=r?.steps?(turbo?r.turbo?'加速 ':'完整 ':'')+r.steps+' 步':'',head=twin?[(added?'我寫的字和設定同':'文字和設定同')+castName(twin.tag)+(other?(added?'，換了種子 ':'，只換種子 ')+seed:''),like]:[
   (kind==='生圖'?'新圖':kind)+(base?'，底圖是'+castName(base):'')+(job.reference2_url?'，參考圖是 R'+tag:''),
-  [quality(o.preset),steps,r?.size?.join(' × '),Number.isInteger(seed)&&r?'種子 '+seed:''].filter(Boolean).join('，'),
+  [quality(o.preset),steps,o.sampler||o.schedule?'畫法 '+[o.sampler,o.schedule].filter(Boolean).join(' · '):'',r?.size?.join(' × '),Number.isInteger(seed)&&r?'種子 '+seed:''].filter(Boolean).join('，'),
   style?.name?'畫風「'+style.name+'」'+(style.lora?'，LoRA '+lora(style.lora)+'，強度 '+(style.strength??1):''):'',like];
  const checks=r?.checks?.level==='warn'?checkView(r.checks):null,saw=[ // The first sentence of a warning says what was seen. The others advise the person, and so does one that begins with 請.
   ...followPoints(r?.followed).map(p=>p.want+'，'+VERDICTS[p.verdict][1]+(p.verdict!=='yes'&&p.seen?'，看到的是'+p.seen.replace(/[。.]$/,''):'')),

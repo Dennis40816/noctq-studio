@@ -288,8 +288,10 @@ def validate_graph(graph, size, *, allow_region_4k=False):
         raise ValueError("Prompt is empty.")
     fixed = dict(model=model, positive=last or [enc_id,0], negative=last or [enc_id,0 if once else 1],
                  latent_image=latent, sampler_name=sampler, scheduler="simple", denoise=denoise)
-    said = graph.get("6", {}).get("inputs", {}) if isinstance(graph.get("6"), dict) else {}
-    if all(isinstance(said.get(k), str) and re.fullmatch(r"\w{1,60}", said[k]) for k in ("sampler_name","scheduler")):  # Somebody may have chosen others.
+    last_node = graph.get("6")
+    said = last_node.get("inputs") if isinstance(last_node, dict) else None
+    # Somebody may have chosen others. A picture that is made larger never has them.
+    if mode != "refine" and isinstance(said, dict) and all(isinstance(said.get(k), str) and re.fullmatch(r"\w{1,60}", said[k]) for k in ("sampler_name","scheduler")):
         fixed.update({k: said[k] for k in ("sampler_name","scheduler")})
     if led:
         k = _led(graph, fixed, bare)
