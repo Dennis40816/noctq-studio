@@ -4291,7 +4291,7 @@ const flows = {
     // By name, and then a picture of the usual way is taken back: nothing says that somebody chooses by name.
     await p.run(`waySwitch.querySelector('[value=own]').click()`); await p.run(`noctqWays.take({});noctqWays.draw()`); assert.equal(await p.run(on), '');
     // Words that are ready stay when only the way to draw changes, and the time before sending is that of the way.
-    await p.run(`ahead.ready=composerRevision`); const usual = await p.run('measuredSeconds()'); await p.run(`waySwitch.querySelector('[value="${named}"]').click()`); assert.equal(await p.run('aheadReady()'), true); assert.deepEqual(await p.run(`(o=>[o.sampler,o.schedule].join('/'))(plannedJob().options)`), named); assert.ok(await p.run('measuredSeconds()') >= usual);
+    await p.run(`ahead.ready=composerRevision;ahead.count=9`); const usual = await p.run('measuredSeconds()'); await p.run(`waySwitch.querySelector('[value="${named}"]').click()`); assert.equal(await p.run('aheadReady()'), true); assert.deepEqual(await p.run(`(o=>[o.sampler,o.schedule].join('/'))(plannedJob().options)`), named); assert.ok(await p.run('measuredSeconds()') >= usual);
     await p.run(`document.querySelector('[name=steps][value=fine]').click()`); assert.equal(await p.run('aheadReady()'), true); assert.equal(await p.run('plannedJob().options.fine'), true); await p.click('#setUsual'); await p.key('Escape', 27);
     // The person goes on to a new picture while the picture of a change is still read. The change keeps its own way.
     await p.run(`(async()=>{noctqWays.put({new:'heun/karras',edit:'er_sde/beta'});const cv=document.createElement('canvas');cv.width=cv.height=600;cv.getContext('2d').fillRect(0,0,300,300);const d=new DataTransfer();d.items.add(new File([await new Promise(f=>cv.toBlob(f))],'x.png',{type:'image/png'}));document.querySelector('#desktop').dispatchEvent(new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}));})()`);
@@ -4323,7 +4323,8 @@ const flows = {
     await p.until(`/補寫.*畫圖.*核對 約 \\d+ 秒 先載入/.test(${line})`, 'the line before a word is typed');
     assert.equal(await p.run(text('#sizenote')), '1920 × 1080', 'the size has no time any more');
     // A large writer needs the card for itself. The line changes at once, and names the model and both loads.
-    await p.run(`HELPERS.ollama='Qwen3.6-35B · Ollama'`); await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
+    await p.run(`HELPERS.ollama='Qwen3.6-35B · Ollama'`); const early = on => p.run(`aheadCheck.checked=${on};aheadCheck.onchange()`); await early(false); // First what it takes when nothing was written before.
+    await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
     await p.until(`/28 秒 補寫 Qwen3.6-35B 12 秒 畫圖.*核對.*換 2 次模型/.test(${line})`, 'the line with a large writer');
     assert.match(await p.run(text('#shortTextNote')), /^由 Qwen3\.6-35B · Ollama 寫，約多 \d+ 秒$/, 'this page of the settings covers the line, so it says it too');
     await settings(); await see('the line'); assert.equal(await p.run(`document.querySelector('.way-line').dataset.tight`), '', 'a computer has room for every word'); await size(sizes[0]); assert.equal(await p.run(high), '44,44', 'a finger finds it');
@@ -4381,7 +4382,14 @@ const flows = {
     await p.type('#prompt', '山上的小屋'); await p.until(`/等顯卡 .*補寫 一起寫 .*畫圖/.test(${line})`, 'its words come with the others'); await p.click('#submit'); await p.until(finished(3)); await control({delay: 0}, ollama);
     await p.run(`studio.show(data.jobs.find(j=>j.id==='${both}'))`); await previewAction('#previewInfo'); await p.until(shown('#infoWay')); await p.click('#infoWay summary'); await p.until(shown('#infoWayList li'));
     assert.match(await p.run(`document.querySelector('#infoWayList').innerText.replace(/\\s+/g,' ')`), /補寫 2 份 .*連排隊中的 1 件一起寫/); assert.equal(await p.run(`taskSteps.of(data.jobs[0]).some(r=>r.key==='load')`), false, 'nothing was loaded for the second one');
-    await see('it wrote for the next one'); await size(sizes[2]); await p.click('#infoWay summary'); await closeDetails(); await next(); await p.type('#prompt', '河邊的風車');
+    await see('it wrote for the next one'); await size(sizes[2]); await p.click('#infoWay summary'); await closeDetails(); await next();
+    // While somebody types, the large model writes for both pictures, and it is loaded once. The line says that only the picture is left.
+    await p.run(`{quantity.value=2;quantity.dispatchEvent(new Event('input',{bubbles:true}));varyWords.checked=true;varyWords.onchange();}`); const began = await (await control({}, ollama)).json(); await early(true); await p.type('#prompt', '河邊的風車');
+    await p.until(`/寫好了/.test(${line})&&${text('#shortTextNote')}==='已經先寫好了'`, 'both are written ahead'); let told = await (await control({}, ollama)).json(); assert.deepEqual([told.chats - began.chats, told.loads - began.loads], [2, 1]);
+    assert.doesNotMatch(await p.run(line), /換 2 次/); await see('a large model wrote ahead'); await size(sizes[2]);
+    // One more picture needs one more text. One less needs nothing.
+    await p.run(`{quantity.value=3;quantity.dispatchEvent(new Event('input',{bubbles:true}));}`); assert.equal(await p.run('aheadReady()'), false); await p.until('aheadReady()', 'the third one'); told = await (await control({}, ollama)).json(); assert.deepEqual([told.chats - began.chats, told.loads - began.loads], [3, 1]);
+    await p.run(`{quantity.value=1;quantity.dispatchEvent(new Event('input',{bubbles:true}));}`); assert.equal(await p.run('aheadReady()'), true);
     // Somebody works in the page of ComfyUI. Nobody touches ours, and after a while it says that it does not know any more what is there.
     await writer('builtin'); await p.until(`/寫好了.*不用換/.test(${line})`, 'the words are written ahead, and the models are there');
     const last = Object.values(await (await fetch(`http://127.0.0.1:${comfy}/history?max_items=1`)).json())[0].prompt[2]; await fetch(`http://127.0.0.1:${comfy}/prompt`, {method: 'POST', body: JSON.stringify({prompt: last})});

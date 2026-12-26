@@ -381,10 +381,11 @@ def picture(task):
     done = 0
     while done < count:
         now = 1 if task['vary'] else count
-        if task['write'] and (task['vary'] or not done) and not (task['ready'] and not done):
-            texts = _at_once(task, count - done)
-            if large and task['vary']:
-                now = texts
+        there = task['ready'] and not done
+        texts = _at_once(task, count - done)
+        if task['write'] and large and task['vary']:
+            now = texts  # Those that are ready are as many as it would write here.
+        if task['write'] and (task['vary'] or not done) and not there:
             others = 0 if done else task['others']
             steps += [{**text, **with_others(others), **({'stays': True} if n < texts + others - 1 or task['missed'] else {})} for n in range(texts + others)]
         if task['missed']:
