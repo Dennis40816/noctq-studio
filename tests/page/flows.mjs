@@ -312,6 +312,95 @@ const circle = async q => {
 };
 
 const flows = {
+  async gaps() {
+    const {boxes, inspect} = await import('./gaps.mjs');
+    const shots = process.env.NOCTQ_PAGE_SHOTS, failures = [];
+    const press = q => p.run(`document.querySelector('${q}').click()`);
+    const frames = () => p.run('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+    for (const [w, h, scale = 100] of [[412, 836], [360, 740], [412, 836, 130], [844, 390], [1440, 900]]) {
+      const size = w + 'x' + h + (scale === 100 ? '' : '-large');
+      if (w === 1440) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+      const start = async () => {
+        await p.go(HOME);
+        await p.run(`{document.documentElement.style.setProperty('text-size-adjust','${scale}%');}`);
+        await frames();
+      };
+      const see = async (name, selector) => {
+        const at = name + '@' + size;
+        if (selector) await p.until(shown(selector), at, 4000);
+        await frames();
+        await p.run('for (const a of document.getAnimations()) if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish()');
+        if (['home', 'single', 'picture', 'pair'].includes(name)) await tidy(at);
+        if (shots && ['styles', 'models', 'train-pics', 'wall'].includes(name)) await sleep(180);
+        const sample = await p.run(`(${boxes})()`);
+        sample.overlaps = await p.run(OVERLAPS);
+        const result = inspect(sample);
+        if (['home', 'single', 'picture'].includes(name) && h > w && scale === 100 && sample.scroll.some(x => x > 1)) {
+          result.failures.push('scroll #desktop → viewport ' + sample.scroll.join(' / ') + ' px');
+        }
+        if (shots) {
+          const file = path.join(shots, at);
+          fs.writeFileSync(file + '.json', JSON.stringify({sample, result}));
+          await p.shot(file + '.png');
+        }
+        for (const issue of result.failures) failures.push(at + ' ' + issue);
+      };
+      await start();
+      await see('home', '#homeAll');
+      await press('#setOpen'); await see('new', '#setBox');
+      await press('#exampleMenu summary'); await see('advanced', '#exampleMenu .sheet');
+      await start(); await press('#homeArt'); await see('styles', '#artMenu .sheet');
+      await press('#artImport'); await see('files', '#importDialog');
+      await start(); await press('#homeAll'); await p.until('studio.onWall()');
+      await see('wall', '#bigOpen');
+      await press('#bigOpen'); await p.until('document.querySelector("#canvasPhoto").naturalWidth>0');
+      await see('picture', '#canvasPhoto');
+      await press('#deeds summary'); await see('deeds', '#canvasInfo');
+      await press('#canvasInfo'); await see('info', '#infoClose'); await press('#infoClose');
+      await press('#canvasLarge'); await p.until('imagePreview.open'); await p.run("imagePreview.classList.remove('bare')");
+      await see('zoom', '#imagePreviewPhoto'); await p.key('Escape', 27); await p.until('!imagePreview.open');
+      await press('#canvasVersions'); await see('group', '.batch-dialog[open] .batch-card'); await p.key('Escape', 27);
+      await press('#canvasDiagnose'); await see('diagnosis', '#diagnoseDialog'); await p.key('Escape', 27);
+      await press('#canvasEdit'); await p.until(shown('#circleOpen'), 'region button', 3000); await press('#circleOpen');
+      await p.until('document.querySelector("#drawBase").naturalWidth>0'); await see('region', '#drawDialog'); await press('#drawClose');
+      await p.file('#file2', [path.join(folder, 'small.png')]); await p.until('!!slots[1]'); await p.run('document.activeElement.blur()');
+      await see('pair', '#thumb2'); await press('#rm2'); await press('#rm1');
+      await start(); await press('#homeAll'); await p.until('studio.onWall()');
+      const one = '#reel .tile-slot:not(.stacked) .tile';
+      await p.until(shown(one)); await press(one);
+      await p.until('!studio.onWall() && document.querySelector("#canvasPhoto").naturalWidth > 0');
+      await p.until('document.querySelector("#aboutMates").hidden', 'one picture without the batch strip');
+      await see('single', '#canvasPhoto');
+      await start(); await press('#historyToggle'); await see('library', '#jobs .job');
+      await press('#historyClose'); await press('#wayFolders'); await see('folders', '#folderDialog');
+      await start(); await press('#settingsOpen'); await see('settings', '#settingsDialog');
+      await press('[aria-controls=modelBox]'); await p.until(shown('#modelFiles')); await see('models', '#modelBox');
+      await p.run("document.querySelector('#modelFiles').scrollIntoView({block:'end',behavior:'instant'})"); await see('model-files', '#modelFiles');
+      await start(); await press('#talkOpen'); await p.until(shown('#talkText')); await press('#talkNew');
+      await control({answer: '試試把遠處的燈光畫成暖黃色。', pace: 0, delay: 0}, ollama);
+      await p.type('#talkText', '這幅畫可以怎麼改？'); await press('#talkSend');
+      await p.until("document.querySelector('.turn:last-child .answer')?.textContent.includes('暖黃色')");
+      await p.run('document.activeElement.blur()'); await see('talk', '#talkSend'); await press('#talkClose');
+      await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet');
+      await start(); await p.run("toast('提示詞已放回輸入框。')"); await see('message', '#toast');
+      await press('#trainOpen'); await p.until(shown('#trainDialog'));
+      if (w === 412 && scale === 100) {
+        await p.until(shown('#trainName')); await p.type('#trainName', '厚塗人物'); await p.click('text=建立');
+        await p.until(shown('#trainPc'));
+        await p.file('#trainFile', ['photo.png', 'base.png'].map(x => path.join(folder, x)));
+      }
+      await p.until("document.querySelectorAll('.train-card').length===2");
+      await press('#trainPc'); await see('picker', '#pickDialog .pick-list button'); await p.key('Escape', 27);
+      await p.until('!document.querySelector("#pickDialog").open');
+      for (const part of ['pics', 'words', 'learn']) {
+        await press('#trainParts [value=' + part + ']'); await see('train-' + part, '#trainPictures');
+      }
+      for (const tab of ['run', 'pick']) {
+        await press('#trainTabs [value=' + tab + ']'); await see('train-' + tab, '#trainDialog[data-tab=' + tab + ']');
+      }
+    }
+    assert.deepEqual(failures, []);
+  },
   // The phone and the computer at the same time. What is begun on the one goes on at the other, and nobody's words are touched while he types.
   async both() {
     const {q, look, same, more, box, open} = await pair('both'), says = `[...document.querySelectorAll('#draftSay')].map(e=>e.hidden?'':e.querySelector('span').textContent).join()`;
@@ -5936,7 +6025,8 @@ const flows = {
     for (const width of [360, 390]) {
       await p.size(width, 844);
       if (!await p.run(shown('#addImage'))) await p.click('#newPicture');
-      const row = await p.run(`['#setOpen','#addImage','#submit'].map(x=>document.querySelector(x)).map(e=>e.checkVisibility()&&(r=>(r.top+r.bottom)/2)(e.getBoundingClientRect()))`); assert.ok(row.every(y => y) && [row[1] - row[0], row[2] - row[1]].every(far => far > 40 && far < 64), `the line, the picture and the start stand below each other at ${width}: ${row}`);
+      const row = await p.run(`['#setOpen','#addImage','#submit'].map(q=>{const e=document.querySelector(q),r=e.getBoundingClientRect();return e.checkVisibility()&&[r.top,r.bottom]})`);
+      assert.ok(row.every(Boolean) && row.slice(1).every(([top], i) => Math.abs(top - row[i][1] - 16) < 1), `the settings, picture and start have 16 px between rows at ${width}: ${row}`);
       await p.click('#settingsOpen'); await tidy('phone list of settings at ' + width); await group('modelBox'); await p.until(shown('#helper'));
       // The note names the model that really looks at the pictures: a large one leaves that to the built-in one.
       for (const [value, said] of [['ollama', /看圖核對仍用 Qwen3-VL 8B/], ['builtin', /看圖核對都用它/]]) { await p.pick('#helper', value); assert.equal(await p.run(`withFollow({}).follow`), 'builtin'); assert.match(await p.run(`document.querySelector('#helperNote').ariaLabel`), said); }
