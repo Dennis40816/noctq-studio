@@ -3984,6 +3984,14 @@ const flows = {
     await make('a grey heron');
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.fine,${last}.options.turbo??null]`), [40, true, null]);
     await p.click('#stepsChip'); assert.equal(await p.run(shown('#stepsChip')), false);
+    // A change takes the fast way by itself: it follows the words better. It has a choice of its own, and the one for new pictures stays.
+    await make2('make the heron run'); assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo,!!${last}.reference_url]`), [8, true, true], 'a change is quick');
+    await p.click('#canvasEdit'); assert.equal(await p.run(shown('#stepsChip')), false, 'the usual way of a change needs no word');
+    await p.run(`document.querySelector('[name="steps"][value="all"]').click()`); assert.equal(await p.run(text('#stepsChip')), '完整 ×'); await tidy('a change with every step');
+    await make('make it blue'); assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null], 'every step on request');
+    await p.go(HOME); assert.deepEqual(await p.run('[editSteps,pickedSteps(true),pickedSteps(false)]'), ['all', 'all', 'all'], 'kept, and new pictures have their own');
+    await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await p.click('#stepsChip'); assert.deepEqual(await p.run(`[${shown('#stepsChip')},editSteps,allSteps,fineSteps]`), [false, 'turbo', true, false]);
+    await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make it blue'))`); await p.until(`editSteps==='all'`, 'the settings of an older change come back'); await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make the heron run'))`); await p.until(`editSteps==='turbo'`, 'and those of this one');
       },
   // The same page on a phone.
   // The steps of a task and the model of each one: the line in the settings, what it opens, the list of a picture, and the table in the settings.
