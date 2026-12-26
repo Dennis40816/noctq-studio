@@ -106,26 +106,27 @@ def api(route, data=None, *, timeout=10):
         raise _explain_http(exc.code, exc.read(20000).decode(errors='replace')) from exc
 
 
-def staged_name(uid, slot):
+def staged_name(uid, slot, kind='png'):
     """Fixed for each job, so our own files can be found again without a list. Receipts expect 32 hex digits."""
-    return hashlib.sha256(f'noctq staged {uid} {slot}'.encode()).hexdigest()[:32] + '.png'
+    return hashlib.sha256(f'noctq staged {uid} {slot}'.encode()).hexdigest()[:32] + '.' + kind
 
 
 def clear_staged(uid):
     """Delete the pictures of one job from ComfyUI's input folder. No other file can match."""
     for slot in range(1, 65):  # 3 and 4 belong to a pose, see edit() in noctq_reference.py.
         try:
-            (CONFIG.comfy_input / staged_name(uid, slot)).unlink(missing_ok=True)
+            for kind in ('png', 'mp4'):
+                (CONFIG.comfy_input / staged_name(uid, slot, kind)).unlink(missing_ok=True)
         except OSError as exc:
             log.warning('Could not delete a staged picture: %s', exc)
 
 
-def upload(png, uid=None, slot=1):
-    """Stage one PNG in ComfyUI's input folder. Without a uid the name is random and the caller cleans up."""
+def upload(png, uid=None, slot=1, kind='png'):
+    """Stage one PNG in ComfyUI's input folder, or a video with kind='mp4': ComfyUI reads nothing outside of that folder. Without a uid the name is random and the caller cleans up."""
     boundary = uuid.uuid4().hex
-    name = staged_name(uid, slot) if uid else uuid.uuid4().hex + '.png'
+    name = staged_name(uid, slot, kind) if uid else uuid.uuid4().hex + '.' + kind
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
-            'Content-Type: image/png\r\n\r\n').encode() + png + f'\r\n--{boundary}--\r\n'.encode()
+            f'Content-Type: {"image/png" if kind == "png" else "video/mp4"}\r\n\r\n').encode() + png + f'\r\n--{boundary}--\r\n'.encode()
     request = urllib.request.Request(CONFIG.comfy_url + '/upload/image', data=body,
                                      headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
     with _open(request, timeout=20) as reply:

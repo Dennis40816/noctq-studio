@@ -21,6 +21,7 @@ import noctq_louder
 import noctq_video as video
 import noctq_act as act  # noqa: E402
 import noctq_dummy as dummy
+import noctq_reel as reel
 from lab import Environment
 
 MODELS = {'unet': 'h3.safetensors', 'clip': 'reader.safetensors', 'clip_free': 'free.safetensors', 'vae': 'pictures.safetensors', 'sound': 'sound.safetensors', 'lora': 'fast.safetensors', 'grow': 'grow.safetensors'}
@@ -407,6 +408,54 @@ class Page(unittest.TestCase):
         self.lab.board.kill()
         self.lab.board.start()
         self.assertEqual(self.until(jid, 'done')['poses'], poses())
+
+    def pictures(self, jid, name='video.mp4'):
+        import av
+        with av.open(str(self.lab.folder / 'data/videos' / jid / name)) as film:
+            return [round(float(frame.to_ndarray(format='gray').mean())) for frame in film.decode(video=0)]
+
+    def test_a_video_goes_on(self):
+        self.engine(film=TOLD, real_film=True)
+        self.addCleanup(self.engine, real_film=False)
+        one = self.ask(way='lively')
+        self.until(one, 'done', 'failed')
+        before = self.pictures(one)
+        self.assertEqual(self.lab.call(f'/api/videos/{one}/end.png', raw=True)[1][:4], b'\x89PNG')
+        # The second part begins with the end of the first, and the words tell what was there until now.
+        two = self.ask(after=one, picture=None, words='蒸氣變大', size='large', poses=poses())
+        found = self.until(two, 'written', 'failed')
+        self.assertEqual((found['state'], found['size'], len(found['before'])), ('written', 'draft', 1), found)
+        writer = self.lab.control()['last_writer']
+        self.assertIn('last frame of the video until now', writer['29']['inputs']['value'])
+        self.assertIn('蒸氣上升', json.dumps(writer, ensure_ascii=False))
+        self.lab.call('/api/videos/' + two, {'what': 'make'})
+        found = self.until(two, 'done', 'failed')
+        self.assertEqual(found['state'], 'done', found)
+        graph = self.lab.control()['last_film']
+        self.assertEqual(graph['guide']['inputs']['conditioning'], ['goes0', 0])
+        self.assertEqual(graph['start']['inputs']['length'], video.length(5) + 17)
+        self.assertNotIn('first_frame', graph['start']['inputs'])
+        self.assertNotIn(video.FIRST, graph['start']['inputs']['prompt'])
+        for name in ('past0', 'move'):  # ComfyUI reads nothing outside of its input folder.
+            self.assertRegex(graph[name]['inputs']['file'], r'^[0-9a-f]{32}\.mp4$')
+        whole = self.pictures(two)
+        self.assertEqual(len(whole), len(before) + video.length(5) + 17 - reel.OVER)
+        self.assertEqual(found['lasts'], round(len(whole) / 24, 1))
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(whole, before)), 1)
+        self.assertEqual([p.name for p in sorted((self.lab.folder / 'data/videos' / two / 'parts').iterdir())], ['0.mp4', '1.mp4'])
+        self.assertEqual(list(self.lab.folder.glob('**/input/*.mp4')), [], 'nothing stays with the engine')
+        # A third part, another try of it, and the whole again in large.
+        three = self.until(self.ask(after=two, picture=None, way='lively', words='蒸氣散去'), 'done', 'failed')
+        self.assertEqual((three['state'], len(three['before'])), ('done', 2), three)
+        again = self.until(self.lab.call('/api/videos/' + three['id'], {'what': 'again'})[1]['id'], 'done', 'failed')
+        self.assertEqual((again['state'], again['lasts']), ('done', three['lasts']), again)
+        self.assertNotEqual(again['seed'], three['seed'])
+        large = self.until(self.lab.call('/api/videos/' + three['id'], {'what': 'larger'})[1]['id'], 'done', 'failed')
+        self.assertEqual((large['state'], large['lasts'], large['size']), ('done', three['lasts'], 'large'), large)
+        graph = self.lab.control()['last_film']
+        self.assertEqual((graph['guide']['inputs']['conditioning'], graph['guide2']['inputs']['conditioning']), (['goes0', 0], ['goes1', 0]))
+        for wrong in ('x', 3, self.ask()):
+            self.assertEqual(self.lab.call('/api/videos', {'words': 'a', 'after': wrong})[0], 400)
 
     def test_the_helper_poses_the_dummy(self):
         def pose(**more):

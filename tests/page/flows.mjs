@@ -2019,6 +2019,13 @@ const flows = {
     await p.click('#go'); await p.until(`!!document.querySelector('#list textarea')`); await every('written', `document.querySelector('#list').scrollIntoView()`);
     await p.run(`(()=>{const f=document.querySelector('#list textarea');f.value=f.value.replace('Wind','A soft wind');})()`); await p.click('#list .primary'); await p.until(`document.querySelectorAll('.state.done').length===3`);
     assert.match(await p.run(`document.querySelector('#list .sent').textContent`), /A soft wind/);
+    // A video goes on: its last picture is in the form, the size stays, and what comes back is one longer video.
+    await control({real_film: true}); await p.click('#way [data-is=lively]'); await p.type('#words', '她往前走'); await p.click('#go'); await p.until(`document.querySelectorAll('.state.done').length===4`);
+    await p.click('text=接著做'); await p.until(`!document.querySelector('#onward').hidden`); assert.equal(await p.run(`document.querySelector('#words').value`), ''); assert.equal(await p.run(`document.querySelector('#mine').hidden&&document.querySelector('#size').firstChild.disabled`), true); assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA');
+    await every('onward'); await p.phone(390, 844); await p.type('#words', '她停下來大笑'); await p.click('#go'); await p.until(`document.querySelectorAll('.state.done').length===5`); assert.match(await p.run(`document.querySelector('#list .state').textContent`), /共 10 秒/); assert.equal(await p.run(`document.querySelector('#onward').hidden&&!document.querySelector('#mine').hidden`), true);
+    await p.click('text=接著做'); await p.until(`!document.querySelector('#onward').hidden`); await p.click('#firstOff'); await p.until(`document.querySelector('#onward').hidden`); assert.equal(await p.run(`document.querySelector('#size').firstChild.disabled`), false);
+    for (let n = 5; n > 3; n--) { await p.click('#list [aria-label="刪除這支影片"]'); await sleep(300); await p.click('#list [aria-label="刪除這支影片"]'); await p.until(`document.querySelectorAll('#list .card').length===${n-1}`); }
+    await control({real_film: false}); await p.click('#way [data-is=told]'); await p.file('#file', [path.join(folder, 'base.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
     // Its sentence and its picture go back into the form, and no keyboard comes.
     await p.type('#words', ''); await p.click('#firstOff'); await p.click('#list [aria-label="把句子和圖放回上面，改了再做"]'); await p.until(`document.querySelector('#words').value.startsWith('她抬頭')&&!document.querySelector('#firstShown').hidden`); assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA'); await sleep(900);
     // Two presses throw one away.

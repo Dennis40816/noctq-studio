@@ -6,6 +6,7 @@ that H3 was trained on. The person sees it, may change it, and then the video is
 
 H3 itself never answers with words, so it cannot say that it refuses. Only the first step can, and then the page shows what came back.
 Everything of a video lies in its own folder: videos/<id>/about.json, first.png and video.mp4.
+A video can go on: the new one gets the parts before it as parts/0.mp4, 1.mp4... and "before" tells how each was made. video.mp4 is all of them in one.
 The poses stay in about.json. The silent dummy.mp4 can be drawn again from them.
 """
 import asyncio
@@ -28,6 +29,7 @@ import noctq_comfy
 import noctq_dummy
 import noctq_helper
 import noctq_louder
+import noctq_reel
 import noctq_stop
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
@@ -52,6 +54,7 @@ PATIENCE = 60  # Seconds to wait for an engine that is still busy with the work 
 PARTS = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
 FIRST = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
 SEEN = 'The picture you see is the first frame.'
+GOES_ON = 'The picture you see is the last frame of the video until now. The new video goes on from it without a cut: the movement that is there goes on, and then the wish happens. Describe the person, the clothes and the place with the same words as before.'
 UNSEEN = 'There is no picture, so you choose how the first moment looks.'
 SHOWS = 'Say what the picture shows and add nothing to it. Say that all this stays the same through the video.'
 CHOSEN = 'Say that all this stays the same through the video.'
@@ -82,8 +85,8 @@ Write only what can be seen or heard. No words such as "beautiful" or "masterpie
 
 
 # ---------- words ----------
-def system(seconds, picture=True):
-    text = SYSTEM if picture else SYSTEM.replace(SEEN, UNSEEN).replace(SHOWS, CHOSEN)
+def system(seconds, picture=True, onward=False):
+    text = SYSTEM.replace(SEEN, GOES_ON) if onward else SYSTEM if picture else SYSTEM.replace(SEEN, UNSEEN).replace(SHOWS, CHOSEN)
     return text.replace('{seconds}', f'{seconds:g}').replace('{words}', '120 to 200' if seconds <= 6 else '200 to 320')
 
 
@@ -105,7 +108,18 @@ def joined(got):
 def sent(item):
     """Exactly what H3 reads. The line about the first picture belongs to the long description only."""
     text = item['text'].strip()
-    return f'{FIRST}\n\n{text}' if item['picture'] and parts(text) else text
+    return f'{FIRST}\n\n{text}' if item['picture'] and not item.get('before') and parts(text) else text
+
+
+# What is said about one part of a video that goes on. Everything else is the same for all of them.
+PART = ('words', 'text', 'way', 'seconds', 'reader', 'seed', 'poses')
+
+
+def each(item):
+    """The item as it is for each of its parts, the first one first."""
+    steps = item.get('before', [])
+    bare = {k: v for k, v in item.items() if k not in PART}
+    return [{**bare, **step, 'before': steps[:n]} for n, step in enumerate(steps)] + [item]
 
 
 # ---------- the video ----------
@@ -146,8 +160,13 @@ def control_model():
     return next((p.name for p in found if p.is_file() and (not name or p.name == name)), '')
 
 
-def graph(item, images=(), control=None):
-    """The workflow of ComfyUI for this video. images: the first picture in the input folder, in every size that is drawn."""
+def counted(item):
+    """How many pictures are drawn. A part that goes on begins with the end of the one before."""
+    return length(item['seconds']) + (noctq_reel.OVER - 5 if item.get('before') else 0)
+
+
+def graph(item, images=(), control=None, past=()):
+    """The workflow of ComfyUI for this video. images: the first picture in the input folder, in every size that is drawn. past: the end of the part before in the same way."""
     models = CONFIG.video_models
     (width, height), show, two = item['drawn'], item['shown'], in_two(item)
     small = half(item['drawn']) if two else item['drawn']
@@ -156,7 +175,7 @@ def graph(item, images=(), control=None):
 
     def beginning(size, number):
         first = {'first_frame': [f'image{number}', 0]} if images else {}
-        return node('MiniMaxH3ImageToVideo', clip=['clip', 0], vae=['vae', 0], prompt=sent(item), width=size[0], height=size[1], length=length(item['seconds']), **first)
+        return node('MiniMaxH3ImageToVideo', clip=['clip', 0], vae=['vae', 0], prompt=sent(item), width=size[0], height=size[1], length=counted(item), **first)
     made = {
         'unet': node('UNETLoader', unet_name=models['unet'], weight_dtype='default'),
         'clip': node('CLIPLoader', clip_name=models['clip_free'] if item['reader'] == 'free' else models['clip'], type='minimax', device='default'),
@@ -180,7 +199,7 @@ def graph(item, images=(), control=None):
     if control:
         made.update({
             'patch': node('ModelPatchLoader', name=control_model()),
-            'move': node('LoadVideo', file=str(control)),
+            'move': node('LoadVideo', file=control),
             'moves': node('GetVideoComponents', video=['move', 0]),
             'held': node('MiniMaxH3FunControlNetApply', model=model, model_patch=['patch', 0], vae=['vae', 0],
                          strength=1.0 if item['picture'] else .7, start_percent=0, end_percent=1, control_video=['moves', 0])})
@@ -195,6 +214,11 @@ def graph(item, images=(), control=None):
             'noise2': node('RandomNoise', noise_seed=item['seed'] + 1),
             'draw2': node('SamplerCustomAdvanced', noise=['noise2', 0], guider=['guide2', 0], sampler=['way', 0], sigmas=['steps2', 0], latent_image=['grown', 0])})
         made['frames']['inputs']['samples'] = ['draw2', 0]
+    for number, (name, begin, guide) in enumerate(zip(past, ('start', 'start2'), ('guide', 'guide2'))):  # H3 goes on from these pictures and this sound.
+        made.update({
+            f'past{number}': node('LoadVideo', file=name), f'pasts{number}': node('GetVideoComponents', video=[f'past{number}', 0]),
+            f'goes{number}': node('MiniMaxH3AddGuide', positive=[begin, 0], latent=[begin, 1], vae=['vae', 0], audio_vae=['sound', 0], image=[f'pasts{number}', 0], audio=[f'pasts{number}', 1], frame_idx=0)})
+        made[guide]['inputs']['conditioning'] = [f'goes{number}', 0]
     if tuple(show) != (width, height):  # What is too much goes away evenly.
         made['cut'] = node('ImageCrop', image=['frames', 0], width=show[0], height=show[1], x=(width - show[0]) // 2, y=(height - show[1]) // 2)
         made['video']['inputs']['images'] = ['cut', 0]
@@ -282,10 +306,13 @@ class Videos:
 
     async def write(self, item):
         self.say(item, state='writing', error='', note='', began=time.time())
-        picture = self.place(item) / 'first.png' if item['picture'] else None
+        onward = bool(item.get('before'))
+        picture = self.place(item) / ('last.png' if onward else 'first.png') if onward or item['picture'] else None
         png = await asyncio.to_thread(noctq_helper.smaller, picture, 1) if picture else None
         wish = f"The wish: {item['words']}\nThe video lasts {item['seconds']:g} seconds."
-        instructions = system(item['seconds'], bool(picture))
+        if onward:
+            wish = 'The video until now: ' + ' Then: '.join(step['text'] or step['words'] for step in item['before']) + '\n' + wish
+        instructions = system(item['seconds'], bool(picture), onward)
         if item.get('poses'):
             size = half(item['drawn']) if in_two(item) else item['drawn']
             sheet = await asyncio.to_thread(noctq_dummy.sheet, item['poses'], item['seconds'], size, picture)
@@ -312,35 +339,77 @@ class Videos:
                 watch.cancel()
         self.say(item, state='done', note='')
 
+    def parts(self, item):
+        """The parts that are there, by their numbers."""
+        return {int(path.stem): path for path in (self.place(item) / 'parts').glob('[0-9]*.mp4')}
+
+    def go_on(self, old, item):
+        """The new item gets the video before it: its parts, or the whole when it has none, and its last picture."""
+        home, there, last = self.place(item), self.parts(old), len(old.get('before', []))
+        (home / 'parts').mkdir(parents=True, exist_ok=True)
+        for number, path in there.items() if last in there else [(last, self.place(old) / 'video.mp4')]:
+            shutil.copyfile(path, home / 'parts' / f'{number}.mp4')
+        noctq_reel.last(self.place(old) / 'video.mp4', home / 'last.png')
+        if item['picture']:
+            shutil.copyfile(self.place(old) / 'first.png', home / 'first.png')
+
     def make(self, item):
-        """In a thread. The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first."""
+        """In a thread. One part after another, and each goes on from the one before. What is there already is not made again."""
+        every, took = each(item), 0
+        if len(every) == 1:
+            row, took, peak = self.part(item, None)
+            shutil.move(row, self.place(item) / 'video.mp4')
+        else:
+            home = self.place(item) / 'parts'
+            home.mkdir(parents=True, exist_ok=True)
+            begin = max((n for n in self.parts(item) if n < len(every) - 1), default=-1) + 1
+            for number, piece in list(enumerate(every))[begin:]:
+                self.say(item, which=f'第 {number + 1} 段，共 {len(every)} 段' if begin < len(every) - 1 else '')
+                row, seconds, peak = self.part(piece, home / f'{number - 1}.mp4' if number else None, item)
+                shutil.move(row, home / f'{number}.mp4')
+                took += seconds
+            there = self.parts(item)
+            count = noctq_reel.join([there[n] for n in sorted(there)], self.place(item) / 'video.new.mp4', RATE)
+            (self.place(item) / 'video.new.mp4').replace(self.place(item) / 'video.mp4')
+            self.say(item, which='', lasts=round(count / RATE, 1))
+        noctq_louder.louder(self.place(item) / 'video.mp4')
+        self.say(item, took=round(took), peak=peak)
+
+    def part(self, item, before, owner=None):
+        """The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first. Returns (file, seconds, peak). owner: the video on the page when this is one part of it."""
+        owner = owner or item
         kept = keep_warm.set(lambda: KEEP)
         try:
             control = None
             if item.get('poses') and control_model():
                 control = self.place(item) / 'dummy.mp4'
                 small = half(item['drawn']) if in_two(item) else item['drawn']
-                noctq_dummy.film(item['poses'], control, tuple(small), length(item['seconds']), RATE)
+                noctq_dummy.film(item['poses'], control, tuple(small), counted(item), RATE, noctq_reel.OVER if before else 0)
                 noctq_stop.check()
             with image_slot(noctq_comfy.api, 'image', USES) as (held, _):
                 if not held.warm or self.after != (noctq_comfy._drawn,):
                     release_memory(noctq_comfy.api)
                 self.after = None
-                self.say(item, state='drawing', began=time.time())
-                images = []
-                if item['picture']:
+                self.say(owner, state='drawing', began=time.time())
+                images, past = [], []
+                if control:
+                    control = noctq_comfy.upload(control.read_bytes(), item['id'], 9, 'mp4')
+                if before:
+                    for number, size in enumerate(([half(item['drawn'])] if in_two(item) else []) + [item['drawn']]):
+                        file = self.place(item) / 'end.mp4'
+                        noctq_reel.end(before, file, tuple(size), item['drawn'], RATE)
+                        past.append(noctq_comfy.upload(file.read_bytes(), item['id'], 10 + number, 'mp4'))
+                        file.unlink()
+                elif item['picture']:
                     with Image.open(self.place(item) / 'first.png') as first:
                         for size in ([half(item['drawn'])] if in_two(item) else []) + [item['drawn']]:
                             data = io.BytesIO()
                             ImageOps.fit(first.convert('RGB'), tuple(size), Image.Resampling.LANCZOS).save(data, 'PNG', compress_level=1)
                             images.append(noctq_comfy.upload(data.getvalue(), item['id'], len(images) + 1))
-                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images, control), files, limit=LIMIT)
+                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images, control, past), files, limit=LIMIT)
                 self.after = (noctq_comfy._drawn,)
             row = files(record['outputs'])[0]
-            made = CONFIG.comfy_output / row.get('subfolder', '') / row['filename']
-            shutil.move(made, self.place(item) / 'video.mp4')
-            noctq_louder.louder(self.place(item) / 'video.mp4')
-            self.say(item, took=round(seconds), peak=peak)
+            return CONFIG.comfy_output / row.get('subfolder', '') / row['filename'], seconds, peak
         finally:
             keep_warm.reset(kept)
             noctq_comfy.clear_staged(item['id'])
@@ -465,13 +534,26 @@ def mount_video(app, board):
         return board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
 
     async def add(req):
+        old = None
         try:
-            item, raw = asked(await board.body(req))
+            data = await board.body(req)
+            item, raw = asked(data)
+            if data.get('after') is not None:  # The end of another video takes the place of the first picture.
+                old = videos.items.get(data['after']) if isinstance(data['after'], str) else None
+                if not old or old['state'] != 'done':
+                    raise ValueError('要接的那支影片不在了，或還沒做好。')
+                raw = None
+                item.update({k: old[k] for k in ('size', 'drawn', 'shown', 'full', 'picture') if k in old},
+                            before=[*old.get('before', []), {k: old[k] for k in PART if k in old}])
+                await asyncio.to_thread(videos.go_on, old, item)
             size = await asyncio.to_thread(keep_picture, raw, videos.place(item)) if raw else None
         except (ValueError, TypeError) as exc:
             return board.error(400, str(exc))
-        item['drawn'], item['shown'] = map(list, measures(item['size'], size))
-        item['full'] = list(measures('large', size)[0])
+        except OSError as exc:
+            return board.error(503, board.plain_error(exc))
+        if not old:
+            item['drawn'], item['shown'] = map(list, measures(item['size'], size))
+            item['full'] = list(measures('large', size)[0])
         videos.items[item['id']] = item
         videos.start(item, videos.draw if item['way'] == 'lively' else videos.write)
         await asyncio.sleep(0)
@@ -514,7 +596,7 @@ def mount_video(app, board):
             item['text'] = item['words']
         if what != 'write' and item['state'] == 'done' or what in ('again', 'larger'):  # The video that is there stays, and this one gets a place of its own.
             old, item = item, {**item, 'id': uuid.uuid4().hex, 'at': time.time(), 'state': 'new'}
-            for name in ('took', 'peak'):
+            for name in ('took', 'peak', 'lasts'):
                 item.pop(name, None)
             if what == 'again':
                 item['seed'] = random.randrange(2 ** 32)
@@ -524,6 +606,16 @@ def mount_video(app, board):
             if item['picture']:
                 videos.place(item).mkdir(parents=True, exist_ok=True)
                 await asyncio.to_thread(shutil.copyfile, videos.place(old) / 'first.png', videos.place(item) / 'first.png')
+            if item.get('before'):  # In another size every part is made again. Otherwise only the last one is.
+                def bring():
+                    home = videos.place(item)
+                    (home / 'parts').mkdir(parents=True, exist_ok=True)
+                    for number, path in videos.parts(old).items():
+                        if what != 'larger' and number < len(item['before']):
+                            shutil.copyfile(path, home / 'parts' / path.name)
+                    if (videos.place(old) / 'last.png').is_file():
+                        shutil.copyfile(videos.place(old) / 'last.png', home / 'last.png')
+                await asyncio.to_thread(bring)
             videos.items[item['id']] = item
         videos.start(item, videos.write if what == 'write' else videos.draw)
         await asyncio.sleep(0)
@@ -548,6 +640,8 @@ def mount_video(app, board):
     async def file(req):
         item, name = one(req), req.match_info['file']
         place = videos.place(item) / name
+        if name == 'end.png' and not place.is_file() and item['state'] == 'done':
+            await asyncio.to_thread(noctq_reel.last, videos.place(item) / 'video.mp4', place)
         if not place.is_file():
             raise web.HTTPNotFound()
         head = {'Content-Disposition': f"attachment; filename=\"noctq-{item['id'][:8]}.mp4\""} if req.query.get('save') == '1' else {}
@@ -560,4 +654,4 @@ def mount_video(app, board):
     app.on_shutdown.append(end)
     app.add_routes([web.get('/video', page), web.get('/video/{name:video(?:_pose|_dummy)?\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add), web.post('/api/dummy', pose),
                     web.post('/api/videos/{id}', change), web.post('/api/videos/{id}/stop', stop), web.post('/api/videos/{id}/delete', delete),
-                    web.get('/api/videos/{id}/{file:first\\.png|video\\.mp4}', file)])
+                    web.get('/api/videos/{id}/{file:first\\.png|end\\.png|video\\.mp4}', file)])

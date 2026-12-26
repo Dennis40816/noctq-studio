@@ -6,7 +6,7 @@
  const SIGNS={save:'M12 5v10M7.500 11 12 15.500 16.500 11M5 18.500h14',again:'M19 12a7 7 0 1 1-2.200-5.100M19 4.500v4h-4',bin:'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',stop:'M7.500 7.500h9v9h-9z',edit:'M5 19h3.500L18.500 9 15 5.500 5 15.500zM13 7.500l3.500 3.500'};
  const sign=(what,name,act)=>{const b=make('button','icon');b.type='button';b.title=name;b.setAttribute('aria-label',name);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS[what]+'"/></svg>';b.onclick=()=>run(b,act);return b;};
  const word=(name,act,main)=>{const b=make('button',main?'primary':'button',name);b.type='button';b.onclick=()=>run(b,act);return b;};
- let first=null,timer=0;
+ let first=null,timer=0,after=null;
  const cards=new Map();
 
  async function call(path,body,signal){
@@ -48,7 +48,18 @@
   first=data.slice(data.indexOf(',')+1);if(by('firstShown').src)URL.revokeObjectURL(by('firstShown').src);
   by('firstShown').src=URL.createObjectURL(small);await by('firstShown').decode();shown(true);
  }
- function shown(on){by('firstShown').hidden=by('firstOff').hidden=!on;by('firstNone').hidden=on;if(!on)first=null;videoDummy.refresh();}
+ function shown(on){after=null;onwards();by('firstShown').hidden=by('firstOff').hidden=!on;by('firstNone').hidden=on;if(!on)first=null;videoDummy.refresh();}
+ // ---- a video goes on: its last picture takes the place of the first one, and its size stays.
+ const HINT=by('words').placeholder;
+ function onwards(){
+  const on=!!after;by('onward').hidden=!on;by('mine').hidden=by('upload').hidden=on;
+  by('firstOff').title=by('firstOff').ariaLabel=on?'不接了':'拿掉這張圖';by('wordsTitle').textContent=on?'接下來發生什麼':'影片裡發生什麼';by('words').placeholder=on?'例如：她停下來，拉下帽子大笑。':HINT;
+  for(const b of by('size').children)b.disabled=on;
+ }
+ async function goOn(v){
+  const reply=await fetch('/api/videos/'+v.id+'/end.png');if(!reply.ok)throw new Error('這支影片的最後一格拿不到，請再按一次。');
+  await take(await reply.blob());after=v.id;choose('size',v.size);videoDummy.restore([],5);onwards();by('words').value='';by('words').oninput();by('ask').scrollIntoView({behavior:'smooth',block:'start'});
+ }
  const fromBoard=async id=>{const reply=await fetch('/image/'+id);if(!reply.ok)throw new Error('這張圖拿不到，請換一張。');await take(await reply.blob());};
  by('upload').onclick=()=>by('file').click();
  by('file').onchange=()=>{const f=by('file').files[0];by('file').value='';if(f)run(by('upload'),()=>take(f));};
@@ -70,7 +81,8 @@
  }
 
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
-  const poses=videoDummy.get(),got=await call('/api/videos',{words:by('words').value,picture:first,way:chosen.way,size:chosen.size,seconds:videoDummy.seconds(),...(poses.length?{poses}:{}),reader:document.documentElement.dataset.free?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
+  const poses=videoDummy.get(),got=await call('/api/videos',{words:by('words').value,...(after?{after}:{picture:first}),way:chosen.way,size:chosen.size,seconds:videoDummy.seconds(),...(poses.length?{poses}:{}),reader:document.documentElement.dataset.free?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
+  if(after){shown(false);videoDummy.restore([],5);}
   await look();document.activeElement.blur();cards.get(got.id)?.box.scrollIntoView({behavior:'smooth',block:'start'});
  });};
 
@@ -81,8 +93,8 @@
   if(v.state==='written')return '描述寫好了。看過、改過，再做影片。';
   if(v.state==='odd')return '描述沒有照格式寫，也可能是模型不肯寫。下面是它的原文。';
   if(v.state==='line')return '排隊中，等顯示卡空出來';
-  if(v.state==='drawing')return (v.note||(v.steps?'正在做畫面，第 '+v.step+' / '+v.steps+' 步':'正在準備'))+'（'+clock(v.now)+'）';
-  if(v.state==='done')return '做好了'+(v.took?'，花了 '+clock(v.took):'');
+  if(v.state==='drawing')return (v.which?v.which+'：':'')+(v.note||(v.steps?'正在做畫面，第 '+v.step+' / '+v.steps+' 步':'正在準備'))+'（'+clock(v.now)+'）';
+  if(v.state==='done')return '做好了'+(v.lasts?'，共 '+Math.round(v.lasts)+' 秒':'')+(v.took?'，花了 '+clock(v.took):'');
   if(v.state==='stopped')return '已停止';
   return '沒有完成：'+v.error;
  }
@@ -101,7 +113,7 @@
   else if(v.sent){const more=make('details');more.append(make('summary','','送給 H3 的完整文字'),make('p','sent',v.sent));box.append(more);}
   if(BUSY.includes(v.state))tools.append(sign('stop','停止',()=>call(at+'/stop',{})));
   else{
-   if(v.state==='done'){const save=make('a','icon');save.href=at+'/video.mp4?save=1';save.title='下載影片';save.setAttribute('aria-label','下載影片');if(v.size==='draft')tools.append(word('做成大的',act('larger'),true));save.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS.save+'"/></svg>';tools.append(save,sign('again','換一個種子再做一支',act('again')));}
+   if(v.state==='done'){const save=make('a','icon');save.href=at+'/video.mp4?save=1';save.title='下載影片';save.setAttribute('aria-label','下載影片');if(v.size==='draft')tools.append(word('做成大的',act('larger'),true));tools.append(word('接著做',()=>goOn(v)));save.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS.save+'"/></svg>';tools.append(save,sign('again','換一個種子再做一支',act('again')));}
    if(['failed','stopped'].includes(v.state))tools.append(v.text?word('再做一次',act('make'),true):word('重寫',act('write'),true),...(v.text?[]:[word('直接用我的句子',act('plain'))]));
    let sure=false;const bin=sign('bin','刪除這支影片',async()=>{if(!sure){sure=true;told.textContent='再按一次就永久刪除，不能復原。';setTimeout(()=>{sure=false;},4000);throw new Error('');}await call(at+'/delete',{});});const ends=make('div','row');ends.append(sign('edit',v.poses?.length?'放回表單':'把句子和圖放回上面，改了再做',()=>back(v)),bin);head.append(ends);
   }

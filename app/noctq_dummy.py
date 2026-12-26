@@ -58,15 +58,15 @@ def draw(points, size):
     return image
 
 
-def film(keys, path, size, count, rate):
-    """A silent control video. It can always be made again from about.json."""
+def film(keys, path, size, count, rate, wait=0):
+    """A silent control video. It can always be made again from about.json. wait: so many pictures stay as the first pose, while the part before still runs."""
     import av
     with av.open(str(path), 'w') as out:
         stream = out.add_stream('h264', rate=rate)
         stream.width, stream.height, stream.pix_fmt = *size, 'yuv420p'
         stream.options = {'crf': '10'}
         for n in range(count):
-            frame = av.VideoFrame.from_image(draw(between(keys, n / rate), size))
+            frame = av.VideoFrame.from_image(draw(between(keys, (n - wait) / rate), size))
             frame.pts, frame.time_base = n, Fraction(1, rate)
             out.mux(stream.encode(frame))
         out.mux(stream.encode(None))

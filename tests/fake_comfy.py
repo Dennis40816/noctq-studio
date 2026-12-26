@@ -34,7 +34,28 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'film': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
+def real_film(wish):
+    """Plain pictures that change slowly and a tone, in the size and the length that the graph asks for."""
+    import av
+    import io
+    import numpy as np
+    data = io.BytesIO()
+    with av.open(data, 'w', format='mp4') as out:
+        shown, heard = out.add_stream('libx264', rate=24), out.add_stream('aac', rate=48000, layout='stereo')
+        shown.width, shown.height, shown.pix_fmt = wish['width'], wish['height'], 'yuv420p'
+        for n in range(wish['length']):
+            out.mux(shown.encode(av.VideoFrame.from_ndarray(np.full((wish['height'], wish['width'], 3), 40 + n, np.uint8), 'rgb24')))
+        out.mux(shown.encode(None))
+        tone = np.tile(np.sin(np.arange(wish['length'] * 2000, dtype=np.float32) / 20) * .2, (2, 1))
+        for at in range(0, tone.shape[1], 1024):
+            piece = av.AudioFrame.from_ndarray(np.ascontiguousarray(tone[:, at:at + 1024]), 'fltp', 'stereo')
+            piece.sample_rate, piece.pts = 48000, at
+            out.mux(heard.encode(piece))
+        out.mux(heard.encode(None))
+    return data.getvalue()
+
+
+state = {'film': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'real_film': False, 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -207,7 +228,7 @@ async def work():
             else:
                 state['last_film'] = graph
                 name = graph['save']['inputs']['filename_prefix'] + '_00001_.mp4'
-                (folder / 'output' / name).write_bytes(b'film')
+                (folder / 'output' / name).write_bytes(real_film(graph['start']['inputs']) if state['real_film'] else b'film')
                 outputs = {'save': {'images': [{'filename': name, 'subfolder': '', 'type': 'output'}], 'animated': [True]}}
             await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue

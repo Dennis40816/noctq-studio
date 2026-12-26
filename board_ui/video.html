@@ -23,6 +23,7 @@
   <div id="first">
    <img id="firstShown" alt="開頭的畫面" hidden>
    <p id="firstNone">選一張圖當開頭，或只照文字做。</p>
+   <p id="onward" hidden>接在這一刻後面，不會斷開。</p>
    <div class="row">
     <button type="button" class="icon" id="mine" title="從畫好的圖選" aria-label="從畫好的圖選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></svg></button>
     <button type="button" class="icon" id="upload" title="上傳照片" aria-label="上傳照片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 15v2.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V15"/></svg></button>
@@ -32,7 +33,7 @@
    </div>
   </div>
   <div id="dummyChosen" hidden><canvas id="dummyMini" width="120" height="180" aria-label="動作預覽" role="img"></canvas><div class="row"><button type="button" class="button" id="dummyChange">改動作</button><button type="button" class="icon" id="dummyOff" aria-label="拿掉動作" title="拿掉動作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
-  <label class="block"><strong>影片裡發生什麼</strong><textarea id="words" rows="3" placeholder="例如：她抬頭看煙火，慢慢笑起來，風吹動頭髮。"></textarea></label>
+  <label class="block"><strong id="wordsTitle">影片裡發生什麼</strong><textarea id="words" rows="3" placeholder="例如：她抬頭看煙火，慢慢笑起來，風吹動頭髮。"></textarea></label>
   <div class="line"><strong id="wayTitle">怎麼做</strong><div class="switch" id="way" role="group" aria-labelledby="wayTitle"><button type="button" data-is="told" aria-pressed="true">照描述</button><button type="button" data-is="lively" aria-pressed="false">活潑</button></div></div>
   <div class="line"><strong id="sizeTitle">大小</strong><div class="switch" id="size" role="group" aria-labelledby="sizeTitle"><button type="button" data-is="draft" aria-pressed="true">試看</button><button type="button" data-is="fast" aria-pressed="false">中</button><button type="button" data-is="tall" aria-pressed="false">800 × 1200</button><button type="button" data-is="large" aria-pressed="false">大</button></div></div>
   <div class="line" id="readerBox" hidden><strong id="readerTitle">讀描述</strong><div class="switch" id="readBy" role="group" aria-labelledby="readerTitle"><button type="button" data-is="usual" aria-pressed="true">官方版</button><button type="button" data-is="free" aria-pressed="false">去審查版</button></div></div>
