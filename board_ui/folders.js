@@ -3,6 +3,17 @@ const nameParts=(name,end=8)=>{const all=[...String(name??'')];return all.length
 function nameEnds(node,name){const parts=nameParts(name,node.classList.contains('folder-name')&&matchMedia('(max-width:380px)').matches?2:8);node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?parts.map(words=>{const b=document.createElement('bdi');b.textContent=words;return b;}):[String(name??'')]));return node;}
 // The closed menu has one line, so it gets the beginning and the end of a long name. The open list shows the whole name, see below.
 function nameOption(name,value,room=24){const o=new Option(name,value),wide=c=>c.charCodeAt(0)>0x2e7f?2:1,all=[...String(name)],size=list=>list.reduce((n,c)=>n+wide(c),0);if(size(all)<=room)return o;const from=[],to=[];while(from.length+to.length<all.length&&size(from)+size(to)<room-2){to.unshift(all[all.length-1-to.length]);if(size(from)+size(to)<room-2)from.push(all[from.length]);}o.dataset.short=o.label=from.join('')+'…'+to.join('');return o;}
+// The same for a menu whose room changes: with the phone, the size of the letters and what stands beside it. It is measured, and again when its names or its width change.
+function fitNames(menu,most=60){
+ const probe=document.createElement('span');probe.textContent='永'.repeat(10);probe.setAttribute('aria-hidden','true');probe.className='name-probe';
+ const fit=()=>{
+  if(!menu.clientWidth)return;
+  menu.after(probe);const css=getComputedStyle(menu);probe.style.font=css.font;const sign=probe.offsetWidth/20;probe.remove();if(!sign)return;
+  const arrow=menu.classList.contains('plain-select')?16:24,room=Math.max(8,Math.min(most,Math.floor((menu.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow)/sign)));
+  for(const o of menu.options){const short=nameOption(o.textContent,'',room).dataset.short;if(short===o.dataset.short)continue;if(short)o.dataset.short=o.label=short;else{delete o.dataset.short;o.removeAttribute('label');}}
+ };
+ new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});
+}
 {const wholeNames=(menu,whole)=>{for(const o of menu.options)if(o.dataset.short){if(whole)o.removeAttribute('label');else o.label=o.dataset.short;}},menuOf=e=>e.target?.tagName==='SELECT'?e.target:e.target?.closest?.('select');
  for(const kind of ['pointerdown','keydown'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu)wholeNames(menu,true);},true);
  for(const kind of ['change','blur','keyup'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu&&!(kind==='keyup'&&CSS.supports('selector(:open)')&&menu.matches(':open')))wholeNames(menu,false);},true);}

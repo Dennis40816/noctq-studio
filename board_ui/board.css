@@ -505,6 +505,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkTitle{white-space:nowrap}
 #talkModel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkModel::picker-icon{flex:none}
+.name-probe{position:absolute;visibility:hidden;white-space:nowrap}
 /* The words fade out below the head and above the line about the card. */
 #talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
 #talk>.side-head{padding-bottom:0;box-shadow:0 4px 8px var(--raised)}

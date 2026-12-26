@@ -872,7 +872,7 @@ function createTalk(){
   el('talkCard').classList.toggle('warn',!!line.warn);b.hidden=!line.button;if(b.textContent!==(line.button??''))b.textContent=line.button;b.disabled=releasing||freeing;
   press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
  }
- model.replaceChildren(...LARGE.map(([id])=>nameOption(HELPERS[id],id,20)));model.hidden=LARGE.length<2;
+ model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));fitNames(model);model.hidden=LARGE.length<2;
  {const kept=helperNamed(read(localStorage,'noctq.talkModel'));
   if(LARGE.some(([id])=>id===kept))model.value=kept;else if(quickest)model.value=quickest;}
  model.onchange=()=>{write(localStorage,'noctq.talkModel',model.value);tick();count();drawEfforts();};

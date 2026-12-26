@@ -337,7 +337,7 @@ if(PAGE.helperClip)HELPERS.clip=(uncensored(PAGE.helperClip)?'Qwen3-VL 8B Uncens
 const plainName=s=>s.replace(/^\s*去審查\s*/,'').replace(/\s*[（(]?\b(?:basalt|ollama|comfyui)\b[）)]?\s*$/i,'').trim()||s;
 const LARGE=JSON.parse(PAGE.largeModels||'[]');
 for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as Qwen3.6-35B · Ollama.
- const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];const engine=' · '+(id.startsWith('basalt')?'Basalt':'Ollama');let label=(plainName(called??'')||size||name)+engine;
+ const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];const engine=' · '+(id.startsWith('basalt')?'Basalt':'Ollama');let label=(plainName(called??'').split('/').pop()||size||name)+engine;
  if(Object.values(HELPERS).includes(label))label=name+engine; // Two of the same size are told apart by their full names.
  HELPERS[id]=label;
 }
@@ -5145,6 +5145,7 @@ const openPack=(()=>{
 let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the training that runs. Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
+ fitNames(el('trainChoice'),24);
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
  let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
@@ -5766,7 +5767,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  async function list(wanted){
   const mine=++listed,out=await ask('/api/training');if(mine!==listed)return;
   el('trainRestart').textContent=out.restart??'';
-  choice.replaceChildren(...out.styles.map(s=>nameOption(s.name,s.name)),new Option('＋ 新的畫風',''));
+  choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
  el('trainOpen').onclick=()=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list().catch(e=>say(reason(e,'請稍後再開一次。'),true));};
@@ -6095,6 +6096,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('recipeClear').hidden=!fields.childElementCount;if(!fields.childElementCount)fields.textContent='沒有要填的欄位，可以直接用。';
   refresh();updateFill();
  }
+ fitNames(choice);
  function fillChoices(key){
   choice.replaceChildren(new Option('＋ 新增畫風','new'));
   entries.forEach((v,i)=>choice.add(new Option(v.name,String(i))));
