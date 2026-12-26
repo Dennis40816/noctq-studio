@@ -5132,6 +5132,8 @@ const flows = {
     await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelector('#trainDialog').open`);
     await p.until(`document.querySelector('#trainEdge').value==='own'&&document.querySelector('#trainHigh').value==='3000'&&document.querySelector('#trainChoice').length>0&&!document.querySelector('#trainPictures').hidden`, 'it is still there');
     await change(`document.querySelector('#trainEdge')`, '0'); await p.until(`document.querySelector('#trainOwn').hidden&&/^每張都用/.test(${note})`, 'and back to the size of the pictures');
+    assert.equal(await p.run(`document.querySelector('#trainFocus').value`), '平衡'); await change(`document.querySelector('#trainFocus')`, '保留內容'); await p.until(`${edge.replace('圖片邊長', '偏重')}.then(x=>x==='保留內容')`, 'what it leans to is kept');
+    await p.phone(390, 844); await p.click('#trainParts [value=learn]'); await p.until(shown('#trainFocus'), 'the choice is on the side of the training'); await p.run(`document.querySelector('#trainFocus').scrollIntoView({block:'center'})`); await phones('how it is trained'); assert.equal(await p.run(shown('#trainFocus')), true, 'turning the phone stays on the same side');
   },
   // From the finished files to a look that draws, and a copy that brings everything back.
   // Backups from the settings: where to, what of it is private, now, and back again.
