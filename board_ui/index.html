@@ -640,13 +640,14 @@
   </div>
  </section>
  <section id="backupBox" class="layer" aria-labelledby="backupTitle" hidden>
-  <div class="with-tip"><h3 id="backupTitle" class="layer-name">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只會增加檔案，不會改掉或刪除舊的備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
+  <div class="with-tip"><h3 id="backupTitle" class="layer-name">備份</h3><button type="button" class="tip" aria-label="說明：把畫風、訓練、歷史和畫好的圖複製到另一個地方，每天一次。&#10;只有你確認刪除時，工作台才會刪掉備份。&#10;用不到顯示卡，畫圖不會變慢。"></button></div>
   <div class="layer-part">
    <label class="backup-row" for="backupPlace">位置<select id="backupPlace"></select></label>
    <label class="backup-row" for="backupFolder" id="backupPath" hidden>資料夾<input id="backupFolder" type="text" placeholder="電腦上資料夾的完整路徑" spellcheck="false" autocomplete="off"></label>
    <p id="backupWhere" class="quiet" hidden></p>
    <p id="backupNote" class="quiet" role="status" hidden></p>
    <p id="backupExposed" class="error" role="status" hidden></p>
+   <button type="button" class="button" id="backupBare" hidden>查看未加密的檔案</button>
    <p id="backupStyles" class="quiet" role="status" hidden></p>
    <div class="backup-deeds"><button type="button" class="button" id="backupNow">現在備份</button><button type="button" class="button" id="backupLock" hidden>設密碼</button><button type="button" class="button" id="backupStop" hidden>停止</button></div>
   </div>
@@ -669,12 +670,21 @@
     <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
    </details>
    <details class="fold" id="backupBack"><summary><span>還原</span><small id="backupBackNow"></small></summary>
-    <label class="backup-row" for="backupDate">日期<select id="backupDate"></select></label>
+    <div class="backup-date"><label for="backupDate">日期</label><select id="backupDate"></select><button type="button" class="ghost danger-outline" id="backupDateTrash" hidden></button></div>
+    <p id="backupGone" class="error" hidden></p>
     <div id="backupPick"></div>
     <label class="backup-row" for="backupOpen" id="backupOpenRow" hidden>密碼<input id="backupOpen" type="password" autocomplete="off"></label>
     <p class="quiet">只補回現在沒有的。名稱相同但內容不同的，會存成「名稱-2」，不會蓋掉現在的。</p>
     <div class="backup-deeds"><button type="button" class="button" id="backupRestore">還原勾選的</button></div>
     <p id="backupDone" class="quiet" role="status" hidden></p>
+   </details>
+   <details class="fold" id="backupFiles"><summary><span>備份裡的檔案</span><small id="backupFilesNow">展開查看</small></summary>
+    <div id="backupTools" hidden>
+     <div class="backup-head"><button type="button" class="ghost" id="backupUp"></button><strong id="backupKind"></strong><label class="prompt-option"><input type="checkbox" id="backupAll">全選</label></div>
+     <div class="backup-head" id="backupChosen" hidden><span id="backupFree" role="status"></span><button type="button" class="ghost danger-outline" id="backupTrash"></button></div>
+    </div>
+    <p id="backupFileNote" class="quiet" role="status" hidden></p>
+    <div id="backupList"></div>
    </details>
   </div>
  </section>
