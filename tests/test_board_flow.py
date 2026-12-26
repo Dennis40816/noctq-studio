@@ -1540,7 +1540,7 @@ class Helpers(unittest.TestCase):
         stages = set()
         one = self.main.wait(first, ('waiting', 'queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
         self.assertIn('補寫第 2 件（排隊中）', stages)
-        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 2))
+        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 3), 'the edit in line as well')
         self.assertTrue(.2 < one['result']['timing']['more'] < one['result']['timing']['write'], one['result']['timing'])
         waiting = self.main.job(second)
         self.assertEqual((waiting['prompt'], waiting['options']['typed'], 'expand' in waiting['options']), ('一鍋火鍋\n' + self.MORE, '一鍋火鍋', False))
