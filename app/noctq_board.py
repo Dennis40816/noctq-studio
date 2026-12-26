@@ -60,7 +60,7 @@ import noctq_sizes as sizes
 import noctq_steps
 import noctq_stop
 import noctq_styles as styles
-from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle
+from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle, revise
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
@@ -520,6 +520,8 @@ def details_for(opts, prompt, pictures, number=0):
 def _details_for(opts, prompt, pictures, number):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail, own = opts.get('detail'), bool(opts.get('own_words'))
+    if opts.get('hint'):  # The text in the box, with what the person wants different.
+        return revise(prompt, opts['hint'], seed, helper, pictures)
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
@@ -2386,7 +2388,10 @@ async def write_preview(req):
         if 'expand' not in opts:
             raise ValueError('這個做法不需要文字，沒有可以補寫的內容。')
         opts['more'] = b.get('more') is True
-        key = written_key(prompt, opts, fixed)
+        hint = b.get('hint')
+        if isinstance(hint, str) and hint.strip():
+            opts['hint'] = hint.strip()
+        key = None if opts.get('hint') else written_key(prompt, opts, fixed)  # A text that was written ahead does not know the hint.
         sources = await draft_pictures(b)
     except json.JSONDecodeError:
         return error(400, '資料格式不正確。')

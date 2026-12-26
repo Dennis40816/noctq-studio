@@ -109,6 +109,10 @@
 @media(min-width:821px){[data-view=home] #addsText{max-height:3lh}}
 @media(max-width:820px){#desktop[data-view=home]:not(.typing,.wide):has(#addsMore:not([hidden])){--room:var(--s2)}}
 #addsMore .text-action{min-height:44px;padding:0}
+/* What should be different: the place for it stays in sight while somebody writes in it, also above the keyboard. */
+#addsHintRow input{flex:1;min-width:0}
+#addsRow:not([hidden]):has(#addsHint:focus){display:block!important}
+#desktop[data-view=home] #form:has(#addsHint:focus)>:is(#setRow,.tools){display:none}
 /* Where the page is low, the words and the button come first. So does a message. */
 @media(max-height:620px){#addsRow:not([hidden]){display:none}}
 @media(max-height:760px){:is(body:has(>#toast:not([hidden])),body:has(#notice:not([hidden]))) #addsRow:not([hidden]){display:none}}

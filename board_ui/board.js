@@ -815,7 +815,7 @@ function planAhead(wait=1200,tries=6){
    if(sent===ahead.sent&&aheadReady()&&!other)return;
    ahead.going=true;noctqPlan.adds();
    const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:other?JSON.stringify({...JSON.parse(sent),other:true}):sent});
-   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.text=!told.text?'':told.text.startsWith(words)?told.text.slice(words.length):'\n'+told.text;}
+   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.anew=!!told.text&&!told.text.startsWith(words);ahead.text=!told.text?'':ahead.anew?told.text:told.text.slice(words.length);}
   }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;noctqPlan.adds();}} // It only saves time. The picture writes its own words then.
   if(revision!==composerRevision||plan!==ahead.plan)return;
   if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
@@ -3383,6 +3383,26 @@ el('writePreview').onclick=async()=>{
   setButton();count();visionControls();void poll();
  }
 };
+// The description once more, with what the person wants different. It is put into the box, and 復原 brings the old one back.
+async function rewriteWith(text,hint){
+ if(assisting||isBusy()||sending)return;
+ if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
+ const source=prompt.value,revision=composerRevision;
+ assisting=true;setButton();err();toast('正在重寫，不會送出生圖…');void poll();
+ try{
+  const sent=withHelper({...await draftBody(text,false),hint});
+  const r=await fetch('/api/write-preview',{method:'POST',signal:patience(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
+  const result=await r.json();if(!r.ok)throw Error(result.error??'重寫沒有完成。');
+  if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用重寫。');return;}
+  if(result.text.length>limits.prompt)throw Error('重寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
+  el('addsHint').value='';replacePrompt(result.text,'重寫好了，共 '+result.text.length.toLocaleString()+' 字，還沒生圖。',{text:result.text,look:false,own:0});
+ }catch(e){err(e.name==='TimeoutError'?'重寫逾時，你的提示詞沒有變更。':reason(e,'重寫沒有完成，你的提示詞沒有變更。'));}
+ finally{
+  assisting=false;
+  if(data.vision?.stage==='prompt'){data={...data,analyzing:false,vision:null};listingTag=null;listingBody=null;}
+  setButton();count();visionControls();void poll();
+ }
+}
 function renderPromptHelp(busy=false){
  const canUndo=originalPrompt&&prompt.value===originalPrompt.applied;
  el('promptHelp').hidden=!promptEnabled&&!canUndo;

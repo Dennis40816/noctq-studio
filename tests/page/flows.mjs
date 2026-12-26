@@ -2209,6 +2209,20 @@ const flows = {
     // An edit that was written first is brought back as it was made. The next picture is an edit as ever.
     await p.run('restore(data.jobs[0])'); await p.until(`document.querySelector('#prompt').value==='加上一艘小船'&&!!slots[0]`); assert.equal(await p.run(on), true);
     await p.click('#rm1'); await p.run('studio.show(data.jobs[2])'); await p.click('#modeEdit'); await p.type('#prompt', '天空改成紫色'); assert.equal(await p.run(on), false);
+
+    // What was written can be written once more, with what should be different.
+    const first_go = '清晨的工作室裡，一位年輕的陶藝師坐在轉盤前，雙手扶著白色陶碗，深藍色圍裙沾著幾點陶土，身後的木架擺滿杯子與花瓶，光從庭院斜照進來。';
+    const night = '夜色下的工作室裡，一位年輕的陶藝師坐在轉盤前，雙手扶著白色陶碗，窗外是深藍色的天空，桌上一盞黃色的燈照亮陶土和圍裙，牆上是長長的影子。';
+    await p.click('#rm1'); await p.phone(412, 836); await p.type('#prompt', '一位陶藝師'); await control({writer: first_go});
+    await p.until(`!document.querySelector('#writePreview').disabled`, 'it can be written'); await p.run(`document.querySelector('#writePreview').click()`);
+    await p.until(`prompt.value===${JSON.stringify(first_go)}`, 'the text is in the box');
+    await p.until(shown('#addsOpen'), 'the line offers it'); await p.click('#addsOpen'); await p.until(shown('#addsHint'), 'a place to say it');
+    await control({writer: night}); await p.type('#addsHint', '改成夜景');
+    await p.phone(412, 470); await sleep(200);
+    assert.deepEqual(await p.run(`[${shown('#addsHint')},${shown('#addsRewrite')}]`), [true, true], 'both stay in sight above the keyboard');
+    await p.click('#addsRewrite');
+    await p.until(`prompt.value===${JSON.stringify(night)}`, 'written again');
+    assert.equal(await p.run(`document.querySelector('#addsHint').value`), '');
   },
   async batch() {
     await p.click('#setOpen');

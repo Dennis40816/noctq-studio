@@ -558,6 +558,14 @@ class BoardFlow(unittest.TestCase):
         status, edit = self.main.call('/api/write-preview', {**words, 'own_words': True})
         self.assertEqual((status, edit['text']), (200, '把 pic1 的雪橇換成藍色\n' + more), edit)  # unless the words of the person are to stay in front.
         self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
+        night = '夜裡的老街上掛著一排紙燈籠，石板路面映著暖黃色的光，一位撐傘的女子從木造店家前面走過，遠處的山影是深藍色。'
+        self.main.control(writer=night)
+        status, anew = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'hint': '改成夜景'})
+        self.assertEqual((status, anew['text']), (200, night), anew)  # Written again, as a whole.
+        asked = json.dumps(self.main.control()['last_writer'], ensure_ascii=False)
+        self.assertIn('Change:', asked)
+        self.assertIn('改成夜景', asked)
+        self.main.control(writer=more)
         self.assertEqual(len(self.main.call('/api/jobs')[1]['jobs']), before)
         status, same = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
         self.assertEqual((status, same), (400, {'error': '這次沒有補出新的細節'}))
