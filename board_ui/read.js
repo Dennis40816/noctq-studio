@@ -19,6 +19,7 @@ window.noctqRead=(()=>{
  // list: the ids of the pictures, '' for one that is not there yet.
  function open(list,id){ids=list.length?list:[id];at=Math.max(0,ids.indexOf(id));draw();if(!dialog.open)dialog.showModal();by('readBody').scrollTop=0;clearInterval(timer);timer=setInterval(()=>{if(dialog.open)draw();else clearInterval(timer);},1000);}
  dialog.addEventListener('close',()=>clearInterval(timer));
+ for(const [id,name,path] of [['readPrev','上一張','M15 5l-7 7 7 7'],['readNext','下一張','M9 5l7 7-7 7'],['readShow','看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.500-2.500L20 17M15.500 9v.01'],['readCopy','複製','M9 9h11v11H9zM5 15H4V4h11v1']])setIcon(by(id),name,path);
  by('readPrev').onclick=()=>turn(-1);by('readNext').onclick=()=>turn(1);
  dialog.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){e.preventDefault();turn(-1);}else if(e.key==='ArrowRight'){e.preventDefault();turn(1);}});
  by('readShow').onclick=()=>{const j=data.jobs.find(x=>x.id===ids[at]);if(!j)return;dialog.close();island?.close();if(ids.length>1)studio.pick(j.id);else studio.show(j);};

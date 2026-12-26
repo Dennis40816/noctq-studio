@@ -157,11 +157,14 @@
  // ---- the mouse
  // On the wall only the number opens it. There the mouse goes over many pictures on its way.
  const spot=node=>(reelStands()?node.closest?.('#reel .tile-count'):node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile'))??node.closest?.('.job-family')??null;
+ // A page that changes below a mouse at rest, such as a menu that closes, spreads nothing out: only a mouse that moves there asks for it.
+ let mouse='';for(const what of ['pointermove','pointerup'])document.addEventListener(what,e=>{mouse=e.clientX+' '+e.clientY;},{capture:true,passive:true});
  document.addEventListener('pointerover',e=>{
+  const still=mouse===e.clientX+' '+e.clientY;
   if(e.pointerType!=='mouse')return;
   if(fan.contains(e.target)){clearTimeout(leaving);clearTimeout(rest);resting=from?.trigger??null;say();return;}
   const at=spot(e.target);
-  if(at!==resting){clearTimeout(rest);resting=at;if(at&&at!==from?.trigger&&!e.buttons&&(!from||from.hover))rest=setTimeout(()=>{if(at.isConnected)open(at,{hover:true});},REST);}
+  if(at!==resting&&!still){clearTimeout(rest);resting=at;if(at&&at!==from?.trigger&&!e.buttons&&(!from||from.hover))rest=setTimeout(()=>{if(at.isConnected)open(at,{hover:true});},REST);}
   clearTimeout(leaving);if(from?.hover&&at!==from.trigger)leaving=setTimeout(close,250);
  });
  document.documentElement.addEventListener('pointerleave',()=>{clearTimeout(rest);resting=null;if(from?.hover)close();});
