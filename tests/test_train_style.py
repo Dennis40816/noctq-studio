@@ -1150,6 +1150,20 @@ class TrainStyle(unittest.TestCase):
                     self.assertEqual((image.format, image.size), (form, size))
         self.assertEqual(training._cards.cache_info().currsize + training._large.cache_info().currsize - kept, 4, 'the whole one is not kept in memory')
 
+    def test_the_error_of_a_training_can_be_looked_at_when_it_is_over(self):
+        recipe = self.folder / training.RECIPES / f'{self.folder.name}-v1.json'
+        recipe.parent.mkdir(exist_ok=True)
+        recipe.write_text('{"steps": 20}', 'utf-8')
+        curve = [[1, .2], [11, .15], [21, .1]]
+        self.assertEqual(training.curve_of(self.folder.name, 1), [], 'one of an older release has none')
+        training.keep_curve(self.folder.name, 1, curve)
+        self.assertEqual((training.curve_of(self.folder.name, 1), json.loads(recipe.read_text('utf-8'))['steps']), (curve, 20), 'beside what it was made with')
+        training.keep_curve(self.folder.name, 2, curve)
+        self.assertEqual((training.curve_of(self.folder.name, 2), recipe.with_name(f'{self.folder.name}-v2.json').exists()), ([], False), 'nothing is made up for a training that left nothing')
+        recipe.write_text('{"steps": ', 'utf-8')
+        training.keep_curve(self.folder.name, 1, curve)
+        self.assertEqual((training.curve_of(self.folder.name, 1), recipe.read_text('utf-8')), ([], '{"steps": '), 'a file that cannot be read stays as it is')
+
     def test_what_a_training_leans_to_is_a_choice(self):
         self.add('a.png', (900, 700), words='x')
         chosen = training.settings(self.folder)

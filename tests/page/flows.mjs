@@ -279,7 +279,7 @@ async function training(...files) {
   await p.run(`(()=>{const every=window.setInterval;window.setInterval=(f,ms)=>every(f,ms===15000?50:ms);
     const real=window.fetch;window.fetch=async(u,...r)=>{
     const a=await real(u,...r);if(!window.run||!decodeURIComponent(u).endsWith('/api/training/厚塗人物')||!a.ok)return a;
-    const x=await a.json(),{results,scenes,next,...run}=window.run;return Response.json({...x,run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began,...(run.since?{spent:Date.now()/1000-run.since}:{})},...(results?{results}:{}),...(scenes?{scenes}:{}),...(next?{next}:{})});};})()`);
+    const x=await a.json(),{results,scenes,next,past,...run}=window.run;return Response.json({...x,...(past?{curve:past}:{}),run:{going:true,failed:false,stopping:false,...run,elapsed:run.elapsed??Date.now()/1000-run.began,...(run.since?{spent:Date.now()/1000-run.since}:{})},...(results?{results}:{}),...(scenes?{scenes}:{}),...(next?{next}:{})});};})()`);
   const trials = path.join(folder, 'main', 'data', 'style-training', '厚塗人物', '試畫'); fs.mkdirSync(trials, {recursive: true}); return trials;
 }
 // The nth newest picture, from the strip. A picture behind the cover of its group is one press further.
@@ -3420,6 +3420,9 @@ const flows = {
     await p.until('data.batch?.ids.length===1&&data.jobs[0].step>0', 'the first picture has started');
     await isle.open(); await p.click('#islePic .cell:nth-child(2)'); await p.until('readDialog.open');
     assert.deepEqual(await p.run(`[${place},readText.textContent,/^等待中/.test(readKind.textContent),readPictures.hidden,readEdit.disabled,${field}]`), ['2 / 2', 'two yellow kites', true, true, true, false]);
+    // As soon as its words are written they are here, although it still waits.
+    await p.run(`(()=>{const real=window.fetch;window.words='金色的風箏在藍天裡，線往左下延伸到草地。';window.fetch=async(u,...r)=>{const a=await real(u,...r);if(String(u)!=='/api/jobs'||a.status!==200||!window.words)return a;const b=await a.json();if(b.batch)b.batch.words=[window.words];return new Response(JSON.stringify(b),{status:200,headers:a.headers});};listingTag=null;listingBody=null;void poll();})()`);
+    await p.until(`readText.textContent===window.words&&readKind.textContent.startsWith('等待中。 補寫後送出的字')&&!readAskedRow.hidden`, 'the words of the picture that waits', 9000); await tidy('the words of a picture that waits'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'reading-ready.png')); await p.run(`window.words=''`);
     await control({steps_delay: .004}); await p.until('!data.active&&!data.batch&&!isBusy()', 'both pictures are done');
     await p.until('readDialog.open&&!readEdit.disabled&&readPicture.naturalWidth>0&&readPicture.src.includes(data.last_batch.ids[1])', 'the same slot now has its own picture');
     assert.deepEqual(await p.run(`[${place},readText.textContent,${field}]`), ['2 / 2', 'two yellow kites', false]);
@@ -4174,7 +4177,7 @@ const flows = {
     await p.until('!detailsSheet.open&&imagePreview.open&&previewJob.id===data.jobs[1].id', 'the first one opens');
     await previewAction('#previewInfo'); await p.until(`${text('#infoRedraw')}==='看補畫的那張'`, 'the first one leads back');
     await closeDetails(); await p.run('studio.show(data.jobs[1])');
-    assert.equal(await p.run(shown('#canvasRedraw')), false, 'one repeat is enough');
+    assert.deepEqual(await p.run(`[${shown('#canvasRedraw')},${text('#canvasRedraw')}]`), [true, '重畫修正'], 'whatever misses something can be drawn anew');
     // The user sends something else while the page repeats a picture that nobody asked for.
     await control({seen: [without, complete], steps_delay: .15});
     await send('小孩放風箏');
@@ -4199,7 +4202,7 @@ const flows = {
     await sleep(500);
     assert.equal(await p.run(`data.active`), null, 'nothing starts by itself');
     await tidy('by hand');
-    assert.equal(await p.run(text('#canvasRedraw')), '現在補'); for (const [w, h] of [[390, 844], [360, 640], [1366, 768]]) { await p.size(w, h); await sleep(150); await tidy('one line for the result, ' + w); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `result-${w}.png`)); }
+    assert.equal(await p.run(text('#canvasRedraw')), '重畫修正'); for (const [w, h] of [[390, 844], [360, 640], [1366, 768]]) { await p.size(w, h); await sleep(150); await tidy('one line for the result, ' + w); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `result-${w}.png`)); }
     await p.click('#canvasRedraw');
     await p.until(`data.jobs.length===6&&${finished(6)}&&studio.current()===data.jobs[0].id`, 'the second one is on the canvas');
     assert.deepEqual(await p.run(`data.jobs[0].options.missed`), ['風箏']);
@@ -4208,13 +4211,53 @@ const flows = {
     const said = `[${shown('#repairSays')}&&${text('#repairSays')},${shown('#canvasRedraw')}&&${text('#canvasRedraw')}]`;
     await p.until(`!!data.redrawing&&JSON.stringify(${said})==='["正在再畫一張","不用了"]'`, 'the line says what goes on'); await tidy('drawn once more'); const first = await p.run('studio.current()');
     await p.until(`JSON.stringify(${said})==='["正在再畫一張，第 2 次","不用了"]'`, 'the second time', 40000); await p.click('#canvasRedraw'); await control({steps_delay: .01}); await p.until('!data.active&&!data.looking&&data.jobs.length===8', 'it ends, and leaves nothing');
-    assert.deepEqual(await p.run(`[studio.current(),${said},families(data.jobs).find(f=>f.id===familyOf(data.jobs[0])).shown.id,data.jobs[0].result.behind]`), [first, [false, '看第二張'], first, true], 'the first one stays in front');
-    await p.click('#canvasRedraw'); await p.until(`studio.current()!=='${first}'`, 'the second one is a press away');
+    assert.deepEqual(await p.run(`[studio.current(),${said},families(data.jobs).find(f=>f.id===familyOf(data.jobs[0])).shown.id,data.jobs[0].result.behind]`), [first, [false, '重畫修正'], first, true], 'the first one stays in front');
     // A broken one is drawn once more at once.
     await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`); await control({mode: 'black once', seen: [complete]}); await send('小孩放風箏'); await p.until(`data.jobs.length===10&&${finished(10)}&&studio.current()===data.jobs[0].id&&!data.looking`, 'the good one is on the canvas'); assert.deepEqual(await p.run(`[data.jobs[0].options.round,${shown('#said')}]`), [0, false]);
     // What is missing in a picture that was changed since is added to the newest one.
     await control({seen: [without]}); await p.run(`redrawCheck.checked=false;redrawCheck.dispatchEvent(new Event('change'))`); await make('小孩放風箏'); await p.until(shown('#canvasRedraw')); const old = await p.run('data.jobs[0].id');
     await control({seen: [complete]}); await p.click('#canvasEdit'); await make('大衣改成紅色'); await p.until('!data.looking'); await p.run(`studio.show(data.jobs.find(j=>j.id==='${old}'))`); await p.click('#canvasRedraw'); await sleep(400); assert.deepEqual(await p.run('[prompt.value,data.jobs.findIndex(j=>j.id===previous?.id),studio.making()]'), ['補上風箏', 0, true]);
+  },
+  // Wherever 請確認 stands, a press draws that picture anew, whatever is wrong with it.
+  async fix() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(400); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `fix-${name}.png`)); } }, letters = v => p.run(`document.documentElement.style.setProperty('text-size-adjust','${v}')`);
+    const checks = '#previewChecks .checks-head .button', done = n => p.until(`data.jobs.length===${n}&&${finished(n)}&&!data.looking`, n + ' pictures', 40000);
+    await p.run(`{const x=document.querySelector('#mendCheck');x.checked=false;x.onchange();redrawCheck.checked=false;redrawCheck.dispatchEvent(new Event('change'));}`);
+    await make('a red fox'); assert.equal(await p.run(shown('#canvasRedraw')), false, 'nothing to correct');
+    // An edit in which nothing happened. The button stands on the canvas and in the large view.
+    await control({mode: 'same'}); await p.click('#canvasEdit'); await make('make it blue'); await p.until(`${shown('#canvasRedraw')}&&${text('#canvasRedraw')}==='重畫修正'`, 'beside the warning');
+    const bad = await p.run('data.jobs[0].id'); assert.equal(await p.run('data.jobs[0].result.checks.items[0].code'), 'unchanged');
+    for (const [w, h, large] of [[320, 568], [360, 640], [412, 836], [412, 836, '130%'], [844, 390], [1366, 768]]) {
+      const where = `at ${w}x${h} ${large ?? ''}`, phone = w < 1000; if (phone) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await letters(large ?? '100%'); await sleep(150);
+      await p.run(`document.querySelector('#canvasRedraw').scrollIntoView({block:'nearest'})`); await tidy('the canvas ' + where); await look(`canvas-${w}x${h}${large ? '-large' : ''}`);
+      await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(shown(checks), 'the button ' + where); await tidy('the large view ' + where); assert.deepEqual([...await p.run(OVERLAPS), ...(phone ? await p.run(SMALL) : [])], [], where);
+      assert.equal(await p.run(`(r=>document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)?.closest('button')===document.querySelector('${checks}'))(document.querySelector('${checks}').getBoundingClientRect())`), true, 'a finger reaches it ' + where);
+      await look(`large-${w}x${h}${large ? '-large' : ''}`); await p.run('imagePreview.close()'); await p.until('!imagePreview.open');
+    }
+    await letters('100%'); await p.phone(412, 836); await control({mode: 'ok', steps_delay: .2}); await p.run(`document.querySelector('#canvasLarge').click()`); await p.until(shown(checks)); await p.click(checks);
+    await p.until(`!imagePreview.open&&data.jobs.length===3&&studio.current()===data.jobs[0].id`, 'the new one is seen'); assert.deepEqual(await p.run('[data.jobs[0].options.redraw_of,data.jobs[0].options.previous===data.jobs.at(-1).id]'), [bad, true], 'from the same picture');
+    await p.run(`studio.show(data.jobs.find(j=>j.id==='${bad}'))`); await p.until(`${text('#repairSays')}==='正在重畫這張'&&!(${shown('#canvasRedraw')})`, 'it is not asked for twice'); await tidy('while it is drawn anew');
+    await control({steps_delay: .01}); await done(3); assert.equal(await p.run('data.jobs[0].result.checks.level'), 'ok');
+    // The second one is wrong as well: it has the button again, and so has the page of all that is known.
+    await control({mode: 'same'}); await p.run(`studio.show(data.jobs.find(j=>j.id==='${bad}'))`); await p.click('#canvasRedraw'); await done(4); await p.until(shown('#canvasRedraw'), 'and once more'); assert.equal(await p.run('studio.current()===data.jobs[0].id'), true);
+    await p.run(`document.querySelector('#canvasLarge').click()`); await previewAction('#previewInfo'); await p.until(shown('#infoChecks .checks-head .button')); await tidy('all that is known'); await look('info'); await control({mode: 'ok'}); await p.click('#infoChecks .checks-head .button'); await done(5); await p.until(`!imagePreview.open&&studio.current()===data.jobs[0].id&&!(${shown('#canvasRedraw')})`, 'a good one');
+  },
+  // All conversations at once, and back.
+  async cleared() {
+    const model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, bin = `document.querySelectorAll('.bin-row').length`, all = '.talk-head .icon', look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(300); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `cleared-${name}.png`)); } };
+    const fold = async () => { if (!await p.run(shown('.bin-row'))) await p.click('.talk-bin summary'); await p.until(shown('.bin-row')); };
+    await p.phone(412, 836); await model({answer: '好。', pace: 0}); await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('.talk-hello'));
+    for (const [n, words] of ['第一段', '第二段', '第三段'].entries()) {
+      await p.type('#talkText', words); await p.click('#talkSend'); await p.until(`${text('#talkSend')}==='送出'&&document.querySelector('.turn:last-child .answer')?.textContent.includes('好。')`, words); await p.click('#talkNew'); await p.until(`${rows}===${n + 1}`); assert.equal(await p.run(shown(all)), n > 0, 'one has its own ×');
+    }
+    for (const [w, h] of [[320, 568], [412, 836], [844, 390]]) { await p.phone(w, h); await sleep(150); await tidy('the list at ' + w); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], 'the list at ' + w); await look('list-' + w); }
+    await p.phone(412, 836); await p.click(all); await p.until(`purgeDialog.open&&/3 段對話，可以.*復原/.test(purgeText.textContent)`); await tidy('the question'); await look('question');
+    await p.click('#purgeDialog [value=cancel]'); await p.until('!purgeDialog.open'); await sleep(200); assert.equal(await p.run(rows), 3, 'nothing is gone');
+    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${rows}===0&&${bin}===3&&/已清空 3 段/.test(toastText.textContent)`, 'all of them lie below'); await look('empty');
+    await p.click('#undoArchive'); await p.until(`${rows}===3&&${bin}===0`, 'and back');
+    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${bin}===3`); await fold(); await tidy('the deleted ones'); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], 'the deleted ones'); await look('deleted');
+    await p.click('.bin-all'); await p.until(`purgeDialog.open&&/不能復原/.test(purgeText.textContent)`); await look('forever'); await p.click('#purgeConfirm'); await p.until(`${bin}===0&&!document.querySelector('.talk-bin')`, 'for good');
+    assert.deepEqual((await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count), []);
   },
   async size() {
     await guess();
@@ -5795,6 +5838,13 @@ const flows = {
     const lacks = '試畫好了。挑畫法像、而且每個人還是不同人的那一份。這幾張沒有可用的描述，這次沒有拿來訓練：small.png（本機模型的回覆是空白的）。';
     await go({going: false, tells: true, step: 'train', whole: true, done: 0, total: 0, text: lacks}); await said('#trainNote', '/small\\.png（本機模型的回覆是空白的）/'); await tidy('what it did without'); await look('without');
     await go({going: false, step: 'train', done: 0, total: 0, text: '已停止。', results, scenes, next: 'try'}); await side('pick'); await p.until(`${notes}.join()===',,沒有畫成，按「試畫比較」補畫'&&${text('#trainGo')}==='試畫比較'`, 'nothing comes by itself any more, and there is a button for it'); await look('empty-end');
+    // The error of a training that is over can still be opened. It asks nobody how far it is.
+    assert.equal(await p.run(shown('#trainCurve')), false, 'an older training has none'); await go({going: false, step: 'train', done: 0, total: 0, text: '訓練好了。', results, scenes, next: 'try', past: curve});
+    for (const [w, h] of [[1366, 768], [412, 836], [320, 568]]) {
+      if (w < 1000) await p.phone(w, h); await p.until(shown('#trainCurve'), 'the error at ' + w, 9000); await p.run(`document.querySelector('#trainCurve').scrollIntoView({block:'center'})`); await tidy('the error of a training that is over, at ' + w); if (w < 1000) assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], 'at ' + w); await look('past-' + w);
+      await p.run(`document.querySelector('#trainCurve').click()`); await p.until(`document.querySelector('#curveDialog').open&&${text('#curveState')}==='訓練已經結束'&&curveLine.getAttribute('d').length>100`, 'the large one at ' + w); await sleep(2500); assert.equal(await p.run(text('#curveState')), '訓練已經結束'); await look('past-large-' + w); await p.key('Escape', 27); await p.until(`!document.querySelector('#curveDialog').open`);
+    }
+    await p.touch(false); await p.size(1366, 768);
     await p.run(`window.run=null`); await p.until(`document.querySelector('#trainLive').hidden&&!document.querySelector('#trainGo').hidden`, 'it is over');
     // Whoever does something else meanwhile hears of the end, but not of a stop, and not while the page is in front.
     await p.run(`(()=>{window.told=[];window.Notification=class{static permission='granted';constructor(title,{body,tag,renotify}){told.push(title+'：'+body+(tag&&!renotify?' (without a sound)':''));window.newest=this;}close(){}};

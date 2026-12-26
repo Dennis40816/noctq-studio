@@ -177,6 +177,8 @@ option{background:var(--raised2);color:var(--text)}
 .checks,#weakEdit{font-size:14px;color:var(--warn)}
 .checks{display:grid;gap:var(--s1)}
 .checks strong{font-weight:600}
+.checks-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s4)}
+.checks-head>.button{flex:none}
 .checks small,.checks .detail{color:var(--dim)}
 .checks p{line-height:1.5}
 .checks b{font-weight:600;color:var(--text)}
@@ -564,6 +566,9 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .talk-hello .quiet{font-size:14px}
 .talk-start section{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .talk-start h4{margin:0;font:600 14px/1.4 var(--face);color:var(--dim)}
+.talk-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:var(--control)}
+.talk-head>.icon{flex:none}
+.bin-all{justify-self:end}
 .talk-row{display:flex;align-items:stretch;border-radius:12px;gap:var(--s2)}
 .talk-row:is(:hover,:focus-within){background:var(--hover)}
 .talk-past{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);min-height:var(--control);padding:var(--s2) 0;border:0;background:none;text-align:left;font-size:15px}
@@ -1107,6 +1112,11 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .judge{margin:0;padding-left:var(--s5);display:grid;gap:var(--s2);color:var(--dim);font-size:14px;line-height:1.6}
 #trainVersions{display:grid}
 #trainVersions label{display:block}
+#trainCurve{display:flex;align-items:center;gap:var(--s4);width:100%;font-variant-numeric:tabular-nums}
+#trainCurve[hidden]{display:none}
+#trainCurve svg{flex:1 1 0;min-width:0;width:auto;height:32px;overflow:visible}
+#trainCurve path{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#trainCurve span{flex:none}
 #trainVersions label>span{padding:var(--s2) var(--s4)}
 .judge b{color:var(--text);font-weight:600}
 #trainNew .text-action{justify-self:start}
@@ -1255,6 +1265,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainResults>.train-side{display:contents}
  #trainResults .with-tip{order:-2}
  #trainVersions{order:-1;position:sticky;top:0;z-index:2;display:flex;overflow:auto;flex:none;padding:var(--join);background:var(--raised2);scrollbar-width:none}
+ #trainCurve{order:-1}
  #trainVersions label{flex:1 0 auto;text-align:center;font-size:14px}
  #trainVersions label>span{padding:var(--s2)}
  .train-foot .primary{flex:1 1 auto}

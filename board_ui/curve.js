@@ -65,10 +65,10 @@ const noctqCurve=(()=>{
   try{const r=await fetch('/api/training-progress',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)throw 0;const next=await r.json();if(mine!==turn)return;silent=false;take(next);}catch{if(mine!==turn)return;silent=true;later();}
   if(dialog.open)timer=setTimeout(look,EVERY);
  }
- // steps: where a result was kept.
- function open(from,steps=[]){
+ // steps: where a result was kept. live: it may still go on, so the page asks for more.
+ function open(from,steps=[],live=true){
   if(!(from?.curve?.length>1)||dialog.open)return;
-  run=from;saved=steps;view=looked=null;silent=false;dialog.showModal();draw();void look();
+  run=from;saved=steps;view=looked=null;silent=false;dialog.showModal();draw();if(live)void look();
  }
  dialog.addEventListener('close',()=>{clearTimeout(timer);turn++;spots.clear();pinch=pressed=null;});
  const read=x=>{if(points().length>1){looked=points()[nearestPoint(points(),stepAt(x))][0];later();}};

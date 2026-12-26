@@ -104,7 +104,7 @@
   <button type="button" id="bigCount" title="看整組圖" hidden></button>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>現在補</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>重畫修正</button></div></section>
  <section id="lost" aria-label="為什麼沒有畫成" hidden><p id="lostWhy" role="status"></p></section>
  <div id="canvasToolbar" hidden>
   <button type="button" id="toWall" class="ghost named" aria-label="全部圖片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span><b>全部</b><i>圖片</i></span></button>
@@ -554,6 +554,7 @@
    <div class="train-side">
     <div class="with-tip"><h3 id="trainResultsTitle">練到第幾步</h3><button type="button" class="tip" aria-label="說明：每一份學的步數不同，越後面學得越多。&#10;切換時看同一個位置。點一下圖，就用整個畫面看，也可以在那裡切換。"></button></div>
     <div id="trainVersions" class="switch" role="radiogroup" aria-label="訓練到第幾步"></div>
+    <button type="button" id="trainCurve" class="button" title="打開這次訓練的誤差曲線" aria-haspopup="dialog" hidden><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg><span></span></button>
     <details class="fold" open><summary><span>怎麼判斷好不好</span></summary>
     <ul class="judge"><li><b>畫法像：</b>和你的圖比皮膚、陰影、頭髮和臉型。切換步數時看同一個位置。</li><li><b>人不一樣：</b>每一題的臉、髮型和姿勢都不同。全都長同一張臉就是學過頭，選步數少的。</li><li><b>聽得懂：</b>描述寫的東西都畫出來了。少了很多也是學過頭。</li><li><b>和「沒有訓練」差不多：</b>學得不夠。選步數多的，或把步數加多再訓練。</li><li><b>整張偏糊：</b>原圖太小。換大圖比加步數有用。</li></ul></details>
    </div>

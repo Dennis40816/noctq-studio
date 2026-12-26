@@ -1602,15 +1602,18 @@ function setThumb(image,url,full){
  image.src=url||full;
 }
 const needsLook=j=>j?.result?.checks?.level==='warn'||j?.result?.followed?.level==='warn';
-function showChecks(box,job){
+// fix: what a press on 重畫修正 does. Without it the button stands somewhere else.
+function showChecks(box,job,fix=null){
  const view=checkView(job?.result?.checks,job?.result?.followed);box.hidden=!view;box.replaceChildren();if(!view)return;
  const head=document.createElement('strong');head.textContent='請確認';box.append(head);
+ if(fix&&noctqRepair.canFix(job)){const row=document.createElement('div'),going=noctqRepair.fixing(job),b=btn(going?'正在重畫':'重畫修正',()=>fix(job));row.className='checks-head';b.disabled=going;row.append(head,b);box.append(row);}
  if(view.share){const share=document.createElement('small');share.textContent=view.share;box.append(share);}
  for(const item of view.items){const line=document.createElement('p'),title=document.createElement('b');title.textContent=item.title;line.append(title);if(item.detail){const detail=document.createElement('span');detail.className='detail';detail.textContent=' '+item.detail;line.append(detail);}box.append(line);}
 }
 const missedPoints=j=>followPoints(j?.result?.followed).filter(p=>p.verdict==='no').map(p=>p.want);
 // The two pictures of one request know each other.
 const otherOf=j=>data.jobs.find(x=>x.id===(j?.result?.redrawn||j?.options?.redraw_of)&&x.result&&!x.missing&&!x.archived_at);
+const fixLarge=j=>{const now=data.jobs.find(x=>x.id===j.id)??j;noctqLarge.leave();noctqRepair.fix(now);}; // The viewer closes, and the new picture is seen.
 // Once more: what was missed, or the same settings with another seed.
 async function drawAgain(j,route='/api/redraw'){
  if(sending||restoring||pollingError)return;
@@ -1795,8 +1798,8 @@ function showFollowed(j){
  el('infoPoints').hidden=!points.length;
  el('infoLook').hidden=busy;el('infoLook').textContent=points.length?'再看一次':'看圖核對';el('infoLook').onclick=()=>void lookAgain(j);
  el('infoLookNote').textContent=state==='now'?'正在看圖核對…':state==='waiting'?'稍後會自動核對。':state==='failed'?'沒有核對成功：'+data.looking.failed.text:'';
- const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||!!data.redrawing||noctqRepair.weighs(j));
- again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'補畫一次，特別交代漏掉的地方';again.onclick=()=>{if(other){detailsSheet.close();fillPreview(other);}else{noctqLarge.leave();void drawAgain(j);}};
+ const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||j.result.checks?.level==='warn'||!noctqRepair.canFix(j));
+ again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'重畫修正';again.onclick=()=>{if(other){detailsSheet.close();fillPreview(other);}else fixLarge(j);};
 }
 setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
 // The steps of this picture. While it is drawn they are open and go on by themselves. Afterwards one line says how long it took and whether a model had to be loaded.
@@ -1822,7 +1825,7 @@ function fillParts(j,same){
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
- showChecks(el('infoChecks'),{result:{checks:j.result?.checks}});showFollowed(j);
+ showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖'],...(j.style_urls??[]).map(url=>[url,'','畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
  refs.hidden=!refs.children.length;
@@ -3083,7 +3086,7 @@ detailsSheet.addEventListener('close',()=>{
  if(detailsSheet.open)return;
  el('previewMore').after(el('previewCopy'));
  if(imagePreview.open){
-  showChecks(el('previewChecks'),previewJob);menuOfPicture.querySelector('summary').focus({preventScroll:true});
+  showChecks(el('previewChecks'),previewJob,fixLarge);menuOfPicture.querySelector('summary').focus({preventScroll:true});
  }
 });
 // The source owns its list and position. Browsing never selects an editing base.
@@ -3128,7 +3131,7 @@ function refreshPreview(){
  }
  else{
   previewJob=j;previewPlace();if(!j.result)previewProgress(j);
-  if(!detailsSheet.open){previewCaption(j);showChecks(el('previewChecks'),j);}
+  if(!detailsSheet.open){previewCaption(j);showChecks(el('previewChecks'),j,fixLarge);}
   if(j.result)showStar(el('previewStar'),j);
  }
  if(detailsSheet.open)fillInfo(j);
@@ -3145,7 +3148,7 @@ function fillPreview(job,open=()=>{},here=''){
  el('previewBack').hidden=!away;el('previewRetry').hidden=!failed||away;el('previewRetry').textContent=redoLabel(job,'帶回設定');
  el('previewCancel').hidden=job.status!=='waiting'||away;
  el('previewDrop').hidden=away||!result&&!failed;el('previewDrop').disabled=!eligible(job);
- menuOfPicture.open=false;previewDelete(false);noctqLarge.draw();showChecks(el('previewChecks'),job);
+ menuOfPicture.open=false;previewDelete(false);noctqLarge.draw();showChecks(el('previewChecks'),job,fixLarge);
  if(result&&!away&&job.id){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';}
  el('imagePreviewOriginal').hidden=!result;if(result)el('imagePreviewOriginal').href=result.url;else el('imagePreviewOriginal').removeAttribute('href');
  el('previewZoom').disabled=!result;el('previewPattern').hidden=el('previewBefore').hidden=true;
@@ -5621,6 +5624,12 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    own&&own[0]*own[1]>1920*1080?'比 1920 × 1080 大，會更慢，也更吃顯示卡記憶體。':''].join('');
  }
  let versionsShown='',scenesShown='';
+ // The error of the training that made these results. It stays when the training is over.
+ function showPast(){
+  const points=now.curve??[],open=el('trainCurve');open.hidden=points.length<2;if(open.hidden)return;
+  open.querySelector('path').setAttribute('d',curveOf(points,points.at(-1)[0]).line);open.querySelector('span').textContent='誤差 '+points[0][1].toFixed(3)+' → '+points.at(-1)[1].toFixed(3);
+ }
+ el('trainCurve').onclick=()=>{const points=now?.curve;if(points?.length>1)noctqCurve.open({curve:points,going:false},now.results.map(r=>r.steps).filter(Boolean),false);};
  function showResults(){
   const rows=now.results;el('trainResults').hidden=el('trainUse').hidden=!rows.length;if(!rows.length)return;
   if(!rows.some(r=>r.file===version))version=rows.at(-1).file;
@@ -5633,6 +5642,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
     radio.onchange=()=>{version=r.file;showResults();showKeep();};label.append(radio,text);return label;
    }));
   }
+  showPast();
   const strip=el('trainVersions');for(const radio of document.getElementsByName('train-version'))if(radio.checked=radio.value===(version??''))strip.scrollLeft=radio.parentElement.offsetLeft-strip.offsetLeft-(strip.clientWidth-radio.parentElement.offsetWidth)/2;
   const asked=JSON.stringify([now.name,now.scenes]);
   if(scenesShown!==asked){
