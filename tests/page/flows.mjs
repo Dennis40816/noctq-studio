@@ -6276,7 +6276,7 @@ const flows = {
     // One press reaches the very end, however much is unfolded, on a phone too.
     const rest = `(l=>Math.round([...document.querySelectorAll('.turn:last-child>*')].filter(e=>e.checkVisibility()).reduce((y,e)=>Math.max(y,e.getBoundingClientRect().bottom),0)-l.getBoundingClientRect().bottom))(document.querySelector('#talkLog'))`;
     for (const [w, h] of [[0, 0], [412, 836], [360, 640], [844, 390]]) {
-      if (w) await p.phone(w, h); await p.run(`document.querySelector('#talkLog').scrollTop=0`); await p.until(shown('#talkDown'), `more lies below at ${w}`);
+      if (w) await p.phone(w, h); await p.until(`(l=>{const up=l.scrollTop===0&&${shown('#talkDown')};l.scrollTop=0;return up;})(document.querySelector('#talkLog'))`, `more lies below at ${w}`); // A page that just changed its size goes to the end again first.
       await p.run(`document.querySelector('#talkDown').click()`); await p.until(`!(${shown('#talkDown')})&&${rest}<=0`, `one press reaches the end at ${w}x${h}`, 4000); await look('unfolded-end-' + w);
     }
     await p.touch(false); await p.size(1440, 900);
