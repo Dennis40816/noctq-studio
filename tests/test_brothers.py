@@ -434,7 +434,7 @@ class GoesOn(Workbench):
         self.lab.control(trip=2, writer='第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
         first = self.lab.submit(prompt='一碗蕎麥麵', expand=True, vary=True, count=3)
         now, last = self.ended()
-        self.assertEqual([(j['nth'], j['status'], j['prompt'].split('\n')[1][:3]) for j in self.group(first)], [(2, 'done', '第3種'), (1, 'failed', '第2種'), (0, 'done', '第1種')])
+        self.assertEqual([(j['nth'], j['status'], j['prompt'].split('\n')[-1][:3]) for j in self.group(first)], [(2, 'done', '第3種'), (1, 'failed', '第2種'), (0, 'done', '第1種')])
         self.lab.control(writer='')
         failed = self.group(first)[1]
         made = self.lab.wait(self.lab.call('/api/again', {'id': failed['id'], 'instead': True})[1]['id'])

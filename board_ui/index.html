@@ -37,6 +37,8 @@
 <script defer src="/static/room.js?v={{assets}}"></script>
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
+<script defer src="/static/read.js?v={{assets}}"></script>
+<script defer src="/static/large.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 <script defer src="/static/phone.js?v={{assets}}"></script>
@@ -113,6 +115,9 @@
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
    <details id="deeds" class="pop" hidden><summary class="ghost" title="更多" aria-label="對這張圖做更多"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></summary>
     <div class="sheet deeds">
+     <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
+     <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
+     <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
      <div id="deedRow" class="ways">
       <button type="button" id="viewBase" class="way" aria-pressed="false"></button>
       <button type="button" id="canvasCompare" class="way" hidden></button>
@@ -127,9 +132,6 @@
      <button type="button" id="fromRoot" class="deed" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
      <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
      <button type="button" id="sameAgain" class="deed direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
-     <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
-     <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
-     <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
      <button type="button" id="deedTalk" class="deed" hidden><strong>加入對話</strong><small>拿這張圖問模型，或請它幫你寫下一句。</small></button>
      <button type="button" id="canvasDiagnose" class="deed" hidden><strong>診斷</strong><small>一直改不好時，讓模型看整組圖，找出原因，再寫一句新的。</small></button>
      <p id="canvasSize" class="quiet"></p>
@@ -245,7 +247,7 @@
   <label for="prompt" id="promptLabel" class="visually-hidden">提示詞</label>
   <textarea id="prompt" rows="2" required placeholder="描述你想要的畫面。"></textarea>
   <div id="wideBar" hidden><span id="wideCount" role="status"></span><button type="button" id="wideBack" class="button" hidden>復原</button><button type="button" id="wideClear" class="button">清空</button><button type="button" id="wideCopy" class="button">複製</button><button type="button" id="wideDone" class="ghost"></button><button type="button" id="wideGo" class="primary"></button></div>
-  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。你寫的內容不會被改掉。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;先看補寫：只寫文字，改好再畫。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫。Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。"></select></label><button type="button" id="writePreview" class="text-action" title="只補寫文字，不會送出生圖">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
+  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。會整段重寫；想保留原句，在「其他」打開「原話也放進去」。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;先看補寫：只寫文字，改好再畫。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫。Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。"></select></label><button type="button" id="writePreview" class="text-action" title="只補寫文字，不會送出生圖">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
   <p id="editHint" class="quiet" hidden></p>
   <div id="afterRow" hidden><span id="afterSays" role="status"></span><button type="button" id="afterFlip" class="text-action">分開改</button></div>
   <div id="apartRow" hidden><span id="apartSays"></span><button type="button" id="apartHere" class="text-action">拿來這裡</button><button type="button" id="apartBack" class="text-action">回到那張</button></div>
@@ -260,8 +262,8 @@
    <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
    </section>
-   <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks"><div id="artQuick" class="switch" role="group" aria-label="常用畫風"></div>
-   <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><b>全部</b><span id="artLabel" class="visually-hidden">不套用</span></summary>
+   <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks">
+   <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><span id="artLabel" class="visually-hidden">不套用</span></summary>
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風。&#10;匯入：讀回匯出的畫風，或單獨的 LoRA。可以傳檔案，也可以從工作台那台電腦上選。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="artImport" class="text-action" aria-haspopup="dialog">匯入</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
      <p id="artBroken" hidden></p>
@@ -272,14 +274,14 @@
     </div>
    </details>
    </div></section>
-   <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks"><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div>
-   <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><b>其他</b><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
+   <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks">
+   <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><span id="writeSay"></span><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div><div class="with-tip" id="keepRow"><label class="prompt-option"><input type="checkbox" id="keepWords"> 原話也放進去</label><button type="button" class="tip" aria-label="說明：關著：模型把你的句子整段重寫，只拿重寫的結果去畫。&#10;打開：你的原句一字不改放在最前面，後面接補寫的細節。&#10;重寫偶爾會漏掉動作或數量，漏掉時打開它。"></button></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
    <h3 class="set-group this-time">只有這次</h3>
    <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
      <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
-     <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫的句子和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
+     <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
    </section>
    <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>進階</strong><span id="moreLabel">更多</span></summary>
     <div class="sheet extras">
@@ -299,7 +301,7 @@
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
-  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-expanded="false" aria-controls="addsMore"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><div id="addsMore" hidden><p id="addsText" tabindex="0"></p><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div></div></div>
+  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button></div>
   <div id="setRow">
    <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>
@@ -401,12 +403,12 @@
 </dialog>
 <dialog id="imagePreview" aria-labelledby="imagePreviewTitle">
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
- <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><button type="button" id="previewDiagnose" class="ghost named" hidden>診斷</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
+ <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewRefineDeed" class="direct" hidden></button><button type="button" id="previewAgain" class="direct" hidden></button><button type="button" id="previewCut" class="direct" hidden></button><button type="button" id="previewStyle" hidden></button><button type="button" id="previewSame" hidden></button><button type="button" id="previewRoot" hidden></button><button type="button" id="previewGroup" hidden></button><button type="button" id="previewInfo" hidden></button><button type="button" id="previewTalk" hidden></button><button type="button" id="previewDiagnose" hidden></button><a id="imagePreviewOriginal" target="_blank" rel="noopener"></a><div id="previewExtend" hidden><span>延伸到</span><div id="previewRatios"></div></div></div></details>
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
- <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><span id="previewTurn" aria-hidden="true" hidden></span></div>
+ <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><button type="button" id="previewTurn" title="看整組" hidden></button></div>
  <div id="previewChecks" class="checks" hidden></div>
  <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button><button type="button" id="previewCopy" class="ghost"></button></div></section>
- <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewInfo" class="ghost"></button><button type="button" id="previewEdit" class="button">改這張</button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
+ <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewRefine" class="ghost direct" hidden></button><button type="button" id="previewRedo" class="ghost direct" hidden></button><button type="button" id="previewEdit" class="button"></button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
 </dialog>
 <dialog id="picDialog" aria-labelledby="picTitle">
  <div class="image-preview-head"><div><h2 id="picTitle"></h2><p id="picAt" class="quiet"></p></div>
@@ -723,6 +725,11 @@
  <div class="places-more"><button type="button" id="placesFind" class="button">從句子找</button><button type="button" id="placesAdd" class="button">自己加一處</button><button type="button" id="placesClear" class="text-action" hidden>全部拿掉</button></div>
  <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
  <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
+</dialog>
+<dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
+<dialog id="readDialog" class="reading" aria-labelledby="readTitle"><header><h2 id="readTitle"></h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header>
+ <div id="readBody" class="read-body"><img id="readPicture" alt="這一張" hidden><p id="readAskedRow" class="read-asked" hidden>你寫的：<span id="readAsked"></span></p><p id="readKind" class="quiet" hidden></p><p id="readText" tabindex="0"></p></div>
+ <div class="read-foot"><div class="row"><button type="button" id="readPrev" class="text-action">‹ 上一張</button><button type="button" id="readNext" class="text-action">下一張 ›</button><button type="button" id="readShow" class="text-action">看圖</button><button type="button" id="readCopy" class="text-action">複製</button></div></div>
 </dialog>
 <dialog id="wordsDialog" aria-labelledby="wordsTitle">
  <form method="dialog" class="words-top"><h2 id="wordsTitle">這張圖的文字</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>

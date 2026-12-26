@@ -52,15 +52,12 @@ const noctqHow=(()=>{
    more=false;aspect.value=value;aspect.dispatchEvent(new Event('change'));
   });
   by('shapes').hidden=news&&!more&&!other;
-  // The style that is chosen, and the two before it.
-  const wears=artUse(),recent=[wears.key,...artUsed()].filter((k,i,all)=>k&&k!=='once'&&all.indexOf(k)===i).map(k=>[k,nameOf(k)]).filter(x=>x[1]).slice(0,2),once=wears.key==='once'?[['once',art.once?.name??'']]:[];
-  choices(by('artQuick'),[['','不套用'],...once,...recent].slice(0,3),artNow()||wears.key?wears.key:'',value=>{if(value===wears.key)return;setArt(value?{key:value,values:art.values}:{...NO_ART});});
   const length=lengthNow(),write=!writesNow()?'off':QUICK().includes(length)?length:'';
   choices(by('writeQuick'),[['off','不補寫'],[QUICK()[0],'一般'],[QUICK()[1],'多寫']],write,value=>{
    const box=by('writeDetails');if(value!=='off'){writeLength.value=value;writeLength.onchange();}
    if(box.checked!==(value!=='off')){box.checked=value!=='off';box.onchange();}refreshEdit();picks();
   });
-  by('writeMenu').classList.toggle('chosen',!write);
+  const said=write==='off'?'不補寫':write===QUICK()[0]?'一般':write?'多寫':by('writeLabel').textContent;if(by('writeSay').textContent!==said)by('writeSay').textContent=said;
  }
  // 一般 is what the program takes by itself, and 多寫 is clearly longer.
  const QUICK=()=>writeKind()==='new'?['400-600','800-1000']:['usual','rich'];
