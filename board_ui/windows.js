@@ -69,7 +69,8 @@
   const enough=(it,at)=>it.far>need(it)&&(!it.list||at-it.from>SLOW);
   const lift=e=>{
    const mine=pull;pull=null;if(mine?.d!==d||!mine.on)return;
-   const [first,last]=[mine.was[0],mine.was.at(-1)],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
+   // A finger that turned back is judged from where it turned. The way down before that would hide it.
+   const last=mine.was.at(-1),far=mine.was.reduce((a,b)=>b[1]>a[1]?b:a,[0,0]),first=last&&far[1]-last[1]>8?far:mine.was[0],speed=last&&e.timeStamp-last[0]<90&&last[0]>first[0]?(last[1]-first[1])/(last[0]-first[0]):0;
    leave(d,mine.far,e.type==='touchend'&&(enough(mine,e.timeStamp)&&speed>-.2||!mine.list&&mine.far>12&&mine.far+speed*GLIDE>need(mine)),speed);
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
