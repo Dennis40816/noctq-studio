@@ -346,7 +346,7 @@ function createIsland(){
    const img=q('.i-now');picture(img,s.src||(s.dim?img.getAttribute('src'):''));img.alt=s.sharp?'成品':'目前畫到這裡的樣子';const frame=q('.i-frame');frame.classList.toggle('dash',!!s.dash);frame.classList.toggle('dim',!!s.dim);
    q('.i-wait').hidden=!img.hidden||!!s.under;if(q('.i-before'))q('.i-before').hidden=!holding;if(q('.i-base'))mark(q('.i-base'),'aria-pressed',String(!!holding));
   });
-  else if(v.curve)part(el('islePic'),'curve'+v.curve.length+v.curve.at(-1),()=>{const {line,at}=curveOf(v.curve,v.curveTotal),[x,y]=at.at(-1);return '<svg class="i-curve" viewBox="-2 0 104 42" role="img" aria-label="誤差的曲線"><path class="low" d="M0 40H100"/><path class="to" d="'+line+'"/><circle cx="'+x+'" cy="'+y+'" r="1.6"/></svg><p class="i-cap"><b></b></p>';},q=>put(q('b'),v.loss==null?'':'誤差 '+v.loss.toFixed(3)));
+  else if(v.curve)part(el('islePic'),'curve'+v.curve.length+v.curve.at(-1),()=>{const {line,at}=curveOf(v.curve,v.curveTotal),[x,y]=at.at(-1);return '<button type="button" class="i-open" data-act="curve" title="放大曲線" aria-label="放大誤差曲線" aria-haspopup="dialog"><svg class="i-curve" viewBox="-2 0 104 42" aria-hidden="true"><path class="low" d="M0 40H100"/><path class="to" d="'+line+'"/><circle cx="'+x+'" cy="'+y+'" r="1.6"/></svg></button><p class="i-cap"><b></b></p>';},q=>put(q('b'),v.loss==null?'':'誤差 '+v.loss.toFixed(3)));
   else part(el('islePic'),'',()=>'');
   drawWay(v);drawSeries(v);drawWhat(v);drawRows(el('isleNeeds'),v.needs);drawRows(el('isleRows'),v.after);
   el('isleAfter').hidden=!v.after.length;el('lineOpen').hidden=!v.lined;
@@ -480,7 +480,7 @@ function createIsland(){
    const ids=view.series.frames.map(f=>f.id),j=jobOf(id);
    if(j)openImagePreview(j,b,()=>ids.map(jobOf).filter(Boolean));else noctqRead.open(ids,id,Number(b.dataset.at));
   },
-  words(b,id){noctqRead.from(jobOf(id));},set(b){deeds.group(b,view.id);},
+  curve(){noctqCurve.open(far);},words(b,id){noctqRead.from(jobOf(id));},set(b){deeds.group(b,view.id);},
   first(b,id){const j=otherOf(jobOf(id));if(j)deeds.show(b,j.id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch??(data.batch?.ids.includes(id)?data.batch:null);hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;openImagePreview(j,b,()=>data.jobs);showDetails();},

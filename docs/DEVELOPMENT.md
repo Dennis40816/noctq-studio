@@ -257,6 +257,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
+| 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |

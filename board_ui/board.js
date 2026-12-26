@@ -430,7 +430,7 @@ function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
 // A window lies over the whole page, so a message stands in the one on top.
-const TOPMOST=['#info','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
+const TOPMOST=['#info','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#curveDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
 function hostToast(){const host=TOPMOST.map(list=>document.querySelector(':is('+list+')[open]')).find(Boolean)??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));}
 document.addEventListener('close',e=>{if(e.target.contains(el('toast')))hostToast();},true); // It goes on without the window.
 function hideToast(){
@@ -5826,13 +5826,18 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const said=el('liveCurveNow'),point=points.at(n);said.textContent=n<0?error(points[0])+' → '+error(point):'第 '+point[0]+' 步 · 誤差 '+error(point);said.classList.toggle('quiet',n<0);
   for(const [key,value] of Object.entries({min:points[0][0],max:points.at(-1)[0],now:point[0],text:'第 '+point[0]+' 步，誤差 '+error(point)}))if(curve.getAttribute('aria-value'+key)!==String(value))curve.setAttribute('aria-value'+key,value);
  }
+ const enlarge=()=>{const run=now?.run;if(run?.curve?.length>1)noctqCurve.open(run,now.results.filter(r=>r.steps&&r.file?.includes('-v'+run.version+'-')).map(r=>r.steps));};
  const lookAt=step=>{looked=step;if(now?.run?.curve?.length>1)showCurve();};
+ let put=null; // Where it was pressed: whoever only reads the steps does not open the large one.
+ el('liveCurveOpen').onclick=enlarge;curve.onclick=e=>{if(put&&Math.hypot(e.clientX-put.x,e.clientY-put.y)<8&&e.timeStamp-put.at<500)enlarge();};
  curve.onpointerdown=curve.onpointermove=e=>{
+  if(e.type==='pointerdown')put={x:e.clientX,y:e.clientY,at:e.timeStamp};
   const points=now?.run?.curve,box=curve.getBoundingClientRect();if(e.isPrimary&&points?.length>1)lookAt(points[nearestPoint(points,(e.clientX-box.left)/box.width*lastStep(now.run))][0]);
  };
  curve.onpointerleave=curve.onblur=()=>lookAt(null); // A finger that is lifted leaves as well.
  curve.onfocus=()=>{if(looked===null&&curve.matches(':focus-visible'))lookAt(now?.run?.curve?.at(-1)?.[0]??null);};
  curve.onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();return enlarge();}
   const points=now?.run?.curve,by={ArrowLeft:-1,ArrowRight:1,Home:-Infinity,End:Infinity}[e.key];if(!by||!points?.length||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
   e.preventDefault();lookAt(points[Math.min(points.length-1,Math.max(0,(looked===null?points.length-1:nearestPoint(points,looked))+by))][0]);
  };

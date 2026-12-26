@@ -1532,6 +1532,7 @@ const flows = {
     await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{const way=String(u).split('?')[0];if(way==='/api/training'&&window.list)return Response.json({runs:[],running:'',run:null,last:null,...list});if(way==='/api/training-progress'&&window.far)return Response.json(far);return real(u,...r);};
       window.list={running:'水墨',run:{name:'水墨',step:'train',text:'',done:400,total:1000,stopping:false}};window.far={going:true,step:'train',phase:'train',done:420,total:1000,left:3900,after:0,loss:[420,.064],curve:Array.from({length:42},(_,i)=>[i*10+10,.06+.1*Math.exp(-i/9)])};document.querySelector('#trainDialog').dispatchEvent(new Event('close'));})()`);
     await p.until(`/小時/.test(${isle.says})`, 'the training alone'); await everywhere('training', async where => { const said = await p.run(text('#isleSheet')); for (const part of [/剩 1 小時 5 分/, /訓練「水墨」/, /誤差 0\.064/, /420 \/ 1000 步42%/]) assert.match(said, part, where); });
+    await isle.open(); await p.click('#isle .i-open'); await p.until(`document.querySelector('#curveDialog').open&&/第 420 \\/ 1000 步/.test(${text('#curveState')})`, 'the curve of the island opens the large one'); await p.key('Escape', 27); await p.until(`!document.querySelector('#curveDialog').open`); if (await p.run(sheet)) { await p.key('Escape', 27); await p.until(`!(${sheet})`); }
     await at([1440, 900]); await control({steps_delay: .12}); await p.run(`quantity.value='4';quantity.oninput()`); await send('四盞燈籠'); await p.until(`data.batch?.ids.length===2&&data.jobs[0].step>2`, 'the second one'); await control({steps_delay: 2.5});
     for (const words of ['雨後的街道', '山上的小屋']) { await p.run(`quantity.value='1';quantity.oninput()`); await send(words); await p.until(`${text('#prompt')}===''`).catch(() => { }); } await p.until(`data.line?.length===2`, 'two wait');
     await p.until(`${shown('#isleSigns .i-ring')}&&${text('#isleOf')}==='2/4'&&${text('#isleMore')}==='+2'`, 'all of it is on the desktop'); await p.run('hideToast()');
@@ -4344,6 +4345,48 @@ const flows = {
     await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make it blue'))`); await p.until(`editSteps==='all'`, 'the settings of an older change come back'); await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make the heron run'))`); await p.until(`editSteps==='turbo'`, 'and those of this one');
       },
   // The way of drawing: a few with a name, one press each. Whoever wants another one opens the two lists of the engine.
+  // The curve of the error over the whole page: it goes on by itself, and two fingers come closer.
+  async chart() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(700); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `chart-${name}.png`)); } }, letters = v => p.run(`document.documentElement.style.setProperty('text-size-adjust','${v}')`);
+    const {touch, press, pinch, push, box} = fingersOf(p), points = n => Array.from({length: n}, (_, i) => [i * 10 + 1, +(.09 + .06 * Math.exp(-i / 12) + .008 * Math.sin(i * 2.3)).toFixed(5)]), now = text('#curveNow'), size = text('#curveSize'), state = text('#curveState');
+    const at = async (n, more = {}) => p.run(`window.far=${JSON.stringify({going: true, step: 'train', phase: 'train', began: 5, done: n * 10 - 9, total: 1000, left: 1500, after: 300, curve: points(n), ...more})}`), newest = n => `最新 · 第 ${n * 10 - 9} 步 · 誤差 ${points(n).at(-1)[1].toFixed(4)}`;
+    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{if(String(u).split('?')[0]!=='/api/training-progress')return real(u,...r);if(window.gone)throw new TypeError('no answer');return Response.json(window.far);};})()`);
+    const labels = `[...document.querySelectorAll('#curveMarks text[text-anchor=end]')].filter(e=>e.textContent.includes('.')).length`;
+    const steps = `[...document.querySelectorAll('#curveMarks text')].filter(e=>!e.textContent.includes('.')).map(e=>+e.textContent)`;
+    // Nothing of the scale lies on something else or outside of the page.
+    const apart = `(()=>{const all=[...document.querySelectorAll('#curveMarks text')].map(e=>e.getBoundingClientRect()),v=document.querySelector('#curveView').getBoundingClientRect();return all.some((a,i)=>a.left<v.left-1||a.right>v.right+1||a.bottom>v.bottom+1||a.top<v.top-1||all.slice(i+1).some(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom));})()`;
+    for (const [w, h, large] of [[320, 568], [360, 640], [412, 836], [412, 836, '130%'], [844, 390], [1366, 768]]) {
+      const where = `the curve at ${w}x${h} ${large ?? ''}`, phone = w < 1000; if (phone) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await letters(large ?? '100%');
+      await at(42); await p.run(`noctqCurve.open(window.far,[101,301])`); await p.until(`document.querySelector('#curveDialog').open&&${now}===${JSON.stringify(newest(42))}`, where);
+      assert.deepEqual([await p.run(size), await p.run(`curveSize.disabled`), await p.run(state), await p.run(`document.querySelectorAll('#curveMarks .saved').length`)], ['整條', true, '第 411 / 1000 步 · 還要約 30 分鐘', 2], where);
+      await tidy(where); assert.deepEqual([...await p.run(OVERLAPS), ...(phone ? await p.run(SMALL) : [])], [], where); assert.equal(await p.run(apart), false, where + ': the numbers have room'); assert.ok(await p.run(labels) >= 2 && (await p.run(steps)).length >= 2, where + ': there is a scale');
+      const room = await box('#curveView'); assert.ok(room[3] > h * .5, `${where}: the chart has most of the height, ${room[3]}`); await look(`${w}x${h}${large ? '-large' : ''}`);
+      if (phone) { await pinch([room[0] - 25, room[1]], [room[0] + 25, room[1]], [room[0] - 100, room[1]], [room[0] + 100, room[1]]); await p.until(`/^[34]\\.\\d 倍$/.test(${size})`, where + ': closer'); assert.equal(await p.run('visualViewport.scale'), 1); assert.equal(await p.run(apart), false, where + ', enlarged'); await look(`${w}x${h}${large ? '-large' : ''}-near`); }
+      await p.key('Escape', 27); await p.until(`!document.querySelector('#curveDialog').open`);
+    }
+    await letters('100%'); await p.phone(412, 836); await at(42); await p.run(`noctqCurve.open(window.far)`); await p.until(`${now}===${JSON.stringify(newest(42))}`);
+    // It grows without a press, and says when the workbench does not answer.
+    await at(45); await p.until(`${now}===${JSON.stringify(newest(45))}`, 'new steps come', 9000); await p.run('window.gone=true'); await p.until(`/沒有回應/.test(${state})`, 'no answer', 9000); await p.run('window.gone=false'); await p.until(`/第 441 /.test(${state})`, 'and again', 9000);
+    let c = await box('#curveView'); const all = await p.run(steps);
+    // The step between the fingers stays there. A finger moves what is enlarged, and all of it comes back with one press.
+    await pinch([c[0] - 25, c[1]], [c[0] + 25, c[1]], [c[0] - 100, c[1]], [c[0] + 100, c[1]]); await p.until(`parseFloat(${size})>3.5`); const near = await p.run(steps); assert.ok(near.at(-1) - near[0] < (all.at(-1) - all[0]) / 2, 'fewer steps: ' + near); assert.ok(near[0] > 100 && near.at(-1) < 350, 'around the middle: ' + near);
+    for (let i = 0; i < 2; i++) await push([c[0] + 70, c[1]], [c[0] - 70, c[1]]); await p.until(`(${steps}).at(-1)>${near.at(-1)}`, 'later steps'); assert.equal(await p.run(`document.querySelector('#curveDialog').open`), true);
+    const stays = await p.run(steps); await at(46); await p.until(`/第 451 /.test(${state})`, 'the next answer', 9000); assert.deepEqual(await p.run(steps), stays, 'whoever looks at older steps stays there');
+    for (let i = 0; i < 4; i++) await push([c[0] + 90, c[1]], [c[0] - 90, c[1]]); await p.until(`!curveDot.hidden`, 'the newest one'); await at(50); await p.until(`/第 491 /.test(${state})&&!curveDot.hidden&&${now}===${JSON.stringify(newest(50))}`, 'the view goes on with it', 9000); assert.ok(await p.run(`parseFloat(${size})>3`), 'as close as before');
+    await p.click('#curveSize'); await p.until(`${size}==='整條'`); await p.click('#curveMore'); await p.until(`${size}==='1.6 倍'`); await p.click('#curveLess'); await p.until(`${size}==='整條'`);
+    // One press reads a step, two come closer and go back.
+    await press([c[0], c[1]]); await p.until(`/^第 2\\d\\d 步 · 誤差 0\\.\\d{4}$/.test(${now})&&!curveSpot.hidden`, 'the step under the finger'); await look('read'); await sleep(400);
+    await press([c[0], c[1]]); await press([c[0], c[1]]); await p.until(`parseFloat(${size})>=3.9`, 'two presses'); await sleep(400); await press([c[0], c[1]]); await press([c[0], c[1]]); await p.until(`${size}==='整條'`);
+    // The end of the run stays to be read.
+    await at(50, {going: false, ended: true, curve: []}); await p.until(`${state}==='訓練已經結束'`, 'the end', 9000); assert.equal(await p.run(`curveLine.getAttribute('d').length>100`), true);
+    // A pull at the title closes it, one on the chart does not.
+    await push([c[0], c[1] - 100], [c[0], c[1] + 200]); await sleep(300); assert.equal(await p.run(`document.querySelector('#curveDialog').open`), true); c = await box('#curveTitle'); await push([c[0], c[1]], [c[0], c[1] + 300]); await p.until(`!document.querySelector('#curveDialog').open`, 'pulled away');
+    // With a mouse: the wheel, and the keys.
+    await p.touch(false); await p.size(1366, 768); await at(42); await p.run(`noctqCurve.open(window.far)`); await p.until(`${now}===${JSON.stringify(newest(42))}`); c = await box('#curveView');
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: c[0], y: c[1]}); await p.until('!curveSpot.hidden', 'the mouse reads'); for (let i = 0; i < 3; i++) await p.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: c[0], y: c[1], deltaX: 0, deltaY: -120}); await p.until(`parseFloat(${size})>2.5`, 'the wheel'); await look('desk-near');
+    await p.run('curveView.focus()'); await p.key('0', 48); await p.until(`${size}==='整條'`); await p.key('End', 35); await p.until(`/^第 411 步/.test(${now})`); await p.key('ArrowLeft', 37); await p.until(`/^第 401 步/.test(${now})`); await p.key('+', 187); await p.until(`${size}==='1.6 倍'`);
+    await p.key('Escape', 27); await p.until(`!document.querySelector('#curveDialog').open`);
+  },
   async sampling() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `sampling-${name}.png`)); } }, large = v => p.run(`document.documentElement.style.setProperty('text-size-adjust','${v}')`);
     const last = 'data.jobs[0]', open = async () => { if (!await p.run(shown('#setBox'))) await p.click('#setOpen'); if (!await p.run(`document.querySelector('#exampleMenu').open`)) await p.click('#exampleMenu>summary'); await p.until(shown('#samplingBox')); await p.run(`document.querySelector('#samplingBox').scrollIntoView({block:'center'})`); };
@@ -5707,9 +5750,11 @@ const flows = {
     await go({step: 'train', phase: 'train', done: 431, total: 1000, left: 1560, after: 300, began, text: '正在訓練', curve: more}); await said('#liveTitle', '/第 431/'); assert.deepEqual([await p.run(told), await p.run(spotAt)], [errorAt(20), 'false,20.1%'], 'it is still the same step');
     await mouse(900); await p.until(`${told}==='第 431 步 · 誤差 0.090'`, 'nothing is known behind it'); await mouse(203, -3); await p.until(`${told}==='0.150 → 0.090'&&${spot}.hidden`, 'and back to the whole of it');
     // The same with the keys, for whoever does not use a mouse or does not see the curve.
-    const heard = `document.querySelector('#liveCurve').getAttribute('aria-valuetext')`; await p.run(`document.querySelector('#liveCurveBox .tip').focus()`); await p.key('Tab', 9); await p.until(`document.activeElement.id==='liveCurve'&&${told}==='第 431 步 · 誤差 0.090'`, 'it begins at the newest');
+    const heard = `document.querySelector('#liveCurve').getAttribute('aria-valuetext')`; await p.run(`document.querySelector('#liveCurveOpen').focus()`); await p.key('Tab', 9); await p.until(`document.activeElement.id==='liveCurve'&&${told}==='第 431 步 · 誤差 0.090'`, 'it begins at the newest');
     for (const [key, code, n] of [['ArrowLeft', 37, 42], ['ArrowLeft', 37, 41], ['ArrowRight', 39, 42], ['Home', 36, 0], ['ArrowLeft', 37, 0], ['ArrowRight', 39, 1]]) { await p.key(key, code); assert.deepEqual([await p.run(told), await p.run(heard)], ['·', '，'].map((mark, i) => `第 ${more[n][0]} 步${i ? '' : ' '}${mark}${i ? '' : ' '}誤差 ${more[n][1].toFixed(3)}`), key); }
     await p.run(`document.activeElement.blur()`); assert.equal(await p.run(told), '0.150 → 0.090');
+    // One press opens the large one, and so does its button.
+    const large = `document.querySelector('#curveDialog').open`; for (const by of ['#liveCurve', '#liveCurveOpen']) { await p.click(by); await p.until(`${large}&&/ · 誤差 0\\.\\d{4}$/.test(${text('#curveNow')})`, by + ' opens it'); await p.key('Escape', 27); await p.until(`!${large}`); } await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 2, y: 2}); await p.run(`document.activeElement.blur()`);
     await p.size(390, 844); await tidy('a run on a phone'); await look('train-phone');
     // A finger that is held on it and moved to the side does the same. One that goes up or down moves the page.
     await p.touch(true); const finger = async (type, ...at) => p.send('Input.dispatchTouchEvent', {type, touchPoints: at.length ? [await over(...at)] : []}), scrolled = `document.querySelector('#trainLive').scrollTop`;

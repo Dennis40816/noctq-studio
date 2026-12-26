@@ -39,6 +39,7 @@
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/read.js?v={{assets}}"></script>
+<script defer src="/static/curve.js?v={{assets}}"></script>
 <script defer src="/static/large.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
@@ -542,7 +543,7 @@
     <div id="liveRing" class="ring" role="progressbar" aria-labelledby="liveTitle" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52" pathLength="100"/></svg><b id="livePercent"></b></div>
     <div class="live-words"><h3 id="liveTitle"></h3><p id="liveLeft"></p><p id="liveEnd" class="quiet"></p><ol id="livePhases" class="phases"><li data-phase="ready">準備</li><li data-phase="train">訓練</li><li data-phase="try">試畫</li></ol></div>
    </div>
-    <div id="liveCurveBox" hidden><div class="row between"><div class="with-tip"><span>誤差</span><button type="button" class="tip" aria-label="說明：模型畫的和你的圖差多少，越低越接近。&#10;上下跳動是正常的，看整體有沒有往下。&#10;學得好不好，還是要看試畫。&#10;指著曲線、按住左右滑，或按左右鍵，會寫出那一步的誤差。&#10;底下的短線是有存檔的步數。"></button></div><small id="liveCurveNow" class="quiet"></small></div>
+    <div id="liveCurveBox" hidden><div class="row between"><div class="with-tip"><span>誤差</span><button type="button" class="tip" aria-label="說明：模型畫的和你的圖差多少，越低越接近。&#10;上下跳動是正常的，看整體有沒有往下。&#10;學得好不好，還是要看試畫。&#10;指著曲線、按住左右滑，或按左右鍵，會寫出那一步的誤差。&#10;點一下會打開大圖，可以放大細看。&#10;底下的短線是有存檔的步數。"></button></div><small id="liveCurveNow" class="quiet"></small><button type="button" id="liveCurveOpen" class="ghost" title="放大曲線" aria-label="放大曲線" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>
     <div class="curve-row"><div class="curve-ends" aria-hidden="true"><span id="liveHigh"></span><span id="liveLow"></span></div>
      <div id="liveCurve" class="curve" role="slider" tabindex="0" aria-label="誤差曲線"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="under"/><path class="saved"/><path class="line"/></svg><i id="liveDot"></i><span id="liveSpot" hidden></span></div></div></div>
    </div>
@@ -722,6 +723,13 @@
  <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
 </dialog>
 <dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button><button type="button" id="addsGo" class="primary" hidden>照這樣畫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
+<dialog id="curveDialog" aria-labelledby="curveTitle">
+ <header><div><h2 id="curveTitle">誤差曲線</h2><p id="curveState" class="quiet"></p></div><form method="dialog"><button class="ghost" title="關閉（Esc）" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form></header>
+ <div id="curveView" class="curve-large" role="slider" tabindex="0" autofocus aria-label="誤差曲線，左右鍵看每一步，加號和減號縮放，0 看整條">
+  <svg id="curvePlot" aria-hidden="true"><g id="curveMarks"></g><clipPath id="curveClip"><rect id="curveRoom"/></clipPath><g clip-path="url(#curveClip)"><path id="curveUnder" class="under"/><path id="curveLine" class="line"/></g></svg><span id="curveSpot" hidden></span><i id="curveDot"></i>
+ </div>
+ <footer><p id="curveNow"></p><div class="curve-size" role="group" aria-label="縮放"><button type="button" id="curveLess" class="ghost" title="縮小" aria-label="縮小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" id="curveSize" class="ghost" title="看整條"></button><button type="button" id="curveMore" class="ghost" title="放大" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div></footer>
+</dialog>
 <dialog id="readDialog" class="reading" aria-label="這張圖的文字">
  <header>
   <button type="button" id="readBack" class="ghost" autofocus></button>
