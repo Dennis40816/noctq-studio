@@ -1,43 +1,166 @@
 'use strict';
-// The words of the pictures of a group on the whole screen: what the person wrote and what is drawn from it, below the picture itself.
-// Also for a picture that still waits. Little else stands there, so that a long text can be read on a phone. It follows the work while it is open.
+// One reader for captions, the island and picture information. The ids run from oldest to newest.
 window.noctqRead=(()=>{
- const by=id=>document.getElementById(id),dialog=by('readDialog'),jobOf=id=>id?data.jobs.find(j=>j.id===id):null;
- let ids=[],at=0,timer=0;
+ const dialog=el('readDialog'),body=el('readBody'),back=el('readBack'),choices=el('readChoices'),extras=el('readExtras');
+ const jobOf=id=>id?data.jobs.find(j=>j.id===id)??data.trash?.find(j=>j.id===id):null;
+ let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null;
+ const current=()=>jobOf(ids[at]);
  const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
- const show=(figure,src,says)=>{const box=by(figure),img=box.querySelector('img');box.hidden=!src;if(src&&img.getAttribute('src')!==src)img.src=src;put(box.querySelector('figcaption'),says);img.alt=says;};
- function draw(){
-  // One that is not there yet has the words of the others: they were sent together.
-  const j=jobOf(ids[at]),any=j??ids.map(jobOf).find(Boolean),many=ids.length>1,said=any?asked(any).trim():'',sent=j?.prompt?.trim()??'',more=!!any?.options?.expand||!!any?.options?.typed,lost=j?.status==='failed',over=!j&&ids.length>1&&!ids.some(id=>id&&data.batch?.ids.includes(id)),later=!lost&&(!j||!!j.options?.expand);
-  put(by('readTitle'),many?'第 '+(at+1)+' 張，共 '+ids.length+' 張':'這張圖的字');
-  const step=j?.status==='running'&&j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';
-  show('readBase',any?.reference_thumb_url??any?.reference_url??'','底圖');
-  show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');
-  by('readPictures').hidden=by('readBase').hidden&&by('readNow').hidden;
-  put(by('readAsked'),said);by('readAskedRow').hidden=!said||later||said===sent;
-  put(by('readText'),(later?said:sent||said)||'這張沒有字。');by('readKind').classList.toggle('error',lost&&!wasStopped(j));
-  put(by('readKind'),lost?wasStopped(j)?'已停止，沒有畫完。':'沒畫成：'+(j.error||'沒有回報原因。'):over?'這張沒有畫。這是你寫的字。':later?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):!sent?'':sent===said?'照你寫的字畫':'補寫後送出的字，共 '+sent.length.toLocaleString()+' 字');by('readKind').hidden=!by('readKind').textContent;
-  by('readPrev').hidden=by('readNext').hidden=!many;by('readPrev').disabled=!at;by('readNext').disabled=at>=ids.length-1;
-  by('readShow').disabled=!j;by('readCopy').disabled=!(later?said:sent||said);
+ function show(figure,src,says){
+  const box=el(figure),img=box.querySelector('img');box.hidden=!src;
+  if(src&&img.getAttribute('src')!==src)img.src=src;
+  put(box.querySelector('figcaption'),says);img.alt=says;
  }
- // A button that has just been switched off would swallow the keys, also the one that closes the page.
- function turn(step){const to=at+step;if(to<0||to>=ids.length)return;at=to;by('readBody').scrollTop=0;draw();if(document.activeElement?.disabled)dialog.querySelector('header button').focus({preventScroll:true});}
- // list: the ids of the pictures, '' for one that is not there yet. place: which one of them, else the one with this id.
- function open(list,id,place=-1){ids=list.length?list:[id];at=place>=0&&place<ids.length?place:Math.max(0,ids.indexOf(id));draw();if(!dialog.open)dialog.showModal();by('readBody').scrollTop=0;clearInterval(timer);timer=setInterval(()=>{if(dialog.open)draw();else clearInterval(timer);},1000);}
- dialog.addEventListener('close',()=>clearInterval(timer));
- for(const [id,name,path] of [['readPrev','上一張','M15 5l-7 7 7 7'],['readNext','下一張','M9 5l7 7-7 7'],['readShow','看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.500-2.500L20 17M15.500 9v.01'],['readCopy','複製','M9 9h11v11H9zM5 15H4V4h11v1']])setIcon(by(id),name,path);
- by('readPrev').onclick=()=>turn(-1);by('readNext').onclick=()=>turn(1);
- dialog.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){e.preventDefault();turn(-1);}else if(e.key==='ArrowRight'){e.preventDefault();turn(1);}});
- by('readShow').onclick=()=>{const j=jobOf(ids[at]);if(!j)return;dialog.close();island?.close();if(ids.length>1)studio.pick(j.id);else studio.show(j);};
- by('readCopy').onclick=()=>void copy(by('readText').textContent,'已複製這張的字。');
- // A press or two fingers on a picture: the large view, which enlarges it further.
+ function panel(which){
+  choices.hidden=which!==choices;extras.hidden=which!==extras;
+  el('readUse').setAttribute('aria-expanded',String(!choices.hidden));
+  el('readMore').setAttribute('aria-expanded',String(!extras.hidden));
+  if(which)which.scrollTop=0;
+ }
+ function draw(){
+  // A slot can acquire its own job while the reader stays open.
+  const series=batch&&[data.batch,data.last_batch].find(b=>b?.id===batch);
+  if(series)ids=ids.map((id,i)=>id||series.ids[i]||'');
+  const j=current(),any=j||ids.map(jobOf).find(Boolean),many=ids.length>1;
+  const o=j?.options??{},waiting=!j||j.status==='waiting',lost=j?.status==='failed';
+  const later=!lost&&!o.expanded&&(waiting||!!o.expand);
+  const automatic=o.refine||o.extend_only||o.cutout_only||o.style_only;
+  const over=!j&&many&&!ids.some(id=>id&&data.batch?.ids.includes(id));
+  const more=!!any?.options?.expand||!!any?.options?.typed,said=any?asked(any).trim():'';
+  const sent=(o.style_only&&o.style_details||j?.prompt||'').trim();
+  const main=later?said:sent||said,both=!!said&&!!sent&&!later&&!automatic&&said!==sent;
+  put(el('readTitle'),(at+1)+' / '+ids.length);
+  const step=j?.status==='running'&&j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';
+  show('readBase',any?.reference_thumb_url||any?.reference_url||'','底圖');
+  show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');
+  el('readPictures').hidden=el('readBase').hidden&&el('readNow').hidden;
+  const status=lost?wasStopped(j)?'已停止，沒有畫完。':'沒畫成：'+(j.error||'沒有回報原因。'):
+   over?'這張沒有畫。這是你寫的字。':waiting&&!later?'等待中。':waiting?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?'正在補寫，這是你寫的字。':'';
+  const kind=automatic?kindName(j):!sent?'':sent===said?'照你寫的字畫':'補寫後送出的字，共 '+sent.length.toLocaleString()+' 字';
+  el('readAskedRow').hidden=!both;
+  const key=JSON.stringify([said,sent,both,main,missedPoints(j)]);
+  if(key!==requestKey){
+   requestKey=key;
+   if(both)showRequest(el('readAsked'),j,said);
+   if(main&&main===said)showRequest(el('readText'),j,main);
+   else el('readText').textContent=main||'這張沒有字。';
+  }
+  const heading=el('readKind');
+  put(heading,status&&both?status+' '+kind:status||kind);heading.hidden=!heading.textContent;heading.classList.toggle('error',!!lost&&!wasStopped(j));
+  el('readPrev').hidden=el('readNext').hidden=!many;el('readPrev').disabled=!at;el('readNext').disabled=at>=ids.length-1;
+  el('readShow').disabled=!j;el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;
+  el('readReuse').disabled=!any;el('readCopy').disabled=!main;el('readUse').disabled=!any;
+  // A future slot shares the request, never another picture's expansion.
+  noctqWords.show(!j&&any?{...any,prompt:said,options:{...any.options,expanded:false,expand:more}}:j);
+ }
+ function select(index){
+  if(index<0||index>=ids.length)return;
+  at=index;panel(null);noctqWords.reset();requestKey='';draw();body.scrollTop=0;
+  if(document.activeElement?.disabled)back.focus({preventScroll:true});
+ }
+ function open(list,id,place=-1){
+  ids=list.length?list:[id];
+  batch=ids.includes('')&&ids.some(x=>x&&data.batch?.ids.includes(x))?data.batch.id:'';
+  select(place>=0&&place<ids.length?place:Math.max(0,ids.indexOf(id)));
+  if(!dialog.open){
+   if(finger.matches&&isField(document.activeElement))document.activeElement.blur();
+   dialog.showModal();body.scrollTop=0; // A closed dialog has no scroll box to reset.
+  }
+  clearInterval(timer);timer=setInterval(draw,1000);
+ }
+ function from(job,actions=false){
+  if(!job)return;
+  // Free the large viewer for a tap or a pinch here. Back returns to the view that opened us.
+  if(imagePreview.open){
+   if(!dialog.open){
+    const trigger=previewTrigger,list=previewList,leads=previewLeads;
+    returnTo=()=>{openImagePreview(job,trigger,list,leads);imagePreview.classList.remove('bare');};
+   }
+   imagePreview.close();
+  }
+  if(dialog.open&&ids.includes(job.id)){
+   if(ids[at]!==job.id)select(ids.indexOf(job.id));
+  }else{
+   const family=familyOf(job),place=placeOf(job);
+   const group=()=>data.jobs.filter(x=>familyOf(x)===family&&placeOf(x)===place&&!x.archived_at).map(x=>x.id).reverse();
+   const members=job.archived_at?[job.id]:group(),series=job.archived_at?null:seriesOf(job);
+   const size=job.archived_at?1:groupAt(family,place);
+   if(series?.total>1&&(size<=1||series.key===data.batch?.id)){
+    open(Array.from({length:series.total},(_,i)=>series.ids[i]??''),job.id);
+   }else{
+    // A standalone picture follows the same strip as the canvas, within its folder.
+    const alone=job.result&&!job.archived_at&&!job.missing&&size<=1&&members.length===1;
+    open(alone?studio.pictures(place).map(x=>x.id).reverse():members,job.id);
+    if(size>members.length){
+     const opened=ids;
+     void wholeFamily(family,place).then(()=>{
+      if(!dialog.open||opened!==ids)return;
+      const here=ids[at],all=group();if(!all.includes(here))return;
+      ids=all;at=ids.indexOf(here);draw();
+     }).catch(e=>toastError(reason(e,'請稍後再試。')));
+    }
+   }
+  }
+  panel(actions?choices:null);
+ }
+ // Actions that leave the picture also leave the views below the reader.
+ function leave(){
+  if(!dialog.open)return;
+  returnTo=null;dialog.close();island?.close();studio.library(false);studio.info(false);
+  document.querySelector('.batch-dialog[open]')?.close();
+ }
+ dialog.addEventListener('close',()=>{
+  if(dialog.open)return;
+  clearInterval(timer);start=null;ids=[];noctqWords.reset();
+  const restore=returnTo;returnTo=null;restore?.();
+ });
+ for(const [id,name,path] of [
+  ['readBack','返回','M20 12H4m7-7-7 7 7 7'],['readPrev','上一張','M15 5l-7 7 7 7'],['readNext','下一張','M9 5l7 7-7 7'],
+  ['readCopy','複製','M9 9h11v11H9zM5 15H4V4h11v1'],['readUse','用這些字','M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6m-6 4h4'],
+  ['readEdit','改這張','M4 20h4L19 9l-4-4L4 16zM13 7l4 4'],['readMore','更多','M5 12h.1M12 12h.1M19 12h.1']
+ ])setIcon(el(id),name,path);
+ named(el('readShow'),'看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9v.01','看圖');
+ named(el('readReuse'),'拿來改寫','M4 11a8 8 0 1 1 2 7M4 5v6h6','拿來改寫');
+ back.onclick=()=>dialog.close();
+ el('readPrev').onclick=()=>select(at-1);el('readNext').onclick=()=>select(at+1);
+ dialog.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();select(at+(e.key==='ArrowLeft'?-1:1));}
+ });
+ el('readMore').onclick=()=>panel(extras.hidden?extras:null);
+ el('readUse').onclick=()=>panel(choices.hidden?choices:null);
+ el('readEdit').onclick=()=>{const j=current();leave();studio.change(j);};
+ el('readReuse').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();studio.reuse(j);};
+ el('readShow').onclick=()=>{const j=current(),group=ids.length>1;leave();if(group)studio.pick(j.id);else studio.show(j);};
+ el('readCopy').onclick=()=>{
+  const all=noctqWords.parts;
+  if(all.length>1)panel(choices.hidden?choices:null);
+  else void copy(all[0]?.text??el('readText').textContent,'已複製這張的字。');
+ };
  const pictures=()=>ids.map(jobOf).filter(j=>j?.result).reverse();
- by('readNow').querySelector('button').onclick=e=>{const [one,...rest]=largeOf(e.currentTarget.querySelector('img'));if(/^\/api\/preview\//.test(new URL(one.result.url,location.href).pathname)){const shape=island?.shape(jobOf(ids[at]));one.title='正在畫';if(shape?.exact)one.result.size=[shape.w,shape.h];}openImagePreview(one,...rest);}; // A step picture is small. What is said is the size of the picture to come.
- // The base is the oldest of them, so it stands behind the others.
- by('readBase').querySelector('button').onclick=e=>{const base={...largeOf(e.currentTarget.querySelector('img'))[0],title:'底圖',created:''};openImagePreview(base,e.currentTarget,()=>[...pictures(),base],false);};
- // A sideways stroke goes to another picture, to the right to the one before. One that moves up or down reads on, or closes the page when there is nothing above.
- let start=null;
- by('readBody').addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});
- by('readBody').addEventListener('touchend',e=>{if(!start||!e.changedTouches.length)return;const x=e.changedTouches[0].clientX-start.x,y=e.changedTouches[0].clientY-start.y;start=null;if(Math.abs(x)>60&&Math.abs(x)>2*Math.abs(y))turn(-wayOf(x));},{passive:true});
- return Object.freeze({open,pictures});
+ el('readNow').querySelector('button').onclick=e=>{
+  const [one,...rest]=largeOf(e.currentTarget.querySelector('img'));
+  if(/^\/api\/preview\//.test(new URL(one.result.url,location.href).pathname)){
+   const shape=island?.shape(current());one.title='正在畫';if(shape?.exact)one.result.size=[shape.w,shape.h];
+  }
+  openImagePreview(one,...rest);
+ };
+ el('readBase').querySelector('button').onclick=e=>{
+  const base={...largeOf(e.currentTarget.querySelector('img'))[0],title:'底圖',created:''};
+  openImagePreview(base,e.currentTarget,()=>[...pictures(),base],false);
+ };
+ // windows.js handles downward pulls. A pinch or a vertical scroll is never a page turn.
+ body.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null;},{passive:true});
+ // Consume only a horizontal move so the next tap is not spent stopping a scroll.
+ body.addEventListener('touchmove',e=>{
+  if(!start||!e.cancelable||e.touches.length!==1)return;
+  const t=e.touches[0],x=Math.abs(t.clientX-start.clientX),y=Math.abs(t.clientY-start.clientY);
+  if(x>6&&x>2*y)e.preventDefault();
+ },{passive:false});
+ body.addEventListener('touchcancel',()=>{start=null;},{passive:true});
+ body.addEventListener('touchend',e=>{
+  if(!start||!e.changedTouches.length)return;
+  const x=e.changedTouches[0].clientX-start.clientX,y=e.changedTouches[0].clientY-start.clientY;start=null;
+  if(Math.abs(x)>60&&Math.abs(x)>2*Math.abs(y))select(at-wayOf(x));
+ },{passive:true});
+ return Object.freeze({open,from,leave,pictures});
 })();

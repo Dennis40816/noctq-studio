@@ -411,6 +411,11 @@ function createTalk(){
   const [tag,children,attributes={}]=part;let node=old;
   if(node?.localName!==tag){node=document.createElement(tag);if(old)old.replaceWith(node);else parent.append(node);}
   for(const [name,value] of Object.entries(attributes))if(node.getAttribute(name)!==value)node.setAttribute(name,value);
+  if(attributes['data-do']==='copy'){
+   node.className='icon';
+   if(!node.firstElementChild){node.replaceChildren();setIcon(node,'複製這段文字',copyPath);}
+   return;
+  }
   children.forEach((child,n)=>put(node,n,child));trim(node,children.length);
  }
  const trim=(node,count)=>{while(node.childNodes.length>count)node.lastChild.remove();};
@@ -437,7 +442,7 @@ function createTalk(){
   }
   const title=make('strong'),detail=make('span'),bar=make('progress');title.setAttribute('role','status');bar.setAttribute('aria-label','載入模型的進度');
   wait.append(make('i','dot'),title,detail,bar);more.setAttribute('aria-hidden','true');wait.firstChild.setAttribute('aria-hidden','true');
-  deeds.append(btn('複製',()=>copy(turn.answer.trim(),'已複製。'),'text-action'),btn('放進提示詞',()=>toPrompt(answer.innerText),'text-action'),btn('再問一次',()=>again(turn),'text-action'));
+  deeds.append(setIcon(btn('',()=>copy(turn.answer.trim(),'已複製。'),'icon'),'複製回答',copyPath),btn('放進提示詞',()=>toPrompt(answer.innerText),'text-action'),btn('再問一次',()=>again(turn),'text-action'));
   node.append(asked,fit,answer,wait,more,note,deeds);
   const view={node,answer,wait,title,detail,bar,more,note,deeds,fit,blocks:[]};views.set(turn,view);return view;
  }
@@ -516,6 +521,25 @@ function createTalk(){
   now.turns.forEach((t,i)=>{const {node}=views.get(t)??build(t);if(log.children[i]!==node)log.insertBefore(node,log.children[i]??null);});
   for(const t of now.turns)draw(t);
  }
+ // Keep the start and the first words that differ. If two questions are the same,
+ // a second question kept in this browser can tell the conversations apart.
+ function pastTitles(past){
+  const name=t=>shorten(t.topic?'診斷：'+t.topic:t.shown??t.question,Infinity)||'圖片';
+  const titles=past.map(t=>name(t.turns[0])),names=titles.map((title,i)=>past[i].turns[1]?title+' · '+name(past[i].turns[1]):title);
+  // The longest shared start is with a neighbour in alphabetical order.
+  const shared=new Map();let last='';
+  for(const text of [...new Set(names)].sort()){
+   let n=0;
+   for(const ch of last){if(!text.startsWith(ch,n))break;n+=ch.length;}
+   shared.set(last,Math.max(shared.get(last)??0,n));shared.set(text,n);last=text;
+  }
+  return titles.map((title,i)=>{
+   const n=shared.get(names[i]),text=n>=title.length?names[i]:title;
+   if(n<=5||n===text.length)return text;
+   const start=[...text.slice(0,n)];
+   return start.slice(0,2).join('')+'…'+start.slice(-2).join('')+text.slice(n);
+  });
+ }
  let binOpen=false;
  async function renderStart(){
   const turn=++listing;let past=[];
@@ -535,11 +559,11 @@ function createTalk(){
   const start=make('div','talk-start'),hello=make('div','talk-hello');
   hello.append(make('h3','','想問什麼？'),make('p','','可以貼圖片給它看，也可以請它寫提示詞，直接拿來畫。'),make('p','quiet',!here()?'對話先存在這個瀏覽器。':moving.length?'正在把這個瀏覽器的對話存到電腦，還有 '+moving.length+' 段。':'對話存在這台電腦上，手機和電腦看得到同樣的內容。'));start.append(hello);
   if(past.length){
-   const list=make('section');list.append(make('h4','','先前的對話'));
-   for(const talk of past){
+   const list=make('section'),titles=pastTitles(past);list.append(make('h4','','先前的對話'));
+   for(const [i,talk] of past.entries()){
     const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],head=heads.get(talk.id),pic=head?head.picture?.folder?null:head.picture:first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(when(talk)).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
     if(pic){const img=make('img');img.alt='';setThumb(img,'/api/thumb/'+pic.id+(pic.of==='result'?'':'?of='+pic.of),'/'+(pic.of==='result'?'image':pic.of)+'/'+pic.id);open.append(img);}
-    open.type='button';open.append(make('span','',shorten(first.topic?'診斷：'+first.topic:first.shown??first.question,90)||'圖片'),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
+    open.type='button';open.append(make('span','',shorten(titles[i],90)),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
     open.onclick=async()=>{if(talk.head){if(await openTalk(talk.id))caret(box);return;}now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();words.fit();caret(box);};row.append(open);
     if(!going){
      const drop=btn('×',async()=>{
@@ -745,7 +769,7 @@ function createTalk(){
  }
  function again(turn){if(run)return;const {answer,end,error,detail,ask:id,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,detail,ask:id,full,model:by,think}:turn.earlier);toTop(turn);back();}
  function renderForm(){
-  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words){b.lastElementChild.textContent=words;b.title=words==='停止'?'停止回答':words;}
+  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words){b.lastElementChild.textContent=words;b.ariaLabel=b.title=words==='停止'?'停止回答':words;}
   b.disabled=!here&&!filled;el('talkStop').hidden=!here||!filled;
   const hint=here?'可以直接打岔，問下一句':hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';if(box.placeholder!==hint)box.placeholder=hint;
   count();
@@ -796,7 +820,7 @@ function createTalk(){
  // waits: its name and size, when the bytes are still on another device or on the workbench.
  function hold(blob,told='',waits=null){
   const x={blob,told:told??'',waits,at:Date.now()},tile=x.tile=make('div','ref has-file'),view=thumb(blob??waits,got=>{x.blob=got;x.waits=null;if(pictures.includes(x)){keepPictures();noctqShared.tell();}}),off=btn('×',()=>{drop(x);caret(box);},'ref-remove');
-  off.setAttribute('aria-label','移除這張圖');tile.append(view,off);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
+  off.ariaLabel=off.title='移除這張圖';tile.append(view,off);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
  }
  function drop(x){pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(x.tile.querySelector('img').src);x.tile.remove();showTiles();keepPictures();}
  const showTiles=()=>{el('talkPictures').hidden=!el('talkPictures').childElementCount;renderForm();};
