@@ -1625,7 +1625,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* Keep the remove target off the next picture and the switch above. */
  .ref:has(>.ref-remove:not([hidden])){padding-right:var(--s4)}
  .ref-remove{width:36px;height:36px;border:6px solid transparent;background-clip:padding-box}
- .attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)} /* the cross ends above the middle of the picture, which stays free to press */
  .attach:has(#thumb2:not([hidden])) .ref>button:first-child{max-width:60px;max-height:60px}
  #talkPictures{padding-top:var(--s4)}
  #talkPictures .ref-remove{top:calc(-1 * var(--s4))}
@@ -1654,3 +1653,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 .motion-off *{transition:none!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}
+/* Where there is height for it, the pictures stand a little lower, so that the cross ends above the middle of its picture, which stays free to press. */
+@media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)}}
+@media(max-height:500px){.attach .ref-remove{height:26px;border-width:1px 6px}} /* and where there is none, the cross is flatter */
