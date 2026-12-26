@@ -3125,30 +3125,30 @@ const flows = {
     await p.run(`(()=>{const real=window.fetch;window.answer={};window.fetch=async(u,...r)=>{const a=window.answer[u];return a===undefined?real(u,...r):typeof a==='number'?(await new Promise(f=>setTimeout(f,a)),real(u,...r)):a===null?Promise.reject(new TypeError('gone')):Response.json({...await real(u,...r).then(x=>x.json()),...a})}})()`);
     await p.run(`answer['/api/models']=700`); await p.click('#settingsOpen'); await group('modelBox'); assert.deepEqual(await p.run(`[${state},${how},${shown('#modelFiles')},${warned}]`), ['正在確認模型有沒有到齊…', '正在確認…', false, false]); await tidy('nothing is known yet');
     await p.until(`${how}==='還缺 5 項'`, 'the files are missing'); await p.run(`delete answer['/api/models']`);
-    assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#settingsOpen').title]`), ['還缺 5 項：生圖模型、VAE、官方 8B（內建）…。補好會自己變綠。', true, '設定\n模型：還缺 5 項'], 'seen from outside');
-    assert.equal(await p.run(rows), '✗生圖模型,✗VAE,✗官方 8B（內建）,✗去審查 8B,✗Fast,✓helper:test,✓Second', 'what is missing comes first'); assert.deepEqual(await p.run(`[document.querySelector('#modelStyle').selectedOptions[0].text,document.querySelector('#modelWriter').value,${text('#modelFresh')}]`), ['新的訓練', 'ollama', '之後新建的訓練會用這兩個。已經有的訓練不會變。'], 'without a training there is what a new one begins with');
-    assert.match(await p.run(`${row('生圖模型')}.innerText`), /用在：畫圖、去背、訓練[^]*NoctQ_V4_int8_convrot\.safetensors[^]*找不到這個檔案。請放進 .*diffusion_models.*下載頁[^]*7\.3 GB/); assert.match(await p.run(`${row('Second')}.innerText`), /現在沒有用到[^]*second:35b[^]*23\.9 GB/);
+    assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#settingsOpen').title]`), ['還缺 5 項：生圖模型、VAE、Qwen3-VL 8B · ComfyUI…。補好會自己變綠。', true, '設定\n模型：還缺 5 項'], 'seen from outside');
+    assert.equal(await p.run(rows), '✗生圖模型,✗VAE,✗Qwen3-VL 8B · ComfyUI,✗Qwen3-VL 8B Uncensored · ComfyUI,✗Fast · Basalt,✓helper:test · Ollama,✓Second · Ollama', 'what is missing comes first'); assert.deepEqual(await p.run(`[document.querySelector('#modelStyle').selectedOptions[0].text,document.querySelector('#modelWriter').value,${text('#modelFresh')}]`), ['新的訓練', 'ollama', '之後新建的訓練會用這兩個。已經有的訓練不會變。'], 'without a training there is what a new one begins with');
+    assert.match(await p.run(`${row('生圖模型')}.innerText`), /用在：畫圖、去背、訓練[^]*NoctQ_V4_int8_convrot\.safetensors[^]*找不到這個檔案。請放進 .*diffusion_models.*下載頁[^]*7\.3 GB/); assert.match(await p.run(`${row('Second · Ollama')}.innerText`), /現在沒有用到[^]*second:35b[^]*23\.9 GB/);
     await tidy('models are missing'); await look('missing'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list'); await look('missing-list');
     // Put there, they are seen without a click. A half one is told as well.
     for (const [place, name] of [['diffusion_models', 'NoctQ_V4_int8_convrot'], ['vae', 'qwen_image_2.1_vae_bf16'], ['text_encoders', 'qwen3vl_8b_int8_convrot']]) put(`comfy/models/${place}/${name}.safetensors`, whole);
     put('comfy/models/text_encoders/other_uncensored.safetensors', whole.subarray(0, 40)); put('models/Fast-35B-Uncensored.basalt', 'x');
-    await p.until(`${how}==='還缺 1 項'`, 'the files have come', 20000); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /檔案不完整。還在複製就等它做完/);
+    await p.until(`${how}==='還缺 1 項'`, 'the files have come', 20000); assert.match(await p.run(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText`), /檔案不完整。還在複製就等它做完/);
     put('comfy/models/text_encoders/other_uncensored.safetensors', whole); await p.run(`models.open()`); await p.until(`${how}==='都準備好了'`, 'all of them are there'); assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#modelState').dataset.verdict]`), ['需要的模型都準備好了。', false, 'yes']); await look('all');
     // The workbench does not answer: that is told, the list stays, and it comes back by itself.
     await p.run(`answer['/api/models']=null;models.open()`); await p.until(`/^讀不到模型的狀態，會自己再試/.test(${state})&&${how}==='讀不到模型的狀態'`, 'no answer'); assert.equal((await p.run(rows)).split(',').length, 7, 'what was known stays'); await tidy('no answer'); await look('no-answer');
     await p.run(`delete answer['/api/models'];models.open()`); await p.until(`${how}==='都準備好了'`, 'it answers again');
     // Who has the card, from the two things that tell it: the lease, and what the engines have loaded.
     const lease = {state: 'warm', environment: 'main', mine: true, task: 'image', label: '生圖', model: 'NoctQ V4', seconds: 5, waiting: []}, use = name => `${row(name)}.querySelector('.on-card')?.textContent`;
-    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease, loaded: ['second:35b']})}`); await p.until(`${use('生圖模型')}==='留在顯示卡'&&${use('Second')}==='留在顯示卡'&&!${use('VAE')}`, 'both are kept'); assert.match(await p.run(text('#modelCard')), /^模型仍留在顯存.*\n模型：NoctQ V4$/);
-    assert.equal(await p.run(shown('#modelRelease')), true); await tidy('models on the card'); await look('card'); await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease: {...lease, state: 'busy', use: '寫文字', model: 'Fast'}, loaded: []})}`); await p.until(`${use('Fast')}==='使用中'&&!${use('生圖模型')}&&!${shown('#modelRelease')}`, 'another one works');
+    await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease, loaded: ['second:35b']})}`); await p.until(`${use('生圖模型')}==='留在顯示卡'&&${use('Second · Ollama')}==='留在顯示卡'&&!${use('VAE')}`, 'both are kept'); assert.match(await p.run(text('#modelCard')), /^模型仍留在顯存.*\n模型：NoctQ V4$/);
+    assert.equal(await p.run(shown('#modelRelease')), true); await tidy('models on the card'); await look('card'); await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease: {...lease, state: 'busy', use: '寫文字', model: 'Fast · Basalt'}, loaded: []})}`); await p.until(`${use('Fast · Basalt')}==='使用中'&&!${use('生圖模型')}&&!${shown('#modelRelease')}`, 'another one works');
     await p.run(`answer['/api/gpu-status']=${JSON.stringify({lease})}`); await p.until(shown('#modelRelease')); await p.run(`delete answer['/api/gpu-status']`); await p.click('#modelRelease'); await p.until(`/釋出/.test(${text('#toastText')})&&!${shown('#modelRelease')}`, 'the card is given back');
     // What is chosen here is what the other windows have, and the list says what each one is for.
-    await p.pick('#helper', 'clip'); assert.match(await p.run(`${row('去審查 8B')}.innerText`), /用在：補寫、讀圖、看圖核對/); assert.match(await p.run(`${row('官方 8B（內建）')}.innerText`), /用在：畫圖、訓練\n/); assert.equal(await p.run(`withHelper({}).helper`), 'clip'); await p.pick('#helper', 'builtin');
+    await p.pick('#helper', 'clip'); assert.match(await p.run(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText`), /用在：補寫、讀圖、看圖核對/); assert.match(await p.run(`${row('Qwen3-VL 8B · ComfyUI')}.innerText`), /用在：畫圖、訓練\n/); assert.equal(await p.run(`withHelper({}).helper`), 'clip'); await p.pick('#helper', 'builtin');
     for (const name of ['水彩', '厚塗人物']) { await ask(name, 'create', {}); await sleep(50); }
-    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===3`, 'the trainings are listed'); assert.deepEqual(await p.run(`[...document.querySelectorAll('#modelTraining .choice>select')].map(s=>s.value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one is open'); assert.equal(await p.run(text('#modelFresh')), '只改「厚塗人物」。新的訓練用「helper:test」寫描述和檢查。');
+    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===3`, 'the trainings are listed'); assert.deepEqual(await p.run(`[...document.querySelectorAll('#modelTraining .choice>select')].map(s=>s.value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one is open'); assert.equal(await p.run(text('#modelFresh')), '只改「厚塗人物」。新的訓練用「helper:test · Ollama」寫描述和檢查。');
     await p.pick('#modelStyle', '水彩'); await p.pick('#modelWriter', 'basalt:Fast-35B-Uncensored'); await p.until(`document.querySelector('#modelChecker').value==='basalt:Fast-35B-Uncensored'`, 'one model does both until another one is chosen');
-    await p.pick('#modelChecker', 'clip'); await p.until(`${row('去審查 8B')}.innerText.includes('檢查描述（水彩）')`); const chosen = async name => { const {settings} = await ask(name); return [settings['描述模型'], settings['檢查模型']]; };
-    assert.deepEqual([await chosen('水彩'), await chosen('厚塗人物')], [['basalt:Fast-35B-Uncensored', 'clip'], ['ollama', 'ollama']], 'each training has its own'); assert.match(await p.run(`${row('Fast')}.innerText`), /用在：對話、寫描述（水彩）/);
+    await p.pick('#modelChecker', 'clip'); await p.until(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText.includes('檢查描述（水彩）')`); const chosen = async name => { const {settings} = await ask(name); return [settings['描述模型'], settings['檢查模型']]; };
+    assert.deepEqual([await chosen('水彩'), await chosen('厚塗人物')], [['basalt:Fast-35B-Uncensored', 'clip'], ['ollama', 'ollama']], 'each training has its own'); assert.match(await p.run(`${row('Fast · Basalt')}.innerText`), /用在：對話、寫描述（水彩）/);
     await p.pick('#modelStyle', '厚塗人物'); assert.equal(await p.run(`document.querySelector('#modelWriter').value`), 'ollama');
     await p.run(`answer['/api/training/'+encodeURIComponent('厚塗人物')+'/settings']=null`); await p.pick('#modelWriter', 'builtin'); await p.until(`/^沒有存下。連不上工作台/.test(${text('#modelNote')})&&document.querySelector('#modelWriter').value==='ollama'`, 'what was not kept is not shown'); await tidy('not kept');
     await p.pick('#modelStyle', '水彩'); assert.equal(await p.run(shown('#modelNote')), false);
@@ -3632,9 +3632,9 @@ const flows = {
     await p.until(`/補寫.*畫圖.*核對 約 \\d+ 秒 先載入/.test(${line})`, 'the line before a word is typed');
     assert.equal(await p.run(text('#sizenote')), '1920 × 1080', 'the size has no time any more');
     // A large writer needs the card for itself. The line changes at once, and names the model and both loads.
-    await p.run(`HELPERS.ollama='去審查 Qwen3.6-35B'`); await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
+    await p.run(`HELPERS.ollama='Qwen3.6-35B · Ollama'`); await p.type('#prompt', '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱'); await writer('ollama');
     await p.until(`/28 秒 補寫 Qwen3.6-35B 12 秒 畫圖.*核對.*換 2 次模型/.test(${line})`, 'the line with a large writer');
-    assert.match(await p.run(text('#shortTextNote')), /^由 去審查 Qwen3\.6-35B 寫，約多 \d+ 秒$/, 'this page of the settings covers the line, so it says it too');
+    assert.match(await p.run(text('#shortTextNote')), /^由 Qwen3\.6-35B · Ollama 寫，約多 \d+ 秒$/, 'this page of the settings covers the line, so it says it too');
     await settings(); await see('the line'); assert.equal(await p.run(`document.querySelector('.way-line').dataset.tight`), '', 'a computer has room for every word'); await size(sizes[0]); assert.equal(await p.run(high), '44,44', 'a finger finds it');
     assert.equal(await p.run(shown('.way-line .go svg')), true, 'an arrow says that there is more');
     // Four pictures: the count stands beside the word, and on a small phone the words of the steps are still there.
@@ -3644,7 +3644,7 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#wayBox').getBoundingClientRect().bottom<=document.querySelector('#setGo').getBoundingClientRect().top+1`), true);
     // A press shows the list, and what one could choose instead.
     await p.click('#wayBox button'); await p.until(`document.querySelector('#wayDialog').open`);
-    assert.match(await p.run(plan), /約 .+畫好 換 2 次模型，共 40 秒/); assert.match(await p.run(plan), /載入 去審查 Qwen3\.6-35B.*補寫 去審查 Qwen3\.6-35B.*載入 生圖模型.*畫圖 生圖模型.*收尾.*核對/); assert.match(await p.run(plan), /改用內建模型寫 約 \d+ 秒 改用/); assert.match(await p.run(plan), /1920 × 1080/, 'the size is here on a phone');
+    assert.match(await p.run(plan), /約 .+畫好 換 2 次模型，共 40 秒/); assert.match(await p.run(plan), /載入 Qwen3\.6-35B · Ollama.*補寫 Qwen3\.6-35B · Ollama.*載入 NoctQ V4.*畫圖 NoctQ V4.*收尾.*核對/); assert.match(await p.run(plan), /改用 Qwen3-VL 8B 寫 約 \d+ 秒 改用/); assert.match(await p.run(plan), /1920 × 1080/, 'the size is here on a phone');
     await see('the plan');
     await p.phone(844, 390); await sleep(250); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'way-the-plan-844x390.png'));
     assert.equal(await p.run(`document.querySelector('#wayPlan .way-do').getBoundingClientRect().bottom<=document.querySelector('#wayDialog').getBoundingClientRect().bottom`), true, 'on a turned phone too nobody has to look for the other choice'); await size(sizes[2]);
@@ -3652,16 +3652,16 @@ const flows = {
     // From there to the table of all tasks. It follows what is chosen.
     await p.click('#wayPlan .way-more'); const row = key => `document.querySelector('#wayUses [data-key=${key}]')`;
     await p.until(`!document.querySelector('#wayDialog').open&&document.querySelectorAll('#wayUses details').length===12`, 'the table'); // Without a pose model that row is not there.
-    assert.match(await p.run(`${row('write')}.innerText`), /補寫細節\s+官方 8B（內建）/); assert.match(await p.run(`${row('train')}.innerText`), /用整張卡/);
-    await writer('ollama'); await p.until(`/去審查 Qwen3.6-35B/.test(${row('write')}.innerText)&&/要離開\\s*約 40 秒/.test(${row('write')}.innerText)`, 'the table follows the choice');
+    assert.match(await p.run(`${row('write')}.innerText`), /補寫細節\s+Qwen3-VL 8B · ComfyUI/); assert.match(await p.run(`${row('train')}.innerText`), /用整張卡/);
+    await writer('ollama'); await p.until(`/Qwen3.6-35B · Ollama/.test(${row('write')}.innerText)&&/要離開\\s*約 40 秒/.test(${row('write')}.innerText)`, 'the table follows the choice');
     await size(sizes[0]); assert.match(await p.run(`${row('write')}.innerText`), /要換模型\s*約 40 秒/, 'on a phone no heading says who has to leave'); assert.match(await p.run(`${row('look')}.innerText`), /多載入\s*約 \d+ 秒/, 'the image model is forgotten during the check, as long as KEEPS_LAST is off'); await size(sizes[2]);
-    await p.run(`${row('write')}.open=true`); assert.match(await p.run(`${row('write')}.innerText.replace(/\\s+/g,' ')`), /28 秒 補寫.*12 秒 畫圖.*改用內建模型/);
+    await p.run(`${row('write')}.open=true`); assert.match(await p.run(`${row('write')}.innerText.replace(/\\s+/g,' ')`), /28 秒 補寫.*12 秒 畫圖.*改用 Qwen3-VL 8B/);
     await see('the table'); await p.run(`${row('test')}.scrollIntoView({block:'center'});${row('test')}.open=true`); await see('the end of the table');
     await p.run(`{const x=document.querySelector('#modelWriter');x.value='ollama';x.dispatchEvent(new Event('change'));}`); await p.until(`/${'(換|輪流)'}/.test(${row('tell')}.innerText+${row('test')}.innerText)`, 'the training too');
     await p.key('Escape', 27); await p.until(`!document.querySelector('#settingsDialog').open`); await size(sizes[2]);
     // Opened again after another choice, it never shows the one before.
     const table = async () => { await p.click('#wayBox button'); await p.until(`document.querySelector('#wayDialog').open`); await p.click('#wayPlan .way-more'); await p.until(`${row('write')}?.checkVisibility()`); }, leave = async () => { await p.key('Escape', 27); await p.until(`!document.querySelector('#settingsDialog').open`); };
-    await writer('builtin'); await p.until(`!/Qwen/.test(${line})`); await names('#wayUses [data-key=write] .u'); await table(); await p.until(`names.size>0`); await sleep(400); assert.deepEqual(await p.run('[...names]'), ['官方 8B（內建）']); await leave();
+    await writer('builtin'); await p.until(`!/Qwen/.test(${line})`); await names('#wayUses [data-key=write] .u'); await table(); await p.until(`names.size>0`); await sleep(400); assert.deepEqual(await p.run('[...names]'), ['Qwen3-VL 8B · ComfyUI']); await leave();
     await writer('ollama'); await p.until(`/換 2 次/.test(${line})`);
     // While it is drawn: the step of the moment moves, the others wait.
     await control({steps_delay: .9}); await control({delay: 2.5, answer: '黃昏的舊月台，穿紅洋裝的女子提著棕色皮箱，站在月台邊。夕陽從左側照來，主要顏色是紅與棕。'}, ollama); await p.click('#submit');
@@ -3681,7 +3681,7 @@ const flows = {
     await p.until(finished(1)); await p.until(`/核對:done$/.test(${list})`, 'the check is over too');
     assert.equal((await p.run(`(clearInterval(watch),[...tops])`)).length, 1, 'no row has moved: ' + await p.run(`[...tops].join(' | ')`)); assert.equal(await p.run(`document.querySelectorAll('#infoWayList [aria-current]').length`), 0, 'no step is the current one any more');
     assert.match(await p.run(text('#infoWaySum')), /^用了 .+，換 2 次模型/); assert.equal(await p.run(list), '載入:done,補寫:done,載入:done,畫圖:done,收尾:done,核對:done');
-    assert.equal(await p.run(`document.querySelector('#infoWayList .load small').textContent`), 'helper:test', 'the name that it had then'); await see('it is there'); await size(sizes[2]);
+    assert.equal(await p.run(`document.querySelector('#infoWayList .load small').textContent`), 'helper:test · Ollama', 'the name that it had then'); await see('it is there'); await size(sizes[2]);
     assert.doesNotMatch(await p.run(text('#infoTimings')), /秒|沿用/, 'the times are not said twice');
     // Closed it is one line, which says how long it took.
     await p.click('#infoWay summary'); assert.equal(await p.run(`document.querySelector('#infoWay').open`), false); await see('one line about it'); await size(sizes[2]); await p.click('#infoClose');
@@ -4318,7 +4318,7 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     const writer = `document.querySelector('#trainWriter')`, chosen = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述模型'])`;
-    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['官方 8B（內建）', '去審查 8B', '去審查 Qwen3.6-35B（較慢）', '去審查 Qwen4（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）', '去審查 Qwen4-35B'], 'a long name is shown short, unless two would be the same');
+    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['Qwen3-VL 8B · ComfyUI', 'Qwen3-VL 8B Uncensored · ComfyUI', 'Qwen3.6-35B · Ollama（較慢）', 'Qwen4 · Ollama（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）', 'Qwen4 · Ollama-35B'], 'a long name is shown short, unless two would be the same');
     await tidy('who writes the descriptions'); await look('writer');
     for (const name of ['ollama:mine-qwen4:32k', 'basalt:Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);
@@ -5905,7 +5905,7 @@ const flows = {
       const row = await p.run(`['#setOpen','#addImage','#submit'].map(x=>document.querySelector(x)).map(e=>e.checkVisibility()&&(r=>(r.top+r.bottom)/2)(e.getBoundingClientRect()))`); assert.ok(row.every(y => y) && [row[1] - row[0], row[2] - row[1]].every(far => far > 40 && far < 64), `the line, the picture and the start stand below each other at ${width}: ${row}`);
       await p.click('#settingsOpen'); await tidy('phone list of settings at ' + width); await group('modelBox'); await p.until(shown('#helper'));
       // The note names the model that really looks at the pictures: a large one leaves that to the built-in one.
-      for (const [value, said] of [['ollama', /看圖核對仍用內建模型/], ['builtin', /看圖核對都用它/]]) { await p.pick('#helper', value); assert.equal(await p.run(`withFollow({}).follow`), 'builtin'); assert.match(await p.run(`document.querySelector('#helperNote').ariaLabel`), said); }
+      for (const [value, said] of [['ollama', /看圖核對仍用 Qwen3-VL 8B/], ['builtin', /看圖核對都用它/]]) { await p.pick('#helper', value); assert.equal(await p.run(`withFollow({}).follow`), 'builtin'); assert.match(await p.run(`document.querySelector('#helperNote').ariaLabel`), said); }
       await tidy('phone settings at ' + width); await p.run(`document.querySelector('#settingsDialog').close()`);
     }
     // What starts along with the workbench has a switch here, when the settings file names something.

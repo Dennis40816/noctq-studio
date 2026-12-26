@@ -92,7 +92,7 @@ const SIGNS={
 const sign=name=>`<svg class="way-i" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGNS[name]}"/></svg>`;
 const look=state=>state==='skip'?'spare':state; // The page has a class of the name skip.
 const safe=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const shortName=name=>String(name??'').replace(/^去審查\s*/,'').replace(/（.*）$/,''); // The line has little room, and the list has the whole name.
+const shortName=name=>String(name??'').replace(/^去審查\s*/,'').replace(/（.*）$| · .*$/,''); // The line has little room, and the list has the whole name.
 
 // The page forbids styles in its markup. So data-v carries them, and dress() below puts them on.
 // The line. An arrow: it goes on with the same models. The plate with two arrows: another model is loaded first, and it stands close to the step that needs it.
@@ -128,7 +128,7 @@ function listHTML(rows){
 // What the line opens: the answer, the list, and what one could choose instead. size: a line about the picture itself.
 function beforeHTML(rows,{instead,size='',from=''}={}){
  const s=total(rows),other=instead?.saves>=10&&s!=null; // Less is not worth a word.
- return `<div class="way-head"><b>${planned(rows)}</b><span>${answer(rows)}</span></div>${other?`<div class="way-instead"><span>改用內建模型寫<small>${about(s-instead.saves)}</small></span><button type="button" class="way-do" data-set="helper:${safe(instead.helper)}">改用</button></div>`:''}${listHTML(rows)}<p class="way-from">${safe([size,from].filter(Boolean).join('。'))}</p><button type="button" class="way-more" data-go="uses"><span>每件事用哪個模型</span>${sign('right')}</button>`;
+ return `<div class="way-head"><b>${planned(rows)}</b><span>${answer(rows)}</span></div>${other?`<div class="way-instead"><span>改用 Qwen3-VL 8B 寫<small>${about(s-instead.saves)}</small></span><button type="button" class="way-do" data-set="helper:${safe(instead.helper)}">改用</button></div>`:''}${listHTML(rows)}<p class="way-from">${safe([size,from].filter(Boolean).join('。'))}</p><button type="button" class="way-more" data-go="uses"><span>每件事用哪個模型</span>${sign('right')}</button>`;
 }
 // The table: which task takes which model, by what is chosen now. rows: what the server says to {uses}. name: the name of a model. keep: how long the models of a picture stay, in seconds.
 const TASKS={draw:'畫新圖',edit:'改圖',write:'補寫細節',look:'看圖核對',again:'沒照做時重畫',pose:'照片的姿勢',read:'分析圖片、中英對照',talk:'對話',tell:'寫描述',test:'檢查描述',cut:'去背',train:'訓練',try:'試畫'};
@@ -146,12 +146,12 @@ function sayUse(r,keep){
 function insteadOf(r,rows){
  const large=r.ids.some(id=>alone({id}));
  if(r.key==='test')return r.same||!(r.cost>=FELT)?null:['和寫描述用同一個','checker:'+rows.find(x=>x.key==='tell').ids[0]];
- return large&&['write','again','read'].includes(r.key)?['改用內建模型','helper:builtin']:large&&r.key==='tell'?['改用內建模型','writer:builtin']:null;
+ return large&&['write','again','read'].includes(r.key)?['改用 Qwen3-VL 8B','helper:builtin']:large&&r.key==='tell'?['改用 Qwen3-VL 8B','writer:builtin']:null;
 }
 function usesHTML({uses:rows,on},{name,keep}){
  // The other text model stays out of the way of the picture models, unless they have to leave for its words.
  const large=[...new Set(rows.flatMap(r=>r.ids).filter(id=>alone({id})&&(id!=='clip'||rows.some(r=>r.back&&r.ids.includes(id)&&['write','look','read'].includes(r.key)))))],here='<br>現在在顯示卡上',box=(ids,words,note)=>`<div${ids.includes(on)?' class="on"':''}><b>${safe(words)}</b><small>${note}${ids.includes(on)?here:''}</small></div>`;
- const seats=large.length?`<div class="way-seats">${box(['image','builtin','pose'],'生圖＋內建模型','一起放得下')}${sign('swap')}${box(large,large.map(name).join('、'),'要自己用整張卡')}</div>`:'';
+ const seats=large.length?`<div class="way-seats">${box(['image','builtin','pose'],'生圖＋Qwen3-VL 8B','一起放得下')}${sign('swap')}${box(large,large.map(name).join('、'),'要自己用整張卡')}</div>`:'';
  const row=r=>{
   const special={train:'用整張卡',try:'訓練先讓開',test:r.same&&r.ids.some(id=>alone({id}))&&'不用再換'}[r.key]||null,swap=!special&&r.back&&r.ids.some(id=>alone({id})),cost=r.cost>=.5?'約 '+brief(r.cost):'',other=insteadOf(r,rows);
   // Only another model that needs the card for itself changes the models. What belongs to the image model is loaded beside it or again. near: on a phone, where no heading says whom it is about.
@@ -163,7 +163,7 @@ function usesHTML({uses:rows,on},{name,keep}){
 // END PURE
 
 // ---------- on the page ----------
-const nameOf=(id,told)=>!id?'':id==='image'?'生圖模型':id==='pose'?'姿勢模型':id==='builtin'?HELPERS.builtin:told??HELPERS[helperNamed(id)]??id;
+const nameOf=(id,told)=>!id?'':id==='image'?(PAGE.unet?.replace(/\.safetensors$/,'').replace(/[-_ ](?:step\d+|(?:int|fp|bf)\d+).*/i,'').replaceAll('_',' ')||'生圖模型'):id==='pose'?'SDPose':id==='builtin'?HELPERS.builtin:told??HELPERS[helperNamed(id)]??id;
 const named=rows=>rows.map(r=>({...r,model:nameOf(r.id,r.model)}));
 // Every node keeps what it has, and only takes over what is new. So nothing jumps, and a ring goes on where it was.
 function dress(node){for(const e of node.querySelectorAll('[data-v]')){if(e.dataset.on===e.dataset.v)continue;e.dataset.on=e.dataset.v;for(const pair of e.dataset.v.split(';')){const [key,value]=pair.split(':');e.style.setProperty('--'+key,value);}}}
