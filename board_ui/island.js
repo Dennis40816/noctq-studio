@@ -377,9 +377,11 @@ function createIsland(){
  }
  function drawWhat(v){
   const w=v.what,node=el('isleWhat'),said=el('isleAsked');if(!w){part(said,'',()=>'');return part(node,'',()=>'');}
-  const full=said.dataset.of===String(w.id)&&!!said.querySelector('.i-asked.all');
-  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" data-act="all" aria-expanded="false" hidden><span>全文</span>'+icon('down')+'</button>',
-   q=>{const p=q('.i-asked');if(!p.classList.contains('all')&&!sheet.hidden)q('[data-act=all]').hidden=p.scrollHeight<=p.clientHeight+2;});
+  // A picture always has a way into the reader. Other tasks unfold their text in place.
+  const full=!w.id&&said.dataset.of===String(w.id)&&!!said.querySelector('.i-asked.all');
+  const action=w.id?'data-act="words" data-id="'+safe(w.id)+'" aria-haspopup="dialog" aria-controls="readDialog"':'data-act="all" aria-expanded="false" hidden';
+  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" '+action+'><span>全文</span>'+icon(w.id?'right':'down')+'</button>',
+   q=>{const p=q('.i-asked');if(!w.id&&!p.classList.contains('all')&&!sheet.hidden)q('[data-act=all]').hidden=p.scrollHeight<=p.clientHeight+2;});
   said.dataset.of=w.id;if(full&&!said.querySelector('.i-asked.all'))deeds.all(said.querySelector('[data-act=all]'));
   const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
   part(node,JSON.stringify([w.id,w.sent,w.soon,w.facts,w.pictures]),()=>(w.sent?'<button type="button" class="i-more" data-act="sent" aria-expanded="false"><span>補寫後的句子</span>'+icon('down')+'</button><p class="i-sent" hidden>'+safe(w.sent)+'</p>':w.soon?'<button type="button" class="i-more" disabled><span>補寫後的句子</span></button>':'') // It has its place before it is written, so nothing below moves.
@@ -466,7 +468,7 @@ function createIsland(){
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
   show(b,id){if(b.matches('.i-tile'))return deeds.cell(b,id);const j=jobOf(id);if(!j)return;hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
-  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id,Number(b.dataset.at));},words(b,id){noctqRead.open([id],id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
+  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id,Number(b.dataset.at));},words(b,id){noctqRead.from(jobOf(id));},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
   first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},

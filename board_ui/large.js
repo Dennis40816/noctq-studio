@@ -3,7 +3,7 @@
 // and its own button is pressed there. So both places always do the same, and what comes next is seen.
 window.noctqLarge=(()=>{
  const by=id=>document.getElementById(id),menu=by('imagePreviewMenu');
- const leave=()=>{menu.open=false;imagePreview.close();if(!by('history').hidden)by('historyClose').click();for(const d of document.querySelectorAll('.batch-dialog[open],#diagnoseDialog[open]'))d.close();};
+ const leave=()=>{menu.open=false;imagePreview.close();noctqRead.leave();if(!by('history').hidden)by('historyClose').click();for(const d of document.querySelectorAll('.batch-dialog[open],#diagnoseDialog[open]'))d.close();};
  const go=run=>()=>{const j=previewJob;if(!j?.id)return;leave();studio.show(j);run(j);};
  // The size that the picture has after it was made larger, or null when that cannot be done with it.
  const larger=j=>j?.id&&!j.archived_at&&!j.result.alpha&&j.options?.backdrop!=='tile'&&j.result.size?refineSize(limits.refine,...j.result.size):null;

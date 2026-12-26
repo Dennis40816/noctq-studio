@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'read.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
+const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -444,6 +444,19 @@ test('rows beyond the newest page stay in order and leave no gap', () => {
   assert.deepEqual(ids(ui.pastPage([row('e', 5), row('d', 4), row('b', 2), row('c', 2), row('d', 4)], page, 'created')), ['d', 'c', 'b']);
   assert.deepEqual(ids(ui.pastPage([row('x', 6), row('a', 5)], page, 'created')), ['a'], 'a row that left the page itself is gone');
   assert.deepEqual(ids(ui.pastPage([row('a', 1)], [], 'created')), []);
+});
+
+test('the reader keeps the original, expansion and combined text distinct', () => {
+  const parts = options => plain(ui.partsOf({prompt: 'moon over the sea', options}));
+  assert.deepEqual(parts({typed: '  moon  ', expanded: true}), [
+    {name: '你寫的', text: 'moon', mark: null},
+    {name: '補寫後的', text: 'moon over the sea', mark: {text: 'moon over the sea'}},
+    {name: '兩段一起', text: 'moon\n\nmoon over the sea', mark: {text: 'moon\n\nmoon over the sea'}, note: '你寫的在前面，補寫的接在後面。'},
+  ]);
+  assert.deepEqual(parts({expand: true}), [{name: '你寫的', text: 'moon over the sea', mark: null}]);
+  assert.deepEqual(parts({}), [{name: '你寫的', text: 'moon over the sea', mark: {text: 'moon over the sea'}}]);
+  assert.deepEqual(parts({style_only: true, style_details: '  ink  '}), [{name: '補寫後的', text: 'ink', mark: {text: 'ink', look: true}}]);
+  for (const option of ['style_only', 'refine', 'extend_only', 'cutout_only']) assert.deepEqual(parts({[option]: true}), []);
 });
 
 test('every id the script asks for exists in the page', () => {

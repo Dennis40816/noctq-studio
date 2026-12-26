@@ -1,71 +1,78 @@
-/* The words of a picture, to take along: what the person wrote, what was written from it, or both.
-   Each of them can be copied, or put into the box for the next picture. Phone and desktop share this window. */
-(() => {
- 'use strict';
- const dialog=el('wordsDialog'),list=el('wordsList'),after=el('wordsAfter'),before=el('wordsBefore'),steps=el('wordsSteps');
+'use strict';
+// The reader shows the words once. Its copy and reuse controls share these parts and their writing state.
+window.noctqWords=(()=>{
+ const list=el('wordsList'),after=el('wordsAfter'),before=el('wordsBefore'),steps=el('wordsSteps');
  const COPY='M9 9h11v11H9zM5 15H4V4h11v1';
- let made=null;
- // Only for what is a step before the picture itself: what was asked for there.
- const nameOf=(n,all)=>!n?'原圖':'第 '+n+' 次改';
- // mark: what the box remembers with these words. Words that were written already are not written once more.
+ let made=null,parts=[],key='';
+// BEGIN PURE
  function partsOf(job){
   const o=job.options??{};
-  // Without any words the job only has a name for itself. What was sent is the description of the style.
   if(o.style_only){const text=o.style_details?.trim();return text?[{name:'補寫後的',text,mark:{text,look:true}}]:[];}
-  const own=asked(job).trim(),long=o.expanded&&job.prompt!==asked(job)?job.prompt.trim():'';
-  // The page itself put these words there, so they are nobody's request.
-  const said=o.refine||o.extend_only||o.cutout_only?'':own;
+  // The page supplies these requests itself. They are not the person's words.
+  const said=o.refine||o.extend_only||o.cutout_only?'':asked(job).trim();
+  const long=o.expanded&&job.prompt!==asked(job)?job.prompt.trim():'';
   return [
    said&&{name:'你寫的',text:said,mark:o.expanded||o.expand?null:{text:said}},
    long&&{name:'補寫後的',text:long,mark:{text:long}},
    said&&long&&{name:'兩段一起',text:said+'\n\n'+long,mark:{text:said+'\n\n'+long},note:'你寫的在前面，補寫的接在後面。'},
   ].filter(Boolean);
  }
- function take(part){
-  studio.library(false);studio.info(false);studio.toBox(made); // They go where words of their kind have their box.
-  const old=prompt.value.trimEnd(),on=!!old&&after.checked,text=on?old+'\n'+part.text:part.text;
-  dialog.close();if(imagePreview.open)imagePreview.close();document.querySelector('.batch-dialog[open]')?.close();
+// END PURE
+ const there=()=>!!(studio.making()?prompt.value:studio.box(purpose(made)).text).trim();
+ function take(part,append){
+  const job=made;
+  noctqRead.leave();studio.toBox(job);
+  const old=prompt.value.trimEnd(),on=!!old&&append,text=on?old+'\n'+part.text:part.text;
   replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark);
   studio.make(true);if(caret())prompt.setSelectionRange(text.length,text.length);
  }
- function row(part){
-  const node=document.createElement('section'),head=document.createElement('div'),name=document.createElement('h3'),size=document.createElement('span'),words=document.createElement('p');
-  const put=btn('',()=>take(part),'button words-put'),one=btn('',()=>void copy(part.text,'已複製'+part.name+(part.note?'。':'文字。')),'button inline-icon');
-  setIcon(one,'複製：'+part.name,COPY);name.textContent=part.name;size.textContent=part.text.length.toLocaleString()+' 字';size.className='quiet';head.className='words-head';
-  put.dataset.name=part.name;head.append(name,size,one,put);words.className='words-text';words.textContent=part.note??part.text;words.classList.toggle('quiet',!!part.note);
-  node.append(head,words);
-  if(!part.note){
-   const more=btn('全文',()=>{const open=words.classList.toggle('open');more.textContent=open?'收起':'全文';more.setAttribute('aria-expanded',String(open));},'text-action');
-   more.setAttribute('aria-expanded','false');more.hidden=true;node.append(more);
-   new ResizeObserver(()=>{if(!words.classList.contains('open'))more.hidden=words.scrollHeight<=words.clientHeight+2;}).observe(words);
+ function label(){
+  for(const b of before.querySelectorAll('.words-append'))b.hidden=after.checked;
+  for(const b of document.querySelectorAll('#readDialog .words-put')){
+   b.textContent=after.checked?'接在後面':'放進輸入框';
+   b.title=b.textContent+'：'+b.dataset.name;b.setAttribute('aria-label',b.title);
+  }
+ }
+ function row(part,earlier=false){
+  const node=document.createElement('section'),head=document.createElement('div'),name=document.createElement('h3'),size=document.createElement('span');
+  const put=btn('',()=>take(part,after.checked),'button words-put'),one=btn('',()=>void copy(part.text,'已複製'+part.name+(part.note?'。':'文字。')),'ghost inline-icon');
+  setIcon(one,'複製：'+part.name,COPY);
+  name.textContent=part.name;size.textContent=part.text.length.toLocaleString()+' 字';size.className='quiet';head.className='words-head';
+  put.dataset.name=part.name;head.append(name,size,one,put);node.append(head);
+  if(earlier&&there())head.append(setIcon(btn('',()=>take(part,true),'ghost words-append'),'接在後面：'+part.name,'M4 5h16M4 10h10M4 15h6m7-2v8m-4-4h8'));
+  if(earlier||part.note){
+   const p=document.createElement('p');p.textContent=part.note??part.text;p.className=part.note?'quiet':'words-text';node.append(p);
   }
   return node;
  }
- // Something is written already in the box that these words go to.
- const there=()=>!!(studio.making()?prompt.value:studio.box(purpose(made)).text).trim();
- function label(){
-  const on=there()&&after.checked;
-  for(const b of dialog.querySelectorAll('.words-put')){b.textContent=on?'接在後面':'放進輸入框';b.setAttribute('aria-label',b.textContent+'：'+b.dataset.name);}
+ // Keep the disclosure, selection and append choice across live progress updates.
+ function show(job){
+  made=job;
+  const current=job?partsOf(job):[],prior=stepsTo(job).slice(0,-1).reverse();
+  const earlier=prior.flatMap((j,i)=>{
+   const n=prior.length-1-i,name=n?'第 '+n+' 次改':'原圖';
+   const all=partsOf(j).filter(p=>!p.note);
+   if(!all.length)all.push({name:saysOf(j),labelOnly:true});
+   return all.map(p=>({...p,name:name+'，'+p.name}));
+  });
+  const has=!!job&&there(),now=JSON.stringify([current,earlier,has]);
+  if(now===key)return;
+  key=now;parts=current;
+  el('wordsAfterRow').hidden=!has||!parts.length;if(!has)after.checked=false;
+  list.replaceChildren(...parts.map(p=>row(p)));
+  before.replaceChildren(...earlier.map(p=>{
+   if(!p.labelOnly)return row(p,true);
+   const heading=document.createElement('h3');heading.textContent=p.name;return heading;
+  }));
+  label();steps.hidden=!earlier.length;steps.open=!parts.length&&!steps.hidden;
+  el('wordsNone').hidden=!!parts.length||!steps.hidden;
  }
- function open(job){
-  if(!job||dialog.open)return;
-  made=job;after.checked=false;el('wordsAfterRow').hidden=!there();
-  const all=stepsTo(job),earlier=all.slice(0,-1).map((j,n)=>({job:j,name:nameOf(n,all)})).reverse();
-  list.replaceChildren(...partsOf(job).map(row));
-  before.replaceChildren(...earlier.flatMap(({job:j,name})=>partsOf(j).filter(p=>!p.note).map(p=>row({...p,name:name+'，'+p.name}))));
-  steps.hidden=!before.children.length;steps.open=!list.children.length;
-  el('wordsNone').hidden=!!list.children.length||!steps.hidden;
-  label();dialog.showModal();dialog.scrollTop=0;
+ function reset(){
+  key='';made=null;parts=[];after.checked=false;steps.open=false;list.replaceChildren();before.replaceChildren();
  }
  after.onchange=label;
- dialog.addEventListener('close',()=>{if(dialog.open)return;made=null;list.replaceChildren();before.replaceChildren();});
- // The place that opens it: an icon where the words stand, or a button with a name.
- function wire(button,job,icon=true){
-  if(icon)setIcon(button,'複製或再用這些字',COPY);
-  button.onclick=()=>open(job());
- }
- const shown=()=>everyJob().find(j=>j.id===studio.current());
- window.noctqWords={open,wire,of:partsOf,job:()=>made};
- wire(el('previewCopy'),()=>previewJob);
- wire(el('infoWords'),shown,false);
+ setIcon(el('previewCopy'),'複製或再用這些字',COPY);
+ el('previewCopy').onclick=()=>noctqRead.from(previewJob,true);
+ el('infoWords').onclick=()=>noctqRead.from(everyJob().find(j=>j.id===studio.current()),true);
+ return {show,reset,of:partsOf,get parts(){return parts;}};
 })();
