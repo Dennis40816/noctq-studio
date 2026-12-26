@@ -794,6 +794,38 @@ dialog label:has(>select) select{width:auto}
 #backupBox input:is([type=time],[type=password]){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:var(--s1) var(--in);min-height:var(--control)}
 .backup-deeds{display:flex;flex-wrap:wrap;gap:var(--s2)}
 #backupBox .pack-row small{flex:none;color:var(--dim)}
+.backup-date{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s2)}
+#backupDate{min-width:0;width:100%}
+#backupGone{max-height:25dvh;overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
+#backupBare{justify-self:start}
+#backupTools,.backup-head,.backup-entry,.backup-entry button,.backup-entry label{display:flex;align-items:center;gap:var(--s2);min-width:0}
+#backupTools{flex-wrap:wrap;justify-content:space-between}
+.backup-head{flex:1 1 auto;overflow-wrap:anywhere}
+.backup-head label,#backupTrash{margin-left:auto}
+#backupChosen{color:var(--dim);font-size:var(--caption-size)}
+#backupList{display:grid;grid-auto-rows:max-content;gap:var(--s2);min-width:0;max-height:min(46dvh,400px);overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
+#backupList:empty{display:none}
+#backupFiles :is(button,label),#backupDateTrash,#backupBare,.backup-entry{min-height:var(--tap)}
+.backup-entry,.backup-entry button{white-space:normal;padding:var(--s2);border:0;border-radius:10px;background:none;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.backup-entry{background:var(--hover)}
+.backup-entry:has(input:checked){background:var(--press);box-shadow:inset 0 0 0 1px var(--hue)}
+.backup-entry:hover{background:var(--press)}
+.backup-entry:focus-visible,.backup-entry button:focus-visible{outline-offset:calc(-1*var(--s1))}
+.backup-entry .folder-cover{width:var(--tap);height:var(--tap)}
+.backup-entry>.folder-cover+span{font-weight:600}
+.backup-entry>span:not(.folder-cover),.backup-entry button{flex:1;min-width:0}
+.backup-entry small{display:block;color:var(--dim)}
+.backup-entry input{flex:none}
+.backup-entry:has(button){padding:0}
+.backup-entry label{justify-content:center;min-width:var(--tap);align-self:stretch;cursor:pointer}
+.backup-entry button{padding-left:0}
+#purgeText:has(.backup-loss){display:grid;gap:var(--s2);white-space:pre-line;overflow-wrap:anywhere;max-height:55dvh;overflow:auto;scrollbar-width:thin}
+.backup-loss strong{display:block;color:var(--error);font-size:1rem}
+.backup-loss{color:var(--text);white-space:pre-line}
+@media(max-width:380px){
+ .backup-date{grid-template-columns:minmax(0,1fr) auto}
+ .backup-date label{grid-column:1/-1}
+}
 .phone-switch{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:40px;font-weight:600}
 .phone-switch label{flex:1;cursor:pointer}
 #phoneBox p{overflow-wrap:anywhere}

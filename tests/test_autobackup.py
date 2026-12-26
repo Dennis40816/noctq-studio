@@ -67,6 +67,20 @@ class AutoBackup(unittest.TestCase):
         self.assertEqual((self.there / '水彩-v2-450.zip').read_bytes(), first)
         self.assertEqual(auto.waiting(), [])
 
+    def test_an_immediate_copy_can_be_removed_without_the_other_files_beside_it(self):
+        auto.remember(folder=str(self.there))
+        self.use()
+        (self.there / 'notes.txt').write_bytes(b'mine')
+        with mock.patch.multiple(auto.daily, PLACE=auto.PLACE, LORAS=training.LORAS, STYLES=self.root / 'styles', HOME=auto.HOME,
+                                 FILES=dict.fromkeys(auto.daily.TWIN, training.LORAS)):
+            seen = auto.daily.inventory(self.there)
+            self.assertEqual([row['at'] for group in seen['folders'] for row in group['rows']], ['水彩-v2-450.zip'])
+            request = {'files': ['水彩-v2-450.zip']}
+            plan = auto.daily.removal(self.there, request)
+            auto.daily.removal(self.there, {**request, 'confirm': plan['confirm']})
+        self.assertEqual(self.names(), ['notes.txt'])
+        self.assertEqual((training.LORAS / self.file).read_bytes(), b'weights')
+
     def test_a_folder_that_is_away_gets_its_copies_later(self):
         blocked = self.root / 'cloud'
         blocked.write_text('')  # No folder can be made in here, like on a drive that is not there.

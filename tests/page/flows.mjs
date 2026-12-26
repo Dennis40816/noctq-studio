@@ -5341,6 +5341,82 @@ const flows = {
     assert.equal(await p.run(`document.querySelector('#trainFocus').value`), '平衡'); await change(`document.querySelector('#trainFocus')`, '保留內容'); await p.until(`${edge.replace('圖片邊長', '偏重')}.then(x=>x==='保留內容')`, 'what it leans to is kept');
     await p.phone(390, 844); await p.click('#trainParts [value=learn]'); await p.until(shown('#trainFocus'), 'the choice is on the side of the training'); await p.run(`document.querySelector('#trainFocus').scrollIntoView({block:'center'})`); await phones('how it is trained'); assert.equal(await p.run(shown('#trainFocus')), true, 'turning the phone stays on the same side');
   },
+  // Browse two dates in a temporary folder. Both need the same files except for one.
+  async lying() {
+    const there = path.join(folder, 'copies'), files = () => fs.readdirSync(path.join(there, 'LoRA')).sort();
+    const entry = '#backupList .backup-entry', rows = `document.querySelectorAll('${entry}')`, question = `document.querySelector('#purgeDialog').open`;
+    const folders = async () => p.until(`${text('#backupList')}.includes('LoRA')&&!${shown('#backupUp')}`, 'the folders');
+    const enter = async kind => {
+      const index = await p.run(`[...document.querySelector('#backupList').children].findIndex(e=>e.textContent.includes('${kind}'))`);
+      assert.ok(index >= 0, kind); await p.click(`#backupList>:nth-child(${index + 1})`);
+      await p.until(`${shown('#backupUp')}&&${shown(entry + ' input')}`, 'files in ' + kind);
+    };
+    const look = async (name, phone = true) => {
+      await p.until("document.querySelector('#toast').hidden", 'previous message is gone');
+      await sleep(180); await tidy(name);
+      assert.equal(await p.run(`document.activeElement.matches('input:not([type=checkbox]),textarea,select')`), false, name + ' leaves the keyboard down');
+      assert.deepEqual([...await p.run(OVERLAPS), ...(phone ? await p.run(SMALL) : [])], [], name);
+      if (phone) assert.deepEqual(await p.run(`(()=>{
+        const bad=[],items=[...document.querySelectorAll(${question}?'#purgeDialog button':'#backupUp,#backupAll,#backupTrash,${entry}')].filter(e=>e.checkVisibility());
+        let bottom;
+        for(const item of items){
+          const r=(item.closest('label')||item).getBoundingClientRect();
+          if(r.height<44)bad.push([item.id||item.className,r.height]);
+          if(!item.matches('.backup-entry'))continue;
+          if(r.top-bottom<8)bad.push(['row gap',r.top-bottom]);
+          bottom=r.bottom;
+        }
+        return bad;
+      })()`), [], name + ' has room for a finger');
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `lying-${name}.png`));
+    };
+    assert.equal(await posts('/api/backup', {folder: there, daily: false}), 200);
+    await p.phone(390, 844); await p.click('#settingsOpen'); await group('backupBox');
+    await p.until(`document.querySelector('#backupFolder').value===${JSON.stringify(there)}`);
+    assert.equal(await p.run(`performance.getEntriesByType('resource').some(r=>r.name.includes('/api/backup/files'))`), false, 'closed folders cost no request');
+    await p.click('#backupFiles summary'); await folders();
+    assert.match(await p.run(text('#backupFilesNow')), /\d+.*[KM]B/);
+    await p.run(`document.querySelector('#backupFiles').scrollIntoView()`); await look('folders');
+    await enter('圖片'); await p.click(entry + ' button');
+    await p.until(`imagePreview.open&&document.querySelector('#imagePreviewPhoto').naturalWidth===800`, 'the picture opens');
+    await look('picture'); await closeViewer();
+    await p.click('#backupUp'); await folders();
+    await enter('LoRA');
+    assert.ok(await p.run(`${rows}.length<160`), 'only the first rows are drawn');
+    await p.click('#backupAll'); await p.click('#backupTrash'); await p.until(question);
+    assert.match(await p.run(text('#purgeDialog')), /160\s*個/); assert.match(await p.run(text('#purgeDialog')), /480 KB/);
+    await look('all');
+    await p.click('#purgeDialog [value=cancel]'); await p.until('!' + question);
+    assert.equal(files().length, 160, 'cancel keeps all files');
+    await p.until(`(e=>{e.scrollTop=e.scrollHeight;return e.textContent.includes('夜景-001-')})(document.querySelector('#backupList'))`, 'scroll to the last file');
+    assert.equal(await p.run(`${rows}[${rows}.length-1].querySelector('input').checked`), true, 'select all includes files loaded later');
+    await p.click('#backupAll'); await p.click('#backupUp'); await folders();
+    for (const [w, h] of [[390, 844], [412, 836], [360, 640], [320, 568], [844, 390], [1366, 768]]) {
+      if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+      await p.run(`document.documentElement.style.setProperty('text-size-adjust','${w === 412 ? '130%' : ''}')`); await sleep(150);
+      const name = `${w}x${h}`, before = files(), latest = before.at(-1);
+      await enter('LoRA');
+      assert.ok((await p.run(text(entry))).includes(latest), 'newest first');
+      await p.click(entry + ' input'); await p.run(`document.querySelector('#backupFiles').scrollIntoView()`);
+      await look(name, w < 1000); await p.click('#backupTrash'); await p.until(question);
+      const words = await p.run(text('#purgeDialog'));
+      for (const part of ['工作台裡已經沒有', '2026-11-22', '2026-11-21', '3 KB', '要備份什麼']) assert.ok(words.includes(part), part + ' in ' + words);
+      assert.match(words, /無法復原|不能復原|沒辦法復原|救不回來/); await look(name + '-question', w < 1000);
+      await p.click('#purgeConfirm'); await p.until('!' + question);
+      await p.until(`document.querySelector('${entry}')?.textContent.includes('${before.at(-2)}')`, 'the file list is up to date');
+      assert.deepEqual(files(), before.slice(0, -1), 'only the chosen file is removed at ' + name);
+      await p.click('#backupUp'); await folders();
+    }
+    await p.click('#backupBack summary'); await p.until(`${text('#backupGone')}.includes('夜景-160-')`, 'restore names a missing file');
+    await p.phone(412, 836); await p.run("document.documentElement.style.setProperty('text-size-adjust','130%');document.querySelector('#backupBack').scrollIntoView()");
+    await look('missing');
+    await p.click('#backupDateTrash'); await p.until(question); await look('date');
+    assert.match(await p.run(text('#purgeDialog')), /2026-11-22/);
+    await p.click('#purgeConfirm'); await p.until(`document.querySelector('#backupDate').value==='2026-11-21 040000'||document.querySelector('#backupDone').classList.contains('error')`, 'the surviving date');
+    assert.equal(await p.run("document.querySelector('#backupDate').value"), '2026-11-21 040000', await p.run(text('#backupDone')));
+    assert.deepEqual(fs.readdirSync(path.join(there, '備份清單')), ['2026-11-21 040000.zip']);
+    assert.equal(files().length, 153); assert.match(files()[0], /夜景-002-/, 'the first shared file survived');
+  },
   // From the finished files to a look that draws, and a copy that brings everything back.
   // Backups from the settings: where to, what of it is private, now, and back again.
   async backup() {
@@ -5403,12 +5479,14 @@ const flows = {
     // So does everything that an older version put there.
     const reopen = async () => { await p.key('Escape', 27); await open(); };
     for (const [kind, name] of [['圖片', 'NoctQ_Wide_1.png'], ['圖片', 'NoctQ_Wide_2.png'], ['歷史紀錄', '2026-01-01 040000.zip']]) { fs.mkdirSync(path.join(there, kind), {recursive: true}); fs.writeFileSync(path.join(there, kind, name), 'x'); }
-    await reopen(); await p.until(`!document.querySelector('#backupExposed').hidden`, 'it is told in red'); const bare = await p.run(text('#backupExposed')); assert.match(bare, /^備份的資料夾裡有 3 個私人的檔案沒有加密：\s「歷史紀錄」資料夾裡的 1 個檔案\s「圖片」資料夾裡的 2 個檔案\s.*舊版放的.*自己到那個資料夾刪除/); assert.equal(await p.run(`document.querySelector('#backupExposed').className`), 'error');
+    await reopen(); await p.until(`!document.querySelector('#backupExposed').hidden`, 'it is told in red'); const bare = await p.run(text('#backupExposed')); assert.match(bare, /^備份的資料夾裡有 3 個私人的檔案沒有加密：\s「歷史紀錄」資料夾裡的 1 個檔案\s「圖片」資料夾裡的 2 個檔案\s.*舊版放的.*備份裡的檔案/); assert.equal(await p.run(`document.querySelector('#backupExposed').className`), 'error');
     await tidy('files of an older version'); await look('older'); await p.size(390, 844); await tidy('and on a phone'); await look('older-phone'); await p.size(1400, 900);
     for (const kind of ['圖片', '歷史紀錄']) { assert.notEqual(fs.readdirSync(path.join(there, kind)).length, 0); fs.rmSync(path.join(there, kind), {recursive: true}); }
     await reopen(); await p.until(`document.querySelector('#backupExposed').hidden`, 'they are gone');
     const before = files(), told = text('#backupExposed'); assert.equal(await p.run(`document.querySelector('#backupExposed').hidden`), true);
-    await p.run(`${box('水彩')}.click()`); await p.until(`/^備份的資料夾裡有 1 個私人的檔案沒有加密.*訓練.水彩 20.*自己到那個資料夾刪除/s.test(${told})`, 'it is told at once'); await tidy('a file without a password'); await look('exposed');
+    await p.run(`${box('水彩')}.click()`); await p.until(`/^備份的資料夾裡有 1 個私人的檔案沒有加密.*訓練.水彩 20.*備份裡的檔案/s.test(${told})`, 'it is told at once'); await tidy('a file without a password'); await look('exposed');
+    await p.click('#backupBare'); await p.until(`document.querySelector('#backupFiles').open&&${text('#backupList')}.includes('水彩')`, 'the shortcut leads to the exposed file');
+    await p.click('#backupFiles summary');
     assert.equal(files(), before); await p.run(`${box('水彩')}.click()`); await p.until(`document.querySelector('#backupExposed').hidden`); await p.key('Escape', 27);
     // Backups that stop working are told once, beside the picture.
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/backup'?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,warning:{id:'x',text:'已經 4 天沒有備份。'}})):real(u,...r);return backups.watch()})()`);
