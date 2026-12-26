@@ -422,8 +422,12 @@ function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';i
 function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').append(btn('打開圖庫',()=>{err();studio.browse();},'text-action'));el('error').hidden=!t;}
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
+// A window lies over the whole page, so a message stands in the one on top.
+const TOPMOST=['#wordsDialog','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
+function hostToast(){const host=TOPMOST.map(list=>document.querySelector(':is('+list+')[open]')).find(Boolean)??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));}
+document.addEventListener('close',e=>{if(e.target.contains(el('toast')))hostToast();},true); // It goes on without the window.
 function hideToast(){
- const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open],#draftsDialog[open],#placesDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ hostToast();
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says. again: it has been said, and only stays longer.
 function toast(t,undo=false,label='復原',again=false){
