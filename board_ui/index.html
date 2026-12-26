@@ -115,9 +115,16 @@
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
    <details id="deeds" class="pop" hidden><summary class="ghost" title="更多" aria-label="對這張圖做更多"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></summary>
     <div class="sheet deeds">
-     <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
-     <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
+     <div id="deedMake" class="ways">
+      <button type="button" id="refineNow" class="deed sign direct"><strong>放大精修</strong><small id="refineNote"></small></button>
+      <button type="button" id="sameAgain" class="deed sign direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
+      <button type="button" id="cutoutNow" class="deed sign direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
+      <button type="button" id="fromRoot" class="deed sign" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
+      <button type="button" id="deedTalk" class="deed sign" hidden><strong>加入對話</strong><small>拿這張圖問模型，或請它幫你寫下一句。</small></button>
+      <button type="button" id="canvasDiagnose" class="deed sign" hidden><strong>診斷</strong><small>一直改不好時，讓模型看整組圖，找出原因，再寫一句新的。</small></button>
+     </div>
      <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
+     <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
      <div id="deedRow" class="ways">
       <button type="button" id="viewBase" class="way" aria-pressed="false"></button>
       <button type="button" id="canvasCompare" class="way" hidden></button>
@@ -129,11 +136,6 @@
       <button type="button" id="canvasMask" class="way" hidden>修改選區</button>
       <button type="button" id="viewReport" class="way" hidden aria-pressed="false" aria-controls="styleAnswer">中英分析</button>
      </div>
-     <button type="button" id="fromRoot" class="deed" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
-     <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
-     <button type="button" id="sameAgain" class="deed direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
-     <button type="button" id="deedTalk" class="deed" hidden><strong>加入對話</strong><small>拿這張圖問模型，或請它幫你寫下一句。</small></button>
-     <button type="button" id="canvasDiagnose" class="deed" hidden><strong>診斷</strong><small>一直改不好時，讓模型看整組圖，找出原因，再寫一句新的。</small></button>
      <p id="canvasSize" class="quiet"></p>
     </div>
    </details>
