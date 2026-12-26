@@ -147,7 +147,7 @@ draftBox=(()=>{
  function choices(s={}){
   const has=k=>s[k]!==undefined;
   if(typeof s.preset==='string')wantedPreset=s.preset;if(typeof s.aspect==='string')wantedAspect=s.aspect;renderChoices();
-  if([...size.options].some(o=>o.value===s.size))size.value=s.size;if(has('backdrop'))backdrop=s.backdrop??'';if(has('allSteps'))allSteps=s.allSteps===true;if(has('places'))noctqPlaces.put(s.places);
+  if([...size.options].some(o=>o.value===s.size))size.value=s.size;if(has('backdrop'))backdrop=s.backdrop??'';if(has('allSteps'))allSteps=s.allSteps===true;if(has('fineSteps'))fineSteps=s.fineSteps===true;if(has('places'))noctqPlaces.put(s.places);
   if(has('pin'))pin=s.pin??null;if(has('written'))written=s.written??null;if(s.lengths)lengths={...lengths,...s.lengths};if(s.writes)writes={...writes,...s.writes};
   if(typeof s.expand==='boolean'&&writesNow()!==s.expand&&(usesText()||slots[0]))bringWrites(s.expand);
   if(has('vary'))varyWords.checked=s.vary!==false;more(s);

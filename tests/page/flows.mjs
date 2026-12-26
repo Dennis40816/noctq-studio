@@ -3765,7 +3765,15 @@ const flows = {
     await p.run(`document.querySelector('#cutoutNow').click()`);
     await p.until(finished(3));
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo,${last}.options.backdrop]`), [8, true, 'none']);
-  },
+    // 40 steps: the third way, for a picture that is worth a longer wait.
+    await open(); await p.click('label:has([name="steps"][value="fine"])'); await p.click('#exampleMenu summary');
+    assert.equal(await p.run(text('#stepsChip')), '40 步 ×');
+    await tidy('the way with 40 steps');
+    await p.go(HOME); assert.equal(await p.run('fineSteps'), true, 'the choice is kept');
+    await make('a grey heron');
+    assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.fine,${last}.options.turbo??null]`), [40, true, null]);
+    await p.click('#stepsChip'); assert.equal(await p.run(shown('#stepsChip')), false);
+      },
   // The same page on a phone.
   // The steps of a task and the model of each one: the line in the settings, what it opens, the list of a picture, and the table in the settings.
   async way() {

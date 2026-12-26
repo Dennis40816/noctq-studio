@@ -243,7 +243,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
+         'recovered', 'turbo', 'fine', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
 
 
 def state(row):
@@ -792,6 +792,7 @@ async def process(jid, opts, reference, prompt):
             opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
         helpers = beside.of(opts)
+        sizes.fine.set(bool(opts.get('fine')))  # The threads that draw get a copy of it.
         steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
@@ -2623,7 +2624,7 @@ def check_request(b):
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
-        **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
+        **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
         **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'gaps': True} if style and b.get('style_gaps') is True and noctq_gaps.names(style['text']) else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         **({'helper_size': helper_size} if has_first else {}),  # It goes again when nothing helps, see store_references().

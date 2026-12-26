@@ -1,5 +1,6 @@
 """One table for every size and sampling choice. The page reads it through /api/options."""
 import math
+from contextvars import ContextVar
 import re
 
 from noctq_config import CONFIG
@@ -81,9 +82,16 @@ def text_size(preset, aspect):
     return render, OUTPUT.get((preset, aspect), render)
 
 
+FINE_STEPS = 40
+fine = ContextVar('noctq_fine', default=False)  # Somebody asked for more steps than usual for this picture.
+
+
 def text_sampling(preset, turbo=False, soft=False):
     """soft: without guidance shaping. It makes detail crisp, and painted skin and cloth hard and glossy."""
-    return {**TURBO, 'turbo': True} if turbo else {**TEXT_SAMPLING[preset], 'shaping': None} if soft else TEXT_SAMPLING[preset]
+    if turbo:
+        return {**TURBO, 'turbo': True}
+    usual = {**TEXT_SAMPLING[preset], 'shaping': None} if soft else TEXT_SAMPLING[preset]
+    return {**usual, 'steps': FINE_STEPS} if fine.get() else usual
 
 
 # With no steps of its own, the text loses: the new picture repeats the person, the pose and the clothes of the style pictures.
@@ -91,7 +99,7 @@ LEAD = .12
 
 
 def edit_sampling(preset, turbo=False):
-    return {**TURBO, 'turbo': True} if turbo else {'steps': EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}
+    return {**TURBO, 'turbo': True} if turbo else {'steps': FINE_STEPS if fine.get() else EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}
 
 
 def lead_steps(steps):

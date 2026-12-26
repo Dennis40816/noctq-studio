@@ -30,6 +30,16 @@ PREFIX = 'NoctQ_{}_' + 'a' * 32
 
 
 class Text(unittest.TestCase):
+    def test_more_steps_for_one_picture(self):
+        token = sizes.fine.set(True)
+        try:
+            asked = [sizes.text_sampling('quality'), sizes.text_sampling('quality', soft=True), sizes.edit_sampling('draft'),
+                     sizes.text_sampling('quality', True), sizes.edit_sampling('quality', True)]
+        finally:
+            sizes.fine.reset(token)
+        self.assertEqual([x['steps'] for x in asked], [40, 40, 40, 8, 8])
+        self.assertEqual([sizes.text_sampling('quality')['steps'], sizes.edit_sampling('draft')['steps']], [25, 16])
+
     def test_every_size_builds_a_graph_that_its_receipt_accepts(self):
         for preset in sizes.TEXT:
             for aspect in sizes.ASPECTS:
