@@ -190,8 +190,11 @@ span.sq{background:#ffffff08}
 @media(min-width:960px) and (min-height:501px){
  /* Reserve space for the settings under the box without shifting it when they open. */
  /* Reserve room for extra settings and their message even before they appear. */
- #desktop[data-view=home]{--room:clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4)));--tile:min(83px,(min(var(--width),(100vw - var(--right) + var(--width))/2 - 88px) - 7*var(--s2))/8)}
+ #desktop[data-view=home]{--room:calc(clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))) + var(--set-room,0px));--tile:min(83px,(min(var(--width),(100vw - var(--right) + var(--width))/2 - 88px) - 7*var(--s2))/8)}
  [data-view=home]>.composer>#homeLow{transition:opacity .15s}
+ /* On a low screen the box gives three of its lines to them. Its upper edge stays where it is. */
+ #desktop[data-view=home]:has(#setBox:not([hidden])){--set-room:clamp(0px,calc(3*var(--control) + 7*var(--s4)) - clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))),90px)}
+ #desktop[data-view=home]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px) - var(--set-room))}
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
  [data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none} /* The settings open below the box and need the height. */

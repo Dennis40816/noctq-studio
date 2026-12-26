@@ -861,6 +861,12 @@ const flows = {
     // Forty of them.
     await p.run(`quantity.value='37';quantity.oninput()`); await send('一群小鳥'); await p.until(finished(40), 'forty pictures', 120000); await p.run(`quantity.value='1';quantity.oninput()`); await home(); await p.run(`for(const j of data.jobs)noctqWall.open(j);noctqHome.draw()`); assert.deepEqual(await p.run(kinds), [...Array(4).fill('done'), ...Array(4).fill('')], 'forty pictures in four groups: the ones of one sentence have one square'); await same('forty pictures');
     // Something to know stands above the title, and a message as well.
+    // The settings below the box of a computer: the rows of this time are in sight as well, and the title does not move.
+    for (const [w, h] of [[1366, 768], [1280, 720], [1440, 900]]) for (const words of ['', long]) {
+      await at([w, h]); await p.run(`putWords(${JSON.stringify(words)},null)`); await sleep(100); const top = `document.querySelector('#homeTitle').getBoundingClientRect().top`, was = await p.run(top); await p.click('#setOpen'); await p.until(shown('#setBox')); await sleep(250);
+      assert.ok(Math.abs(await p.run(top) - was) <= 1, `the title at ${w} x ${h}: ${was} and ${await p.run(top)}`); await look(`settings-${w}-${words.length}`);
+      const [box, low] = await p.run(`['#setBox','#placesRow'].map(q=>document.querySelector(q)?.getBoundingClientRect().bottom)`); assert.ok(low <= box - 7, `${w} x ${h}, ${words.length} characters: 前後 ends at ${low}, the panel at ${box}`); assert.ok(box <= h, 'on the screen'); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`);
+    }
     await at([1366, 768]); await p.run(`putWords(${JSON.stringify(long)},null)`);
     for (const say of [`toast('已移到垃圾桶。',true)`, `showNotice('這是一則要知道的事。')`]) { for (const size of SIZES) { await at(size); await p.run(say); await sleep(60); const now = await p.run(places), then = first.get(size.join()); for (const k of ['plus', 'button', 'box', 'row', 'more']) assert.ok(now[k].every((v, i) => Math.abs(v - then[k][i]) <= 1), `${k} with a message at ${size}`); await tidy('a message at ' + size); assert.deepEqual(await p.run(OVERLAPS), [], 'a message at ' + size); await look('message-' + size[0]); await p.run('hideToast();hideNotice()'); } }
     await p.run(`wordsBack=null`); await clear();
