@@ -66,22 +66,24 @@
 #desktop:has(#moreBox:not([hidden])) .batch-strip{z-index:19!important}
 
 /* ---- what it was asked for, and the others of its group. The newest comes first. */
-#aboutPlace{height:32px;padding:0;gap:var(--s1);font-size:13px;color:var(--dim)}
+#aboutPlace{min-height:var(--tool-size);height:auto;max-width:100%;padding:0;gap:var(--s1);font-size:13px;color:var(--dim);white-space:normal;overflow-wrap:anywhere;text-align:start}
 #aboutPlace svg{width:16px;height:16px}
-:where(#about) .now{display:grid;grid-template-columns:minmax(0,1fr);column-gap:var(--s2);row-gap:var(--s1)}
-#aboutWords{--lines:3;font-size:16px;font-weight:400;cursor:pointer}
-.told-row{min-height:32px}
-#aboutRow{gap:var(--s2)}
-#aboutRow>#aboutFacts{flex:0 1 auto}
-#aboutRow>.button{display:none}
+#aboutPlace,#aboutBefore:not(:empty){margin-bottom:var(--s2)}
+/* Keep the link beside the words, above any thumbnails and the fixed controls. */
+:where(#about) .now{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);row-gap:var(--s1)}
+#aboutWords{--lines:3;font-weight:400}
+#aboutRow{display:contents}
+#aboutFacts{grid-column:-3/-1}
+#aboutMore{grid-area:1/-2;align-self:start}
+.versions{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .version{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:var(--s2);width:100%;min-height:52px;padding:var(--s1) 0;border:0;border-radius:12px;background:none;color:var(--dim);text-align:left;font-size:14px}
 .version:hover{color:var(--text);background:var(--hover)}
 .version>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;overflow-wrap:anywhere}
 .version img,.now>img{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--raised2)}
 .now>img{box-shadow:0 0 0 2px var(--night),0 0 0 3.5px var(--moon)}
-.now:has(>img:not([hidden])){grid-template-columns:44px minmax(0,1fr);padding:var(--s1) 0}
+.now:has(>img:not([hidden])){grid-template-columns:var(--tool-size) minmax(0,1fr) auto;padding:var(--s1) 0}
 .now>img:not([hidden]){grid-row:span 2;align-self:start}
-#aboutMates:not([hidden]){display:flex;gap:var(--s2);overflow:auto hidden;scrollbar-width:none;padding:var(--s1);margin:0 calc(-1*var(--s1))}
+#aboutMates:not([hidden]){grid-column:1/-1;display:flex;gap:var(--s2);overflow:auto hidden;scrollbar-width:none;padding:var(--s1);margin:0 calc(-1*var(--s1))}
 .mate{flex:none;width:60px;height:60px;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--raised2);opacity:.75;cursor:pointer}
 .mate:is(:hover,[aria-current]){opacity:1}
 .mate[aria-current]{box-shadow:0 0 0 2px var(--night),0 0 0 3.5px var(--moon)}
@@ -92,26 +94,17 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 .mate .lack small{display:none}
 .mate .was{position:absolute;inset:0;opacity:.22!important}
 .wall #reel .tile .lack small{display:block}
-#about.open #aboutMates,.abreast :is(#aboutMates,#said){display:none}
+.abreast :is(#aboutMates,#said){display:none}
 .mate.whole{display:grid;place-items:center;opacity:1;color:var(--text)}
-.told p{text-wrap:pretty}
 .version.more{color:var(--text);min-height:44px}
 .version.more::before{content:"···";justify-self:center;color:var(--dim)}
 /* Beside a picture that leaves the room, they stand at its right. */
-.roomy>#about:not(.open) #aboutAfter{position:absolute;left:calc(50% + var(--pic-h)*var(--shape)/2 + var(--s5));right:var(--side);top:var(--top);max-width:300px;max-height:var(--pic-h);overflow:hidden auto;scrollbar-width:none}
+.roomy>#about #aboutAfter{position:absolute;left:calc(50% + var(--pic-h)*var(--shape)/2 + var(--s5));right:var(--side);top:var(--top);max-width:300px;max-height:var(--pic-h);overflow:hidden auto;scrollbar-width:none}
 .version[aria-current]{color:var(--text)}
 .version[aria-current]>img{box-shadow:0 0 0 2px var(--night),0 0 0 3.5px var(--moon)}
 .roomy .versions{padding:var(--s1)}
 .roomy .version{min-height:60px}
 .roomy .version>span{-webkit-line-clamp:2}
-/* All of the words: a sheet above the bar. The text scrolls, and what can be done with it stays in sight. */
-#about.open{position:fixed;z-index:19;inset:auto var(--right) calc(var(--foot) + var(--s2)) 0;width:min(100% - 2*var(--side),760px);max-height:calc(100dvh - var(--foot) - var(--top) - 16px);margin:0 auto;padding:var(--side);display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:22px;background:var(--raised);box-shadow:var(--lift)}
-#about.open :is(#aboutBefore,#aboutAfter,.now>img){display:none}
-#about.open .now{grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:var(--s4);min-height:0;padding:0}
-#about.open #aboutWords{max-height:none;overflow:auto;scrollbar-width:thin;padding-right:var(--s2);user-select:text;-webkit-user-select:text}
-#about.open #aboutRow{grid-column:1;flex-wrap:wrap;justify-content:flex-end}
-#about.open #aboutFacts{flex:1 1 auto}
-#about.open #aboutRow>.button{display:inline-flex}
 #about img.none{visibility:hidden}
 #about .missed{text-decoration:underline wavy var(--warn) 1.4px;text-underline-offset:5px}
 
@@ -164,14 +157,15 @@ button.cell{cursor:pointer}
 /* ---- the wall: the newest picture is large, and the others fill the rows beside and below it. wall.js says where. */
 .wall#desktop{--caption:68px;--actions:calc(2*(var(--tool-size) + var(--s2)));--big-w:60%;--big-h:480px;grid-template-columns:var(--gutter) var(--big-w) minmax(0,1fr) var(--gutter);grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
 .wall #canvasSurface{grid-area:1/2}
-.wall>#about:not(.open){grid-area:2/2;padding:var(--s2) var(--actions) 0 0;height:var(--caption);overflow:hidden}
-.wall>#about:not(.open) #aboutWords{--lines:2;font-size:15px;line-height:1.5}
-.wall>#about:not(.open) :is(#aboutBefore,#aboutAfter,#aboutMates,.now>img,#aboutPlace,#aboutRow){display:none!important}
-.wall>#about:not(.open) .now{padding:0!important;grid-template-columns:minmax(0,1fr)!important}
+.wall>#about{grid-area:2/2;padding:var(--s2) calc(var(--actions) + var(--s2)) 0 0;height:var(--caption);overflow:hidden}
+.wall>#about #aboutWords{--lines:2;font-size:15px;line-height:1.45}
+.wall>#about :is(#aboutMore.complete,#aboutBefore,#aboutAfter,#aboutMates,.now>img,#aboutPlace,#aboutFacts){display:none}
+.wall>#about .now{padding:0;grid-template-columns:minmax(0,1fr) auto}
 .wall #canvasToolbar{grid-area:2/2;padding-inline-end:var(--s2)}
 .wall :is(#toWall,#deeds,#canvasCompare,#canvasDrop,#dropMenu,#canvasActions,#canvasZoom,#said,#lost,.batch-strip){display:none!important}
 .wall.slim #canvasToolbar{display:none} /* An upright picture is too narrow for its words and for these. One press opens it, and there they are. */
-.wall.slim>#about:not(.open){padding-right:0!important}
+.wall.slim>#about{padding-inline:0}
+.wall.slim>#about .now{column-gap:var(--s2)}
 .wall #canvasAgain span{position:absolute;clip-path:inset(50%)}
 .wall #intoMenu{display:none} /* The large picture itself, one press away, has it. */
 .wall #canvasFrame{pointer-events:none;border-radius:8px}
@@ -413,13 +407,11 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 #desktop.column{--col:clamp(352px,25vw,408px);--row:52px;--edge:calc(var(--right) + var(--side));scrollbar-width:none;scrollbar-gutter:auto;padding:0;
  grid-template-columns:var(--side) minmax(0,1fr) var(--side) var(--col) var(--side);grid-template-rows:repeat(8,max-content) 1fr}
 .column #lost{grid-area:3/4}
-#desktop:has(>#about.open) :is(#said,#lost){visibility:hidden} /* The sheet lies there now. */
 #desktop.column::after{content:"";grid-area:9/4;height:calc(var(--low,var(--foot)) + var(--row) + var(--s2))} /* The end of the column comes into sight above what stands there. */
 #desktop.column::before{content:none}
 .column #canvasSurface{grid-area:1/2/-1/3;position:sticky;top:var(--top);height:calc(100dvh - var(--top) - var(--side));margin:var(--top) 0 var(--side)}
 .column #canvasFrame{border-radius:8px}
-.column>#about:not(.open){grid-area:2/4;padding:calc(var(--top) + var(--s5)) 0 0}
-.column #aboutWords{--lines:10}
+.column>#about{grid-area:2/4;padding:calc(var(--top) + var(--s5)) 0 0}
 .column #said{grid-area:3/4}
 .column .batch-strip{grid-area:4/4;place-self:stretch;flex-wrap:wrap;gap:var(--s2);height:auto;min-height:44px;margin:0}
 #desktop.column>:is(#reel,#folderRow){grid-column:4!important}
@@ -439,7 +431,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column #form{max-height:calc(100dvh - 88px)}
 .column.making>#about{visibility:visible}
 .column.making>.composer::before{height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
-.column>#about.open{inset:64px var(--edge) auto auto;width:var(--col);max-height:calc(100dvh - var(--foot) - var(--row) - 72px);margin:0}
 .column.abreast .batch-strip{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;width:var(--col);height:var(--row)}
 /* The panel about the picture takes the place of the column, so the picture stays where it is. */
 #desktop.column:has(>#info:not([hidden])){--right:0px}
@@ -477,31 +468,25 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  @media(min-height:501px){
   #desktop:not(.wall,[data-view=home]):has(>#lost:not([hidden])){--pic-h:min(100vw/var(--shape),46dvh)}
   #desktop:not(.wall,[data-view=home])>#lost:not([hidden]){grid-area:2/2}
-  #desktop:not(.wall,[data-view=home]):has(>#lost:not([hidden]))>#about:not(.open){grid-area:3/2}
+  #desktop:not(.wall,[data-view=home]):has(>#lost:not([hidden]))>#about{grid-area:3/2}
  }
  /* The island lies on the first line of the screen. */
  #canvasSurface>.blank:has(>:not([hidden])){padding:calc(var(--top) + var(--s2)) var(--side) var(--side)}
  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:max(264px,min(100vw/var(--shape),50dvh))}
  #desktop.few:has(>#reel:not([hidden])){--pic-h:min(100vw/var(--shape),max(44dvh,100dvh - var(--foot) - var(--row) - 204px))} /* the row of the others is seen whole */
  #about{grid-area:2/2;padding:var(--s4) var(--side) 0}
- #aboutPlace{height:36px}
  .abreast#desktop{--pic-h:var(--set-h)}
  .abreast #canvasSet:not([hidden]){align-content:start}
- /* A full set leaves one line above the fixed controls. Keep the action beside the caption. */
- .abreast>#about:not(.open) .now:has(#aboutMore:not([hidden])){grid-template-columns:minmax(0,1fr) auto}
- .abreast>#about:not(.open) #aboutRow:has(#aboutMore:not([hidden])){display:contents}
- .abreast>#about:not(.open) #aboutFacts{grid-column:1/-1}
- .abreast>#about:not(.open) #aboutMore{grid-area:1/2;align-self:start}
  .cell{border-radius:0}
  .abreast .batch-strip{position:fixed;z-index:21;inset:auto var(--side) var(--foot) calc(80px + var(--side));height:var(--row);flex-wrap:nowrap!important;padding:0 0 var(--s2)!important}
  .batch-strip{grid-area:5/2;place-self:stretch;flex-wrap:wrap;gap:var(--s2);height:auto;min-height:44px;margin:0;padding:0 var(--s4)}
- #aboutWords{--lines:4;font-size:17px;line-height:1.6}
+ #aboutWords{font-size:17px;line-height:1.6}
  #desktop:not(.wall){touch-action:pan-y pinch-zoom}
  .canvas-tools>.pop>.sheet{inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto;max-height:min(var(--menu),max(320px,100dvh - var(--top) - var(--pic-h) - 16px));border-radius:24px;padding:var(--side)}
  .wall#desktop{--caption:66px;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
  .wall #canvasSurface{grid-area:1/2}
  .wall #canvasFrame{border-radius:0}
- .wall>#about:not(.open){padding-inline:var(--side) calc(var(--side) + var(--actions))}
+ .wall>#about{padding-inline:var(--side) calc(var(--side) + var(--actions))}
  .wall #canvasToolbar{padding-inline-end:var(--side)}
  .wall>#reel{grid-area:1/2/5/3}
  .wall .tile{border-radius:2px}
@@ -509,8 +494,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall>#reelMore{grid-area:5/2}
  .wall.far>:is(#reelAll,#reelTop){right:var(--side);width:48px;height:48px}
  .wall.far>#reelTop{bottom:calc(var(--foot) + var(--s4) + 48px + var(--s2))}
- #about.open #aboutRow>.button{padding-inline:var(--in)}
- #about.open{inset:auto 0 0;z-index:22;width:auto;max-height:calc(100dvh - var(--isle-room));padding-bottom:calc(var(--side) + env(safe-area-inset-bottom));border-radius:24px 24px 0 0}
  #canvasWaiting{padding:var(--side);gap:var(--s2)}
  /* Writing: the picture has what the words leave. */
  #desktop.making:not(.wall){grid-template-rows:max(0px,min(100vw/var(--shape),100dvh - var(--top) - var(--foot) - var(--s2)));padding-bottom:0;overflow:hidden}
@@ -562,24 +545,19 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #desktop:not(.wall,[data-view=home]) #canvasToolbar{left:var(--half);right:0}
  #canvasAgain span{position:absolute;clip-path:inset(50%)}
  .canvas-tools>.pop>.sheet{left:calc(var(--half) + var(--s2));max-height:calc(100dvh - var(--top) - 8px)}
- #desktop:not(.wall):has(>:is(#talk,#info,#styleAnswer):not([hidden]))>:is(#about:not(.open),#said,#lost,#reel,#folderRow){visibility:hidden} /* A panel lies on them, and only a strip of them would look out above it. The wall goes on below the panel. */
+ #desktop:not(.wall):has(>:is(#talk,#info,#styleAnswer):not([hidden]))>:is(#about,#said,#lost,#reel,#folderRow){visibility:hidden} /* A panel lies on them, and only a strip of them would look out above it. The wall goes on below the panel. */
  #desktop:not(.wall,[data-view=home]) :is(#said,#lost){grid-area:3/3}
- /* A short caption and its details can share a line above the error and its actions. */
- #desktop:has(#lost:not([hidden])) #about:not(.open) .now{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2)}
  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:100dvh}
  .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
- #desktop:not(.wall,[data-view=home])>#about:not(.open){grid-area:2/3;padding:var(--s2) var(--side) 0}
+ #desktop:not(.wall,[data-view=home])>#about{grid-area:2/3;padding:var(--s2) var(--side) 0}
  #desktop.abreast .batch-strip{left:calc(var(--half) + 92px)!important}
  #desktop.abreast{--half:56vw}
- #about:not(.open) #aboutWords{--lines:6}
  #desktop:not(.wall,[data-view=home]) .batch-strip{grid-area:4/3}
  #desktop.few:not(.wall,.making)>#reel:not([hidden]){grid-area:5/3}
  #desktop.few:not(.wall,.making)>#folderRow:not([hidden]){grid-area:6/3}
  #desktop:not(.wall,[data-view=home])>.composer{left:var(--half)}
  #desktop.making:not(.wall){grid-template-rows:var(--top) repeat(7,max-content) 1fr}
  #desktop.wide:not(.wall,[data-view=home])>.composer{left:0} /* the whole screen for the words */
- /* Leave room for the handle so a scroll through the text starts below the pull area. */
- #desktop:not(.wall,[data-view=home])>#about.open{left:var(--half);padding-top:var(--s5)}
  #moreBox{position:fixed;right:var(--side);bottom:calc(var(--foot) + var(--s2));width:min(700px,calc(100vw - 2*var(--side)));max-height:calc(100dvh - var(--foot) - var(--s4))}
  .ways{grid-template-columns:repeat(8,minmax(0,1fr))}
  .way{min-height:66px}
@@ -631,7 +609,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall .tile-slot>.tile-drop,.wall #canvasSurface>#bigDrop{display:grid;right:var(--s2);bottom:var(--s2);width:44px;height:44px;border-radius:0;opacity:1;pointer-events:auto;background:radial-gradient(circle at 24px 24px,#0c0c0d73 0 12.5px,transparent 13.5px);color:#ffffffd9;padding:var(--s1) 0 0 var(--s1)}
  .wall .tile-slot>.tile-drop svg,.wall #canvasSurface>#bigDrop svg{width:14px;height:14px}
  .wall :is(.tile-drop,#bigDrop)[hidden]{display:none!important}
- #aboutMore{min-width:48px;min-height:44px}
  #settingsDialog .prompt-option:has(>[type=checkbox]){min-height:44px}
  .batch-strip>.icon{width:44px;height:44px}
  .batch-strip .text-action{min-height:44px}
@@ -650,8 +627,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #imagePreview.whole #previewChecks[hidden]{display:none}
  #imagePreview.whole #previewChecks :is(small,.detail,p:nth-of-type(n+2)){display:none}
  #imagePreview.whole #previewChecks p{min-width:0;overflow:hidden;text-overflow:ellipsis}
- #imagePreview.whole #previewWords.steps:not(.open) p:not(:last-child){display:none}
- #imagePreview.whole #previewWords.steps:not(.open) p{--lines:2}
  #imagePreview.whole #imagePreviewSize{white-space:nowrap}
  #imagePreview.whole .zoom-sign:not([hidden]){top:calc(72px + env(safe-area-inset-top));bottom:auto} /* The buttons are at the lower edge. */
  #imagePreview.whole.bare>:is(.image-preview-head,#previewChecks,#previewAbout,#previewDeeds){opacity:0;visibility:hidden}
@@ -669,7 +644,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .tile.landing>img{visibility:hidden} /* It is there at once afterwards, without a second fade. */
 #flight{position:fixed;z-index:18;margin:0;object-fit:cover;pointer-events:none;border-radius:6px;transform-origin:0 0}
 @media(prefers-reduced-motion:no-preference){
- html:not(.motion-off) :is(.drawer:not(#setBox),#form,#about.open,.composer>.said>#notice){animation:rise .2s var(--ease)}
+ html:not(.motion-off) :is(.drawer:not(#setBox),#form,.composer>.said>#notice){animation:rise .2s var(--ease)}
  html:not(.motion-off) body>#toast{animation:rise .18s var(--ease)}
  html:not(.motion-off) .wall:not(.still)>#reel>.tile-slot{transition:left .22s var(--ease),top .22s var(--ease)}
 }

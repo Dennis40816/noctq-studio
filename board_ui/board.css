@@ -364,20 +364,19 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .fan-bin svg{width:16px;height:16px}
 
 .unfit{display:none!important}
-#previewDeeds,#previewAbout,.when-narrow{display:none} /* for a finger, see the narrower windows */
-/* What a picture was asked for, in letters that can be read at a glance. */
+#previewDeeds,.when-narrow{display:none} /* for a finger, see the narrower windows */
 /* Words that are cut short. A tap shows all of them, and a long text scrolls in its place. */
 .unfolds{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
 .unfolds.open{display:block;max-height:38dvh;overflow:auto;white-space:pre-line;scrollbar-width:thin}
-.told{display:grid;gap:var(--s2);font-size:16px;line-height:1.55;overflow-wrap:anywhere}
-.told p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,4);overflow:hidden;white-space:pre-line}
-.told.steps p{--lines:2}
+/* Keep the caption short. A press opens the same reader from either picture. */
+.told{display:grid;align-content:center;gap:var(--s1);min-width:0;min-height:44px;font-size:16px;line-height:1.55;overflow-wrap:anywhere;cursor:pointer}
+.told p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,2);overflow:hidden;white-space:pre-line;text-wrap:pretty}
+.told.steps p{--lines:1}
 .told b{margin-right:var(--s2);font-size:13px;color:var(--dim)}
-.told.open{overflow:auto;scrollbar-width:thin}
-.told.open p{display:block;overflow:visible} /* else each one shrinks to the height that is left, and nothing is there to scroll */
-.told.open b{display:block;margin:0}
-.told-row{display:flex;align-items:center;gap:var(--s2);min-height:36px;font-size:13px;color:var(--dim)}
+.told-row{display:flex;align-items:center;gap:var(--s2);font-size:13px;color:var(--dim)}
 .told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.told-row>button{flex:none;min-width:44px;height:44px}
+#previewAbout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:center;gap:var(--s4);padding-top:var(--s2)}
 /* A pull from the top, see board.js. */
 #pullSign{position:fixed;z-index:90;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:var(--s1);padding:var(--s2);border-radius:999px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);font-size:14px;white-space:nowrap;pointer-events:none}
 #pullSign[hidden]{display:none}
@@ -407,25 +406,13 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .side-body>section{display:grid;gap:var(--s2);justify-items:start}
 .side-body>section>.row{width:100%;min-height:var(--control)}
 #infoTyped{font-size:16px;line-height:1.65;overflow-wrap:anywhere}
-#infoTyped:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
+#infoTyped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#infoTypedMore{min-width:44px;min-height:44px}
 #infoSent{position:relative}
 #infoSent>summary{margin-right:calc(var(--control) + var(--s2));min-height:var(--control);align-content:center}
 #infoCopy{position:absolute;top:0;right:0}
 #infoCopy svg{width:18px;height:18px}
-/* The words of a picture, to copy or to put into the box. */
-#wordsDialog{width:min(600px,calc(100vw - 2*var(--s2)))}
-#wordsDialog[open]{display:grid;gap:var(--s4);align-content:start}
 .words-top h2{margin:0}
-#wordsList,#wordsBefore{display:grid;gap:var(--s2)}
-#wordsList>section,#wordsBefore>section{display:grid;gap:var(--s2);justify-items:start;padding:var(--s4);border-radius:14px;background:var(--hover)}
-.words-head{display:flex;align-items:center;gap:var(--s2);width:100%}
-.words-head h3{margin:0;font-size:15px}
-.words-head .quiet{flex:1;min-width:0;overflow:hidden;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.words-head .button{flex:none}
-.words-text{margin:0;width:100%;font-size:15px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
-.words-text:not(.open){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.words-text.quiet{font-size:14px}
-#wordsSteps>summary{padding:var(--s2) 0}
 #infoWords{justify-self:start}
 #infoPrompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.65;max-height:38dvh;overflow:auto;scrollbar-width:thin}
 /* What was found in a list, point by point: in a picture, or before a training begins. */
@@ -709,9 +696,9 @@ dialog::backdrop{background:#050609d9}
 dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 /* What goes away with a pull downwards shows it. */
 @media(max-width:820px) and (pointer:coarse),(max-width:960px) and (max-height:500px) and (pointer:coarse){
- :is(dialog:not(#imagePreview,#drawDialog,#queueDialog,#draftsDialog,#wordsDialog,#workflowInspector),[data-pulls]:not(.arts,#styleAnswer,#setBox,#about:not(.open)))::before,:is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head)::before{content:"";position:absolute;z-index:5;top:var(--s1);left:50%;width:36px;height:4px;border-radius:2px;background:#ffffff3d;pointer-events:none;transition:background .12s,scale .12s;translate:-50% 0}
+ :is(dialog:not(#imagePreview,#drawDialog,#queueDialog,#draftsDialog,#workflowInspector),[data-pulls]:not(.arts,#styleAnswer,#setBox))::before,:is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#workflowInspector>.image-preview-head)::before{content:"";position:absolute;z-index:5;top:var(--s1);left:50%;width:36px;height:4px;border-radius:2px;background:#ffffff3d;pointer-events:none;transition:background .12s,scale .12s;translate:-50% 0}
  /* The title stays while the rest scrolls, so there is always something to close it by. */
- :is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head){position:sticky;top:calc(-1*var(--side));z-index:6;margin:calc(-1*var(--side)) calc(-1*var(--side)) calc(-1*var(--s2));padding:var(--side) var(--side) var(--s2);background:inherit}
+ :is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#workflowInspector>.image-preview-head){position:sticky;top:calc(-1*var(--side));z-index:6;margin:calc(-1*var(--side)) calc(-1*var(--side)) calc(-1*var(--s2));padding:var(--side) var(--side) var(--s2);background:inherit}
  .lets-go::before,.lets-go>:first-child::before{background:var(--moon)!important;scale:1.5 1.25} /* let go now, and it closes */
 }
 :is(#queueDialog,#draftsDialog)[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
@@ -1357,9 +1344,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  /* A picture alone on the whole screen, and what can be done with it at the thumb. */
  #imagePreview{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:var(--night)}
  #imagePreview[open]{display:grid;grid-template:auto minmax(0,1fr) auto auto auto/minmax(0,1fr)}
- #previewAbout:not([hidden]){display:block;padding:var(--s2) var(--side) 0}
- #previewWords:not(.open){--lines:2}
- #previewWords.steps:not(.open) p{--lines:1}
+ #previewAbout{grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--s2);padding-inline:var(--side)}
  #imagePreview>.image-preview-head{padding:var(--s2) var(--side)}
  #imagePreviewTitle{position:absolute;clip-path:inset(50%)}
  #previewZoom{display:none} /* two fingers, or two taps, do the same */
@@ -1406,7 +1391,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #maskViewport{display:grid;place-items:safe center;max-height:none;container-type:size;scrollbar-width:none}
  #drawBase{max-height:100cqh}
  .when-narrow{display:revert}
- .told.open{max-height:38dvh}
  .batch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .batch-line{flex-direction:column;align-items:stretch}
  .by-mouse{display:none}
@@ -1548,15 +1532,12 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #talkForm>.row{flex-wrap:nowrap}
  #talkText{max-height:min(34dvh,3lh)}
  .next-step{row-gap:var(--s1)}
- .told.open{max-height:none;overflow:visible}
  .box{gap:var(--s2);padding:var(--s2)}
  /* The picture has the whole height, or it would be smaller here than on the canvas. */
  #imagePreview[open]{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr) min(330px,40%);grid-template-areas:"pic head" "pic about" "pic checks" "pic deeds"}
  #imagePreview>.image-preview-frame{grid-area:pic}
  #imagePreview>.image-preview-head{grid-area:head}
  #previewAbout:not([hidden]){grid-area:about;overflow:hidden auto;scrollbar-width:thin}
- #previewWords:not(.open){--lines:6}
- #previewWords.steps:not(.open) p{--lines:3}
  #previewChecks{grid-area:checks}
  #previewDeeds:not([hidden]){grid-area:deeds;flex-wrap:wrap}
  #previewDeeds>*{min-width:0;flex:1 1 auto}
@@ -1641,7 +1622,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .sheet .switch label>span{display:grid;place-items:center;width:100%}
  :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
  .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]),#shortText>label{min-height:40px}
- #wordsAfterRow{min-height:44px}
  input[type=range]{height:40px}
  #imagePreviewMenu summary{min-width:40px;min-height:40px}
 }
