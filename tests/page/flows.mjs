@@ -1282,7 +1282,7 @@ const flows = {
     await at([844, 390]); await p.run(`document.querySelector('#prompt').focus()`); await sleep(100); assert.deepEqual(await p.run(`[document.activeElement.id,${shown('#isleSay')},${shown('#emergencyStop')}]`), ['prompt', true, true]); await p.run(`document.activeElement.blur()`);
     // One that waits is taken out, and one that is there already is shown.
     await at([390, 844]); await isle.open(); await isle.press('cancel', await p.run(`data.line[0].id`)); await p.until(`data.line.length===1&&data.line[0].text==='山上的小屋'&&document.querySelectorAll('#isleRows [data-act=cancel]').length===1`, 'it leaves the line'); assert.equal(await p.run(sheet), true);
-    await p.click('#islePic .cell.ready'); await p.until(`${closed}&&studio.current()===data.batch.ids[0]`, 'the first one of the series'); await p.type('#prompt', '');
+    await p.click('#islePic .cell.ready'); await p.until('readDialog.open', 'its words'); await p.click('#readShow'); await p.until(`!readDialog.open&&${closed}&&studio.current()===data.batch.ids[0]`, 'the first one of the series'); await p.type('#prompt', '');
     await isle.open(); await p.click('#isleRows [data-key=train] .i-hit'); await p.until(`document.querySelector('#trainDialog').open&&${closed}`, 'the window of the training'); await shut();
     await isle.open(); await p.click('#lineOpen'); await p.until(`document.querySelector('#queueDialog').open&&${closed}`, 'the list of what waits'); await p.click('#queueDialog .image-preview-close');
     // Closed its width stands still while it counts.
@@ -1867,7 +1867,7 @@ const flows = {
     const few = await p.run(`document.querySelector('#aboutWords').clientHeight`); await tap('#aboutMore'); assert.equal(await p.run(text('#aboutMore')), '收起'); assert.ok(await p.run(`document.querySelector('#aboutWords').clientHeight`) > few, 'more of the words'); await tidy('all the words of a picture'); await phones('all the words of a picture'); await p.phone(390, 844);
     // Another picture shows its own words, short again. It moves with the finger, and slides in.
     const [x, y] = await middle('#canvasFrame'); await p.run(`window.slid=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.classList?.contains('slide'))slid++;}).observe(document.querySelector('#canvasFrame'),{childList:true,subtree:true})`);
-    await drag([x + 90, y], [x - 60, y], false); assert.ok(await p.run('slid') > 0, 'the next picture comes along'); await touch('touchEnd'); await p.until(`${now}===1`, 'the next picture'); await p.until(`!document.querySelector('#canvasFrame .slide')`, 'and stands still');
+    await drag([x - 60, y], [x + 90, y], false); assert.ok(await p.run('slid') > 0, 'the next picture comes along'); await touch('touchEnd'); await p.until(`${now}===1`, 'the next picture'); await p.until(`!document.querySelector('#canvasFrame .slide')`, 'and stands still');
     assert.deepEqual(await p.run(`[${text('#aboutWords')},${shown('#aboutMore')}]`), ['a green teapot', false]);
     // To write, and back. The words that were typed stay.
     await tap('#canvasEdit'); await p.until(shown('#prompt')); assert.equal(await p.run(shown('#about')), false); await p.type('#prompt', 'make it blue'); await p.run('prompt.blur()'); await tap('#backToLook'); assert.deepEqual(await p.run(`[${shown('#about')},${shown('#prompt')},prompt.value]`), [true, false, 'make it blue']);
@@ -1954,7 +1954,7 @@ const flows = {
     const long = '清晨的老街剛下過雨，石板路面映著兩側木造店家的暖黃燈光。一位穿深藍色風衣的女子撐著透明雨傘走在畫面右側。'.repeat(6);
     await p.phone(390, 844); await p.go(HOME); await p.run(`document.querySelector('#writeDetails').checked&&document.querySelector('#writeDetails').click()`); for (const words of ['a red fox', 'a green teapot', long]) await make(words);
     // A picture slides in, and the page goes to another one before it is all there: nothing of the first one stays.
-    const [x, y] = await middle('#canvasFrame'); await drag([x + 90, y], [x - 60, y]); await p.until(`studio.current()===data.jobs[1].id`); await p.run('studio.show(data.jobs[0])');
+    const [x, y] = await middle('#canvasFrame'); await drag([x - 60, y], [x + 90, y]); await p.until(`studio.current()===data.jobs[1].id`); await p.run('studio.show(data.jobs[0])');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('#canvasFrame .slide')].filter(e=>e.dataset.of!==data.jobs[0].result.url).length`), 0);
     // The words beside the picture on a phone that is turned, and every button of the large picture on the screen.
     await p.phone(844, 390); await sleep(200); assert.equal(await p.run(`getComputedStyle(document.querySelector('.told p')).webkitLineClamp`), '6');
