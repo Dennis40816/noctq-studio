@@ -309,7 +309,7 @@ function createIsland(){
 
  // ---- the page ----
  let kind='',holding=false;
- const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
+ const visible=()=>Math.min(noctqUnder.high(),window.visualViewport?.height??innerHeight);
  function layout(v){
   const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,w=two?Math.min(vw-2*gap,880):Math.min(vw-2*gap,560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
   const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;

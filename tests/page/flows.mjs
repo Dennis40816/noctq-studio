@@ -149,7 +149,7 @@ async function phones(where) {
 // With a finger every list comes to its end, and what stands there is on the screen. Nothing that has to be read or pressed is cut off below.
 const LONG = '一位成年女子坐在窗邊的木椅上，午後的陽光從左邊照進來。'.repeat(28);
 const FRONT = `[...document.querySelectorAll('#moreBox')].find(e=>e.checkVisibility())??[...document.querySelectorAll('.pop[open]>.sheet')].filter(e=>e.checkVisibility()).at(-1)??[...document.querySelectorAll('.side,.history,#desktop>#styleAnswer')].find(e=>e.checkVisibility())??document.body`; // An open sheet lies over the page, and a push beside it closes it. So does a panel.
-const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??${FRONT};
+const SCROLLS = `(()=>{const w=innerWidth,h=noctqUnder.high(),open=[...document.querySelectorAll('dialog[open]')],root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??${FRONT};
   const over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1,out=[];window.lists=[];
   for(const e of [root,...root.querySelectorAll('*')]){
     if(!over(e)||e.clientHeight<30||!e.checkVisibility({visibilityProperty:true}))continue;
@@ -157,16 +157,16 @@ const SCROLLS = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.queryS
     for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>t+14&&!at;y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);if(e.id==='desktop'&&q?.closest('.composer,#canvasToolbar,.batch-strip,#toWall,#reelAll,#reelTop'))continue;while(q&&!over(q))q=q.parentElement;if(q===e)at=[x,y,t+12];}
     if(at){window.lists.push(e);out.push([e.id||e.className||e.tagName,...at]);}
   }return out})()`;
-const FINGER = n => `(()=>{const e=window.lists[${n}],r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(innerHeight,r.bottom),right=Math.min(innerWidth,r.right),over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1;let far=null;
+const FINGER = n => `(()=>{const e=window.lists[${n}],r=e.getBoundingClientRect(),l=Math.max(0,r.left),t=Math.max(0,r.top),b=Math.min(noctqUnder.high(),r.bottom),right=Math.min(innerWidth,r.right),over=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1;let far=null;
   for(const fx of [.5,.2,.8,.05,.95])for(let y=b-14;y>Math.max(t+14,far?.[1]??0);y-=9){const x=l+(right-l)*fx;let q=document.elementFromPoint(x,y);if(e.id==='desktop'&&q?.closest('.composer,#canvasToolbar,.batch-strip,#toWall,#reelAll,#reelTop'))continue;while(q&&!over(q))q=q.parentElement;if(q===e){far=[x,y,t+12];break;}}return far})()`; // Where it has the longest way. What stands still over the page moves nothing.
-const LEFT = n => `(()=>{const e=window.lists[${n}],w=innerWidth,h=innerHeight,r=e.getBoundingClientRect(),out=[],rest=Math.round(e.scrollHeight-e.clientHeight-e.scrollTop);
+const LEFT = n => `(()=>{const e=window.lists[${n}],w=innerWidth,h=noctqUnder.high(),r=e.getBoundingClientRect(),out=[],rest=Math.round(e.scrollHeight-e.clientHeight-e.scrollTop);
   if(rest>2)out.push('stops '+rest+' px before its end');if(r.bottom>h+1)out.push('ends '+Math.round(r.bottom-h)+' px below the screen');
   if(e.tagName!=='TEXTAREA'){const last=[...e.querySelectorAll('button,a,summary,select,input,textarea,p,span,h2,h3,small,li,label,img')].filter(q=>q.checkVisibility({visibilityProperty:true,opacityProperty:true})&&q.getBoundingClientRect().height>6&&q.getBoundingClientRect().width>6&&!q.closest('.visually-hidden')&&!(e.id==='desktop'&&q?.closest('.composer,#canvasToolbar,.batch-strip,#toWall,#reelAll,#reelTop')))
     .map(q=>[q,q.getBoundingClientRect()]).filter(([,b])=>b.right>0&&b.left<w).sort((a,b)=>b[1].bottom-a[1].bottom)[0];
     if(last){const [q,b]=last,name=(q.id||q.className||q.tagName)+' "'+(q.textContent||q.ariaLabel||'').trim().slice(0,14)+'"';if(b.bottom>Math.min(h,r.bottom)+1)out.push(name+' ends '+Math.round(b.bottom-Math.min(h,r.bottom))+' px too low');
       else{const hit=document.elementFromPoint(b.left+b.width/2,b.bottom-Math.min(6,b.height/2));if(hit&&!q.contains(hit)&&!hit.contains(q)&&(!e.contains(hit)||e.id==='desktop'&&hit.closest('.composer,#canvasToolbar')))out.push(name+' is behind '+(hit.id||hit.className||hit.tagName));}}}
   return out})()`;
-const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??${FRONT},out=[];
+const LOST = `(()=>{const w=innerWidth,h=noctqUnder.high(),open=[...document.querySelectorAll('dialog[open]')],root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??${FRONT},out=[];
   for(const e of root.querySelectorAll('button,a,summary,select,input:not([type=file]),textarea,p,h2,h3,small,li,label,img')){
     if(!e.checkVisibility({visibilityProperty:true,opacityProperty:true})||e.closest('.visually-hidden,#glow,#canvasFrame,.image-preview-frame,.compare-track,#aspectRow,#sizeRow'))continue;
     const r=e.getBoundingClientRect(),name=(e.id||e.className.baseVal||e.className||e.tagName)+' "'+(e.textContent||e.ariaLabel||'').trim().slice(0,14)+'"';if(r.width<6||r.height<6)continue;
@@ -180,10 +180,10 @@ const LOST = `(()=>{const w=innerWidth,h=innerHeight,open=[...document.querySele
     if(!lost&&e.matches('button,summary')&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().right>r.right-1)lost='has more words than room';}
     if(lost&&getComputedStyle(e).webkitLineClamp==='none')out.push(name+' '+lost);
   }return [...new Set(out)].slice(0,12)})()`;
-async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 560], [844, 390]]) {
+async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 560], [844, 390], [412, 780, 64]]) { // The last one: a browser covers so much of the page at the bottom.
   const bad = [], [w, h] = await p.run('[innerWidth,innerHeight]'), hand = fingersOf(p);
-  for (const [width, height] of sizes) {
-    await p.phone(width, height); await sleep(150);
+  for (const [width, height, under = 0] of sizes) {
+    await p.phone(width, height); await p.run(`noctqUnder.set(${under})`); await sleep(150);
     const said = x => bad.push(`${where} ${width}x${height}: ${x}`), lists = await p.run(SCROLLS);
     for (const x of await p.run(LOST)) said(x);
     if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `ends-${where.replaceAll(' ', '-')}-${width}x${height}-0.png`));
@@ -198,7 +198,7 @@ async function ends(where, sizes = [[390, 844], [412, 700], [360, 640], [300, 56
       if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `ends-${where.replaceAll(' ', '-')}-${width}x${height}-${n + 1}.png`));
     }
   }
-  await p.touch(false); await p.size(w, h); await sleep(60);
+  await p.run(`noctqUnder.set(0)`); await p.touch(false); await p.size(w, h); await sleep(60);
   return bad;
 }
 // What a walk through the phone page finds, one place after the other. Whatever cannot be opened is a finding too.

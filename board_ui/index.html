@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/static/wall.css?v={{assets}}">
 <link rel="stylesheet" href="/static/home.css?v={{assets}}">
 <link rel="stylesheet" href="/static/simple.css?v={{assets}}">
+<script defer src="/static/under.js?v={{assets}}"></script>
 <script defer src="/static/folders.js?v={{assets}}"></script>
 <script defer src="/static/steps.js?v={{assets}}"></script>
 <script defer src="/static/wall.js?v={{assets}}"></script>
@@ -705,6 +706,7 @@
   <h3 id="settingsMoreTitle" class="layer-name">其他</h3>
   <div class="layer-part" role="group" aria-labelledby="motionTitle"><h4 id="motionTitle" class="layer-title">畫面</h4>
    <label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label>
+   <label class="prompt-option" hidden><input type="checkbox" id="underBar"> 避開 Brave 下方的工具列</label>
   </div>
   <div class="folds">
    <details class="fold"><summary><span>開發用：檢查回放封裝</span><small>核對一個 ZIP</small></summary><p class="quiet">僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details>

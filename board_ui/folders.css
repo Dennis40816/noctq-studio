@@ -63,12 +63,12 @@
  .history #reload{display:none} /* a pull does the same */
  #trash{padding-inline:var(--s2)}
  .history #trash .when-wide{display:none} /* its picture and its number say it, so the name of the place has the room */
- .folder-dialog[open]{margin:auto auto calc(var(--s2) + env(safe-area-inset-bottom));width:min(620px,calc(100vw - 2*var(--s2)));max-height:calc(100dvh - 60px)}
+ .folder-dialog[open]{margin:auto auto calc(var(--s2) + var(--below));width:min(620px,calc(100vw - 2*var(--s2)));max-height:calc(var(--tall) - 60px)}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
 }
 @media(max-width:960px) and (max-height:500px){
  .history>.side-head{min-width:0;max-width:48vw}
- .folder-dialog[open]{margin:auto;max-height:calc(100dvh - 2*var(--s2))}
+ .folder-dialog[open]{margin:auto;max-height:calc(var(--tall) - 2*var(--s2))}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
 }
 @media(max-width:520px){
