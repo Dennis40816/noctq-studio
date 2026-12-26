@@ -159,7 +159,7 @@
  [data-view=home] #setBox>#setEnd{order:2}
 }
 /* A low page: what was learnt takes one row, and the hint has said its word. */
-@media(max-height:500px){
+@media(max-height:700px){
  #intentHint:has(~#adoptedStyle:not([hidden])){display:none}
  .style-adopted:not([hidden]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:var(--s2)}
  .style-adopted:has(details[open]){display:block}

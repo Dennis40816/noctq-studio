@@ -2403,7 +2403,7 @@ function giveBack(id,batch,known){
  if(!same&&!text.trim())return false;
  if(here){
   touchComposer();if(!slots[0]&&o.previous){const j=data.jobs.find(x=>x.id===o.previous&&x.result);if(j)draftBox.base(j);}
-  if(sent&&same){art=sent.art;artPicked=true;if(kind==='new')noctqPlaces.put(sent.places);if(sent.slots[0]===slots[0]){size.value=sent.size;backdrop=sent.backdrop;}}
+  if(sent&&same){art=sent.art;artPicked=true;if(box.kind==='new')noctqPlaces.put(sent.places);if(sent.slots[0]===slots[0]){size.value=sent.size;backdrop=sent.backdrop;}}
   written=mark;prompt.value=text;
  }else studio.lay({text,written:mark,...(!box.slots[0]&&o.previous?{wants:{id:o.previous,since:0}}:{}),...(sent&&same&&sent.slots[0]===box.slots[0]?{size:sent.size,backdrop:sent.backdrop}:{})});
  if(sent&&same){quantity.value=sent.quantity;if(sent.seed&&!testSeed.value){testSeed.value=sent.seed;noctqChain.borrow(true);}}

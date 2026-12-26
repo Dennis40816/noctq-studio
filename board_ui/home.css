@@ -118,9 +118,13 @@ span.sq{background:#ffffff08}
 @media(max-height:700px) and (max-width:959px){
  [data-view=home] #setBox:not([hidden]){--setting-row:var(--s2);--control:44px;--go-height:48px}
 }
-/* The extra batch choice needs one more row. Keep the same clearance at the action. */
+/* The extra batch choice and who is in front need one more row. Keep the same clearance at the action. */
 @media(max-height:780px) and (max-width:959px){
- [data-view=home] #setBox:has(#varyRow:not([hidden])){--setting-row:var(--s2)}
+ [data-view=home] #setBox:has(:is(#varyRow,#placesRow):not([hidden])){--setting-row:var(--s2)}
+}
+/* With both of them, on a taller phone too. */
+@media(max-height:900px) and (max-width:959px){
+ [data-view=home] #setBox:has(#varyRow:not([hidden])):has(#placesRow:not([hidden])){--setting-row:var(--s2);--control:44px}
 }
 @media(max-width:599px) and (max-height:600px){
  /* Keep the quick choices in a single row above the sticky action. */

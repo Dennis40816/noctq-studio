@@ -119,6 +119,11 @@ async function tidy(where) {
         if(free)continue;
       }
       if(e.matches('.tile-count')&&getComputedStyle(e).pointerEvents==='none'&&e.parentElement.contains(hit))continue; // for a finger the number is part of its picture
+      if(hit?.closest('#setEnd')&&e.closest('#setBox')){ // the button stays at the bottom while the settings scroll by, and each of them has to come out from under it
+        const list=e.closest('#setBox'),was=list.scrollTop;list.scrollTop=list.scrollHeight;
+        const b=e.getBoundingClientRect(),free=e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));list.scrollTop=was;
+        if(free)continue;
+      }
       const panel=hit?.closest('.side,.history,.sheet,.drawer,#about.open,#styleAnswer,#isleSheet,#isleShade,#setShade'); // The closed island is none of them. It covers nothing.
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
         let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom||x<b.left||x>b.right))clipped=true;q=q.parentElement;}
@@ -349,6 +354,7 @@ const flows = {
       await see('home', '#homeAll');
       await press('#setOpen'); await see('new', '#setBox');
       await press('#exampleMenu summary'); await see('advanced', '#exampleMenu .sheet');
+      await p.run(`noctqPlaces.put([{things:[{name:'藍色花瓶'},{name:'白色盤子'},{name:'黃色檸檬',seen:'露出來的半顆'}]},{things:[{name:'木桌'},{name:'黑貓',how:'all'}]}]);noctqPlaces.open()`); await see('places', '#placesDialog'); await p.run('noctqPlaces.put([])');
       await start(); await press('#homeArt'); await see('styles', '#artMenu .sheet');
       await press('#artImport'); await see('files', '#importDialog');
       await start(); await press('#homeAll'); await p.until('studio.onWall()');
@@ -4441,7 +4447,7 @@ const flows = {
     for (let n = 0; n < 50 && await p.run(writing) !== '衣服要寫材質|rich|0'; n++) await sleep(100);
     assert.equal(await p.run(writing), '衣服要寫材質|rich|0');
     const writer = `document.querySelector('#trainWriter')`, chosen = `fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述模型'])`;
-    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['Qwen3-VL 8B · ComfyUI', 'Qwen3-VL 8B Uncensored · ComfyUI', 'Qwen3.6-35B · Ollama（較慢）', 'Qwen4 · Ollama（較慢）', 'Qwen3.6-35B-Uncensored:Q8（較慢）', 'Qwen4 · Ollama-35B'], 'a long name is shown short, unless two would be the same');
+    assert.deepEqual(await p.run(`[...${writer}.options].map(o=>o.textContent)`), ['Qwen3-VL 8B · ComfyUI', 'Qwen3-VL 8B Uncensored · ComfyUI', 'Qwen3.6-35B · Ollama（較慢）', 'Qwen4 · Ollama（較慢）', 'Qwen3.6-35B-Uncensored:Q8 · Ollama（較慢）', 'Qwen4-35B · Basalt'], 'a long name is shown short, unless two would be the same');
     await tidy('who writes the descriptions'); await look('writer');
     for (const name of ['ollama:mine-qwen4:32k', 'basalt:Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB', 'ollama', 'builtin']) {
       await change(writer, name); for (let n = 0; n < 50 && await p.run(chosen) !== name; n++) await sleep(100);

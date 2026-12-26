@@ -14,6 +14,7 @@ SYSTEM = (
     'The same thing may stand in several places, and it can be the nearest at one of them and behind at another. '
     'Follow the order that the request tells. When it does not tell it, choose the usual one. '
     'What stands, sits or hides behind another thing comes after that thing, also when a part of it looks out: 男孩躲在門後，只露出半張臉 is first 門, then 男孩 with seen 半張臉. '
+    'What somebody holds or puts before the body or the face comes before the person: 店員把箱子抱在胸前 is first 箱子, then 店員. '
     'Keep one thing whole. A part of a person is a thing of its own only when it is on another side than the rest: hands behind the back are first the person with the clothes, then 他的雙手 with "all"; '
     'arms around a pillar are first 他的雙臂, then the pillar, then the person. '
     'name is in the language of the request and in its full words, clothes and colours included, so that nobody has to guess which one is meant: '
