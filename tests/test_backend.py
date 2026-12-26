@@ -1018,6 +1018,28 @@ class LeftForTheNext(unittest.TestCase):
                 asyncio.run(noctq_basalt.ensure(None))
             noctq_basalt.health.assert_awaited_once_with(None, .5)
 
+    def test_an_engine_that_never_says_a_word_is_started_once_more(self):
+        silent, slow, well = [None], [{'status': 'starting'}, {'status': 'starting'}, {'status': 'ok'}], [{'status': 'ok'}]
+        for says, starts, works in (((silent, silent), 2, False), ((silent, well), 2, True), ((slow,), 1, True)):  # A slow one says that it still starts.
+            begun, running = [], []
+
+            async def health(session, seconds):
+                left = says[len(begun) - 1] if running else [None]
+                return left.pop(0) if len(left) > 1 else left[0]
+
+            def launch(wanted, file):
+                begun.append(wanted)
+                running.append(1)
+
+            with self.subTest(starts=starts, works=works), mock.patch.multiple(
+                    noctq_basalt, SILENT=.2, READY=3, settings=dict, launch=launch, health=health, ours=lambda: running or None, end=lambda: running.clear() or True, learn=mock.AsyncMock(), CONFIG=mock.Mock()):
+                try:
+                    asyncio.run(noctq_basalt._ensure(None))
+                    self.assertTrue(works)
+                except noctq_basalt.Away:
+                    self.assertFalse(works)
+                self.assertEqual(len(begun), starts)
+
     def test_words_for_a_picture_wait_a_moment_for_the_descriptions(self):
         for state, kept, seconds, ours in (('free', None, 0, True), ('warm', 'image', 0, True), ('warm', 'vision', 5, False), ('warm', 'vision', 25, True), ('warm', 'chat', 99, False), ('warm', None, 99, False), ('busy', None, 99, False)):
             with self.subTest(state=state, kept=kept, seconds=seconds), mock.patch.object(noctq_ahead, 'LEASE', mock.Mock(describe=lambda: {'state': state, 'seconds': seconds, 'waiting': []}, kept=lambda: kept)):

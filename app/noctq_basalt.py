@@ -33,6 +33,7 @@ CONTEXT = 32768
 AT_ONCE = 4  # Questions that the engine answers at the same time. "max-running" in basalt_options, or in the options of one model, says another number.
 LEFT = max(330, CONFIG.keep_model_seconds + 30)  # Seconds until the engine gives the card back by itself, when the program that kept the model is gone. So it has to be longer than anybody keeps one.
 SLOW, READY = 15, 40  # Seconds for one word from our own engine, and until it is ready. A slow one is not gone.
+SILENT = 15  # Seconds until an engine that was just started and never said a word counts as stuck. It usually answers after two or three.
 GOING = 8  # Seconds to let go of the card. After that the engine is ended.
 NO_ENGINE = 'Basalt 沒有啟動。可到設定把助手改成別的模型。'
 UNFINISHED = 'Basalt 沒有完成這次回覆，請再試一次。'
@@ -124,6 +125,16 @@ async def _ensure(session):
         raise Away(NO_ENGINE)
     if not CONFIG.basalt_exe or not CONFIG.basalt_exe.is_file():
         raise Away(NO_ENGINE)
+    for hears in (SILENT, READY):  # Now and then the program is there and never opens its port. Once more is enough then.
+        launch(wanted, file)
+        if await ready(session, hears):
+            return await learn(session, again=True)
+        if hears == SILENT and not await asyncio.to_thread(end) and ours():
+            break
+    raise Away(NO_ENGINE)
+
+
+def launch(wanted, file):
     wipe()
     TEMP.mkdir(parents=True, exist_ok=True)
     (HOME / 'key').write_text(secrets.token_urlsafe(24), 'utf-8')
@@ -131,9 +142,6 @@ async def _ensure(session):
     made = subprocess.Popen([str(CONFIG.basalt_exe), 'serve', '--config', str(file), '--api-key-file', str(HOME / 'key')], cwd=HOME, env={**os.environ, 'TEMP': str(TEMP), 'TMP': str(TEMP)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     (HOME / 'running.json').write_text(json.dumps([made.pid, process_key(made.pid)]), 'utf-8')
-    if not await ready(session):
-        raise Away(NO_ENGINE)
-    await learn(session, again=True)
 
 
 async def learn(session, again=False):
@@ -149,12 +157,18 @@ async def learn(session, again=False):
         pass  # The question goes on without it.
 
 
-async def ready(session):
-    """Wait until our engine takes questions. It may still start, for somebody who did not want to wait for it. False when it ended or says nothing."""
-    until = time.monotonic() + READY
-    while ours() and time.monotonic() < until:
-        if (await health(session, SLOW) or {}).get('status') == 'ok':
+async def ready(session, hears=None):
+    """Wait until our engine takes questions. It may still start, for somebody who did not want to wait for it. False when it ended or says nothing.
+
+    hears: seconds within which it has to say anything at all, also that it still starts."""
+    began, heard = time.monotonic(), False
+    while ours() and time.monotonic() < began + READY:
+        state = await health(session, SLOW)
+        if (state or {}).get('status') == 'ok':
             return True
+        heard = heard or bool(state)
+        if not heard and time.monotonic() - began >= (hears or READY):
+            return False
         await asyncio.sleep(.5)
     return False
 
