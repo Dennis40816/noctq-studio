@@ -1,187 +1,83 @@
-/* The newest pictures of a group, spread out beside the place that stands for it.
-   A finger swipes up from the row below the picture, sideways on the wall, or taps the number on a card of the library. That only spreads them out:
-   nothing is chosen before the finger is up and taps one. A finger that only rests does nothing.
-   The mouse waits a moment on the row or on a number, or presses the number. The keyboard has the number, and one arrow in the strip. */
+/* Numbers, the strip's up arrow and a swipe all open the same sheet.
+   A mouse can also rest on a group for a glance at its newest pictures. */
 (() => {
  'use strict';
- const MOST=5,REST=350;
- const fan=document.createElement('div'),grid=document.createElement('div'),words=document.createElement('p'),foot=document.createElement('div');
- const bin=btn('',()=>{const {id,trigger,where}=from;close();void trashFamily(id,trigger,null,where);},'button fan-bin');foot.className='fan-foot';
- fan.id='fan';fan.popover='manual';fan.hidden=true;fan.setAttribute('role','group');grid.className='fan-grid';words.className='fan-words';foot.append(words,setIcon(bin,'整組移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));bin.append('刪整組');bin.tabIndex=-1;fan.append(grid,foot);document.body.append(fan);
- // from: what is spread out now, and where: only those that lie together, see folders.js. slide: the finger that opened it is still down. hover: it goes when the mouse leaves.
- let from=null,filled='',leaving=0,resting=null,rest=0,swallow=0;
- const holder=trigger=>trigger.closest('[data-family]'),inLibrary=trigger=>!!trigger.closest('#history');
- const sizeOf=(id,where=from?.where)=>groupAt(id,where),going=j=>['waiting','queued','running'].includes(j.status);
- const members=(id,where=from?.where??'')=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where);
- const buttons=()=>[...grid.children],short=j=>asked(j).replace(/\s+/g,' ').trim()||kindName(j);
-
- function fill(){
-  const {id}=from,all=members(id),size=Math.max(sizeOf(id),all.length),shown=all.slice(0,MOST),now=studio?.current();
-  const key=JSON.stringify([size,now,shown.map(j=>[j.id,j.status,j.stage,j.missing,j.result?.url,j.step])]);if(key===filled)return;filled=key;
-  const had=document.activeElement?.closest?.('#fan')&&document.activeElement.dataset.id;
-  // The cells stand in the shape of the cover, and as large as six of them find room.
-  const cells=shown.length+1,low=innerHeight<500,columns=low?cells:cells===4?2:Math.min(3,cells),cover=shown.find(j=>j.result)?.result.size,shape=Math.max(.8,Math.min(1.5,cover?.[1]?cover[0]/cover[1]:4/3));
-  const space=spacing('s2'),frame=2*(space+spacing('side'));
-  const wide=Math.min(finger.matches?132:150,(innerWidth-frame-space*(columns-1))/columns,((innerHeight-frame-spacing('control'))/Math.ceil(cells/columns)-space)*shape);
-  grid.style.gridTemplateColumns='repeat('+columns+','+Math.floor(wide)+'px)';grid.style.setProperty('--shape',String(shape));
-  const old=new Map(buttons().map(b=>[b.dataset.id,b]));
-  grid.replaceChildren(...shown.map(j=>{
-   const number=size-all.indexOf(j),none=noPicture(j),kept=old.get(j.id),same=kept?.dataset.url===(j.result?.url??'')+none,cell=same?kept:document.createElement('button');
-   if(!same){
-    cell.type='button';cell.className='fan-pic';cell.dataset.id=j.id;cell.dataset.url=(j.result?.url??'')+none;cell.tabIndex=-1;
-    if(none)cell.append(...lacking(j));
-    else{const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url,j.result.url);showClear(x,j.result);cell.append(x);}
-    const mark=document.createElement('span');mark.className='fan-number';cell.append(mark);cell.onclick=()=>pick(j.id);
-   }
-   cell.lastChild.textContent=j.status!=='running'?number:j.total>0&&j.step?Math.round(j.step/j.total*100)+'%':'…';
-   cell.dataset.words=short(j);cell.setAttribute('aria-label','版本 '+number+(none?'，'+none:'')+'：'+short(j).slice(0,40));
-   if(j.id===now)cell.setAttribute('aria-current','true');else cell.removeAttribute('aria-current');
-   return cell;
-  }),(()=>{
-   const cell=old.get('all')??document.createElement('button');cell.type='button';cell.className='fan-all';cell.dataset.id='all';cell.tabIndex=-1;cell.onclick=()=>pick('all');
-   cell.textContent=size>shown.length?'全部 '+size+' 張':'看整組';cell.dataset.words='對照、收藏、下載，或整組移到垃圾桶';return cell;
-  })());
-  bin.title=allToTrash(size);bin.setAttribute('aria-label',bin.title);bin.hidden=all.some(going);
-  fan.setAttribute('aria-label','這組最近的 '+shown.length+' 張，共 '+size+' 張');
-  if(had)(buttons().find(b=>b.dataset.id===had)??grid.firstChild).focus({preventScroll:true});
-  say();
- }
- // The line below tells what was asked for in the picture under the mouse or the keyboard.
- function say(){
-  const at=from?.slide?null:grid.querySelector(':focus-visible')??grid.querySelector(':hover'),text=at?at.dataset.words:'點一張來看';if(words.textContent!==text)words.textContent=text;
- }
- function place(){
-  const {trigger,at}=from,a=(inLibrary(trigger)&&trigger.matches('.job-family')?holder(trigger).querySelector('.preview'):trigger).getBoundingClientRect(),b=fan.getBoundingClientRect();
-  const space=spacing('s2');
-  const inside=(v,size,room)=>Math.max(space,Math.min(v,room-size-space)),under=Math.max(space,document.querySelector('#islePill').getBoundingClientRect().bottom+space); // The island stays free where it can.
-  let left=inside(a.left+a.width/2-b.width/2,b.width,innerWidth),top;
-  if(at){ // Never under the finger that opened it.
-   const above=Math.min(a.top-space,at.y-28)-b.height,over=at.y-28-b.height;
-   if(above>=under)top=above;else if(over>=under)top=under;
-   else if(at.y+36+b.height<=innerHeight-space)top=at.y+36;
-   else if(over>=space)top=space;
-   else{top=inside(at.y-b.height/2,b.height,innerHeight);const side=at.x>innerWidth/2?at.x-40-b.width:at.x+40;left=inside(side,b.width,innerWidth);}
-  }else top=a.top-space-b.height>=under?a.top-space-b.height:a.bottom+space+b.height<=innerHeight-space?a.bottom+space:inside(Math.max(under,a.top),b.height,innerHeight);
-  fan.style.left=Math.round(left)+'px';fan.style.top=Math.round(top)+'px';
- }
- function open(trigger,{focus=false,hover=false,at=null}={}){
-  const id=holder(trigger)?.dataset.family,where=holder(trigger)?.dataset.place??'';if(!id||sizeOf(id,where)<2||document.querySelector('dialog[open]'))return false;
-  if(from)close();
-  clearTimeout(rest);from={trigger,id,where,hover,at,slide:false};filled='';
-  (trigger.closest('#history')??document.body).append(fan); // A press on it is then a press in the library, which stays open.
-  fill();fan.hidden=false;fan.showPopover();place();trigger.setAttribute('aria-expanded','true');
-  if(focus)grid.firstChild.focus({preventScroll:true});
-  // Not all of the newest ones may be loaded yet.
-  if(members(id).length<Math.min(sizeOf(id),MOST))void wholeFamily(id,where).then(()=>{if(from?.id===id){fill();place();}},()=>{});
-  return true;
- }
- function close(back=false){
-  if(!from)return;
-  const {trigger}=from,inside=fan.contains(document.activeElement);from=null;clearTimeout(leaving);
-  fan.hidePopover();fan.hidden=true;fan.removeAttribute('open');trigger.removeAttribute('aria-expanded');
-  if((back||inside)&&trigger.isConnected)trigger.focus({preventScroll:true});
- }
- function pick(id){
-  const {trigger,id:group,where}=from,job=data.jobs.find(j=>j.id===id);close();
-  if(id==='all'){const any=members(group,where)[0];if(any)window.noctqBatchView.openVersions(any.id,trigger);return;}
-  if(!job)return;
-  openImagePreview(job,trigger,()=>members(group,where),null);
- }
- // Two fingers on one of them, see bringLarge: it goes to the whole screen, and these are put away.
- function large(img,job){const trigger=from?.trigger??null;close();return [job,trigger,()=>members(familyOf(job),placeOf(job)),img];}
- // The number on a card or in the strip: it opens, and it closes again.
- function press(trigger,e){
-  if(from?.trigger===trigger&&!from.hover)return close();
-  if(from?.trigger===trigger){from.hover=false;return;}
-  resting=trigger;open(trigger,{focus:e.detail===0});
- }
- function sync(){
-  if(!from)return;
-  if(!from.trigger.isConnected||holder(from.trigger)?.dataset.family!==from.id||(holder(from.trigger).dataset.place??'')!==from.where||sizeOf(from.id)<2)return close();
-  fill();if(!from.slide)place();
+ function open(id,trigger,focus=false){
+  if(!id||!trigger.isConnected||document.querySelector('dialog[open]'))return;
+  close();
+  window.noctqBatchView.openVersions(id,trigger);
+  if(focus)document.querySelector('.batch-dialog[open] .batch-open')?.focus();
  }
 
- // ---- a finger
- const wired=new WeakSet();
- let down=null; // Where a finger came down on the pictures that are spread out.
- let alone=null; // Forgets the one finger that is down.
- function wire(trigger){
-  if(wired.has(trigger))return;wired.add(trigger);
-  let start=null;
-  const drop=()=>{start=null;};
-  const spread=(x,y)=>{if(!open(trigger,{at:{x,y}}))return;from.slide=true;say();navigator.vibrate?.(8);};
-  trigger.addEventListener('pointerdown',e=>{
-   drop();if(e.pointerType==='mouse'||!e.isPrimary||!holder(trigger)?.classList.contains('stacked'))return;
-   alone=drop;start={x:e.clientX,y:e.clientY};
-  });
-  trigger.addEventListener('pointermove',e=>{
-   if(!start||!e.isPrimary||from?.slide)return;
-   const [dx,dy]=[e.clientX-start.x,e.clientY-start.y];
-   const [out,along]=reelStands()?[Math.abs(dx),Math.abs(dy)]:[-dy,Math.abs(dx)]; // Up and down is the wall itself.
-   if(out>=20&&out>along*1.2)spread(e.clientX,e.clientY);
-  });
-  const lift=e=>{
-   if(!e.isPrimary)return drop();
-   const was=start,mine=from?.slide&&from.trigger===trigger;drop();if(!mine)return;
-   from.slide=false;swallow=performance.now()+500;
-   if(e.type==='pointerup'&&was&&e.clientY>was.y+24&&!reelStands())close();else{fan.toggleAttribute('open',true);say();} // It stays for a tap.
-  };
-  trigger.addEventListener('pointerup',lift);trigger.addEventListener('pointercancel',lift);
-  // The finger that spread it out scrolls nothing until it is up. Before that, the page and the lists scroll as ever.
-  trigger.addEventListener('touchmove',e=>{if(from?.slide&&e.cancelable)e.preventDefault();},{passive:false});
-  trigger.addEventListener('dragstart',e=>e.preventDefault());
- }
- // The tap that puts it away does nothing else, and the lift that ends a movement is no tap, wherever the finger is by then.
- addEventListener('click',e=>{if(performance.now()<swallow){e.preventDefault();e.stopImmediatePropagation();}swallow=0;},true);
+ // The strip scrolls sideways and the wall up and down. A swipe across that
+ // direction belongs to the group. Wait for the lift, in case a second finger joins.
+ let start=null;
  document.addEventListener('pointerdown',e=>{
-  // A second finger means the picture itself, which the two enlarge.
-  if(e.pointerType==='touch'&&!e.isPrimary){alone?.();down=null;if(from?.slide)close();return;}
-  clearTimeout(rest);swallow=0;if(!from||fan.contains(e.target)||e.target.closest?.('.tile-count,.job-family')&&holder(e.target)===holder(from.trigger))return;
-  if(e.pointerType==='touch')swallow=performance.now()+700;close();
+  close();start=null;
+  if(e.pointerType==='mouse'||!e.isPrimary||!e.target.closest('#reel .stacked :is(.tile,.tile-count)'))return;
+  const tile=e.target.closest('.tile-slot').querySelector('.tile');
+  start={tile,x:e.clientX,y:e.clientY,wall:reelStands(),ready:false};
  },true);
- // A pull downwards puts it away, and it goes along with the finger.
- const settle=()=>{down=null;fan.style.removeProperty('translate');fan.style.removeProperty('opacity');};
- fan.addEventListener('pointerdown',e=>{settle();down=e.pointerType==='mouse'||!e.isPrimary?null:{x:e.clientX,y:e.clientY,at:e.timeStamp,far:0};});
- fan.addEventListener('pointermove',e=>{
-  if(!down||!e.isPrimary)return;const y=e.clientY-down.y;
-  if(!down.far&&(y<8||y<Math.abs(e.clientX-down.x)))return;
-  down.far=Math.max(1,y);fan.style.translate='0 '+down.far+'px';fan.style.opacity=String(Math.max(.35,1-down.far/220));
+ reel.addEventListener('pointermove',e=>{
+  if(!start||start.ready||!e.isPrimary)return;
+  const x=Math.abs(e.clientX-start.x),y=start.y-e.clientY;
+  const [out,along]=start.wall?[x,Math.abs(y)]:[y,x];
+  if(out<20||out<=along*1.2)return;
+  start.ready=true;spent.add(e.pointerId);navigator.vibrate?.(8);
  });
- const drop=e=>{
-  if(!down||!e.isPrimary)return;const {far,at}=down;settle();if(!far)return;
-  swallow=performance.now()+500;if(e.type==='pointerup'&&(far>40||far>16&&far/(e.timeStamp-at)>.4))close();
- };
- fan.addEventListener('pointerup',drop);fan.addEventListener('pointercancel',drop);
+ reel.addEventListener('touchmove',e=>{if(start?.ready&&e.cancelable)e.preventDefault();},{passive:false});
+ reel.addEventListener('pointercancel',()=>{start=null;});
+ reel.addEventListener('pointerup',e=>{
+  const was=start;start=null;
+  if(!was?.ready||!e.isPrimary||!was.wall&&e.clientY>was.y+24)return;
+  if(was.tile.parentElement?.classList.contains('stacked'))open(was.tile.dataset.job,was.tile);
+ });
 
- // ---- the mouse
- // On the wall only the number opens it. There the mouse goes over many pictures on its way.
- const spot=node=>(reelStands()?node.closest?.('#reel .tile-count'):node.closest?.('#reel .tile-slot.stacked')?.querySelector('.tile'))??node.closest?.('.job-family')??null;
- // A page that changes below a mouse at rest, such as a menu that closes, spreads nothing out: only a mouse that moves there asks for it.
- let mouse='';for(const what of ['pointermove','pointerup'])document.addEventListener(what,e=>{mouse=e.clientX+' '+e.clientY;},{capture:true,passive:true});
- document.addEventListener('pointerover',e=>{
-  const still=mouse===e.clientX+' '+e.clientY;
-  if(e.pointerType!=='mouse')return;
-  if(fan.contains(e.target)){clearTimeout(leaving);clearTimeout(rest);resting=from?.trigger??null;say();return;}
-  const at=spot(e.target);
-  if(at!==resting&&!still){clearTimeout(rest);resting=at;if(at&&at!==from?.trigger&&!e.buttons&&(!from||from.hover))rest=setTimeout(()=>{if(at.isConnected)open(at,{hover:true});},REST);}
-  clearTimeout(leaving);if(from?.hover&&at!==from.trigger)leaving=setTimeout(close,250);
+ // The glance has no controls and cannot take a press away from the tile.
+ const fan=document.createElement('div'),MOST=5;
+ fan.id='fan';fan.popover='manual';fan.hidden=fan.inert=true;document.body.append(fan);
+ let trigger=null,timer=0,shown='';
+ function hide(){
+  if(!fan.hidden){fan.hidePopover();fan.hidden=true;fan.replaceChildren();shown='';}
+ }
+ function close(){clearTimeout(timer);timer=0;trigger=null;hide();}
+ const members=(id,where)=>data.jobs.filter(j=>familyOf(j)===id&&placeOf(j)===where);
+ function sync(){
+  if(!trigger||timer)return;
+  const holder=trigger.closest('[data-family]'),id=holder?.dataset.family,where=holder?.dataset.place??'';
+  if(!trigger.checkVisibility()||!id||groupAt(id,where)<2||document.querySelector('dialog[open]'))return close();
+  const recent=members(id,where).filter(j=>j.result&&!j.missing).slice(0,MOST);
+  if(!recent.length)return hide();
+  const key=JSON.stringify([studio.current(),recent.map(j=>[j.id,j.result.url])]);if(shown===key)return;shown=key;
+  fan.replaceChildren(...recent.map(j=>{
+   const img=new Image();img.alt='';img.dataset.id=j.id;
+   if(j.id===studio.current())img.setAttribute('aria-current','true');
+   setThumb(img,j.result.thumb_url,j.result.url);showClear(img,j.result);return img;
+  }));
+  const columns=recent.length===4?2:Math.min(3,recent.length);
+  fan.style.gridTemplateColumns='repeat('+columns+',1fr)';
+  fan.hidden=false;if(!fan.matches(':popover-open'))fan.showPopover();
+  const a=trigger.getBoundingClientRect(),b=fan.getBoundingClientRect(),gap=spacing('s2');
+  const inside=(v,size,room)=>Math.max(gap,Math.min(v,room-size-gap));
+  fan.style.left=inside(a.left+(a.width-b.width)/2,b.width,innerWidth)+'px';
+  const above=a.top-gap-b.height,under=el('islePill').getBoundingClientRect().bottom+gap;
+  fan.style.top=inside(above>=under?above:a.bottom+gap,b.height,innerHeight)+'px';
+ }
+ // A page changing under a stationary pointer does not count as a hover.
+ document.addEventListener('pointermove',e=>{
+  if(e.pointerType!=='mouse'||e.buttons||finger.matches)return;
+  const at=(reelStands()?e.target.closest('#reel .tile-count'):e.target.closest('#reel .tile-slot.stacked'))??e.target.closest('.job-family');
+  if(at===trigger)return;
+  close();if(!at)return;
+  trigger=at;timer=setTimeout(()=>{
+   timer=0;sync();if(!trigger)return;
+   const {family,place=''}=at.closest('[data-family]').dataset;
+   if(fan.childElementCount<MOST&&members(family,place).length<groupAt(family,place))void wholeFamily(family,place).then(sync,()=>{});
+  },350);
  });
- document.documentElement.addEventListener('pointerleave',()=>{clearTimeout(rest);resting=null;if(from?.hover)close();});
-
- // ---- the keyboard
- fan.addEventListener('focusin',say);
- fan.addEventListener('keydown',e=>{
-  if(e.key==='Tab')return close(true); // on to what follows the number
-  const all=buttons(),at=all.indexOf(document.activeElement),row=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-  const to={ArrowRight:at+1,ArrowLeft:at-1,ArrowDown:at+row,ArrowUp:at-row,Home:0,End:all.length-1}[e.key];
-  if(to===undefined||at<0||e.ctrlKey||e.altKey||e.metaKey)return;
-  e.preventDefault();e.stopPropagation();all[Math.max(0,Math.min(all.length-1,to))].focus({preventScroll:true});
- });
- document.addEventListener('keydown',e=>{if(from&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}},true);
- document.addEventListener('scroll',e=>{if(from&&!from.slide&&!fan.contains(e.target))close();},true);
- addEventListener('resize',()=>close());
- // Only a finger that was lifted counts as an action for the browser. Asked earlier, the way back would close the library as well.
- backCloses(fan,()=>!fan.hidden&&!from?.slide,()=>close());
- window.noctqGroup=Object.freeze({open,close,press,wire,sync,large});
- draw(); // What stood there already gets its finger.
+ document.documentElement.addEventListener('pointerleave',close);
+ document.addEventListener('scroll',close,true);
+ document.addEventListener('keydown',close,true);
+ addEventListener('resize',close);
+ window.noctqGroup=Object.freeze({open,close,sync});
 })();

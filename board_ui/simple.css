@@ -447,10 +447,8 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  .canvas-tools{gap:var(--s2)}
 }
 .batch-places{flex:none;max-width:100%;flex-wrap:nowrap;overflow-x:auto} /* Many folders are one line that a finger moves. */
-@media(max-width:345px){.batch-actions{flex-wrap:wrap;justify-content:start}}
 .switch.batch-places>button{display:flex;flex:none}
 @media(pointer:coarse){
- .batch-actions .button{min-height:40px}
  .tip{min-width:40px;min-height:40px}
  .choice{grid-template-columns:minmax(0,1fr) 40px}
 }

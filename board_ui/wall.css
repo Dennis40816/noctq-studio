@@ -121,7 +121,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #beforePeek figcaption{position:absolute;left:50%;bottom:var(--s4);translate:-50% 0;padding:var(--s1) var(--s4);border-radius:14px;background:#0c0c0dc4;font-size:14px}
 
 /* The pictures of one press: the same size for all, each in its place from the first moment on. */
-#canvasSet:not([hidden]){position:absolute;inset:0;z-index:5;display:grid;gap:var(--s2);justify-content:center;align-content:safe center;overflow:hidden auto;scrollbar-width:none}
+#canvasSet{position:absolute;inset:0;z-index:5}
 .cell{position:relative;display:grid;place-items:center;min-width:0;padding:0;border:0;border-radius:8px;overflow:hidden;background:var(--raised) center/cover no-repeat;color:var(--faint);font-size:13px}
 button.cell{cursor:pointer}
 .cell>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -129,8 +129,7 @@ button.cell{cursor:pointer}
 .cell>i{position:absolute;inset:auto auto 0 0;width:calc(100%*var(--done,0));height:4px;background:var(--hue);transition:width .3s linear}
 @media(hover:hover){.cell.ready:hover>img{filter:brightness(1.08)}}
 .cell:focus-visible{outline-offset:-3px}
-.abreast :is(#canvasFrame,#canvasWaiting,.blank,#stepCorner,#growLine),.abreast .canvas-tools,.abreast #canvasZoom,.abreast .batch-strip>button:nth-of-type(2){visibility:hidden!important}
-.abreast .batch-strip>button:nth-of-type(2){display:none} /* one is chosen first */
+.abreast .canvas-tools,.abreast #canvasZoom{visibility:hidden!important}
 
 .batch-strip>span:empty{display:none}
 /* On a small screen the strip of four pictures side by side lies where the low row would be. The wall has no such row either. */
@@ -188,9 +187,10 @@ button.cell{cursor:pointer}
 .wall .tile{width:100%;height:100%;border-radius:8px;opacity:1}
 .wall .tile-slot.stacked .tile img{opacity:1}
 .wall>#reel>.tile-slot.stacked::before,.wall>#reel>.tile-slot.stacked::after{display:none}
-.wall>#reel>.stacked>.tile{touch-action:pan-y}
+.wall>#reel>.stacked>:is(.tile,.tile-count){touch-action:pan-y}
 .wall .tile-drop{opacity:0;transition:opacity .15s}
-.wall .tile-count{right:8px;top:8px;height:26px;min-width:26px;border-radius:8px;font-size:13px}
+.wall .tile-count{right:var(--s2);top:var(--s2)}
+.wall .tile-count>span{height:var(--s5);min-width:var(--s5);font-size:var(--badge-size)}
 .wall .tile-drop{right:8px;bottom:8px;width:36px;height:36px;border-radius:10px}
 .wall .tile-slot:hover .tile-drop{opacity:1}
 .wall .tile img{transition:filter .15s}
@@ -427,7 +427,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column #form{max-height:calc(100dvh - 88px)}
 .column.making>#about{visibility:visible}
 .column.making>.composer::before{height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
-.column.abreast .batch-strip{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;width:var(--col);height:var(--row)}
 /* The panel about the picture takes the place of the column, so the picture stays where it is. */
 /* The column is as narrow as a phone. */
 /* What opens in the box is as wide as the box, and the button to start stays below it. */
@@ -470,9 +469,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #desktop.few:has(>#reel:not([hidden])){--pic-h:min(100vw/var(--shape),max(44dvh,100dvh - var(--foot) - var(--row) - 204px))} /* the row of the others is seen whole */
  #about{grid-area:2/2;padding:var(--s4) var(--side) 0}
  .abreast#desktop{--pic-h:var(--set-h)}
- .abreast #canvasSet:not([hidden]){align-content:start}
  .cell{border-radius:0}
- .abreast .batch-strip{position:fixed;z-index:21;inset:auto var(--side) var(--foot) calc(80px + var(--side));height:var(--row);flex-wrap:nowrap!important;padding:0 0 var(--s2)!important}
  .batch-strip{grid-area:5/2;place-self:stretch;flex-wrap:wrap;gap:var(--s2);height:auto;min-height:44px;margin:0;padding:0 var(--s4)}
  #aboutWords{font-size:17px;line-height:1.6}
  #desktop:not(.wall){touch-action:pan-y pinch-zoom}
@@ -484,7 +481,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall #canvasToolbar{padding-inline-end:var(--side)}
  .wall>#reel{grid-area:1/2/5/3}
  .wall .tile{border-radius:2px}
- .wall .tile-count{right:6px;top:6px;height:24px;min-width:24px}
  .wall>#reelMore{grid-area:5/2}
  .wall.far>:is(#reelAll,#reelTop){right:var(--side);width:48px;height:48px}
  .wall.far>#reelTop{bottom:calc(var(--foot) + var(--s4) + 48px + var(--s2))}
@@ -543,7 +539,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #desktop:has(#canvasSurface>.blank>#canvasNext:not([hidden])){--pic-h:100dvh}
  .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
  #desktop:not(.wall,[data-view=home])>#about{grid-area:2/3;padding:var(--s2) var(--side) 0}
- #desktop.abreast .batch-strip{left:calc(var(--half) + 92px)!important}
  #desktop.abreast{--half:56vw}
  #desktop:not(.wall,[data-view=home]) .batch-strip{grid-area:4/3}
  #desktop.few:not(.wall,.making)>#reel:not([hidden]){grid-area:5/3}
@@ -598,6 +593,13 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 @media(pointer:coarse){#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}
 /* A finger has no way to lie over a picture. The bin of each stands in its corner, quiet, with room around it. */
 @media(pointer:coarse){
+ .wall .tile-count{right:0;top:0}
+ /* On a short tile the bin and count need opposite corners to fit both targets. */
+ .wall .tile-slot.stacked{container-type:size}
+ @container (height < 7rem){
+  .wall .tile-slot.stacked>.tile-drop{left:0;right:auto;bottom:0}
+ }
+ .few .tile{width:calc(2*var(--tap) + var(--s2))} /* Keep the middle clear for a tap on the picture. */
  .wall .tile-slot>.tile-drop,.wall #canvasSurface>#bigDrop{display:grid;right:var(--s2);bottom:var(--s2);width:44px;height:44px;border-radius:0;opacity:1;pointer-events:auto;background:radial-gradient(circle at 24px 24px,#0c0c0d73 0 12.5px,transparent 13.5px);color:#ffffffd9;padding:var(--s1) 0 0 var(--s1)}
  .wall .tile-slot>.tile-drop svg,.wall #canvasSurface>#bigDrop svg{width:14px;height:14px}
  .wall :is(.tile-drop,#bigDrop)[hidden]{display:none!important}

@@ -39,7 +39,7 @@ window.noctqLarge=(()=>{
  function draw(){
   const j=previewJob,here=!!j?.id&&!j.archived_at,ready=here&&!!j.result,pattern=ready&&j.options?.backdrop==='tile';
   const plain=ready&&!pattern&&!j.result.alpha,size=plain&&j.result.size,to=size&&refineSize(limits.refine,...size);
-  const many=here?groupAll(familyOf(j),placeOf(j)):0;
+  const many=here?window.noctqBatchView?.position(j.id)?.[1]??groupAll(familyOf(j),placeOf(j)):0;
   const repeatRefine=ready&&j.options?.refine&&!to;
   by('previewRefine').hidden=!to&&!repeatRefine;
   if(repeatRefine)by('previewRefine').dataset.hint='再精修一次';
