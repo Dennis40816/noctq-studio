@@ -479,7 +479,7 @@ function createTalk(){
  function seeEnd(){due||=requestAnimationFrame(()=>{due=0;if(panel.hidden)return;const card=lastCard(),below=cardBelow(),words=below?'看新提示詞 ↓':'往下看 ↓';down.hidden=lowest()<=8||!!card&&!below&&!card.nextElementSibling;if(log.clientHeight===tall)atEnd=down.hidden;if(down.textContent!==words)down.textContent=words;});}
  const move=top=>log.scrollTo({top,behavior:calm()?'instant':'smooth'});
  function toTop(turn,at=move){const v=views.get(turn);if(v)at(v.node.offsetTop-parseFloat(getComputedStyle(log).paddingTop));}
- down.onclick=()=>{const card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>24?card.top-box.top-16:Infinity,card.bottom-box.bottom+16):Math.min(log.clientHeight-72,lowest()+16)));log.focus({preventScroll:true});};
+ down.onclick=()=>{const space=spacing('s4'),card=cardBelow()?.getBoundingClientRect(),box=log.getBoundingClientRect();move(log.scrollTop+(card?Math.min(card.top-box.top>spacing('s5')?card.top-box.top-space:Infinity,card.bottom-box.bottom+space):Math.min(log.clientHeight-72,lowest()+space)));log.focus({preventScroll:true});};
  log.onscroll=seeEnd;
  // The field below grows with a picture or more words, and a keyboard takes room too. Whoever was at the end stays there.
  // With new words at the end it is their card that stays, as far as its button allows: a phone that is turned would cut the button off at the top.
@@ -487,7 +487,7 @@ function createTalk(){
   const height=log.clientHeight;
   if(height&&height<tall&&atEnd){
    log.scrollTop+=Math.max(0,lowest());const card=lastCard(),box=log.getBoundingClientRect();
-   if(card)log.scrollTop-=Math.max(0,Math.min(box.top+16-card.getBoundingClientRect().top,box.bottom-card.querySelector('[data-do=next]').getBoundingClientRect().bottom-2));
+   if(card)log.scrollTop-=Math.max(0,Math.min(box.top+spacing('s4')-card.getBoundingClientRect().top,box.bottom-card.querySelector('[data-do=next]').getBoundingClientRect().bottom-2));
   }
   tall=height;seeEnd();
  }).observe(log);

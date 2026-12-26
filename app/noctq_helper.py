@@ -56,7 +56,7 @@ def chosen(name):
         return BUILT_IN
     if name == OTHER_CLIP:
         if not CONFIG.helper_clip:
-            raise ValueError('還沒有設定第二個文字模型。請在 noctq.local.json 填入 helper_clip，或改用內建模型。')
+            raise ValueError('還沒有設定第二個文字模型。請在 noctq.local.json 填入 helper_clip，或改用 Qwen3-VL 8B · ComfyUI。')
         return OTHER_CLIP
     if name in noctq_ollama.MODELS:
         return name
@@ -64,7 +64,7 @@ def chosen(name):
         raise ValueError('設定裡沒有這個 Basalt 模型。請改選別的助手。')
     if name != OLLAMA:
         raise ValueError('不支援的助手。')
-    raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用內建模型。')
+    raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用 Qwen3-VL 8B · ComfyUI。')
 
 
 def is_large(helper):

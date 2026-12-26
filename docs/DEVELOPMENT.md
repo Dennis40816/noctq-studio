@@ -26,6 +26,55 @@
 4. 提交並推送。
 5. 看 CI 結果。失敗時，下一個提交就修好它，或還原造成失敗的提交。
 
+## Page spacing
+
+Choose the distance by how closely the two things belong together. The scale
+is in `:root` in `board_ui/board.css`. Use the same values in every window.
+
+| Token | CSS px | Where to use it |
+| --- | ---: | --- |
+| `--s1` | 4 | An icon and its word inside a control, or a title and its short explanation |
+| `--s2` | 8 | Buttons, chips, tabs or thumbnails in a row or grid, a label and its field, or rows in a list |
+| `--s4` | 16 | Between settings, from text to its actions, and around the main action. On a phone, also at the page sides and inside windows, sheets, cards and panels |
+| `--s5` | 24 | Between sections. On a computer, also at the page sides and inside windows |
+| `--s6` | 32 | Only between large parts of an otherwise empty page |
+
+Three exceptions have names and a comment beside the scale.
+
+| Token | CSS px | Why |
+| --- | ---: | --- |
+| `--join` | 2 | A narrow seam keeps the parts of a joined switch together |
+| `--wall-gap` | 2 | A narrow seam keeps the pictures on the wall large |
+| `--in` | 12 | Side padding inside a button or field when 16 px would leave too little room at 360 px |
+
+- Set `gap` on the parent and use its padding for the outside edges. Hiding a
+  child should remove its space too. Use the scale for any remaining margins.
+- Keep separate controls at least 8 px apart. Use one gap for both axes so
+  a wrapped row keeps the same spacing. Center controls on one line and match
+  their heights. `--control` is 48 px for a coarse pointer and 40 px otherwise.
+  A row whose controls already share a height can keep it.
+- Leave at least 16 px on every side of the main action, including the space
+  to the edge of its bar. Check the row above it when it wraps.
+- On short screens the new picture sheet uses 8 px list rows. Use the same
+  compact list when extra batch choices need another row. Keep 16 px free
+  above the action by adding the missing space inside its footer.
+- Align the title and close button, fields, lists, tabs and footer to the
+  same two edges. Reuse their shared rules in `board.css`. For page and window
+  padding, `--side` is 16 px for a coarse pointer or a width up to 820 px,
+  and 24 px otherwise. Add the safe area to the spacing, for example
+  `padding-bottom: calc(var(--side) + env(safe-area-inset-bottom))`.
+- When JavaScript places pictures or controls, read the token from the
+  computed style. If a distance needs to change, update the shared rule and
+  explain why.
+
+Run `node --test tests/spacing.test.cjs` to catch pixel values written directly
+in gap, margin or padding declarations, including in calculations. Run
+`python -s -B tests/test_page.py PageTest.test_gaps` to check visible neighbours
+at 412×836, 360×740, 412×836 with 130% text, 844×390 and 1440×900.
+Set `NOCTQ_PAGE_SHOTS` to an output folder for a screenshot and a JSON file
+of measurements per screen. Look at the pictures too. The space around a
+letter or icon can make equal boxes look uneven.
+
 ## 測試
 
 以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。
@@ -185,7 +234,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 顯卡的小標 | `board_ui/island.js`、`board_ui/board.js`、`board_ui/island.css` | 沒有工作時，`isleView` 回傳 `rest`，小島變成安靜的小標。最上面一行的高度是 `--isle-room`，整頁從它下面開始，所以工作開始和結束都不會移動畫面。顯卡的數字在 `board.js`：`cardNumbers()` 是純函式，沒有回報的寫「未回報」、不畫長條。`showRuntime()` 把它寫進詳細頁的 `#isleCard`，再用 `look({card})` 告訴小島。一次讀不到不算數，上一次的答案用到 25 秒為止。詳細頁的 `layout()` 會量顯卡那一塊的高度，剩下的才給圖，所以正在跑的那一步一直看得到。詳細頁打開時每秒讀一次 `/api/gpu-status`，收起來時照舊 10 秒一次，分頁在背景時不讀。由流程 `card` 測試 |
 | 一批圖的四格 | `board_ui/four.js`、`board_ui/four.css` | 一次畫好幾張時，單張畫面、圖片牆的大圖和動態島的詳細頁都用同一個 `noctqFour`。`fourOf()` 和 `fourFit()` 是純函式，由 `tests/ui-logic.test.cjs` 測試。`fourOf()` 決定哪幾張有格子：四張以內全部都有。超過時前三格固定，只有第四格跟著正在畫的那張換，所以其他格不會動。`fourFit()` 依圖的比例挑出最大的排法，不裁切。換排法要明顯比較大才會換，視窗稍微改變時才不會跳來跳去。格子只讀 640 像素的縮圖。正在畫的那格用同一個 `/api/preview/<id>?n=` 網址，所以不會多問伺服器。「還有 N 張」打開 `board.js` 原本的全部並排。圖片牆的格子由 `gather()` 和 `pick()` 打開。由流程 `four`（橫式）和 `four2`（直式、主頁、圖片牆、失敗、停止、改照片）測試 |
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
-| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖現在仍然各自一組，因為現在的網頁會把一組當成同一張圖的版本，垃圾桶也會丟掉整組。新網頁能並排顯示時，把 `TOGETHER` 改成 `True`，第一次啟動會把以前的也合起來。測試用環境變數 `NOCTQ_TOGETHER=1` 先打開。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
+| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下：`batch`、`nth`，還有那一張的編號 `id`，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。`under` 以資料庫裡的為準，正在畫的工作寫回 `options` 時不會蓋掉它（`still_under`）。一個位置只會看到一張圖：從垃圾桶或備份回來的圖，如果位置已經有別張，就排到下一個空位（`own_place`）。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶。工作台重新啟動後，要先向 ComfyUI 問清楚那張到底有沒有畫好，才會補畫 |
 | 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
 | 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip`。它等的那張被永久刪除時，`options.before` 會記著再前一張（`keep_ways`）。兩個都沒有時，`ways` 是空的，只能把它拿掉 |
@@ -197,7 +246,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
-| 怎麼畫：一行字與五列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
+| 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `other: true` 就重寫。頁面流程是 `says` |
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |

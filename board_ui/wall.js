@@ -54,23 +54,23 @@ const noctqWall=(()=>{
  const page=()=>document.getElementById('desktop');
  // The large picture: as large as the window lets it be, with room for its words below.
  function big(shape,width,phone){
-  const low=innerHeight<=500,free=innerHeight-parseFloat(getComputedStyle(page()).paddingTop),most=phone&&!low?Math.max(innerHeight*.5,free-236):free-(low?128:228);
+  const low=innerHeight<=500,style=getComputedStyle(page()),free=innerHeight-parseFloat(style.paddingTop),below=parseFloat(style.getPropertyValue('--caption'))+parseFloat(style.getPropertyValue('--round-size'))+spacing('s4'),most=phone&&!low?Math.max(innerHeight*.5,free-236):free-(low?below:228);
   if(phone&&!low){const h=Math.min(width/shape,most);return {w:width,h:Math.round(h)};}
   const h=Math.max(150,Math.min(most,width*(low?.56:.62)/shape));return {w:Math.round(h*shape),h:Math.round(h)};
  }
  // Gives every tile its place. slots: the elements, in the order of jobs. Only what changed is touched.
  function lay(slots,jobs,current,more){
-  const desktop=page(),reel=document.getElementById('reel'),phone=narrow.matches,low=innerHeight<=500,style=getComputedStyle(desktop),side=parseFloat(style.getPropertyValue('--side'))||0;
-  const width=desktop.clientWidth-2*side,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,a=big(shape,width,phone),gap=phone?4:8;
+  const desktop=page(),reel=document.getElementById('reel'),phone=narrow.matches,low=innerHeight<=500,style=getComputedStyle(desktop),side=parseFloat(style.getPropertyValue('--gutter'))||0;
+  const width=desktop.clientWidth-2*side,shape=Number(desktop.style.getPropertyValue('--shape'))||1.5,a=big(shape,width,phone),gap=spacing('wall-gap'),space=spacing('s2');
   desktop.style.setProperty('--big-w',a.w+'px');desktop.style.setProperty('--big-h',a.h+'px');desktop.classList.toggle('slim',a.w<240);
-  const words=document.getElementById('about'),shelf=document.getElementById('folderRow'),under=low?60:phone?66:68,shelfHigh=shelf.hidden?0:shelf.offsetHeight||48;
+  const words=document.getElementById('about'),shelf=document.getElementById('folderRow'),under=parseFloat(style.getPropertyValue('--caption')),shelfHigh=shelf.hidden?0:shelf.offsetHeight||48;
   const shapes=jobs.map(shapeOf),key=JSON.stringify([width,a,shelfHigh,more,shapes,slots.map(s=>s.dataset.family)]);
   if(key===laid&&slots.every(s=>s.style.width))return;laid=key;
   const want=phone&&!low?Math.min(170,width*.36):low?120:Math.max(170,Math.min(240,width/6.2)),besideWide=width-a.w-gap;
   // Where the last pictures would be a row of one or two, more or fewer of them stand beside the large one.
-  const beside_=give=>wallBeside(shapes,besideWide,a.h+under-(low?4:10),want*.95,gap,give).boxes;let first=!phone||low?beside_():[];if(!first.length&&(!phone||low)&&!more&&shapes.length<12)first=beside_(.7);
+  const beside_=give=>wallBeside(shapes,besideWide,a.h+under-space,want*.95,gap,give).boxes;let first=!phone||low?beside_():[];if(!first.length&&(!phone||low)&&!more&&shapes.length<12)first=beside_(.7);
   const n=first.length;
-  const rest=wallRows(shapes.slice(n),width,want,gap,!more),top=a.h+under+(shelfHigh?shelfHigh+(phone?0:6):phone?4:2);
+  const rest=wallRows(shapes.slice(n),width,want,gap,!more),top=a.h+under+(shelfHigh?shelfHigh+space:gap);
   boxes=[...first.map(b=>({...b,x:b.x+a.w+gap})),...rest.boxes.map(b=>({...b,y:b.y+top}))];
   slots.forEach((slot,i)=>{const b=boxes[i];for(const [name,v] of [['left',b.x],['top',b.y],['width',b.w],['height',b.h]])if(slot.style[name]!==v+'px')slot.style[name]=v+'px';});
   reel.style.height=(slots.length>n?top+rest.height:a.h+under)+'px';void words;

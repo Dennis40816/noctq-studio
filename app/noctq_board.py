@@ -46,6 +46,7 @@ import noctq_extend as extension
 import noctq_family as family
 import noctq_folders as folders
 import noctq_followed as followed
+import noctq_front
 import noctq_graph
 import noctq_looks
 import noctq_names
@@ -242,7 +243,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
+         'recovered', 'turbo', 'fine', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
 
 
 def state(row):
@@ -791,6 +792,7 @@ async def process(jid, opts, reference, prompt):
             opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
         helpers = beside.of(opts)
+        sizes.fine.set(bool(opts.get('fine')))  # The threads that draw get a copy of it.
         steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
@@ -1656,7 +1658,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -1859,7 +1861,9 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
         def beside(shown):
             """Not in also: a page of an older release puts every row from there on its list once more with each answer."""
             others = [state(dict(c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())) for jid in brothers.missing(c, shown)]
-            return {'brothers': others} if others else {}
+            covers = {key: [{k: one[k] for k in ('id', 'created', 'nth', 'result') if k in one} for one in (state(dict(r)) for r in found)]
+                      for key, found in family.covers(c, ((j['family'], j.get('folder')) for j in shown)).items()}
+            return {**({'brothers': others} if others else {}), **({'covers': covers} if covers else {})}
         if before or query or starred or folder:
             return {**found, **beside(page), **({'groups': folders.groups_of(c, rows)} if folder else {})}
         history = read_trash_snapshot(c)
@@ -2292,6 +2296,20 @@ async def prompt_preview(req):
                         {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think)
 
 
+async def find_places(req):
+    """Where the things of a request overlap. The page shows them, and the person puts them in order."""
+    if taken():
+        return error(409, BUSY)
+    try:
+        b = await body(req)
+    except (ValueError, TypeError):
+        return error(400, '無法讀取提示詞。')
+    helper, think = chosen(b.get('helper')), thinks(b, b.get('helper'))
+    if not await clear_way():
+        return error(409, BUSY)
+    return await assist(noctq_front.find(b.get('text'), helper), 105, {'stage': 'prompt', 'task': 'places'}, '沒有找完，請再試一次。', helper, think)
+
+
 async def read_helpers(b):
     """The pictures that help, as a request names them: [(what is stored of it, the picture, whether it was drawn here)]."""
     rows = []
@@ -2598,7 +2616,7 @@ def check_request(b):
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
-        'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative,
+        'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
@@ -2606,7 +2624,7 @@ def check_request(b):
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
-        **({'turbo': True} if turbo else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
+        **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
         **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'gaps': True} if style and b.get('style_gaps') is True and noctq_gaps.names(style['text']) else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         **({'helper_size': helper_size} if has_first else {}),  # It goes again when nothing helps, see store_references().
@@ -3008,7 +3026,7 @@ def create_app():
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
         web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
-        web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead), web.post('/api/steps', plan_steps),
+        web.post('/api/places', find_places), web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead), web.post('/api/steps', plan_steps),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/jobs/{jid}/skip', skip_failed), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/helper/{id}/{n:[0-9]{1,3}}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),

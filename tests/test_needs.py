@@ -176,7 +176,7 @@ class Needs(unittest.TestCase):
         self.assertEqual([*rows], ['unet', 'vae', 'builtin', 'clip', 'ollama', 'ollama:own/Text:1b', 'basalt:Fast-35B'], 'only what the settings name')
         self.assertEqual({key: (row['verdict'], row['bytes'], row['called']) for key, row in rows.items()}, {
             'unet': ('no', 7256784368, 'NoctQ V4'), 'vae': ('yes', (self.root / 'ComfyUI/models/vae' / config.vae).stat().st_size, 'qwen image 2.1 vae'),  # A missing one has the size that it will have.
-            'builtin': ('no', 9350798360, '官方 8B'), 'clip': ('no', None, '去審查 8B'), 'ollama': ('yes', 5000, 'eye'), 'ollama:own/Text:1b': ('yes', 10, '文字'), 'basalt:Fast-35B': ('yes', 77, '快')})
+            'builtin': ('no', 9350798360, 'Qwen3-VL 8B · ComfyUI'), 'clip': ('no', None, 'Qwen3-VL 8B Uncensored · ComfyUI'), 'ollama': ('yes', 5000, 'eye · Ollama'), 'ollama:own/Text:1b': ('yes', 10, '文字 · Ollama'), 'basalt:Fast-35B': ('yes', 77, '快 · Basalt')})
         self.assertEqual((rows['ollama:own/Text:1b']['name'], rows['ollama:own/Text:1b']['todo'][:4]), ('own/Text:1b', '不能看圖'), 'it is there, and good enough to talk with')
         self.assertEqual({key: row['levels'] for key, row in rows.items() if 'levels' in row}, {'ollama': [], 'ollama:own/Text:1b': [], 'basalt:Fast-35B': None}, 'only a running Basalt tells how much its models think')
         self.assertIn('找不到這個檔案', rows['unet']['todo'])
