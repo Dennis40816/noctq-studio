@@ -5578,7 +5578,8 @@ const flows = {
     assert.deepEqual((await asked()).map(m => [m.role, m.content]), [['user', '第一題'], ['assistant', part], ['user', '換個方向，說短一點']]); assert.equal((await model({})).loads, 1);
     // Before the first word: the questions go together, also three of them.
     await model({delay: 4}); await ask('問一'); await p.until(`${nth(2, '.talk-wait strong')}==='正在讀你的問題'`); await ask('問二'); await p.type('#talkText', '問三'); await p.click('#talkSend'); await p.until(`${box}===''`); await look('three');
-    assert.deepEqual(await p.run(`[${nth(2, '.talk-note')},${nth(3, '.talk-note')}]`), Array(2).fill('還沒回答，會和下一句一起回答。')); await model({delay: 0, answer: '一起回答'}); await answered(4, '一起回答');
+    // The box empties before the note of the second question is written.
+    await p.until(`[${nth(2, '.talk-note')},${nth(3, '.talk-note')}].every(x=>x==='還沒回答，會和下一句一起回答。')`, 'both questions say they wait'); await model({delay: 0, answer: '一起回答'}); await answered(4, '一起回答');
     assert.equal((await asked()).at(-1).content, '問一\n\n問二\n\n問三'); assert.equal((await model({})).loads, 1); await tidy('three questions, one answer'); await look('together');
     // The button beside it stops, and the words stay in the box.
     await model({answer: long, pace: .03}); await ask('慢慢寫'); await p.until(`${nth(5, '.answer')}.length>12`); await p.type('#talkText', '還沒想好'); await p.click('#talkStop'); await p.until(`${nth(5, '.talk-note')}==='已停止'`);
