@@ -3036,7 +3036,7 @@ function fillPreview(job,open=()=>{},here=''){
  compare.onclick=compare.hidden?null:()=>{const trigger=previewTrigger;imagePreview.close();openCompare(job,trigger);};
  el('previewDeeds').hidden=!job.id||!!job.archived_at;
  if(!el('previewDeeds').hidden){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';el('previewDrop').disabled=!eligible(job);}
- el('imagePreviewMenu').open=false;showChecks(el('previewChecks'),job);
+ el('imagePreviewMenu').open=false;window.noctqLarge?.draw();showChecks(el('previewChecks'),job);
  el('imagePreviewOriginal').href=result.url;
  previewState.textContent='正在載入原圖…';previewState.hidden=false;previewPhoto.hidden=true;previewPhoto.removeAttribute('src'); // The one before must not come back under this name.
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(job.id?'成品預覽':'底圖預覽');
@@ -3048,7 +3048,7 @@ function turnPreview(by){
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
 const previewBeside=by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;};
-const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(x<0?1:-1);else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:previewBeside});
+const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x));else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:previewBeside});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -3068,8 +3068,6 @@ el('previewDrop').onclick=e=>{
  if(next){fillPreview(next);if(previewLeads)studio.show(next);}else imagePreview.close();
  void archiveNow([id],true);
 };
-el('previewInfo').onclick=()=>{const job=previewJob;imagePreview.close();studio.show(job);studio.info(true);};
-setIcon(el('previewInfo'),'這張圖的提示詞與設定','M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18m0-10v6m0-9.5v.5');
 setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
 previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){if(previewPhoto.last&&!previewPhoto.dataset.whole){holdView(previewPhoto.getAttribute('src'));keepBeside(previewBeside);}previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
 previewPhoto.onerror=()=>{if(imagePreview.open){
@@ -3847,6 +3845,8 @@ function lies(img){
 // near: the picture on that side, or null. It comes in beside the one that goes. Where there is none, the picture gives way a little and comes back.
 const calm=matchMedia('(prefers-reduced-motion:reduce)'),smallOf=j=>!j.result.alpha&&j.result.thumb_url&&j.id?j.result.thumb_url+'?w=640':j.result.url;
 // ground: where a finger may start, when that is more than the picture itself.
+// A wipe to the right goes on to the next picture, and it comes in from the left. The arrow keys and buttons keep their sides.
+const wayOf=x=>x>0?1:-1;
 function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,ground=box}={}){
  const GAP=spacing('s4'),warm=[];
  let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
@@ -3862,7 +3862,7 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
   else{away?.remove();uncover();}
  }
  function slide(at){
-  const by=side,goes=here(),comes=next,w=box.clientWidth+GAP,ways=[glide(goes,-by*w+'px',200),glide(comes,'0px',200)];next=null;side=0;
+  const by=side,goes=here(),comes=next,w=box.clientWidth+GAP,ways=[glide(goes,by*w+'px',200),glide(comes,'0px',200)];next=null;side=0;
   let done=false;
   land=()=>{
    if(done)return;done=true;land=null;for(const a of ways)a.cancel();
@@ -3879,8 +3879,8 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
   if(!from||!image||!e.isPrimary)return;
   const [x,y]=moved(e);
   if(Math.abs(x)<Math.abs(y)){next?.remove();next=null;side=0;here().style.translate=down?'0 '+Math.max(0,y)+'px':'';return;}
-  const by=x<0?1:-1;if(by!==side){next?.remove();side=by;const j=near?.(by);next=j?layer(j):null;}
-  const to=next||!near?x:x*.25;here().style.translate=to+'px';if(next)next.style.translate=by*(box.clientWidth+GAP)+to+'px';
+  const by=wayOf(x);if(by!==side){next?.remove();side=by;const j=near?.(by);next=j?layer(j):null;}
+  const to=next||!near?x:x*.25;here().style.translate=to+'px';if(next)next.style.translate=to-by*(box.clientWidth+GAP)+'px';
  });
  ground.addEventListener('pointerup',e=>{
   const at=from&&e.isPrimary&&free(e)?moved(e):null,quick=from&&e.timeStamp-from.t<260;from=null;if(!at)return back();
@@ -4153,7 +4153,7 @@ function createStudio(){
  let peeked=false; // The picture before was looked at: this touch does nothing else.
  // A finger may also start on the words below the picture, where the thumb is.
  const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about:not(.open)')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&!tiled&&el('canvasZoom').value==='fit',(x,y)=>{
-  if(Math.abs(x)>Math.abs(y))return turnTo(x<0?1:-1);
+  if(Math.abs(x)>Math.abs(y))return turnTo(wayOf(x));
   // Upwards goes on below the picture, as everywhere, and the browser does that itself, see goesOn(). Where all of it is on the screen, the others of its group are spread out.
   if(y<0&&!goesOn()&&resultView&&groupAt(familyOf(job),placeOf(job))>1)window.noctqGroup.open(frame);
  },{image:photo,near:beside,touch:()=>el('canvasLarge').click(),ground:desktop});
@@ -5433,7 +5433,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  trialCut.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();trialCut.setPointerCapture(e.pointerId);trialCut.focus({preventScroll:true});};
  trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId)||trialZoom.both())return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
  trialZoom.join(trialCut); // The line lies over the middle, where one of two fingers often comes down.
- wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(x<0?1:-1);else stepResult(y<0?1:-1);});
+ wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(wayOf(x));else stepResult(y<0?1:-1);});
  trial.addEventListener('close',()=>{
   if(trial.open)return; // Opened again before this was heard.
   const from=viewed?.from;viewed=null;
@@ -6543,7 +6543,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   if(mode!=='batch'&&narrow.matches){openImagePreview(j,document.activeElement,pictures,false);return}
   dialog.close();studio.show(j);
  }
- for(const id of ['previewEdit','previewInfo'])el(id).addEventListener('click',()=>{if(dialog.open)dialog.close()}); // They go on at the canvas.
+ for(const id of ['previewEdit'])el(id).addEventListener('click',()=>{if(dialog.open)dialog.close()}); // They go on at the canvas.
  // The picture carries its controls, as in the library, so every card has the same height however many there are.
  function card(id){
   const j=find(id),ready=available(j),card=document.createElement('article');card.className='batch-card';

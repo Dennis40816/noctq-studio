@@ -1663,7 +1663,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'large.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 

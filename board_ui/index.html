@@ -38,6 +38,7 @@
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
 <script defer src="/static/read.js?v={{assets}}"></script>
+<script defer src="/static/large.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 <script defer src="/static/phone.js?v={{assets}}"></script>
@@ -114,6 +115,9 @@
    <span id="canvasActions" hidden><a id="canvasSave" class="ghost" download aria-label="下載成品"></a></span>
    <details id="deeds" class="pop" hidden><summary class="ghost" title="更多" aria-label="對這張圖做更多"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></summary>
     <div class="sheet deeds">
+     <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
+     <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
+     <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
      <div id="deedRow" class="ways">
       <button type="button" id="viewBase" class="way" aria-pressed="false"></button>
       <button type="button" id="canvasCompare" class="way" hidden></button>
@@ -128,9 +132,6 @@
      <button type="button" id="fromRoot" class="deed" hidden><strong>從原圖改</strong><small>回到最早的那張重新改。中間改好的都留著。</small></button>
      <button type="button" id="useHere" class="deed" hidden><strong>用寫好的那句改這張</strong><small>那句話原本是給另一張圖寫的。</small></button>
      <button type="button" id="sameAgain" class="deed direct" hidden><strong>再畫一張很像的</strong><small>句子和設定都不變，只換種子。</small></button>
-     <button type="button" id="refineNow" class="deed direct"><strong>放大精修</strong><small id="refineNote"></small></button>
-     <button type="button" id="cutoutNow" class="deed direct"><strong>去背</strong><small>只留下主體，存成透明 PNG。位置和大小不變。</small></button>
-     <div class="deed" id="extendDeed"><strong>延伸畫面</strong><small>補出畫面以外的內容，原圖的部分不重畫。</small><div id="extendRatios" class="row"></div></div>
      <button type="button" id="deedTalk" class="deed" hidden><strong>加入對話</strong><small>拿這張圖問模型，或請它幫你寫下一句。</small></button>
      <button type="button" id="canvasDiagnose" class="deed" hidden><strong>診斷</strong><small>一直改不好時，讓模型看整組圖，找出原因，再寫一句新的。</small></button>
      <p id="canvasSize" class="quiet"></p>
@@ -402,12 +403,12 @@
 </dialog>
 <dialog id="imagePreview" aria-labelledby="imagePreviewTitle">
  <div class="image-preview-head"><div><h2 id="imagePreviewTitle">成品預覽</h2><p id="imagePreviewSize" class="quiet"></p></div>
- <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewTalk" class="ghost named" hidden>加入對話</button><button type="button" id="previewDiagnose" class="ghost named" hidden>診斷</button><a id="imagePreviewOriginal" target="_blank" rel="noopener">另開原圖 ↗</a></div></details>
+ <div class="image-preview-actions"><select id="previewZoom" aria-label="預覽縮放"><option value="fit">適合畫面</option><option value="100">100%</option><option value="200">200%</option></select><button type="button" class="button" id="imageCompare" hidden>對照</button><details id="imagePreviewMenu"><summary aria-label="更多預覽操作" title="更多">⋯</summary><div id="previewMoreList"><button type="button" id="previewRefineDeed" class="direct" hidden></button><button type="button" id="previewAgain" class="direct" hidden></button><button type="button" id="previewCut" class="direct" hidden></button><button type="button" id="previewStyle" hidden></button><button type="button" id="previewSame" hidden></button><button type="button" id="previewRoot" hidden></button><button type="button" id="previewGroup" hidden></button><button type="button" id="previewInfo" hidden></button><button type="button" id="previewTalk" hidden></button><button type="button" id="previewDiagnose" hidden></button><a id="imagePreviewOriginal" target="_blank" rel="noopener"></a><div id="previewExtend" hidden><span>延伸到</span><div id="previewRatios"></div></div></div></details>
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
- <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><span id="previewTurn" aria-hidden="true" hidden></span></div>
+ <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><button type="button" id="previewTurn" title="看整組" hidden></button></div>
  <div id="previewChecks" class="checks" hidden></div>
  <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-expanded="false" aria-controls="previewWords" hidden></button><button type="button" id="previewCopy" class="ghost"></button></div></section>
- <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewInfo" class="ghost"></button><button type="button" id="previewEdit" class="button">改這張</button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
+ <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewRefine" class="ghost direct" hidden></button><button type="button" id="previewRedo" class="ghost direct" hidden></button><button type="button" id="previewEdit" class="button"></button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost"></button></div>
 </dialog>
 <dialog id="picDialog" aria-labelledby="picTitle">
  <div class="image-preview-head"><div><h2 id="picTitle"></h2><p id="picAt" class="quiet"></p></div>

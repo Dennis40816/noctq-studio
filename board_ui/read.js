@@ -26,6 +26,6 @@ window.noctqRead=(()=>{
  // A sideways stroke goes to the next picture. One that moves up or down reads on, or closes the page when there is nothing above.
  let start=null;
  by('readBody').addEventListener('touchstart',e=>{start=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});
- by('readBody').addEventListener('touchend',e=>{if(!start||!e.changedTouches.length)return;const x=e.changedTouches[0].clientX-start.x,y=e.changedTouches[0].clientY-start.y;start=null;if(Math.abs(x)>60&&Math.abs(x)>2*Math.abs(y))turn(x<0?1:-1);},{passive:true});
+ by('readBody').addEventListener('touchend',e=>{if(!start||!e.changedTouches.length)return;const x=e.changedTouches[0].clientX-start.x,y=e.changedTouches[0].clientY-start.y;start=null;if(Math.abs(x)>60&&Math.abs(x)>2*Math.abs(y))turn(wayOf(x));},{passive:true});
  return Object.freeze({open});
 })();

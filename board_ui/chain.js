@@ -72,5 +72,5 @@ const noctqChain=(()=>{
   by('regionAgain').onclick=()=>{by('regionPanel').open=false;sameSpot();};
   by('regionPanel').addEventListener('toggle',offer);
  }
- return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,show,borrow,lentNow,spent,after,drawAfter,wire});
+ return Object.freeze({sent,keep,back,grew,circled,fits,sameSpot,show,hasRoot,borrow,lentNow,spent,after,drawAfter,wire});
 })();

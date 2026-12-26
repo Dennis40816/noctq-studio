@@ -309,7 +309,7 @@ function nextTree({name,text,note,id,of,family,avoid,left}){
  size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};
  go.onclick=e=>{if(!(e.detail>1))send();};
  // They go on at the canvas or in the conversation, so this window makes way first.
- for(const id of ['previewEdit','previewInfo','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
+ for(const id of ['previewEdit','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
  const shown=()=>data.jobs.find(j=>j.id===studio.current());
  el('canvasDiagnose').onclick=()=>{el('deeds').open=false;open(shown(),el('deeds').querySelector('summary'));}; // Its button is away with the menu, so the way back leads to the menu.
  el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job);};
