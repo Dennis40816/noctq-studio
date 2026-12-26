@@ -114,9 +114,17 @@ def lost(now):
     return bool(now['lock']) and not secret.revealed(PLACE / daily.PASSWORD)
 
 
+def has_videos():
+    return bool(CONFIG.video_models or daily.video_folder().is_dir())
+
+
+def chosen_items(now, items=daily.ITEMS):
+    return [item for item in items if item not in now['skip'] and (item != 'videos' or has_videos())]
+
+
 def unlocked(now):
-    """Whether the pictures and the history stay here only because there is no password yet."""
-    return bool(now['folder'] and not {'history', 'pictures'} <= {*now['skip']} and not secret.available() and not lost(now) and not secret.revealed(PLACE / daily.PASSWORD))
+    """Whether selected items stay here only because there is no password yet."""
+    return bool(now['folder'] and chosen_items(now, ('history', 'pictures', 'videos')) and not secret.available() and not lost(now) and not secret.revealed(PLACE / daily.PASSWORD))
 
 
 def first():
@@ -130,16 +138,18 @@ def first():
 
 def view():
     now, moment = state(), time.time()
+    videos, bare = has_videos(), unlocked(now)
     return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
-            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(), 'bare': unlocked(now),
+            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(), 'bare': bare,
+            'videos': videos, 'bareVideos': bare and videos and 'videos' not in now['skip'],
             'warning': None if due(now, moment, trained()) else warning(now, moment)}
 
 
 def whole():
     """What only the settings show: the places to choose from, what there is to keep, and what is private."""
     now, found = state(), marks()
-    items = {item: {'id': item, 'on': item not in now['skip'], 'files': 0, 'bytes': 0} for item in daily.ITEMS}
-    pieces = daily.gather([kind for kind in daily.KINDS if kind != daily.MODELS], found)
+    items = {item: {'id': item, 'on': item not in now['skip'], 'files': 0, 'bytes': 0} for item in daily.ITEMS if item != 'videos' or has_videos()}
+    pieces = daily.gather([kind for item in items for kind in daily.ITEMS[item] if kind != daily.MODELS], found)
     own = {name: [] for name in found.listed()}
     for piece in pieces:
         item = items[next(item for item, kinds in daily.ITEMS.items() if piece.kind in kinds)]
@@ -174,10 +184,11 @@ def due(now, moment, ended=0):
     """The items to back up now, or None. What was missed while the workbench was closed is made up for."""
     if not now['folder'] or moment < (now['again'] or 0):
         return None
-    if wanted := [item for item in now['wanted'] or () if item not in now['skip']]:
+    if wanted := chosen_items(now, now['wanted'] or ()):
         return wanted
     late = now['again'] or max(last_time(moment, now['at']), ended) > now['tried']
-    return [item for item in daily.ITEMS if item not in now['skip']] or None if now['daily'] and late else None
+    if now['daily'] and late:
+        return chosen_items(now) or None
 
 
 def warning(now, moment):
@@ -193,7 +204,12 @@ def warning(now, moment):
         return None
     days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
     if failed.get('count', 0) < OFTEN and days < DAYS:
-        return {'id': 'bare', 'text': '備份裡還沒有畫好的圖、歷史紀錄和對話，因為還沒有設密碼。'} if done and unlocked(now) else None
+        if done and unlocked(now):
+            left = '畫好的圖、歷史紀錄和對話'
+            if has_videos() and 'videos' not in now['skip']:
+                left = '、'.join(name for item, name in [('pictures', '畫好的圖'), ('history', '歷史紀錄和對話'), ('videos', '影片')] if item not in now['skip'])
+            return {'id': 'bare', 'text': f'備份裡還沒有{left}，因為還沒有設密碼。'}
+        return None
     return {'id': 'failed ' + str(done.get('time', now['folder'])), 'text': (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')}
 
 
@@ -346,6 +362,8 @@ def new_settings(b):
         if not isinstance(b['skip'], list) or not all(isinstance(name, str) for name in b['skip']):
             raise ValueError('內容不完整。')
         new['skip'] = sorted({*b['skip']})
+        if 'videos' in now['skip'] and 'videos' not in new['skip'] and not has_videos():
+            new['skip'].append('videos')  # The hidden tick was not on the page.
     if 'private' in b:
         if not isinstance(b['private'], dict) or not all(isinstance(on, bool) for on in b['private'].values()):
             raise ValueError('內容不完整。')
@@ -496,7 +514,7 @@ def mount_autobackup(app, board):
             chosen = state()
             if not chosen['folder']:
                 raise ValueError('請先選備份的位置。')
-            await asyncio.to_thread(remember, wanted=[item for item in daily.ITEMS if item not in chosen['skip']] or None, again=None)
+            await asyncio.to_thread(remember, wanted=chosen_items(chosen) or None, again=None)
             await look()
         return await answer(req, act)
 
@@ -624,6 +642,11 @@ def mount_autobackup(app, board):
             said.clear()
 
             def after(out):
+                if out.get('videos'):
+                    if getattr(board, 'videos', None):
+                        board.videos.load(restored=True)
+                    else:
+                        out['text'] += '\n這台電腦還沒開啟影片功能。開啟後，就能在影片頁看到補回的影片。'
                 said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
                 board.placed()
                 board.shared.look_again(board.db)

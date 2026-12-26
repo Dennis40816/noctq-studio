@@ -73,7 +73,7 @@ class Bench(unittest.TestCase):
             folder.mkdir(parents=True)
         self.source = base / 'noctq.local.json'
         self.source.write_text(json.dumps({'label': name}), 'utf-8')
-        config = mock.Mock(wraps=daily.CONFIG, source=self.source, basalt_models={}, ollama_models=None, large={}, comfy_dir=base / 'comfy', unet='a.safetensors', clip='b.safetensors', vae='c.safetensors',
+        config = mock.Mock(wraps=daily.CONFIG, data_dir=base, source=self.source, basalt_models={}, ollama_models=None, large={}, comfy_dir=base / 'comfy', unet='a.safetensors', clip='b.safetensors', vae='c.safetensors',
                            comfy_args=[], **dict.fromkeys(daily.OPTIONAL, ''))
         for module in (training, backup):
             self.enterContext(mock.patch.multiple(module, HOME=self.home, LORAS=self.loras))
@@ -880,6 +880,165 @@ class Styles(Bench):
 
 
 @unittest.skipIf(secret.available(), 'needs Windows')
+class Videos(Bench):
+    PASS = {'password': WORD, 'lock': 'a', 'kinds': [daily.VIDEOS]}
+
+    def film(self, name, state='done', picture=True):
+        folder = self.base / 'videos' / name
+        folder.mkdir(parents=True)
+        (folder / 'about.json').write_text(json.dumps({'id': name, 'state': state, 'words': SEEN, 'picture': picture}, ensure_ascii=False), 'utf-8')
+        (folder / 'video.mp4').write_bytes(b'private movie')
+        if picture:
+            (folder / 'first.png').write_bytes(b'private picture')
+        return folder
+
+    def test_only_finished_videos_go_and_only_with_a_password(self):
+        film = self.film('my-film')
+        (film / 'about.new').write_bytes(b'not done')
+        self.film('text-only', picture=False)
+        for state in ('writing', 'written', 'line', 'drawing', 'failed', 'stopped'):
+            self.film(state, state)
+        (self.film('broken') / 'about.json').write_text('{')
+        (self.film('incomplete') / 'video.mp4').unlink()
+        self.assertEqual(self.back_up(password='', lock=None)['waits'], 0)
+        self.assertEqual(self.names(), [daily.README])
+        self.assertEqual(self.back_up(kinds=[daily.PICTURES])['files'], 0)
+        self.assertEqual(self.back_up()['missed'], [])
+        members = ['影片/my-film/' + name for name in daily.VIDEO_FILES] + ['影片/text-only/about.json', '影片/text-only/video.mp4']
+        self.assertEqual(self.held(), sorted(members))
+        date = daily.dates(self.there)[0]
+        self.assertTrue(daily.needs_password(self.there, date, [daily.VIDEOS]))
+        group, = daily.inside(self.there, date)['kinds']
+        self.assertEqual((group['kind'], group['files'], group['names'], group['locked']), ('影片', 2, [], True))
+        public = json.dumps(daily.list_of(self.there, date), ensure_ascii=False).encode()
+        for word in ('my-film', 'text-only', SEEN, 'private movie', 'private picture', *daily.VIDEO_FILES):
+            self.assertNotIn(word.encode(), public)
+            for data in tree(self.there).values():
+                self.assertNotIn(word.encode(), data)
+        self.move_to('empty')
+        with self.assertRaisesRegex(daily.Trouble, '密碼不對'):
+            self.restore(password='another')
+        self.assertFalse((self.base / 'videos').exists())
+        self.assertIn('影片 2 支', self.restore()['text'])
+        self.assertEqual(sorted(tree(self.base / 'videos')), sorted(path.split('/', 1)[1] for path in members))
+        self.assertEqual(self.back_up()['files'], 0, 'the encrypted index is enough on a new computer')
+
+    def test_an_edit_reuses_the_movie_and_each_date_recovers_its_own_files(self):
+        film = self.film('a')
+        original = tree(film)
+        self.back_up()
+        first, = daily.dates(self.there)
+        os.utime(film / 'video.mp4', (1.6e9, 1.6e9))
+        self.assertEqual(self.back_up()['files'], 0)
+        (film / 'about.json').write_text(json.dumps({'id': 'a', 'state': 'done', 'words': 'new', 'picture': False}))
+        (film / 'first.png').unlink()
+        changed = tree(film)
+        self.assertEqual(self.back_up()['problem'], '')
+        last, _ = daily.dates(self.there)
+        self.assertEqual(self.held(), ['影片/a/about.json', '影片/a/about.json', '影片/a/first.png', '影片/a/video.mp4'])
+        self.assertEqual(daily.inside(self.there, last)['kinds'][0]['files'], 1)
+        shutil.rmtree(film)
+        self.assertFalse(self.restore(date=first)['failed'])
+        self.assertEqual(tree(film), original)
+        with mock.patch.object(daily, 'opened', wraps=daily.opened) as opened:
+            self.assertFalse(self.restore(date=last)['failed'])
+            self.assertEqual(opened.call_count, 1, 'only the index needs to be copied')
+        self.assertEqual(tree(film), original, 'even an older local copy stays as it is')
+        plan = daily.removal(self.there, {'date': first})
+        self.assertEqual(plan['files'], 2, 'only the old list and index')
+        daily.removal(self.there, {'date': first, 'confirm': plan['confirm']})
+        shutil.rmtree(film)
+        self.assertFalse(self.restore(date=last)['failed'])
+        self.assertEqual(tree(film), changed)
+        index = daily.list_of(self.there, last)['index']['at']
+        (self.there / index).unlink()
+        shutil.rmtree(film)
+        self.assertFalse(self.restore(date=last)['failed'])
+        self.assertEqual(tree(film), changed, 'the parts still work without the index')
+
+    def test_changing_the_password_makes_an_independent_copy(self):
+        film = self.film('movie')
+        self.back_up()
+        (film / 'about.json').write_text(json.dumps({'id': 'movie', 'state': 'done', 'words': 'changed', 'picture': True}))
+        self.back_up()
+        want = tree(film)
+        self.back_up(password='new', lock='b')
+        new, old, _ = daily.dates(self.there)
+        entry, = daily.list_of(self.there, new)['files']
+        self.assertNotIn('more', entry)
+        self.assertEqual(len(locked_in(self.there / entry['at'], 'new')), 3)
+        shutil.rmtree(film)
+        with self.assertRaisesRegex(daily.Trouble, '密碼不對'):
+            self.restore(date=new)
+        self.assertFalse(self.restore(date=old)['failed'])
+        self.assertEqual(tree(film), want)
+        shutil.rmtree(film)
+        self.assertFalse(self.restore(date=new, password='new')['failed'])
+        self.assertEqual(tree(film), want)
+
+    def test_inventory_and_removal_count_videos_without_their_names(self):
+        film = self.film('private-name')
+        self.back_up()
+        self.film('second')
+        self.back_up()
+        dates = daily.dates(self.there)
+        at = daily.list_of(self.there, dates[-1])['files'][0]['at']
+        found = daily.inventory(self.there)
+        rows = [row for group in found['folders'] for row in group['rows']]
+        self.assertEqual((found['files'], found['bytes']), (len(rows), sum(row['bytes'] for row in rows)))
+        self.assertEqual([row['name'] for row in rows if row['at'] == at], ['影片 1 支'])
+        self.assertNotIn('private-name', str(rows))
+        shutil.rmtree(film)
+        plan = daily.removal(self.there, {'files': [at]})
+        self.assertEqual((plan['files'], plan['dates'], plan['gone']), (1, dates, ['影片 1 支']))
+        daily.removal(self.there, {'files': [at], 'confirm': plan['confirm']})
+        self.assertEqual(daily.inside(self.there, dates[0])['gone'], ['影片 1 支'])
+        self.move_to('new')
+        self.assertIn('影片 1 支', self.restore()['text'])
+        self.assertEqual([p.name for p in (self.base / 'videos').iterdir()], ['second'])
+
+    def test_the_movie_is_streamed_in_both_directions(self):
+        film = self.film('big')
+        movie = film / 'video.mp4'
+        movie.write_bytes(b'abcdefgh' * (daily.PART // 2 + 1))
+        sha, read = daily.fingerprint(movie), daily.pieces_of
+        counts = []
+
+        def watch(file):
+            if str(file.name).endswith('video.mp4'):
+                counts.append(0)
+                for data in read(file):
+                    self.assertLessEqual(len(data), daily.PART)
+                    counts[-1] += 1
+                    yield data
+            else:
+                yield from read(file)
+        with mock.patch.object(daily, 'pieces_of', watch):
+            self.assertEqual(self.back_up()['problem'], '')
+            shutil.rmtree(film)
+            self.assertFalse(self.restore()['failed'])
+        self.assertEqual((counts, daily.fingerprint(movie)), ([5, 5], sha))
+
+    def test_a_stopped_restore_leaves_no_half_video(self):
+        film = self.film('a')
+        want = tree(film)
+        self.back_up()
+        shutil.rmtree(film)
+        stop, read = threading.Event(), daily.pieces_of
+
+        def interrupt(file):
+            if str(file.name).endswith('video.mp4'):
+                stop.set()
+            yield from read(file)
+        with mock.patch.object(daily, 'pieces_of', interrupt):
+            out = daily.restore({'folder': str(self.there), 'date': daily.dates(self.there)[0], 'wanted': ['影片'], 'password': WORD}, stop=stop)
+        self.assertIn('已停止', out['text'])
+        self.assertFalse(film.exists())
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual(tree(film), want)
+
+
+@unittest.skipIf(secret.available(), 'needs Windows')
 class Locked(Bench):
     """The history, the reference pictures and the finished pictures: never without a password, whatever is marked."""
     PASS = {'password': WORD, 'lock': 'a'}
@@ -1488,7 +1647,7 @@ class When(Bench):
     def test_the_time_of_the_day_and_what_was_missed(self):
         day = lambda *at: datetime(2026, 5, *at).timestamp()
         now = {**auto.state(), 'folder': 'D:/x', 'daily': True, 'at': '04:00', 'tried': day(1, 20)}
-        every = list(daily.ITEMS)
+        every = [item for item in daily.ITEMS if item != 'videos']
         self.assertIsNone(auto.due(now, day(2, 3, 59)))
         self.assertEqual(auto.due(now, day(2, 4, 0)), every)
         self.assertEqual(auto.due(now, day(9, 23)), every, 'the workbench was closed for a week')
@@ -1657,6 +1816,28 @@ class Served(unittest.TestCase):
         self.env.start()
         told = self.rest()
         self.assertEqual((told['failed'], told['warning']['id'], len(list((self.there / '訓練').iterdir()))), (None, 'bare', 1))
+
+    @unittest.skipIf(secret.available(), 'needs Windows')
+    def test_the_daily_backup_includes_videos_even_after_the_models_were_removed(self):
+        film = self.place.parent / 'videos' / 'sea'
+        film.mkdir(parents=True)
+        (film / 'about.json').write_text(json.dumps({'id': 'sea', 'state': 'done', 'picture': False}))
+        (film / 'video.mp4').write_bytes(b'film')
+        with mock.patch.multiple(auto, PLACE=self.place, STATE=self.place / daily.CHOICES):
+            auto.remember(folder=str(self.there), daily=True, skip=[name for name in daily.ITEMS if name != 'videos'])
+            auto.keep_password(WORD)
+        self.env.start()
+        self.assertIsNone(self.rest()['failed'])
+        date, = daily.dates(self.there)
+        entry, = daily.list_of(self.there, date)['files']
+        self.assertEqual((entry['kind'], entry['private'], entry['files']), ('影片', True, 1))
+        self.assertEqual(locked_in(self.there / entry['at'])['影片/sea/video.mp4'], b'film')
+        shutil.rmtree(film.parent)
+        self.assertNotIn('videos', [item['id'] for item in self.env.call('/api/backup?all=1')[1]['items']])
+        self.assertEqual(self.env.call('/api/backup/restore', {'date': date, 'wanted': ['影片']})[0], 200)
+        restored = self.until(lambda told: told['restored'] and not told['running'])['restored']
+        self.assertIn('還沒開啟影片功能', restored['text'])
+        self.assertEqual((film / 'video.mp4').read_bytes(), b'film')
 
     def test_by_hand_with_a_password_and_back(self):
         self.training('水彩')

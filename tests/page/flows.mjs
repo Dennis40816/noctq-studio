@@ -5373,6 +5373,8 @@ const flows = {
     assert.equal(await posts('/api/backup', {folder: there, daily: false}), 200);
     await p.phone(390, 844); await p.click('#settingsOpen'); await group('backupBox');
     await p.until(`document.querySelector('#backupFolder').value===${JSON.stringify(there)}`);
+    assert.equal(await p.run(`document.querySelectorAll('#backupItems input').length`), 7, 'no extra choice without videos or video models');
+    assert.doesNotMatch(await p.run(text('#backupBox')), /影片/);
     assert.equal(await p.run(`performance.getEntriesByType('resource').some(r=>r.name.includes('/api/backup/files'))`), false, 'closed folders cost no request');
     await p.click('#backupFiles summary'); await folders();
     assert.match(await p.run(text('#backupFilesNow')), /\d+.*[KM]B/);
@@ -5430,14 +5432,24 @@ const flows = {
       const drawn = fs.readFileSync(path.join(folder, file)).toString('base64');
       assert.equal(await ask(`training/${encodeURIComponent(name)}/create`, {}), 200); assert.equal(await ask(`training/${encodeURIComponent(name)}/picture`, {file: 'a.png', data: drawn}), 200); }
     await make('一隻狐狸');
-    await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); assert.deepEqual([await p.run(how), await p.run(folded)], ['還沒設定', ['選好位置就會做 · 7 項', '還沒有密碼', '還沒有備份過']], 'what is folded away says how it is'); await tidy('no backup yet'); await look('none');
+    const videos = `fetch('/api/videos').then(r=>r.json()).then(x=>x.videos)`;
+    assert.equal(await ask('videos', {words: '海面上的紙船', way: 'lively', picture: fs.readFileSync(path.join(folder, 'third.png')).toString('base64')}), 200);
+    await p.until(`${videos}.then(v=>v[0]?.state==='done')`, 'the stand-in has finished the video');
+    const [film] = await p.run(videos);
+    await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); assert.deepEqual([await p.run(how), await p.run(folded)], ['還沒設定', ['選好位置就會做 · 8 項', '還沒有密碼', '還沒有備份過']], 'what is folded away says how it is'); await tidy('no backup yet'); await look('none');
     await p.pick('#backupPlace', 'own'); await p.type('#backupFolder', there); await p.key('Enter', 13);
     await p.until(`/^還沒有備份過。每天 04:00 會自動做/.test(${note})`, 'the place is kept'); assert.equal(await p.run(`document.querySelector('#settingsDialog').open`), true, 'Enter does not close the window');
-    assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄、參考圖、草稿和對話、畫好的圖。.*設好密碼.*其他的照常備份。/);
-    // One of them is private. Without a password it stays here, as do the history and the pictures, and the page says so.
+    assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄、參考圖、草稿和對話、畫好的圖、影片。.*設好密碼.*其他的照常備份。/);
+    await p.click('#backupMore summary');
+    assert.match(await p.run(text('#backupItems')), /影片1 支 · /);
+    for (const id of ['backupMore', 'backupPrivate']) assert.match(await p.run(text('#' + id)), /影片.*畫好的圖.*加密/);
+    await p.run(`${box('影片')}.click()`); await p.until(`!${note}.includes('影片')&&!${box('影片')}.checked`, 'unticked videos no longer need a password');
+    await p.run(`${box('影片')}.click()`); await p.until(`${note}.includes('影片')&&${box('影片')}.checked`, 'videos are included again');
+    await p.click('#backupMore summary');
+    // A private training, history, pictures and videos all stay here without a password.
     await p.click('#backupPrivate summary'); await p.run(`${box('家人照片')}.click()`); await p.until(`${box('家人照片')}.checked&&/還沒有密碼。設好之後/.test(${text('#backupSecret')})&&/1 份私人的畫風或訓練/.test(${note})`, 'the page has heard of it'); // Until then the text grows, and the button moves away from the click.
-    await p.click('#backupNow'); await p.until(`/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&${idle}`, 'the first backup', PATIENT); assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄、參考圖、草稿和對話、畫好的圖、1 份私人的畫風或訓練。/);
-    assert.match(files(), /水彩 2/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_|私人/); assert.match([await p.run(how), ...await p.run(folded)].join('|'), /^圖和歷史還沒備份，要設密碼\|每天 04:00 · 7 項\|還沒有密碼 · 1 份私人\|最近一次 20/); assert.deepEqual(await p.run(warned), [true, true, true]); await look('no-password');
+    await p.click('#backupNow'); await p.until(`/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&${idle}`, 'the first backup', PATIENT); assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄、參考圖、草稿和對話、畫好的圖、影片、1 份私人的畫風或訓練。/);
+    assert.match(files(), /水彩 2/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|影片|NoctQ_|私人|video\.mp4/); assert.match([await p.run(how), ...await p.run(folded)].join('|'), /^還有內容沒備份，要設密碼\|每天 04:00 · 8 項\|還沒有密碼 · 1 份私人\|最近一次 20/); assert.deepEqual(await p.run(warned), [true, true, true]); await look('no-password');
     await p.run(`document.querySelector('#backupPrivate').open=false`); await p.click('#backupLock'); assert.equal(await p.run(`document.querySelector('#backupPrivate').open&&document.querySelector('#backupPassword').checkVisibility()`), true, 'the button leads to the password');
     await p.click('#backupMake'); const made = await p.run(`document.querySelector('#backupPassword').value`); assert.match(made, /^([0-9a-z]{4}-){5}[0-9a-z]{4}$/);
     await tidy('a password'); await look('private');
@@ -5445,7 +5457,7 @@ const flows = {
     assert.equal(await p.run(`fetch('/api/backup?all=1').then(r=>r.text()).then(x=>x.includes(${JSON.stringify(made)}))`), false);
     await p.click('#backupNow'); for (let n = 0; n < PATIENT / 50 && !/私人.*\.zip/.test(files()); n++) await sleep(50);
     await p.until(`${idle}&&/^上次備份/.test(${note})&&!/沒有密碼/.test(${note})`, 'the private ones are there too', PATIENT); assert.equal(await p.run(`document.querySelector('#backupLock').hidden`), true);
-    assert.match(files(), /私人.[0-9a-f]{32}\.zip/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|NoctQ_/);
+    assert.match(files(), /私人.[0-9a-f]{32}\.zip/); assert.doesNotMatch(files(), /家人|歷史紀錄|圖片|影片|NoctQ_|video\.mp4/); assert.ok(!files().includes(film.id));
     // Windows does not give the password back, as after a new installation. The page says so, once beside the picture and in the settings, and the same password goes on.
     await p.key('Escape', 27); // Before the file is broken: the page looks by itself after 8 seconds, and this key would close what it says.
     // What is only advice is not red, and a phone lets it go. What is broken stays until somebody closes it.
@@ -5467,11 +5479,16 @@ const flows = {
     await p.click('#backupMore summary'); assert.match(await p.run(`document.querySelector('#backupItems').textContent`), /訓練資料2 個 · \d+ KB.*畫好的圖1 個/);
     await p.run(`${box('畫好的圖')}.click()`); await p.until(`fetch('/api/backup?all=1').then(r=>r.json()).then(x=>!x.items.find(i=>i.id==='pictures').on)`); await p.pick('#backupAt', '05:30'); await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.at==='05:30')`);
     await p.click('#backupPrivate summary'); await tidy('the items'); await look('items'); await p.click('#backupMore summary');
-    // Both trainings are deleted here. One click brings them back, under their names.
+    // Both trainings and the video are deleted here. One click brings them back.
     for (const name of ['水彩', '家人照片']) assert.equal(await ask(`training/${encodeURIComponent(name)}/forget`, {}), 200);
+    assert.equal(await ask(`videos/${film.id}/delete`, {}), 200); assert.deepEqual(await p.run(videos), []);
     await p.click('#backupBack summary'); await p.until(`document.querySelectorAll('#backupPick input').length>4&&${idle}`); assert.match(await p.run(`document.querySelector('#backupPick').textContent`), /水彩.*歷史紀錄加密 · .*畫好的圖加密 · 1 個.*訓練「家人照片」私人/); assert.equal(await p.run(`document.querySelector('#backupOpenRow').hidden`), false); await tidy('the way back'); await p.run(`document.querySelector('#backupPick').scrollIntoView()`); await look('restore');
-    await p.click('#backupRestore'); await p.until(`/補回了訓練 2 個。/.test(${text('#backupDone')})`, 'both are back', PATIENT);
+    assert.match(await p.run(text('#backupPick')), /影片加密 · 1 支/);
+    assert.match(await p.run(text('#backupBack')), /已有的影片會略過/);
+    await p.click('#backupRestore'); await p.until(`/補回了.*訓練 2 個.*影片 1 /.test(${text('#backupDone')})`, 'both trainings and the video are back', PATIENT);
     assert.equal(await p.run(`fetch('/api/training').then(r=>r.json()).then(x=>x.styles.map(s=>s.name).sort().join())`), ['家人照片', '水彩'].sort().join());
+    assert.deepEqual(await p.run(videos), [film], 'the video page sees the restored video without a restart');
+    assert.equal(await p.run(`fetch('/api/videos/${film.id}/video.mp4').then(r=>r.text())`), 'film');
     await look('restored'); await p.size(390, 844); for (const id of ['#backupMore', '#backupPrivate']) await p.run(`document.querySelector('${id}').open=true`); await tidy('backups on a phone'); await p.run(`document.querySelector('#backupBox').scrollIntoView()`); await look('phone'); await p.run(`document.querySelector('#backupPrivate').scrollIntoView()`); await look('phone-more');
     for (const id of ['#backupMore', '#backupPrivate', '#backupBack']) await p.run(`document.querySelector('${id}').open=false`);
     await p.run(`document.querySelector('#settingsDialog').scrollTop=0`); await look('phone-short'); await p.size(1400, 900); await look('done');
@@ -5487,7 +5504,15 @@ const flows = {
     await p.run(`${box('水彩')}.click()`); await p.until(`/^備份的資料夾裡有 1 個私人的檔案沒有加密.*訓練.水彩 20.*備份裡的檔案/s.test(${told})`, 'it is told at once'); await tidy('a file without a password'); await look('exposed');
     await p.click('#backupBare'); await p.until(`document.querySelector('#backupFiles').open&&${text('#backupList')}.includes('水彩')`, 'the shortcut leads to the exposed file');
     await p.click('#backupFiles summary');
-    assert.equal(files(), before); await p.run(`${box('水彩')}.click()`); await p.until(`document.querySelector('#backupExposed').hidden`); await p.key('Escape', 27);
+    assert.equal(files(), before); await p.run(`${box('水彩')}.click()`); await p.until(`document.querySelector('#backupExposed').hidden`);
+    // The encrypted file is in the private folder. Its name gives only the count.
+    const locked = '#backupList button[aria-label^="開啟私人"]', video = '#backupList input[aria-label="選取影片 1 支"]';
+    await p.click('#backupFiles summary'); await p.until(shown(locked)); await p.click(locked); await p.until(shown(video));
+    assert.ok(!(await p.run(text('#backupList'))).includes(film.id));
+    await p.click(video); await p.click('#backupTrash'); await p.until(`document.querySelector('#purgeDialog').open`);
+    assert.match(await p.run(text('#purgeDialog')), /永久刪除 1 個檔案/);
+    await p.click('#purgeConfirm'); await p.until(`${shown('#backupList input')}&&!${shown(video)}`, 'only the selected video backup was removed');
+    assert.deepEqual(await p.run(videos), [film]); await p.key('Escape', 27);
     // Backups that stop working are told once, beside the picture.
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/backup'?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,warning:{id:'x',text:'已經 4 天沒有備份。'}})):real(u,...r);return backups.watch()})()`);
     assert.equal(await p.run(text('#noticeText')), '已經 4 天沒有備份。'); await tidy('a warning'); await look('warning');

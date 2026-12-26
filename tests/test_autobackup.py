@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -135,6 +136,40 @@ class AutoBackup(unittest.TestCase):
     def test_the_settings_file_can_name_a_folder(self):
         self.assertEqual(config.Config({}).backup_dir, '')
         self.assertEqual(config.Config({'backup_dir': str(self.there)}).backup_dir, str(self.there))
+
+    def test_video_choice_and_password_reminder_follow_the_folder_and_the_models(self):
+        self.enterContext(mock.patch.multiple(auto.CONFIG, data_dir=self.root, video_models={}))
+        self.enterContext(mock.patch.multiple(auto.daily, PLACE=auto.PLACE, HOME=auto.HOME, DB=self.root / 'empty', LORAS=training.LORAS,
+                                              FILES=dict.fromkeys(auto.daily.PACKED, self.root / 'empty')))
+        self.enterContext(mock.patch.object(auto.secret, 'available', return_value=''))
+        self.enterContext(mock.patch.object(auto.secret, 'revealed', return_value=''))
+        auto.remember(folder=str(self.there), daily=True, done={'moment': time.time()}, skip=['history', 'pictures'])
+
+        def choices():
+            return {item['id']: item for item in auto.whole()['items']}
+
+        self.assertNotIn('videos', choices())
+        self.assertFalse(auto.view()['bare'])
+        self.assertNotIn('videos', auto.due(auto.state(), time.time()))
+        with mock.patch.object(auto.CONFIG, 'video_models', {'unet': 'film'}):
+            self.assertTrue(choices()['videos']['on'])
+            self.assertIn('videos', auto.due(auto.state(), time.time()))
+            self.assertTrue(auto.view()['bareVideos'])
+            self.assertIn('沒有影片', auto.warning(auto.state(), time.time())['text'])
+            auto.remember(**auto.new_settings({'skip': ['history', 'pictures', 'videos']}))
+            self.assertFalse(auto.view()['bare'])
+            self.assertNotIn('videos', auto.due(auto.state(), time.time()))
+            self.assertIsNone(auto.due({**auto.state(), 'daily': False, 'wanted': ['videos']}, time.time()))
+        auto.remember(**auto.new_settings({'skip': []}))
+        home = self.root / 'videos' / 'film'
+        home.mkdir(parents=True)
+        (home / 'about.json').write_text(json.dumps({'state': 'done', 'id': 'film'}))
+        (home / 'video.mp4').write_bytes(b'movie')
+        self.assertEqual(choices()['videos'], {'id': 'videos', 'on': False, 'files': 1, 'bytes': sum(p.stat().st_size for p in home.iterdir())})
+        auto.remember(**auto.new_settings({'skip': []}))
+        self.assertEqual(auto.due({**auto.state(), 'wanted': ['videos']}, time.time()), ['videos'])
+        with mock.patch.object(auto.secret, 'revealed', return_value='kept'):
+            self.assertFalse(auto.view()['bareVideos'])
 
 
 if __name__ == '__main__':
