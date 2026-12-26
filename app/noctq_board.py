@@ -2643,8 +2643,8 @@ def check_request(b):
         writes = has_first and not extend and not backdrop and (not look or b.get('expand') == 'now')
     else:
         writes = not (refining or extend_only or (backdrop and has_first))
-    # The eight step model has no second pass that could avoid something, so own words to avoid ask for every step. With pictures that help there is none either way.
-    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora) and (has_first or bool(helpers) or not (negative or '').strip())
+    # The eight step model has no second pass that could avoid something. Own words to avoid still reach whoever writes the details.
+    turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora)
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,

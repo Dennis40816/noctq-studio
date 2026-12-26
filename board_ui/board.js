@@ -265,14 +265,14 @@ const usesText=()=>!slots[0]||intent==='style';
 const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
 const extendTo=()=>plainEdit()?size.value:'';
 const ownNegative=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&!!wantedNegative.trim();
-// The fast model cannot avoid anything, so own words to avoid ask for every step. The server follows the same rule.
 // A change has a choice of its own (editSteps). Measured on two people: 25 steps left them standing in 6 of 6 large movements and missed plain changes too, eight steps moved them.
 const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&!PAGE.turboLora?'all':kind;};
 const usualSteps=(edit=!usesText())=>edit&&PAGE.turboLora?'turbo':'all';
-const turboNow=()=>pickedSteps()==='turbo'&&!(usesText()&&ownNegative());
+const turboNow=()=>pickedSteps()==='turbo';
 const fineNow=()=>pickedSteps()==='fine';
 const withSteps=(body,kind)=>kind==='turbo'?{...body,turbo:true}:kind==='fine'?{...body,fine:true}:body;
 const STEP_KINDS=['turbo','all','fine'];
+const STEP_NAMES={turbo:'加速 8 步',all:'完整 25 步',fine:'40 步'};
 const FINE=1.3; // 40 steps took 54 s where 25 took 41 s.
 // These took 58 and 63 s where the usual one took 39 s, all steps of a new picture: the cache finds no step to leave out.
 const SLOW={er_sde:1.5,euler_ancestral:1.6},longer=(o,edit)=>(o.fine?FINE:1)*(edit||o.turbo?1:SLOW[o.sampler]??1);
@@ -805,7 +805,7 @@ const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(
 const writesDetails=()=>writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
 const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
-el('writeDetails').onchange=()=>{writes[writeKind()]=el('writeDetails').checked;wroteAs=null;touchComposer();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
+el('writeDetails').onchange=()=>{writes[writeKind()]=el('writeDetails').checked;wroteAs=null;touchComposer();renderSteps();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
 // Words of one's own that have the chosen length already are drawn as they are.
 const longWords=()=>ownWeight()>limits.short*(slots[1]&&!usesText()?2:1),longEnough=()=>!!spanOf(lengthNow())&&longWords()&&finalText().trim().length>=spanOf(lengthNow())[0];
 function refreshEdit(){
@@ -889,10 +889,10 @@ function renderSteps(){
  setTip('stepsTip',...usesText()?['完整：姿勢、手和人數比較不會畫錯，一張約 40 秒。','加速：一張約 18 秒，適合先試構圖。','40 步：比完整慢約三成，細節處的雜訊可能較少。','放大精修固定用加速，成品一樣清楚。']:
   ['加速：改圖平常用它。改動作、顏色和表情都比較準，也比較快。','完整：比較常照抄底圖，大動作通常改不動。','40 步：和完整一樣，再慢約三成。']);
  if(preset.options.length!==offered().length)renderChoices();
- const own=usesText()&&ownNegative();
- const chip=el('stepsChip'),kind=pickedSteps();chip.hidden=kind===usualSteps();chip.textContent={fine:'40 步',all:'完整',turbo:'加速'}[kind]+' ×';
- for(const x of document.getElementsByName('steps')){x.checked=x.value===(turboNow()?'turbo':fineNow()?'fine':'all');x.disabled=own&&x.value==='turbo';if(x.value==='turbo')x.parentElement.hidden=!PAGE.turboLora;}
- el('stepsHint').textContent=own?'自己寫了不要出現的東西，這張不能用加速'+(fineNow()?'。':'，會用完整步數。'):'';
+ const chip=el('stepsChip'),kind=pickedSteps();chip.hidden=kind===usualSteps();chip.textContent=STEP_NAMES[kind]+' ×';
+ for(const x of document.getElementsByName('steps')){x.checked=x.value===(turboNow()?'turbo':fineNow()?'fine':'all');if(x.value==='turbo')x.parentElement.hidden=!PAGE.turboLora;}
+ // The fast model cannot avoid anything itself, only the writer can.
+ el('stepsHint').textContent=!turboNow()||!usesText()||!ownNegative()?'':writesNow()?'用加速時，「不要出現」的東西由補寫避開。':'用加速時要打開補寫，才會避開「不要出現」的東西。';
  noctqWays.draw();
 }
 // The hint of it depends on the steps, so both are drawn together.

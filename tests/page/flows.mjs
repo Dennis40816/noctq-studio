@@ -4298,11 +4298,14 @@ const flows = {
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true]);
     await previewAction('#previewInfo');
     assert.match(await p.run(text('#infoDeep')), /步數8（加速）/); await closeDetails();
-    // Own words to avoid need every step, and the page says so.
+    // Own words to avoid leave the choice alone. The page says who avoids them.
     await open();
     await p.type('#negativeText', 'clouds');
-    assert.match(await p.run(text('#stepsHint')), /完整步數/);
-    assert.equal(await p.run(`document.querySelector('[name="steps"][value="all"]').checked`), true);
+    assert.match(await p.run(text('#stepsHint')), /補寫/);
+    assert.deepEqual(await p.run(`(x=>[x.checked,x.disabled])(document.querySelector('[name="steps"][value="turbo"]'))`), [true, false]);
+    await p.run(`{const x=document.querySelector('#writeDetails');x.checked=!x.checked;x.onchange();}`); const told = await p.run(text('#stepsHint'));
+    await p.run(`{const x=document.querySelector('#writeDetails');x.checked=!x.checked;x.onchange();}`); assert.notEqual(await p.run(text('#stepsHint')), told, 'the sentence follows the choice to write'); assert.match(told, /打開補寫|由補寫/);
+    await tidy('eight steps with words to avoid');
     await p.click('#negativeReset');
     assert.equal(await p.run(`document.querySelector('[name="steps"][value="turbo"]').checked`), true);
     await p.click('#exampleMenu summary');
@@ -4332,7 +4335,7 @@ const flows = {
     // A change takes the fast way by itself: it follows the words better. It has a choice of its own, and the one for new pictures stays.
     await make2('make the heron run'); assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo,!!${last}.reference_url]`), [8, true, true], 'a change is quick');
     await p.click('#canvasEdit'); assert.equal(await p.run(shown('#stepsChip')), false, 'the usual way of a change needs no word');
-    await p.run(`document.querySelector('[name="steps"][value="all"]').click()`); assert.equal(await p.run(text('#stepsChip')), '完整 ×'); await tidy('a change with every step');
+    await p.run(`document.querySelector('[name="steps"][value="all"]').click()`); assert.equal(await p.run(text('#stepsChip')), '完整 25 步 ×'); await tidy('a change with every step');
     await make('make it blue'); assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null]`), [25, null], 'every step on request');
     await p.go(HOME); assert.deepEqual(await p.run('[editSteps,pickedSteps(true),pickedSteps(false)]'), ['all', 'all', 'all'], 'kept, and new pictures have their own');
     await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await p.click('#stepsChip'); assert.deepEqual(await p.run(`[${shown('#stepsChip')},editSteps,allSteps,fineSteps]`), [false, 'turbo', true, false]);

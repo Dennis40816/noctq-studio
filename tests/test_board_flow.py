@@ -1768,9 +1768,9 @@ class EightSteps(unittest.TestCase):
         self.assertEqual((graph['6']['inputs']['sampler_name'], larger['options'].get('sampler')), ('euler', None), 'a picture is made larger in the usual way')
         self.assertEqual(self.main.call('/api/jobs', {'prompt': 'a fox', 'sampler': 'a b'})[0], 400)
 
-    def test_own_words_to_avoid_ask_for_every_step(self):
-        self.assertEqual(self.draw(turbo=True, negative='clouds')[0]['result']['steps'], 25)
-        self.assertEqual(self.draw(turbo=True, negative=' ')[0]['result']['steps'], 8, 'nothing to avoid')
+    def test_eight_steps_stay_when_there_are_words_to_avoid(self):
+        job = self.draw(turbo=True, negative='clouds')[0]
+        self.assertEqual((job['result']['steps'], job['result']['negative'], job['options']['negative']), (8, '', 'clouds'), 'the writer avoids them, the fast model cannot')
 
     def test_a_missing_file_is_named(self):
         self.main.control(mode='missing-model')
