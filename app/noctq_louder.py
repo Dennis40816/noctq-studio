@@ -6,7 +6,8 @@ import logging
 import math
 
 log = logging.getLogger('noctq-board')
-MEAN, PEAK, MOST = -20.0, -1.5, 30.0  # dB: how loud it should be, what no sample may pass, and the most that is added.
+MEAN, OVER, MOST = -20.0, 10.0, 36.0  # dB: how loud it should be, how far a short click may pass the top before it is rounded off, and the most that is added.
+ROUND, TOP = .6, .9  # Above the first the curve bends, and it never passes the second.
 
 
 def level(value):
@@ -17,7 +18,14 @@ def gain(mean, peak):
     """How many dB to add. Nothing for silence, and nothing is ever made quieter."""
     if peak == -math.inf:
         return 0.0
-    return max(0.0, min(MEAN - mean, PEAK - peak, MOST))
+    return max(0.0, min(MEAN - mean, OVER - peak, MOST))
+
+
+def rounded(data):
+    """Short clicks would otherwise keep everything else quiet."""
+    import numpy as np
+    size = np.abs(data)
+    return np.where(size <= ROUND, data, np.sign(data) * (ROUND + (TOP - ROUND) * np.tanh((size - ROUND) / (TOP - ROUND))))
 
 
 def heard(path):
@@ -61,7 +69,7 @@ def louder(path):
                     continue
                 for frame in packet.decode():
                     for part in turn.resample(frame):
-                        loud = av.AudioFrame.from_ndarray(np.clip(part.to_ndarray() * by, -1, 1).astype(np.float32), 'fltp', part.layout.name)
+                        loud = av.AudioFrame.from_ndarray(rounded(part.to_ndarray() * by).astype(np.float32), 'fltp', part.layout.name)
                         loud.sample_rate, loud.pts, loud.time_base = part.sample_rate, part.pts, part.time_base
                         out.mux(made.encode(loud))
             out.mux(made.encode(None))
