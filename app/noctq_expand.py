@@ -9,6 +9,7 @@ import re
 
 from noctq_helper import BUILT_IN, ask_during_job
 from noctq_prompt import CONTROL, PromptRefused, _screen
+from noctq_reference import PIC
 from noctq_script import traditional
 from noctq_vary import direction
 from noctq_sizes import SHORT
@@ -527,6 +528,7 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     says the whole of it anew, and the image model gets only that. A long request without a
     length in numbers stays all the same, because writing it anew would make it shorter.
     avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that."""
+    own = own or bool(PIC.search(text))  # The writer may leave out which picture is meant, and then the picture is of no use.
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '') + ('\n' + AVOIDED.format(avoid) if avoid else '')
     way = direction(number, text, backdrop, style['text'] if style else None)

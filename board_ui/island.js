@@ -461,8 +461,8 @@ function createIsland(){
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
-  show(b,id){const j=jobOf(id);if(!j)return;hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
-  cell(b,id){read(view.id);hide();studio.pick(id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
+  show(b,id){const j=jobOf(id);if(!j)return;if(b.matches('.i-tile'))return noctqRead.open(view.series.frames.map(f=>f.id),id);hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
+  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
   first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},

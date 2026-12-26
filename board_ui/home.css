@@ -192,6 +192,7 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home]{--tile:var(--round-size);--tool-size:40px;--floor:calc(var(--s2) + env(safe-area-inset-bottom))}
  [data-view=home] #form>#prompt{min-height:calc(1lh + var(--s2))!important;padding-block:var(--s2) 0;line-height:1.35}
 }
+@media(min-width:700px) and (max-height:345px){[data-view=home]:not(.typing) #form>#prompt{margin-top:calc(-1*var(--s2))}} /* The clipped part above the words takes no room here. */
 @media(max-height:410px) and (min-width:700px){ /* No line is left for a message above the title, so it stands at the right of the signs. */
  body:has([data-view=home])>#toast{top:calc(env(safe-area-inset-top,0px) + var(--s2));bottom:auto;left:auto;right:var(--s4);width:max-content;max-width:calc(100vw - 212px);min-height:40px}
  [data-view=home]>.composer>.said:has(#notice:not([hidden])){position:absolute;top:var(--s2);right:var(--side);width:max-content;max-width:35vw}
@@ -206,6 +207,7 @@ span.sq{background:#ffffff08}
 @media(max-height:300px){
  #desktop[data-view=home]{--head:var(--s2)!important}
  [data-view=home]>.composer>#homeLow,[data-view=home] #panelHead{display:none!important}
+ [data-view=home] #form>#prompt{margin-top:0}
  [data-view=home]>.composer>#form{padding-top:var(--s4)}
  [data-view=home] #form::before{inset:0}
  #desktop[data-view=home]:not(.typing){--width:min(720px,100vw - var(--right) - 2*var(--side) - 116px)} /* The round button stands beside the box. */

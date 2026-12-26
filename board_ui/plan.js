@@ -61,7 +61,7 @@ const noctqPlan=(()=>{
  // END PURE
 
  const by=id=>document.getElementById(id),KEPT='noctq.plan.over';
- let over={},memo=null,open=false;try{over=Object(JSON.parse(localStorage.getItem(KEPT)));}catch{}
+ let over={},memo=null;try{over=Object(JSON.parse(localStorage.getItem(KEPT)));}catch{}
  const keepOver=()=>{try{localStorage.setItem(KEPT,JSON.stringify(over));}catch{}};
  const names=()=>artAllowed()?[...looks.map(x=>({name:x.name,key:'s:'+x.id})),...[GAME_LOOK,...ownLooks].map(x=>({name:x.name,key:'m:'+x.name,own:true}))]:[];
  // Everything the sentence says, whether it counts or not. Words that the writer added are no wish of the person.
@@ -89,23 +89,28 @@ const noctqPlan=(()=>{
   added=ready?ahead.text:'';
   const anew=ready&&ahead.anew,done=usesText()&&!!said&&!!written&&reviewed(); // done: the box holds a written text, which can be written again.
   const line=[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、'),ready?(anew?'會改寫成：':'會補上：')+shownWords(added).replace(/\s+/g,' '):writes&&(ahead.going?'正在想要寫什麼…':'會補上細節，輪到時才寫'),done&&!writes&&'不滿意？告訴它怎麼改'].filter(Boolean).join(' · ');
-  box.hidden=!line;if(box.hidden){open=false;}
-  if(by('addsSays').textContent!==line)by('addsSays').textContent=line;by('addsOpen').disabled=!writes&&!done;by('addsOpen').setAttribute('aria-expanded',String(open&&(writes||done)));by('addsMore').hidden=!open||!writes&&!done;
-  by('addsText').hidden=by('addsPut').parentElement.hidden=!writes;by('addsHintRow').hidden=!ready&&!done;by('addsRewrite').disabled=by('writePreview').disabled;
-  const full=ready?shownWords(added):'輪到這張時，模型會先補上光線、構圖和材質再畫。想先看，按「先寫好」。';if(by('addsText').textContent!==full)by('addsText').textContent=full;
+  const can=writes||done,page=by('addsDialog');box.hidden=!line;
+  if(by('addsSays').textContent!==line)by('addsSays').textContent=line;by('addsOpen').disabled=!can;by('addsOpen').setAttribute('aria-expanded',String(page.open));if(!can&&page.open)page.close();
+  // The whole text has a page of its own. Below a sentence there is no room to read it on a phone.
+  const put=(id,text)=>{if(by(id).textContent!==text)by(id).textContent=text;by(id).hidden=!text;};
+  by('addsPut').parentElement.hidden=!writes;by('addsHintRow').hidden=!ready&&!done;by('addsRewrite').disabled=by('writePreview').disabled;
+  put('addsTitle',writes?anew?'會改寫成這樣':'會補上的字':'寫好的字');
+  const from=writes?said:written?.from??'';put('addsAsked',from&&from!==said||writes?'你寫的：'+from:'');
+  put('addsEach',usesText()&&(countNow()??1)>1&&varies()&&varyWords.checked?'這是第 1 張的字。其他每張另外寫，畫的時候點上面的進度，再點圖就能看。':'');
+  put('addsText',ready?shownWords(added):writes?ahead.going?'正在想要寫什麼…':'輪到這張時，模型會先補上光線、構圖和材質再畫。想先看，按「先寫好」。':said);
   by('addsPut').textContent=ready?'改這些字':'先寫好';by('addsPut').disabled=!ready&&by('writePreview').disabled;by('addsOther').hidden=!ready||testSeed.value!=='';
  }
  function wire(){
-  by('addsOpen').onclick=()=>{open=!open;adds();};
+  const page=by('addsDialog');by('addsOpen').onclick=()=>{adds();page.showModal();adds();by('addsMore').scrollTop=0;};page.addEventListener('close',adds);
   by('addsPut').onclick=()=>{
    if(!added){by('writePreview').click();return;}
-   const own=ahead.anew?'':prompt.value.trim(),full=own+added;open=false;replacePrompt(full,'寫好的字放進來了，可以改。會照這段畫。',{text:full,look:false,own:own.length});caret();
+   const own=ahead.anew?'':prompt.value.trim(),full=own+added;page.close();replacePrompt(full,'寫好的字放進來了，可以改。會照這段畫。',{text:full,look:false,own:own.length,from:prompt.value.trim()});caret();
   };
   const again=()=>{const hint=by('addsHint').value.trim();if(hint&&!by('addsRewrite').disabled)void rewriteWith(added?(ahead.anew?added:prompt.value.trim()+added):prompt.value,hint);};
   by('addsRewrite').onclick=again;by('addsRewrite').addEventListener('mousedown',x=>{if(document.activeElement===by('addsHint'))x.preventDefault();}); // What folded away must not move the button.
   by('addsHint').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();again();}};
   by('addsOther').onclick=()=>{ahead.other=true;ahead.ready=-1;planAhead(0);adds();};
-  by('addsNone').onclick=()=>{open=false;const box=by('writeDetails');box.checked=false;box.onchange();toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();},'照常補寫');};
+  by('addsNone').onclick=()=>{page.close();const box=by('writeDetails');box.checked=false;box.onchange();toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();},'照常補寫');};
  }
  return Object.freeze({now,word,tap,words,adds,wire,read,without,letters});
 })();

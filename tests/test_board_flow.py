@@ -217,6 +217,16 @@ class BoardFlow(unittest.TestCase):
         for job in self.main.call('/api/jobs')[1]['jobs'][:3]:
             self.assertEqual((job['options']['expanded'], 'vary' in job['options'], 'expand' in job['options']), (True, False, False))
 
+    def test_words_that_were_read_belong_to_the_first_picture_of_a_batch(self):
+        self.main.control(writer=self.ANOTHER)
+        read = '一碗蕎麥麵，熱氣往上，木桌邊緣有一道舊刻痕。'
+        self.main.submit(prompt='一碗蕎麥麵', expand=True, count=3, vary=True, first=read)
+        self.batch_end()
+        words = self.words_of('一碗蕎麥麵', 3)
+        self.assertEqual(words[0], read)
+        self.assertEqual(words[1:], [self.ANOTHER.replace('<number>', n) for n in '23'])
+        self.assertNotIn('first', self.main.call('/api/jobs')[1]['jobs'][0]['options'])
+
     def test_a_batch_in_the_line_keeps_that_too(self):
         self.main.control(writer=self.ANOTHER, steps_delay=.05)
         self.main.submit(prompt='先畫的')

@@ -37,6 +37,7 @@
 <script defer src="/static/room.js?v={{assets}}"></script>
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
+<script defer src="/static/read.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
 <script defer src="/static/backup.js?v={{assets}}"></script>
 <script defer src="/static/phone.js?v={{assets}}"></script>
@@ -299,7 +300,7 @@
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
-  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-expanded="false" aria-controls="addsMore"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><div id="addsMore" hidden><p id="addsText" tabindex="0"></p><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></div>
+  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button></div>
   <div id="setRow">
    <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>
@@ -723,6 +724,11 @@
  <div class="places-more"><button type="button" id="placesFind" class="button">從句子找</button><button type="button" id="placesAdd" class="button">自己加一處</button><button type="button" id="placesClear" class="text-action" hidden>全部拿掉</button></div>
  <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
  <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
+</dialog>
+<dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
+<dialog id="readDialog" class="reading" aria-labelledby="readTitle"><header><h2 id="readTitle"></h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header>
+ <div id="readBody" class="read-body"><img id="readPicture" alt="這一張" hidden><p id="readAskedRow" class="read-asked" hidden>你寫的：<span id="readAsked"></span></p><p id="readKind" class="quiet" hidden></p><p id="readText" tabindex="0"></p></div>
+ <div class="read-foot"><div class="row"><button type="button" id="readPrev" class="text-action">‹ 上一張</button><button type="button" id="readNext" class="text-action">下一張 ›</button><button type="button" id="readShow" class="text-action">看圖</button><button type="button" id="readCopy" class="text-action">複製</button></div></div>
 </dialog>
 <dialog id="wordsDialog" aria-labelledby="wordsTitle">
  <form method="dialog" class="words-top"><h2 id="wordsTitle">這張圖的文字</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>

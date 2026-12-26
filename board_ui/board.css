@@ -613,6 +613,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkSend{min-height:var(--control)}
 #talkRules{flex:1 0 auto}
 #talkForm .effort{flex:0 1 auto;min-width:0}
+@media(max-width:345px){#talkForm>.row{flex-wrap:wrap}} /* So narrow that one row would cut the box. */
 #talkForm .effort>select{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkSend{flex:none}
 @media(max-width:400px){:is(#talkForm .ghost.named,#talkThink){padding-inline:var(--s1)}#talkSend{padding-inline:var(--s2)}}

@@ -518,6 +518,8 @@ def details_for(opts, prompt, pictures, number=0):
 
 
 def _details_for(opts, prompt, pictures, number):
+    if number == 0 and opts.get('first'):  # The person has read it already. The other pictures of the batch get words of their own.
+        return opts['first']
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail, own = opts.get('detail'), bool(opts.get('own_words'))
     if opts.get('hint'):  # The text in the box, with what the person wants different.
@@ -536,6 +538,7 @@ def put_details(opts, prompt, pictures=(), number=0):
     alone = opts.get('style_only')
     try:
         text = details_for(opts, prompt, pictures, number)
+        opts.pop('first', None)
     except Unchanged as exc:
         opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
         return prompt, None
@@ -1458,7 +1461,7 @@ def next_in_batch(jid, reason, drawn, warned=False, stopped=False, refused=False
         if batch.get('words'):  # Written while the large model was there.
             ready = batch['words'].pop(0)
             prompt = ready.pop('prompt')
-            for key in ('expand', 'vary'):
+            for key in ('expand', 'vary', 'first'):
                 opts.pop(key, None)
             opts.update(ready)
         opts.pop('asked_seed', None)
@@ -1660,7 +1663,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2570,6 +2573,9 @@ def check_request(b):
         raise ValueError('原句最多 4,000 字。')
     if negative is not None and (not isinstance(negative, str) or len(negative) > 1000):
         raise ValueError('反向提示詞最多 1,000 字。')
+    first = b.get('first')  # What stands in the box, for the first picture of a batch whose pictures each get words of their own.
+    if first is not None and (not isinstance(first, str) or not 1 <= len(first := first.strip()) <= 4000 or style and len(first) + len(style['text']) > 4000):
+        raise ValueError('提示詞需為 1–4,000 字，和畫風合計也是。')
     preset, aspect, size = b.get('preset', 'quality'), b.get('aspect') or '16:9', b.get('size') or None
     if preset not in sizes.EDIT:
         raise ValueError('不支援的畫質。')
@@ -2628,7 +2634,7 @@ def check_request(b):
            if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         **({'own_words': True} if b.get('own_words') is True and (writes or wish) else {}),
         # Edits are left out: every picture of such a batch shows the same change.
-        **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
+        **({'vary': True, **({'first': first} if first else {})} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
