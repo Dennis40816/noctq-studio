@@ -115,7 +115,7 @@ const isleView=(()=>{
   if(going){
    const many=!!b?.left;
    if(asks)v.foot.push({do:'stop',icon:'stop',word:'停止中',off:true});
-   else if(stop){v.foot.push({do:'stop',icon:'stop',word:many?'停止整組':'停止'});if(many)v.foot.push({do:'rest',icon:'done',word:'畫完這張就停'});}
+   else if(stop){v.foot.push({do:'stop',icon:'stop',word:many?'停止整組':'停止',only:!many});if(many)v.foot.push({do:'rest',icon:'done',word:'畫完這張就停'});}
    v.foot.push({do:'show',icon:'go',word:'到畫面上看',only:v.foot.length>1});
    v.stop=!!stop&&!asks;v.stopping=!!stop&&asks;
    if(stop?.problem&&!w.pressed){v.tone='need';v.say=v.big='還沒停下來';v.sub=[];v.told=stop.problem;v.stop=!stop.requested;v.foot=[{do:'stop',icon:'stop',word:'再停一次',main:true,off:!!stop.requested}];}
@@ -151,7 +151,7 @@ const isleView=(()=>{
    curve:n.own?.curve?.length>1?n.own.curve:null,curveTotal:n.own?.total,loss:n.own?.loss?.[1],
    way:run.step==='train'&&n.phase?[['ready','準備'],['train','訓練'],['try','試畫']].map(([key,name],i,all)=>{const at=all.findIndex(x=>x[0]===n.phase);return {key,name,state:i<at?'done':i>at?'next':'now',time:'',...(i===at&&n.total?{share:n.share,count:steps(run,n),percent}:{}),note:i===at?note:''};})
     :[{key:run.step??'train',name:what,state:'now',time:'',...(n.total?{share:n.share,count:steps(run,n),percent}:{}),note:note||run.file||''}],
-   foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},...(run.name?[{do:'trainStop',icon:'stop',word:run.stopping?'停止中':'停止訓練',off:!!run.stopping}]:[])]});
+   foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},...(run.name?[{do:'trainStop',icon:'stop',word:run.stopping?'停止中':'停止訓練',off:!!run.stopping,only:!run.stopping}]:[])]});
   if(n.phase&&n.phase!=='train')v.curve=null;
   return v;
  }

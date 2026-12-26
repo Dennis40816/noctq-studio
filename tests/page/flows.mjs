@@ -317,6 +317,10 @@ const circle = async q => {
 };
 
 const flows = {
+  async leftSigns() { const {leftSigns} = await import('./leftSigns.mjs'); await leftSigns({p, control, ollama, shown, make, isle, send}); },
+  async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
+  async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
+  async leftPage() { const {leftPage} = await import('./leftPage.mjs'); await leftPage({p, control, shown, text, circle, send}); },
   async gaps() {
     const {boxes, inspect} = await import('./gaps.mjs');
     const shots = process.env.NOCTQ_PAGE_SHOTS, failures = [];
@@ -3378,7 +3382,7 @@ const flows = {
     await p.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: field[0], y: field[1], button: 'left', clickCount: 1}); await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: out[0], y: field[1], button: 'left', buttons: 1}); await p.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: out[0], y: field[1], button: 'left', clickCount: 1});
     await sleep(100); assert.equal(await p.run(opened('#styleDialog')), true, 'the press began in the window');
     // What was not saved comes back.
-    await beside('#styleDialog', 'the styles'); await p.until(`/先幫你留著/.test(${text('#toastText')})`, 'a line says that it was kept'); const again = async () => { if (!await p.run(`document.querySelector('#artMenu').open`)) await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.until(opened('#styleDialog')); };
+    await beside('#styleDialog', 'the styles'); await p.until(`!document.querySelector('#artDraft').hidden&&/已保留草稿/.test(${text('#artDraft')})`, 'the style list says the draft was kept'); const again = async () => { if (!await p.run(`document.querySelector('#artMenu').open`)) await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.until(opened('#styleDialog')); };
     await again(); if (await p.run(`document.querySelector('#styleChoice').value`) !== 'new') await p.pick('#styleChoice', 'new'); const kept = `[document.querySelector('#recipeSource').value,document.querySelector('#recipeName').value]`; assert.deepEqual(await p.run(kept), ['a look with thick lines', 'Thick']); assert.match(await p.run(text('#recipeNote')), /帶回來了/); await tidy('a look that comes back');
     await p.click('#recipeSave'); await p.until(`/已儲存/.test(${text('#recipeNote')})`); await p.run('hideToast()'); await p.click('#styleClose'); await sleep(100); assert.equal(await p.run(shown('#toast')), false, 'saved, there is nothing to keep');
     await again(); await p.pick('#styleChoice', 'new'); assert.deepEqual(await p.run(kept), ['', ''], 'and nothing comes back twice'); await p.key('Escape', 27);

@@ -575,7 +575,9 @@ const queue=(()=>{
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
    title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
-   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
+   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;
+    if(x.word==='停止'){b.className='icon';const label=document.createElement('span');label.className='visually-hidden';label.append(b.firstChild);setIcon(b,x.word,stopPath).append(label);}
+    b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
    return row;
   }));
   if(at!==undefined&&!list.contains(document.activeElement))([...list.querySelectorAll('button')].find(b=>b.dataset.row===at)??list.querySelector('button')??dialog.querySelector('.image-preview-close')).focus();
@@ -1820,7 +1822,7 @@ function fillParts(j,same){
  if(j.status==='waiting')actions.append(btn('取消排隊',()=>void leaveLine([j.id])));
  if(!j.archived_at)actions.append(btn(redoLabel(j,'套用同樣設定'),()=>redo(j)));
  if(window.noctqDiagnose&&j.status==='failed'&&!j.archived_at){const look=btn('診斷',()=>noctqDiagnose.open(j,look));actions.append(look);} // Where one reads why it was not drawn. A picture has this in its own menu.
- if(eligible(j)&&!j.archived_at)actions.append(btn('移到垃圾桶',trashOne(j.id),'ghost named'));
+ if(eligible(j)&&!j.archived_at)actions.append(archiveIcon(j));
  el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
  if(workflowInspector.can(j))extra.append(btn('本次 ComfyUI 設定',()=>workflowInspector.show(j)));
@@ -2892,7 +2894,7 @@ function openPurge(mode,items=selected){
  if(dlg.open)return;
  const remove=data.owned_png_purge===true;
  pendingPurge={mode,ids:mode==='all'?undefined:ids,revision:data.trash_revision,confirm:true,delete_owned_png:remove};
- el('purgeText').textContent=remove?(mode==='all'?'整個垃圾桶的 '+count+' 筆記錄':'所選的 '+count+' 筆記錄')+'與已核實的專屬成品 PNG 將永久刪除，無法復原。保留上傳的參考圖、遮罩、共用及無法核實的檔案。需要回放時請先還原並下載封裝。':'只刪除工作台記錄，保留圖片。';
+ el('purgeText').textContent=remove?'刪除記錄後不能復原。只有確定沒被其他記錄用到的成品圖才會一起刪掉。參考圖和遮罩會留著。想重畫，請先還原並下載回放封裝。':'只刪除工作台記錄，保留圖片。';
  el('purgeConfirm').textContent=remove?'永久刪除記錄與成品':'永久刪除記錄';
  el('purgeTitle').textContent=mode==='all'?'清空垃圾桶：'+count+' 筆':count===1?'永久刪除這筆記錄':'永久刪除所選 '+count+' 筆';
  dlg.returnValue='cancel';dlg.showModal();
@@ -3625,8 +3627,12 @@ el('promptRestore').onclick=()=>{
  el('promptHelpStatus').textContent='已還原原文。';
 };
 // Keep repeated actions beside their content. Use the same strokes as history icons.
-const copyPath='M9 9h11v12H9zM5 15H4V3h11v2';
+const copyPath='M9 9h11v12H9zM5 15H4V3h11v2',stopPath='M6 6h12v12H6z';
 for(const [id,label,d] of [
+ ['wideCopy','複製提示詞',copyPath],['diagnoseCopy','複製診斷內容',copyPath],
+ ['backToDraft','返回草稿','M20 12H4m7-7-7 7 7 7'],['importUp','上一層','M12 20V4m-7 7 7-7 7 7'],
+ ['picDrop','移除這張圖','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'],
+ ['backupStop','停止備份',stopPath],['trainStop','停止訓練',stopPath],
  ['copyStyleZh','複製中文',copyPath],['copyStyle','複製英文',copyPath],
  ['reload','重新整理','M20 10a8 8 0 1 0-1.5 7M20 4v6h-6'],
  ['keys','快捷鍵 (?)','M2 5h20v14H2zM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8']
@@ -4539,7 +4545,7 @@ function createStudio(){
  el('canvasDrop').onclick=e=>{if(!samePress(e))drop(false);};el('dropOne').onclick=()=>drop(false);el('dropAll').onclick=()=>drop(true);
  el('deedSave').onclick=()=>{el('deeds').open=false;el('canvasSave').click();};
  {const sign=(id,name,path,word)=>named(el(id),name,path,word);
-  sign('canvasCompare','和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');sign('canvasLarge','放大預覽',expand,'放大');sign('deedSave','下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4','下載');sign('canvasInfo','提示詞與設定','M12 11v6M12 7.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0','詳細');
+  sign('canvasCompare','和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');setIcon(el('canvasLarge'),'放大預覽',expand);setIcon(el('deedSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');sign('canvasInfo','提示詞與設定','M12 11v6M12 7.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0','詳細');
   sign('canvasMask','修改選區','M8.500 19c-3.500-1-5-3.600-5-6.500C3.500 7.700 7.300 4.500 12 4.500s8.500 3.200 8.500 7.500-3.800 7-8 7c-1.200 0-1.500 1.500-.500 2.200','修改選區');sign('viewReport','中英分析','M5 5h14M5 10h14M5 15h9M5 20h6','中英分析');}
  el('deedRow').addEventListener('click',e=>{if(e.target.closest('.way'))el('deeds').open=false;});
  el('canvasAgain').onclick=()=>void drawAgain(job,noctqRepair.weighs(job)?'/api/redraw':'/api/again');
@@ -5636,7 +5642,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const waits=going?run.waits?.length??0:0;el('trainLine').hidden=!waits;el('trainLine').textContent='排隊 '+waits+' 張';
   if(going){
    if(trains()){bar.max=1;if(held)bar.value=most;else bar.removeAttribute('value');}else if(run.total){bar.max=run.total;bar.value=run.done+portion();}else bar.removeAttribute('value');
-   stop.disabled=!!run.stopping;stop.textContent=run.stopping?'正在停止…':'停止';
+   stopping(!!run.stopping);
    if(bar.hidden)return say('要生圖就照常送出，訓練會先讓你畫。可以關掉網頁，它會繼續。'+(canTell()?'網頁開著的話，做完會跳通知。':''));
    return say(run.text+(run.total?'，做完 '+run.done+' / '+run.total:'')+(run.step==='describe'&&run.whole&&!run.stopping&&straight()?'。寫完會接著訓練。':''));
   }
@@ -5891,7 +5897,13 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  go.onclick=()=>now.next==='open'?el('trainFile').click():run(now.next==='pick'?'train':now.next);
  el('trainCutNow').onclick=()=>run('cut');
  el('picLeave').onclick=()=>{const file=shown.file,run=now.run;void act('unqueue',{key:run.key,places:run.places.filter(([,f])=>f===file).map(([n])=>n)});};
- stop.onclick=()=>{const name=now.name;stop.disabled=true;stop.textContent='正在停止…';void act('stop').then(()=>{if(now?.name===name)void look(name);});};
+ function stopping(on){
+  if(stop.disabled===on)return;
+  stop.disabled=on;stop.replaceChildren();stop.classList.toggle('inline-icon',!on);
+  if(on){stop.title=stop.ariaLabel=stop.textContent='正在停止…';}
+  else setIcon(stop,'停止訓練',stopPath);
+ }
+ stop.onclick=()=>{const name=now.name;stopping(true);void act('stop').then(()=>{if(now?.name===name)void look(name);});};
  const wear=(name,said)=>{setArt({key:'m:'+name,values:{}});dialog.close();artMenu.open=false;toast(said);caret();};
  async function use(title,text,file,drawn=''){
   let name;try{name=await addTrained(title,text,file);}catch(e){return say(reason(e,'請再試一次。'),true);}
@@ -6110,7 +6122,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
    preview.textContent=final;lacks('');apply.disabled=el('recipeReview').hidden=false;
    return result;
   }catch(e){
-   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).map(x=>x.dataset.key):[];lacks(empty.length?'還有 '+empty.length+' 個空欄：'+empty.slice(0,3).join('、')+(empty.length>3?'…':''):e.message);apply.disabled=el('recipeReview').hidden=true;return null;
+   el('recipeCount').textContent=preview.textContent='';const empty=source.value.trim()?inputs().filter(x=>!x.value.trim()).map(x=>x.dataset.key):[];lacks(empty.length?'還缺 '+empty.length+' 項：'+empty.slice(0,3).join('、')+(empty.length>3?'…':''):e.message);apply.disabled=el('recipeReview').hidden=true;return null;
   }
  }
  // What is still needed stands beside the button that waits for it. A press leads there.
@@ -6209,10 +6221,11 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  const changed=()=>name.value.trim()!==(shipped(selected)?'':chosen()?.name??'')||coverChanged||shotsChanged||!!source.value.trim()&&!asSaved();
  function bringBack({item,filled,files,newFiles,face,newFace}){
   open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
-  refresh();updateFill();el('recipeEdit').open=true;notify('上次沒儲存的內容帶回來了。');
+  refresh();updateFill();el('recipeEdit').open=true;notify('草稿帶回來了。');
  }
  dialog.onclose=()=>{
-  if(!done&&!outdated&&changed()){unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};toast('畫風的修改還沒儲存，先幫你留著。再開一次就會帶回。');}
+  if(!done&&!outdated&&changed())unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};
+  el('artDraft').hidden=!unsaved;
   done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
