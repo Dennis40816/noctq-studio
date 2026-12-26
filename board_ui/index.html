@@ -260,8 +260,8 @@
    <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
    </section>
-   <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks"><div id="artQuick" class="switch" role="group" aria-label="常用畫風"></div>
-   <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><b>全部</b><span id="artLabel" class="visually-hidden">不套用</span></summary>
+   <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks">
+   <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><span id="artLabel" class="visually-hidden">不套用</span></summary>
     <div class="sheet arts">
      <div class="row between art-head"><div class="with-tip"><strong id="artTitle">畫風</strong><button type="button" class="tip" aria-label="說明：選一種畫法，提示詞照平常寫。&#10;新增：用文字或參考圖做自己的畫風。&#10;匯入：讀回匯出的畫風，或單獨的 LoRA。可以傳檔案，也可以從工作台那台電腦上選。&#10;訓練：給 10 到 30 張圖，讓模型學會那種畫法。&#10;選了自己的畫風，下面可以換 LoRA 和編輯。"></button></div><small id="artNote" class="quiet" role="status"></small><button type="button" id="styleOpen" class="text-action" aria-haspopup="dialog">新增</button><button type="button" id="artImport" class="text-action" aria-haspopup="dialog">匯入</button><button type="button" id="trainOpen" class="text-action" aria-haspopup="dialog">訓練</button></div>
      <p id="artBroken" hidden></p>
@@ -272,8 +272,8 @@
     </div>
    </details>
    </div></section>
-   <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks"><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div>
-   <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><b>其他</b><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><div class="with-tip" id="keepRow"><label class="prompt-option"><input type="checkbox" id="keepWords"> 原話也放進去</label><button type="button" class="tip" aria-label="說明：關著：模型把你的句子整段重寫，只拿重寫的結果去畫。&#10;打開：你的原句一字不改放在最前面，後面接補寫的細節。&#10;重寫偶爾會漏掉動作或數量，漏掉時打開它。"></button></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
+   <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks">
+   <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><span id="writeSay"></span><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div><div class="with-tip" id="keepRow"><label class="prompt-option"><input type="checkbox" id="keepWords"> 原話也放進去</label><button type="button" class="tip" aria-label="說明：關著：模型把你的句子整段重寫，只拿重寫的結果去畫。&#10;打開：你的原句一字不改放在最前面，後面接補寫的細節。&#10;重寫偶爾會漏掉動作或數量，漏掉時打開它。"></button></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
    <h3 class="set-group this-time">只有這次</h3>
    <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
