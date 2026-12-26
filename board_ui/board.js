@@ -3482,7 +3482,10 @@ const narrow=matchMedia(PHONE);
  const fade=()=>{prompt.classList.toggle('above',prompt.scrollTop>6);prompt.classList.toggle('below',prompt.scrollHeight-prompt.clientHeight-prompt.scrollTop>6);};
  prompt.addEventListener('scroll',fade,{passive:true});
  for(const kind of ['input','keydown'])prompt.addEventListener(kind,()=>prompt.classList.add('typed'));for(const kind of ['wheel','touchmove'])prompt.addEventListener(kind,()=>prompt.classList.remove('typed'),{passive:true});
- narrow.addEventListener('change',fitWriting);new ResizeObserver(()=>fitWriting()).observe(prompt);
+ narrow.addEventListener('change',fitWriting);
+ // The keyboard goes, and the box gets another height. Who wrote at the end still sees the end.
+ let mine=null;prompt.addEventListener('input',e=>{if(e.isTrusted)mine=prompt.value;});for(const kind of ['wheel','touchmove'])prompt.addEventListener(kind,()=>{mine=null;},{passive:true});
+ new ResizeObserver(()=>{if(mine!==null&&prompt.value===mine&&prompt.selectionEnd===mine.length)prompt.scrollTop=prompt.scrollHeight;fitWriting();}).observe(prompt);
 }
 // A press beside something that lies over the page puts it away, and does nothing else. The bar at the bottom and a panel at the side are no part of the page.
 let quietUntil=0;

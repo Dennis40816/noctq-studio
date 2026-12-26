@@ -35,6 +35,7 @@
 .folder-tile .folder-cover{width:100%;aspect-ratio:1;border-radius:14px}
 .folder-tile .folder-cover svg{width:34px;height:34px;stroke-width:1.3}
 .folder-tile>.folder-name,.folder-tile>.folder-count{padding:0 var(--s1)}
+.folder-tile>.folder-name.whole{white-space:normal;overflow-wrap:anywhere;line-height:1.35} /* This window is where a long name is read. */
 .folder-tile:not(:disabled):hover .folder-cover{outline:2px solid var(--moon);outline-offset:-2px}
 .folder-tile[aria-current] .folder-cover{outline:2px solid var(--hue);outline-offset:-2px}
 .folder-tile:disabled .folder-cover{opacity:.45}

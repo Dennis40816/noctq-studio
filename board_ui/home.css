@@ -227,6 +227,12 @@ span.sq{background:#ffffff08}
 .typing[data-view=home]:not(.wide) #form::before{inset:0}
 .typing[data-view=home]:not(.wide) #panelHead{position:absolute;right:var(--s4);bottom:100%;width:auto}
 .typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow:not(.ready)){display:none}
+/* The line that offers to write first is away meanwhile. Its sign stands beside the button that starts. */
+#desktop:not(.typing[data-view=home]) #writeFirst,.wide #writeFirst{display:none}
+.typing[data-view=home]:not(.wide) #writeFirst:not([hidden]){order:5;grid-column:4;display:grid;place-items:center;width:var(--control);min-width:44px;height:var(--control);margin-top:var(--s2);padding:0;border-radius:14px;background:#ffffff0a}
+.typing[data-view=home]:not(.wide)>.composer>#form:has(#writeFirst:not([hidden])){grid-template-columns:auto auto minmax(0,1fr) auto auto}
+.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) .tools>#submit{grid-column:5}
+@media(max-width:345px){.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) #homeArt{display:none}.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) #setRow>#setOpen{grid-column:2/4}}
 /* An upright phone has no room beside the island, so the signs have the line below it. */
 @media(max-width:699px) and (min-height:501px){
  #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + var(--tool-size) + var(--s2))}
