@@ -1707,6 +1707,18 @@ class EightSteps(unittest.TestCase):
         full, graph = self.draw()
         self.assertEqual((full['result']['steps'], full['result'].get('turbo'), '29' in graph), (25, None, False))
 
+    def test_a_sampler_and_a_schedule_can_be_chosen(self):
+        listed = self.main.call('/api/samplers')[1]
+        self.assertEqual((listed['samplers'][0], 'er_sde' in listed['samplers'], 'beta' in listed['schedules']), ('euler', True, True))
+        job, graph = self.draw(sampler='er_sde', schedule='beta')
+        self.assertEqual([graph['6']['inputs'][k] for k in ('sampler_name', 'scheduler', 'steps')], ['er_sde', 'beta', 25])
+        self.assertEqual([job['options'][k] for k in ('sampler', 'schedule')], ['er_sde', 'beta'])
+        edited, graph = self.draw(prompt='make it red', previous=job['id'], sampler='dpmpp_2m', schedule='simple')
+        self.assertEqual(graph['6']['inputs']['sampler_name'], 'dpmpp_2m')
+        larger, graph = self.draw(prompt='', previous=job['id'], refine=True, sampler='er_sde')
+        self.assertEqual((graph['6']['inputs']['sampler_name'], larger['options'].get('sampler')), ('euler', None), 'a picture is made larger in the usual way')
+        self.assertEqual(self.main.call('/api/jobs', {'prompt': 'a fox', 'sampler': 'a b'})[0], 400)
+
     def test_own_words_to_avoid_ask_for_every_step(self):
         self.assertEqual(self.draw(turbo=True, negative='clouds')[0]['result']['steps'], 25)
         self.assertEqual(self.draw(turbo=True, negative=' ')[0]['result']['steps'], 8, 'nothing to avoid')

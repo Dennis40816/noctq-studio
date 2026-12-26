@@ -67,8 +67,13 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox .picks>.pop{flex:none;max-width:100%}
 #setBox .picks>.pop>summary{display:flex;gap:var(--s1);width:auto;min-height:var(--control);padding:0 var(--s2);font-size:14px;color:var(--dim)}
 #setBox .picks>.pop>summary>b{font-weight:450}
-#exampleMenu .extras>:is(#qualityBox,#stepsBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
-#exampleMenu .extras>#backdropBox>.lasts{flex:1 1 100%}
+#exampleMenu .extras>:is(#qualityBox,#stepsBox,#samplingBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
+#exampleMenu .extras>#backdropBox>.lasts,#samplingBox>:is(#waySays,#wayOwn){flex:1 1 100%}
+#stepsHint:empty{display:none} /* An empty one would push the choice away from the edge. */
+#wayOwn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
+#wayOwn[hidden]{display:none}
+#wayOwn>label{display:grid;gap:var(--s1);min-width:0;font-size:14px;color:var(--dim)}
+#wayOwn select{width:100%;min-width:0;min-height:44px}
 #findSetting{width:100%;min-height:44px;margin:0}
 #findSaid{display:grid;gap:var(--s2)}
 #findSaid[hidden]{display:none}

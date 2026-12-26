@@ -211,15 +211,38 @@ class EightSteps(WithTurbo):
     def test_a_changed_recipe_is_refused(self):
         good, output, _ = self.text()
         for ident, field, value in (('29', 'strength_model', .5), ('29', 'lora_name', 'other.safetensors'), ('30', 'max_shift', 1.15), ('30', 'width', 1024),
-                                    ('30', 'model', ['1', 0]), ('6', 'sampler_name', 'euler'), ('6', 'model', ['1', 0])):
+                                    ('30', 'model', ['1', 0]), ('6', 'sampler_name', 'euler; more'), ('6', 'scheduler', 7), ('6', 'model', ['1', 0])):
             bad = json.loads(json.dumps(good))
             bad[ident]['inputs'][field] = value
             with self.assertRaises(ValueError, msg=(ident, field)):
                 validate_graph(bad, output)
         plain = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, steps=8, cfg=1, prefix=PREFIX.format('Wide'))
-        plain['6']['inputs']['sampler_name'] = 'er_sde'
+        plain['6']['inputs']['model'] = ['30', 0]
         with self.assertRaises(ValueError):
             validate_graph(plain, (1920, 1080))
+
+    def test_a_chosen_sampler_and_schedule_reach_every_kind_of_picture(self):
+        token = sizes.chosen.set(('res_multistep', 'beta'))
+        try:
+            asked = [sizes.text_sampling('quality'), sizes.text_sampling('quality', True), sizes.edit_sampling('quality'), sizes.edit_sampling('quality', True)]
+            larger = sizes.refine_sampling(True)
+        finally:
+            sizes.chosen.reset(token)
+        self.assertEqual([(x['sampler'], x['schedule'], x['steps']) for x in asked], [('res_multistep', 'beta', n) for n in (25, 8, 25, 8)])
+        self.assertNotIn('sampler', larger, 'a picture is made larger in the usual way')
+        self.assertNotIn('sampler', sizes.text_sampling('quality'))
+        for turbo in (False, True):
+            token = sizes.chosen.set(('er_sde', None))
+            try:
+                graph = text_graph('a fox', render=(1920, 1088), output=(1920, 1080), seed=1, prefix=PREFIX.format('Wide'), **sizes.text_sampling('quality', turbo))
+            finally:
+                sizes.chosen.reset(token)
+            self.assertEqual([graph['6']['inputs'][k] for k in ('sampler_name', 'scheduler')], ['er_sde', 'simple'])
+            validate_graph(graph, (1920, 1080))
+        for bad in ({'sampler': 'a b'}, {'schedule': 7}, {'sampler': '../x'}):
+            with self.assertRaises(ValueError):
+                sizes.picked(bad)
+        self.assertEqual(sizes.picked({'sampler': '', 'schedule': 'beta'}), {'schedule': 'beta'})
 
 
 class SeveralPictures(WithTurbo):
