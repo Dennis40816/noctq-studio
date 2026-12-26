@@ -74,6 +74,7 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual(loads(self.plan(expand=True, helper='clip')), 'C')
         self.assertNotIn('leaves', self.plan(expand=True, helper='clip')[0], 'nobody has to go for it')
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True)), '', 'the words are ready')
+        self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True, vary=True, count=2)), '', 'also those of the second picture')
 
     def test_a_text_that_names_only_its_own_model(self):
         with self.alone():

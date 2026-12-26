@@ -1443,6 +1443,55 @@ class Helpers(unittest.TestCase):
         self.assertLess(first.get('wait', 0), 1.2, 'nobody waited for the card in that time')
         self.assertFalse([t for t in later if 'write' in t or 'texts' in t], 'their words were there')
 
+    def nothing_to_do(self):
+        """The test before this one may have left pictures to look at."""
+        until = time.monotonic() + 30
+        while not self.main.call('/api/write-ahead', {'prompt': '一片葉子', 'expand': True})[1]['ready'] and time.monotonic() < until:
+            time.sleep(.2)
+        self.main.call('/api/gpu-release', {})
+
+    def test_a_large_model_writes_ahead_for_every_picture(self):
+        """While somebody types it is loaded once, and the pictures find their words."""
+        def asked():
+            now = self.main.control('ollama_url')
+            return now['chats'] - before['chats'], now['loads'] - before['loads']
+        self.answers(self.ANOTHER)
+        self.nothing_to_do()
+        before, words = self.main.control('ollama_url', delay=.2), {'prompt': '一碗拉麵', **{'expand': True, 'helper': 'ollama'}}
+        two = {**words, 'count': 2, 'vary': True}
+        self.assertTrue(self.main.call('/api/write-ahead', words)[1]['ready'])
+        self.assertEqual(asked(), (1, 1))
+        # One more picture needs one more text, and the model is still there. So it is for other words.
+        self.assertTrue(self.main.call('/api/write-ahead', two)[1]['ready'])
+        self.assertEqual(asked(), (2, 1))
+        other = {**two, 'prompt': '一碗烏龍麵'}
+        self.assertTrue(self.main.call('/api/write-ahead', other)[1]['ready'])
+        self.assertEqual(asked(), (4, 1))
+        jid = self.main.submit(**other)
+        self.main.wait(jid)
+        until = time.monotonic() + 30
+        while not (listing := self.main.call('/api/jobs')[1])['last_batch'] and time.monotonic() < until:
+            time.sleep(.1)
+        jobs = listing['jobs'][:2]
+        self.assertEqual([(j['status'], j['options']['typed'], j['options']['expanded']) for j in jobs], [('done', '一碗烏龍麵', True)] * 2, jobs)
+        self.assertEqual((asked(), len({j['prompt'] for j in jobs})), ((4, 1), 2), 'nothing is written or loaded again')
+        self.assertFalse(self.main.control('ollama_url')['loaded'], 'it is gone before the picture')
+
+    def test_other_words_do_not_throw_out_the_large_model_that_writes_ahead(self):
+        self.answers(self.ANOTHER)
+        self.nothing_to_do()
+        before, answers = self.main.control('ollama_url', delay=1.5), {}
+        ask = lambda name, prompt: answers.update({name: self.main.call('/api/write-ahead', {'prompt': prompt, 'expand': True, 'helper': 'ollama', 'count': 2, 'vary': True})[1]['ready']})
+        drafts = [threading.Thread(target=ask, args=pair) for pair in (('first', '一碗拉麵'), ('second', '一碗烏龍麵'), ('third', '一碗冷麵'))]
+        for draft in drafts:
+            draft.start()
+            time.sleep(.4)
+        for draft in drafts:
+            draft.join(30)
+        now = self.main.control('ollama_url')
+        self.assertEqual(answers, {'first': False, 'second': False, 'third': True}, 'only the last words are wanted')
+        self.assertEqual((now['chats'] - before['chats'], now['loads'] - before['loads']), (3, 1), 'one text ends, two are written, and it was loaded once')
+
     def test_nothing_more_is_written_for_pictures_that_were_dropped(self):
         self.answers(self.ANOTHER)
         self.main.control('ollama_url', delay=2)

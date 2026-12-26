@@ -1068,6 +1068,11 @@ class LeftForTheNext(unittest.TestCase):
             with self.subTest(state=state, kept=kept, seconds=seconds), mock.patch.object(noctq_ahead, 'LEASE', mock.Mock(describe=lambda: {'state': state, 'seconds': seconds, 'waiting': []}, kept=lambda: kept)):
                 self.assertEqual(noctq_ahead.card_is_ours(), ours)
 
+    def test_the_large_model_that_is_there_already_writes_at_once(self):
+        for there, wanted, ours in (('a', 'a', True), ('a', 'b', False), ('a', None, False), (None, 'a', False)):
+            with self.subTest(there=there, wanted=wanted), mock.patch.object(noctq_ahead, 'LEASE', mock.Mock(describe=lambda: {'state': 'warm', 'seconds': 1, 'waiting': []}, kept=lambda what='kind': {'kind': 'vision', 'model': there}[what])):
+                self.assertEqual(noctq_ahead.card_is_ours(wanted), ours)
+
 
 class LeftBehind(unittest.TestCase):
     def test_only_our_own_model_is_taken_from_a_shared_ollama(self):
