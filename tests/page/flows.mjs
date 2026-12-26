@@ -3253,6 +3253,29 @@ const flows = {
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`document.querySelectorAll('#trainChoice option').length>2`); await p.pick('#trainChoice', '水彩'); await p.until(`document.querySelector('#trainWriter').value==='basalt:Fast-35B-Uncensored'&&document.querySelector('#trainChecker').value==='clip'`, 'the window of the training agrees');
   },
   // How much each model thinks: chosen for the helper, for the conversation and for a training, at each place, and kept.
+  async stacks() {
+    // Pictures that were drawn at once, and changes of one picture, have one tile each. It shows up to four of them.
+    const parts = where => `[...document.querySelectorAll('${where}')].map(t=>t.querySelectorAll('.mosaic>img').length)`;
+    // Only the pictures that are on the screen: the library keeps its hidden ones for later.
+    const loaded = `[...document.querySelectorAll('.mosaic>img')].filter(i=>i.getClientRects().length).every(i=>i.complete&&i.naturalWidth>0)`;
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(300); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `stacks-${name}.png`)); } };
+    // Its parts fill the tile, and they are of one size. Three pictures are one half and two quarters.
+    const filled = `[...document.querySelectorAll('.mosaic')].filter(m=>m.getClientRects().length).map(m=>{const all=e=>e.getBoundingClientRect(),o=all(m.parentElement),b=all(m),own=[...m.children].map(all);return Math.abs(b.width-o.width)<=1&&Math.abs(b.height-o.height)<=1&&own.every(r=>Math.abs(r.width-own[0].width)<=1&&Math.abs(r.height-own[0].height)<=1&&r.right<=b.right+1&&r.bottom<=b.bottom+1)})`;
+    await p.phone(390, 844); await p.go(HOME);
+    await make('a stone bridge');
+    await p.go(HOME); await make('a red fox'); await make2('a blue scarf');
+    await p.go(HOME); await p.click('#setOpen'); await p.click('#countMenu [data-count="4"]'); await p.click('#setGo'); await make('little boats', 4);
+    await p.go(HOME); await p.until(`document.querySelectorAll('#homeRow .sq img').length>0&&${loaded}`, 'the pictures of the row');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#homeRow button.sq')].map(t=>t.querySelectorAll('.mosaic>img').length)`), [4, 2, 0], 'three groups in three squares, and one of them is a single picture');
+    await tidy('groups on home'); assert.deepEqual(await p.run(filled), [true, true], 'the parts fill their tile: home'); await look('home');
+    await p.click('#homeAll'); await p.until(`document.querySelectorAll('#reel .tile').length===3&&${loaded}`, 'the wall');
+    assert.deepEqual(await p.run(parts('#reel .tile')), [4, 2, 0]);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#reel .tile-count')].filter(e=>!e.hidden).map(e=>e.textContent)`), ['4', '2'], 'and each says how many');
+    assert.deepEqual(await p.run(filled), [true, true], 'the parts fill their tile: wall'); await look('wall');
+    await p.go(HOME); await p.click('#historyToggle'); await p.until(`document.querySelectorAll('#jobs .job').length===3&&${loaded}`, 'the library');
+    assert.deepEqual(await p.run(parts('#jobs .preview')), [4, 2, 0]);
+    assert.deepEqual(await p.run(filled), [true, true, true, true], 'the parts fill their tile: library, with the row behind it'); await look('library');
+  },
   async places() {
     // Who is in front: a model finds where things overlap, the person puts them in order, and the page writes the sentences.
     const say = text('#placesSay'), cards = `document.querySelectorAll('#placesList>li').length`, opened = `document.querySelector('#placesDialog').open`, state = text('#placesState'), last = 'data.jobs[0]';

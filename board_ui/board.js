@@ -1605,7 +1605,9 @@ function updateRow(t,j,group={}){
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
  const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
- image.hidden=!picture;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
+ const parts=group?.whole&&size>1&&!showTrash?coverFor(group):[],cut=parts.length>1?parts.map(x=>x.id).join():'';
+ if(trigger.dataset.cut!==cut){trigger.dataset.cut=cut;trigger.querySelector('.cover')?.remove();if(cut)trigger.append(cutCover(parts,j.result?.size,result=>result.thumb_url));}
+ image.hidden=!picture||!!cut;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');family.hidden=size<2;family.textContent=size;family.title='這組有 '+size+' 張，看最近幾張';family.onclick=e=>window.noctqGroup.press(family,e);
@@ -1855,13 +1857,15 @@ function renderReel(){
    const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
    setIcon(drop,'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');drop.tabIndex=-1;slot.append(tile,count,drop);
   }
-  const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1;if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
+  const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1,parts=many?coverFor(f):[];if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
   slot.classList.toggle('stacked',many);if(many)window.noctqGroup?.wire(tile);
   drop.hidden=!!run||!eligible(j);tile.dataset.job=run?.id??j.id;
-  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':'')+(onWall&&noctqWall.fresh(j)?' fresh':''),key=[cls,none,tile.dataset.job,j.id,f.size,onWall].join();
+  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':'')+(onWall&&noctqWall.fresh(j)?' fresh':''),key=[cls,none,tile.dataset.job,j.id,f.size,onWall,parts.map(x=>x.id)].join();
   if(tile.key!==key){
    tile.key=key;tile.className=cls;tile.replaceChildren();
-   if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,j.result.thumb_url&&onWall?j.result.thumb_url+'?w=640':j.result.thumb_url,j.result.url);showClear(x,j.result);tile.append(x);}
+   const small=result=>result.thumb_url&&onWall?result.thumb_url+'?w=640':result.thumb_url;
+   if(parts.length>1)tile.append(cutCover(parts,j.result?.size,small));
+   else if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,small(j.result),j.result.url);showClear(x,j.result);tile.append(x);}
    if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
    const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    count.hidden=!many;count.textContent=f.size;count.setAttribute('aria-label','看這組最近幾張，共 '+f.size+' 張');
@@ -2110,12 +2114,26 @@ function matches(texts,path,query){
  return query.toLowerCase().split(/\s+/).filter(Boolean).slice(0,8).every(w=>texts.some(t=>t.toLowerCase().includes(w))||/[\d_.]/.test(w)&&file.includes(w));
 }
 // The server knows which pictures belong together and how many they are, see noctq_family.py. Here only some of them may be loaded.
+const covers=new Map(),takeCovers=answer=>{for(const [key,list] of Object.entries(answer.covers??{}))covers.set(key,list);};
+const coverFor=f=>coverOf(f.all,covers.get(f.id+'/'+placeOf(f.shown)),new Set((data.trash??[]).map(j=>j.id)));
+// The tile of a group, cut into as many parts as there are pictures to show. wanted: the address of the small picture of one of them.
+function cutCover(list,shape,wanted){
+ const box=document.createElement('span');box.className='mosaic n'+list.length+(shape?.[1]>shape?.[0]?' tall':'');
+ for(const j of list){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,wanted(j.result),j.result.url);showClear(x,j.result);box.append(x);}
+ return box;
+}
 const familyOf=j=>j.family??j.id,placeOf=j=>j.folder??'',everyJob=()=>[...data.jobs,...(data.trash??[])];
 // Newest first in, newest first out. The newest finished picture is the cover of its group. Else it is one that is drawn, and a failed try comes last.
 function families(jobs,counts=null){
  const found=new Map(),going=j=>['waiting','queued','running'].includes(j.status);
  for(const j of jobs){const id=familyOf(j);found.has(id)?found.get(id).push(j):found.set(id,[j]);}
  return [...found].map(([id,all])=>({id,all,shown:all.find(j=>j.result&&!j.missing&&!j.result.behind)??all.find(j=>j.result&&!j.missing)??all.find(going)??all[0],busy:all.find(going)??null,size:counts?counts[id]??1:all.length}));
+}
+// The pictures that stand in the tile of one group: the newest four that are drawn, in the order they were made. all: what the page has of
+// the group. kept: what the server told of it, because older ones can be far down the list. gone: the ids in the trash.
+function coverOf(all,kept=[],gone=new Set()){
+ const by=new Map();for(const j of [...kept,...all])if(j.result&&!j.missing&&!j.archived_at&&!gone.has(j.id))by.set(j.id,j);
+ return [...by.values()].sort((a,b)=>a.created<b.created?-1:a.created>b.created?1:(a.nth??0)-(b.nth??0)||(a.id<b.id?-1:1)).slice(-4);
 }
 // Every picture of one group, oldest first.
 const familyIds=(jobs,id)=>jobs.filter(j=>familyOf(j)===id).map(j=>j.id).reverse();
@@ -2220,7 +2238,7 @@ async function loadOlder({plain=false,quiet=plain}={}){
  try{while(!fresh.length&&left){ // A page that is here already is passed over.
   const r=await fetch('/api/jobs?'+new URLSearchParams({...(base?{before:base.id}:{}),...(words?{q:words}:{}),...(starred?{starred:'1'}:{}),...(trash?{trash:'1'}:{}),...(side.folder?{folder:side.folder}:{})}),{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error('讀不到更早的記錄，請稍後再試。');
-  const page=await r.json(),found=page[name],have=new Set(data[name].map(j=>j.id));fresh=found.filter(j=>!have.has(j.id));
+  const page=await r.json();takeCovers(page);const found=page[name],have=new Set(data[name].map(j=>j.id));fresh=found.filter(j=>!have.has(j.id));
   base=found.at(-1)??base;left=page[side.more]===true&&found.length>0;placed=page.placed;if(side.folder)noctqFolders.keep(fresh,page.groups);else side.rows.push(...fresh);
   }
   if(side.query===q&&side.cursor[q]===began){side.cursor[q]=base;side.left=left;} // Else this list was begun anew meanwhile, see folders.js.
@@ -2640,7 +2658,7 @@ async function poll(hold=0){
   if(!!next.active!==!!data.active){metricsNext=0;void refreshHardware();}
   const before=candidates;candidates=next.batch??null;
   for(const j of next.jobs)if(running.has(j.id)&&j.result&&studio.current()!==j.id)noctqWall.land(j);
-  data=withOlder(next);dropViews();lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
+  takeCovers(next);data=withOlder(next);dropViews();lastBoardRead=Date.now();window.noctqSizeChanged?.();studio?.sync(data);workflowInspector.sync();
   if(next.page&&!outdated&&next.page!==PAGE.page){outdated=true;tellOutdated();}
   if(ended){
    // rest: the others of its batch are drawn all the same.

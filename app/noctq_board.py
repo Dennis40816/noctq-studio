@@ -1860,7 +1860,9 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
         def beside(shown):
             """Not in also: a page of an older release puts every row from there on its list once more with each answer."""
             others = [state(dict(c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())) for jid in brothers.missing(c, shown)]
-            return {'brothers': others} if others else {}
+            covers = {key: [{k: one[k] for k in ('id', 'created', 'nth', 'result') if k in one} for one in (state(dict(r)) for r in found)]
+                      for key, found in family.covers(c, ((j['family'], j.get('folder')) for j in shown)).items()}
+            return {**({'brothers': others} if others else {}), **({'covers': covers} if covers else {})}
         if before or query or starred or folder:
             return {**found, **beside(page), **({'groups': folders.groups_of(c, rows)} if folder else {})}
         history = read_trash_snapshot(c)
