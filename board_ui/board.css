@@ -1414,7 +1414,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .attach-tools .switch>button{padding-inline:var(--s2)}
  .attach-tools .pop>summary{padding-inline:var(--s2)}
  #basePin,#baseUse{height:40px} /* with the note above them they are as high as the picture beside them */
- .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}
+ .ref>button:first-child,.ref.has-file>button:first-child span{font-size:14px}.ref>button:first-child>span{white-space:nowrap}
  .sheet{position:fixed;inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto;max-height:var(--menu)}
  .pop.down>.sheet{position:fixed;inset:var(--bar) var(--s2) auto;width:auto}
  #jobs{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1655,4 +1655,4 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 @media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}
 /* Where there is height for it, the pictures stand a little lower, so that the cross ends above the middle of its picture, which stays free to press. */
 @media(min-height:501px){.attach:has(.ref-remove:not([hidden])) .ref{padding-top:var(--s2)}}
-@media(max-height:500px){.attach .ref-remove{height:26px;border-width:1px 6px}} /* and where there is none, the cross is flatter */
+@media(max-height:500px){.attach:has(.ref-remove:not([hidden]))>.attach-tools{align-self:stretch}.attach .ref:has(>.ref-remove:not([hidden])){padding-right:calc(var(--s6) + var(--s1) + var(--s2))}} /* and where there is none, the cross stands beside the picture */
