@@ -2188,7 +2188,7 @@ class TwoEnvironments(unittest.TestCase):
         self.test.control(steps_delay=.05)
         self.test.control('ollama_url', answer='一碗熱騰騰的拉麵放在木桌上，湯面冒著白煙，旁邊有一雙筷子，窗外是下雨的街道，暖黃的燈光從左上方照下來。', delay=1.5)
         # A picture is read by a large model. The name comes with the card, before the engine has loaded anything.
-        for helper, model in (('basalt:Fast-35B-Uncensored', 'Fast'), ('ollama:second:35b', 'Second')):
+        for helper, model in (('basalt:Fast-35B-Uncensored', 'Fast · Basalt'), ('ollama:second:35b', 'Second · Ollama')):
             work = threading.Thread(target=self.test.call, args=('/api/describe', {'upload': png(picture()), 'helper': helper}))
             work.start()
             self.assertEqual(self.seen(self.main, model), ('busy', False, '看圖'))
@@ -2196,7 +2196,7 @@ class TwoEnvironments(unittest.TestCase):
         # A large model writes, then the image model draws with a trained style, and it stays.
         style = {'name': '厚塗', 'text': '厚塗的插畫', 'lora': 'thick-v1-500.safetensors'}
         jid = self.test.submit(prompt='一碗拉麵', expand=True, helper='ollama:second:35b', style=style, keep_warm=30)
-        self.assertEqual(self.seen(self.main, 'Second'), ('busy', False, '寫文字'))
+        self.assertEqual(self.seen(self.main, 'Second · Ollama'), ('busy', False, '寫文字'))
         self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('busy', False, None))
         self.assertEqual(self.test.wait(jid)['status'], 'done')
         self.assertEqual(self.seen(self.main, 'NoctQ V4 + 畫風「厚塗」'), ('warm', False, None))
@@ -2540,7 +2540,7 @@ class Basalt(unittest.TestCase):
         asked = self.fast(delay=0)['asked']
         self.assertEqual(([m['role'] for m in asked['messages']], asked['messages'][1]['content'], asked['enable_thinking'], 'max_tokens' in asked), (['system', 'user'], '在嗎', False, False))
         now = self.lease()
-        self.assertEqual((now['state'], now['kept'], now['model'], self.main.call('/api/gpu-status')[1]['loaded']), ('warm', 'talk', 'Fast', [self.NAME]))
+        self.assertEqual((now['state'], now['kept'], now['model'], self.main.call('/api/gpu-status')[1]['loaded']), ('warm', 'talk', 'Fast · Basalt', [self.NAME]))
         states, _, last = self.talk(content='', images=['aGk='])
         self.assertEqual((states, last['load']), (['read'], 0))
         self.assertEqual(self.fast()['asked']['messages'][1]['content'], [{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,aGk='}}])
