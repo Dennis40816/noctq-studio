@@ -521,7 +521,7 @@ def _details_for(opts, prompt, pictures, number):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail, own = opts.get('detail'), bool(opts.get('own_words'))
     if opts.get('hint'):  # The text in the box, with what the person wants different.
-        return revise(prompt, opts['hint'], seed, helper, pictures)
+        return revise(prompt, opts['hint'], seed, helper, pictures, noctq_graph.to_avoid(opts.get('negative')))
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:

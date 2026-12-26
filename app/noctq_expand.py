@@ -512,9 +512,10 @@ Rules:
 """
 
 
-def revise(text, hint, seed, helper=BUILT_IN, pictures=()):
+def revise(text, hint, seed, helper=BUILT_IN, pictures=(), avoid=''):
     """Call it while holding the graphics card. The description again, with what the person wants different, or Unchanged."""
-    answer = _write(hint, REVISE_SYSTEM, f'Description:\n{text}\nChange:\n{hint}', seed, helper, pictures=pictures, temperature=.4)
+    system = REVISE_SYSTEM + ('\n' + AVOIDED.format(avoid) if avoid else '')
+    answer = _write(hint, system, f'Description:\n{text}\nChange:\n{hint}', seed, helper, pictures=pictures, temperature=.4)
     return traditional(answer, text + hint)
 
 

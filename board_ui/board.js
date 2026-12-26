@@ -3287,7 +3287,7 @@ function replacePrompt(text,message,mark=written){
 }
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
 // name, id, of, family: which picture. Without an id a new picture is drawn. What was chosen for the quality, the seed and the number of pictures stays.
-async function takeNext(text,{name='',id='',of='',family=''}={}){
+async function takeNext(text,{name='',id='',of='',family='',avoid=''}={}){
  if(id&&!data.jobs.some(j=>j.id===id))await wholeFamily(family).catch(()=>{}); // It is older than what is loaded.
  let file=null,job=id&&of==='result'?data.jobs.find(j=>j.id===id&&j.result&&!j.missing&&!j.archived_at):null,gone='';
  if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
@@ -3301,10 +3301,13 @@ async function takeNext(text,{name='',id='',of='',family=''}={}){
   const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(!change)intent='edit';
- putWords(text,{text});controls(true);count();save();
+ // What a diagnosis proposes to leave out joins the words that are there. Only a new picture has a use for them.
+ const had=(wantedNegative??negativePrompt).trim(),known=new Set(had.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase())),left=change?[]:avoid.split('、').filter(w=>w&&!known.has(w.toLowerCase()));
+ if(left.length)wantedNegative=[had,...left].filter(Boolean).join('，');
+ putWords(text,{text});controls(true);renderNegative();count();save();
  studio.library(false);studio.info(false);if(file)studio.source();else studio.make(true);
  if(caret())prompt.setSelectionRange(text.length,text.length);
- toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':''),back);
+ toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(left.length?'「不要出現」加了'+left.join('、')+'。':''),back);
  el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
  // The draft of before, and the screen of before: all pictures, the one that was looked at, or the box.
  function back(){

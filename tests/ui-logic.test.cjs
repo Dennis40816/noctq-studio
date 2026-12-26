@@ -950,3 +950,14 @@ test('no function has the name of another one beside it, for the later one would
     });
   }
 });
+
+test('a diagnosis can name what a new picture is to leave out, and an edit does not take it', () => {
+  const cast = {1: {id: hex(1), of: 'result'}};
+  const found = text => plain(ui.nextOf(ui.blocksOf(text), {cast, now: '1'}));
+  const fresh = found('```\n底圖：無\n不要出現：招牌、文字。\n一條老街\n```');
+  assert.deepEqual([fresh.text, fresh.avoid, fresh.left], ['一條老街', ['招牌', '文字'], undefined]);
+  assert.deepEqual(found('```\n底圖：無\n一條老街\n排除詞: 招牌, 文字\n```').avoid, ['招牌', '文字'], 'also as the last line');
+  assert.equal(found('```\n底圖：無\n不要出現：無\n一條老街\n```').avoid, undefined);
+  const edit = found('```\n底圖：版本 1\n不要出現：招牌\n拿掉招牌\n```');
+  assert.deepEqual([edit.text, edit.avoid, edit.left], ['拿掉招牌', undefined, '改圖用不到排除詞，沒有帶上：招牌。']);
+});

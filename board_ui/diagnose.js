@@ -87,6 +87,7 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 重新畫時：寫出整張圖完成後的樣子。
 - 每個還算數的要求都要寫進去，照我的意思，不減弱，也不加強。前後衝突時，以後面的為準。用我寫要求時用的語言。
 - 底圖優先選我比較喜歡的那張。選別張時，在第 4 點說明為什麼。
+- 只有「底圖：無」可以用排除詞，改圖用不到。圖上一直多出我沒要的東西時，第二行寫「不要出現：」和那幾樣東西的名稱，用、分開，提示詞從下一行開始。沒有就不要寫這一行。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
 // All that the model reads beside the pictures. cast: what goes along. shown: the tags of those whose picture does. liked: tags. total: the versions of the whole group.
 // tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
@@ -129,6 +130,14 @@ const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩�
 // A line that only says what comes next, and the same words in front of the prompt itself.
 const LABEL=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:新的?|new\s+)?(?:提示[詞词]|prompt)(?:如下)?[\s*_]*[:：]?[\s*_]*/i,isLabel=line=>LABEL.test(line)&&!line.replace(LABEL,'').trim();
 const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
+// The line that names what is to be left out of a new picture. It stands first or last among the words of the block.
+const AVOID_LINE=/^[\s>*_`#•-]*(?:不要出[現现]|排除[詞词]|negative(?: prompt)?|exclude)[\s*_]*[:：][\s*_]*(.*)$/i;
+function avoidOf(text){
+ const lines=text.split('\n'),at=[0,lines.length-1].find(n=>AVOID_LINE.test(lines[n])),rest=lines.filter((_,n)=>n!==at).join('\n').trim();
+ if(at===undefined||!rest)return {text,avoid:[]};
+ const said=AVOID_LINE.exec(lines[at])[1].replace(/[。.*_`\s]+$/,'');
+ return {text:rest,avoid:/^(?:無|无|没有|沒有|不用|不需要|none|-)?$/i.test(said)?[]:said.split(/[、,，;；]/).map(w=>w.trim()).filter(Boolean)};
+}
 // Finds the new prompt in an answer: the last block that begins with the line about the base, or has that line above it, or else the last block.
 // cast: {tag: {id, of}} of the pictures one can go on from. now: the one that was looked at. ended: no more words come, so a block without its end counts too.
 function nextOf(blocks,{cast={},now='',ended=true}={}){
@@ -138,7 +147,8 @@ function nextOf(blocks,{cast={},now='',ended=true}={}){
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.
   const versions=Object.keys(cast).filter(tag=>/^\d+$/.test(tag)&&tag!=='0'),base=said===''||said!==null&&cast[said]?said:cast[now]?now:versions.at(-1)??(cast[0]?'0':'');
   const instead=!base?'所以會畫新圖。':base===now?'先用你正在看的'+castName(base)+'。':'先用'+(base==='0'?'':'最新的')+castName(base)+'。';
-  return {at,base,text,name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
+  const told=avoidOf(text),left=base&&told.avoid.length?'改圖用不到排除詞，沒有帶上：'+told.avoid.join('、')+'。':'';
+  return {at,base,text:told.text,...!base&&told.avoid.length?{avoid:told.avoid}:{},...left?{left}:{},name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
  };
  const read=b=>{ // The line can also stand behind the marks that open the block.
   const lines=b.text.split('\n'),n=lines.findIndex(l=>l.trim()),lang=baseOf(b.lang);if(lang!==null)return [lang,bare(b.text.trim())];
@@ -157,11 +167,11 @@ function markNext(blocks,turn,ended){
  const next=turn?.cast?nextOf(blocks,{cast:turn.cast,now:turn.now,ended}):null;if(!next)return blocks;
  return blocks.map((b,at)=>at===next.at?{...next,family:turn.group?.family??'',kind:'next',src:b.src+'\n'+JSON.stringify(next)}:b);
 }
-function nextTree({name,text,note,id,of,family}){
+function nextTree({name,text,note,id,of,family,avoid,left}){
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
- Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??''});
+ Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??'',...avoid?{'data-avoid':avoid.join('、')}:{}});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],
-  ['p',[text]],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
+  ['p',[text]],...avoid?[['p',['不要出現：'+avoid.join('、')],{class:'quiet'}]]:[],...left?[['p',[left],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
 }
 // END PURE
 
