@@ -745,7 +745,7 @@ function createTalk(){
  }
  function again(turn){if(run)return;const {answer,end,error,detail,ask:id,full,model:by,think}=turn;turn.model=model.value;turn.think=talkLevels.sent(model.value);void ask(turn,answer?{answer,end,error,detail,ask:id,full,model:by,think}:turn.earlier);toTop(turn);back();}
  function renderForm(){
-  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words)b.textContent=words;
+  const b=el('talkSend'),here=run?.talk===now,filled=!!box.value.trim()||!!pictures.length||!!pending,words=here?filled?'打岔':'停止':'送出';if(b.textContent!==words){b.lastElementChild.textContent=words;b.title=words==='停止'?'停止回答':words;}
   b.disabled=!here&&!filled;el('talkStop').hidden=!here||!filled;
   const hint=here?'可以直接打岔，問下一句':hasKeys.matches?'輸入問題。Enter 送出，Shift＋Enter 換行':'輸入問題';if(box.placeholder!==hint)box.placeholder=hint;
   count();
@@ -827,7 +827,7 @@ function createTalk(){
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
  // What the workbench adds to a question by itself. It can be read here, and left out.
  const rules=el('talkRules'),plain=el('talkPlain');plain.checked=read(localStorage,'noctq.talkPlain')===true;
- const showRules=()=>{const bare=plain.checked;rules.firstElementChild.textContent=bare?'純 prompt':'指示';el('talkRulesNote').textContent=bare?'模型只收到你們的對話，不會多送任何字。':'每次提問，前面都會加上這段：';el('talkRule').hidden=bare;};
+ const showRules=()=>{const bare=plain.checked;{const s=rules.firstElementChild;s.title=bare?'指示：純 prompt':'指示';s.setAttribute('aria-label',s.title);rules.classList.toggle('bare',bare);}el('talkRulesNote').textContent=bare?'模型只收到你們的對話，不會多送任何字。':'每次提問，前面都會加上這段：';el('talkRule').hidden=bare;};
  rules.addEventListener('toggle',async()=>{
   if(!rules.open||el('talkRule').textContent)return;
   try{const r=await fetch('/api/talk');el('talkRule').textContent=(await r.json()).rules;}catch{el('talkRulesNote').textContent='讀不到內容，請再打開一次。';}

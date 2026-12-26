@@ -8,7 +8,7 @@
 #firstWait{visibility:visible}
 [data-view=home]>#firstWait{display:none}
 
-#desktop[data-view=home]{--floor:calc(var(--side) + env(safe-area-inset-bottom));--room:var(--s6);--head:calc(var(--isle-room) + var(--s2));--tile:min(60px,(var(--width) - var(--round-size) - 5*var(--s2))/5);--width:min(720px,100vw - var(--right) - 2*var(--side));display:block;padding:0;overflow:hidden}
+#desktop[data-view=home]{--rest:490px;--floor:calc(var(--side) + env(safe-area-inset-bottom));--room:var(--s6);--head:calc(var(--isle-room) + var(--s2));--tile:min(60px,(var(--width) - var(--round-size) - 5*var(--s2))/5);--width:min(720px,100vw - var(--right) - 2*var(--side));display:block;padding:0;overflow:hidden}
 [data-view=home]>:is(#stage,#about,#reel,#reelMore,#reelAll,#folderRow,#toWall){display:none!important}
 [data-view=home]>.composer{inset:0 var(--right) 0 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:var(--s2);padding:var(--head) var(--side) var(--floor)}
 [data-view=home]>.composer::before{content:none}
@@ -43,13 +43,11 @@ body:has([data-view=home])>#toast{box-shadow:none} /* It would lie on the title.
 [data-view=home] :is(#modeSwitch,#backToLook,#refGrid,#takeRow,#circleOpen,#editHint){display:none!important}
 [data-view=home] #panelHead .ghost{flex:none;width:var(--tool-size);min-width:var(--tool-size);padding:0;color:var(--dim)}
 [data-view=home] #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
-[data-view=home] #form>#prompt{max-height:none;min-height:calc(2lh + 16px);padding:var(--s2) var(--in);clip-path:inset(var(--s2) 0 0);font-size:20px;line-height:1.5;scrollbar-width:none;overscroll-behavior:contain}
+[data-view=home] #form>#prompt{max-height:none;min-height:clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px);padding:var(--s4) var(--in) var(--s2);clip-path:inset(var(--s2) 0 0);font-size:20px;line-height:1.5;scrollbar-width:none;overscroll-behavior:contain}
 [data-view=home] #form>#prompt.long{font-size:17px;line-height:1.6}
 body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=home]>.composer>.said:has(>:not([hidden],#wayOn))~#form>#prompt.long{min-height:calc(1lh + 16px)} /* A long text makes room for a message. */
 [data-view=home] #prompt::placeholder{color:var(--faint)}
 [data-view=home] #adoptedStyle{flex:0 1 auto;min-height:0;overflow:auto}
-[data-view=home] .tools{flex-wrap:wrap}
-[data-view=home] #chips{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;gap:var(--s2);overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
 [data-view=home] #chips>*{flex:none;min-width:44px;height:var(--control);margin:0;border-radius:14px;outline-offset:-2px;font-size:15px}
 [data-view=home] #chips>:not(#addImage,:hover,[aria-expanded=true]){background:#ffffff0a}
 [data-view=home] #setOpen{font-variant-numeric:tabular-nums}
@@ -57,7 +55,26 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #homeArt:is(.changed,[aria-expanded=true]){color:var(--text)}
 #homeArt>span{overflow:hidden;text-overflow:ellipsis}
 #homeArt>img{width:30px;height:30px;border-radius:9px;object-fit:cover}
-[data-view=home] .tools>#submit{flex:1 0 100%;min-height:52px;font-size:16px}
+/* One line of controls, and all other room is for the words. Whoever adds something here takes it from the words: put it into the sheet of the settings instead. */
+[data-view=home]:not(.wide)>.composer>#form{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;column-gap:var(--s4);row-gap:var(--s2);align-content:end}
+[data-view=home] #form :is(#addImage,#homeArt,#setOpen,#submit){margin-top:var(--s2)}
+[data-view=home]:not(.wide) #form :is(#setRow,.tools,#chips){display:contents}
+[data-view=home] #form>*,[data-view=home] #oddRow{grid-column:1/-1}
+[data-view=home] #oddRow{order:1;padding-inline:0}
+[data-view=home] #addImage{order:2;grid-column:1}
+[data-view=home] #homeArt{order:3;grid-column:2}
+[data-view=home] #setRow>#setOpen{order:4;grid-column:3;display:grid;grid-template-columns:auto minmax(0,max-content) minmax(max-content,1fr) auto;column-gap:var(--s1);align-content:center;justify-items:start;min-width:0;height:var(--control);min-height:0;padding:0 var(--s2);line-height:1.2;overflow:hidden;background:#ffffff0a;container-type:inline-size}
+#setOpen>:is(#ratioMark,svg){grid-row:1/3;align-self:center}
+#setOpen>#setWords{grid-column:2;max-width:100%}
+#setOpen>#oddCount{grid-column:3}
+#setOpen>#setTime{grid-area:2/2/3/4}
+#setOpen>svg{grid-column:4}
+#setOpen>#oddCount:not([hidden])~svg{display:none} /* The number says as well that there is more. */
+#desktop:not([data-low],.typing) #setOpen>#oddCount:not([hidden])~svg{display:block}
+@container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}}
+[data-view=home] .tools>#submit{order:5;grid-column:4}
+[data-view=home] .tools>#submit.says{grid-column:1/-1}
+[data-view=home] #form>:is(#setBox,#setShade){grid-column:auto}
 
 /* ---- the low row. It has always the same form: a name at the left, all of them at the right, and equal squares. */
 #homeLow{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding-top:calc(var(--room) - var(--s2));pointer-events:auto}
@@ -76,6 +93,21 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 .sq>img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
 span.sq{background:#ffffff08}
 #homeLow.unknown>*{visibility:hidden}
+/* The row of the pictures folds to its heading, and opens to a sheet of them: --shelf in home.js. */
+#lowGrip{flex:none;position:relative;width:64px;height:var(--tool-size);margin:0 auto;padding:0;border:0;background:none;cursor:pointer;touch-action:none}
+#lowGrip::before{content:"";position:absolute;inset:50% 14px auto;height:4px;translate:0 -50%;border-radius:2px;background:#ffffff40}
+#homeLow>header{touch-action:none}
+@media(max-width:959px) and (min-height:501px){
+ [data-shelf=fold] #homeRow{display:none}
+ [data-shelf=fold] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
+ #desktop[data-view=home][data-shelf=fold]{--room:var(--s4);--rest:410px}
+ [data-shelf=open] #homeRow{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;align-content:start;width:calc(100% - var(--round-size) - var(--s2));max-height:max(120px,min(52dvh,100dvh - 390px));overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+ #desktop[data-view=home][data-shelf=open]{--room:var(--s4);--rest:100dvh}
+ [data-shelf=open] .sq:nth-child(n){display:block}
+ [data-shelf=open] span.sq:nth-child(n+4){display:none}
+ [data-shelf=open] #homeLow{min-height:calc(var(--round-size) + var(--room))}
+}
+@media(min-width:960px),(max-height:500px){#lowGrip{display:none}}
 .sq.run>img{opacity:.35}
 .sq.run::before{content:"";position:absolute;z-index:1;inset:auto auto 0 0;width:calc(100%*var(--done,0));height:4px;background:var(--hue)}
 .sq.run>span{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -107,8 +139,11 @@ span.sq{background:#ffffff08}
 .example span{position:absolute;left:0;right:0;bottom:0;padding:var(--s5) var(--s2) var(--s2);background:linear-gradient(transparent,#000a);color:#fff;font-size:14px;text-align:left}
 
 /* ---- sizes */
-@media(max-width:374px){#homeArt>img{display:none}}
 @media(max-width:345px){
+ [data-view=home]>.composer>#form{padding-inline:var(--s2)}
+ [data-view=home]:not(.wide)>.composer>#form{column-gap:var(--s2)}
+ [data-view=home] #panelHead{margin-inline:calc(-1*var(--s2))}
+ [data-view=home] .tools>#submit{margin-left:var(--s2)}
  #desktop[data-view=home]{--tile:calc((var(--width) - var(--round-size) - 4*var(--s2))/4)}
  [data-view=home] #homeTitle{font-size:26px}
  .sq:nth-child(n+5){display:none}
@@ -132,21 +167,17 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home]{--room:var(--s2)}
  [data-view=home] #form>#prompt.long{min-height:calc(1lh + var(--s2))!important;padding-block:var(--s2) 0}
  [data-view=home] #form{--control:44px}
- [data-view=home] .tools>#submit{min-height:48px}
  [data-view=home] #setBox>#setTitle{height:var(--s4);padding:0;font-size:0}
 }
 @media(min-width:600px){
  #desktop[data-view=home]{--tile:min(83px,(var(--width) - var(--round-size) - 8*var(--s2))/8)}
  [data-view=home] #homeTitle{font-size:34px}
- [data-view=home] .tools{flex-wrap:nowrap}
- [data-view=home] #chips{flex:1 1 auto}
- [data-view=home] .tools>#submit{flex:none;min-width:108px;min-height:var(--control);font-size:15px}
  #homeRow{grid-template-columns:repeat(8,var(--tile))}
  .sq:nth-child(n){display:block}
  #samples:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(min-width:600px) and (min-height:501px){
- [data-view=home] #form>#prompt{font-size:21px;min-height:calc(3lh + 16px)}
+ [data-view=home] #form>#prompt{font-size:21px}
 }
 /* A computer: the settings stand below the box, and the row behind them is dim. */
 @media(min-width:960px) and (min-height:501px){
@@ -156,7 +187,7 @@ span.sq{background:#ffffff08}
  [data-view=home]>.composer>#homeLow{transition:opacity .15s}
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
- [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt,.tools){position:relative;z-index:41} /* The box is still there to be used. */
+ [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt),[data-view=home] #form:has(#setBox:not([hidden])) :is(#oddRow,#addImage,#homeArt,#setOpen,#submit){position:relative;z-index:41} /* The box is still there to be used. */
  [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--side);scroll-padding:var(--s2);border-radius:22px}
  [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}
  [data-view=home] #setBox:has(.pop[open]){overflow:visible}
@@ -181,7 +212,12 @@ span.sq{background:#ffffff08}
 /* The keyboard of a phone is open: the title and the box stay, directly above it. */
 .typing[data-view=home]#desktop{--head:var(--isle-room);--floor:calc(var(--s2) + env(safe-area-inset-bottom))}
 .typing[data-view=home]>.composer>:is(#homeLow,#nextRow){display:none}
-.typing[data-view=home] #homeTitle{font-size:22px}
+/* While somebody writes, the title has said its word, and its buttons stand beside the island. */
+.typing[data-view=home]:not(.wide)#desktop{--rest:200px}
+.typing[data-view=home]:not(.wide) #form{padding-top:var(--s2)}
+.typing[data-view=home]:not(.wide) #form::before{inset:0}
+.typing[data-view=home]:not(.wide) #panelHead{position:absolute;right:var(--s4);bottom:100%;width:auto}
+.typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow){display:none}
 /* An upright phone has no room beside the island, so the signs have the line below it. */
 @media(max-width:699px) and (min-height:501px){
  #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + var(--tool-size) + var(--s2))}

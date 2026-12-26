@@ -24,11 +24,27 @@ const noctqHow=(()=>{
   const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,seed:testSeed.value,negative},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
-   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}return i?[' · ',e]:[e];}));
+   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常：'+words;return b;}));
   }
   picks();
  }
+ // ---- the room of the first page. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
+ const over=()=>{const box=by('form').getBoundingClientRect(),first=[by('panelHead'),prompt].find(e=>e.checkVisibility());return !!first&&first.getBoundingClientRect().top<box.top-1;};
+ function fitBox(){
+  const page=by('desktop'),many=[...by('oddRow').querySelectorAll('.chip')].filter(e=>!e.hidden).length;
+  by('oddCount').hidden=!many;if(many)by('oddCount').textContent='＋'+many;by('oddCount').title='另外有 '+many+' 項設定';
+  delete page.dataset.low;if(page.dataset.view!=='home')return;
+  for(let n=1;n<=4&&over();n++)page.dataset.low=n;
+ }
+ let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
+ function watchBox(){
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','setRow','homeLow'])sizes.observe(by(id));
+  new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
+  addEventListener('resize',fitSoon);fitSoon();
+ }
+ document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
  const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' ').slice(0,24):null;
  const RESET={

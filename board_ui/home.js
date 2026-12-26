@@ -24,7 +24,7 @@ function homeRow(groups,now,ids,places){
 }
 // END PURE
 const noctqHome=(()=>{
- const by=id=>document.getElementById(id),PLACES=8; // home.css shows as many of them as there is room for.
+ const by=id=>document.getElementById(id),PLACES=8; // On the shelf that is open there are MANY. home.css shows as many of them as there is room for.
  const state=()=>history.state?.at?history.state:{at:'home',n:0},put=s=>{try{history.replaceState(s,'');}catch{}};
 
  // ---- the ways
@@ -65,7 +65,7 @@ const noctqHome=(()=>{
  }
 
  // ---- what stands on home
- let first=false,heads='',style='',cells=[];
+ let first=false,heads='',style='',cells=[],shelf='row';const MANY=30;
  const words=j=>asked(j).replace(/\s+/g,' ').trim().slice(0,80)||kindName(j);
  // The last picture that is finished. When all of them lie in folders, the one in there.
  const last=()=>{const done=data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at);return done.find(j=>!j.folder)??done[0]??null;};
@@ -86,8 +86,9 @@ const noctqHome=(()=>{
    by('homeAll').replaceChildren();named(by('homeAll'),first?'全部範例':'全部圖片',first?'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z':'M4 5h9v14H4zM16 5h4v6h-4zM16 14h4v5h-4z',first?'全部範例':'全部圖片');
   }
   const groups=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder),data.families??{});
-  const row=first?[]:homeRow(groups,now,data.batch?.ids??[],PLACES);
-  for(let i=0;i<PLACES;i++){
+  const row=first?[]:homeRow(groups,now,data.batch?.ids??[],shelf==='open'?MANY:PLACES),places=shelf==='open'?Math.max(PLACES,first?looks.length:row.length):PLACES;
+  while(cells.length>places)cells.pop().remove();
+  for(let i=0;i<places;i++){
    if(first&&looks[i]){const x=looks[i];cell(i,'s:'+x.id,'button',b=>{b.title=x.name;b.setAttribute('aria-label','用「'+x.name+'」畫畫看');b.append(picture('/static/style-'+x.id+'.jpg'));b.onclick=()=>borrow(x);});continue;}
    const one=row[i];if(!one){cell(i,'none','span');continue;}
    const {job,now:run}=one,fresh=!run&&noctqWall.fresh(job);
@@ -100,6 +101,28 @@ const noctqHome=(()=>{
    });
    if(run){const part=run.total>0?run.step/run.total:0,far=part?Math.round(part*100)+'%':'…';e.style.setProperty('--done',part);if(e.lastChild.textContent!==far)e.lastChild.textContent=far;}
   }
+ }
+ // ---- the shelf: folded to its heading, one row, or open. A finger takes it one step further, and so does the bar.
+ const STEPS=['fold','row','open'],SAYS={fold:'顯示圖庫',row:'展開圖庫',open:'收起圖庫'};
+ function setShelf(to){
+  shelf=STEPS.includes(to)?to:'row';by('desktop').dataset.shelf=shelf;const b=by('lowGrip');b.title=SAYS[shelf];b.setAttribute('aria-label',SAYS[shelf]);b.setAttribute('aria-expanded',String(shelf!=='fold'));
+  try{localStorage.setItem('noctq.shelf',shelf==='fold'?'fold':'row');}catch{} // An open one would hide the words of the next visit.
+  by('homeRow').scrollTop=0;draw();
+ }
+ function wireShelf(){
+  const low=by('homeLow'),row=by('homeRow');let from=null,moved=false;
+  let kept='row';try{kept=localStorage.getItem('noctq.shelf')??'row';}catch{}setShelf(kept);
+  by('lowGrip').onclick=()=>setShelf(shelf==='row'?'open':'row');
+  low.addEventListener('touchstart',e=>{moved=false;from=e.touches.length===1&&matchMedia('(max-width:959px) and (min-height:501px)').matches?{x:e.touches[0].clientX,y:e.touches[0].clientY,list:shelf==='open'&&row.contains(e.target)}:null;},{passive:true});
+  low.addEventListener('touchmove',e=>{
+   if(!from)return;const x=e.touches[0].clientX-from.x,y=e.touches[0].clientY-from.y;
+   if(from.list&&(y<0||row.scrollTop>0)){from=null;return;} // The open shelf scrolls. At its beginning a pull closes it.
+   if(Math.abs(y)>6&&e.cancelable)e.preventDefault();
+   if(Math.abs(y)<36||Math.abs(x)>Math.abs(y))return;
+   const next=STEPS[STEPS.indexOf(shelf)+(y<0?1:-1)];moved=true;from.y=e.touches[0].clientY;if(next){setShelf(next);from.list=false;}
+   if(!next||next==='row')from=null; // One stop on the way.
+  },{passive:false});
+  low.addEventListener('click',e=>{if(moved){moved=false;e.preventDefault();e.stopPropagation();}},true); // A finger that moved the shelf presses nothing.
  }
  const picture=src=>{const img=document.createElement('img');img.alt='';img.draggable=false;if(src)img.src=src;return img;};
  // The style of the next picture, one press away. The button of the settings does not name it here.
@@ -144,7 +167,7 @@ const noctqHome=(()=>{
 
  // board.js calls it when it is there.
  function wire(){
-  signs();
+  signs();wireShelf();
   addEventListener('popstate',stepped);addEventListener('pagehide',keep);document.addEventListener('visibilitychange',()=>{if(document.hidden)keep();});
   document.addEventListener('pointerdown',pressed,true);
   addEventListener('click',e=>{const go=beside;beside=null;if(go&&e.detail){e.preventDefault();e.stopImmediatePropagation();go();}},true);

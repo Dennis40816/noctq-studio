@@ -600,6 +600,8 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkCardText{text-wrap:pretty}
 #talkFree{flex:none;align-self:center;padding:0}
 #talkForm{margin:0 var(--side) var(--side);padding:var(--s4);border-radius:18px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair);gap:var(--s4)}
+#talkForm{grid-template-columns:minmax(0,1fr)} /* Without it the longest name decides how wide the form is. */
+#talkRules.bare>summary{color:var(--hue)}
 #talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
 #talkText{display:block;border:0;outline:0;background:none;resize:none;padding:0;font-size:16px;line-height:1.6;min-height:1lh;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
 #talkPictures{padding:0}
@@ -608,15 +610,19 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #talkRules label{display:flex;align-items:center;gap:var(--s2)}
 #talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:var(--s2)}
 #talkRule{margin:0;padding:var(--s4);border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
-#talkSend{min-width:76px}
+/* Signs only, so a long name of a model or of a level never pushes one of them out: only the two lists get shorter. */
+#talkSend{width:var(--control);min-width:var(--control);padding:0;border-radius:50%}
+#talkSend>svg{width:22px;height:22px}
+#talkSend>svg{flex:none}
+#talkSend[title="停止回答"]>.go,#talkSend:not([title="停止回答"])>.halt{display:none}
 #talkForm>.row{flex-wrap:nowrap;gap:var(--s4);justify-content:flex-start}
 #talkSend{min-height:var(--control)}
-#talkRules{flex:1 0 auto}
-#talkForm .effort{flex:0 1 auto;min-width:0}
-@media(max-width:345px){#talkForm>.row{flex-wrap:wrap}} /* So narrow that one row would cut the box. */
+#talkRules{flex:none;margin-right:auto}
+#talkForm .effort{display:flex;flex:0 1 auto;min-width:0}
 #talkForm .effort>select{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkSend{flex:none}
-@media(max-width:400px){:is(#talkForm .ghost.named,#talkThink){padding-inline:var(--s1)}#talkSend{padding-inline:var(--s2)}}
+@media(max-width:400px),(max-height:500px){#talkForm>.row:has(#talkStop:not([hidden]))>.effort{display:none}} /* While an answer is written, its level is chosen already. */
+@media(max-width:400px){#talkThink{padding-inline:var(--s1)}}
 #talkForm .effort:not(:has(>:not([hidden]))){display:none}
 #talkThink{max-width:100%;text-overflow:ellipsis}
 #desktop.drag #talkForm{outline:0}
@@ -1442,8 +1448,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .history .side-head{flex-wrap:nowrap}
  /* The box takes four tenths of the page at most, and the button to send stays in its corner. */
  #talkText{max-height:calc(40dvh - 66px)}
- #talkForm .ghost.named{padding-inline:var(--s2)}
- #talkSend{min-width:0;padding-inline:var(--in)}
  #talkThink{padding-inline:var(--s1)}
  #talkAdd>summary{min-width:44px}
  #talk .pop>.sheet{position:absolute;inset:auto auto calc(100% + var(--s2)) 0;max-height:44dvh;max-width:calc(100vw - 3*var(--side))} /* at the button that opened it */
@@ -1523,7 +1527,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  :root{--bar:44px}
  /* Keep the words and Send on one line while the keyboard leaves little height. */
  #talk{width:var(--panel-width)}
- #talkForm{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ #talkForm{grid-template-columns:minmax(45%,1fr) minmax(0,auto);align-items:center}
  #talkForm>:is(#talkPictures,#talkSay,#talkRoom){grid-column:1/-1}
  #talkForm>.row{flex-wrap:nowrap}
  #talkText{max-height:min(34dvh,3lh)}

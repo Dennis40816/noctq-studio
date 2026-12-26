@@ -248,7 +248,7 @@
 
   <label for="prompt" id="promptLabel" class="visually-hidden">提示詞</label>
   <textarea id="prompt" rows="2" required placeholder="描述你想要的畫面。"></textarea>
-  <div id="wideBar" hidden><span id="wideCount" role="status"></span><button type="button" id="wideBack" class="button" hidden>復原</button><button type="button" id="wideClear" class="button">清空</button><button type="button" id="wideCopy" class="button">複製</button><button type="button" id="wideDone" class="ghost"></button><button type="button" id="wideGo" class="primary"></button></div>
+  <div id="wideBar" hidden><span id="wideCount" role="status"></span><button type="button" id="wideBack" class="button" hidden>復原</button><button type="button" id="wideClear" class="button">清空</button><button type="button" id="wideCopy" class="button">複製</button><button type="button" id="wideDone" class="ghost"></button><button type="button" id="wideGo" class="primary go-sign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg><span></span></button></div>
   <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。會整段重寫；想保留原句，在「其他」打開「原話也放進去」。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;先看補寫：只寫文字，改好再畫。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫。Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。"></select></label><button type="button" id="writePreview" class="text-action" title="只補寫文字，不會送出生圖">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
   <p id="editHint" class="quiet" hidden></p>
   <div id="afterRow" hidden><span id="afterSays" role="status"></span><button type="button" id="afterFlip" class="text-action">分開改</button></div>
@@ -305,7 +305,7 @@
 
   <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button></div>
   <div id="setRow">
-   <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
+   <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><span id="oddCount" hidden></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>
   </div>
   <div class="tools">
@@ -314,12 +314,12 @@
    <button type="button" id="homeArt" class="ghost" aria-haspopup="true" aria-expanded="false"></button>
    <button type="button" id="circleOpen" class="ghost" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.200c4.900 0 8.700 2.300 8.700 5.400S16.900 15 12 15 3.300 12.700 3.300 9.600 7.100 4.200 12 4.200z" stroke-dasharray="3.400 2.500"/><path d="M6.800 14.600c-1.900.700-2.300 2.500-.800 3.200 1.500.700 1.700 1.900.500 2.900"/></svg><span>圈一塊</span></button>
    </div>
-   <button id="submit" class="primary" type="submit">開始畫</button>
+   <button id="submit" class="primary go-sign" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg><span>開始畫</span></button>
   </div>
  </form>
 
  <section id="homeLow" aria-label="畫好的圖">
-  <header><button type="button" id="homeOn" class="ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19 4 20zM13.500 7l3.500 3.500"/></svg><b hidden>接著寫</b><span>接著改</span></button><p id="homeTry" hidden>先試一張</p><button type="button" id="homeAll" class="ghost"></button></header>
+  <header><button type="button" id="homeOn" class="ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19 4 20zM13.500 7l3.500 3.500"/></svg><b hidden>接著寫</b><span>接著改</span></button><p id="homeTry" hidden>先試一張</p><button type="button" id="lowGrip" aria-controls="homeRow"></button><button type="button" id="homeAll" class="ghost"></button></header>
   <div id="homeRow"></div>
  </section>
 </section>
@@ -349,7 +349,7 @@
 </aside>
 
 <aside id="talk" class="side" aria-labelledby="talkTitle" hidden>
- <div class="side-head"><h2 id="talkTitle">對話</h2><select id="talkModel" class="plain-select" aria-label="回答的模型"></select><button type="button" id="talkNew" class="ghost named">新對話</button><button type="button" id="talkClose" class="icon" aria-label="收合對話">×</button></div>
+ <div class="side-head"><h2 id="talkTitle">對話</h2><select id="talkModel" class="plain-select" aria-label="回答的模型"></select><button type="button" id="talkNew" class="ghost" title="新對話" aria-label="新對話"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v6.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18.500v-13A1.500 1.500 0 0 1 5.500 4H12M11 13l.8-3L18.500 3.300a1.300 1.300 0 0 1 2.200 2.200L14 12.200z"/></svg><span class="visually-hidden">新對話</span></button><button type="button" id="talkClose" class="icon" aria-label="收合對話">×</button></div>
  <div id="talkLog" role="region" tabindex="0" aria-label="對話內容"></div>
  <button type="button" id="talkDown" class="button" hidden>往下看 ↓</button>
  <p id="talkCard"><span id="talkCardText" role="status"></span><button type="button" id="talkFree" class="text-action" hidden></button></p>
@@ -359,8 +359,8 @@
   <div id="talkPictures" class="attach" hidden></div>
   <textarea id="talkText" rows="1" aria-label="你的問題"></textarea>
   <div class="row between"><details id="talkAdd" class="pop"><summary class="ghost" title="附上圖片" aria-label="附上圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
-   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkLibrary" class="button">從圖庫選</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost named">指示</summary>
-   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="button" id="talkStop" class="ghost" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button><button type="submit" id="talkSend" class="button">送出</button></div>
+   <div class="sheet"><button type="button" id="talkCanvas" class="button">畫面上的圖</button><button type="button" id="talkLibrary" class="button">從圖庫選</button><button type="button" id="talkPick" class="button">選檔案</button><small class="quiet">也可以直接貼上，或把圖拖進來。</small></div></details><details id="talkRules" class="pop"><summary class="ghost" title="指示" aria-label="指示"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h8.500L18.500 7.500v13H6zM14.500 3.500v4h4M9 12h6.500M9 16h6.500"/></svg></summary>
+   <div class="sheet"><label><input type="checkbox" id="talkPlain"> 純 prompt</label><small class="quiet" id="talkRulesNote"></small><p id="talkRule"></p></div></details><span class="effort"><select id="talkThink" class="plain-select" aria-label="對話的思考強度" title="回答之前先想多久。想得越多，等得越久。" hidden></select></span><button type="button" id="talkStop" class="ghost" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button><button type="submit" id="talkSend" class="button" title="送出"><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg><svg class="halt" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg><span class="visually-hidden">送出</span></button></div>
   <input type="file" id="talkFile" accept="image/*" multiple hidden aria-label="選擇要附上的圖片">
  </form>
 </aside>

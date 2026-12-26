@@ -672,6 +672,79 @@ const flows = {
     await q.send('Input.imeSetComposition', {text: 'rain', selectionStart: 4, selectionEnd: 4}); await same(p, '在海邊下rain', 'after a while it goes as it is'); assert.equal((await drafts()).length, 1); p.problems.length = q.problems.length = 0; end();
   },
   // Home, the page that opens first: one question, one box, one button and one low row. It looks the same whatever was drawn, written or goes on, and all of it is on the screen.
+  // Every setting that is unusual, at once, on every size of screen and of letters: nothing may leave the box, whatever is chosen.
+  // The words come first: how much of them is in sight is counted, with everything else on the page at once. That nothing overlaps does not say that anybody can write there.
+  async room() {
+    const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [], hand = fingersOf(p);
+    const shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `room-${name}.png`)); };
+    await p.phone(412, 836); await p.go(HOME); await make('一隻紅狐狸'); await make('一座石橋'); await p.click('#newPicture'); await p.until('studio.home()');
+    const all = `(()=>{const put=(id,v)=>{const e=document.getElementById(id);e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));};setArt({key:'s:'+looks[1].id,values:{}});setSteps('fine');setBackdrop('none');put('testSeed','123456789');put('negativeText','路人, 招牌上的文字, 汽車');quantity.value='3';quantity.oninput();putWords(${JSON.stringify(line)}.repeat(12),null);})()`;
+    const lines = `(()=>{const s=getComputedStyle(prompt),r=prompt.getBoundingClientRect();return Math.floor((Math.min(innerHeight,r.bottom)-Math.max(0,r.top)-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)+2)/parseFloat(s.lineHeight));})()`;
+    const check = async (at, least) => {
+      const n = await p.run(lines); if (n < least) wrong.push(`${at}: only ${n} lines of the words, ${least} are wanted`);
+      for (const x of [...await p.run(OVERLAPS), ...await p.run(SMALL)]) wrong.push(at + ': ' + x);
+      if (await p.run(`(()=>{const a=document.querySelector('#submit').getBoundingClientRect(),b=document.querySelector('#moreOpen');return b.checkVisibility({visibilityProperty:true})&&(r=>r.left<a.right&&r.right>a.left&&r.top<a.bottom&&r.bottom>a.top)(b.getBoundingClientRect());})()`)) wrong.push(at + ': the round button is under the one that starts');
+      if (!(await p.run(`(r=>r.width<=56&&r.bottom<=innerHeight&&r.right<=innerWidth)(document.querySelector('#submit').getBoundingClientRect())`))) wrong.push(at + ': the button that starts is not a sign in sight'); await shot(at);
+    };
+    await p.run(all);
+    for (const [w, h, still, low, writes] of [[412, 836, 9, 430, 8], [390, 664, 5, 360, 5], [360, 640, 5, 340, 5], [320, 568, 2, 300, 3]]) {
+      await p.phone(w, h); await p.run('prompt.blur()'); await sleep(150); await check(`${w}x${h}`, still);
+      await hand.press((await hand.box('#prompt')).slice(0, 2)); await p.until('document.activeElement===prompt'); await p.phone(w, low); await p.until(`document.querySelector('#desktop').classList.contains('typing')`); await sleep(150); await check(`${w}x${low}-typing`, writes);
+    }
+    // The pictures below fold and open, with the bar and with a finger, and the words get what they leave.
+    await p.phone(412, 836); await p.run('prompt.blur()'); await sleep(150); const now = `document.querySelector('#desktop').dataset.shelf`, before = await p.run(lines);
+    assert.equal(await p.run(now), 'row'); await p.click('#lowGrip'); assert.equal(await p.run(now), 'open'); await sleep(150); assert.ok(await p.run(`document.querySelector('#homeRow>.sq').offsetWidth>80`)); await check('open', 2);
+    await p.click('#lowGrip'); assert.equal(await p.run(now), 'row');
+    const pull = async y => { const [x, from] = await hand.box('#homeLow>header'); await hand.push([x, from], [x, from + y]); await sleep(150); };
+    await pull(90); assert.equal(await p.run(now), 'fold', 'a pull downwards folds it'); assert.ok(await p.run(lines) > before, 'and the words get the room'); await check('fold', 10); await p.go(HOME); assert.equal(await p.run(now), 'fold', 'it stays folded');
+    await pull(-60); assert.equal(await p.run(now), 'row'); await pull(-60); assert.equal(await p.run(now), 'open'); await pull(60); assert.equal(await p.run(now), 'row');
+    assert.deepEqual(wrong, []);
+  },
+  async badges() {
+    const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [];
+    await p.phone(412, 836); await p.go(HOME);
+    const state = `(()=>{const seen=e=>!!e&&e.checkVisibility(),box=e=>e.getBoundingClientRect(),q=s=>document.querySelector(s),form=box(q('#form')),head=q('#panelHead'),words=q('#prompt'),bad=[],page=q('#desktop'),home=page.dataset.view==='home';
+      const top=seen(head)?box(head):null,say=box(words),line=parseFloat(getComputedStyle(words).lineHeight),end=box(q('#submit')),chips=[...document.querySelectorAll('#oddRow .chip')].filter(seen);
+      if(top&&top.top<form.top-1)bad.push('the title is '+(form.top-top.top).toFixed()+' above the box');
+      if(say.top<form.top-1)bad.push('the words are '+(form.top-say.top).toFixed()+' above the box');
+      if(top&&say.top<top.bottom-9)bad.push('the words are over the title');
+      if(say.height<line-1)bad.push('no line of the words is left: '+say.height.toFixed());
+      if(seen(q('#submit'))&&(end.bottom>innerHeight+1||end.right>innerWidth+1))bad.push('the button is off the screen');
+      if(form.top<-1||form.left<-1||form.right>innerWidth+1)bad.push('the box is off the screen: '+[form.left,form.top,form.right].map(Math.round));
+      const ways=q('#homeWays');if(home&&seen(ways)&&innerWidth<700&&box(ways).bottom>form.top+1)bad.push('the signs are over the box');
+      if(new Set(chips.map(e=>Math.round(box(e).top))).size>1)bad.push('the chips take more than one line');
+      const rows=['#prompt','#addsRow','#setRow','#form>.tools'].map(q).filter(seen);rows.slice(1).forEach((e,i)=>{if(box(e).top<box(rows[i]).bottom-1.5&&box(e).left<box(rows[i]).right-1.5&&box(e).right>box(rows[i]).left+1.5)bad.push((e.id||'tools')+' is over '+rows[i].id);});
+      if(!chips.length&&home&&!(seen(q('#oddCount'))&&q('#oddCount').textContent==='＋5'))bad.push('nothing says that five things are unusual');
+      if(q('#desktop').scrollWidth>innerWidth+1)bad.push('it scrolls to the side');return bad;})()`;
+    const all = `(()=>{const put=(id,v)=>{const e=document.getElementById(id);e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));};preset.value='draft';if(!preset.value)preset.selectedIndex=preset.options.length-1;preset.onchange();setSteps('fine');setBackdrop('none');put('testSeed','123456789');put('negativeText','路人, 招牌上的文字, 汽車, 電線, 浮水印, 影子');})()`;
+    for (const [w, h] of [[412, 836], [412, 760], [390, 664], [360, 640], [360, 560], [320, 568], [412, 430], [844, 390], [740, 340], [1024, 768], [1440, 900]]) for (const scale of [100, 130, 160]) {
+      if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+      await p.run(`document.documentElement.style.setProperty('text-size-adjust','${scale}%')`);
+      for (const n of [0, 1, 12]) {
+        await p.run(`putWords(${JSON.stringify(line)}.repeat(${n}),null)`); await p.run(all); await sleep(90);
+        const at = `${w}x${h}-${scale}-${n}`; for (const x of await p.run(state)) wrong.push(at + ': ' + x);
+        if (process.env.NOCTQ_PAGE_SHOTS && n === 1) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'badges-' + at + '.png'));
+      }
+    }
+    assert.deepEqual(wrong, []);
+    // One line of signs goes on to the side, and each still goes back with one press. With room again they are all there.
+    await p.touch(true); await p.phone(412, 836); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await sleep(120);
+    const chips = `[...document.querySelectorAll('#oddRow .chip')].filter(e=>e.checkVisibility()).length`; assert.equal(await p.run(chips), 5); assert.ok(await p.run(`oddRow.scrollWidth>oddRow.clientWidth`));
+    await p.run(`document.querySelector('#stepsChip').click()`); await p.until(`${chips}===4`); assert.equal(await p.run(shown('#oddCount')), false);
+    await p.run(`document.querySelector('#setUsual').click()`); await p.until(`${chips}===0`);
+    // The conversation: with the longest names, and with both buttons of an answer that is being written, every control is on the screen and as large as a thumb needs.
+    await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('#talkText')); await sleep(300);
+    await p.run(`(()=>{const long='Qwen4 35B A3B Uncensored Heretic Balanced Q4_K_M · Basalt · 64K 看圖';for(const id of ['talkModel','talkThink']){const e=document.getElementById(id);e.hidden=false;const o=new Option(long,'long');e.append(o);o.selected=true;}talkStop.hidden=false;})()`);
+    for (const [w, h] of [[412, 836], [360, 640], [320, 568], [844, 390], [1440, 900]]) for (const scale of [100, 130, 160]) {
+      if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+      await p.run(`document.documentElement.style.setProperty('text-size-adjust','${scale}%')`); await sleep(120);
+      const at = `talk ${w}x${h}-${scale}`; for (const x of await p.run(`(()=>{const box=e=>e.getBoundingClientRect(),room=box(document.querySelector('#talk')),bad=[],row=[...document.querySelectorAll('#talk>.side-head>:is(select,button),#talkForm>.row>:is(details,span,button)')].filter(e=>e.checkVisibility());
+        for(const e of row){const r=box(e),name=e.id||e.className;if(r.left<room.left-1||r.right>room.right+1||r.bottom>innerHeight+1)bad.push(name+' is pushed out');if(r.width<${w > 1000 ? 28 : 39})bad.push(name+' is only '+r.width.toFixed()+' wide');}
+        row.slice(1).forEach((e,i)=>{if(e.parentElement===row[i].parentElement&&(box(e).left<box(row[i]).right-1||Math.abs(box(e).top+box(e).height/2-box(row[i]).top-box(row[i]).height/2)>1.5))bad.push((e.id||e.className)+' is not beside '+(row[i].id||row[i].className));});return bad;})()`)) wrong.push(at + ': ' + x);
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, at.replace(' ', '-') + '.png'));
+    }
+    assert.deepEqual(wrong, []);
+  },
   async home() {
     const SIZES = [[320, 568], [360, 640], [390, 844], [844, 390], [768, 1024], [1366, 768], [1440, 900]], hand = fingersOf(p), first = new Map(), kinds = `[...document.querySelectorAll('#homeRow>.sq')].filter(e=>e.checkVisibility()).map(e=>e.localName==='span'?'':e.className.slice(3)||'done')`;
     const at = async ([w, h]) => { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(120); };
@@ -727,7 +800,7 @@ const flows = {
     const sight = async (where, ...ids) => assert.deepEqual(await p.run(`${JSON.stringify(ids)}.filter(q=>{const e=document.querySelector(q),r=e.getBoundingClientRect();return !e.checkVisibility({visibilityProperty:true})||r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||r.height<20;})`), [], where);
     for (const [whole, small] of [[[390, 844], [390, 420]], [[360, 640], [360, 340]], [[844, 390], [844, 220]]]) for (const words of ['', '一隻紅狐狸', long]) {
       const where = `the keyboard at ${small} with ${words.length} characters`; await p.phone(...whole); await p.run('prompt.blur()'); await sleep(80); await p.run(`putWords(${JSON.stringify(words)},null)`); assert.equal(await p.run('document.activeElement===prompt'), false, 'it does not open by itself'); await hand.press((await hand.box('#prompt')).slice(0, 2)); await p.until('document.activeElement===prompt'); await p.phone(...small); await sleep(150);
-      assert.deepEqual(await p.run(`[document.querySelector('#desktop').classList.contains('typing'),${shown('#homeLow')},${shown('#moreOpen')}]`), [true, false, false], where); await sight(where, ...(small[1] > 300 ? ['#homeTitle'] : []), '#prompt', '#addImage', '#setOpen', '#homeArt', '#submit'); await tidy(where); assert.ok(await p.run(`(()=>{const s=getComputedStyle(prompt),cut=s.clipPath.startsWith('inset(')?parseFloat(s.clipPath.slice(6)):0;return prompt.getBoundingClientRect().top+cut-form.getBoundingClientRect().top-parseFloat(getComputedStyle(form,'::before').top)})()`) >= 7, 'the words stay inside the card, also when they are scrolled: ' + where); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where); assert.ok(await p.run(`innerHeight-document.querySelector('#form').getBoundingClientRect().bottom`) <= 9, 'directly above it'); await look(`keyboard-${small.join('x')}-${words.length}`);
+      assert.deepEqual(await p.run(`[document.querySelector('#desktop').classList.contains('typing'),${shown('#homeLow')},${shown('#moreOpen')}]`), [true, false, false], where); await sight(where, '#prompt', '#addImage', '#setOpen', '#homeArt', '#submit'); await tidy(where); assert.ok(await p.run(`(()=>{const s=getComputedStyle(prompt),cut=s.clipPath.startsWith('inset(')?parseFloat(s.clipPath.slice(6)):0;return prompt.getBoundingClientRect().top+cut-form.getBoundingClientRect().top-parseFloat(getComputedStyle(form,'::before').top)})()`) >= 7, 'the words stay inside the card, also when they are scrolled: ' + where); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where); assert.ok(await p.run(`innerHeight-document.querySelector('#form').getBoundingClientRect().bottom`) <= 9, 'directly above it'); await look(`keyboard-${small.join('x')}-${words.length}`);
       await p.phone(...whole); await sleep(120); assert.deepEqual(await p.run(`[document.querySelector('#desktop').classList.contains('typing'),${shown('#homeLow')},document.activeElement===prompt]`), [false, true, true], 'it goes, and all is back, also while the cursor is still there'); if (!words) await same('after the keyboard', [whole]);
     }
     await p.phone(640, 260); await sleep(120); await sight('a very low window', '#prompt', '#addImage', '#setOpen', '#homeArt', '#submit'); await tidy('a very low window'); await p.run(`wordsBack=null`); await clear();
@@ -2037,6 +2110,7 @@ const flows = {
   },
   // On a phone the keyboard covers half of the page. So it only comes when somebody taps a field.
   async keyboard() {
+    const hand = fingersOf(p);
     const field = `(e=>!!e?.matches('textarea,input:not([type=button],[type=checkbox],[type=color],[type=file],[type=radio],[type=range],[type=submit])')&&e.id)(document.activeElement)`;
     const away = async what => { await sleep(120); assert.equal(await p.run(field), false, 'no keyboard: ' + what); };
     await make('a red fox'); await make('a stone bridge');
@@ -2044,7 +2118,7 @@ const flows = {
       await p.phone(w, h); await p.go(HOME); await p.until(shown('#form'), 'the page to write on'); await away('the first screen');
       await p.click('#homeAll'); await p.until(shown('#newPicture')); await away('all pictures'); await p.click('#newPicture'); await p.until('studio.home()'); await away('a new picture'); await tidy(`to write on ${w}x${h}`);
       if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `keyboard-${w}.png`));
-      await p.click('#setOpen'); await p.until(shown('#setBox')); await away('the settings'); await p.click('#setOpen');
+      await p.click('#setOpen'); await p.until(shown('#setBox')); await away('the settings'); await hand.press([20, 24]); await p.until(`!${shown('#setBox')}`);
       // A tap brings it. It stays while the words are wiped, and what is typed next goes into the box.
       await p.click('#prompt'); assert.equal(await p.run(field), 'prompt', 'a tap on the box'); await p.type('#prompt', 'a yellow bus'); await p.click('#promptClear'); assert.deepEqual(await p.run(`[${field},prompt.value]`), ['prompt', ''], 'it stays while somebody writes');
       await p.run(`document.activeElement.blur()`); await p.click('#backToLook'); await away('back to the picture');
@@ -5705,8 +5779,8 @@ const flows = {
     // Pictures: the one on the canvas, one that is pasted and one that is dropped. The base picture of the canvas is not touched.
     // What the workbench adds can be read and left out, and the browser remembers it.
     await p.click('#talkRules summary'); await p.until(`/繁體中文/.test(${text('#talkRule')})&&document.querySelector('#talkRule').checkVisibility()`, 'the rules can be read'); await tidy('the rules'); await look('rules');
-    await p.click('#talkPlain'); await p.until(`${text('#talkRules summary')}==='純 prompt'&&!document.querySelector('#talkRule').checkVisibility()&&localStorage['noctq.talkPlain']==='true'`, 'and left out'); await tidy('without rules'); await look('plain');
-    await p.click('#talkPlain'); await p.until(`${text('#talkRules summary')}==='指示'`); await p.click('#talkRules summary');
+    await p.click('#talkPlain'); await p.until(`document.querySelector('#talkRules summary').title==='指示：純 prompt'&&!document.querySelector('#talkRule').checkVisibility()&&localStorage['noctq.talkPlain']==='true'`, 'and left out'); await tidy('without rules'); await look('plain');
+    await p.click('#talkPlain'); await p.until(`document.querySelector('#talkRules summary').title==='指示'`); await p.click('#talkRules summary');
     // Pressed twice while a picture is still on its way: the question goes once, with its picture, and nobody is told that something changed.
     await model({answer: '看到了。', pace: 0, chats: 0}); await p.run(`el('toastText').textContent=''`);
     await p.run(`(async()=>{const cv=document.createElement('canvas');cv.width=cv.height=600;cv.getContext('2d').fillRect(0,0,300,300);const d=new DataTransfer();d.items.add(new File([await new Promise(f=>cv.toBlob(f))],'x.png',{type:'image/png'}));const b=document.querySelector('#talkText');b.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));b.value='按兩次';b.dispatchEvent(new Event('input',{bubbles:true}));for(let i=0;i<2;i++)b.form.requestSubmit();})()`);
