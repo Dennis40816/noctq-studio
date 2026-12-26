@@ -86,12 +86,27 @@ FINE_STEPS = 40
 fine = ContextVar('noctq_fine', default=False)  # Somebody asked for more steps than usual for this picture.
 
 
+chosen = ContextVar('noctq_chosen', default=None)  # (sampler, schedule) that somebody chose for this picture. None or '' is the usual one.
+
+
+def picked(asked):
+    """The sampler and the schedule of a request, by the names that the engine has for them. It says itself when it does not know one."""
+    found = {k: asked.get(k) for k in ('sampler', 'schedule') if asked.get(k)}
+    if any(not isinstance(v, str) or not re.fullmatch(r'\w{1,60}', v) for v in found.values()):
+        raise ValueError('取樣器或排程的名稱不對。')
+    return found
+
+
+def _chosen():
+    return {k: v for k, v in zip(('sampler', 'schedule'), chosen.get() or ()) if v}
+
+
 def text_sampling(preset, turbo=False, soft=False):
     """soft: without guidance shaping. It makes detail crisp, and painted skin and cloth hard and glossy."""
     if turbo:
-        return {**TURBO, 'turbo': True}
+        return {**TURBO, 'turbo': True, **_chosen()}
     usual = {**TEXT_SAMPLING[preset], 'shaping': None} if soft else TEXT_SAMPLING[preset]
-    return {**usual, 'steps': FINE_STEPS} if fine.get() else usual
+    return {**usual, **({'steps': FINE_STEPS} if fine.get() else {}), **_chosen()}
 
 
 # With no steps of its own, the text loses: the new picture repeats the person, the pose and the clothes of the style pictures.
@@ -99,7 +114,7 @@ LEAD = .12
 
 
 def edit_sampling(preset, turbo=False):
-    return {**TURBO, 'turbo': True} if turbo else {'steps': FINE_STEPS if fine.get() else EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}
+    return {**(TURBO | {'turbo': True} if turbo else {'steps': FINE_STEPS if fine.get() else EDIT[preset]['steps'], 'cfg': 1.0, 'reuse': EDIT[preset].get('reuse')}), **_chosen()}
 
 
 def lead_steps(steps):

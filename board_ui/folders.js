@@ -161,7 +161,7 @@ const noctqFolders=(()=>{
   const x=document.createElement('img');x.alt='';x.decoding='async';x.draggable=false;x.onerror=()=>x.remove();x.src='/api/thumb/'+id;box.append(x);return box;
  };
  const newest=()=>data.jobs.find(j=>!j.folder&&j.result&&!j.missing)?.id;
- const face=(name,n,id,icon)=>[cover(id,icon),nameEnds(make('span','folder-name'),name),make('span','folder-count',n.toLocaleString())];
+ const face=(name,n,id,icon,whole=false)=>[cover(id,icon),whole?make('span','folder-name whole',name):nameEnds(make('span','folder-name'),name),make('span','folder-count',n.toLocaleString())];
  const kept=new WeakMap(),differs=(node,key)=>kept.get(node)!==key&&!!kept.set(node,key);
  function drawShelf(){
   const list=[{id:'',name:'成品',count:data.pictures??0,cover:newest()},...all()],now=showTrash?null:open;
@@ -269,7 +269,7 @@ const noctqFolders=(()=>{
   const had=grid.contains(document.activeElement)&&document.activeElement.dataset.place;
   grid.replaceChildren(...list.map(f=>{
    const b=btnOf('','folder-tile','',()=>{const {act,ways,way}=asked;dialog.close();act(f.id,ways?.[way][1]);}),at=moving&&f.id===asked.from;
-   b.dataset.place=f.id;b.append(...face(f.name,f.count,f.cover,f.id?FOLDER:GALLERY));b.disabled=at;b.setAttribute('aria-label',f.name+'，'+f.count+' 張'+(at?'，目前在這裡':''));
+   b.dataset.place=f.id;b.append(...face(f.name,f.count,f.cover,f.id?FOLDER:GALLERY,true));b.disabled=at;b.setAttribute('aria-label',f.name+'，'+f.count+' 張'+(at?'，目前在這裡':''));
    if(at)b.lastChild.textContent='目前在這裡';if(!moving&&!showTrash&&f.id===open)b.setAttribute('aria-current','true');
    return b;
   }));

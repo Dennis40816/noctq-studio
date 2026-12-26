@@ -333,6 +333,13 @@ test('the workflow viewer accepts the known graphs', () => {
   assert.equal(Object.keys(ui.boardGraph(graph({22: cache}, ['22', 0]), job)).length, 10);
 });
 
+test('the workflow viewer knows a sampler and a schedule that somebody chose', () => {
+  const drawn = (sampler_name, scheduler) => { const g = graph(); Object.assign(g[6].inputs, {sampler_name, scheduler}); return g; }, by = options => ({...job, options});
+  assert.equal(Object.keys(ui.boardGraph(drawn('heun', 'karras'), by({sampler: 'heun', schedule: 'karras'}))).length, 9);
+  assert.equal(Object.keys(ui.boardGraph(drawn('euler', 'beta'), by({schedule: 'beta'}))).length, 9);
+  for (const options of [{}, {sampler: 'heun'}, {sampler: 'er_sde', schedule: 'karras'}]) assert.throws(() => ui.boardGraph(drawn('heun', 'karras'), by(options)), /無法匯出/);
+});
+
 test('the workflow viewer knows the eight step model', () => {
   const lora = {class_type: 'LoraLoaderModelOnly', inputs: {model: ['1', 0], lora_name: 'chatrlabs-omni-turbo-8step-fp32.safetensors', strength_model: 1}};
   const shift = {class_type: 'ModelSamplingFlux', inputs: {model: ['29', 0], max_shift: .6935, base_shift: .5, width: 1088, height: 1920}};

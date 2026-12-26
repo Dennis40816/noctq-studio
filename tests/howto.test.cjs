@@ -14,7 +14,7 @@ test('the line says the shape, the style and the number', () => {
 });
 test('only what is unusual has a sign', () => {
   assert.deepEqual(how.oddParts(usual), []);
-  assert.deepEqual(how.oddParts({...usual, quality: '極致', seed: '0', negative: '文字'}).map(x => x[1]), ['極致', '種子 0', '不要出現：文字']);
+  assert.deepEqual(how.oddParts({...usual, quality: '極致', seed: '0', negative: '文字', way: '難動作'}).map(x => x[1]), ['極致', '畫法 難動作', '種子 0', '不要出現：文字']);
   assert.deepEqual(how.oddParts({...usual, negative: ''}).map(x => x[1]), ['不排除東西'], 'an emptied field is a choice too');
 });
 test('old names find the place', () => {

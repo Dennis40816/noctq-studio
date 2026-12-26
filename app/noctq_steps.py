@@ -164,7 +164,7 @@ def kind_of(opts, edit):
     """Pictures of one kind take about the same time."""
     return (edit, len(noctq_beside.of(opts)), opts.get('helper_size') or '', *(bool(opts.get(k)) for k in ('region_mask', 'pose', 'refine', 'extend', 'turbo', 'style_ref', 'style_ref2')),
             opts.get('backdrop') or '', opts.get('preset'), opts.get('aspect') or '',
-            *(('fine',) if opts.get('fine') else ()))  # Only then, so that times learned before stay.
+            *(('fine',) if opts.get('fine') else ()), *((opts.get('sampler') or '', opts.get('schedule') or '') if opts.get('sampler') or opts.get('schedule') else ()))  # Only then, so that times learned before stay.
 
 
 def written_as(opts, edit):

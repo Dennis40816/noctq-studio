@@ -113,6 +113,7 @@ Rules:
 - Write only what a camera could record. Leave out atmosphere, feelings, symbols, story, sound and smell.
 - Everything is clean, intact and in good condition unless the description says otherwise.
 - Do not add people, animals, text, signs or logos.
+- Name only what can be seen in the picture. Leave out everything else without a word about it: the image model draws every thing that is named, also after words like 沒有 or 若有.
 - No quality slogans such as masterpiece, best quality, 8K or award-winning.
 - Answer in the language of the description. Chinese is Traditional Chinese as used in Taiwan.
 - One paragraph of 50 to 80 words in English, or 80 to 130 characters in Chinese. No title, list or comment.
@@ -176,7 +177,7 @@ LENGTHS = {'brief': (.5, 'Name only the two or three details that matter most.')
 # A further round looks at another part of the picture. Without that, the model names the same things again.
 PARTS = ('the foreground: what is closest to the camera, and what lies on the ground or on the table',
          'the background: what is far away, at the left and right edge and at the top of the picture',
-         'the main subject from close up: small parts, seams, edges, fingers, strands of hair',
+         'the main subject from close up: its small parts, seams, edges and surfaces',
          'the light: reflections, the shape and direction of the shadows, bright and dark areas, the sky or the window',
          'small things beside the main subject that belong to this place, each with its colour and material',
          'surfaces: how the floor, the walls, the ground and the large areas look and what they are made of')

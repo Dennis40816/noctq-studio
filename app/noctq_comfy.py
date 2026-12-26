@@ -154,6 +154,13 @@ def about(kinds):
     return {kind: _about[kind][1] for kind in kinds}
 
 
+def samplers():
+    """The samplers and the schedules that the installed ComfyUI knows, by its own names."""
+    need = about(['KSampler'])['KSampler']['input']['required']
+    listed = [rule[0] if isinstance(rule[0], list) else rule[1]['options'] for rule in (need['sampler_name'], need['scheduler'])]  # A newer ComfyUI has the list in the second place.
+    return {'samplers': [str(v) for v in listed[0]], 'schedules': [str(v) for v in listed[1]]}
+
+
 def picture_room():
     """How many pictures one job can have, by the inputs that the node of the installed ComfyUI names: image_1, image_2 and so on. None when nobody says.
 

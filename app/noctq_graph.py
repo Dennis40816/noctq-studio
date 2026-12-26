@@ -86,9 +86,9 @@ def _model(graph, shaping, reuse, tile=False, references=False, turbo=None):
     return ['21', 0]
 
 
-def _sampler(graph, *, positive, negative, latent, seed, steps, cfg, shaping, reuse, tile=False, denoise=1.0, references=False, turbo=None):
+def _sampler(graph, *, positive, negative, latent, seed, steps, cfg, shaping, reuse, tile=False, denoise=1.0, references=False, turbo=None, sampler=None, schedule=None):
     return node('KSampler', model=_model(graph, shaping, reuse, tile, references, turbo), positive=positive, negative=negative, latent_image=latent,
-                seed=seed, steps=steps, cfg=float(cfg), sampler_name=TURBO_SAMPLER if turbo else 'euler', scheduler='simple', denoise=denoise)
+                seed=seed, steps=steps, cfg=float(cfg), sampler_name=sampler or (TURBO_SAMPLER if turbo else 'euler'), scheduler=schedule or 'simple', denoise=denoise)
 
 
 def _decoded(graph, *, tile=False, alpha=False):
@@ -129,14 +129,15 @@ def posed(graph, *, figure, base, mask):
     return graph
 
 
-def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None, negative=NEGATIVE, reuse=None, tile=False, alpha=False, turbo=False):
+def text_graph(prompt, *, render, output, seed, steps, cfg, prefix, shaping=None, negative=NEGATIVE, reuse=None, tile=False, alpha=False, turbo=False,
+               sampler=None, schedule=None):
     """output may equal render, crop it by a few rows, or be a different size of nearly the same shape. Then the longer side loses a little."""
     (width, height), (final_w, final_h) = render, output
     graph = _loaders()
     graph['4'] = _words(prompt, negative, cfg)
     graph['5'] = node('EmptyLatentImage', width=width, height=height, batch_size=1)
     graph['6'] = _sampler(graph, positive=['4', 0], negative=['4', int(cfg != 1)], latent=['5', 0], seed=seed, steps=steps,
-                          cfg=cfg, shaping=shaping, reuse=reuse, tile=tile, turbo=render if turbo else None)
+                          cfg=cfg, shaping=shaping, reuse=reuse, tile=tile, turbo=render if turbo else None, sampler=sampler, schedule=schedule)
     picture = _decoded(graph, tile=tile, alpha=alpha)
     if render == output:
         pass
@@ -172,7 +173,7 @@ def _led(graph, words, steps):
 
 
 def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shaping=None, negative='', reuse=None, alpha=False, turbo=False, canvas=None,
-               lead=None, tile=False):
+               lead=None, tile=False, sampler=None, schedule=None):
     """encoded: the size at which the model sees each upload, from encoded_size(). The new picture has the first one, or the size of canvas.
 
     lead: (words, steps). These words draw the first steps alone, and the references join in for the rest. Only at cfg 1.
@@ -197,7 +198,7 @@ def edit_graph(prompt, *, uploads, encoded, side, seed, steps, cfg, prefix, shap
                           **{f'images.image_{n}': [load, 0] for n, (load, *_) in enumerate(places, 1)})
         positive, negative, latent = ['5', 0], ['5', 1], ['5', 2]
     graph['6'] = _sampler(graph, positive=positive, negative=negative, latent=latent, seed=seed, steps=steps, cfg=cfg,
-                          shaping=shaping, reuse=reuse, tile=tile, references=True, turbo=(canvas or encoded[0]) if turbo else None)
+                          shaping=shaping, reuse=reuse, tile=tile, references=True, turbo=(canvas or encoded[0]) if turbo else None, sampler=sampler, schedule=schedule)
     if lead:
         _led(graph, *lead)
     graph['8'] = node('SaveImage', images=_decoded(graph, tile=tile, alpha=alpha), filename_prefix=prefix)
