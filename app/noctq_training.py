@@ -777,7 +777,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     if not again:
         for left in ('stop', 'asked', 'dropped'):
             (HOME / left).unlink(missing_ok=True)
-    if (was := state()).get('curve') and was.get('version'):
+    if all((was := state()).get(k) for k in ('curve', 'name', 'version')):
         keep_curve(was['name'], was['version'], was['curve'])
     old = pictures(HOME / name) if files == (ALL,) and not again else []
     named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
