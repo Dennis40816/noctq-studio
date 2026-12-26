@@ -50,7 +50,7 @@ async def ensure(session):
     if await healthy(session):
         return
     if not CONFIG.ollama_autostart or not CONFIG.ollama_exe or not CONFIG.ollama_exe.is_file():
-        raise Away('Ollama 沒有啟動。可到設定把助手改回內建模型。')
+        raise Away('Ollama 沒有啟動。可到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
     command, env = serve_command()
     subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -58,7 +58,7 @@ async def ensure(session):
         await asyncio.sleep(.5)
         if await healthy(session):
             return
-    raise Away('Ollama 啟動逾時。可到設定把助手改回內建模型。')
+    raise Away('Ollama 啟動逾時。可到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
 
 
 async def _loaded(session, host):
@@ -166,7 +166,7 @@ async def about(session, model):
         return ['completion', 'vision'], noctq_basalt.context(model)
     async with session.post(HOST + '/api/show', json={'model': model}) as reply:
         if reply.status == 404:
-            raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回內建模型。')
+            raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
         told = await reply.json() if reply.status == 200 else {}
     if told:
         await asyncio.to_thread(noctq_effort.keep_shown, model, told)
@@ -289,7 +289,7 @@ async def chat(system, text, *, model=MODEL, pictures=(), schema=None, tokens=60
         try:
             able, _ = await about(session, model)
             if pictures and 'vision' not in able:
-                raise RuntimeError(f'{model} 不能看圖。請換一個能看圖的模型，或改回內建模型。')
+                raise RuntimeError(f'{model} 不能看圖。請換一個能看圖的模型，或改回 Qwen3-VL 8B · ComfyUI。')
             async with session.post(HOST + '/api/chat', json=request) as reply:
                 if reply.status != 200:
                     raise RuntimeError('Ollama 沒有完成這次回覆，請再試一次。')

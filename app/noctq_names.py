@@ -8,6 +8,7 @@ import re
 from noctq_config import CONFIG
 
 NUMBERS = re.compile(r'[-_ ](?:step\d+|(?:int|fp|bf)\d+).*', re.I)  # NoctQ_V4_int8_convrot is shown as NoctQ V4.
+BUILT_IN = 'Qwen3-VL 8B'  # The text model of the image model. It also writes and looks.
 MODEL_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z')  # The last part of a name, without its owner.
 
 
@@ -20,10 +21,19 @@ def last_part(tag):
 
 
 def short(tag):
-    """owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M is shown as 去審查 Qwen3.6-35B, as in the menu of the page."""
+    """owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M is shown as Qwen3.6-35B, as in the menu of the page."""
     name = last_part(tag)[:160]
     size = re.match(r'.*?\d+B\b', name, re.I)
-    return ('去審查 ' if uncensored(name) else '') + size[0] if size else name
+    return size[0] if size else name
+
+
+def plain(called):
+    """What the settings call a model, without the engine and in English: 去審查 Qwen4 and Qwen4 Basalt are both Qwen4."""
+    return re.sub(r'\s*[（(]?\b(?:basalt|ollama|comfyui)\b[）)]?\s*$', '', re.sub(r'^\s*去審查\s*', '', called), flags=re.I).strip() or called
+
+
+def engine(helper):
+    return {'ollama': 'Ollama', 'basalt': 'Basalt'}.get(helper.partition(':')[0], 'ComfyUI')
 
 
 def file_name(file):
@@ -31,13 +41,13 @@ def file_name(file):
 
 
 def helpers(config=CONFIG):
-    """{helper: name}, by the same rules as HELPERS in board.js."""
-    found = {'builtin': '官方 8B' if config.helper_clip else '內建模型'}
+    """{helper: name}, by the same rules as HELPERS in board.js: the model · the program that runs it, such as Qwen4 · Basalt."""
+    found = {'builtin': f'{BUILT_IN} · ComfyUI'}
     if config.helper_clip:
-        found['clip'] = '去審查 8B' if uncensored(config.helper_clip) else config.helper_clip.removesuffix('.safetensors')
+        found['clip'] = (f'{BUILT_IN} Uncensored' if uncensored(config.helper_clip) else config.helper_clip.removesuffix('.safetensors')) + ' · ComfyUI'
     for helper, tag in config.large.items():
-        name = config.large_names[helper] or short(tag)
-        found[helper] = last_part(tag) if name in found.values() else name  # Two of the same size are told apart by their full names.
+        name = f'{plain(config.large_names[helper]) or short(tag)} · {engine(helper)}'
+        found[helper] = f'{last_part(tag)} · {engine(helper)}' if name in found.values() else name  # Two of the same size are told apart by their full names.
     return found
 
 

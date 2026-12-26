@@ -2227,7 +2227,7 @@ class TwoEnvironments(unittest.TestCase):
         until = time.monotonic() + 30
         while time.monotonic() < until and self.main.call('/api/gpu-status')[1]['lease'].get('use') != '留給訓練圖的描述':
             time.sleep(.05)
-        self.assertEqual(self.seen(self.main, 'helper:test'), ('warm', False, '留給訓練圖的描述'), 'it says for whom')
+        self.assertEqual(self.seen(self.main, 'helper:test · Ollama'), ('warm', False, '留給訓練圖的描述'), 'it says for whom')
         self.assertTrue(self.test.control('ollama_url')['loaded'])
         started = time.monotonic()
         self.assertEqual(self.main.wait(self.main.submit())['status'], 'done')
@@ -2764,7 +2764,7 @@ class Gateway(unittest.TestCase):
         self.assertEqual(self.ask('v1/models'), (200, '{"data": [{"id": "helper:test"}, {"id": "second:35b"}]}'))
         self.assertEqual(self.lease()['state'], 'free', 'a list needs no card')
         self.assertEqual(self.ask(model='helper:test', stream=True), (200, 'data: 好\n\ndata: 的\n\ndata: [DONE]\n\n'))
-        self.assertEqual([self.lease()[k] for k in ('state', 'model', 'use')], ['warm', 'helper:test', None])
+        self.assertEqual([self.lease()[k] for k in ('state', 'model', 'use')], ['warm', 'helper:test · Ollama', None])
         self.assertEqual(json.loads(self.ask(model='helper:test')[1])['choices'][0]['message']['content'], '好的')
         seen = self.main.control('ollama_url')
         self.assertEqual((seen['chats'], seen['unloads']), (2, 0))
@@ -2810,7 +2810,7 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(answer[0], status, answer)
 
     def test_only_something_like_a_name_is_shown_and_every_question_is_passed_on(self):
-        for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', '去審查 Some-7B'), ('second:35b', 'Second'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):
+        for model, shown in (('hf.co/owner/Some-7B-Uncensored:Q4', 'Some-7B'), ('second:35b', 'Second · Ollama'), ('9' * 5000, '其他模型'), ('一句話 <b>\n', '其他模型')):
             started = time.monotonic()
             self.assertEqual(self.ask(model=model)[0], 200 if model == 'second:35b' else 404, 'the answer is the one of Ollama')
             self.assertLess(time.monotonic() - started, 15)

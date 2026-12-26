@@ -321,12 +321,14 @@ redrawCheck.disabled=!followCheck.checked;
 followCheck.onchange=()=>{redrawCheck.disabled=!followCheck.checked;try{localStorage.setItem('noctq.follow',followCheck.checked?'1':'0')}catch{}};
 redrawCheck.onchange=()=>{try{localStorage.setItem('noctq.redraw',redrawCheck.checked?'1':'0')}catch{}};
 // Another language model is offered only when the settings file names one.
-const HELPERS={builtin:PAGE.helperClip?'官方 8B（內建）':'內建模型'},uncensored=name=>/abliterat|uncensor|heretic/i.test(name);
-if(PAGE.helperClip)HELPERS.clip=uncensored(PAGE.helperClip)?'去審查 8B':PAGE.helperClip.replace(/\.safetensors$/,'');
+// The model · the program that runs it, such as Qwen4 · Basalt. The same rules as in app/noctq_names.py.
+const HELPERS={builtin:'Qwen3-VL 8B · ComfyUI'},uncensored=name=>/abliterat|uncensor|heretic/i.test(name);
+if(PAGE.helperClip)HELPERS.clip=(uncensored(PAGE.helperClip)?'Qwen3-VL 8B Uncensored':PAGE.helperClip.replace(/\.safetensors$/,''))+' · ComfyUI';
+const plainName=s=>s.replace(/^\s*去審查\s*/,'').replace(/\s*[（(]?\b(?:basalt|ollama|comfyui)\b[）)]?\s*$/i,'').trim()||s;
 const LARGE=JSON.parse(PAGE.largeModels||'[]');
-for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as 去審查 Qwen3.6-35B.
- const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];let label=called||(size?(uncensored(name)?'去審查 ':'')+size:name);
- if(Object.values(HELPERS).includes(label))label=name; // Two of the same size are told apart by their full names.
+for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as Qwen3.6-35B · Ollama.
+ const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];const engine=' · '+(id.startsWith('basalt')?'Basalt':'Ollama');let label=(plainName(called??'')||size||name)+engine;
+ if(Object.values(HELPERS).includes(label))label=name+engine; // Two of the same size are told apart by their full names.
  HELPERS[id]=label;
 }
 // BEGIN PURE
@@ -378,13 +380,13 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
 const helperOptions=()=>Object.entries(HELPERS).map(([id,name])=>nameOption(name+(engineOf(id)==='ollama'?'（較慢）':''),id,34));
 // The main large model has a short name. What was kept while it was one of the others still finds it. One of Ollama that is gone gives its place to the first that is left, as on the server.
 const helperNamed=v=>Object.hasOwn(HELPERS,v)?v:(LARGE.find(([id,tag])=>id==='ollama'&&'ollama:'+tag===v)??(engineOf(String(v??''))==='ollama'?LARGE[0]:null))?.[0];
-const HELPER_NOTES={builtin:'和生圖一起放得下，不用換模型。',clip:'多載入一個約 9 GB 的模型，約 10 秒。生圖仍用官方 8B，所以同一個種子會得到同樣的圖。',
+const HELPER_NOTES={builtin:'和生圖一起放得下，不用換模型。',clip:'多載入一個約 9 GB 的模型，約 10 秒。生圖仍用 Qwen3-VL 8B，所以同一個種子會得到同樣的圖。',
  ollama:'要和生圖輪流，每次約 40 秒。',basalt:'要和生圖輪流，每次約 40 秒。'},engineOf=v=>v.split(':')[0],isLarge=v=>['ollama','basalt'].includes(engineOf(v));
 const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()=>isLarge(helper.value),helperThinks=()=>helperLevels.sent(helper.value),withHelper=body=>otherHelper()?{...body,helper:helper.value,...(helperThinks()?{think:helperThinks()}:{})}:body;
 // The large model would push the image model out after every picture, so the built-in one looks at the pictures then.
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:noctqRepair.wish()}:{})}:body;
 const writer=el('writer'); // the same choice, where the length is chosen
-const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用內建模型，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
+const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用 '+HELPERS.builtin+'，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
 // The time in which an answer of the conversation has the card does not count, here as on the server.
 const patience=ms=>{
  const late=new AbortController();let left=ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),at=Date.now();
