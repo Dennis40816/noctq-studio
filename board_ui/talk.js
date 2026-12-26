@@ -581,7 +581,7 @@ function createTalk(){
   const start=make('div','talk-start'),hello=make('div','talk-hello');
   hello.append(make('h3','','想問什麼？'),make('p','','可以貼圖片給它看，也可以請它寫提示詞，直接拿來畫。'),make('p','quiet',!here()?'對話先存在這個瀏覽器。':moving.length?'正在把這個瀏覽器的對話存到電腦，還有 '+moving.length+' 段。':'對話存在這台電腦上，手機和電腦看得到同樣的內容。'));start.append(hello);
   if(past.length){
-   const list=make('section'),titles=pastTitles(past);const head=make('div','talk-head'),free=past.filter(talk=>!answered(talk));head.append(make('h4','','先前的對話'));
+   const list=make('section'),titles=pastTitles(past);const head=make('header','talk-head'),free=past.filter(talk=>!answered(talk));head.append(make('h4','','先前的對話'));
    if(free.length>1)head.append(setIcon(btn('',()=>clearAll(free,past.length-free.length),'icon'),'清空所有對話','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));list.append(head);
    for(const [i,talk] of past.entries()){
     const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],head=heads.get(talk.id),pic=head?head.picture?.folder?null:head.picture:first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(when(talk)).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
