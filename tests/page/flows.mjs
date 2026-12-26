@@ -386,7 +386,7 @@ const flows = {
       await control({answer: '試試把遠處的燈光畫成暖黃色。', pace: 0, delay: 0}, ollama);
       await p.type('#talkText', '這幅畫可以怎麼改？'); await press('#talkSend');
       await p.until("document.querySelector('.turn:last-child .answer')?.textContent.includes('暖黃色')");
-      await p.run('document.activeElement.blur()'); await see('talk', '#talkSend'); await press('#talkClose');
+      await p.run('document.activeElement.blur()'); await see('talk', '#talkSend'); assert.ok(await p.run(`(()=>{const at=[...document.querySelector('#talkForm>.row').children].filter(e=>e.checkVisibility()).map(e=>(r=>r.top+r.height/2)(e.getBoundingClientRect()));return Math.max(...at)-Math.min(...at)})()`) < 20, 'the buttons under the box of the conversation are one row'); await press('#talkClose');
       await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet');
       await start(); await p.run("toast('提示詞已放回輸入框。')"); await see('message', '#toast');
       await press('#trainOpen'); await p.until(shown('#trainDialog'));
@@ -405,6 +405,9 @@ const flows = {
         await press('#trainTabs [value=' + tab + ']'); await see('train-' + tab, '#trainDialog[data-tab=' + tab + ']');
       }
     }
+    await p.phone(360, 740); await p.go(HOME); await p.run(`{document.documentElement.style.setProperty('text-size-adjust','130%');}`);
+    await press('#talkOpen'); await p.until(shown('#talkText')); await frames();
+    assert.ok(await p.run(`(()=>{const at=[...document.querySelector('#talkForm>.row').children].filter(e=>e.checkVisibility()).map(e=>(r=>r.top+r.height/2)(e.getBoundingClientRect()));return Math.max(...at)-Math.min(...at)})()`) < 20, 'the buttons under the box of the conversation are one row, also with large letters on a narrow phone');
     assert.deepEqual(failures, []);
   },
   // The phone and the computer at the same time. What is begun on the one goes on at the other, and nobody's words are touched while he types.
