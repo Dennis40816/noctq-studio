@@ -120,6 +120,7 @@ class Environment:
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'other_ollama_url': '',  # Never the Ollama app of this computer.
                          'tailscale_exe': 'no-tailscale.exe',  # Nor its Tailscale.
+                         'pictures_at_once': 1,  # Most tests are about one picture.
                          'data_dir': 'data', 'gpu_lease_dir': str(lease or self.folder / 'lease'), 'gpu_admission_mib': 0,
                          **settings}
         if basalt:  # The workbench starts it by itself, as it does with the real one.

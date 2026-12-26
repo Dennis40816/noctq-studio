@@ -90,10 +90,12 @@ const noctqPlan=(()=>{
   const anew=ready&&ahead.anew,done=usesText()&&!!said&&!!written&&reviewed(); // done: the box holds a written text, which can be written again.
   const line=[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、'),ready?(anew?'會改寫成：':'會補上：')+shownWords(added).replace(/\s+/g,' '):writes&&(ahead.going?'正在想要寫什麼…':'會補上細節，輪到時才寫'),done&&!writes&&'不滿意？告訴它怎麼改'].filter(Boolean).join(' · ');
   const can=writes||done,page=by('addsDialog');box.hidden=!line;
+  // What was written is there to be checked: it stands in the box as a card with its first lines, also while the keyboard is open and on a low screen.
+  box.classList.toggle('ready',ready);by('addsHead').hidden=!ready;by('addsFirst').hidden=!writes||ready||ahead.going||by('writePreview').disabled;
   if(by('addsSays').textContent!==line)by('addsSays').textContent=line;by('addsOpen').disabled=!can;by('addsOpen').setAttribute('aria-expanded',String(page.open));if(!can&&page.open)page.close();
   // The whole text has a page of its own. Below a sentence there is no room to read it on a phone.
   const put=(id,text)=>{if(by(id).textContent!==text)by(id).textContent=text;by(id).hidden=!text;};
-  by('addsPut').parentElement.hidden=!writes;by('addsHintRow').hidden=!ready&&!done;by('addsRewrite').disabled=by('writePreview').disabled;
+  by('addsPut').parentElement.hidden=!writes&&!done;for(const id of ['addsPut','addsNone'])by(id).hidden=!writes;by('addsGo').hidden=!ready&&!done;by('addsGo').disabled=by('submit').disabled;by('addsHintRow').hidden=!ready&&!done;by('addsRewrite').disabled=by('writePreview').disabled;
   put('addsTitle',writes?anew?'會改寫成這樣':'會補上的字':'寫好的字');
   const from=writes?said:written?.from??'';put('addsAsked',from&&from!==said||writes?'你寫的：'+from:'');
   put('addsEach',usesText()&&(countNow()??1)>1&&varies()&&varyWords.checked?'這是第 1 張的字。其他每張另外寫，畫的時候點上面的進度，再點圖就能看。':'');
@@ -102,6 +104,7 @@ const noctqPlan=(()=>{
  }
  function wire(){
   const page=by('addsDialog');by('addsOpen').onclick=()=>{adds();page.showModal();adds();by('addsMore').scrollTop=0;};page.addEventListener('close',adds);
+  by('addsFirst').onclick=()=>by('writePreview').click();by('addsGo').onclick=()=>{page.close();by('submit').click();};
   by('addsPut').onclick=()=>{
    if(!added){by('writePreview').click();return;}
    const own=ahead.anew?'':prompt.value.trim(),full=own+added;page.close();replacePrompt(full,'寫好的字放進來了，可以改。會照這段畫。',{text:full,look:false,own:own.length,from:prompt.value.trim()});caret();

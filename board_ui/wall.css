@@ -383,7 +383,7 @@ button.cell{cursor:pointer}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
 #exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:var(--s1);border-radius:50%;background:var(--hue)}
 #exampleMenu.changed>summary::before{content:none}
-#setBox>.foot{display:flex;flex-wrap:wrap;gap:var(--s2);min-height:0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+#setBox>.foot{display:flex;flex:none;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
 #writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick,#writePreview){grid-column:1/-1}

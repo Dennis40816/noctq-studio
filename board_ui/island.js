@@ -196,7 +196,7 @@ const isleView=(()=>{
   if(trained&&v.kind!=='trained'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'trained',tone:'need',icon:'need',title:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':''],open:'train'});}
   if(data.line_note&&v.kind!=='line'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'note',tone:'need',icon:'need',title:'排隊停住了',sub:[data.line_note],open:'line'});}
   const waits=w.between&&next?line.slice(1):line,few=waits.length>4?3:waits.length;
-  for(const [i,x] of waits.slice(0,few).entries()){const j=data.jobs.find(y=>y.id===x.id),s=j&&shapeOf(j,w,w.base(j));v.after.push({key:'l'+x.id,shape:s&&{w:s.w,h:s.h,src:j.reference_thumb_url},icon:'list',title:x.text.trim()||'沒有文字的圖',sub:[!i&&'下一件',j?.options?.after&&'接著上一句改',x.count>1&&x.count+' 張',s&&upright(s)],act:{do:'cancel',id:x.id,icon:'cross',word:'取消'}});}
+  for(const [i,x] of waits.slice(0,few).entries()){const j=data.jobs.find(y=>y.id===x.id),s=j&&shapeOf(j,w,w.base(j));v.after.push({key:'l'+x.id,shape:s&&{w:s.w,h:s.h,src:j.reference_thumb_url},icon:'list',title:x.text.trim()||'沒有文字的圖',sub:[!i&&'下一件',j?.options?.after&&'接著上一句改',x.count>1&&x.count+' 張',s&&upright(s)],open:'words',id:x.id,act:{do:'cancel',id:x.id,icon:'cross',word:'取消'}});}
   if(waits.length>few)v.after.push({key:'line',icon:'list',title:'還有 '+(waits.length-few)+' 件在排隊',sub:[],open:'line'});
   if(run&&v.kind!=='train'){
    const n=numbers(w.training);v.signs.push({icon:'train',share:n.share});
@@ -272,6 +272,8 @@ function createIsland(){
  let placed='',shown;
  // The words can grow without a new word: a larger letter size, or a font that comes late. Then the pill is measured again.
  new ResizeObserver(()=>{if(shown&&!open&&el('isleRow').offsetWidth>pill.offsetWidth+1&&Math.abs(el('isleRow').offsetWidth-parseFloat(pill.style.width))>1){placed='';place(shown);}}).observe(el('isleRow'));
+ // Another page, or the box to write in, takes its place at once and not with the next second.
+ new MutationObserver(()=>requestAnimationFrame(()=>{if(shown&&!open)place(shown);})).observe(el('desktop'),{attributes:true,attributeFilter:['class','data-view']});
  function place(v){
   shown=v;
   if(open||moves.length)return;
@@ -367,7 +369,7 @@ function createIsland(){
  function drawSeries(v){
   const s=v.series,node=el('isleSeries');if(!s)return part(node,'',()=>'');
   const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
-  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="show" data-id="'+f.id+'"'+(['done','now'].includes(f.state)?'':' disabled')+' aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
+  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="show" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
    q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];if(!tile)return;picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }
@@ -429,7 +431,7 @@ function createIsland(){
  tap.onclick=show;el('isleShut').onclick=hide;el('lineOpen').addEventListener('click',hide);el('isleShade').onclick=hide;el('isleShut').innerHTML=icon('up');
  backCloses(sheet,()=>open,hide);
  addEventListener('keydown',e=>{
-  if(!open||e.isComposing)return;
+  if(!open||e.isComposing||document.querySelector('dialog[open]'))return; // A window that was opened from here lies over it and closes first.
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();hide();}
   else if(e.key==='Tab'){const all=[...sheet.querySelectorAll('button:not([disabled]),a[href]')].filter(x=>x.checkVisibility()),edge=e.shiftKey?all[0]:all.at(-1),at=document.activeElement;if(at===edge||!sheet.contains(at)||at===sheet&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0]).focus();}}
  },true);
@@ -461,8 +463,8 @@ function createIsland(){
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
   base(){holding=!holding;paint();},
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
-  show(b,id){const j=jobOf(id);if(!j)return;if(b.matches('.i-tile'))return noctqRead.open(view.series.frames.map(f=>f.id),id);hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
-  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
+  show(b,id){const j=jobOf(id);if(!j)return;if(b.matches('.i-tile'))return noctqRead.open(view.series.frames.map(f=>f.id),id,Number(b.dataset.at));hide();if(b.closest('#isleFoot')&&data.batch?.ids.includes(id))studio.gather(j);else studio.show(j);read(id);}, // Of a series all of them are seen.
+  cell(b,id){noctqRead.open(view.series.frames.map(f=>f.id),id,Number(b.dataset.at));},words(b,id){noctqRead.open([id],id);},set(b,id){const j=jobOf(id);if(!j)return;hide();studio.gather(j,true);read(id);},
   first(b,id){const j=otherOf(jobOf(id));if(!j)return;hide();studio.show(j);read(id);},
   group(b,id){const of=news.find(n=>n.id===id)?.batch;hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   info(b,id){const j=jobOf(id);if(!j)return;hide();studio.show(j);studio.info(true);el('infoClose').focus({preventScroll:true});},

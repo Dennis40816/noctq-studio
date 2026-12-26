@@ -54,6 +54,7 @@ DEFAULTS = {
     'gpu_admission_mib': 6000,
     'keep_warm_seconds': 0,
     'keep_model_seconds': 300,
+    'pictures_at_once': 2,
     'sandbox': {'enabled': False, 'use_gpu': False, 'blocked_paths': [], 'allowed_files': [], 'extra_ports': []},
 }
 _NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,23}\Z')
@@ -192,6 +193,7 @@ class Config:
         self.gpu_admission_mib = _integer('gpu_admission_mib', merged['gpu_admission_mib'], 0, 200000)
         self.keep_warm_seconds = _integer('keep_warm_seconds', merged['keep_warm_seconds'], 0, 3600)
         self.keep_model_seconds = _integer('keep_model_seconds', merged['keep_model_seconds'], 0, 3600)
+        self.pictures_at_once = _integer('pictures_at_once', merged['pictures_at_once'], 1, 100)
         box = merged['sandbox']
         if (type(box['enabled']) is not bool or type(box['use_gpu']) is not bool
                 or any(not isinstance(box[k], list) for k in ('blocked_paths', 'allowed_files', 'extra_ports'))
@@ -213,7 +215,7 @@ class Config:
         """Only values the local page needs. No paths."""
         return {'title': self.title, 'label': self.label, 'environment': self.environment, 'build': self.build,
                 'comfy-url': self.comfy_url, 'large-models': json.dumps([[helper, tag, self.large_names[helper]] for helper, tag in self.large.items()], ensure_ascii=False),
-                'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora,
+                'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora, 'pictures-at-once': str(self.pictures_at_once),
                 'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 

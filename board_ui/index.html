@@ -215,7 +215,7 @@
    <div class="ref" id="drop2" hidden><button type="button" id="pick2" disabled title="加入參考圖" aria-label="加入參考圖"><img id="thumb2" alt="參考圖" hidden><span>參考圖</span></button><button type="button" id="rm2" class="ref-remove" aria-label="移除參考圖" hidden>×</button><span class="visually-hidden" id="name2"></span><input id="file2" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
    <div id="baseBox" hidden><span id="baseNote" role="status"></span><div><button type="button" id="basePin" class="ghost named" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-.8 6.2 3.3 3.3v1.5h-11v-1.5l3.3-3.3zM12 15v5.5"/></svg><span id="basePinText">固定底圖</span></button><button type="button" id="baseUse" class="text-action" hidden>改用這張</button><button type="button" id="backToDraft" class="text-action" hidden>返回草稿</button></div></div>
    <div class="attach-tools">
-    <details id="regionPanel" class="pop" hidden><summary class="ghost named">局部</summary>
+    <details id="regionPanel" class="pop" hidden><summary class="ghost named" title="只改一部分"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16"/><path d="M9 9h6v6H9z" fill="currentColor"/></svg><span>局部</span></summary>
      <div class="sheet">
       <div class="with-tip"><strong>只改一部分</strong><button type="button" class="tip" aria-label="說明：塗出要改的地方，其他地方不動。&#10;適合換髮色、換衣服、修手或修臉。選了畫風也會照用。"></button></div>
       <button id="drawOpen" type="button" class="button" aria-haspopup="dialog">在圖上畫選區</button>
@@ -228,7 +228,7 @@
       <button id="regionClear" type="button" class="text-action" hidden>移除選區</button>
      </div>
     </details>
-    <details id="insight" class="pop" hidden><summary class="ghost named">分析圖片</summary>
+    <details id="insight" class="pop" hidden><summary class="ghost named" title="分析圖片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13M15.500 15.500 20.500 20.500M8 9h5M8 12h3.500"/></svg><span>分析圖片</span></summary>
      <div class="sheet">
       <div class="with-tip"><label for="visionFocus"><strong>分析重點</strong> <small class="quiet">選填</small></label><button type="button" class="tip" aria-label="說明：讓模型看圖，寫成可以拿來用的文字。&#10;風格：只寫畫法。&#10;詳細描述：連人物和場景都寫。"></button></div>
       <input id="visionFocus" type="text" maxlength="300" placeholder="例：只看姿勢、鏡頭高度和取景">
@@ -282,7 +282,7 @@
    <h3 class="set-group this-time">只有這次</h3>
    <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
-     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="1" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
+     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="{{pictures-at-once}}" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
      <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
    </section>
    <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>進階</strong><span id="moreLabel">更多</span></summary>
@@ -303,7 +303,7 @@
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
-  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button></div>
+  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><b id="addsHead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><span>補寫好了</span><i>看全文</i></b><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><button type="button" id="addsFirst" class="button" title="先寫好，看過再畫" hidden>先寫給我看</button></div>
   <div id="setRow">
    <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><span id="oddCount" hidden></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回完整步數" hidden>加速 ×</button></div>
@@ -370,7 +370,7 @@
   <div class="switch" role="group" aria-label="記錄檢視"><button id="gallery" type="button" aria-pressed="true">成品與任務</button><button id="trash" type="button" aria-pressed="false" aria-label="垃圾桶">垃圾桶<span id="trash-count" hidden></span></button></div>
   <button id="keys" class="ghost" type="button">快捷鍵</button><button id="reload" class="ghost" type="button">重新整理</button><button id="historyClose" class="icon" type="button" title="收合圖庫" aria-label="收合圖庫">×</button>
  </div>
- <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="starred">收藏</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
+ <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋" title="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="starred">收藏</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
  <div id="trashHint" class="trash-tools" hidden><p class="quiet">可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。</p><button type="button" class="button danger-outline" id="purgeAll" disabled>清空垃圾桶</button></div>
  <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkTalk" class="button" hidden disabled>加入對話</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button><button type="button" id="purgeSelected" class="button danger-outline" hidden disabled>刪除所選</button></div>
  <div id="jobs"></div>
@@ -728,9 +728,9 @@
  <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
  <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
 </dialog>
-<dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
+<dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button><button type="button" id="addsGo" class="primary" hidden>照這樣畫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
 <dialog id="readDialog" class="reading" aria-labelledby="readTitle"><header><h2 id="readTitle"></h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header>
- <div id="readBody" class="read-body"><img id="readPicture" alt="這一張" hidden><p id="readAskedRow" class="read-asked" hidden>你寫的：<span id="readAsked"></span></p><p id="readKind" class="quiet" hidden></p><p id="readText" tabindex="0"></p></div>
+ <div id="readBody" class="read-body"><div id="readPictures" class="read-pictures" hidden><figure id="readBase" hidden><button type="button" title="放大"><img alt=""></button><figcaption></figcaption></figure><figure id="readNow" hidden><button type="button" title="放大"><img id="readPicture" alt=""></button><figcaption></figcaption></figure></div><p id="readAskedRow" class="read-asked" hidden>你寫的：<span id="readAsked"></span></p><p id="readKind" class="quiet" hidden></p><p id="readText" tabindex="0"></p></div>
  <div class="read-foot"><div class="row"><button type="button" id="readPrev" class="ghost"></button><button type="button" id="readNext" class="ghost"></button><button type="button" id="readShow" class="ghost"></button><button type="button" id="readCopy" class="ghost"></button></div></div>
 </dialog>
 <dialog id="wordsDialog" aria-labelledby="wordsTitle">

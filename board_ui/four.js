@@ -26,16 +26,17 @@ const noctqFour=(()=>{
  // It fills its cell. One of another shape stands in it whole.
  const whole=e=>{const img=e.target,box=img.parentElement;if(box?.clientHeight&&img.naturalHeight)img.classList.toggle('loose',Math.abs(img.naturalWidth/img.naturalHeight/(box.clientWidth/box.clientHeight)-1)>.04);};
  function cellOf({i,job:j,state},old){
-  const still=state==='next'||state==='none',cell=document.createElement(still?'div':'button'),number=document.createElement('b'),name='第 '+(i+1)+' 張',word=still?state==='none'?'沒有畫':'等待中':'';
+  const still=state==='next'||state==='none',cell=document.createElement('button'),number=document.createElement('b'),name='第 '+(i+1)+' 張',word=still?state==='none'?'沒有畫':'等待中':'';
   cell.className='cell '+LOOKS[state];number.className='cell-number';number.textContent=i+1;
-  if(still){const said=document.createElement('span');said.textContent=word;cell.append(said);}
-  else{cell.type='button';cell.setAttribute('aria-label',name+(state==='done'?'，看這一張':state==='now'?'，正在畫，看這一張':'，'+noPicture(j)));}
+  cell.type='button';
+  if(still){const said=document.createElement('span');said.textContent=word;cell.append(said);cell.setAttribute('aria-label',name+'，'+word+'，看它的字');}
+  else{cell.setAttribute('aria-label',name+(state==='done'?'，看這一張':state==='now'?'，正在畫，看這一張':'，'+noPicture(j)));}
   if(state==='now'){const img=document.createElement('img');img.alt='';img.hidden=true;img.onload=e=>{img.hidden=false;whole(e);};img.onerror=()=>{img.hidden=true;};cell.append(img,document.createElement('i'));}
   else if(state==='done'){
    const img=document.createElement('img'),step=old?.querySelector('img:not([hidden])')?.src;if(step&&old.dataset.id===j.id)cell.style.backgroundImage='url("'+step+'")'; // the last step, until the picture is there
    img.alt='';img.draggable=false;setThumb(img,j.result.thumb_url&&j.result.thumb_url+'?w=640',j.result.url);showClear(img,j.result);img.addEventListener('load',whole);cell.append(img);
   }else if(state==='lost')cell.append(...lacking(j));
-  cell.append(number);cell.dataset.id=j?.id??'';return cell;
+  cell.append(number);cell.dataset.id=j?.id??'';cell.dataset.at=i;return cell;
  }
  // One cell for each of all: {i: its place, job, state}. Only what changed is built anew. wire(cell, one) says what a press does. lay: where they stand, or none for a grid that the page lays out itself.
  function fill(box,all,wire,lay=null,left=0,top=0){

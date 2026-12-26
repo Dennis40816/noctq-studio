@@ -43,8 +43,13 @@ const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送
 const PAGE_ROWS=24;
 let data={active:null,jobs:[]}, previous=null, sending=false, restoring=false, maxRows=PAGE_ROWS, timer, toastTimer, epoch=0, busyAfter=0;
 const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...countMenu.querySelectorAll('[data-count]')];
+// The usual number is a setting of the workbench, see pictures_at_once. What was kept says which one it was then: it was no choice if it is the same, so the usual one of today takes its place.
+const usualCount=()=>quantity.defaultValue,countOf=s=>!s?.count||s.count===(s.usual??'1')?usualCount():s.count;
 // Words of its own for every picture. An edit has none: all of its pictures show the same change.
-const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails()||writtenFirst();
+// An edit is sent as it was typed. Of several pictures only the first one is: each of the others gets the same change in other words.
+const VARY_TIP=el('varyRow').querySelector('.tip').getAttribute('aria-label');
+const rewords=()=>!usesText()&&intent==='edit'&&writeKind()==='edit'&&!extendTo()&&!backdropNow()&&canWrite();
+const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails()||writtenFirst()||rewords();
 // The box holds words that were written and not changed since, and what they were written from is known.
 const writtenFirst=()=>usesText()&&writesNow()&&!!written?.from&&written.text===prompt.value;
 varyWords.onchange=()=>{touchComposer();save();setButton();};
@@ -61,9 +66,9 @@ function candidateNotice(){
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail),countdown?.id===b.current&&!!job.way)+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
- const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;
+ const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.nextSibling;if(name.data!==' '+said){name.data=' '+said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{noctqPlan.tap('count');touchComposer();setButton();};
@@ -638,7 +643,7 @@ function controls(keepSize=false){
  el('sizeRow').hidden=!edit;el('aspectRow').hidden=edit;renderOwn();
  if(!keepSize&&!edit)size.value='';
  showPace();
- el('regionPanel').querySelector('summary').textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';
+ {const s=el('regionPanel').querySelector('summary');s.lastChild.textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';s.classList.toggle('on',!!regionFile);}
  window.noctqSizeChanged?.();
  el('negativeBox').hidden=!negativePrompt||edit;renderNegative();noctqPlaces.draw();renderBackdrop();renderArt();prompt.required=!wordless();
  renderIntent();count();studio?.maskState();studio?.renderNext();setButton();visionControls();
@@ -658,7 +663,7 @@ function renderIntent(){
  el('promptLabel').textContent=style?'新畫面':refs?'改圖指令':'提示詞';
  const kind=backdropNow();
  prompt.placeholder=kind==='tile'?'描述會重複的花樣，例如 日式海浪紋。':kind==='none'?(usesText()?'描述要畫的主體，背景會是透明的。':'留白就保留主體。也可以寫要留下什麼，例如 左邊的杯子。'):!usesText()&&artAlone()?'留白就只改畫風。也可以同時寫要改什麼，例如 外面改成下雪。':extendTo()?'留白就只補外面，原圖不重畫。也可以同時寫要改什麼。':style?'描述新主體、動作或場景。':refs?'寫要改哪裡、改成什麼；再說哪些部分保留。':'寫一句話就好';
- if(hasKeys.matches&&lastWords())prompt.placeholder+='　按 ↑ 放回上一句';
+ if(hasKeys.matches&&lastWords())prompt.placeholder+='　按鍵盤的 ↑ 放回上一句';
 }
 const hasKeys=matchMedia('(hover:hover) and (pointer:fine)');
 // BEGIN PURE
@@ -2747,14 +2752,15 @@ el('form').onsubmit=async e=>{
  try{
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?baseSize():null;
   // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from.
-  const each=total>1&&varyWords.checked&&writtenFirst()?written:null,details=!!each||writesDetails();
+  const each=total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=again&&!writesDetails(),details=!!each||again||writesDetails();
   let body=await draftBody(each?each.from:text);
   if(details)body=withLength(withHelper({...body,expand:true}));
   if(each)body.first=prompt.value.trim();
+  else if(asTyped)body.first=body.prompt;
   else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(!each&&typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if(after)body.after=after;
-  if(total>1){body.count=total;if(details&&usesText()&&varyWords.checked)body.vary=true;}
+  if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked)body.vary=true;}
   body=noctqRepair.ask(withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),turboNow()));
   await box.named();const ends=box.box.leave();left=true;if(ends)body.draft=ends; // The job itself ends this sentence on the workbench.
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
@@ -2762,7 +2768,7 @@ el('form').onsubmit=async e=>{
   sentWords.set(j.id,{kind,text:raw,written,places:noctqPlaces.now(),art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision,seed:noctqChain.lentNow()?testSeed.value:'',base});noctqChain.spent();
   const waits=j.status==='waiting';
   if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
-  if(total>1)quantity.value='1';
+  if(total>Number(usualCount()))quantity.value=usualCount(); // Many are for once. Whoever wants fewer than usual goes on with them.
   // Whoever went to another place meanwhile stays there. What was sent leaves its box all the same.
   const here=kind===studio.kind(),newerDraft=revision!==(here?composerRevision:studio.box(kind).revision)||restoreAtSubmit!==restoreRequest;
   if(!newerDraft&&!here){studio.lay({text:'',written:null,...(text?{}:{size:'',backdrop:''}),...noctqHow.left(used.slots[0])});artPicked=false;box.rests(false);controls(true);save();if(waits)linedUp();}
@@ -3050,7 +3056,9 @@ function turnPreview(by){
  fillPreview(next);if(previewLeads&&!next.archived_at)studio.show(next); // The same picture is there afterwards.
 }
 const previewBeside=by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;};
-const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x));else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:previewBeside});
+// To the right lies what was before: an older picture, or the one before in a row that is not sorted by time.
+const backwards=()=>{const all=previewList();return all.length>1&&all[0].created>=all.at(-1).created?1:-1;};
+const previewWiped=wireWipe(previewPhoto.parentElement,()=>el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();},{image:previewPhoto,down:true,near:by=>previewBeside(by*backwards())});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -3103,6 +3111,7 @@ function largeOf(img){
  const job=id&&everyJob().find(j=>j.id===id);
  // One of a group, with the others of it.
  if(job?.result&&img.closest('#fan'))return window.noctqGroup.large(img,job);
+ if(job?.result&&!of&&!at.pathname.startsWith('/reference/')&&img.closest('#readDialog'))return [job,trigger,window.noctqRead.pictures,false,img];
  if(job?.result&&img.closest('.batch-dialog'))return [job,trigger,window.noctqBatchView.pictures,false,img];
  if(job?.result&&!of&&!at.pathname.startsWith('/reference/'))return img.closest('.history')?[job,trigger,()=>visibleJobs.filter(j=>j.result),false,img]:[job,trigger,img.closest('#reel')?()=>studio.pictures(''):()=>[],true,img];
  // Any other picture, with those beside it.
@@ -3848,7 +3857,7 @@ function lies(img){
 const calm=matchMedia('(prefers-reduced-motion:reduce)'),smallOf=j=>!j.result.alpha&&j.result.thumb_url&&j.id?j.result.thumb_url+'?w=640':j.result.url;
 // ground: where a finger may start, when that is more than the picture itself.
 // A wipe to the right goes on to the next picture, and it comes in from the left. The arrow keys and buttons keep their sides.
-const wayOf=x=>x>0?1:-1;
+const wayOf=x=>x>0?1:-1; // The lists of pictures begin with the newest. So a stroke to the right goes back in time.
 function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,ground=box}={}){
  const GAP=spacing('s4'),warm=[];
  let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
@@ -3950,10 +3959,10 @@ function createStudio(){
  const kind=()=>aside.kind==='new'?'change':'new';
  const pack=()=>({kind:kind(),text:prompt.value,written,slots:[...slots],previous,pin,region:regionFile,regionWaits,says:el('regionStatus').textContent,reach:el('regionReach').checked,role:window.noctqRole?.value??'',size:size.value,backdrop,intent,adoptedStyle,wants:awayBase,back:wordsBack,keeps:false,foreign,commons:null,revision:composerRevision});
  const box=of=>of===undefined||of===aside.kind?aside:pack();
- const common=()=>({art,artPicked,artBefore,preset:wantedPreset,aspect:wantedAspect,allSteps,fineSteps,negative:wantedNegative,places:noctqPlaces.now(),lengths:{...lengths},writes:{...writes},vary:varyWords.checked,seed:testSeed.value,count:quantity.value});
+ const common=()=>({art,artPicked,artBefore,preset:wantedPreset,aspect:wantedAspect,allSteps,fineSteps,negative:wantedNegative,places:noctqPlaces.now(),lengths:{...lengths},writes:{...writes},vary:varyWords.checked,seed:testSeed.value,count:quantity.value,usual:usualCount()});
  function setCommon(c){
   art=c.art;artPicked=c.artPicked;artBefore=c.artBefore;wantedPreset=c.preset;wantedAspect=c.aspect;const at=size.value;renderChoices();size.value=at;allSteps=c.allSteps;fineSteps=c.fineSteps;wantedNegative=c.negative;noctqPlaces.put(c.places);lengths={...c.lengths};writes={...c.writes};varyWords.checked=c.vary;
-  if(testSeed.value!==c.seed){testSeed.value=c.seed;renderSeed();}quantity.value=c.count;controls(true);
+  if(testSeed.value!==c.seed){testSeed.value=c.seed;renderSeed();}quantity.value=countOf(c);controls(true);
  }
  const unsent=d=>!!(d.text.trim()||ownPhoto(d.slots[0])||d.region||d.regionWaits||d.size||d.adoptedStyle.trim());
  // Puts one of them into the box. The style of a picture is put on and taken off with it.
@@ -4132,7 +4141,7 @@ function createStudio(){
    w=Math.floor(w);h=Math.floor(w/shape);
   }
   if(!few){cells.style.gridTemplateColumns='repeat('+cols+','+w+'px)';cells.style.gridAutoRows=h+'px';}
-  noctqFour.fill(cells,(few?fourOf(n,noctqFour.at(all)):all.map((_,i)=>i)).map(i=>({i,job:all[i]})),(cell,{job:j})=>{cell.onclick=()=>pick(j?.id,cell);},few,left,top);
+  noctqFour.fill(cells,(few?fourOf(n,noctqFour.at(all)):all.map((_,i)=>i)).map(i=>({i,job:all[i]})),(cell,{job:j,i,state})=>{cell.onclick=()=>state==='next'||state==='none'?noctqRead.open(all.map(x=>x?.id??''),j?.id,i):pick(j?.id,cell);},few,left,top);
   noctqFour.rest(el('setMore'),n,few,left,top);if(!was&&!onWall())renderNext();
  }
  new ResizeObserver(()=>{if(!cells.hidden)setOut();}).observe(el('canvasSurface'));
@@ -4188,6 +4197,15 @@ function createStudio(){
  // Its own button leads to all pictures. What was searched or filtered last time would look as if the others were gone.
  function browseAll(){if(showTrash)switchHistory(false);if(el('filter').value!=='all'||el('search').value){el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;history.scrollTop=0;draw();}openHistory(true);}
  el('historyToggle').onclick=()=>{if(history.hidden)browseAll();else openHistory(false);if(!history.hidden)caret(el('search'),el('historyClose'))};
+ // Where a new picture is written a stroke to the right leads to what was drawn before, and in the library one to the left leads back.
+ {
+  const own='input,select,#homeLow,[data-pulls],dialog,#isle',inside=(box,node)=>{const at=node.closest(own);return !!at&&at!==box;},slides=n=>{for(;n&&n!==desktop&&n!==history;n=n.parentElement)if(n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX))return true;return false;};
+  for(const [box,way,free,go] of [[desktop,1,()=>home&&history.hidden,()=>{browseAll();caret(el('search'),el('historyClose'));}],[history,-1,()=>!history.hidden,()=>el('historyClose').click()]]){
+   let from=null; // One for each: the library lies in the page, so both hear of a finger in it.
+   box.addEventListener('touchstart',e=>{const t=e.touches[0];from=e.touches.length===1&&narrow.matches&&free()&&!inside(box,e.target)&&!slides(e.target)?{x:t.clientX,y:t.clientY}:null;},{passive:true});
+   box.addEventListener('touchend',e=>{if(!from||!e.changedTouches.length)return;const x=(e.changedTouches[0].clientX-from.x)*way,y=Math.abs(e.changedTouches[0].clientY-from.y);from=null;if(x>=72&&x>2*y&&getSelection().isCollapsed&&free())go();},{passive:true});
+  }
+ }
  setIcon(el('reelAll'),'圖庫',SEEK);el('reelAll').onclick=()=>{browseAll();caret(el('search'),el('historyClose'));};
  el('historyClose').onclick=()=>{openHistory(false);el('moreOpen').focus({preventScroll:true});};
  reveal.onclick=()=>{openInfo(info.hidden);if(!info.hidden)el('infoClose').focus({preventScroll:true})};
@@ -4496,7 +4514,7 @@ function createStudio(){
   job=j;report.hidden=true;if(slots[0]?.shut&&output&&previous?.id===j.id)draftBox.openBase();paint(output);if(resultView&&!keep)followBase(j);if(!info.hidden)fillInfo(j);
  }
  // A page that is loaded again is at the same place.
- if(start?.seed){testSeed.value=start.seed;noctqChain.borrow(!!start.lent);}if(start?.count)quantity.value=start.count;
+ if(start?.seed){testSeed.value=start.seed;noctqChain.borrow(!!start.lent);}if(start?.count)quantity.value=countOf(start);
  function sync(next){
   noctqWall.visit(next.jobs.filter(j=>j.result));el('firstWait')?.remove();
   if(coming){
@@ -5347,6 +5365,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  photo.onload=()=>{el('picState').hidden=true;photo.hidden=false;picZoom.refresh();};
  photo.onerror=()=>{if(pic.open){photo.hidden=true;el('picState').hidden=false;el('picState').textContent='無法載入圖片，檔案可能已移動。';}};
  el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
+ wireWipe(photo.parentElement,()=>el('picZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepPic(-wayOf(x));}); // To the right is the one before, as everywhere.
  for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;if(shown)fillPic();};
  hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);fillPic();}};
  hint.onchange=keepHint;
@@ -5435,7 +5454,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  trialCut.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();trialCut.setPointerCapture(e.pointerId);trialCut.focus({preventScroll:true});};
  trialCut.onpointermove=e=>{if(!trialCut.hasPointerCapture(e.pointerId)||trialZoom.both())return;const r=trialOwn.parentElement.getBoundingClientRect();setCut((e.clientX-r.left)/r.width*100);};
  trialZoom.join(trialCut); // The line lies over the middle, where one of two fingers often comes down.
- wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(wayOf(x));else stepResult(y<0?1:-1);});
+ wireWipe(el('trialStage'),e=>e.target!==trialCut&&el('trialZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepScene(-wayOf(x));else stepResult(y<0?1:-1);});
  trial.addEventListener('close',()=>{
   if(trial.open)return; // Opened again before this was heard.
   const from=viewed?.from;viewed=null;
@@ -6466,15 +6485,14 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  const dialog=document.createElement('dialog');dialog.className='batch-dialog';dialog.setAttribute('aria-labelledby','batchSheetTitle');
  const head=document.createElement('div');head.className='batch-dialog-head';
  const title=document.createElement('h2');title.id='batchSheetTitle';head.append(title);
- const close=document.createElement('button');close.type='button';close.className='button';close.textContent='關閉';close.onclick=()=>dialog.close();head.append(close);
+ const close=document.createElement('button');close.type='button';close.className='icon';close.textContent='×';close.title='關閉';close.setAttribute('aria-label','關閉');close.onclick=()=>dialog.close();head.append(close);
  const note=document.createElement('p');note.className='quiet';note.setAttribute('role','status');
  const tools=document.createElement('div');tools.className='batch-actions';
  const compareNote=document.createElement('p');compareNote.className='quiet';compareNote.setAttribute('role','status');
  const grid=document.createElement('div');grid.className='batch-grid';
  close.classList.add('batch-close');head.insertBefore(note,close);
  const line=document.createElement('div');line.className='batch-line';line.append(compareNote,tools);
- const places=document.createElement('div');places.className='switch batch-places';places.setAttribute('role','group');places.setAttribute('aria-label','這組放在哪裡');places.hidden=true;head.insertBefore(places,close);
- dialog.append(head,line,grid);document.body.append(dialog);
+ const places=document.createElement('div');places.className='switch batch-places';places.setAttribute('role','group');places.setAttribute('aria-label','這組放在哪裡');places.hidden=true;dialog.append(head,places,line,grid);document.body.append(dialog);
  function jobs(){return Array.isArray(data.jobs)?data.jobs:[]}
  function find(id){return jobs().find(j=>j.id===id)}
  const starred=id=>!!find(id)?.starred;
@@ -6482,6 +6500,9 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  const pickable=id=>{const j=find(id);return !!j&&eligible(j)&&!j.archived_at};
  let lastPick=null;
  function button(text,action,focusKey){const b=document.createElement('button');b.type='button';b.className='button';b.textContent=text;if(focusKey)b.dataset.batchFocus=focusKey;b.onclick=action;return b}
+ // What can be done with several pictures is a sign, and on a computer its name stands beside it.
+ const DEEDS={all:'M4 12.500l2.500 2.500L11 10M4 5.500 6.500 8 11 3M14 6.500h6M14 13.500h6M4 20h16',compare:'M12 4v16M4 6h5v12H4zM15 6h5v12h-5z',star:'M12 4l2.500 5.100 5.600.800-4 4 .900 5.600L12 16.900 7 19.500l.900-5.600-4-4 5.600-.800z',download:'M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4',folder:'M3.500 6.500h6l2 2.500h9v10h-17zM12 11.500v5M9.500 14h5',trash:'M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7M10.500 10.500v5.500M13.500 10.500v5.500',diagnose:'M3 12h4l2.500-6 5 12 2.500-6h4'};
+ function deed(text,action,key){const b=button('',action,key),said=document.createElement('span');said.textContent=text;setIcon(b,text,DEEDS[key]).append(said);return b;}
  function caption(j){
   if(!j)return '目前歷史未載入或記錄已移除';
   if(j.archived_at)return '在垃圾桶，無法選用';
@@ -6583,7 +6604,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  let cards=new Map();
  function beside(label,a,b,ids){
   const apart=mode!=='batch'&&placeOf(a)!==placeOf(b),name=j=>(apart?(noctqFolders.name(j)||'成品')+' · 版本 '+(groupAt(versionRoot,placeOf(j))-idsAt(placeOf(j)).indexOf(j.id)):nameOf(j.id,ids))+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
-  const both=button(label,()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');return both;
+  const both=deed(label,()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');return both;
  }
  // One after the other, or the browser takes only some of them.
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
@@ -6592,33 +6613,32 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   const [a,b]=[pictures.at(-1),pictures[0]];
   if(pictures.length>1){
    const on=!pictures.every(j=>j.starred);
-   tools.append(beside('對照頭尾',a,b,ids),button(on?'整組收藏':'取消整組收藏',async()=>{if(await setStars(pictures.map(j=>j.id),on))toast(on?'已收藏整組 '+pictures.length+' 張':'已取消整組收藏')},'star'),
-    button('整組下載',()=>void saveAll(pictures),'download'));
+   tools.append(beside('對照頭尾',a,b,ids),deed(on?'整組收藏':'取消整組收藏',async()=>{if(await setStars(pictures.map(j=>j.id),on))toast(on?'已收藏整組 '+pictures.length+' 張':'已取消整組收藏')},'star'),
+    deed('整組下載',()=>void saveAll(pictures),'download'));
    tools.lastChild.title='一張一張下載，共 '+pictures.length+' 張。瀏覽器可能會先問你要不要允許。';tools.querySelector('[data-batch-focus=compare]').title=(data.spread?.[versionRoot]?'這裡':'')+'最早的一張和最新的一張並排';
   }
-  const root=versionRoot,place=versionPlace,bin=button('整組移到垃圾桶',()=>void trashFamily(root,bin,null,place),'trash');tools.append(button('整組移到資料夾',()=>noctqFolders.group(root,place),'folder'),bin);
-  if(narrow.matches&&tools.children.length>2){const more=button('更多',()=>{tools.classList.add('all');tools.querySelector('.button').focus({preventScroll:true});},'more');tools.append(more);}
+  const root=versionRoot,place=versionPlace,bin=deed('整組移到垃圾桶',()=>void trashFamily(root,bin,null,place),'trash');tools.append(deed('整組移到資料夾',()=>noctqFolders.group(root,place),'folder'),bin);
  }
  function renderTools(){
   const ids=currentIds(),able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
   const picks=(mode==='batch'?ids:familyIds(jobs(),versionRoot).reverse()).filter(id=>selected.has(id)),far=picks.filter(id=>!ids.includes(id)).length,pictures=picks.map(find).filter(available);if(mode!=='batch')pictures.reverse(); // the older one stands on the left
   // A check that comes in later is no reason to replace a button that is just being pressed.
-  const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();if(picks.length)tools.classList.remove('all');
+  const key=JSON.stringify([mode,ids,able,plain,picks,ids.map(find).filter(available).map(j=>j.id)]);if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();
   const group=mode!=='batch',kept=able.length-plain.length;
   compareNote.textContent=picks.length?'已選 '+picks.length+' 張'+(far?'，'+far+' 張在別的地方':''):able.length<2?group&&able.length?'勾選後可以移到資料夾、下載或移到垃圾桶。':'':!group?'勾選後可以對照、下載或移到垃圾桶。':kept?plain.length?'整組移到垃圾桶時，收藏的 '+kept+' 張會留下。':'這組都是收藏，移到垃圾桶之前會先問你。':'勾選圖片，就只處理那幾張。';
   if(able.length>1){
    // Favourites are kept out of "all", so that all but the good ones can go in two clicks.
    const every=plain.length?plain:able,full=every.every(id=>selected.has(id));
-   tools.append(button(full?'取消選取':every.length<able.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render()},'all'));
+   tools.append(deed(full?'取消選取':every.length<able.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render()},'all'));
   }
-  if(group&&window.noctqDiagnose){const look=button(noctqDiagnose.button(picks),()=>noctqDiagnose.open(find(ids.includes(studio.current())?studio.current():picks[0]??ids[0]),look,picks.length?picks:null),'diagnose');tools.append(look);}
+  if(group&&window.noctqDiagnose){const look=deed(noctqDiagnose.button(picks),()=>noctqDiagnose.open(find(ids.includes(studio.current())?studio.current():picks[0]??ids[0]),look,picks.length?picks:null),'diagnose');tools.append(look);}
   if(!picks.length){if(group&&able.length>1)wholeTools(ids.map(find).filter(available),ids);return}
   const [a,b]=pictures;
   if(picks.length===2&&b){
    tools.append(beside('對照',a,b,ids));
-  }else if(picks.length===1&&a&&a.reference_url==='/reference/'+a.id){const before=button('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
-  if(a)tools.append(button('下載',()=>void saveAll(pictures),'download'));
-  tools.append(button('移到資料夾',()=>noctqFolders.several(picks),'folder'),button('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
+  }else if(picks.length===1&&a&&a.reference_url==='/reference/'+a.id){const before=deed('和底圖對照',()=>openCompare(a,before),'compare');tools.append(before)}
+  if(a)tools.append(deed('下載',()=>void saveAll(pictures),'download'));
+  tools.append(deed('移到資料夾',()=>noctqFolders.several(picks),'folder'),deed('移到垃圾桶',()=>void archiveNow(picks,true),'trash'));
  }
  function say(){
   const here=currentIds().length,all=groupAt(versionRoot,versionPlace),lost=currentIds().map(find).filter(j=>j?.status==='failed').length,words=mode==='batch'?'已開始 '+batch.ids.length+' / '+batch.total+' 張':all+' 張，新的在前'+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&here<all?'。正在載入更早的…':'');

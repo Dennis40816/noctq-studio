@@ -56,24 +56,30 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #homeArt>span{overflow:hidden;text-overflow:ellipsis}
 #homeArt>img{width:30px;height:30px;border-radius:9px;object-fit:cover}
 /* One line of controls, and all other room is for the words. Whoever adds something here takes it from the words: put it into the sheet of the settings instead. */
-[data-view=home]:not(.wide)>.composer>#form{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;column-gap:var(--s4);row-gap:var(--s2);align-content:end}
-[data-view=home] #form :is(#addImage,#homeArt,#setOpen,#submit){margin-top:var(--s2)}
-[data-view=home]:not(.wide) #form :is(#setRow,.tools,#chips){display:contents}
-[data-view=home] #form>*,[data-view=home] #oddRow{grid-column:1/-1}
-[data-view=home] #oddRow{order:1;padding-inline:0}
-[data-view=home] #addImage{order:2;grid-column:1}
-[data-view=home] #homeArt{order:3;grid-column:2}
-[data-view=home] #setRow>#setOpen{order:4;grid-column:3;display:grid;grid-template-columns:auto minmax(0,max-content) minmax(max-content,1fr) auto;column-gap:var(--s1);align-content:center;justify-items:start;min-width:0;height:var(--control);min-height:0;padding:0 var(--s2);line-height:1.2;overflow:hidden;background:#ffffff0a;container-type:inline-size}
+:is([data-view=home],.making):not(.wide)>.composer>#form{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;column-gap:var(--s4);row-gap:var(--s2);align-content:end}
+@media(max-width:599px){:is([data-view=home],.making):not(.wide)>.composer>#form{column-gap:var(--s2)}}
+:is([data-view=home],.making) #form :is(#addImage,#homeArt,#circleOpen,#setOpen,#submit){margin-top:var(--s2)}
+:is([data-view=home],.making):not(.wide) #form :is(#setRow,.tools,#chips){display:contents}
+:is([data-view=home],.making) #form>*,:is([data-view=home],.making) #oddRow{grid-column:1/-1}
+:is([data-view=home],.making) #oddRow{order:1;padding-inline:0}
+:is([data-view=home],.making) #addImage{order:2;grid-column:1}
+:is([data-view=home],.making) :is(#homeArt,#circleOpen){order:3;grid-column:2}
+.making #addImage[hidden]~#circleOpen{grid-column:1}
+.making #form:has(#addImage[hidden]):has(#circleOpen:not([hidden])) #setRow>#setOpen{grid-column:2/4}
+.making #form:has(#circleOpen[hidden]):has(#addImage:not([hidden])) #setRow>#setOpen{grid-column:2/4}
+.making #form:has(#circleOpen[hidden]):has(#addImage[hidden]) #setRow>#setOpen{grid-column:1/4}
+:is([data-view=home],.making) #setRow>#setOpen{order:4;grid-column:3;display:grid;grid-template-columns:auto minmax(0,max-content) max-content minmax(0,1fr);column-gap:var(--s1);align-content:center;justify-items:start;min-width:0;height:var(--control);min-height:0;padding:0 var(--s2);line-height:1.2;overflow:hidden;background:#ffffff0a;container-type:inline-size}
 #setOpen>:is(#ratioMark,svg){grid-row:1/3;align-self:center}
 #setOpen>#setWords{grid-column:2;max-width:100%}
 #setOpen>#oddCount{grid-column:3}
-#setOpen>#setTime{grid-area:2/2/3/4}
-#setOpen>svg{grid-column:4}
+#setOpen>#setTime{grid-area:2/2/3/5}
+#setOpen>svg{grid-column:4;justify-self:end}
 #setOpen>#oddCount:not([hidden])~svg{display:none} /* The number says as well that there is more. */
 #desktop:not([data-low],.typing) #setOpen>#oddCount:not([hidden])~svg{display:block}
 @container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}}
-[data-view=home] .tools>#submit{order:5;grid-column:4}
-[data-view=home] .tools>#submit.says{grid-column:1/-1}
+:is([data-view=home],.making) .tools>#submit{order:5;grid-column:4}
+:is([data-view=home],.making) .tools>#submit.says{grid-column:1/-1}
+.making #form>:is(#setBox,#setShade){order:1}
 [data-view=home] #form>:is(#setBox,#setShade){grid-column:auto}
 
 /* ---- the low row. It has always the same form: a name at the left, all of them at the right, and equal squares. */
@@ -178,6 +184,7 @@ span.sq{background:#ffffff08}
 }
 @media(min-width:600px) and (min-height:501px){
  [data-view=home] #form>#prompt{font-size:21px}
+ [data-view=home][data-tight] #form>#prompt{min-height:calc(4lh + 16px)}
 }
 /* A computer: the settings stand below the box, and the row behind them is dim. */
 @media(min-width:960px) and (min-height:501px){
@@ -187,6 +194,7 @@ span.sq{background:#ffffff08}
  [data-view=home]>.composer>#homeLow{transition:opacity .15s}
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
+ [data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none} /* The settings open below the box and need the height. */
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt),[data-view=home] #form:has(#setBox:not([hidden])) :is(#oddRow,#addImage,#homeArt,#setOpen,#submit){position:relative;z-index:41} /* The box is still there to be used. */
  [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--side);scroll-padding:var(--s2);border-radius:22px}
  [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}
@@ -215,9 +223,10 @@ span.sq{background:#ffffff08}
 /* While somebody writes, the title has said its word, and its buttons stand beside the island. */
 .typing[data-view=home]:not(.wide)#desktop{--rest:200px}
 .typing[data-view=home]:not(.wide) #form{padding-top:var(--s2)}
+.typing[data-view=home]:not(.wide) #form>#prompt:not(.long){min-height:clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px)} /* A low screen has the keyboard on it, and what is left of it is for the words. */
 .typing[data-view=home]:not(.wide) #form::before{inset:0}
 .typing[data-view=home]:not(.wide) #panelHead{position:absolute;right:var(--s4);bottom:100%;width:auto}
-.typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow){display:none}
+.typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow:not(.ready)){display:none}
 /* An upright phone has no room beside the island, so the signs have the line below it. */
 @media(max-width:699px) and (min-height:501px){
  #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + var(--tool-size) + var(--s2))}

@@ -421,9 +421,9 @@ function createTalk(){
  }
  // done: gets the bytes of a picture that was only a name.
  const thumb=(blob,done)=>{
-  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='';
+  const b=make('button'),img=make('img');b.type='button';b.title='放大看';b.setAttribute('aria-label','放大看這張圖');img.alt='附上的圖片';
   if(isBlob(blob))img.src=URL.createObjectURL(blob);else{img.hidden=true;b.classList.add('is-coming');bringLater(blob,got=>{img.src=URL.createObjectURL(got);img.hidden=false;b.classList.remove('is-coming');done?.(got);});}
-  b.onclick=()=>openImagePreview({title:'附上的圖片',result:{url:img.src,size:[img.naturalWidth,img.naturalHeight]}},b);b.append(img);return b;
+  b.onclick=()=>openImagePreview(...largeOf(img));b.append(img);return b; // With the others of the same question, so that a stroke goes from one to the next.
  };
  function build(turn){
   const node=make('article','turn'),asked=make('div','asked'),answer=make('div','answer'),wait=make('div','talk-wait'),more=make('i','dot'),note=make('p','talk-note'),deeds=make('div','talk-deeds'),fit=make('div','talk-fit');
@@ -911,6 +911,8 @@ function createTalk(){
   const {turn,state,since,lost}=run,said=waitWords(lost?{state:'lost'}:state,(Date.now()-since)/1000,usual());
   return {question:turn.shown??turn.question,model:turn.model.split('/').pop(),...(turn.answer&&!lost?{title:'正在回答',detail:''}:said)};
  }
+ // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
+ {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
  return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }

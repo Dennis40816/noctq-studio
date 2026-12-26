@@ -47,9 +47,23 @@ KNOWN = ('An animal, a plant or a thing that the request names is known to the i
          'Do not describe its head, ears, coat, parts or colours')
 END = '\nWrite about this one picture only. Do not mention the others or its number.'
 
+# The same change, asked for in another way. What an edit does not name stays as it is, so nothing is left open that could go another way.
+EDIT = ('\nSeveral pictures are drawn from this edit request, each from another wording of it. This is number {}. Ask for exactly the same change as the request: '
+        'nothing more, nothing less, with the same names, counts, colours, sides and places, and with everything that it wants to keep. Only the way of saying it differs: ')
+EDIT_WAYS = ('say how the place looks when the change is done, as if one stood before it: what is seen there, in which position, and what it touches',
+             'begin with the exact place in the picture and what is beside it. Then say what goes away from there, and what is there instead',
+             'say it as an order with one short sentence for each thing that changes, the most important one first',
+             'name the thing that changes first, then compare how it is now with how it is afterwards')
+
 
 def _pick(choices, number):
     return choices[(number - 1) % len(choices)]
+
+
+
+def wording(number):
+    """What the helper is told for picture number of an edit in several pictures, counted from 0."""
+    return EDIT.format(number + 1) + _pick(EDIT_WAYS, number) + '.' + END if number else ''
 
 
 def direction(number, request, backdrop=None, style=None):

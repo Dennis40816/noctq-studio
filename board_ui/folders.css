@@ -55,7 +55,6 @@
 .batch-places{align-self:center;min-width:0;flex-wrap:wrap}
 .batch-places>button{display:flex;gap:var(--s1);max-width:100%;align-items:center}
 .batch-places span{min-width:0;max-width:16em;overflow:hidden;text-overflow:ellipsis}
-.batch-dialog-head:has(.batch-places:not([hidden]))>h2{flex:none}
 
 @media(pointer:coarse){
  :is(#foldersOpen,#folderEdit,#trash){min-width:var(--control);height:var(--control)}
@@ -74,9 +73,6 @@
  .folder-dialog[open]{margin:auto auto calc(var(--s2) + env(safe-area-inset-bottom));width:min(620px,calc(100vw - 2*var(--s2)));max-height:calc(100dvh - 60px)}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
  #canvasFolder{display:none} /* the line below the picture says it */
- .batch-dialog-head:has(.batch-places:not([hidden])){flex-wrap:wrap}
- .batch-places{order:1;margin-right:auto}
- .batch-dialog .batch-actions:not(.all)>.button[data-batch-focus=folder]{display:inline-flex} /* beside the trash, and the rest under "more" */
 }
 @media(max-width:960px) and (max-height:500px){
  .history>.side-head{min-width:0;max-width:48vw}
