@@ -3,6 +3,7 @@ import asyncio
 import base64
 import ctypes
 import functools
+import hashlib
 import importlib.util
 import io
 import json
@@ -102,7 +103,10 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(training_progress.told({'going': False}), '沒有訓練的紀錄。')
 
     def test_the_noise_of_a_training_changes_only_when_a_comparison_asks_for_it(self):
-        self.assertEqual((tool.SHIFT, tool.SEED), (1, 7))
+        self.assertEqual((tool.SHIFT, tool.SEED), (0, 7))
+        self.assertEqual([tool.shift_of({'偏重': f}) for f in ('保留內容', '平衡', '畫風更強')], [1.8, 1, .55])
+        with mock.patch.object(tool, 'SHIFT', 1.3):
+            self.assertEqual(tool.shift_of({'偏重': '平衡'}), 1.3)
         for share in (.1, .5, .9):
             self.assertIs(tool.shifted(share, 1), share)
             self.assertGreater(tool.shifted(share, 1.83), share)
@@ -1145,6 +1149,21 @@ class TrainStyle(unittest.TestCase):
                 with self.subTest(cut=cut, edge=edge), Image.open(io.BytesIO(training.view(path, cut, edge)[0])) as image:
                     self.assertEqual((image.format, image.size), (form, size))
         self.assertEqual(training._cards.cache_info().currsize + training._large.cache_info().currsize - kept, 4, 'the whole one is not kept in memory')
+
+    def test_what_a_training_leans_to_is_a_choice(self):
+        self.add('a.png', (900, 700), words='x')
+        chosen = training.settings(self.folder)
+        self.assertEqual(chosen['偏重'], '平衡')
+        told = [training.CONFIG.unet, training.CONFIG.clip, *(chosen[k] for k in ('steps', 'look', '學習速度', '容量', '圖片邊長', '去背')),
+                [[p.name, 'x', p.stat().st_mtime_ns, training.is_cut(p, chosen) and None] for p in training.taught(self.folder, chosen)]]
+        before = hashlib.sha256(json.dumps(told, ensure_ascii=False).encode()).hexdigest()
+        self.assertEqual(training.mark_of(self.folder, chosen), before, 'a training from before the choice goes on')
+        for focus in ('保留內容', '畫風更強'):
+            training.change(self.folder, {'偏重': focus})
+            self.assertEqual(training.settings(self.folder)['偏重'], focus)
+            self.assertNotEqual(training.mark_of(self.folder, training.settings(self.folder)), before, 'another training')
+        with self.assertRaises(ValueError):
+            training.change(self.folder, {'偏重': '細節'})
 
     def test_every_picture_is_learned_at_the_size_it_has(self):
         self.add('large.png', (1500, 1000), words='x')

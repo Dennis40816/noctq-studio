@@ -81,10 +81,11 @@ def at_first(*helpers):
     return 1 if {BUILT_IN, OTHER_CLIP} & {*helpers} else 3
 
 
-CHOICES = {'描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '英文', '原本')}
+FOCUS = {'保留內容': 1.8, '平衡': 1, '畫風更強': .55}  # How much noise the steps have. Measured: with much of it the scene stays whole, with little the look is strongest and parts of the scene go missing.
+CHOICES = {'偏重': (*FOCUS,), '描述模型': LOOKERS, '檢查模型': LOOKERS, '描述長度': ('usual', 'rich'), '指示語言': ('中文', '英文', '原本')}
 FOUND = 3  # Percent. A subject smaller than this was not found, and the whole picture is learned.
 DEFAULTS = {
-    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '去背': True, '不去背': [], '考題': [],
+    '代號': '', '畫風說明': '日系 2.5D 厚塗插畫', '步數': 0, '每幾步存一份': 0, '圖片邊長': 0, '學習速度': 0.0001, '容量': 16, '偏重': '平衡', '去背': True, '不去背': [], '考題': [],
     '描述模型': BEST, '檢查模型': BEST, '描述長度': 'rich', '描述方向': '', '自動修正': measured(BEST), '寫幾份': at_first(BEST), '必寫項目': '', '補寫句數': 12, '寫完就訓練': False, '純提示': False, '指示語言': '中文', '略過的指示': [], '描述思考': {}, '檢查思考': {},
     '試畫': ['一位高中男生站在傍晚的操場邊，胸口以上的近景，黑色短髮，穿白色運動外套，害羞地看著旁邊',
              '一位年輕女性坐在咖啡店窗邊喝拿鐵，胸口以上的近景，棕色長直髮，穿米色毛衣，下午的陽光',
@@ -686,7 +687,7 @@ def next_step(name):
 def mark_of(folder, chosen):
     """Another one when a picture, its words, its cutout or a setting of the training changed. Then it cannot go on."""
     learned = [[p.name, words_of(p), p.stat().st_mtime_ns, (m := is_cut(p, chosen) and mask_of(p)) and m[0].stat().st_mtime_ns] for p in taught(folder, chosen)]
-    told = [CONFIG.unet, CONFIG.clip, *(chosen[k] for k in ('steps', 'look', '學習速度', '容量', '圖片邊長', '去背')), learned]
+    told = [CONFIG.unet, CONFIG.clip, *(chosen[k] for k in ('steps', 'look', '學習速度', '容量', '圖片邊長', '去背')), *([chosen['偏重']] if chosen['偏重'] != DEFAULTS['偏重'] else ()), learned]  # A training from before this choice can still go on.
     return hashlib.sha256(json.dumps(told, ensure_ascii=False).encode()).hexdigest()
 
 
