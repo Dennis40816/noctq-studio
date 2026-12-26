@@ -1530,7 +1530,8 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  .train-foot{max-height:34dvh;overflow:auto;scrollbar-width:thin}
  /* Leave the middle of the chart in reach for scrolling and reading a step. */
  .curve{height:22dvh}
- #talk:has(#talkText:focus)>#talkCard:not(.warn){display:none}
+ #talk:has(#talkText:is(:focus,:not(:placeholder-shown)),#talkPictures:not([hidden]))>#talkCard:not(.warn){display:none} /* Not only while the box has the focus: a press on the button takes it, and the button would move away under the finger. */
+ #talkForm>.row{position:sticky;z-index:1;bottom:calc(-1*var(--s4));margin-bottom:calc(-1*var(--s4));padding-bottom:var(--s4);--under:color-mix(in srgb,var(--raised),#000 24%);background:linear-gradient(var(--under),var(--under)) 0 0/100% calc(100% - 1px) no-repeat} /* A long question scrolls under the buttons, and they stay. */
  #styleDialog:has(.style-editor :is(input,textarea):focus)>:is(#recipeUnsaved,.recipe-footer){display:none}
 }
 /* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
