@@ -3636,6 +3636,8 @@ const flows = {
     // The whole text in the conversation has its way out at hand, however far one has read.
     await model({answer: '主要原因：太含糊。\n\n```\n底圖：版本 3\n把左邊天空的紅色風箏放大，佔滿天空的左半邊，石橋維持原本的樣子\n```', pace: 0}); await tap('#diagnoseGo'); await p.until(`${ready}&&!!${turn('.next-step')}`); await tidy('the names below the pictures'); await look('question'); await phones('the names below the pictures'); await p.phone(360, 740); await sleep(300); // The list has its new height first: it may still move to its end while that arrives.
     await p.run(`[...document.querySelectorAll('.asked-card .text-action')].find(b=>b.textContent==='看送出的全文').click()`); await p.run(`document.querySelector('#talkLog').scrollTop=900`); await sleep(150); assert.equal(await p.run(seen(turn('.asked-text .button'))), true, 'the way out of the text is in view'); await tidy('in the middle of the text'); await look('full-text'); await tap('.asked-text .button'); assert.deepEqual(await p.run(`[${turn('.asked-text')}.hidden,${seen(turn('.asked-card b'))}]`), [true, true], 'and one is back at the question');
+    // Unfolded once more, the way down is there at once and goes past all of the text.
+    await p.run(`document.querySelector('#talkLog').scrollTop=0`); await p.run(`[...document.querySelectorAll('.asked-card .text-action')].find(b=>b.textContent==='看送出的全文').click()`); await p.until(`document.querySelector('#talkDown').checkVisibility()`, 'the way down'); await tap('#talkDown'); await p.until(seen(turn('.next-step [data-do=next]')), 'one press goes past the text', 5000); await tap('.asked-text .button');
     // A turned phone: one press brings the new words and their button into view together.
     const both = `${seen(turn('.next-step p'))}&&${seen(turn('.next-step [data-do=next]'))}`; await p.run(`document.querySelector('#talkLog').scrollTop=1e6`); await sleep(150); await p.run(`addEventListener('resize',()=>document.querySelector('#talkLog').dispatchEvent(new Event('scroll')),{once:true})`); // On a slow phone the page hears of the scrolling before it hears of the new height.
     await p.phone(844, 390); await p.until(both, 'the card stays in view while the phone is turned', 5000); await look('turned-over');
@@ -6271,6 +6273,13 @@ const flows = {
     await answered('好。'.repeat(40)); assert.deepEqual(await p.run(`[${box},${last('.talk-note')},${focus}]`), ['下一題', '', 'talkText']);
     // A long question is folded. Opened, it pushes the answer out of view, and the button for that appears.
     await model({pace: 0, answer: '讀完了。'}); await ask(Array(60).fill('很長的問題').join('\n')); await answered('讀完了。'); assert.equal(await p.run(shown('#talkDown')), false); await p.click('.turn:last-child .asked .text-action'); await p.until(shown('#talkDown'), 'the answer lies below');
+    // One press reaches the very end, however much is unfolded, on a phone too.
+    const rest = `(l=>Math.round([...document.querySelectorAll('.turn:last-child>*')].filter(e=>e.checkVisibility()).reduce((y,e)=>Math.max(y,e.getBoundingClientRect().bottom),0)-l.getBoundingClientRect().bottom))(document.querySelector('#talkLog'))`;
+    for (const [w, h] of [[0, 0], [412, 836], [360, 640], [844, 390]]) {
+      if (w) await p.phone(w, h); await p.run(`document.querySelector('#talkLog').scrollTop=0`); await p.until(shown('#talkDown'), `more lies below at ${w}`);
+      await p.run(`document.querySelector('#talkDown').click()`); await p.until(`!(${shown('#talkDown')})&&${rest}<=0`, `one press reaches the end at ${w}x${h}`, 4000); await look('unfolded-end-' + w);
+    }
+    await p.touch(false); await p.size(1440, 900);
     // Stopped in the middle the words stay, and so does the model.
     await model({answer: '這是一段很長的回答。'.repeat(40), pace: .02}); await ask('慢慢寫'); await p.until(`${last('.answer')}.length>12`); await p.click('#talkSend');
     await p.until(`${ready}&&${last('.talk-note')}==='已停止'`, 'it says that it was stopped'); assert.equal(await p.run(`${last('.answer')}.length>12`), true); await look('stopped');
