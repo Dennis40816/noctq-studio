@@ -14,6 +14,7 @@ from PIL import Image
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
 import noctq_config
+import noctq_louder
 import noctq_video as video
 from lab import Environment
 
@@ -30,6 +31,57 @@ def png(size=(400, 600)):
 
 def item(**more):
     return {'id': 'a' * 32, 'words': '蒸氣上升', 'text': TOLD, 'picture': True, 'size': 'fast', 'seconds': 5, 'reader': 'usual', 'seed': 4, 'drawn': [544, 800], 'shown': [544, 800], **more}
+
+
+class Loud(unittest.TestCase):
+    """The sound of a finished video. A real small file is written and read."""
+
+    def film(self, folder, volume):
+        import av
+        import numpy as np
+        path = Path(folder) / 'video.mp4'
+        with av.open(str(path), 'w') as out:
+            pictures, sound = out.add_stream('h264', rate=24), out.add_stream('aac', rate=48000, layout='stereo')
+            pictures.width, pictures.height, pictures.pix_fmt = 64, 64, 'yuv420p'
+            for n in range(24):
+                out.mux(pictures.encode(av.VideoFrame.from_ndarray(np.full((64, 64, 3), n * 9, np.uint8), 'rgb24')))
+            for n in range(46):
+                at = np.arange(n * 1024, (n + 1) * 1024) / 48000
+                frame = av.AudioFrame.from_ndarray(np.tile(np.sin(at * 2764) * volume, (2, 1)).astype(np.float32), 'fltp', 'stereo')
+                frame.sample_rate, frame.pts = 48000, n * 1024
+                out.mux(sound.encode(frame))
+            out.mux(pictures.encode(None))
+            out.mux(sound.encode(None))
+        return path
+
+    def pictures(self, path):
+        import av
+        with av.open(str(path)) as film:
+            return [bytes(p) for p in film.demux(video=0) if p.size]
+
+    def test_a_quiet_one_becomes_louder_and_its_pictures_stay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.film(folder, .01)
+            before, now = self.pictures(path), noctq_louder.heard(path)
+            self.assertGreater(noctq_louder.louder(path), 15)
+            after = noctq_louder.heard(path)
+            self.assertAlmostEqual(after[0], noctq_louder.MEAN, delta=2)
+            self.assertLess(now[0], after[0])
+            self.assertEqual(self.pictures(path), before)
+            self.assertEqual([p.name for p in Path(folder).iterdir()], ['video.mp4'])
+
+    def test_a_loud_one_and_one_that_cannot_be_read_stay_as_they_are(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.film(folder, .9)
+            same = path.read_bytes()
+            self.assertEqual((noctq_louder.louder(path), path.read_bytes()), (0, same))
+            path.write_bytes(b'no video')
+            with self.assertLogs('noctq-board', 'WARNING'):
+                self.assertEqual(noctq_louder.louder(path), 0)
+            self.assertEqual((path.read_bytes(), len(list(Path(folder).iterdir()))), (b'no video', 1))
+
+    def test_how_much_is_added(self):
+        self.assertEqual([noctq_louder.gain(*now) for now in ((-50, -30), (-60, -40), (-30, -3), (-10, -1), (-float('inf'), -float('inf')))], [28.5, 30, 1.5, 0, 0])
 
 
 class Making(unittest.TestCase):

@@ -67,6 +67,8 @@
 
   "_video_models": "The files of MiniMax H3, for the page /video: unet, clip, vae and sound, and if you have them lora (8 steps), grow (makes a large video from a small one) and clip_free (another reader of the words). Empty means that there is no such page.",
   "video_models": {},
+  "_video_dir": "A folder with these files when they are not in the models folder of ComfyUI. Setup-NoctQ.ps1 --video-models <folder> fills in both.",
+  "video_dir": "",
 
   "_gpu_lease_dir": "Every environment that uses the same graphics card must point at the same folder.",
   "gpu_lease_dir": "~/.noctq/gpu",

@@ -46,6 +46,7 @@ DEFAULTS = {
     'pose_model': '',
     'pose_control': '',
     'video_models': {},
+    'video_dir': '',
     'models': {
         'unet': 'NoctQ_V4_int8_convrot.safetensors',
         'clip': 'qwen3vl_8b_int8_convrot.safetensors',
@@ -150,6 +151,7 @@ class Config:
         if self.video_models and (set(self.video_models) - {'unet', 'clip', 'clip_free', 'vae', 'sound', 'lora', 'grow'} or not {'unet', 'clip', 'vae', 'sound'} <= set(self.video_models)
                                   or any(not isinstance(name, str) or not name.strip() for name in self.video_models.values())):
             raise ConfigError('video_models needs unet, clip, vae and sound, and may have lora, grow and clip_free. Each is the name of a file.')
+        self.video_dir = _path(merged['video_dir'], base) if merged['video_dir'] else None
         self.start_with = [command.strip() for command in merged['start_with']]
         self.tailscale_exe = _path(merged['tailscale_exe'], base) if merged['tailscale_exe'] else None
         self.ollama_exe = _path(merged['ollama_exe'], base) if merged['ollama_exe'] else None
@@ -243,8 +245,9 @@ class Config:
         folders = [part for key, flag, path in (('comfy_output', '--output-directory', self.comfy_output),
                                                 ('comfy_input', '--input-directory', self.comfy_input))
                    if self.raw[key] for part in (flag, str(path))]
+        films = ['--extra-model-paths-config', str(self.video_dir / 'paths.yaml')] if self.video_dir and self.video_models else []
         return ['--offline', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', str(self.comfy_port),
-                '--extra-model-paths-config', str(ROOT / 'comfy_nodes/paths.yaml'), *folders, *self.comfy_args]
+                '--extra-model-paths-config', str(ROOT / 'comfy_nodes/paths.yaml'), *films, *folders, *self.comfy_args]
 
 
 def settings_path():

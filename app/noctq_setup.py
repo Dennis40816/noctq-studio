@@ -288,6 +288,46 @@ def add_ollama_model(path, tag, name=None):
     return ('已更新模型：' if known else '已加入模型：') + f'{more[tag] or tag}\n重新啟動工作台後生效。原來的設定檔備份為 {backup.name}'
 
 
+VIDEO_FILES = {'unet': ('diffusion_models', '*h3*fl2va*'), 'clip': ('text_encoders', '*minimax_h3*'), 'vae': ('vae', '*h3_video_vae*'), 'sound': ('vae', '*h3_audio_vae*'),
+               'lora': ('loras', '*h3*turbo*'), 'grow': ('latent_upscale_models', '*h3*')}
+FREE = ('heretic', 'uncensored', 'abliterated', 'unbound')
+
+
+def add_video_models(path, folder):
+    """Open the page /video with the files of MiniMax H3 in this folder, or close it with none. Returns what happened, and quotes nothing that was there."""
+    try:
+        text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
+        data = json.loads(text.removeprefix('\ufeff'))
+        now = settings.Config(data, base=path.parent)
+    except (ValueError, OSError) as exc:
+        raise SetupError(f'{path.name} 無法使用，沒有改動：{exc}') from None
+    found, home = {}, None
+    if folder.strip().casefold() != 'none':
+        home = Path(folder).absolute()
+        if not (now.comfy_dir / 'comfy_extras/nodes_minimax_h3.py').is_file():
+            raise SetupError('這個 ComfyUI 還不會做影片，沒有改動。請先更新 ComfyUI。')
+        for key, (kind, name) in VIDEO_FILES.items():
+            files = sorted(f.name for f in (home / kind).glob(name + '.safetensors'))
+            free = [f for f in files if any(word in f.casefold() for word in FREE)]
+            if rest := [f for f in files if f not in free]:
+                found[key] = rest[0]
+            if key == 'clip' and free:
+                found['clip_free'] = free[0]
+        if missing := [f'{VIDEO_FILES[key][0]}/{VIDEO_FILES[key][1]}' for key in ('unet', 'clip', 'vae', 'sound') if key not in found]:
+            raise SetupError('資料夾裡少了這些檔案，沒有改動：' + '、'.join(missing))
+        kinds = sorted({VIDEO_FILES['clip' if key == 'clip_free' else key][0] for key in found})
+        (home / 'paths.yaml').write_text('noctq_video:\n  base_path: .\n' + ''.join(f'  {kind}: {kind}\n' for kind in kinds), encoding='utf-8')
+    for key, value in (('video_models', found), ('video_dir', str(home) if home else '')):
+        if found or key in data:
+            text = with_key(text, key, value if found else None)
+    try:
+        settings.Config(json.loads(text.removeprefix('\ufeff')), base=path.parent)
+    except ValueError as exc:
+        raise SetupError(f'沒有改動：{exc}') from None
+    backup = replace_file(path, text, newline='')
+    return (f'已打開影片頁，找到 {len(found)} 個檔案。' if found else '已關掉影片頁。模型檔沒有刪除。') + f'\n重新啟動 ComfyUI 和工作台後生效。原來的設定檔備份為 {backup.name}'
+
+
 def drop_model(path, word):
     """Take the models whose tag, file or name holds this word out of the menus. The files of the models stay. When the main one goes, the next one takes its place. Returns what happened, and names only the models that it is about."""
     try:
@@ -755,6 +795,7 @@ def parse(argv):
     parser.add_argument('--basalt-model', metavar='檔案', help='把一個 .basalt 模型檔加進設定檔，或改它的名字和設定。別的設定不變，舊檔會先備份')
     parser.add_argument('--ollama-model', metavar='名稱', help='把 Ollama 裡的一個模型加進選單，或改它顯示的名字。別的設定不變，舊檔會先備份')
     parser.add_argument('--drop-model', metavar='名稱', help='把名稱含有這段文字的模型從選單拿掉，Ollama 和 Basalt 都算。模型檔不會刪除，舊的設定檔會先備份')
+    parser.add_argument('--video-models', metavar='資料夾', help='用這個資料夾裡的 MiniMax H3 檔案打開影片頁。寫 none 就關掉。別的設定不變，舊檔會先備份')
     parser.add_argument('--name', help='搭配 --basalt-model 或 --ollama-model，選單上顯示的名字')
     parser.add_argument('--option', action='append', default=[], metavar='鍵=值', help='搭配 --basalt-model，只給這個模型的 Basalt 設定，可重複使用')
     args = parser.parse_args(argv)
@@ -771,9 +812,10 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8', errors='replace')
     args = parse(argv)
     path = settings.settings_path()
-    if args.start_with or args.basalt_model or args.ollama_model or args.drop_model is not None:
+    if args.start_with or args.basalt_model or args.ollama_model or args.video_models or args.drop_model is not None:
         try:
             print(change_start_with(path, args.start_with, os.environ['NOCTQ_COMMAND']) if args.start_with
+                  else add_video_models(path, args.video_models) if args.video_models
                   else drop_model(path, args.drop_model) if args.drop_model is not None else add_ollama_model(path, args.ollama_model, args.name) if args.ollama_model else add_basalt_model(path, args.basalt_model, args.name, args.option))
         except (SetupError, OSError) as exc:
             note(str(exc))

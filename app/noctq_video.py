@@ -24,6 +24,7 @@ from PIL import Image, ImageOps
 import noctq_basalt
 import noctq_comfy
 import noctq_helper
+import noctq_louder
 import noctq_stop
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
@@ -71,7 +72,7 @@ How to write integrated_multimodal_description, about {words} words:
 7. Somebody speaks only when the wish gives the words. Then: the young woman with a soft voice (S1) says: <d>[Chinese] the words, unchanged</d>
 8. Keep every detail of the wish. If the wish asks for something that is not in the picture, say where it comes from and how it gets there.
 
-overall_soundscape: one to three sentences, the sounds of the place and of the movement. No speech and no music here.
+overall_soundscape: one to three sentences. First a sound of the place that goes on all the time, then the sound of each movement, close to the microphone and clear to hear. Say loud or clear, and write soft, faint or quiet only when the wish asks for it. No speech and no music here.
 non_diegetic_music: N/A, unless the wish asks for music. Then instruments, tempo and how it changes.
 
 Write only what can be seen or heard. No words such as "beautiful" or "masterpiece", no mood, no meaning, and never say what is absent."""
@@ -295,6 +296,7 @@ class Videos:
             row = files(record['outputs'])[0]
             made = CONFIG.comfy_output / row.get('subfolder', '') / row['filename']
             shutil.move(made, self.place(item) / 'video.mp4')
+            noctq_louder.louder(self.place(item) / 'video.mp4')
             self.say(item, took=round(seconds), peak=peak)
         finally:
             keep_warm.reset(kept)

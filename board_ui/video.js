@@ -3,7 +3,7 @@
 (()=>{
  const by=id=>document.getElementById(id),BUSY=['writing','line','drawing'],LONG=1920;
  const make=(kind,name,text)=>{const e=document.createElement(kind);if(name)e.className=name;if(text!==undefined)e.textContent=text;return e;};
- const SIGNS={save:'M12 5v10M7.500 11 12 15.500 16.500 11M5 18.500h14',again:'M19 12a7 7 0 1 1-2.200-5.100M19 4.500v4h-4',bin:'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',stop:'M7.500 7.500h9v9h-9z'};
+ const SIGNS={save:'M12 5v10M7.500 11 12 15.500 16.500 11M5 18.500h14',again:'M19 12a7 7 0 1 1-2.200-5.100M19 4.500v4h-4',bin:'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',stop:'M7.500 7.500h9v9h-9z',edit:'M5 19h3.500L18.500 9 15 5.500 5 15.500zM13 7.500l3.500 3.500'};
  const sign=(what,name,act)=>{const b=make('button','icon');b.type='button';b.title=name;b.setAttribute('aria-label',name);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS[what]+'"/></svg>';b.onclick=()=>run(b,act);return b;};
  const word=(name,act,main)=>{const b=make('button',main?'primary':'button',name);b.type='button';b.onclick=()=>run(b,act);return b;};
  let first=null,timer=0;
@@ -23,8 +23,8 @@
 
  // ---- the choices
  const NOTES={
-  way:{told:'Qwen4 先看圖，把你的話寫成完整描述。你看過、改過，再做影片。動作比較準。',lively:'直接用你的句子，不經過 Qwen4。動作比較大，鏡頭可能自己動。'},
-  size:{draft:'約 1 分半，畫質低。先看動作對不對，滿意再按「做成大的」，動作會一樣。',fast:'約 2 分半。跟著圖片的比例，約 864 × 480。',tall:'約 3 分半。直式，圖片比例不同時會裁掉邊緣。',large:'約 4 分。跟著圖片的比例，約 1344 × 768。'}};
+  way:{told:'Qwen4 先寫描述，你看過再做。',lively:'直接用你的句子，鏡頭可能自己動。'},
+  size:{draft:'約 1 分半。滿意再做成大的，動作一樣。',fast:'約 2 分半。跟著圖片的比例，約 864 × 480。',tall:'約 3 分半。直式，圖片比例不同時會裁掉邊緣。',large:'約 4 分。跟著圖片的比例，約 1344 × 768。'}};
  const kept=name=>localStorage.getItem('noctq.video.'+name),chosen={};
  function choose(name,value){
   const box=by(name),all=[...box.children];if(!all.some(b=>b.dataset.is===value))value=all[0].dataset.is;
@@ -61,6 +61,13 @@
  by('pickClose').onclick=()=>by('pick').close();
  by('pick').onclick=e=>{if(e.target===by('pick'))by('pick').close();};
 
+ // The sentence and the picture of a video go back into the form, to be tried in another way.
+ async function back(v){
+  const picture=v.picture?await fetch('/api/videos/'+v.id+'/first.png').then(r=>{if(!r.ok)throw new Error('這張圖拿不到，請換一張。');return r.blob();}):null;
+  if(picture)await take(picture);else shown(false);
+  by('words').value=v.words;by('words').oninput();choose('way',v.way);by('ask').scrollIntoView({behavior:'smooth',block:'start'});
+ }
+
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
   const got=await call('/api/videos',{words:by('words').value,picture:first,way:chosen.way,size:chosen.size,seconds:5,reader:document.documentElement.dataset.free?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
   await look();document.activeElement.blur();cards.get(got.id)?.box.scrollIntoView({behavior:'smooth',block:'start'});
@@ -95,7 +102,7 @@
   else{
    if(v.state==='done'){const save=make('a','icon');save.href=at+'/video.mp4?save=1';save.title='下載影片';save.setAttribute('aria-label','下載影片');if(v.size==='draft')tools.append(word('做成大的',act('larger'),true));save.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+SIGNS.save+'"/></svg>';tools.append(save,sign('again','換一個種子再做一支',act('again')));}
    if(['failed','stopped'].includes(v.state))tools.append(v.text?word('再做一次',act('make'),true):word('重寫',act('write'),true),...(v.text?[]:[word('直接用我的句子',act('plain'))]));
-   let sure=false;const bin=sign('bin','刪除這支影片',async()=>{if(!sure){sure=true;told.textContent='再按一次就永久刪除，不能復原。';setTimeout(()=>{sure=false;},4000);throw new Error('');}await call(at+'/delete',{});});head.append(bin);
+   let sure=false;const bin=sign('bin','刪除這支影片',async()=>{if(!sure){sure=true;told.textContent='再按一次就永久刪除，不能復原。';setTimeout(()=>{sure=false;},4000);throw new Error('');}await call(at+'/delete',{});});const ends=make('div','row');ends.append(sign('edit','把句子和圖放回上面，改了再做',()=>back(v)),bin);head.append(ends);
   }
   if(tools.children.length)box.append(tools);
   return {box,told,bar};

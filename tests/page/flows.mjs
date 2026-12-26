@@ -1901,9 +1901,10 @@ const flows = {
   async film() {
     // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };
-    const tidy = where => p.run(`(()=>{const w=innerWidth,bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>e.tagName+'#'+e.id+'.'+e.className));
-      const all=[...document.querySelectorAll('button,a,summary,textarea')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect();
+    const tidy = where => p.run(`(()=>{const w=innerWidth,page=document.querySelector('dialog[open]')||document,bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>e.tagName+'#'+e.id+'.'+e.className));
+      const all=[...page.querySelectorAll('button,a,summary,textarea')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect();
       all.forEach((a,i)=>{const r=box(a);if(w<1000&&r.height<43.5&&!a.closest('.switch'))bad.push('small '+(a.id||a.textContent));all.slice(i+1).forEach(b=>{const s=box(b);if(a.contains(b)||b.contains(a)||a.parentElement===b.parentElement&&a.closest('.switch'))return;const x=Math.max(s.left-r.right,r.left-s.right),y=Math.max(s.top-r.bottom,r.top-s.bottom);if(Math.max(x,y)<7.5)bad.push('close '+(a.id||a.textContent)+' / '+(b.id||b.textContent));});if(a.scrollWidth>a.clientWidth+1&&a.tagName!=='TEXTAREA')bad.push('cut '+(a.id||a.textContent));});
+      for(const card of document.querySelectorAll('.card')){const c=box(card),in16=e=>{const r=box(e);return r.width&&(r.left<c.left+15.5||r.right>c.right-15.5);};bad.push(...[...card.querySelectorAll('*')].filter(e=>e.checkVisibility()&&!e.closest('svg')&&in16(e)).map(e=>'edge '+e.tagName+'#'+e.id+'.'+e.className));}
       return bad;})()`).then(bad => assert.deepEqual(bad, [], where));
     const sizes = [[390, 844], [412, 836, '130%'], [360, 640], [320, 568], [844, 390], [1366, 768]];
     await p.phone(390, 844); await p.until(`!!document.querySelector('#homeWays [data-way=video]')`); assert.deepEqual(await p.run(OVERLAPS), []); await look('way');
@@ -1915,6 +1916,7 @@ const flows = {
     await p.click('#go'); await p.until(`!document.querySelector('#problem').hidden`); assert.match(await p.run(text('#problem')), /請先寫一句話/);
     await p.file('#file', [path.join(folder, 'base.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
     await p.type('#words', '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('ready');
+    for (const [w, h, letters] of [[390, 844], [412, 836, '130%'], [360, 740]]) { await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');scrollTo(0,0)`); await sleep(120); assert.ok(await p.run(`document.querySelector('#go').getBoundingClientRect().bottom<=innerHeight`), `everything of the form is on one screen at ${w}`); } await p.phone(390, 844);
     // The model answers with something else: it is shown, and there are two ways on.
     await p.click('#go'); await p.until(`!!document.querySelector('.state.odd')`); assert.match(await p.run(text('.card .sent')), /I cannot help/); await every('odd', `document.querySelector('#list').scrollIntoView()`);
     await p.click('text=直接用我的句子'); await p.until(`!!document.querySelector('.state.done')`); assert.equal(await p.run(`document.querySelector('#list .sent').textContent`), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。');
@@ -1925,6 +1927,8 @@ const flows = {
     await p.click('#go'); await p.until(`!!document.querySelector('#list textarea')`); await every('written', `document.querySelector('#list').scrollIntoView()`);
     await p.run(`(()=>{const f=document.querySelector('#list textarea');f.value=f.value.replace('Wind','A soft wind');})()`); await p.click('#list .primary'); await p.until(`document.querySelectorAll('.state.done').length===3`);
     assert.match(await p.run(`document.querySelector('#list .sent').textContent`), /A soft wind/);
+    // Its sentence and its picture go back into the form, and no keyboard comes.
+    await p.type('#words', ''); await p.click('#firstOff'); await p.click('#list [aria-label="把句子和圖放回上面，改了再做"]'); await p.until(`document.querySelector('#words').value.startsWith('她抬頭')&&!document.querySelector('#firstShown').hidden`); assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA'); await sleep(900);
     // Two presses throw one away.
     await p.click('#list [aria-label="刪除這支影片"]'); await sleep(300); assert.equal(await p.run(`document.querySelectorAll('#list .card').length`), 3); await p.click('#list [aria-label="刪除這支影片"]'); await p.until(`document.querySelectorAll('#list .card').length===2`);
     // The choices are there the next time.
