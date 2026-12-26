@@ -80,7 +80,6 @@
   for(const d of document.querySelectorAll('dialog'))pulls(d);
   for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
   for(const [panel,button] of [['history','historyClose'],['info','infoClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());
-  pulls(about.box,about.isOpen,about.close);
   pulls(el('samples'),()=>!el('samples').hidden,()=>noctqHome.samples(false));
  },{once:true});
 })();
