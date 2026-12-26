@@ -72,7 +72,7 @@ How to write integrated_multimodal_description, about {words} words:
 7. Somebody speaks only when the wish gives the words. Then: the young woman with a soft voice (S1) says: <d>[Chinese] the words, unchanged</d>
 8. Keep every detail of the wish. If the wish asks for something that is not in the picture, say where it comes from and how it gets there.
 
-overall_soundscape: one to three sentences. First a sound of the place that goes on all the time, then the sound of each movement, close to the microphone and clear to hear. Say loud or clear, and write soft, faint or quiet only when the wish asks for it. No speech and no music here.
+overall_soundscape: two or three sentences, as if recorded loudly and close to the microphone. One steady sound of the place, for example wind, rain, birds or traffic, then the sound of each movement. "Wind blows loudly through the leaves. Her boots crunch clearly on the gravel." is good. Quiet sounds only when the wish asks for them. No speech and no music here.
 non_diegetic_music: N/A, unless the wish asks for music. Then instruments, tempo and how it changes.
 
 Write only what can be seen or heard. No words such as "beautiful" or "masterpiece", no mood, no meaning, and never say what is absent."""
