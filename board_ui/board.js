@@ -2289,7 +2289,7 @@ function jobPace(jobs,more=jobs){
  const draw={new:fresh??ready??same,ready:ready??fresh??same,same:same??ready??fresh};
  return {first,next:medianDuration(wrote.filter(t=>t.texts>1).slice(0,5).map(t=>t.more/(t.texts-1))),draw,total:draw.new&&draw.new+first,
   sample:medianDuration(rows.map(r=>number(r.t?.sample))),step:medianDuration(rows.map(r=>r.t?.sample>0&&r.steps>0?r.t.sample/r.steps:NaN)),
-  tail:medianDuration(rows.map(r=>r.t?after(r.t):NaN))};
+  tail:medianDuration(rows.map(r=>r.t?after(r.t):NaN))??(rows.some(r=>r.t)?0:null)}; // Measured as nothing is not the same as never measured.
 }
 // So many pictures, each with words of its own. A large model writes several before it leaves the card, see WRITTEN_AT_ONCE and WRITTEN_WITHIN on the server.
 // text: what one more text takes when nobody has measured it yet.
