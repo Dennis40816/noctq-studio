@@ -25,7 +25,7 @@ from noctq_lease import LANGUAGE, SAME_MODELS
 
 KEYS = ('wait', 'load', 'read', 'pose', 'write', 'draw', 'edit', 'end', 'look', 'again', 'hear', 'think', 'talk', 'tell', 'test', 'cut', 'train', 'try')
 IMAGE, BUILT_IN, CLIP, POSE = 'image', 'builtin', 'clip', 'pose'
-AT_ONCE, WITHIN = 8, 45  # The texts that a large model writes while it is there, and the seconds after which it begins no other one.
+AT_ONCE, WITHIN = 12, 150  # The texts that a large model writes while it is there, and the seconds after which it begins none for another job in line. To load it again, and the image model after it, takes longer than two or three texts.
 # Seconds to load one file, measured on an RTX 5060 Ti with 16 GB. They count until this computer has pictures of its own to go by, see Times.
 SECONDS = {'B': 4.5, 'U': 3, 'L': .2, 'S': .2, 'V': .4, 'K': 1, 'C': 7, 'P': 6, 'O': 28, 'Q': 33}
 AFTER_LARGE, ENGINE, END = 4, 10, 3  # Seconds more: after a large model has left, for the start of Basalt itself, and for what comes after the drawing.
@@ -326,9 +326,9 @@ def _text(helper, think=None, context=8192):
 
 
 def early(opts, edit):
-    """Whether a large model may write the words of this job before its turn, together with those of another one. An edit has a picture to look at first, and so has a new picture
-    that is drawn from others. A batch with words of its own writes all of them when it is its turn. See write_waiting() on the board."""
-    return bool(opts.get('expand')) and not edit and not noctq_beside.of(opts) and not any(opts.get(k) for k in ('needs', 'style_ref', 'vary', 'missed', 'style_only'))
+    """Whether a large model may write the words of this job before its turn, together with those of another one. An edit whose picture is still to be drawn has nothing to look at yet,
+    and a new picture that is drawn from others waits for its turn. See write_waiting() on the board."""
+    return bool(opts.get('expand')) and (edit or not noctq_beside.of(opts)) and not any(opts.get(k) for k in ('needs', 'after', 'style_ref', 'missed', 'style_only'))
 
 
 def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):
@@ -339,7 +339,7 @@ def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):
     writer = opts.get('helper') or BUILT_IN
     kind = kind_of(opts, edit)
     draw = draw or TIMES.given.get(kind)
-    return {'what': 'edit' if edit else 'draw', 'count': count, 'vary': bool(opts.get('vary')) and count > 1, 'ready': ready, 'texts': texts, 'others': 0, 'early': early(opts, edit), 'think': opts.get('think'), 'words': written_as(opts, edit),
+    return {'what': 'edit' if edit else 'draw', 'count': count, 'vary': bool(opts.get('vary')) and count > 1, 'ready': ready, 'texts': texts, 'others': 0, 'along': 0, 'early': early(opts, edit), 'think': opts.get('think'), 'words': written_as(opts, edit),
             'writer': writer, 'write': bool(opts.get('expand')), 'missed': bool(opts.get('missed') and (opts.get('expand') or opts.get('expanded')) and not opts.get('style_only')),
             'files': frozenset(filter(None, (CONFIG.unet, CONFIG.clip, CONFIG.vae, opts.get('turbo') and CONFIG.turbo_lora, look.get('lora'), opts.get('pose') and CONFIG.pose_control))),
             'look': opts.get('follow') or '', 'end': TIMES.of(('end', kind)) or END, 'draw': TIMES.of(('draw', kind)) or (max(1, draw - END) if draw else None)}
@@ -347,7 +347,7 @@ def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):
 
 def _at_once(task, left):
     """How many texts a writer has ready before the next picture of this job begins."""
-    return min(AT_ONCE, left, 1 + math.ceil(WITHIN / max(1, _writing(task)))) if task['vary'] and task['writer'] in CONFIG.large else task['texts']
+    return min(AT_ONCE, left) if task['vary'] and task['writer'] in CONFIG.large else task['texts']
 
 
 def in_line(tasks):
@@ -362,8 +362,9 @@ def in_line(tasks):
             if texts >= AT_ONCE or spent >= WITHIN:
                 break
             if other.get('early') and not other['ready'] and (other['writer'], other['think']) == (task['writer'], task['think']):
+                many = min(other['count'] if other['vary'] else 1, AT_ONCE - texts)
                 other.update(ready=True, note='和前面的一起寫')
-                texts, spent, task['others'] = texts + 1, spent + _writing(other), task['others'] + 1
+                texts, spent, task['others'], task['along'] = texts + many, spent + many * _writing(other), task['others'] + many, task['along'] + 1
     return tasks
 
 
@@ -387,7 +388,7 @@ def picture(task):
             now = texts  # Those that are ready are as many as it would write here.
         if task['write'] and (task['vary'] or not done) and not there:
             others = 0 if done else task['others']
-            steps += [{**text, **with_others(others), **({'stays': True} if n < texts + others - 1 or task['missed'] else {})} for n in range(texts + others)]
+            steps += [{**text, **with_others(others and task['along']), **({'stays': True} if n < texts + others - 1 or task['missed'] else {})} for n in range(texts + others)]
         if task['missed']:
             steps.append(text)
         for _ in range(now):

@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'read.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
+const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -531,6 +531,16 @@ test('an estimate that was far off is corrected at once, and another job starts 
 
 test('a long run is counted in minutes, and only its last ten in seconds', () => {
   assert.deepEqual([12000, 7200, 3570, 660, 200, 14].map(ui.longLeft), ['3 小時 20 分', '2 小時', '1 小時', '11 分鐘', ui.formatDuration(210), ui.formatDuration(14)]);
+});
+
+test('a chart that is enlarged keeps the step under the finger and follows the newest one', () => {
+  assert.deepEqual(plain(ui.chartTicks(0, 1000, 5)), {step: 200, at: [0, 200, 400, 600, 800, 1000], digits: 0});
+  assert.deepEqual(plain(ui.chartTicks(.052, .148, 5)), {step: .02, at: [.06, .08, .1, .12, .14], digits: 2});
+  assert.equal(ui.chartTicks(10, 12, 9, 1).step, 1, 'there is no half step');
+  const all = [0, 1000], near = plain(ui.chartZoomed(all, all, 250, 4, 40)); assert.deepEqual(near, [187.5, 437.5]); assert.equal((250 - near[0]) / 250, .25, 'it is where it was');
+  assert.deepEqual(plain(ui.chartZoomed(all, all, 1000, 1e6, 40)), [960, 1000], 'not closer than that'); assert.deepEqual(plain(ui.chartZoomed(near, all, 250, .01, 40)), all, 'and not farther than all');
+  assert.deepEqual(plain(ui.chartKept([-50, 50], all)), [0, 100]); assert.deepEqual(plain(ui.chartKept([980, 1080], all)), [900, 1000]);
+  assert.deepEqual(plain(ui.chartOnward([900, 1000], all, [0, 1030])), [930, 1030], 'the newest'); assert.deepEqual(plain(ui.chartOnward([100, 200], all, [0, 1030])), [100, 200], 'older ones'); assert.equal(ui.chartOnward(null, all, [0, 1030]), null, 'all of it');
 });
 
 test('the curve of a run grows to the right and stays in its box', () => {

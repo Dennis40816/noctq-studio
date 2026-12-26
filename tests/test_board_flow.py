@@ -1540,7 +1540,7 @@ class Helpers(unittest.TestCase):
         stages = set()
         one = self.main.wait(first, ('waiting', 'queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
         self.assertIn('補寫第 2 件（排隊中）', stages)
-        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 2))
+        self.assertEqual((one['prompt'], one['result']['timing']['texts']), ('一碗拉麵\n' + self.MORE, 3), 'the edit in line as well')
         self.assertTrue(.2 < one['result']['timing']['more'] < one['result']['timing']['write'], one['result']['timing'])
         waiting = self.main.job(second)
         self.assertEqual((waiting['prompt'], waiting['options']['typed'], 'expand' in waiting['options']), ('一鍋火鍋\n' + self.MORE, '一鍋火鍋', False))
@@ -1552,9 +1552,39 @@ class Helpers(unittest.TestCase):
         timing = done[1]['result']['timing']
         self.assertEqual((timing['words'], 'write' in timing, 'texts' in timing), ('ready', False, False))
         now = self.main.control('ollama_url')
-        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'], now['loaded']), (2, 3, False), 'once for both, and once for the edit, which has a picture to look at first')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats'], now['loaded']), (1, 3, False), 'once for all of them, also for the edit, which has a picture to look at')
+        self.assertEqual(len(now['asked']['messages'][1].get('images', ())), 0, 'the last one is a new picture again')
         batch = [j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('typed') == '一鍋火鍋']
         self.assertEqual([(j['status'], j['prompt']) for j in batch], [('done', '一鍋火鍋\n' + self.MORE)] * 2)
+
+    def test_the_batches_in_line_get_all_their_words_at_once(self):
+        """Sent one after the other, the same work must not load the large model for each of them."""
+        (first, second, edit), before = self.lined_up({'prompt': '一碗拉麵', 'count': 2, 'vary': True, **self.LARGE}, {'prompt': '一盤水餃', 'count': 3, 'vary': True, **self.LARGE},
+                                                      {'prompt': '中間換成紅色方塊', 'upload': png(picture()), 'count': 2, 'vary': True, **self.LARGE})
+        self.answers(self.ANOTHER)
+        self.main.wait(edit)
+        until = time.monotonic() + 30
+        while (listing := self.main.call('/api/jobs')[1])['active'] and time.monotonic() < until:
+            time.sleep(.1)
+        now, made = self.main.control('ollama_url'), {jid: [j for j in listing['jobs'] if j.get('batch') == jid] for jid in (first, second, edit)}
+        self.assertEqual((now['loads'] - before['loads'], now['loaded']), (1, False), 'once for seven pictures')
+        self.assertEqual([len(jobs) for jobs in made.values()], [2, 3, 2])
+        for jid, text in ((first, '一碗拉麵'), (second, '一盤水餃'), (edit, '中間換成紅色方塊')):
+            self.assertEqual({(j['status'], j['options'].get('typed'), 'expand' in j['options'], 'vary' in j['options'], 'line' in j['options']) for j in made[jid] if j['options'].get('typed')}, {('done', text, False, False, False)})
+            self.assertEqual(len({j['prompt'] for j in made[jid]}), len(made[jid]), 'words of its own for every picture')
+            self.assertEqual(len({j['options']['seed'] for j in made[jid]}), len(made[jid]))
+        self.assertFalse([j for jid in (second, edit) for j in made[jid] if 'write' in j['result']['timing']])
+
+    def test_a_batch_in_line_writes_the_rest_when_it_is_its_turn(self):
+        (first, second), before = self.lined_up({'prompt': '一碗拉麵', 'count': 10, 'vary': True, **self.LARGE}, {'prompt': '一盤水餃', 'count': 4, 'vary': True, **self.LARGE})
+        self.answers(self.ANOTHER)
+        self.main.wait(second, seconds=60)
+        until = time.monotonic() + 60
+        while (listing := self.main.call('/api/jobs')[1])['active'] and time.monotonic() < until:
+            time.sleep(.1)
+        made, now = [j for j in listing['jobs'] if j.get('batch') == second], self.main.control('ollama_url')
+        self.assertEqual((now['loads'] - before['loads'], now['chats'] - before['chats']), (2, 14), 'twelve at once, and the last two')
+        self.assertEqual(([j['status'] for j in made], len({j['prompt'] for j in made}), {j['options']['typed'] for j in made}), (['done'] * 4, 4, {'一盤水餃'}))
 
     def test_a_change_that_waits_for_its_picture_gets_its_words_when_that_is_there(self):
         """Before that the large model would write about a picture that it has never seen."""
@@ -1898,6 +1928,18 @@ class Followed(unittest.TestCase):
         self.assertEqual(self.main.call('/api/jobs', {'prompt': 'fox', 'follow': 'ollama'})[0], 400)
         self.assertEqual(self.main.call('/api/redraw', {'id': refined})[0], 400)
         self.assertEqual(self.main.call('/api/redraw', {'id': 'f' * 32})[0], 404)
+
+    def test_a_picture_that_the_check_warns_about_is_drawn_anew(self):
+        self.addCleanup(self.main.control, mode='ok')
+        self.main.control(mode='same')
+        first = self.main.wait(self.main.submit(prompt='make it blue', upload=png(picture()), seed=5))
+        self.assertEqual(first['result']['checks']['items'][0]['code'], 'unchanged')
+        self.main.control(mode='ok')
+        code, made = self.main.call('/api/redraw', {'id': first['id']})
+        self.assertEqual((code, made['options']['redraw_of'], made['options']['seed'] != 5), (202, first['id'], True))
+        made = self.main.wait(made['id'])
+        self.assertEqual((made['status'], made['result']['checks']['level']), ('done', 'ok'))
+        self.assertEqual(self.main.call('/api/redraw', {'id': made['id']})[0], 400, 'nothing is wrong with this one')
 
     MISSED = [('小孩', '草地上的小孩', 'yes'), ('風箏', '只有一條線', 'no')]
     THERE = [('小孩', '草地上的小孩', 'yes'), ('風箏', '在天空中央', 'yes')]

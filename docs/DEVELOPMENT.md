@@ -257,6 +257,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
+| 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
@@ -301,7 +302,9 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - ComfyUI 預設只留下這張 graph 提到的模型。`KEEPS_LAST` 打開時，補寫和看圖的 graph 也提到上一張圖的載入節點，但不接到任何地方：在的會留著，不在的不會載入。見 `noctq_comfy.beside()`。`Loaded.through()` 和 `Card.before()` 照同一條規則算。
 - 要不要這樣做，只看 `noctq_comfy.KEEPS_LAST`。它還沒有在真的顯示卡上量過，所以現在是關的：graph 和原來一樣，計畫也照原來的規則算。想比較一次時，用環境變數 `NOCTQ_KEEPS_LAST=1` 啟動。測試也只在需要的那一個測試裡打開。
 - `comfy_args` 有 `--cache-ram` 而且記憶體夠時，沒有提到的模型也會留著，見 `keeps()`。
-- 大模型寫字時，會連排隊中的新圖一起寫。哪些可以先寫由 `early()` 決定，工作台的 `write_waiting()` 和計畫的 `in_line()` 都用它。
+- 大模型寫字時，會連排隊中的工作一起寫，改圖和每張各寫一份的批次也算。哪些可以先寫由 `early()` 決定，工作台的 `write_waiting()` 和計畫的 `in_line()` 都用它。
+- 一次最多寫 `AT_ONCE` 份。同一批沒有時間上限，因為再載入一次大模型比多寫幾份久。別的工作超過 `WITHIN` 秒就不再開始寫。
+- 還沒輪到的那幾張，字放在 `batch.words`（正在畫的那一批）或 `options.line.words`（還在排隊的批次）。`read.js` 從這兩個地方顯示。
 - 網頁上的秒數只有一個來源。「怎麼畫」最下面那一行、整批的時間和「畫質」的提示，都用 `/api/steps` 的計畫。正在畫的倒數（動態島）用同一張清單，見 `taskSteps.remains()`。補寫那一頁會蓋住那一行，所以它自己寫大約多幾秒。
 - 新增一種步驟時，改 `KEYS`、`STEPS` 和那件事的函式（例如 `picture()`、`words()`）。會載入模型的程式碼用 `noctq_steps.told.get()(…)` 說出它正在做什麼，沒有成功時說 `'failed'`。
 - `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。

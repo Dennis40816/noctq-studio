@@ -79,7 +79,7 @@ class Bench(unittest.TestCase):
         self.enterContext(mock.patch.multiple(private, HOME=self.home, STYLES=self.styles))
         self.enterContext(mock.patch.object(looks, 'STYLES', self.styles))
         self.enterContext(mock.patch.multiple(daily, HOME=self.home, LORAS=self.loras, STYLES=self.styles, DB=self.db, PLACE=base / 'backup', OUT=self.out, INBOX=self.inbox, CONFIG=config,
-                                              FILES={daily.WEIGHTS: self.loras, daily.REFERENCES: self.inbox, daily.SHARED: base / 'shared', daily.PICTURES: self.out}))
+                                              FILES={daily.WEIGHTS: self.loras, daily.OTHERS: self.loras, daily.REFERENCES: self.inbox, daily.SHARED: base / 'shared', daily.PICTURES: self.out}))
         self.enterContext(mock.patch.multiple(auto, HOME=self.home, PLACE=base / 'backup', STATE=base / 'backup' / 'settings.json'))
         with contextlib.closing(sqlite3.connect(self.db)) as c:
             c.execute('PRAGMA journal_mode=WAL')
@@ -467,7 +467,7 @@ class Private(Bench):
         """Windows gives it only to the account that kept it. After a new installation or a password that somebody else reset, nobody gets it."""
         self.filled()
         auto.remember(folder=str(self.there), daily=True, done={'time': 'x', 'moment': time.time(), 'exposed': 0})
-        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())), (False, None), 'there was none yet')
+        self.assertEqual((auto.view()['lost'], auto.warning(auto.state(), time.time())['id']), (False, 'bare'), 'there was none yet')
         auto.keep_password(WORD)
         self.back_up(password=WORD, lock=auto.state()['lock'])
         held = self.held()
@@ -600,7 +600,7 @@ class Private(Bench):
     def test_another_folder_or_item_ends_a_backup_that_runs(self):
         self.filled()
         real = daily.carry
-        for new in ({'folder': str(self.root / 'other')}, {'skip': ['pictures', 'history', 'loras']}):
+        for new in ({'folder': str(self.root / 'other')}, {'skip': ['pictures', 'history', 'loras', 'results']}):
             self.there = self.root / f'cloud {len(new)} {[*new][0]}'
             turns = []
 
@@ -1162,6 +1162,41 @@ class Restore(Bench):
         self.assertFalse(self.restore()['failed'])
         self.assertEqual(ask('SELECT nth, picked FROM jobs WHERE batch IS NOT NULL ORDER BY id'), [(0, None), (2, None), (1, '2026-12-26T00:00:00+00:00')])
 
+    def test_a_result_that_no_style_uses_comes_back_too(self):
+        self.filled()
+        spare, private_one = '水彩-v1-300.safetensors', '家人-v2-900.safetensors'
+        for name in (spare, private_one, 'half.tmp'):
+            (self.loras / name).write_bytes(b'weights of ' + name.encode())
+        self.back_up(private=['家人'])
+        self.assertIn(f'{daily.OTHERS}/{spare}', self.names())
+        self.assertFalse([name for name in self.names() if '家人' in name or 'half' in name])
+        self.assertIn(f'{daily.OTHERS}/{private_one}', self.held())
+        want, count = {k: v for k, v in tree(self.loras).items() if k != 'half.tmp'}, len(self.names())
+        # A style takes it into use, and lets go of the other one. Both lie there already.
+        about = self.styles / '水彩' / backup.ABOUT
+        about.write_text(json.dumps({'name': '水彩', 'text': '水彩的畫法', 'lora': spare, 'loras': [{'file': spare, 'strength': 1}]}, ensure_ascii=False), 'utf-8')
+        self.back_up(private=['家人'])
+        self.assertEqual([name for name in self.names() if name.endswith('.safetensors')], sorted([f'{daily.OTHERS}/{spare}', f'{daily.WEIGHTS}/水彩-v1-600.safetensors']))
+        self.assertGreater(len(self.names()), count, 'the style and the list are new')
+        self.move_to('two')
+        self.assertFalse(self.restore([*KINDS, *self.names('私人')])['failed'])
+        self.assertEqual(tree(self.loras), want)
+
+    def test_the_pictures_go_back_into_a_folder_that_was_deleted(self):
+        def ask(*lines):
+            with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+                return [c.execute(line).fetchall() for line in lines][-1]
+        self.filled()
+        for n in (2, 3, 4):
+            self.job(n, str(n))
+        ask('CREATE TABLE folders(id TEXT PRIMARY KEY, name TEXT, created TEXT, used TEXT, deleted_at TEXT)', 'ALTER TABLE jobs ADD COLUMN folder TEXT',
+            "INSERT INTO folders VALUES ('a','風景','','1',NULL),('b','人物','','2',NULL)", "UPDATE jobs SET folder='a' WHERE prompt IN ('2','3')", "UPDATE jobs SET folder='b' WHERE prompt='4'")
+        self.back_up()
+        # One folder was deleted, and one of its pictures was put into the other one since. A picture that was taken out of a folder that is there stays out.
+        ask("DELETE FROM folders WHERE id='a'", "UPDATE jobs SET folder=NULL WHERE prompt IN ('2','4')", "UPDATE jobs SET folder='b' WHERE prompt='3'")
+        self.assertFalse(self.restore([daily.HISTORY])['failed'])
+        self.assertEqual(dict(ask('SELECT prompt, folder FROM jobs')), {'一隻狐狸': None, '2': 'a', '3': 'b', '4': None})
+
     def test_a_picture_comes_back_into_its_folder(self):
         def ask(*lines):
             with contextlib.closing(sqlite3.connect(self.db)) as c, c:
@@ -1311,7 +1346,7 @@ class When(Bench):
         self.assertIsNone(auto.due({**now, 'folder': ''}, day(9, 23)))
         self.assertEqual(auto.due({**now, 'daily': False, 'wanted': ['styles']}, day(1, 21)), ['styles'], 'asked for by hand')
         self.assertIsNone(auto.due({**now, 'again': day(9, 23)}, day(9, 22)), 'it failed, and waits')
-        self.assertEqual(auto.due({**now, 'skip': ['pictures', 'history'], 'tried': day(9, 22), 'again': day(9, 23)}, day(9, 23, 1)), ['styles', 'training', 'loras', 'settings'])
+        self.assertEqual(auto.due({**now, 'skip': ['pictures', 'history'], 'tried': day(9, 22), 'again': day(9, 23)}, day(9, 23, 1)), ['styles', 'training', 'loras', 'settings', 'results'])
 
     def test_a_folder_from_an_older_version_begins_nothing_by_itself(self):
         with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir='D:/copies')):
@@ -1337,9 +1372,30 @@ class When(Bench):
         self.assertIsNone(auto.due(auto.state(), moment + 60))
         self.assertTrue(auto.due(auto.state(), moment + 3700))
         auto.settle({'problem': '', **dict.fromkeys(('files', 'bytes', 'used', 'waits', 'missed', 'busy', 'exposed'), 0)}, list(daily.ITEMS))
-        self.assertEqual((auto.warning(auto.state(), time.time()), auto.state()['failed']), (None, None))
+        self.assertEqual((auto.warning(auto.state(), time.time())['id'], auto.state()['failed']), ('bare', None))
         auto.remember(**auto.new_settings({'folder': str(self.there / 'other')}))
         self.assertIsNone(auto.state()['done'], 'that was another folder')
+
+    @unittest.skipIf(secret.available(), 'needs Windows')
+    def test_pictures_that_are_nowhere_else_are_told_once(self):
+        def drawn(days):
+            with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+                c.execute('ALTER TABLE jobs ADD COLUMN archived_at TEXT') if days == 1 else None
+                c.execute('INSERT OR REPLACE INTO jobs(id,prompt,options,status,created) VALUES (?,?,?,?,?)', ('1' * 32, 'x', '{}', 'done', datetime.fromtimestamp(time.time() - days * 86400).astimezone().isoformat()))
+            return auto.warning(auto.state(), time.time())
+        with mock.patch.object(auto, 'CONFIG', mock.Mock(backup_dir='')):
+            self.assertIsNone(drawn(1))
+            self.assertIn('都還沒有備份', drawn(4)['text'])
+        auto.remember(**auto.new_settings({'folder': str(self.there)}))
+        self.assertEqual((auto.view()['bare'], auto.warning(auto.state(), time.time())), (True, None), 'it has not begun')
+        done = {'problem': '', **dict.fromkeys(('files', 'bytes', 'used', 'waits', 'missed', 'busy', 'exposed'), 0)}
+        auto.settle(done, list(daily.ITEMS))
+        self.assertIn('還沒有設密碼', auto.warning(auto.state(), time.time())['text'])
+        auto.remember(skip=['history', 'pictures'])
+        self.assertEqual((auto.view()['bare'], auto.warning(auto.state(), time.time())), (False, None), 'nobody wants them there')
+        auto.remember(skip=[])
+        auto.keep_password(WORD)
+        self.assertEqual((auto.view()['bare'], auto.warning(auto.state(), time.time())), (False, None))
 
     def test_no_test_looks_at_the_disks_of_this_computer(self):
         with mock.patch.object(places, '_kernel', side_effect=AssertionError):
@@ -1417,7 +1473,7 @@ class Served(unittest.TestCase):
         (self.place / 'settings.json').write_text(json.dumps({'folder': str(self.there), 'daily': True, 'tried': time.time() - 3 * 86400}), 'utf-8')
         self.env.start()
         told = self.rest()
-        self.assertEqual((told['failed'], told['warning'], len(list((self.there / '訓練').iterdir()))), (None, None, 1))
+        self.assertEqual((told['failed'], told['warning']['id'], len(list((self.there / '訓練').iterdir()))), (None, 'bare', 1))
 
     def test_by_hand_with_a_password_and_back(self):
         self.training('水彩')
@@ -1445,7 +1501,7 @@ class Served(unittest.TestCase):
         self.rest()
         everything = ask('/api/backup?all=1')[1]
         self.assertEqual((everything['waits'], everything['exposed'], {x['name']: x['private'] for x in everything['names']}), (0, [], {'水彩': False, '家人': True}))
-        self.assertEqual({x['id']: x['files'] for x in everything['items']}, {'styles': 0, 'training': 2, 'loras': 0, 'history': 1, 'pictures': 1, 'settings': 1})
+        self.assertEqual({x['id']: x['files'] for x in everything['items']}, {'styles': 0, 'training': 2, 'loras': 0, 'history': 1, 'pictures': 1, 'settings': 1, 'results': 0})
         self.assertFalse([p for p in self.there.rglob('*') if '家人' in p.name])
         # All of it is lost, and comes back.
         date = ask('/api/backup/dates')[1]['dates'][0]
