@@ -558,7 +558,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     run = batch if batch and batch['current'] == jid else None
     vary = run and opts.get('vary')
     number = len(run['ids']) - 1 if vary else 0
-    if clock and is_large(opts.get('helper')):
+    if clock and is_large(opts.get('helper')) and not ahead.has(key_for(prompt, opts), [opts['seed']]):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
         progress(jid, stage='補寫畫面細節', step=0, total=0)
     with one_text():
@@ -574,6 +574,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
                 write_further(jid, run, number + 1, pictures)
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
+                if clock and still_there():  # Words that were written ahead take no time, and nobody shall learn one from them.
                     clock.way.enter('write', opts['helper'], times=clock.texts)
         elif run:  # The first one may have failed before it had any words. The others are drawn from its files all the same.
             files = {key: name for key, name in reference_names(run['id']).items() if opts.get(key)}
@@ -676,7 +677,7 @@ def write_waiting(jid, opts, clock=None):
             break
     if clock and written:
         clock.texts, clock.more = wrote + written, clock.more + time.monotonic() - began
-    if clock:  # The plan may have counted on more or fewer of them.
+    if clock and (written or still_there()):  # The plan may have counted on more or fewer of them.
         clock.way.enter('write', opts['helper'], times=clock.texts, **noctq_steps.with_others(written))
 
 
@@ -727,6 +728,8 @@ BEGINS = '檢查顯卡與工作佇列'
 def card_now(sure=True):
     """What is on the card and in ComfyUI, for the plan of a new picture. sure: False to ask ComfyUI whether somebody else used it."""
     ours = looker.busy or ahead.running
+    if ahead.running and ahead.helper:
+        return noctq_steps.Card('vision', large=noctq_steps.large_of(ahead.helper))
     kept = LEASE.kept() or ours and 'look' or None
     if kept in ('talk', 'chat', 'vision'):
         return noctq_steps.Card(kept, large=noctq_steps.large_of(noctq_steps.helper_of(LEASE.kept('model')), context=noctq_talk.CONTEXT if kept == 'talk' else 8192))
@@ -738,14 +741,15 @@ def tasks_in_line():
     return [noctq_steps.task_of(json.loads(row['options']), bool(row['reference']), job['count']) for job in moving() if (row := get(job['id']))]
 
 
-def follow_steps(jid, opts, reference):
+def follow_steps(jid, opts, reference, prompt=''):
     """The steps of this job, with a plan that is reckoned again as soon as the card is ours."""
     writes = opts.get('expand') and is_large(opts.get('helper'))
     run = batch if writes and batch and batch['current'] == jid and opts.get('vary') else None
     texts = min(WRITTEN_AT_ONCE, 1 + run['left']) if run else 1
+    ready = bool(writes and 'seed' in opts) and ahead.has(key_for(prompt, opts), [(opts['seed'] + n) % 2**32 for n in range(texts)])
 
     def plan(card):
-        task = noctq_steps.task_of(opts, bool(reference), texts=texts)
+        task = noctq_steps.task_of(opts, bool(reference), texts=texts, ready=ready)
         return noctq_steps.foretell(card, noctq_steps.picture(noctq_steps.in_line([task, *tasks_in_line()])[0] if writes else task))
     ways[jid] = way = noctq_steps.Way(plan, card_now(), bump)
     while len(ways) > 50:
@@ -769,7 +773,7 @@ async def process(jid, opts, reference, prompt):
     global active, generation, redrawing, yielding
     generation = noctq_stop.Generation(jid)
     token = noctq_stop.current.set(generation)
-    way, doing = follow_steps(jid, opts, reference)
+    way, doing = follow_steps(jid, opts, reference, prompt)
 
     def waits(message):
         way.enter('wait', note=message)
@@ -2448,11 +2452,17 @@ async def write_ahead(req):
         ahead.forget(key)
     if not fixed and (seed := ahead.seed(key)) is not None:
         opts['seed'] = seed
-    # A larger model would push the image model out, and an edit has a picture to look at first.
-    ready = bool(key and not opts.get('helper') and active is None and not moving() and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(noctq_ahead.card_is_ours)))
+    # An edit has a picture to look at first. The second text model of ComfyUI would push the image model out for a text that is written in seconds.
+    helper = opts.get('helper')
+    large = helper if is_large(helper) else None
+    ours = functools.partial(noctq_ahead.card_is_ours, noctq_ollama.MODELS.get(large))
+    ready = bool(key and (large or not helper) and active is None and not moving() and (ahead.running or idle() and not looker.busy and await asyncio.to_thread(ours)))
     if ready:
-        ready = await ahead.write(key, opts['seed'], fixed, lambda: details_for(opts, prompt, ()), lambda: idle() and noctq_ahead.card_is_ours(), CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'])
-        looker.start()
+        count = min(WRITTEN_AT_ONCE, b['count']) if large and opts.get('vary') else 1
+        ready = await ahead.write(key, opts['seed'], fixed, lambda seed, number: details_for({**opts, 'seed': seed}, prompt, (), number), lambda: idle() and ours(),
+                                  CONFIG.keep_warm_seconds if opts.get('keep_warm') is None else opts['keep_warm'], count, large)
+        if not ahead.wanted:  # Newer words come first. Whoever looks at pictures would take the card from the model that writes them.
+            looker.start()
     return reply({'ready': ready, **({'text': ahead.words(key)} if ready else {})})
 
 

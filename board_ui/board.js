@@ -52,7 +52,7 @@ const rewords=()=>!usesText()&&intent==='edit'&&writeKind()==='edit'&&!extendTo(
 const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails()||writtenFirst()||rewords();
 // The box holds words that were written and not changed since, and what they were written from is known.
 const writtenFirst=()=>usesText()&&writesNow()&&!!written?.from&&written.text===prompt.value;
-varyWords.onchange=()=>{touchComposer();save();setButton();};
+varyWords.onchange=()=>{touchDrawing();save();setButton();planAhead();};
 let candidates=null;
 // How many are drawn: what the sentence says, or what was chosen. NaN while the field holds no number.
 const countNow=()=>noctqPlan.now('count')??(quantity.validity.valid?quantity.valueAsNumber:NaN);
@@ -71,7 +71,7 @@ function candidateNotice(){
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
-quantity.oninput=()=>{noctqPlan.tap('count');touchComposer();setButton();};
+quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();planAhead();};
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();};
 quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity())el('setOpen').focus();}};
 let studio=null,talk=null,island=null;
@@ -814,33 +814,35 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&!otherHelper()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
+ el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&aheadWrites()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
 // The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
-const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,text:'',going:false,other:false};
+const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,count:0,text:'',going:false,other:false};
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
-const aheadReady=()=>ahead.ready===composerRevision;
+// A large model writes the words of all the pictures while it is there. Otherwise it would have to come back for the second one. The other one that ComfyUI has does not write ahead.
+const aheadWrites=()=>helper.value!=='clip',aheadCount=()=>slowHelper()&&varyWords.checked&&varies()?countNow()||1:1;
+const aheadReady=()=>ahead.ready===composerRevision&&ahead.count>=aheadCount();
 // How the picture is drawn says nothing to the one who writes, so words that are ready stay.
-const touchDrawing=()=>{const ready=aheadReady();touchComposer();if(ready)ahead.ready=composerRevision;};
+const touchDrawing=()=>{const ready=ahead.ready===composerRevision;touchComposer();if(ready)ahead.ready=composerRevision;};
 const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
 // It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
  const plan=dropAhead();
- if(!aheadCheck.checked||!usesText()||otherHelper()||!writesDetails()||artNow()?.gaps){ahead.going=false;return;}
+ if(!aheadCheck.checked||!usesText()||!aheadWrites()||!writesDetails()||artNow()?.gaps){ahead.going=false;return;}
  const other=!!ahead.other;ahead.other=false;
  ahead.timer=setTimeout(async()=>{
   const revision=composerRevision;let ready=false;
   if(document.hidden||sending||assisting||isBusy()){ahead.other=other;planAhead(4000,tries);return;}
   try{
-   const words=effectiveEdit(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true})),Number(keepWarm.value)));
+   const words=effectiveEdit(),count=aheadCount(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true,...(count>1?{count,vary:true}:{})})),Number(keepWarm.value)));
    if(sent===ahead.sent&&aheadReady()&&!other)return;
    ahead.going=true;noctqPlan.adds();
-   const r=await fetch('/api/write-ahead',{method:'POST',signal:AbortSignal.timeout(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:other?JSON.stringify({...JSON.parse(sent),other:true}):sent});
-   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.anew=!!told.text&&!told.text.startsWith(words);ahead.text=!told.text?'':ahead.anew?told.text:told.text.slice(words.length);}
+   const r=await fetch('/api/write-ahead',{method:'POST',signal:patience(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:other?JSON.stringify({...JSON.parse(sent),other:true}):sent});
+   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.count=count;ahead.anew=!!told.text&&!told.text.startsWith(words);ahead.text=!told.text?'':ahead.anew?told.text:told.text.slice(words.length);}
   }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;noctqPlan.adds();}} // It only saves time. The picture writes its own words then.
   if(revision!==composerRevision||plan!==ahead.plan)return;
   if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
