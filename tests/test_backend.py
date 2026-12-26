@@ -341,6 +341,14 @@ class ShortPrompts(unittest.TestCase):
                 self.assertGreater(len(asked), 1)
                 self.assertEqual({'does not want to see this in the picture: 雨傘' in request for request in asked}, {bool(avoid)}, 'every round hears of it')
 
+    def test_a_long_request_is_not_written_shorter(self):
+        long = '老街上有一位旅人慢慢走著。' * 8
+        more = '石板路面映著暖黃色的燈光，兩旁的木造店家掛著紙燈籠，屋簷下擺著陶甕和竹籃，遠處的山影是深藍色，雨後的積水照出天空，牆角長著青苔，一隻黑貓蹲在階梯旁邊看著街道。'
+        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: more):
+            self.assertTrue(expand.expand(long, '16:9', 7).startswith(long), 'a new picture keeps the words and gets details')
+            self.assertTrue(expand.instruct(long, [], 7).startswith(long), 'so does an edit')
+            self.assertFalse(expand.instruct('讓她揮手', [], 7).startswith('讓她揮手'), 'a short one is written as a whole')
+
     def test_only_the_first_answer_gets_the_direction(self):
         long = '老街上有一位旅人慢慢走著。' * 8
         for text, detail, own in (('一碗拉麵', '200-300', False), (long, '200-300', False), (long, '200-300', True), ('一碗拉麵', 'rich', False)):

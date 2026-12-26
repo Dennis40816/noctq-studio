@@ -524,7 +524,8 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
 
     number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time.
     own: the sentence of the person stands in front of the written text, or behind it only new details are added. Without it the writer
-    says the whole of it anew, and the image model gets only that.
+    says the whole of it anew, and the image model gets only that. A long request without a
+    length in numbers stays all the same, because writing it anew would make it shorter.
     avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that."""
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '') + ('\n' + AVOIDED.format(avoid) if avoid else '')
@@ -534,7 +535,7 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
         return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number)
     if not is_short(text):
         _long_enough(text, detail, more)
-    if more or own and not is_short(text):
+    if more or not is_short(text) and (own or not span(detail)):
         added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
@@ -555,7 +556,7 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
         return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
     if not is_short(text, len(pictures) > 1):
         _long_enough(text, detail, more)
-    if more or own and not is_short(text, len(pictures) > 1):
+    if more or not is_short(text, len(pictures) > 1) and (own or not span(detail)):
         added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)

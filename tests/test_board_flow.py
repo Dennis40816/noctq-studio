@@ -210,7 +210,7 @@ class BoardFlow(unittest.TestCase):
         self.main.control(writer=self.ANOTHER)
         self.main.submit(prompt='一碗蕎麥麵', expand=True, count=3, vary=True)
         self.batch_end()
-        self.assertEqual(self.words_of('一碗蕎麥麵', 3), ['一碗蕎麥麵\n' + self.ANOTHER.replace('<number>', n) for n in '123'])
+        self.assertEqual(self.words_of('一碗蕎麥麵', 3), [self.ANOTHER.replace('<number>', n) for n in '123'])
         first, second = self.main.control()['asked'][-3:-1]
         self.assertNotIn('This is number', first)
         self.assertIn('The camera is far away', second)
@@ -242,7 +242,7 @@ class BoardFlow(unittest.TestCase):
     def test_the_own_sentence_stays_in_front_of_what_the_helper_wrote(self):
         wrote = '雜技演員站在空曠的練習場中央，頭上頂著一疊書，手裡拿著綠色氣球，柔和的日光從左側照來，背景是黃色的木欄杆。'
         self.main.control(writer=wrote)
-        job = self.main.wait(self.main.submit(prompt='雜技演員騎獨輪車', expand=True))
+        job = self.main.wait(self.main.submit(prompt='雜技演員騎獨輪車', expand=True, own_words=True))
         self.assertEqual((job['prompt'], job['options']['typed']), ('雜技演員騎獨輪車\n' + wrote, '雜技演員騎獨輪車'))
 
     def test_the_original_sentence_is_used_when_no_details_come(self):
@@ -320,8 +320,10 @@ class BoardFlow(unittest.TestCase):
         written = '女子舉起右手向鏡頭揮手，手掌張開，手指自然分開，手肘微彎，臉上帶著微笑，其他部分和原圖相同。'
         self.main.control(writer=written)
         for style in ({}, {'style': self.LOOK}):
-            job = self.main.wait(self.main.submit(prompt='讓她揮手', upload=png(picture()), expand=True, **style))
+            job = self.main.wait(self.main.submit(prompt='讓她揮手', upload=png(picture()), expand=True, own_words=True, **style))
             self.assertTrue(self.words_in(job['id'], '5').startswith('讓她揮手\n' + written), job['prompt'])
+            anew = self.main.wait(self.main.submit(prompt='讓她揮手', upload=png(picture()), expand=True, **style))
+            self.assertTrue(self.words_in(anew['id'], '5').startswith(written), anew['prompt'])
 
     def test_the_style_of_a_picture_goes_along_a_row_of_edits(self):
         base = self.main.wait(self.main.submit(prompt='一位女子站在書店裡', style=self.LOOK))['id']
@@ -537,7 +539,7 @@ class BoardFlow(unittest.TestCase):
             job = self.main.wait(self.main.submit(expand=True, own_words=True, **body))
             self.assertEqual((job['status'], job['prompt'], job['options']['typed']), ('done', f'{long}. {more}', long), job)
             anew = self.main.wait(self.main.submit(expand=True, **body))
-            self.assertEqual((anew['status'], anew['prompt'], anew['options']['typed']), ('done', more, long), anew)  # Written anew, the words stay with the job.
+            self.assertEqual((anew['status'], anew['prompt'], anew['options']['typed']), ('done', f'{long}. {more}', long), anew)  # Writing it anew would make it shorter.
 
     def test_details_can_be_read_before_anything_is_drawn(self):
         before = len(self.main.call('/api/jobs')[1]['jobs'])
@@ -1340,7 +1342,7 @@ class Helpers(unittest.TestCase):
     def test_the_larger_model_writes_for_a_picture_job_and_leaves_the_card(self):
         long = '把畫面中央的橢圓改成深紅色的方塊，邊緣清楚，放在原本的位置，光線方向不變。背景的線條、顏色和取景都維持不變，方塊表面平滑，沒有其他新物件。'
         self.answers(long)
-        for body, sent in (({'prompt': '一碗拉麵'}, '一碗拉麵\n' + long), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, '中間換成紅色方塊\n' + long)):
+        for body, sent in (({'prompt': '一碗拉麵'}, long), ({'prompt': '中間換成紅色方塊', 'upload': png(picture())}, long)):
             job = self.main.wait(self.main.submit(expand=True, helper='ollama', **body))
             self.assertEqual((job['status'], job['prompt'], job['options']['helper']), ('done', sent, 'ollama'), job)
         seen = self.main.control('ollama_url')
@@ -1406,7 +1408,7 @@ class Helpers(unittest.TestCase):
         while not (listing := self.main.call('/api/jobs')[1])['last_batch'] and time.monotonic() < until:
             time.sleep(.1)
         jobs = listing['jobs'][:4]
-        self.assertEqual([j['prompt'] for j in jobs], ['一碗拉麵\n' + self.ANOTHER.replace('<number>', n) for n in '4321'])
+        self.assertEqual([j['prompt'] for j in jobs], [self.ANOTHER.replace('<number>', n) for n in '4321'])
         self.assertEqual({(j['status'], j['options']['typed'], j['options']['helper'], j['options']['expanded']) for j in jobs}, {('done', '一碗拉麵', 'ollama', True)})
         self.assertEqual(len({j['options']['seed'] for j in jobs}), 4)
         *later, first = [j['result']['timing'] for j in jobs]
@@ -1426,7 +1428,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual((run['left'], run['vary'], run['texts']), (5, True, 5), 'the page counts the time of the texts that are still to be written')
         self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
         job = self.main.wait(jid)
-        self.assertEqual((job['status'], job['prompt']), ('done', '一碗拉麵\n' + self.ANOTHER.replace('<number>', '1')))
+        self.assertEqual((job['status'], job['prompt']), ('done', self.ANOTHER.replace('<number>', '1')))
         self.assertLess(time.monotonic() - started, 6)
         now = self.main.control('ollama_url')
         self.assertEqual((now['chats'], now['loaded']), (before + 2, False))
@@ -1443,7 +1445,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(self.main.control('ollama_url')['loaded'], False)
         self.assertIsNone(self.main.call('/api/jobs')[1]['active'])
 
-    LARGE = {'expand': True, 'helper': 'ollama'}
+    LARGE = {'expand': True, 'helper': 'ollama', 'own_words': True}
     MORE = '碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
 
     def lined_up(self, *bodies):
@@ -1460,7 +1462,7 @@ class Helpers(unittest.TestCase):
     def test_the_words_of_the_jobs_in_line_are_written_while_the_large_model_is_there(self):
         self.main.control('ollama_url', delay=.3)
         (first, edit, second, plain), before = self.lined_up({'prompt': '一碗拉麵', **self.LARGE}, {'prompt': '中間換成紅色方塊', 'upload': png(picture()), **self.LARGE},
-                                                             {'prompt': '一鍋火鍋', 'count': 2, 'vary': False, **self.LARGE}, {'prompt': '一杯茶', 'expand': True})
+                                                             {'prompt': '一鍋火鍋', 'count': 2, 'vary': False, **self.LARGE}, {'prompt': '一杯茶', 'expand': True, 'own_words': True})
         stages = set()
         one = self.main.wait(first, ('waiting', 'queued', 'running', 'done', 'failed'), where=lambda j: stages.add(j['stage']) or j['status'] == 'done')
         self.assertIn('補寫第 2 件（排隊中）', stages)
@@ -1894,7 +1896,7 @@ class Followed(unittest.TestCase):
         self.assertEqual((self.main.wait(first)['options'].get('expanded'), again['options']['detail']), (None, '300-500'), 'sent as typed, and written out the way that was chosen')
         # The words went out as they were typed, and that was not enough. This time the writer looks at the base as well.
         self.assertEqual((again['options']['expanded'], again['options']['typed']), (True, '大衣改成紅色'))
-        self.assertTrue(again['prompt'].startswith('大衣改成紅色\n'), again['prompt'])
+        self.assertIn('大衣改成紅色', again['prompt'])
         self.assertTrue(again['options']['sent'].endswith('\n必須做到：大衣是紅色。'), again['options']['sent'])
         self.assertEqual(self.main.call(again['reference_url'], raw=True)[0], 200)
         self.assertEqual(self.compared(again['id'])['level'], 'ok')
