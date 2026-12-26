@@ -335,24 +335,34 @@ class ShortPrompts(unittest.TestCase):
 
                 def answer(system, request, **_):
                     asked.append(request)
-                    return f'畫面第{len(asked)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+                    return f'畫面第{len(asked)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。上面沒有任何刮痕，看起來像是剛擦過一樣乾淨。'
                 with mock.patch.object(expand, 'ask_during_job', answer):
                     expand.expand(text, '16:9', 7, detail='200-300', avoid=avoid)
                 self.assertGreater(len(asked), 1)
                 self.assertEqual({'does not want to see this in the picture: 雨傘' in request for request in asked}, {bool(avoid)}, 'every round hears of it')
 
+    def test_a_long_request_is_not_written_shorter(self):
+        long = '老街上有一位旅人慢慢走著。' * 8
+        more = '石板路面映著暖黃色的燈光，兩旁的木造店家掛著紙燈籠，屋簷下擺著陶甕和竹籃，遠處的山影是深藍色，雨後的積水照出天空，牆角長著青苔，一隻黑貓蹲在階梯旁邊看著街道。'
+        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: more):
+            self.assertTrue(expand.expand(long, '16:9', 7).startswith(long), 'a new picture keeps the words and gets details')
+            self.assertTrue(expand.instruct(long, [], 7).startswith(long), 'so does an edit')
+            self.assertFalse(expand.instruct('讓她揮手', [], 7).startswith('讓她揮手'), 'a short one is written as a whole')
+
     def test_only_the_first_answer_gets_the_direction(self):
-        for text, detail in (('一碗拉麵', '200-300'), ('老街上有一位旅人慢慢走著。' * 8, '200-300'), ('一碗拉麵', 'rich')):
+        long = '老街上有一位旅人慢慢走著。' * 8
+        for text, detail, own in (('一碗拉麵', '200-300', False), (long, '200-300', False), (long, '200-300', True), ('一碗拉麵', 'rich', False)):
             asked, told = [], iter(range(1000))
 
             def answer(system, request, **_):
                 asked.append(request)
-                return f'畫面第{next(told)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+                return f'畫面第{next(told)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。上面沒有任何刮痕，看起來像是剛擦過一樣乾淨。'
             with mock.patch.object(expand, 'ask_during_job', answer):
-                expand.expand(text, '16:9', 7, detail=detail, number=3)
+                written = expand.expand(text, '16:9', 7, detail=detail, number=3, own=own)
+            self.assertEqual(written.startswith(text), own, 'the sentence of the person is in front only when they ask for it')
             self.assertGreater(len(asked), 1)
             self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
-            self.assertEqual([f'The request again: {text}' in request for request in asked], [len(text) < 9] + [False] * (len(asked) - 1), 'a short one stands at the end as well')
+            self.assertEqual([f'The request again: {text}' in request for request in asked], [not own] + [False] * (len(asked) - 1), 'what is written anew hears the request at the end as well')
 
     def test_a_length_in_numbers(self):
         for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
