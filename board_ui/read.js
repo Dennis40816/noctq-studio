@@ -73,10 +73,10 @@ window.noctqRead=(()=>{
   // Free the large viewer for a tap or a pinch here. Back returns to the view that opened us.
   if(imagePreview.open){
    if(!dialog.open){
-    const trigger=previewTrigger,list=previewList,leads=previewLeads;
-    returnTo=()=>{openImagePreview(job,trigger,list,leads);imagePreview.classList.remove('bare');};
+    const trigger=previewTrigger,list=previewList,details=detailsSheet.open;
+    returnTo=()=>{openImagePreview(jobOf(job.id)??job,trigger,list,null);if(details)showDetails();};
    }
-   imagePreview.close();
+   detailsSheet.close();imagePreview.close();
   }
   if(dialog.open&&ids.includes(job.id)){
    if(ids[at]!==job.id)select(ids.indexOf(job.id));
@@ -107,7 +107,7 @@ window.noctqRead=(()=>{
  function leave(){
   if(!dialog.open)return;
   returnTo=null;dialog.close();island?.close();studio.library(false);studio.info(false);
-  document.querySelector('.batch-dialog[open]')?.close();
+  for(const d of document.querySelectorAll('.batch-dialog[open],#diagnoseDialog[open]'))d.close();
  }
  dialog.addEventListener('close',()=>{
   if(dialog.open)return;
@@ -130,7 +130,7 @@ window.noctqRead=(()=>{
  el('readUse').onclick=()=>panel(choices.hidden?choices:null);
  el('readEdit').onclick=()=>{const j=current();leave();studio.change(j);};
  el('readReuse').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();studio.reuse(j);};
- el('readShow').onclick=()=>{const j=current(),group=ids.length>1;leave();if(group)studio.pick(j.id);else studio.show(j);};
+ el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,()=>ids.map(jobOf).filter(Boolean));
  el('readCopy').onclick=()=>{
   const all=noctqWords.parts;
   if(all.length>1)panel(choices.hidden?choices:null);
@@ -146,7 +146,7 @@ window.noctqRead=(()=>{
  };
  el('readBase').querySelector('button').onclick=e=>{
   const base={...largeOf(e.currentTarget.querySelector('img'))[0],title:'底圖',created:''};
-  openImagePreview(base,e.currentTarget,()=>[...pictures(),base],false);
+  openImagePreview(base,e.currentTarget,()=>[...pictures(),base]);
  };
  // windows.js handles downward pulls. A pinch or a vertical scroll is never a page turn.
  body.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null;},{passive:true});

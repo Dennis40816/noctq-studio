@@ -25,7 +25,7 @@ export async function leftSigns({p, control, ollama, shown, make, isle, send}) {
     }
   };
   await p.phone(412, 836);
-  await check('controls', ['#noticeClose','#memoryClose','#infoClose','#talkClose','#toastClose','#promptPairClose','#backToDraft','#keysDialog button','#diagnoseCopy','#importUp','#trainAdd','#picDrop','#backupStop','#trainStop','.layer-back','#wideCopy', '#talkStop', '#talkSend', '#removeStyle', '#deedSave', '#canvasLarge', '#addImage', '#rm1', '#rm2', '#phoneCopy',
+  await check('controls', ['#noticeClose','#memoryClose','#infoClose','#talkClose','#toastClose','#promptPairClose','#backToDraft','#keysDialog button','#diagnoseCopy','#importUp','#trainAdd','#picDrop','#backupStop','#trainStop','.layer-back','#wideCopy', '#talkStop', '#talkSend', '#removeStyle', '#previewSave', '#canvasLarge', '#addImage', '#rm1', '#rm2', '#phoneCopy',
     '#workflowInspector .image-preview-close', '#compareDialog .image-preview-close', '#placesDialog .icon', '#diagnoseDialog .icon'], false);
   await p.click('#homeArt'); await p.until(shown('#styleOpen'));
   await check('styles', ['#styleOpen']);
@@ -56,7 +56,11 @@ export async function leftSigns({p, control, ollama, shown, make, isle, send}) {
   await p.click('#queueList button'); await p.until('!data.active&&wasStopped(data.jobs[0])');
   await p.click('#queueDialog .image-preview-close'); await p.until('studio.home()');
   await control({steps_delay: .01}); await make('河邊有一盞燈');
-  await p.click('#deeds summary'); await p.click('#canvasInfo'); await p.until(shown('#info'));
-  await check('information', ['#infoActions button:last-child']);
+  await p.click('#canvasLarge'); await p.until('imagePreview.open');
+  await check('picture', ['#previewStar', '#previewRefine', '#previewRedo', '#previewEdit', '#previewSave', '#previewFolder', '#previewDrop']);
+  await p.click('#imagePreviewMenu summary'); await p.click('#previewInfo'); await p.until(shown('#info'));
+  await check('information', ['#infoClose']);
+  await p.click('#infoClose'); await p.until('imagePreview.open&&!document.querySelector("#info").open');
+  await check('returned', ['#previewDrop']);
   assert.deepEqual(wrong, []);
 }

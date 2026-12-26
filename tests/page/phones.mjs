@@ -3,9 +3,9 @@
 export const PHONES = [[390, 844], [360, 640], [844, 390], [740, 330]]; // upright and turned
 
 export const OVERLAPS = `(()=>{
-  const LAYER='.composer,#desktop:not(.wall)>#stage>#canvasToolbar,.drawer,.side,.history,.sheet,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#newPicture,#homeWays,#islePill,#isleSheet,#isleShade,#setShade,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
+  const LAYER='.composer,#desktop:not(.wall)>#stage>#canvasToolbar,.drawer,.side,.history,.sheet,#previewMoreList,#styleAnswer,#toast,#tipBubble,#fan,.topbar,#newPicture,#homeWays,#islePill,#isleSheet,#isleShade,#setShade,#notice,#trainCutRow,#trainSlide,#trainVersions,#artOwnRow,.side-head,.bulk',
     MEANT='.tile-drop,.ref-remove,.tip,.select-hit,.select-job,.job-family,.tile-count,.four-more,.fan-number,.batch-star,.exhibit-large,.batch-deeds,.batch-open,.train-card .icon,#reelAll,#reelTop,#bigDrop,#bigCount,#talkDown,#runtimeOpen,.i-hit,#infoCopy,#liveRing'; // small, and in a corner of a picture or at the end of a list
-  const out=new Set(),w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body;
+  const out=new Set(),w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??document.body;
   const name=e=>{const q=e.closest('[id]');return e.tagName.toLowerCase()+(q&&q!==e?' in #'+q.id:e.id?'#'+e.id:'')+' "'+(e.getAttribute('aria-label')||e.textContent).trim().slice(0,14)+'"';},layer=e=>e.closest(LAYER),meant=e=>!!e.closest(MEANT);
   const unseen=e=>{for(let q=e;q&&q!==document.body;q=q.parentElement){const s=getComputedStyle(q);if(s.clipPath==='inset(50%)'||s.pointerEvents==='none')return true;}return !e.checkVisibility({visibilityProperty:true,opacityProperty:true});};
   const clip=(e,r)=>{let b={l:Math.max(0,r.left),t:Math.max(0,r.top),r:Math.min(w,r.right),b:Math.min(h,r.bottom)};
@@ -36,7 +36,7 @@ export const OVERLAPS = `(()=>{
 // What a finger can hardly hit. It counts how far a control answers around its middle, so a small sign with room around it is fine.
 export const SMALL = `(()=>{
   const MEANT='.tile,.tile-drop,.four-more.tight,#pick1,#pick2,.select-hit,.select-job,.batch-star,#infoCopy,#liveRing,#saidWords,p a,li a,.hint a,#baseNote a,#modelList a', // in a corner of a picture, or in the middle of a sentence
-    open=[...document.querySelectorAll('dialog[open]')],w=innerWidth,h=innerHeight,root=open.find(d=>d.contains(document.elementFromPoint(w/2,h/2)))??open.at(-1)??document.body,over=document.querySelector('#history:not([hidden]),#canvasToolbar .pop[open]>.sheet')?.getBoundingClientRect(),out=[];
+    open=[...document.querySelectorAll('dialog[open]')],w=innerWidth,h=innerHeight,root=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open.at(-1)??document.body,over=document.querySelector('#history:not([hidden]),#canvasToolbar .pop[open]>.sheet')?.getBoundingClientRect(),out=[];
   for(const e of root.querySelectorAll('button,a[href],summary,select,input:not([type=file],[type=hidden])')){
     if(e.disabled||e.closest(MEANT)||!e.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const own=e.closest('label')??e,r=own.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,mine=(a,b)=>{const hit=a>=0&&b>=0&&a<w&&b<h&&document.elementFromPoint(a,b);return !!hit&&own.contains(hit);};

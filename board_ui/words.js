@@ -73,6 +73,5 @@ window.noctqWords=(()=>{
  after.onchange=label;
  setIcon(el('previewCopy'),'複製或再用這些字',COPY);
  el('previewCopy').onclick=()=>noctqRead.from(previewJob,true);
- el('infoWords').onclick=()=>noctqRead.from(everyJob().find(j=>j.id===studio.current()),true);
  return {show,reset,of:partsOf,get parts(){return parts;}};
 })();
