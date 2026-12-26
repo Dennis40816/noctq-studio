@@ -51,9 +51,10 @@ const noctqFour=(()=>{
   });
  }
  // The button on the fourth cell: how many have no cell. It leads to all of them.
- function rest(b,total,lay,left=0,top=0){
+ // short: that cell has words of its own, and a long name would lie on them.
+ function rest(b,total,lay,left=0,top=0,short=false){
   b.hidden=!lay||total<5;if(b.hidden)return;
-  const at=lay.boxes[3],small=lay.h<76||lay.w<84,words=small?'+'+(total-4):'還有 '+(total-4)+' 張';if(b.textContent!==words)b.textContent=words;b.classList.toggle('tight',small);
+  const at=lay.boxes[3],small=lay.h<76||lay.w<84,words=small||short?'+'+(total-4):'還有 '+(total-4)+' 張';if(b.textContent!==words)b.textContent=words;b.classList.toggle('tight',small);b.classList.toggle('short',short&&!small);b.classList.toggle('slim',small&&lay.h>=76);
   b.setAttribute('aria-label','還有 '+(total-4)+' 張，全部一起看');
   b.style.left=left+at.x+lay.w+'px';b.style.top=top+at.y+lay.h+'px';
  }

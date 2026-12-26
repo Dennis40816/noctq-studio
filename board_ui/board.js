@@ -337,7 +337,7 @@ if(PAGE.helperClip)HELPERS.clip=(uncensored(PAGE.helperClip)?'Qwen3-VL 8B Uncens
 const plainName=s=>s.replace(/^\s*去審查\s*/,'').replace(/\s*[（(]?\b(?:basalt|ollama|comfyui)\b[）)]?\s*$/i,'').trim()||s;
 const LARGE=JSON.parse(PAGE.largeModels||'[]');
 for(const [id,tag,called] of LARGE){ // The full name can be as long as the menu: owner/Qwen3.6-35B-A3B-Uncensored-…:Q4_K_M is shown as Qwen3.6-35B · Ollama.
- const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];const engine=' · '+(id.startsWith('basalt')?'Basalt':'Ollama');let label=(plainName(called??'')||size||name)+engine;
+ const name=tag.split('/').pop(),size=name.match(/^.*?\d+B\b/i)?.[0];const engine=' · '+(id.startsWith('basalt')?'Basalt':'Ollama');let label=(plainName(called??'').split('/').pop()||size||name)+engine;
  if(Object.values(HELPERS).includes(label))label=name+engine; // Two of the same size are told apart by their full names.
  HELPERS[id]=label;
 }
@@ -422,8 +422,12 @@ function setHelper(name,level='off'){helper.value=helperNamed(name)??'builtin';i
 function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').append(btn('打開圖庫',()=>{err();studio.browse();},'text-action'));el('error').hidden=!t;}
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
+// A window lies over the whole page, so a message stands in the one on top.
+const TOPMOST=['#wordsDialog','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
+function hostToast(){const host=TOPMOST.map(list=>document.querySelector(':is('+list+')[open]')).find(Boolean)??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));}
+document.addEventListener('close',e=>{if(e.target.contains(el('toast')))hostToast();},true); // It goes on without the window.
 function hideToast(){
- const host=document.querySelector('#wordsDialog[open]')??document.querySelector('#picDialog[open],#imagePreview[open]')??document.querySelector('#diagnoseDialog[open]')??document.querySelector('.batch-dialog[open],#trainDialog[open],#styleDialog[open],#draftsDialog[open],#placesDialog[open]')??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));
+ hostToast();
  clearTimeout(toastTimer);el('toast').hidden=true;el('undoArchive').hidden=true;undoAction=null;}
 // undo: true restores the last archived rows, a function undoes something else, or does what label says. again: it has been said, and only stays longer.
 function toast(t,undo=false,label='復原',again=false){
@@ -1262,7 +1266,7 @@ function styleField(key,value=''){
 let menuTurn=0;
 artMenu.addEventListener('toggle',async()=>{
  const turn=++menuTurn;if(!artMenu.open)return;
- artOrder=artUsed();renderArt();void readOwnLooks().catch(()=>{});
+ artOrder=artUsed();renderArt();artMenu.querySelector('.sheet').scrollTop=el('artFields').scrollTop=0;void readOwnLooks().catch(()=>{});
  while(artMenu.open&&turn===menuTurn){const read=await readTrained();renderArt();if(read)return;await new Promise(ok=>setTimeout(ok,2000));}
 });
 // A picture that has this shape already cannot grow to it.
@@ -1699,7 +1703,7 @@ const about=(()=>{
   box.classList.toggle('open',open);
   place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j));place.onclick=()=>noctqFolders.show(placeOf(j));}
   words.replaceChildren(text(j));if(open&&written){const p=document.createElement('p'),b=document.createElement('b');b.textContent='補寫後送出的全文，共 '+written.length.toLocaleString()+' 字';p.append(b,written);words.append(p);}words.classList.toggle('open',open);if(open)words.scrollTop=0;
-  el('aboutFacts').textContent=[j.result?'':j.status==='failed'?'沒畫成':j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
+  el('aboutFacts').textContent=[j.result?'':j.status==='failed'?noPicture(j):j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
   const many=group.length>1&&!j.archived_at,series=j.archived_at?null:seriesOf(j),like=x=>saysOf(x)===saysOf(j)&&(x.options?.previous??'')===(j.options?.previous??'');
   // Several pictures from one sentence stand side by side, and the sentence is told once.
   const mates=series?.jobs??(many?group.filter(like).reverse():[]),row=mates.length>1||series?.total>1;
@@ -3493,6 +3497,8 @@ prompt.addEventListener('blur',()=>{if(finger.matches)prompt.scrollTop=0;}); // 
 // The line that is written in stays in sight when the keyboard comes up.
 addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.selectionEnd===prompt.value.length)prompt.scrollTop=prompt.scrollHeight;});
 {
+ // The drawer stands before its button in the page. So the Tab key is led into it, and back from its first way.
+ el('moreOpen').addEventListener('keydown',e=>{const first=e.key==='Tab'&&!e.shiftKey&&[...el('moreBox').querySelectorAll('button:not([disabled]),a[href],summary')].find(x=>x.checkVisibility());if(first){e.preventDefault();first.focus();}});
  // Whatever is chosen in the drawer takes its place.
  el('moreBox').addEventListener('click',e=>{const way=e.target.closest('.way');if(way&&way.localName!=='summary')openMore(false);});
  el('wayPick').onclick=()=>{studio.browse();if(!managing)el('manage').click();};
@@ -4253,6 +4259,11 @@ function createStudio(){
  el('bigDrop').onclick=e=>{if(!samePress(e)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
   if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!e.target.closest('[data-way=historyToggle]')&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!document.querySelector('dialog[open]'))openHistory(false);
+ });
+ // On a phone the talk and the panel of a picture lie over the page like every other sheet, so a press on the free strip above them closes them too.
+ document.addEventListener('click',e=>{
+  if(!narrow.matches||!ofPage(e)||e.target.closest('button,a,summary,img,input,textarea,select,label')||document.querySelector('dialog[open]'))return;
+  if(!info.hidden)el('infoClose').click();else if(!el('talk').hidden&&history.hidden)el('talkClose').click();
  });
  document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.isComposing||e.key!=='Escape'||document.querySelector('dialog[open]')||!home&&pops.some(p=>p.open))return;
@@ -5148,6 +5159,7 @@ const openPack=(()=>{
 let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the training that runs. Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
+ fitNames(el('trainChoice'),24);
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
  let now=null,version,timer=0,turn=0,line=Promise.resolve(),adding='',read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
@@ -5769,7 +5781,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  async function list(wanted){
   const mine=++listed,out=await ask('/api/training');if(mine!==listed)return;
   el('trainRestart').textContent=out.restart??'';
-  choice.replaceChildren(...out.styles.map(s=>nameOption(s.name,s.name)),new Option('＋ 新的畫風',''));
+  choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
  el('trainOpen').onclick=()=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list().catch(e=>say(reason(e,'請稍後再開一次。'),true));};
@@ -6098,6 +6110,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
   el('recipeClear').hidden=!fields.childElementCount;if(!fields.childElementCount)fields.textContent='沒有要填的欄位，可以直接用。';
   refresh();updateFill();
  }
+ fitNames(choice);
  function fillChoices(key){
   choice.replaceChildren(new Option('＋ 新增畫風','new'));
   entries.forEach((v,i)=>choice.add(new Option(v.name,String(i))));
@@ -6679,7 +6692,7 @@ let trainingLook=()=>{};let trainingRuns=async()=>''; // The name of the trainin
  }
  function sync(){
   const here=studio?.current();follow();bar.hidden=!batch||!!data.batch||!!here&&!batch.ids.includes(here)||batch.ids.filter(id=>find(id)&&!find(id).archived_at).length<2; // While it runs, the island counts. Another picture has nothing to do with it, and where one is left there is nothing to choose.
-  if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
+  if(batch){const drawn=batch.ids.filter(id=>{const j=find(id);return !j||!!j.result;}).length;barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!batch.ids.includes(here)||!!find(here)&&!find(here).result||!batch.ids.some(id=>id!==studio.current()&&pickable(id)&&!starred(id));}
   render();
  }
  // The island opens the series that it tells of. That one stays on the sheet, although another may have begun meanwhile.

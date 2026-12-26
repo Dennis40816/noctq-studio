@@ -621,6 +621,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 }
 @media(min-width:1000px) and (min-height:501px){
  #newPicture{top:var(--s4)}
+ #desktop:has(>.side:not([hidden]))>#newPicture{top:var(--s2)} /* Beside a panel it stands above the pictures, and not on them. */
  .wall>.composer>:is(#nextRow,.said){width:clamp(352px,25vw,408px)}
 }
 @media(pointer:coarse){#baseBox .text-action,#baseBox .ghost{min-height:44px;height:auto}}
